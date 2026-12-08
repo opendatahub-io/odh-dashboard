@@ -174,6 +174,285 @@ describe('EditConnectionWizard', () => {
     expect(onClose).toHaveBeenCalledWith('updated');
   });
 
+  it('keeps save disabled when defaults fill missing credential fields', async () => {
+    mockUseConnectionCredentials.mockReturnValue([{}, true, undefined]);
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          metadata: {
+            id: connectionTypeId,
+            created_at: '2026-09-08T16:00:00Z',
+            updated_at: '2026-09-08T16:00:00Z',
+          },
+          resource: {
+            name: 'PostgreSQL',
+            provider: 'postgresql',
+            credentials_fields: [
+              {
+                name: 'URI',
+                label: 'URI',
+                required: true,
+                type: 'string',
+                default_value: 'postgres://default',
+              },
+            ],
+          },
+          status: { flight_ready: true },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+    const user = userEvent.setup();
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps save disabled with multiple available connection types', async () => {
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        connectionTypes[0],
+        new ConnectionTypeInstance({
+          metadata: {
+            id: '550e8400-e29b-41d4-a716-446655440099',
+            created_at: '2026-09-08T16:00:00Z',
+            updated_at: '2026-09-08T16:00:00Z',
+          },
+          resource: { name: 'S3', provider: 's3', credentials_fields: [] },
+          status: { flight_ready: true },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+    const user = userEvent.setup();
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps save disabled after connection types load asynchronously', async () => {
+    mockUseConnectionTypes.mockReturnValue([[], false, undefined]);
+    const user = userEvent.setup();
+    const view = render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    mockUseConnectionTypes.mockReturnValue([connectionTypes, true, undefined]);
+    view.rerender(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps save disabled when async defaults fill missing credential fields', async () => {
+    mockUseConnectionCredentials.mockReturnValue([{}, true, undefined]);
+    mockUseConnectionTypes.mockReturnValue([[], false, undefined]);
+    const user = userEvent.setup();
+    const view = render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          metadata: {
+            id: connectionTypeId,
+            created_at: '2026-09-08T16:00:00Z',
+            updated_at: '2026-09-08T16:00:00Z',
+          },
+          resource: {
+            name: 'PostgreSQL',
+            provider: 'postgresql',
+            credentials_fields: [
+              {
+                name: 'URI',
+                label: 'URI',
+                required: true,
+                type: 'string',
+                default_value: 'postgres://default',
+              },
+            ],
+          },
+          status: { flight_ready: true },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+    view.rerender(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps save disabled when property key order changes after opening', async () => {
+    const firstConnection: Connection = {
+      ...connection,
+      resource: {
+        ...connection.resource,
+        properties: { region: 'us-east-1', zone: 'a' },
+      },
+    };
+    const reorderedConnection: Connection = {
+      ...connection,
+      resource: {
+        ...connection.resource,
+        properties: { zone: 'a', region: 'us-east-1' },
+      },
+    };
+    const user = userEvent.setup();
+    const view = render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={firstConnection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    view.rerender(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={reorderedConnection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps save disabled for the reported connection and credential shape', async () => {
+    const reportedTypeId = '4824b55b-76b5-4b99-a5bd-bc31e96164fb';
+    const reportedConnection: Connection = {
+      metadata: {
+        id: '22accf60-bbbf-4780-a846-be23ba32f22c',
+        tenant_id: 'matthomp',
+        created_at: '2026-12-08T18:12:47Z',
+        updated_at: '2026-12-08T18:32:37Z',
+      },
+      resource: {
+        name: 'test-edit-2',
+        data_connection_type_id: reportedTypeId,
+        format: 'tabular',
+        credentials_ref: { secret: 'test-edit' },
+        properties: {},
+      },
+      status: {
+        state: 'ingestion_not_ready',
+        message: 'Connection check failed',
+        updated_at: '2026-12-08T18:32:37Z',
+      },
+    };
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          metadata: {
+            id: reportedTypeId,
+            created_at: '2026-12-08T18:12:47Z',
+            updated_at: '2026-12-08T18:12:47Z',
+          },
+          resource: {
+            name: 'Reported type',
+            provider: 'reported',
+            credentials_fields: [
+              { name: 'PASSWORD', label: 'Password', required: true, type: 'string' },
+              { name: 'TOKEN', label: 'Token', required: false, type: 'string' },
+              { name: 'URI', label: 'URI', required: true, type: 'string' },
+              { name: 'USERNAME', label: 'Username', required: true, type: 'string' },
+            ],
+          },
+          status: { flight_ready: true },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+    mockUseConnectionCredentials.mockReturnValue([
+      {
+        PASSWORD: 'password',
+        TOKEN: '',
+        URI: 'https://www.google.com',
+        USERNAME: 'admin',
+      },
+      true,
+      undefined,
+    ]);
+    const user = userEvent.setup();
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="matthomp"
+        connection={reportedConnection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('notifies when connection types fail to load', () => {
     mockUseConnectionTypes.mockReturnValue([[], false, new Error('type failure')]);
     render(

@@ -746,6 +746,17 @@ type PropertyRow = { id: number; key: string; value: string };
 const createPropertyRows = (properties: Record<string, string>): PropertyRow[] =>
   Object.entries(properties).map(([key, value], index) => ({ id: index + 1, key, value }));
 
+export const arePropertyRowsEqual = (curr: PropertyRow[], orig: PropertyRow[]): boolean => {
+  if (curr.length !== orig.length) {
+    return false;
+  }
+  const toComparable = (rows: PropertyRow[]) =>
+    rows.map((row) => `${row.key}\u0000${row.value}`).sort();
+  const currRows = toComparable(curr);
+  const origRows = toComparable(orig);
+  return currRows.every((row, index) => row === origRows[index]);
+};
+
 const arePropertyValuesEqual = (curr: Record<string, string>, orig: Record<string, string>) =>
   Object.keys(curr).length === Object.keys(orig).length &&
   Object.entries(curr).every(([key, value]) => orig[key] === value);
@@ -1019,7 +1030,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const [isOpenSessionReady, setIsOpenSessionReady] = React.useState(false);
   const [selectedNamespace, setSelectedNamespace] = React.useState(namespace);
   const [baselineFormData, setBaselineFormData] =
-    React.useState<CreateConnectionFormData>(INITIAL_FORM_DATA);
+    React.useState<CreateConnectionFormData>(initialFormData);
   const [isCreating, setIsCreating] = React.useState(false);
   const [isDiscardModalOpen, setIsDiscardModalOpen] = React.useState(false);
   const [discardModalCancelMethod, setDiscardModalCancelMethod] =
@@ -1163,12 +1174,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const isFormDirty =
     selectedNamespace !== namespace ||
     !isConnectionFormDataEqual(formData, baselineFormData) ||
-    propertyRows.length !== baselinePropertyRows.length ||
-    propertyRows.some(
-      (row, index) =>
-        row.key !== baselinePropertyRows[index]?.key ||
-        row.value !== baselinePropertyRows[index]?.value,
-    );
+    !arePropertyRowsEqual(propertyRows, baselinePropertyRows);
 
   const invalidateVerification = React.useCallback(() => {
     verificationRequestRef.current += 1;
