@@ -73,6 +73,10 @@ export class CreateRunPage {
     this.positionToggleNearScrollBoundary(this.runGroupSelect.findToggleButton());
   }
 
+  positionMlflowExperimentSelectorNearScrollBoundary(): void {
+    this.positionToggleNearScrollBoundary(this.mlflowExperimentSelect.findToggleButton());
+  }
+
   positionRunEveryUnitNearScrollBoundary(): void {
     this.positionToggleNearScrollBoundary(this.findRunEveryUnitDropdown());
   }

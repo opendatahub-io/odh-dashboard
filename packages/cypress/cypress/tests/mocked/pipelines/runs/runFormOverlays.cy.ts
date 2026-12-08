@@ -5,6 +5,7 @@ import {
   buildMockPipelineVersion,
 } from '@odh-dashboard/internal/__mocks__';
 import { asProductAdminUser } from '../../../../utils/mockUsers';
+import { interceptMlflowStatus } from '../../../../utils/mlflowUtils';
 import { createRunPage, createSchedulePage, pipelineRunsGlobal } from '../../../../pages/pipelines';
 import { configIntercept, dspaIntercepts, projectsIntercept } from '../intercepts';
 
@@ -107,5 +108,42 @@ describe('Run form overlays at a short viewport', () => {
     );
     createSchedulePage.findRunEveryUnitOption('Minute').click();
     createSchedulePage.findRunEveryUnitDropdown().should('contain.text', 'Minute');
+  });
+
+  it('portals the MLflow experiment selector outside the run form scroll region', () => {
+    cy.viewport(1280, 500);
+    asProductAdminUser();
+    initRunsPage();
+    interceptMlflowStatus();
+
+    const mockPipeline = buildMockPipeline({ pipeline_id: 'pipeline-0' });
+    createRunPage.mockGetExperiments(projectName, []);
+    createRunPage.mockGetPipelines(projectName, [mockPipeline]);
+    createRunPage.mockGetPipelineVersions(
+      projectName,
+      [buildMockPipelineVersion({ pipeline_id: mockPipeline.pipeline_id })],
+      mockPipeline.pipeline_id,
+    );
+    createRunPage.mockGetMlflowExperiments(projectName, [
+      { id: 'mlflow-exp-0', name: 'MLflow experiment 0' },
+      { id: 'mlflow-exp-1', name: 'MLflow experiment 1' },
+      { id: 'mlflow-exp-2', name: 'MLflow experiment 2' },
+    ]);
+
+    pipelineRunsGlobal.visit(projectName);
+    pipelineRunsGlobal.findCreateRunButton().click();
+    createRunPage.find();
+
+    createRunPage.positionMlflowExperimentSelectorNearScrollBoundary();
+    createRunPage.mlflowExperimentSelect.findToggleButton().click({ scrollBehavior: false });
+    createRunPage.mlflowExperimentSelect.shouldBeOutside('pipeline-run-form-content');
+    createRunPage.mlflowExperimentSelect
+      .findResultTableList()
+      .contains('MLflow experiment 2')
+      .should('be.visible')
+      .click();
+    createRunPage.mlflowExperimentSelect
+      .findToggleButton()
+      .should('contain.text', 'MLflow experiment 2');
   });
 });
