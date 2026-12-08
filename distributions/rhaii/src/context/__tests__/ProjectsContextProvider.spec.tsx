@@ -1976,6 +1976,48 @@ describe('ProjectsContextProvider — waitForProject settlement', () => {
     expect(screen.getByTestId('deploy-targets')).not.toHaveTextContent('project-c');
   });
 
+  it('does not reuse verified actions when a terminated name is listed Active again', async () => {
+    mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError());
+    mockFetchNamespaceByName.mockResolvedValue(project('project-c'));
+    const waitForProject = await renderWait();
+    await act(async () => {
+      await expect(waitForProject('project-c')).resolves.toBeUndefined();
+    });
+    expect(screen.getByTestId('deploy-targets')).toHaveTextContent('project-c');
+
+    const unverified = (name: string, phase: 'Active' | 'Terminating') =>
+      Object.assign(project(name), {
+        canView: false,
+        canDeploy: false,
+        actionsUnverified: true,
+        status: { phase },
+      });
+
+    // The namespace is deleted while discovery is down.
+    mockFetchNamespaces.mockRejectedValue(
+      new MockNamespaceListUnavailableError([unverified('project-c', 'Terminating')]),
+    );
+    mockFetchNamespaceByName.mockResolvedValue(project('allowed'));
+    await act(async () => {
+      await expect(waitForProject('allowed')).resolves.toBeUndefined();
+    });
+    expect(screen.getByTestId('deploy-targets')).not.toHaveTextContent('project-c');
+
+    // A namespace reusing the name appears. Its access is unknown, so the
+    // actions verified for the deleted one must not carry over.
+    mockFetchNamespaces.mockRejectedValue(
+      new MockNamespaceListUnavailableError([unverified('project-c', 'Active')]),
+    );
+    mockFetchNamespaceByName.mockResolvedValue(project('second'));
+    await act(async () => {
+      await expect(waitForProject('second')).resolves.toBeUndefined();
+    });
+    expect(screen.getByTestId('deploy-targets')).not.toHaveTextContent('project-c');
+    expect(screen.getByTestId('known-projects')).not.toHaveTextContent('project-c');
+    // It stays selectable so a lookup can decide it.
+    expect(screen.getByTestId('selector-projects')).toHaveTextContent('project-c');
+  });
+
   it('marks the listing partial when a poll after a complete load is partial', async () => {
     mockFetchNamespaces.mockResolvedValue([project('allowed')]);
     const waitForProject = await renderWait();
@@ -2102,6 +2144,59 @@ describe('ProjectsContextProvider — working project selection race', () => {
     // undo what the user picked since.
     await act(async () => {
       resolveFirst(project('team-a'));
+      await Promise.resolve();
+    });
+    expect(working?.activeProject?.name).toBe('team-b');
+  });
+
+  it('does not let a pending lookup override a selection made once listing recovered', async () => {
+    mockFetchNamespaces.mockRejectedValue(
+      new MockNamespaceListUnavailableError([project('team-a'), project('team-b')]),
+    );
+
+    let working: ReturnType<typeof useWorkingProject> | undefined;
+    let waitForProject: (name: string) => Promise<void> = () => Promise.resolve();
+    const SelectionConsumer: React.FC = () => {
+      working = useWorkingProject();
+      waitForProject = React.useContext(ProjectsContext).waitForProject;
+      return null;
+    };
+
+    await act(async () => {
+      render(
+        <ProjectsContextProvider>
+          <SelectionConsumer />
+        </ProjectsContextProvider>,
+      );
+    });
+
+    // While the listing is partial, the user selects team-a: a by-name lookup.
+    let resolvePending: (project: ProjectKind) => void = () => undefined;
+    mockFetchNamespaceByName.mockImplementationOnce(
+      () =>
+        new Promise<ProjectKind>((resolve) => {
+          resolvePending = resolve;
+        }),
+    );
+    await act(async () => {
+      void working?.selectProject({ name: 'team-a' });
+    });
+
+    // A poll returns a complete listing, so selection goes back to listed mode.
+    mockFetchNamespaces.mockResolvedValue([project('team-a'), project('team-b')]);
+    await act(async () => {
+      await expect(waitForProject('team-b')).resolves.toBeUndefined();
+    });
+
+    // The user picks team-b, which applies at once on the listed path.
+    await act(async () => {
+      void working?.selectProject({ name: 'team-b' });
+    });
+    expect(working?.activeProject?.name).toBe('team-b');
+
+    // The lookup left over from the partial-listing selection resolves last.
+    await act(async () => {
+      resolvePending(project('team-a'));
       await Promise.resolve();
     });
     expect(working?.activeProject?.name).toBe('team-b');

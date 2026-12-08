@@ -67,17 +67,26 @@ const readRecentNames = (): string[] => {
 /**
  * Merges by name; entries from `incoming` replace earlier ones, except that a
  * name listed without verified actions (a discovery outage) never replaces a
- * project a lookup already verified. A reported phase still applies even
- * then: a project deleted during the outage leaves the active lists instead
- * of being kept as an active deployment target under its old actions.
+ * project a lookup already verified. A reported `Terminating` phase still
+ * applies even then, so a project deleted during the outage leaves the active
+ * lists instead of staying a deployment target under its old actions; a name
+ * reported `Active` again afterwards waits for a lookup, since it may be a
+ * new namespace reusing the name.
  */
 const mergeProjects = (previous: RhaiiProject[], incoming: RhaiiProject[]): RhaiiProject[] => {
   const byProjectName = new Map(previous.map((project) => [project.metadata.name, project]));
   incoming.forEach((project) => {
     const known = byProjectName.get(project.metadata.name);
     if (project.actionsUnverified && known && !known.actionsUnverified) {
-      if (project.status?.phase !== known.status?.phase) {
+      if (project.status?.phase === NamespacePhase.Terminating) {
+        // Being deleted takes effect now: the actions stay as the lookup
+        // verified them, but the project leaves the active lists.
         byProjectName.set(project.metadata.name, { ...known, status: project.status });
+      } else if (known.status?.phase === NamespacePhase.Terminating) {
+        // Active again after terminating: Kubernetes allows the name to be
+        // reused, so the verified actions may belong to the namespace that
+        // went away. The entry stays unverified until a lookup decides it.
+        byProjectName.set(project.metadata.name, project);
       }
       return;
     }
@@ -677,16 +686,18 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   });
 
   // Each call starts its own lookup, keyed by name; an older one resolving
-  // after a newer selection must not undo it.
+  // after a newer selection must not undo it. Every selection counts, in
+  // either mode: a listed one taking effect at once still supersedes a
+  // lookup a partial-listing selection left in flight.
   const selectionSeqRef = React.useRef(0);
   const changeWorkingProject = React.useCallback(
     (identity: { name: string }) => {
+      selectionSeqRef.current += 1;
+      const seq = selectionSeqRef.current;
       if (status !== 'listing-unavailable') {
         selectProject(identity);
         return;
       }
-      selectionSeqRef.current += 1;
-      const seq = selectionSeqRef.current;
       return validateProject(identity.name).then((project) => {
         addProject(project);
         if (seq === selectionSeqRef.current) {
