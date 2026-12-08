@@ -294,6 +294,40 @@ describe('useWorkingProjectRouteSync', () => {
       expect(navigate).toHaveBeenCalledTimes(1);
       expect(navigate).toHaveBeenCalledWith('/assets/project-b', { replace: true });
     });
+
+    it('should drop route state during recovery when preservation is disabled', () => {
+      mockUseLocation.mockReturnValue({
+        pathname: '/pipelines/project-a/items/123',
+        search: '?workspace=missing&filter=old',
+        hash: '#details',
+      } as ReturnType<typeof useLocation>);
+      const registerProjectRouteSync = jest.fn<() => void, [RouteProjectInput?]>(() => jest.fn());
+
+      renderHook(() =>
+        useWorkingProjectRouteSync({
+          activeProjectName: 'project-a',
+          routeProjectName: 'missing',
+          projects,
+          selectProject,
+          enabled: true,
+          getProjectPath: (name) => `/pipelines/${name}`,
+          projectQueryParam: 'workspace',
+          preserveRouteState: false,
+          registerProjectRouteSync,
+        }),
+      );
+
+      getRecovery(registerProjectRouteSync.mock.calls[0][0])('project-b');
+
+      expect(navigate).toHaveBeenCalledWith(
+        {
+          pathname: '/pipelines/project-b',
+          search: '?workspace=project-b',
+          hash: '',
+        },
+        { replace: true },
+      );
+    });
   });
 
   it('should replace the route when the active project differs', () => {

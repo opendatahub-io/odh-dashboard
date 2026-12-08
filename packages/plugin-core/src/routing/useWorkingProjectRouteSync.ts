@@ -123,16 +123,23 @@ export const useWorkingProjectRouteSync = ({
       }
       if (getProjectPath) {
         if (projectQueryParam) {
-          navigate(
-            {
-              pathname: getProjectRouteWithSuffix(
+          const pathname = preserveRouteState
+            ? getProjectRouteWithSuffix(
                 location.pathname,
                 routeProjectName ?? '',
                 projectName,
                 getProjectPath,
-              ),
-              search: updateProjectQueryParam(location.search, projectQueryParam, projectName),
-              hash: location.hash,
+              )
+            : getProjectPath(projectName);
+          const search = preserveRouteState
+            ? updateProjectQueryParam(location.search, projectQueryParam, projectName)
+            : updateProjectQueryParam('', projectQueryParam, projectName);
+
+          navigate(
+            {
+              pathname,
+              search,
+              hash: preserveRouteState ? location.hash : '',
             },
             { replace: true },
           );
@@ -148,6 +155,7 @@ export const useWorkingProjectRouteSync = ({
       location.search,
       navigate,
       projectQueryParam,
+      preserveRouteState,
       routeProjectName,
     ],
   );
