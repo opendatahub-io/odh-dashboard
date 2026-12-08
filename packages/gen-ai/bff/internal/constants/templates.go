@@ -165,7 +165,10 @@ try:
             )
         model_name = _matching_models[0]
 except PermissionDeniedError:
-    pass
+    print(
+        "Note: this key is not allowed to list models — using model_name as-is. "
+        "If the request fails, set model_name to the exact registered id."
+    )
 {{- if .ASRModel }}
 
 # --- Audio Transcription ---
@@ -214,12 +217,24 @@ _formatted = prompt.format(**prompt_variable_values)
 {{- else }}
 _formatted = prompt.format()
 {{- end }}
-# Prompts may be plain strings or chat prompts (list of messages);
-# handle both when extracting the system instructions. Chat prompts may
-# have no system message — pass None so no instructions are sent.
-system_instructions = _formatted if isinstance(_formatted, str) else next(
-    (m["content"] for m in _formatted if m["role"] == "system"), None
-)
+# Prompts may be plain strings or chat prompts (list of messages).
+# String prompts become the system instructions. For chat prompts, the
+# first system message (if any) becomes the system instructions — the
+# configured instructions are kept when the prompt has none — and the
+# prompt's remaining messages are carried into the request input,
+# followed by the input text.
+if isinstance(_formatted, str):
+    system_instructions = _formatted
+else:
+    _system_messages = [m for m in _formatted if m.get("role") == "system"]
+    system_instructions = (
+        _system_messages[0]["content"] if _system_messages else """{{.Instructions}}""" or None
+    )
+{{- if not .VisionImage }}
+    _prompt_messages = [m for m in _formatted if m.get("role") != "system"]
+    if _prompt_messages:
+        input_text = _prompt_messages + [{"role": "user", "content": input_text}]
+{{- end }}
 {{- end }}
 {{- if and .VectorStore .VectorStore.ID }}
 
@@ -344,8 +359,11 @@ def _guardrail_check(messages, rails, task, prompt_content):
 {{- end }}
 {{- if and .GuardrailConfig .GuardrailConfig.InputPrompt }}
 
+# A chat prompt may have turned input_text into a list of messages; the
+# guardrail checks the user's actual input (the final user message).
+_guardrail_input = input_text[-1]["content"] if isinstance(input_text, list) else input_text
 _input_result = _guardrail_check(
-    messages=[{"role": "user", "content": input_text}],
+    messages=[{"role": "user", "content": _guardrail_input}],
     rails={"input": {"flows": ["self check input"]}},
     task="self_check_input",
     prompt_content={{printf "%q" .GuardrailConfig.InputPrompt}},

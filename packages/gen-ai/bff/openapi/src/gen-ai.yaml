@@ -4840,7 +4840,10 @@ components:
                         )
                     model_name = _matching_models[0]
             except PermissionDeniedError:
-                pass
+                print(
+                    "Note: this key is not allowed to list models — using model_name as-is. "
+                    "If the request fails, set model_name to the exact registered id."
+                )
 
             # Create vector store
             vector_store = client.vector_stores.create(

@@ -669,8 +669,14 @@ func TestGeneratePythonCode(t *testing.T) {
 		// Prompt format must handle both plain-string and chat prompts
 		assert.Contains(t, code, "_formatted = prompt.format()")
 		assert.Contains(t, code, "isinstance(_formatted, str)")
-		// Hardcoded instructions are superseded by the MLflow prompt
-		assert.NotContains(t, code, "Fallback instructions")
+		// Chat prompt messages are carried into the request input, and the
+		// configured instructions are kept when the prompt has no system message
+		assert.Contains(t, code, "_system_messages = [m for m in _formatted if m.get(\"role\") == \"system\"]")
+		assert.Contains(t, code, "_prompt_messages = [m for m in _formatted if m.get(\"role\") != \"system\"]")
+		assert.Contains(t, code, "input_text = _prompt_messages + [{\"role\": \"user\", \"content\": input_text}]")
+		// The prompt's system message takes precedence; the configured
+		// instructions are kept as the fallback when it has none
+		assert.Contains(t, code, `_system_messages[0]["content"] if _system_messages else """Fallback instructions""" or None`)
 	})
 
 	t.Run("should inject MLflow external URL into prompt config", func(t *testing.T) {
@@ -818,6 +824,38 @@ func TestGeneratePythonCode(t *testing.T) {
 		assert.Contains(t, code, "def _guardrail_check(")
 		assert.Contains(t, code, `if _input_result.get("status") == "blocked"`)
 		assert.Contains(t, code, `if _output_result.get("status") == "blocked"`)
+	})
+
+	t.Run("should guardrail the user input, not the message list, when a chat prompt is set", func(t *testing.T) {
+		app := App{
+			llamaStackClientFactory: llamaStackClientFactory,
+			repositories:            repositories.NewRepositories(),
+		}
+
+		config := models.CodeExportRequest{
+			Input: "Tell me something",
+			Model: "llama3.2:3b",
+			Prompt: &models.PromptConfig{
+				Name:    "my-prompt",
+				Version: 1,
+			},
+			GuardrailConfig: &models.CodeExportGuardrailConfig{
+				GuardrailModel: "mistral-7b",
+				InputPrompt:    "Check input: {{ user_input }}",
+			},
+		}
+
+		code, err := app.generatePythonCode(config, "my-namespace", app.repositories.Template)
+
+		if err != nil {
+			t.Skipf("Template system not available in test environment: %v", err)
+		}
+
+		assert.NoError(t, err)
+		// The guardrail must check the user's input text (the final user
+		// message), not the prompt's message list
+		assert.Contains(t, code, `_guardrail_input = input_text[-1]["content"] if isinstance(input_text, list) else input_text`)
+		assert.Contains(t, code, `messages=[{"role": "user", "content": _guardrail_input}]`)
 	})
 
 	t.Run("should not include guardrail code when guardrail config is nil", func(t *testing.T) {
