@@ -3,7 +3,9 @@ import { ActionsColumn, IAction, Td, Tr } from '@patternfly/react-table';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
+  ArtifactKF,
   ExperimentKF,
+  IOArtifactKF,
   PipelineRunKF,
   PipelineTaskKF,
   RuntimeStateKF,
@@ -55,10 +57,16 @@ const readModelRegistered = (run: object): boolean | undefined => {
   return typeof run.modelRegistered === 'boolean' ? run.modelRegistered : undefined;
 };
 
+/** protojson omits an empty repeated field, so a missing list is an empty group. */
+const listedArtifacts = (group: IOArtifactKF): ArtifactKF[] => {
+  const { artifacts } = group;
+  return Array.isArray(artifacts) ? artifacts : [];
+};
+
 const taskOutputsIncludeRegisteredModel = (tasks: PipelineTaskKF[]): boolean =>
   tasks.some((task) =>
     (task.outputs?.artifacts ?? []).some((group) =>
-      group.artifacts.some((artifact) => getRegisteredModelData(artifact.metadata)),
+      listedArtifacts(group).some((artifact) => getRegisteredModelData(artifact.metadata)),
     ),
   );
 
