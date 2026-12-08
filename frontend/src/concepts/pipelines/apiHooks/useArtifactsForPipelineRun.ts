@@ -12,24 +12,35 @@ import { ArtifactTaskKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
 import { MAX_PIPELINE_RUN_LIST_PAGES, PIPELINE_RUN_LIST_PAGE_SIZE } from './listPage';
 import useRefreshAfterSettle from './useRefreshAfterSettle';
 
-/** Pages ListArtifactTasks. Several run ids are repeated `run_ids` keys on one request. */
-export const listArtifactTasksForRuns = async (
+/**
+ * ListArtifactTasks stopped after {@link MAX_PIPELINE_RUN_LIST_PAGES}.
+ * `tasks` are the pages already loaded for that run.
+ */
+export class ArtifactTaskPageLimitError extends Error {
+  readonly runId: string;
+
+  readonly tasks: ArtifactTaskKF[];
+
+  constructor(runId: string, tasks: ArtifactTaskKF[]) {
+    super(`ListArtifactTasks for run ${runId} exceeded ${MAX_PIPELINE_RUN_LIST_PAGES} pages`);
+    this.name = 'ArtifactTaskPageLimitError';
+    this.runId = runId;
+    this.tasks = tasks;
+  }
+}
+
+const listArtifactTasksForRun = async (
   api: PipelineAPIs,
   opts: K8sAPIOptions,
-  runIds: string[],
+  runId: string,
 ): Promise<ArtifactTaskKF[]> => {
-  if (runIds.length === 0) {
-    return [];
-  }
   const artifactTasks: ArtifactTaskKF[] = [];
   const seenTokens = new Set<string>();
   let pageToken: string | undefined;
-  const runLabel = runIds.length === 1 ? `run ${runIds[0]}` : `runs ${runIds.join(', ')}`;
 
   for (let page = 0; page < MAX_PIPELINE_RUN_LIST_PAGES; page++) {
     const response = await api.listArtifactTasks(opts, {
-      // Repeated keys (`run_ids=a&run_ids=b`), not a single comma-joined value.
-      runIds,
+      runIds: [runId],
       pageSize: PIPELINE_RUN_LIST_PAGE_SIZE,
       pageToken,
     });
@@ -39,15 +50,26 @@ export const listArtifactTasksForRuns = async (
       return artifactTasks;
     }
     if (seenTokens.has(nextToken)) {
-      throw new Error(`ListArtifactTasks page token repeated for ${runLabel}`);
+      throw new Error(`ListArtifactTasks page token repeated for run ${runId}`);
     }
     seenTokens.add(nextToken);
     pageToken = nextToken;
   }
 
-  throw new Error(
-    `ListArtifactTasks for ${runLabel} exceeded ${MAX_PIPELINE_RUN_LIST_PAGES} pages`,
-  );
+  throw new ArtifactTaskPageLimitError(runId, artifactTasks);
+};
+
+/** Pages each run on its own so one run's page budget cannot fail the others. */
+export const listArtifactTasksForRuns = async (
+  api: PipelineAPIs,
+  opts: K8sAPIOptions,
+  runIds: string[],
+): Promise<ArtifactTaskKF[]> => {
+  if (runIds.length === 0) {
+    return [];
+  }
+  const lists = await Promise.all(runIds.map((runId) => listArtifactTasksForRun(api, opts, runId)));
+  return lists.flat();
 };
 
 export const listAllArtifactTasks = (

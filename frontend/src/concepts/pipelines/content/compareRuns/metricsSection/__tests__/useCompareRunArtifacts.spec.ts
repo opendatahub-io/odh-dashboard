@@ -3,6 +3,7 @@ import { standardUseFetchState, testHook } from '@odh-dashboard/jest-config/hook
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { IOTypeKF, PipelineArtifactTypeKF, PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
+import { ArtifactTaskPageLimitError } from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 import useCompareRunArtifacts, {
   loadCompareRunArtifacts,
 } from '#~/concepts/pipelines/content/compareRuns/metricsSection/useCompareRunArtifacts';
@@ -493,24 +494,26 @@ describe('useCompareRunArtifacts', () => {
         ],
       }),
     );
-    mockListArtifactTasks.mockResolvedValue({
-      artifact_tasks: [
-        {
-          artifact_id: 'html-a',
-          run_id: 'run-a',
-          task_id: 'run-a-task',
-          type: IOTypeKF.OUTPUT,
-          key: 'html',
-        },
-        {
-          artifact_id: 'html-b',
-          run_id: 'run-b',
-          task_id: 'run-b-task',
-          type: IOTypeKF.OUTPUT,
-          key: 'html',
-        },
-      ],
-    });
+    mockListArtifactTasks.mockImplementation((_opts: unknown, params: { runIds: string[] }) =>
+      Promise.resolve({
+        artifact_tasks: [
+          {
+            artifact_id: 'html-a',
+            run_id: 'run-a',
+            task_id: 'run-a-task',
+            type: IOTypeKF.OUTPUT,
+            key: 'html',
+          },
+          {
+            artifact_id: 'html-b',
+            run_id: 'run-b',
+            task_id: 'run-b-task',
+            type: IOTypeKF.OUTPUT,
+            key: 'html',
+          },
+        ].filter((link) => params.runIds.includes(link.run_id)),
+      }),
+    );
     mockGetArtifactResource.mockImplementation((_opts: unknown, artifactId: string) => {
       if (artifactId === 'html-b') {
         return Promise.reject(new Error('storage unavailable'));
@@ -527,7 +530,12 @@ describe('useCompareRunArtifacts', () => {
     await renderResult.waitForNextUpdate();
 
     expect(mockListArtifactTasks).toHaveBeenCalledWith(expect.anything(), {
-      runIds: ['run-a', 'run-b'],
+      runIds: ['run-a'],
+      pageSize: 100,
+      pageToken: undefined,
+    });
+    expect(mockListArtifactTasks).toHaveBeenCalledWith(expect.anything(), {
+      runIds: ['run-b'],
       pageSize: 100,
       pageToken: undefined,
     });
@@ -542,6 +550,125 @@ describe('useCompareRunArtifacts', () => {
     ).toEqual([
       ['run-a', ['html-a']],
       ['run-b', []],
+    ]);
+  });
+
+  it('should keep another run when one artifact-task list fails', async () => {
+    mockListTasks.mockImplementation((_opts: unknown, runId: string) =>
+      Promise.resolve({
+        tasks: [
+          {
+            name: 'write',
+            task_id: `${runId}-task`,
+            run_id: runId,
+            outputs: {
+              artifacts: [{ type: IOTypeKF.OUTPUT, artifact_key: 'html', artifacts: [] }],
+            },
+          },
+        ],
+      }),
+    );
+    mockListArtifactTasks.mockImplementation((_opts: unknown, params: { runIds: string[] }) => {
+      if (params.runIds[0] === 'run-b') {
+        return Promise.reject(new Error('ListArtifactTasks failed'));
+      }
+      return Promise.resolve({
+        artifact_tasks: [
+          {
+            artifact_id: 'html-a',
+            run_id: 'run-a',
+            task_id: 'run-a-task',
+            type: IOTypeKF.OUTPUT,
+            key: 'html',
+          },
+        ],
+      });
+    });
+    mockGetArtifactResource.mockResolvedValue({
+      artifact_id: 'html-a',
+      name: 'page',
+      type: PipelineArtifactTypeKF.HTML,
+      uri: 's3://bucket/page',
+    });
+
+    const renderResult = testHook(useCompareRunArtifacts)([run('run-a'), run('run-b')]);
+    await renderResult.waitForNextUpdate();
+
+    expect(renderResult.result.current[0].failedRunIds).toEqual([]);
+    expect(renderResult.result.current[0].partialRunIds).toEqual(['run-b']);
+    expect(
+      renderResult.result.current[0].runs.map((item) => [
+        item.run.run_id,
+        item.artifacts.map((artifact) => artifact.artifact.artifact_id),
+      ]),
+    ).toEqual([
+      ['run-a', ['html-a']],
+      ['run-b', []],
+    ]);
+  });
+
+  it('should keep pages already loaded when one run exceeds the page limit', async () => {
+    mockListTasks.mockImplementation((_opts: unknown, runId: string) =>
+      Promise.resolve({
+        tasks: [
+          {
+            name: 'write',
+            task_id: `${runId}-task`,
+            run_id: runId,
+            outputs: {
+              artifacts: [{ type: IOTypeKF.OUTPUT, artifact_key: 'html', artifacts: [] }],
+            },
+          },
+        ],
+      }),
+    );
+    mockListArtifactTasks.mockImplementation((_opts: unknown, params: { runIds: string[] }) => {
+      if (params.runIds[0] === 'run-b') {
+        return Promise.reject(
+          new ArtifactTaskPageLimitError('run-b', [
+            {
+              artifact_id: 'html-b',
+              run_id: 'run-b',
+              task_id: 'run-b-task',
+              type: IOTypeKF.OUTPUT,
+              key: 'html',
+            },
+          ]),
+        );
+      }
+      return Promise.resolve({
+        artifact_tasks: [
+          {
+            artifact_id: 'html-a',
+            run_id: 'run-a',
+            task_id: 'run-a-task',
+            type: IOTypeKF.OUTPUT,
+            key: 'html',
+          },
+        ],
+      });
+    });
+    mockGetArtifactResource.mockImplementation((_opts: unknown, artifactId: string) =>
+      Promise.resolve({
+        artifact_id: artifactId,
+        name: 'page',
+        type: PipelineArtifactTypeKF.HTML,
+        uri: 's3://bucket/page',
+      }),
+    );
+
+    const renderResult = testHook(useCompareRunArtifacts)([run('run-a'), run('run-b')]);
+    await renderResult.waitForNextUpdate();
+
+    expect(renderResult.result.current[0].partialRunIds).toEqual(['run-b']);
+    expect(
+      renderResult.result.current[0].runs.map((item) => [
+        item.run.run_id,
+        item.artifacts.map((artifact) => artifact.artifact.artifact_id),
+      ]),
+    ).toEqual([
+      ['run-a', ['html-a']],
+      ['run-b', ['html-b']],
     ]);
   });
 });

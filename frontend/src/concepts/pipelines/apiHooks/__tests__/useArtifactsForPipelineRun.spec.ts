@@ -1,10 +1,14 @@
 /* eslint-disable camelcase */
 import { standardUseFetchStateObject, testHook } from '@odh-dashboard/jest-config/hooks';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
-import useArtifactsForPipelineRun from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
+import useArtifactsForPipelineRun, {
+  ArtifactTaskPageLimitError,
+  listArtifactTasksForRuns,
+} from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 import { buildMockRunKF } from '#~/__mocks__';
 import { ArtifactTaskKF, IOTypeKF, RuntimeStateKF } from '#~/concepts/pipelines/kfTypes';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
+import { MAX_PIPELINE_RUN_LIST_PAGES } from '#~/concepts/pipelines/apiHooks/listPage';
 
 jest.mock('#~/concepts/pipelines/context', () => ({
   usePipelinesAPI: jest.fn(),
@@ -153,5 +157,61 @@ describe('useArtifactsForPipelineRun', () => {
     jest.advanceTimersByTime(30000);
     expect(mockListArtifactTasks).toHaveBeenCalledTimes(2);
     jest.useRealTimers();
+  });
+
+  it('should page each run on its own budget', async () => {
+    const pagesPerRun = 60;
+    mockListArtifactTasks.mockImplementation(
+      (_opts: unknown, params: { runIds: string[]; pageToken?: string }) => {
+        const runId = params.runIds[0];
+        const page = Number(params.pageToken ?? '0');
+        const lastPage = page + 1 >= pagesPerRun;
+        return Promise.resolve({
+          artifact_tasks: [{ ...artifactTask(`${runId}-${page}`), run_id: runId }],
+          next_page_token: lastPage ? undefined : String(page + 1),
+        });
+      },
+    );
+
+    const links = await listArtifactTasksForRuns(
+      { listArtifactTasks: mockListArtifactTasks } as unknown as PipelineAPIs,
+      {},
+      ['run-a', 'run-b'],
+    );
+
+    expect(links).toHaveLength(pagesPerRun * 2);
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(pagesPerRun * 2);
+    expect(mockListArtifactTasks).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ runIds: ['run-a', 'run-b'] }),
+    );
+    expect(links[0]?.id).toBe('run-a-0');
+    expect(links[pagesPerRun]?.id).toBe('run-b-0');
+  });
+
+  it('should keep pages already loaded when one run reaches the page limit', async () => {
+    mockListArtifactTasks.mockImplementation((_opts: unknown, params: { pageToken?: string }) => {
+      const page = Number(params.pageToken ?? '0');
+      return Promise.resolve({
+        artifact_tasks: [artifactTask(`page-${page}`)],
+        next_page_token: String(page + 1),
+      });
+    });
+
+    const api = { listArtifactTasks: mockListArtifactTasks } as unknown as PipelineAPIs;
+    let caught: unknown;
+    try {
+      await listArtifactTasksForRuns(api, {}, ['run-1']);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ArtifactTaskPageLimitError);
+    if (caught instanceof ArtifactTaskPageLimitError) {
+      expect(caught.runId).toBe('run-1');
+      expect(caught.tasks).toHaveLength(MAX_PIPELINE_RUN_LIST_PAGES);
+      expect(caught.tasks[0]?.id).toBe('page-0');
+    }
+    expect(mockListArtifactTasks).toHaveBeenCalledTimes(MAX_PIPELINE_RUN_LIST_PAGES);
   });
 });

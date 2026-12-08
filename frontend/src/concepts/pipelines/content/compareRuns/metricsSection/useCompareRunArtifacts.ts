@@ -12,7 +12,10 @@ import {
   PipelineRunKF,
   PipelineTaskKF,
 } from '#~/concepts/pipelines/kfTypes';
-import { listArtifactTasksForRuns } from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
+import {
+  ArtifactTaskPageLimitError,
+  listAllArtifactTasks,
+} from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 import { listAllTasks } from '#~/concepts/pipelines/apiHooks/useTasksForPipelineRun';
 import { allSettledPromises } from '#~/utilities/allSettledPromises';
 import {
@@ -84,18 +87,37 @@ export const loadCompareRunArtifacts = async (
   const runIdsNeedingLinks = loadedLists.flatMap((item) =>
     runHasEmptyOutputGroup(item.tasks) ? [item.run.run_id] : [],
   );
-  let links: ArtifactTaskKF[] = [];
-  let artifactTasksFailed = false;
+  const links: ArtifactTaskKF[] = [];
+  const linkFailedRunIds = new Set<string>();
   if (runIdsNeedingLinks.length > 0) {
-    try {
-      links = await listArtifactTasksForRuns(api, opts, runIdsNeedingLinks);
-    } catch (error) {
-      if (isAbortReason(opts, error)) {
-        throw error instanceof Error ? error : new Error('The operation was aborted.');
+    // One run's page walk can fail without dropping links already loaded for the others.
+    const [loadedLinkLists, failedLinkLists] = await allSettledPromises<
+      { runId: string; links: ArtifactTaskKF[]; truncated: boolean },
+      unknown
+    >(
+      runIdsNeedingLinks.map(async (runId) => {
+        try {
+          return { runId, links: await listAllArtifactTasks(api, opts, runId), truncated: false };
+        } catch (error) {
+          if (isAbortReason(opts, error)) {
+            throw error;
+          }
+          const kept =
+            error instanceof ArtifactTaskPageLimitError && error.runId === runId ? error.tasks : [];
+          return { runId, links: kept, truncated: true };
+        }
+      }),
+    );
+    throwIfAborted(
+      opts,
+      failedLinkLists.map((failure) => failure.reason),
+    );
+    loadedLinkLists.forEach((result) => {
+      links.push(...result.value.links);
+      if (result.value.truncated) {
+        linkFailedRunIds.add(result.value.runId);
       }
-      artifactTasksFailed = true;
-      links = [];
-    }
+    });
   }
 
   const artifactsById = new Map<string, ArtifactKF>();
@@ -135,7 +157,7 @@ export const loadCompareRunArtifacts = async (
     artifactsById.set(result.value.artifactId, result.value.artifact);
   });
 
-  const incompleteRunIds = new Set<string>(artifactTasksFailed ? runIdsNeedingLinks : []);
+  const incompleteRunIds = new Set<string>(linkFailedRunIds);
   links.forEach((link) => {
     if (failedArtifactIds.has(link.artifact_id)) {
       incompleteRunIds.add(link.run_id);
