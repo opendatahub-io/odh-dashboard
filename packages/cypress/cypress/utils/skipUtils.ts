@@ -2,6 +2,12 @@
  * Utility functions for conditionally skipping tests based on cluster configuration.
  */
 
+import {
+  SupportedArea,
+  type SupportedAreasState,
+  type SupportedComponentFlagValue,
+} from '@odh-dashboard/plugin-core/areas';
+import { SupportedAreasStateMap } from '@odh-dashboard/internal/concepts/areas/const';
 import { getClusterArchitecture, type ClusterArchitecture } from './oc_commands/baseCommands';
 
 /** Skips the entire suite (including its setup hooks) when the cluster is ARM. */
@@ -99,4 +105,45 @@ export const skipIfBYOIDC = (
     console.log(`[SKIP] ${reason}`);
     context.skip();
   }
+};
+
+/**
+ * TEMPORARY — delete once the `unifiedProjectSelector` dev flag leaves the areas state map
+ * (tracked by epic RHAI-135387).
+ *
+ * Answers one build-time question: does this build still ship the dev flag?
+ * `true` means the flag is still declared, so the legacy project selector is still in the
+ * DOM and the legacy suites must run. `false` means it is gone and they must not.
+ *
+ * @param map - injectable for unit tests; defaults to the real areas state map.
+ */
+export const isUnifiedProjectSelectorShipped = (
+  map: SupportedAreasState = SupportedAreasStateMap,
+): boolean => {
+  // Cast on purpose: SupportedAreasState is an index signature, so TS believes this lookup
+  // is never undefined. It is, once the area entry is deleted from the state map.
+  const area = map[SupportedArea.UNIFIED_PROJECT_SELECTOR] as
+    | SupportedComponentFlagValue
+    | undefined;
+  return area?.devFlags?.includes('unifiedProjectSelector') ?? false;
+};
+
+/** `it` while the dev flag ships, `it.skip` once it is gone. */
+export const legacyIt = isUnifiedProjectSelectorShipped() ? it : it.skip;
+
+/** `describe` while the dev flag ships, `describe.skip` once it is gone. */
+export const legacyDescribe = isUnifiedProjectSelectorShipped() ? describe : describe.skip;
+
+/**
+ * Visits `path` with the unified project selector dev flag turned on.
+ * While the flag exists the query parameter is applied; once it is gone the path is visited
+ * untouched, so no call site changes on the day the flag is removed. The helper can then be
+ * deleted when it is nothing but an empty wrapper around `cy.visitWithLogin(path)`.
+ */
+export const visitWithUnifiedProjectSelector = (path: string): void => {
+  cy.visitWithLogin(
+    isUnifiedProjectSelectorShipped()
+      ? `${path}${path.includes('?') ? '&' : '?'}devFeatureFlags=unifiedProjectSelector=true`
+      : path,
+  );
 };
