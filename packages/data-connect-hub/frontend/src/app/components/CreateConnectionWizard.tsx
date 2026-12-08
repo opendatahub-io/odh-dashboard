@@ -221,6 +221,7 @@ type ConnectionDetailsStepProps = {
   namespacesError?: Error;
   isNamespaceSelectable: boolean;
   connectionTypeWarning?: { connectionTypeName: string; namespace: string };
+  unavailableConnectionTypeId?: string;
   onNamespaceChange: (namespace: string) => void;
   onConnectionNameChange: (name: string) => void;
   onDescriptionChange: (description: string) => void;
@@ -244,6 +245,7 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
   namespacesError,
   isNamespaceSelectable,
   connectionTypeWarning,
+  unavailableConnectionTypeId,
   onNamespaceChange,
   onConnectionNameChange,
   onDescriptionChange,
@@ -257,6 +259,23 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
   const { goToStepById } = useWizardContext();
   const hasInvalidName = connectionName.length > 0 && !isValidConnectionName(connectionName);
   const hasNameError = hasInvalidName || hasNameConflict;
+
+  if (unavailableConnectionTypeId) {
+    return (
+      <Form className="dch-connection-wizard-step-form">
+        <StepHeader title="Details" />
+        <Alert
+          variant="danger"
+          isInline
+          title="Connection type not available"
+          data-testid="connection-type-unavailable-alert"
+        >
+          This connection cannot be edited because its connection type is not available in this
+          project. Contact your administrator if this is unexpected.
+        </Alert>
+      </Form>
+    );
+  }
 
   return (
     <Form className="dch-connection-wizard-step-form">
@@ -1166,11 +1185,17 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         : hasSelectedConnectionType
           ? 2
           : 1;
-  const startIndex = hasResolvedSessionStartIndex
-    ? sessionStartIndex
-    : canResolveStartIndex
-      ? calculatedStartIndex
-      : 1;
+  const unavailableEditConnectionTypeId =
+    isEditing && hasConnectionTypesReady && !selectedConnectionType
+      ? formData.data_connection_type_id
+      : undefined;
+  const startIndex = isEditing
+    ? 2
+    : hasResolvedSessionStartIndex
+      ? sessionStartIndex
+      : canResolveStartIndex
+        ? calculatedStartIndex
+        : 1;
   const isFormDirty =
     selectedNamespace !== namespace ||
     !isConnectionFormDataEqual(formData, baselineFormData) ||
@@ -1237,7 +1262,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     isOpenSessionReady,
   ]);
   React.useEffect(() => {
-    if (isOpen && hasSingleConnectionType && !hasSelectedConnectionType) {
+    if (isOpen && !isEditing && hasSingleConnectionType && !hasSelectedConnectionType) {
       const autoSelectedConnectionType = connectionTypes[0];
       const defaultsForType = getConnectionTypeDefaults(autoSelectedConnectionType);
       const formDataWithAutoSelection = (current: CreateConnectionFormData) => ({
@@ -1255,6 +1280,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     hasSelectedConnectionType,
     hasSingleConnectionType,
     invalidateVerification,
+    isEditing,
     isOpen,
   ]);
   React.useEffect(() => {
@@ -1793,7 +1819,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
           <WizardStep
             name="Connection details"
             id="connection-details-step"
-            isDisabled={!hasSelectedConnectionType}
+            isDisabled={!hasSelectedConnectionType && !unavailableEditConnectionTypeId}
           >
             <ConnectionDetailsStep
               namespaces={availableNamespaces}
@@ -1808,6 +1834,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
               namespacesError={projectLoadError}
               isNamespaceSelectable={isEditing ? false : isNamespaceSelectable}
               connectionTypeWarning={connectionTypeWarning}
+              unavailableConnectionTypeId={unavailableEditConnectionTypeId}
               onNamespaceChange={handleNamespaceChange}
               onConnectionNameChange={handleConnectionNameChange}
               onDescriptionChange={handleDescriptionChange}

@@ -453,6 +453,48 @@ describe('EditConnectionWizard', () => {
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('shows an unavailable type error instead of auto-selecting another type', async () => {
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          metadata: {
+            id: '550e8400-e29b-41d4-a716-446655440099',
+            created_at: '2026-09-08T16:00:00Z',
+            updated_at: '2026-09-08T16:00:00Z',
+          },
+          resource: {
+            name: 'Unrelated type',
+            provider: 'unrelated',
+            credentials_fields: [
+              {
+                name: 'URI',
+                label: 'URI',
+                required: true,
+                type: 'string',
+                default_value: 'unrelated://default',
+              },
+            ],
+          },
+          status: { flight_ready: true },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(await screen.findByTestId('connection-type-unavailable-alert')).toBeTruthy();
+    expect(screen.queryByTestId('credential-URI')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('notifies when connection types fail to load', () => {
     mockUseConnectionTypes.mockReturnValue([[], false, new Error('type failure')]);
     render(
