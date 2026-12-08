@@ -47,6 +47,7 @@ type SubscriptionTableRowProps = {
   rowIndex: number;
   setDeleteSubscription: (subscription: MaaSSubscription) => void;
   returnTo?: string;
+  tokenLimitsLabel?: string;
   /** Read-only viewers omit the Status column. Defaults to true. */
   showStatus?: boolean;
   /** Read-only viewers omit the kebab (row actions) column. Defaults to true. */
@@ -60,6 +61,7 @@ const SubscriptionTableRow: React.FC<SubscriptionTableRowProps> = ({
   rowIndex,
   setDeleteSubscription,
   returnTo,
+  tokenLimitsLabel,
   showStatus = true,
   showActions = true,
   getSubscriptionDetailUrl = getSubscriptionViewUrl,
@@ -273,6 +275,7 @@ const SubscriptionTableRow: React.FC<SubscriptionTableRowProps> = ({
               models={subscription.modelRefs}
               testIdResource="subscription"
               showTokenLimits
+              tokenLimitsLabel={tokenLimitsLabel}
             />
           </ExpandableRowContent>
         </Td>
