@@ -178,6 +178,62 @@ func TestUpdateConnectionHandlerDoesNotPatchWhenSecretAccessDenied(t *testing.T)
 	require.False(t, patchCalled)
 }
 
+func TestUpdateConnectionHandlerCredentialsOnlyRefreshesMetadata(t *testing.T) {
+	var patchedBody map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, err := w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `","updated_at":"2026-09-08T16:00:00Z"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+				"status":{"state":"ready","updated_at":"2026-09-08T16:00:00Z"}
+			}`))
+			require.NoError(t, err)
+		case http.MethodPatch:
+			body, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal(body, &patchedBody))
+			_, err = w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `","updated_at":"2026-09-08T16:05:00Z"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+				"status":{"state":"ready","updated_at":"2026-09-08T16:00:00Z"}
+			}`))
+			require.NoError(t, err)
+		default:
+			t.Fatalf("unexpected method %s", r.Method)
+		}
+	}))
+	defer upstream.Close()
+
+	client := &authorizationTestClient{
+		allowed:    true,
+		secretData: map[string]string{"URI": "postgres://old"},
+	}
+	app := &App{
+		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: client},
+	}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"credentials":{"URI":"postgres://new"}}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, map[string]any{"name": "warehouse"}, patchedBody)
+	require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecret)
+	var envelope ConnectionResponse
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
+	require.Equal(t, "2026-09-08T16:05:00Z", envelope.Data.Metadata.UpdatedAt)
+	require.Equal(t, "ready", envelope.Data.Status.State)
+	require.Equal(t, "2026-09-08T16:00:00Z", envelope.Data.Status.UpdatedAt)
+}
+
 func TestUpdateConnectionHandlerDoesNotPatchWhenSecretUpdateFails(t *testing.T) {
 	patchCalled := false
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
