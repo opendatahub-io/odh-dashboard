@@ -1034,6 +1034,9 @@ func TestModelNameForCodeExport(t *testing.T) {
 		{"llama3.2:3b", "llama3.2:3b"},
 		{"genai-bff-proxy/llama-32-1b-instruct", "llama-32-1b-instruct"},
 		{"genai-bff-proxy/maas-publishers/test/models/gemini-proxy", "publishers/test/models/gemini-proxy"},
+		{"genai-bff-proxy/maas-llama", "llama"},
+		{"genai-bff-proxy/maas-vllm-inference-2/llama-2-7b-chat", "llama-2-7b-chat"},
+		{"maas-llama", "maas-llama"}, // literal id — maas- is only a discriminator inside the passthrough provider
 		{"genai-bff-proxy/publishers/test/models/gemini-proxy", "publishers/test/models/gemini-proxy"},
 		{"publishers/test/models/gemini-proxy", "publishers/test/models/gemini-proxy"},
 	}

@@ -90,16 +90,21 @@ func (app *App) generatePythonCode(config models.CodeExportRequest, namespace st
 // View Code scripts are intended to run against a user's own OGX instance,
 // so the dashboard's internal routing prefixes — the genai-bff-proxy
 // passthrough provider, its maas- discriminator, and the vllm-inference-N /
-// maas-vllm-inference-N providers — are stripped. Everything else, including
+// maas-vllm-inference-N providers — are stripped. The maas- discriminator is
+// only stripped from passthrough-provider ids: a literal id that merely
+// starts with maas- is left unchanged. Everything else, including
 // slash-delimited catalog ids such as "publishers/<org>/models/<model>",
 // is left unchanged.
 // "vllm-inference-1/deepseek-r1" -> "deepseek-r1"
 // "maas-vllm-inference-2/llama-2-7b-chat" -> "llama-2-7b-chat"
+// "genai-bff-proxy/maas-llama" -> "llama"
 // "genai-bff-proxy/publishers/test/models/gemini-proxy" -> "publishers/test/models/gemini-proxy"
-// "llama-32-1b-instruct" is left unchanged.
+// "maas-llama" and "llama-32-1b-instruct" are left unchanged.
 func modelNameForCodeExport(model string) string {
-	model = strings.TrimPrefix(model, constants.PassthroughProviderID+"/")
-	model = strings.TrimPrefix(model, constants.MaaSProviderPrefix)
+	if passthrough, ok := strings.CutPrefix(model, constants.PassthroughProviderID+"/"); ok {
+		// maas- is the MaaS routing discriminator inside the passthrough provider
+		model = strings.TrimPrefix(passthrough, constants.MaaSProviderPrefix)
+	}
 
 	if rest, ok := modelAfterNumberedProvider(model, "maas-vllm-inference-"); ok {
 		return rest
