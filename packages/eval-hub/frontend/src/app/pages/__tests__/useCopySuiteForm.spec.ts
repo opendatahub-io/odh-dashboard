@@ -160,6 +160,92 @@ beforeEach(() => {
   });
 });
 
+describe('useCopySuiteForm unsaved changes', () => {
+  it.each(['create', 'copy', 'edit'] as const)(
+    'should initialize %s mode pristine',
+    async (mode) => {
+      const { result } = renderForm({
+        mode,
+        sourceCollection: mode === 'create' ? undefined : sourceCollection,
+      });
+      await waitFor(() => expect(result.current.suiteName).toBeDefined());
+      expect(result.current.isDirty).toBe(false);
+    },
+  );
+
+  it.each([
+    ['name', (form: ReturnType<typeof useCopySuiteForm>) => form.setSuiteName('Edited')],
+    [
+      'description',
+      (form: ReturnType<typeof useCopySuiteForm>) => form.setSuiteDescription('Edited'),
+    ],
+    [
+      'benchmark',
+      (form: ReturnType<typeof useCopySuiteForm>) => form.updateBenchmark(0, 'threshold', 42),
+    ],
+    [
+      'selection',
+      (form: ReturnType<typeof useCopySuiteForm>) =>
+        form.applyBenchmarkSelection(['provider-two:benchmark-two']),
+    ],
+  ] as const)('should protect an edit to %s', async (_field, edit) => {
+    const { result } = renderForm();
+    expect(result.current.isDirty).toBe(false);
+    await act(async () => edit(result.current));
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  it('should clear protection after reverting an edit', async () => {
+    const { result } = renderForm();
+    const name = result.current.suiteName;
+    await act(async () => result.current.setSuiteName('Edited'));
+    expect(result.current.isDirty).toBe(true);
+    await act(async () => result.current.setSuiteName(name));
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  it.each([{ selectedKeys: [] }, { selectedKeys: ['missing-provider:missing-benchmark'] }])(
+    'should protect clearing a pristine edit selection with $selectedKeys',
+    async ({ selectedKeys }) => {
+      const { result } = renderForm({ mode: 'edit' });
+      expect(result.current.benchmarks).not.toHaveLength(0);
+      expect(result.current.isDirty).toBe(false);
+
+      await act(async () => result.current.applyBenchmarkSelection(selectedKeys));
+
+      expect(result.current.benchmarks).toHaveLength(0);
+      expect(result.current.isDirty).toBe(true);
+    },
+  );
+
+  it.each([{ selectedKeys: [] }, { selectedKeys: ['missing-provider:missing-benchmark'] }])(
+    'should clear protection when restoring an empty create selection with $selectedKeys',
+    async ({ selectedKeys }) => {
+      const { result } = renderForm({ mode: 'create', sourceCollection: undefined });
+      await act(async () => result.current.applyBenchmarkSelection(['provider-one:benchmark-one']));
+      expect(result.current.isDirty).toBe(true);
+
+      await act(async () => result.current.applyBenchmarkSelection(selectedKeys));
+
+      expect(result.current.benchmarks).toHaveLength(0);
+      expect(result.current.isDirty).toBe(false);
+    },
+  );
+
+  it('should retain protection for other edits when restoring an empty selection', async () => {
+    const { result } = renderForm({ mode: 'create', sourceCollection: undefined });
+    await act(async () => {
+      result.current.setSuiteName('My collection');
+      result.current.applyBenchmarkSelection(['provider-one:benchmark-one']);
+    });
+
+    await act(async () => result.current.applyBenchmarkSelection([]));
+
+    expect(result.current.benchmarks).toHaveLength(0);
+    expect(result.current.isDirty).toBe(true);
+  });
+});
+
 describe('createBenchmarkFromKey', () => {
   it('should initialize provider benchmark runtime parameter defaults', () => {
     const benchmark = createBenchmarkFromKey('provider-one:benchmark-one', [

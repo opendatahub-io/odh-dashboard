@@ -85,7 +85,7 @@ overrides:
 packageExtensionsChecksum: sha256-hLvuOjZrnN6DVom7ZZs0ECq6ilYxfqqOF8Okd4MaJNk=
 
 patchedDependencies:
-  monaco-types@0.1.2: 8feac7becacf5b8d8a21df72f035e5d4a27f1285e958604b4cc237872a5a1f24
+  monaco-types@0.1.2: 077c2a8ef21d8c978426a6868c5794c882dd8a761e87b1480aecf282dcf5e65c
   monaco-worker-manager@2.0.1: adf99d9ba0e9ce0535be6cec1a00941d5fa223505db5facca0861edf69593d43
 
 importers:
@@ -1093,6 +1093,9 @@ importers:
       '@patternfly/react-code-editor':
         specifier: 6.7.0
         version: 6.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@patternfly/react-component-groups':
+        specifier: ~6.7.0
+        version: 6.7.0(@patternfly/react-drag-drop@6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@patternfly/react-core':
         specifier: 6.7.0
         version: 6.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -30024,15 +30027,15 @@ snapshots:
 
   monaco-languageserver-types@0.4.1:
     dependencies:
-      monaco-types: 0.1.2(patch_hash=8feac7becacf5b8d8a21df72f035e5d4a27f1285e958604b4cc237872a5a1f24)
+      monaco-types: 0.1.2(patch_hash=077c2a8ef21d8c978426a6868c5794c882dd8a761e87b1480aecf282dcf5e65c)
       vscode-languageserver-protocol: 3.18.5
       vscode-uri: 3.2.0
 
   monaco-marker-data-provider@1.2.5:
     dependencies:
-      monaco-types: 0.1.2(patch_hash=8feac7becacf5b8d8a21df72f035e5d4a27f1285e958604b4cc237872a5a1f24)
+      monaco-types: 0.1.2(patch_hash=077c2a8ef21d8c978426a6868c5794c882dd8a761e87b1480aecf282dcf5e65c)
 
-  monaco-types@0.1.2(patch_hash=8feac7becacf5b8d8a21df72f035e5d4a27f1285e958604b4cc237872a5a1f24): {}
+  monaco-types@0.1.2(patch_hash=077c2a8ef21d8c978426a6868c5794c882dd8a761e87b1480aecf282dcf5e65c): {}
 
   monaco-worker-manager@2.0.1(patch_hash=adf99d9ba0e9ce0535be6cec1a00941d5fa223505db5facca0861edf69593d43)(monaco-editor@0.56.0):
     dependencies:
@@ -30045,7 +30048,7 @@ snapshots:
       monaco-editor: 0.56.0
       monaco-languageserver-types: 0.4.1
       monaco-marker-data-provider: 1.2.5
-      monaco-types: 0.1.2(patch_hash=8feac7becacf5b8d8a21df72f035e5d4a27f1285e958604b4cc237872a5a1f24)
+      monaco-types: 0.1.2(patch_hash=077c2a8ef21d8c978426a6868c5794c882dd8a761e87b1480aecf282dcf5e65c)
       monaco-worker-manager: 2.0.1(patch_hash=adf99d9ba0e9ce0535be6cec1a00941d5fa223505db5facca0861edf69593d43)(monaco-editor@0.56.0)
       path-browserify: 1.0.1
       prettier: 3.9.6
