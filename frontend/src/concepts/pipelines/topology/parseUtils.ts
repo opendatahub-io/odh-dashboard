@@ -18,7 +18,7 @@ import {
 } from '#~/concepts/pipelines/kfTypes';
 import { Artifact, Event, Execution } from '#~/third_party/mlmd';
 import { LinkedArtifact } from '#~/concepts/pipelines/apiHooks/mlmd/types';
-import { getArtifactNameFromEvent } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
+import { getArtifactNameFromEvent } from '#~/pages/pipelines/global/experiments/executions/utils';
 import { PipelineTaskInputOutput, PipelineTaskRunStatus } from './pipelineTaskTypes';
 
 export const composeArtifactType = (data: InputOutputArtifactType): string =>

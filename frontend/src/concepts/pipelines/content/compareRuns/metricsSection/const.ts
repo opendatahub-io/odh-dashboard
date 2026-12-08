@@ -3,6 +3,7 @@ export enum MetricSectionTabLabels {
   CONFUSION_MATRIX = 'Confusion matrix',
   ROC_CURVE = 'ROC curve',
   MARKDOWN = 'Markdown',
+  HTML = 'HTML',
 }
 
 export enum MetricsType {
