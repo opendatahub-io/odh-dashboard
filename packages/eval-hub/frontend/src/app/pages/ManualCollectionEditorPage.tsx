@@ -39,6 +39,7 @@ import {
   type CuratedEvaluationTarget,
 } from '~/app/curatedSuiteConfig';
 import ContextBreadcrumb from '~/app/components/ContextBreadcrumb';
+import EvalHubFormProjectChangeHandler from '~/app/components/EvalHubFormProjectChangeHandler';
 import StartEvaluationRunModal from '~/app/components/StartEvaluationRunModal';
 import CopySuiteBenchmarkSelectionStep from '~/app/components/CopySuiteBenchmarkSelectionStep';
 import CopySuiteBenchmarksStep from '~/app/pages/CopySuiteBenchmarksStep';
@@ -488,6 +489,7 @@ const ManualCollectionEditorPage: React.FC<ManualCollectionEditorPageProps> = ({
           className="evalhub-copy-suite-page__section"
         >
           <FormProvider {...form.form}>
+            <EvalHubFormProjectChangeHandler isDirty={form.isDirty && !isRunModalOpen} />
             <div
               id="copy-suite-editor"
               className="evalhub-copy-suite-page__editor"
@@ -516,6 +518,7 @@ const ManualCollectionEditorPage: React.FC<ManualCollectionEditorPageProps> = ({
           {isRunModalOpen && (isCreateMode || pendingCollection) ? (
             <StartEvaluationRunModal
               isOpen={isRunModalOpen}
+              hasUnsavedParentChanges={form.isDirty}
               onClose={() => setIsRunModalOpen(false)}
               namespace={namespace}
               collection={pendingCollection}
