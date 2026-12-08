@@ -287,7 +287,7 @@ describe('PipelineRunTable', () => {
       const mockedColumns = jest.mocked(useMetricColumns);
       const original = mockedColumns.getMockImplementation();
       mockedColumns.mockImplementation(() => ({
-        runs: [{ ...failedRun, metrics: [] }],
+        runs: [{ ...failedRun, metrics: [], modelRegistered: false }],
         metricsColumnNames: [],
         runArtifactsLoaded: true,
         runArtifactsError: undefined,
