@@ -357,9 +357,10 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       });
       renderWizard();
 
-      expect(jest.mocked(useFormYamlResources)).toHaveBeenLastCalledWith(
-        isAutoFallback ? existingDeployment : undefined,
-      );
+      expect(jest.mocked(useFormYamlResources)).toHaveBeenLastCalledWith({
+        existingDeployment: isAutoFallback ? existingDeployment : undefined,
+        defaultNamespace: 'test-project',
+      });
     },
   );
 
