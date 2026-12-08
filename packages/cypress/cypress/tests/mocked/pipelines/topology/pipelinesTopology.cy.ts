@@ -783,7 +783,8 @@ describe('Pipeline topology', () => {
       pipelineRunDetails.findGroupToggle('for-loop-2').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
       expectNoDrawerFocusTimer(() => {
-        pipelineRunDetails.findTaskNode('simple-task').click();
+        // Nested DAG tasks are scoped (`for-loop-2~simple-task`); the label stays simple-task.
+        pipelineRunDetails.findTaskNode('for-loop-2~simple-task').click();
         pipelineRunDetails.findDrawerTaskTitle().should('exist');
         pipelineRunDetails.findGroupToggle('for-loop-2').focus();
         cy.press(Cypress.Keyboard.Keys.ENTER);
@@ -1004,6 +1005,8 @@ describe('Pipeline topology', () => {
           { path: { namespace: projectId, serviceName: 'dspa', runId: failedRunId } },
           mockFailedRun,
         );
+        // The page stays on the task-load error until ListTasks for this run id resolves.
+        interceptRunTasks(projectId, failedRunId, irisPipelineTasks(failedRunId));
       });
 
       it('shows success notification after retrying a failed run', () => {
@@ -1395,51 +1398,42 @@ describe('Pipeline topology', () => {
     });
 
     it('should handle log retrieval errors (404, 500)', () => {
-      const mockPod = () =>
+      const podName = 'iris-training-pipeline-v4zp7-2757091352';
+      const openLogs = (
+        alias: string,
+        statusCode: number,
+        body: ReturnType<typeof mock404Error>,
+      ) => {
+        pipelineRunDetails.visit(projectId, mockRun.run_id);
+        pipelineRunDetails.findTaskNode('create-dataset').click();
+
         cy.interceptK8s(
           PodModel,
           mockPipelinePodK8sResource({
             namespace: projectId,
-            name: 'iris-training-pipeline-v4zp7-2757091352',
+            name: podName,
             isPending: false,
           }),
         );
+        cy.interceptK8s(
+          {
+            model: PodModel,
+            path: 'log',
+            name: podName,
+            ns: projectId,
+            queryParams: { container: 'step-main', tailLines: '500' },
+          },
+          { statusCode, body },
+        ).as(alias);
 
-      // 404 pod not found
-      mockPod();
-      cy.interceptK8s(
-        {
-          model: PodModel,
-          path: 'log',
-          name: 'iris-training-pipeline-v4zp7-2757091352',
-          ns: projectId,
-          queryParams: { container: 'step-main', tailLines: '500' },
-        },
-        { statusCode: 404, body: mock404Error({}) },
-      ).as('logs404');
+        pipelineRunDetails.findRightDrawer().findRightDrawerLogsTab().click();
+        cy.wait(`@${alias}`);
+        pipelineRunDetails.findLogs().should('be.visible');
+        pipelineRunDetails.findLogsSuccessAlert().should('not.exist');
+      };
 
-      navigateToLogsTab();
-      cy.wait('@logs404');
-      pipelineRunDetails.findLogs().should('be.visible');
-      pipelineRunDetails.findLogsSuccessAlert().should('not.exist');
-
-      // 500 server error
-      mockPod();
-      cy.interceptK8s(
-        {
-          model: PodModel,
-          path: 'log',
-          name: 'iris-training-pipeline-v4zp7-2757091352',
-          ns: projectId,
-          queryParams: { container: 'step-main', tailLines: '500' },
-        },
-        { statusCode: 500, body: mock500Error({}) },
-      ).as('logs500');
-
-      navigateToLogsTab();
-      cy.wait('@logs500');
-      pipelineRunDetails.findLogs().should('be.visible');
-      pipelineRunDetails.findLogsSuccessAlert().should('not.exist');
+      openLogs('logs404', 404, mock404Error({}));
+      openLogs('logs500', 500, mock500Error({}));
     });
 
     it('should handle empty and malformed log data', () => {
