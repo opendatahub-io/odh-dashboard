@@ -293,6 +293,7 @@ describe('ConnectionsTab', () => {
         'get:data-connection-types',
         'update:data-connections',
         'get:secrets',
+        'update:secrets',
       ]);
     },
   );
@@ -918,6 +919,29 @@ describe('ConnectionsTab', () => {
     expect(
       screen.getByText(
         'This action requires the get permission on data-connection-types. To request permission, contact your administrator.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(editItem);
+    expect(screen.queryByTestId('mock-edit-connection-wizard')).toBeNull();
+  });
+
+  it('disables editing when the user cannot update secrets', async () => {
+    const user = userEvent.setup();
+    mockUseConnectionAccess.mockImplementation((_namespace, verb, resource) => ({
+      isAllowed: !(verb === 'update' && resource === 'secrets'),
+      loaded: true,
+    }));
+    renderConnectionsTab({ namespace: 'test-project' });
+
+    await user.click(screen.getByRole('button', { name: 'Actions for warehouse' }));
+    const editItem = screen.getByRole('menuitem', { name: 'Edit' });
+    expect(editItem.getAttribute('aria-disabled')).toBe('true');
+
+    await user.hover(editItem);
+    expect(
+      screen.getByText(
+        'This action requires the update permission on secrets. To request permission, contact your administrator.',
       ),
     ).toBeTruthy();
 

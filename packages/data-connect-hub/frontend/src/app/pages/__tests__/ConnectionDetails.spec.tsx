@@ -499,6 +499,30 @@ describe('ConnectionDetails', () => {
     expect(screen.queryByRole('heading', { name: 'Edit connection' })).toBeNull();
   });
 
+  it('disables editing when the user cannot update secrets', async () => {
+    const user = userEvent.setup();
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+    mockUseConnectionAccess.mockImplementation((_namespace, verb, resource) => ({
+      isAllowed: !(verb === 'update' && resource === 'secrets'),
+      loaded: true,
+    }));
+
+    renderDetails();
+    await user.click(screen.getByTestId('connection-actions-toggle'));
+    const editItem = screen.getByRole('menuitem', { name: 'Edit' });
+    expect(editItem.getAttribute('aria-disabled')).toBe('true');
+
+    await user.hover(editItem);
+    expect(
+      screen.getByText(
+        'This action requires the update permission on secrets. To request permission, contact your administrator.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(editItem);
+    expect(screen.queryByRole('heading', { name: 'Edit connection' })).toBeNull();
+  });
+
   it('deletes the connection from the header actions menu', async () => {
     const user = userEvent.setup();
     const deleteRequest = jest.fn(() => Promise.resolve());

@@ -95,15 +95,25 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
     'get',
     'secrets',
   );
+  const { isAllowed: canUpdateSecrets, loaded: updateSecretsAccessLoaded } = useConnectionAccess(
+    namespace,
+    'update',
+    'secrets',
+  );
   const { isAllowed: canReadTypes, loaded: typesAccessLoaded } = useConnectionAccess(
     namespace,
     'get',
     'data-connection-types',
   );
   const isVerifyAccessDisabled = !canVerifyConnection || !verifyAccessLoaded;
-  const isEditAccessLoaded = updateAccessLoaded && secretsAccessLoaded && typesAccessLoaded;
+  const isEditAccessLoaded =
+    updateAccessLoaded && secretsAccessLoaded && updateSecretsAccessLoaded && typesAccessLoaded;
   const isEditAccessDisabled =
-    !isEditAccessLoaded || !canUpdateConnection || !canReadSecrets || !canReadTypes;
+    !isEditAccessLoaded ||
+    !canUpdateConnection ||
+    !canReadSecrets ||
+    !canUpdateSecrets ||
+    !canReadTypes;
   const [namespaces] = useNamespaces();
   const [connection, loaded, loadError, refresh] = useConnection(namespace, connectionId);
   const [verifying, setVerifying] = React.useState(false);
@@ -266,7 +276,9 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
                             ? getConnectionAccessTooltip('update')
                             : !canReadSecrets
                               ? getConnectionAccessTooltip('get', 'secrets')
-                              : getConnectionAccessTooltip('get', 'data-connection-types'),
+                              : !canUpdateSecrets
+                                ? getConnectionAccessTooltip('update', 'secrets')
+                                : getConnectionAccessTooltip('get', 'data-connection-types'),
                       }
                     : undefined
                 }

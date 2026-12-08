@@ -96,10 +96,20 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
     'get',
     'secrets',
   );
+  const { isAllowed: canUpdateSecrets, loaded: updateSecretsAccessLoaded } = useConnectionAccess(
+    namespace,
+    'update',
+    'secrets',
+  );
   const isVerifyAccessDisabled = !canVerifyConnection || !verifyAccessLoaded;
-  const isEditAccessLoaded = updateAccessLoaded && secretsAccessLoaded && typesAccessLoaded;
+  const isEditAccessLoaded =
+    updateAccessLoaded && secretsAccessLoaded && updateSecretsAccessLoaded && typesAccessLoaded;
   const isEditAccessDisabled =
-    !isEditAccessLoaded || !canUpdateConnection || !canReadSecrets || !canReadTypes;
+    !isEditAccessLoaded ||
+    !canUpdateConnection ||
+    !canReadSecrets ||
+    !canUpdateSecrets ||
+    !canReadTypes;
   const [connections, loaded, error, refresh] = useConnections(namespace, isActive, {
     resolveConnectionTypes: typesAccessLoaded && canReadTypes,
     enabled: typesAccessLoaded,
@@ -644,10 +654,12 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                                         ? getConnectionAccessTooltip('update')
                                         : !canReadSecrets
                                           ? getConnectionAccessTooltip('get', 'secrets')
-                                          : getConnectionAccessTooltip(
-                                              'get',
-                                              'data-connection-types',
-                                            ),
+                                          : !canUpdateSecrets
+                                            ? getConnectionAccessTooltip('update', 'secrets')
+                                            : getConnectionAccessTooltip(
+                                                'get',
+                                                'data-connection-types',
+                                              ),
                                   }
                                 : undefined
                             }
