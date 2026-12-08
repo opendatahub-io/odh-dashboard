@@ -3,7 +3,11 @@ import { Button, Content, Flex, FlexItem, Grid, GridItem } from '@patternfly/rea
 import { ExpandableRowContent, Table, Tbody, Tr, Td } from '@patternfly/react-table';
 import { Link } from 'react-router-dom';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
-import { ModelOverviewSubscription, ModelOverviewPolicy } from '~/app/types/subscriptions';
+import {
+  ModelOverviewSubscription,
+  ModelOverviewPolicy,
+  ModelSubscriptionRef,
+} from '~/app/types/subscriptions';
 import { URL_PREFIX } from '~/app/utilities/const';
 import { useGovernanceResourceAffectedModels } from '~/app/hooks/useGovernanceAffectedModels';
 import PhaseLabel from '~/app/shared/Phase/PhaseLabel';
@@ -27,9 +31,27 @@ import { hasHighlightedGroup } from './utils';
 import GroupChips from './GroupChips';
 import styles from './ExpandedModelContent.module.scss';
 
-const OVERVIEW_LINK_STATE = {
-  returnTo: `${URL_PREFIX}/maas-governance/overview`,
+/** Link state built from the section's return target so resource links return to the originating view. */
+const buildLinkState = (returnTo: string) => ({
+  returnTo,
   breadcrumbLabel: 'MaaS governance',
+});
+
+/** Counts rendered model-ref labels so colliding labels can be disambiguated with their namespace and name. */
+const countModelRefLabels = (
+  subscriptions: Array<{ modelRefs?: ModelSubscriptionRef[] }>,
+): { byLabel: Map<string, number>; byLabelAndNamespace: Map<string, number> } => {
+  const byLabel = new Map<string, number>();
+  const byLabelAndNamespace = new Map<string, number>();
+  subscriptions.forEach((sub) =>
+    sub.modelRefs?.forEach((ref) => {
+      const label = ref.displayName ?? ref.name;
+      byLabel.set(label, (byLabel.get(label) ?? 0) + 1);
+      const pairKey = `${label}/${ref.namespace}`;
+      byLabelAndNamespace.set(pairKey, (byLabelAndNamespace.get(pairKey) ?? 0) + 1);
+    }),
+  );
+  return { byLabel, byLabelAndNamespace };
 };
 
 const toggleExpandedItem = (prev: Set<string>, name: string): Set<string> => {
@@ -95,6 +117,7 @@ const ExpandableItem: React.FC<ExpandableItemProps> = ({
   lastTransitionTime,
 }) => {
   const trackEvent = useTrackEvent();
+  const instanceId = React.useId();
   const { affectedModels, overviewLoaded } = useGovernanceResourceAffectedModels(
     name,
     phase,
@@ -110,7 +133,17 @@ const ExpandableItem: React.FC<ExpandableItemProps> = ({
       <Table aria-label={ariaLabel} borders={false} variant="compact">
         <Tbody isExpanded={isExpanded}>
           <Tr>
-            <Td expand={{ rowIndex, isExpanded, onToggle }} />
+            <Td
+              expand={{
+                rowIndex,
+                isExpanded,
+                onToggle,
+                // Every nested table restarts rowIndex at zero, and a resource
+                // can appear in several group rows; the instance id keeps each
+                // toggle's identity distinct across repeated resources
+                expandId: `expandable-item-toggle-${resourceType}-${name}-${instanceId}`,
+              }}
+            />
             <Td>
               <Flex justifyContent={{ default: 'justifyContentSpaceBetween' }}>
                 <FlexItem>
@@ -215,8 +248,10 @@ const SectionEmptyState: React.FC<EmptyStateProps> = ({ title, subtitle }) => (
   </div>
 );
 
+type ExpandedSubject = 'model' | 'group';
+
 type SubscriptionsSectionProps = {
-  subscriptions: ModelOverviewSubscription[];
+  subscriptions: Array<ModelOverviewSubscription & { modelRefs?: ModelSubscriptionRef[] }>;
   expandedSubs: Set<string>;
   onToggleSub: (name: string) => void;
   onToggleAll: () => void;
@@ -224,6 +259,7 @@ type SubscriptionsSectionProps = {
   setHighlightedGroup: (group: string | null) => void;
   returnTo: string;
   onGroupSelect: (group: string) => void;
+  subject: ExpandedSubject;
 };
 
 const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
@@ -235,6 +271,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
   setHighlightedGroup,
   returnTo,
   onGroupSelect,
+  subject,
 }) => {
   const trackEvent = useTrackEvent();
   const allExpanded =
@@ -242,6 +279,8 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
     subscriptions.every((sub) =>
       isEffectivelyExpanded(sub.name, sub.groups, expandedSubs, highlightedGroup),
     );
+
+  const modelRefLabelCounts = countModelRefLabels(subscriptions);
 
   return (
     <>
@@ -255,7 +294,11 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
       {subscriptions.length === 0 ? (
         <SectionEmptyState
           title="No subscriptions"
-          subtitle="To make this model callable through the MaaS API gateway and to configure rate limits, add this model to a subscription."
+          subtitle={
+            subject === 'group'
+              ? 'To make the models in this group callable through the MaaS API gateway and to configure rate limits, add them to a subscription.'
+              : 'To make this model callable through the MaaS API gateway and to configure rate limits, add this model to a subscription.'
+          }
         />
       ) : (
         subscriptions.map((sub, index) => {
@@ -274,7 +317,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                   resourceStatus: sub.phase ?? '',
                 } satisfies MaaSSettingsDetailsViewedProperties)
               }
-              linkState={OVERVIEW_LINK_STATE}
+              linkState={buildLinkState(returnTo)}
               returnTo={returnTo}
               phase={sub.phase}
               resourceType={PhaseResourceType.SUBSCRIPTION}
@@ -296,9 +339,31 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
             >
               <Content className="pf-v6-u-mb-sm" data-testid="expandable-item-token-limits">
                 <strong className="pf-v6-u-mr-md">Token rate limit</strong>
-                {sub.unlimited === true
-                  ? 'Unlimited'
-                  : formatTokenLimits(sub.tokenRateLimits ?? [])}
+                {sub.modelRefs?.length
+                  ? // Group rows carry per-model limits on their model refs
+                    sub.modelRefs.map((ref) => {
+                      const label = ref.displayName ?? ref.name;
+                      // Disambiguate colliding labels: same label and namespace
+                      // also appends the resource name, otherwise just the namespace
+                      const text =
+                        (modelRefLabelCounts.byLabelAndNamespace.get(`${label}/${ref.namespace}`) ??
+                          0) > 1
+                          ? `${label} (${ref.namespace}/${ref.name})`
+                          : (modelRefLabelCounts.byLabel.get(label) ?? 0) > 1
+                            ? `${label} (${ref.namespace})`
+                            : label;
+                      return (
+                        <span key={`${ref.namespace}/${ref.name}`} className="pf-v6-u-mr-md">
+                          {text}:{' '}
+                          {ref.unlimited === true
+                            ? 'Unlimited'
+                            : formatTokenLimits(ref.tokenRateLimits)}
+                        </span>
+                      );
+                    })
+                  : sub.unlimited === true
+                    ? 'Unlimited'
+                    : formatTokenLimits(sub.tokenRateLimits ?? [])}
               </Content>
               <GroupChips
                 groups={sub.groups ?? []}
@@ -323,6 +388,7 @@ type PoliciesSectionProps = {
   setHighlightedGroup: (group: string | null) => void;
   returnTo: string;
   onGroupSelect: (group: string) => void;
+  subject: ExpandedSubject;
 };
 
 const PoliciesSection: React.FC<PoliciesSectionProps> = ({
@@ -334,6 +400,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
   setHighlightedGroup,
   returnTo,
   onGroupSelect,
+  subject,
 }) => {
   const trackEvent = useTrackEvent();
   const allExpanded =
@@ -354,7 +421,11 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
       {policies.length === 0 ? (
         <SectionEmptyState
           title="No authorization policies"
-          subtitle="To authorize users to access this model, create and assign an authorization policy."
+          subtitle={
+            subject === 'group'
+              ? 'To authorize users to access the models in this group, create and assign an authorization policy.'
+              : 'To authorize users to access this model, create and assign an authorization policy.'
+          }
         />
       ) : (
         policies.map((policy, index) => {
@@ -373,7 +444,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                   resourceStatus: policy.phase ?? '',
                 } satisfies MaaSSettingsDetailsViewedProperties)
               }
-              linkState={OVERVIEW_LINK_STATE}
+              linkState={buildLinkState(returnTo)}
               phase={policy.phase}
               resourceType={PhaseResourceType.AUTHPOLICY}
               rowIndex={index}
@@ -408,15 +479,17 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
 };
 
 type ExpandedModelContentProps = {
-  subscriptions: ModelOverviewSubscription[];
+  subscriptions: Array<ModelOverviewSubscription & { modelRefs?: ModelSubscriptionRef[] }>;
   policies: ModelOverviewPolicy[];
   returnTo: string;
+  subject?: ExpandedSubject;
 };
 
 const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
   subscriptions,
   policies,
   returnTo,
+  subject = 'model',
 }) => {
   const trackEvent = useTrackEvent();
   const [expandedSubs, setExpandedSubs] = React.useState<Set<string>>(new Set());
@@ -494,6 +567,7 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
           setHighlightedGroup={setHighlightedGroup}
           returnTo={returnTo}
           onGroupSelect={onGroupSelect}
+          subject={subject}
         />
       </GridItem>
       <GridItem span={6}>
@@ -506,6 +580,7 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
           setHighlightedGroup={setHighlightedGroup}
           returnTo={returnTo}
           onGroupSelect={onGroupSelect}
+          subject={subject}
         />
       </GridItem>
     </Grid>
