@@ -1,3 +1,4 @@
+import { load } from 'js-yaml';
 import { getClusterAppsDomain } from './baseCommands';
 import type { CommandLineResult } from '../../types';
 import { Path } from '../../types';
@@ -442,8 +443,40 @@ export const createExternalProviderSecret = (
   projectName: string,
   resourceName: string,
   fixturePath = 'resources/maas/ExternalProviderSecret.yaml',
-): Cypress.Chainable<CommandLineResult> =>
-  applyExternalModelsFixture('Secret', projectName, resourceName, fixturePath);
+  apiKey?: string,
+): Cypress.Chainable<CommandLineResult> => {
+  if (apiKey === undefined) {
+    return applyExternalModelsFixture('Secret', projectName, resourceName, fixturePath);
+  }
+
+  const project = assertValidK8sNamespace(projectName);
+  const name = assertValidK8sLabel(resourceName, 'secret name');
+  return cy.fixture(fixturePath, 'utf8').then((template: string) => {
+    const rendered = replacePlaceholdersInYaml(template, {
+      PROJECT_NAME: project,
+      RESOURCE_NAME: name,
+    });
+    const secret = load(rendered) as { stringData?: Record<string, string> };
+    secret.stringData = { ...secret.stringData, 'api-key': apiKey };
+    // The release branch's OCI task writes private JSON files and tracks them for cleanup.
+    return cy.task<string>('createOCISecretFile', secret, { log: false }).then((filePath) => {
+      const quotedPath = `'${filePath.replace(/'/g, `'\\''`)}'`;
+      return cy
+        .exec(`oc apply -f ${quotedPath} >/dev/null 2>&1`, {
+          failOnNonZeroExit: false,
+          log: false,
+        })
+        .then((result) =>
+          cy.task('deleteOCISecretFile', filePath, { log: false }).then(() => {
+            if (result.exitCode !== 0) {
+              throw new Error(`Unable to apply external provider Secret ${name} in ${project}.`);
+            }
+            return result;
+          }),
+        );
+    });
+  });
+};
 
 export function checkSecretExists(
   projectName: string,
