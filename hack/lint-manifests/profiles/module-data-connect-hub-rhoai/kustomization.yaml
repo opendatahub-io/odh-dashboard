@@ -41,14 +41,9 @@ patches:
       kind: RoleBinding
       name: odh-dashboard-data-connect-hub-rhoai-gateway-discovery
     patch: |-
-      apiVersion: rbac.authorization.k8s.io/v1
-      kind: RoleBinding
-      metadata:
-        name: odh-dashboard-data-connect-hub-rhoai-gateway-discovery
-      subjects:
-        - kind: ServiceAccount
-          name: odh-dashboard-data-connect-hub-ui
-          namespace: redhat-ods-applications
+      - op: add
+        path: /subjects/0/namespace
+        value: redhat-ods-applications
   - target:
       group: rbac.authorization.k8s.io
       version: v1
