@@ -151,6 +151,28 @@ export const createRoleBindingIfMissing = async (
     return Promise.reject(e);
   });
 
+/**
+ * The secrets that hold a deployment's tokens, one per entry and in the same order. An entry with
+ * a `k8sName` is a saved secret and keeps that name; the others are named after their display
+ * name.
+ *
+ * @param savedSecrets when set, a saved secret is returned as it is saved instead of assembled,
+ * which tells it apart (`isExistingResource`) from the secrets that are still to be created
+ */
+export const assembleTokenSecrets = (
+  tokenAuthData: TokenAuthEntry[],
+  deploymentName: string,
+  namespace: string,
+  savedSecrets?: SecretKind[],
+): SecretKind[] => {
+  const { serviceAccountName } = getTokenNames(deploymentName, namespace);
+  return tokenAuthData.map(
+    (token) =>
+      (token.k8sName && savedSecrets?.find((secret) => secret.metadata.name === token.k8sName)) ||
+      assembleSecretSA(token.displayName, serviceAccountName, namespace, token.k8sName),
+  );
+};
+
 export const createTokenSecrets = async (
   tokenAuth: TokenAuthEntry[] | undefined,
   deployedModelName: string,
@@ -163,19 +185,27 @@ export const createTokenSecrets = async (
     return;
   }
 
-  const { serviceAccountName } = getTokenNames(deployedModelName, namespace);
-  const deletedSecrets =
-    existingSecrets
-      ?.map((secret) => secret.metadata.name)
-      .filter((token: string) => !tokenAuth.some((tokenEdit) => tokenEdit.k8sName === token)) || [];
+  const secrets = assembleTokenSecrets(tokenAuth, deployedModelName, namespace);
+  const secretNames = secrets.map((secret) => secret.metadata.name);
+  // Prevent duplicates: `default-name` and a `default name` both become `default-name` (hyphenated)
+  const sharedName = secretNames.find((name, index) => secretNames.indexOf(name) !== index);
+  if (sharedName) {
+    // todo: move to form validation
+    throw new Error(
+      `Token secret names must be unique: more than one would be saved as "${sharedName}".`,
+    );
+  }
+  const existingSecretNames = existingSecrets?.map((secret) => secret.metadata.name) ?? [];
+  const deletedSecrets = existingSecretNames.filter((name) => !secretNames.includes(name));
 
   await Promise.all<SecretKind>(
-    tokenAuth.map((token) => {
-      const secretToken = addOwnerReference(
-        assembleSecretSA(token.displayName, serviceAccountName, namespace, token.k8sName),
-        owner,
-      );
-      return token.k8sName ? replaceSecret(secretToken, opts) : createSecret(secretToken, opts);
+    secrets.map((secret, index) => {
+      const secretToken = addOwnerReference(secret, owner);
+      // A new entry can be named like a secret the deployment already has (e.g. token
+      // authentication turned off and on again): that secret is replaced, creating it would fail
+      return tokenAuth[index].k8sName || existingSecretNames.includes(secret.metadata.name)
+        ? replaceSecret(secretToken, opts)
+        : createSecret(secretToken, opts);
     }),
   );
 

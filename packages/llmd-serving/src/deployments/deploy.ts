@@ -17,7 +17,11 @@ import type {
   HardwareProfileConfig,
 } from '@odh-dashboard/hardware-profiles/shared';
 import { applyHardwareProfileConfig } from '@odh-dashboard/hardware-profiles/shared';
-import { setUpTokenAuth } from '@odh-dashboard/model-serving/concepts/auth';
+import {
+  assembleTokenSecrets,
+  isDeploymentAuthEnabled,
+  setUpTokenAuth,
+} from '@odh-dashboard/model-serving/concepts/auth';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { applyReplicas, LLMD_INFERENCE_SERVICE_HARDWARE_PROFILE_PATHS } from './hardware';
 import {
@@ -220,11 +224,12 @@ export const assembleLLMdDeployment = (
   connectionSecretName?: string, // We really need to remove this, kept for backwards compatibility
 ): LLMdDeployment => {
   const k8sName = wizardData.state.k8sNameDesc.data.k8sName.value;
+  const projectName = wizardData.state.project.projectName ?? '';
 
   const llmInferenceServiceConfig = assembleLLMInferenceServiceConfig(
     {
       deploymentName: k8sName,
-      deploymentNamespace: wizardData.state.project.projectName ?? '',
+      deploymentNamespace: projectName,
       template: isLLMInferenceServiceConfig(wizardData.state.modelServer?.data?.selection?.template)
         ? wizardData.state.modelServer.data.selection.template
         : undefined,
@@ -236,7 +241,7 @@ export const assembleLLMdDeployment = (
     modelServingPlatformId: SupportedArea.LLMD_SERVING,
     model: assembleLLMInferenceService(
       {
-        projectName: wizardData.state.project.projectName ?? '',
+        projectName,
         k8sName,
         displayName: wizardData.state.k8sNameDesc.data.name,
         description: wizardData.state.k8sNameDesc.data.description,
@@ -261,6 +266,12 @@ export const assembleLLMdDeployment = (
       false,
     ),
     server: llmInferenceServiceConfig,
+    authTokenSecrets: assembleTokenSecrets(
+      wizardData.state.tokenAuthentication.data ?? [],
+      k8sName,
+      projectName,
+      wizardData.initialData?.existingAuthTokens,
+    ),
   };
   result = applyFieldData?.(result) ?? result;
   return result;
@@ -365,16 +376,22 @@ export const deployLLMdDeployment = async (
     { dryRun, overwrite },
   );
 
-  const createTokenAuth =
-    (wizardData.tokenAuthentication.data && wizardData.tokenAuthentication.data.length > 0) ??
-    false;
+  // The tokens come from the form, the model can come from the YAML editor: with authentication
+  // turned off on it, the form's tokens aren't created and the saved ones are removed
+  const tokenAuthenticationData = isDeploymentAuthEnabled({
+    modelServingPlatformId: SupportedArea.LLMD_SERVING,
+    model: llmInferenceServiceToDeploy,
+  })
+    ? wizardData.tokenAuthentication.data
+    : [];
+  const hasTokensForAuth = !!tokenAuthenticationData && tokenAuthenticationData.length > 0;
 
   if (wizardData.canCreateRoleBindings) {
     await setUpTokenAuth(
-      wizardData.tokenAuthentication.data,
+      tokenAuthenticationData,
       llmInferenceService.metadata.name,
       llmInferenceService.metadata.namespace,
-      createTokenAuth,
+      hasTokensForAuth,
       llmInferenceService,
       'llminferenceservices',
       initialWizardData?.existingAuthTokens,

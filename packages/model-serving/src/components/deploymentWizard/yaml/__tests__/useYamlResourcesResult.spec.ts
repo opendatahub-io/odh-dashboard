@@ -1,6 +1,7 @@
 import { act } from '@testing-library/react';
 import { testHook } from '@odh-dashboard/jest-config/hooks';
 import { stringify } from 'yaml';
+import { mockCustomSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import type { WizardFormData } from '../../../../shared/types/form-data';
 import type { Deployment, ModelResourceType } from '../../../../../extension-points';
 import {
@@ -138,6 +139,58 @@ describe('useFormYamlResources', () => {
       modelServingPlatformId: 'test-platform',
       model: editedModel,
       server,
+    });
+  });
+
+  it('should preserve the form token secrets for submission and extraction after editing yaml', () => {
+    const authTokenSecrets = [
+      mockCustomSecretK8sResource({
+        name: 'my-token-test-model-sa',
+        namespace: 'test-ns',
+        data: {},
+      }),
+    ];
+    const renderResult = testHook(useFormYamlResources)();
+    act(() => {
+      renderResult.result.current.reinitYamlFromResources({ model: mockModel, authTokenSecrets });
+    });
+    const editedModel = { ...mockModel, spec: { ...mockModel.spec, replicas: 2 } };
+    act(() => {
+      renderResult.result.current.setYaml({ yaml: stringify(editedModel) });
+    });
+
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: editedModel,
+      authTokenSecrets,
+    });
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith({
+      modelServingPlatformId: 'test-platform',
+      model: editedModel,
+      authTokenSecrets,
+    });
+  });
+
+  it('should replace and clear the token secrets on reinitialization', () => {
+    const authTokenSecrets = [
+      mockCustomSecretK8sResource({
+        name: 'my-token-test-model-sa',
+        namespace: 'test-ns',
+        data: {},
+      }),
+    ];
+    const renderResult = testHook(useFormYamlResources)();
+    act(() => {
+      renderResult.result.current.reinitYamlFromResources({ model: mockModel, authTokenSecrets });
+    });
+    expect(renderResult.result.current.resources.authTokenSecrets).toBe(authTokenSecrets);
+
+    act(() => {
+      renderResult.result.current.reinitYamlFromResources({ model: mockModel });
+    });
+    expect(renderResult.result.current.resources).toStrictEqual({ model: mockModel });
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith({
+      modelServingPlatformId: 'test-platform',
+      model: mockModel,
     });
   });
 
@@ -443,6 +496,36 @@ describe('useFormToResourcesTransformer', () => {
       },
       loaded: true,
       errors: [],
+    });
+  });
+
+  it('should keep the token secrets of the assembled deployment next to the model', () => {
+    const authTokenSecrets = [
+      mockCustomSecretK8sResource({ name: 'token-test-model-sa', namespace: 'test-ns', data: {} }),
+    ];
+    mockExtensions([
+      {
+        type: 'model-serving.deployment/assemble-model-resource',
+        pluginName: 'test',
+        uid: 'test-uid',
+        properties: {
+          platform: 'test-platform',
+          isActive: true,
+          assemble: () => ({ ...mockDeployment, authTokenSecrets }),
+        },
+      },
+    ]);
+    mockUseWizardFieldApply.mockReturnValue({
+      applyAllFieldDataFn: (d: Deployment) => d,
+      applyExtensionsLoaded: true,
+      applyExtensionErrors: [],
+    });
+
+    const renderResult = testHook(useFormToResourcesTransformer)(mockFormData);
+
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: mockDeployment.model,
+      authTokenSecrets,
     });
   });
 

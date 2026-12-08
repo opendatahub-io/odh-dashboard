@@ -1,5 +1,5 @@
 import type { ToggleState } from '@odh-dashboard/ui-core';
-import type { PodKind } from '@odh-dashboard/k8s-core';
+import type { K8sResourceCommon, PodKind } from '@odh-dashboard/k8s-core';
 import {
   KUEUE_STATUSES_OVERRIDE_MODEL_DEPLOYMENT,
   type KueueWorkloadStatusWithMessage,
@@ -48,3 +48,10 @@ export const getModelDeploymentStoppedStates = (
 
 export const isModelServingStopped = (modelAnnotations?: Record<string, string>): boolean =>
   modelAnnotations?.['serving.kserve.io/stop'] === 'true';
+
+/**
+ * Whether the resource is saved on the cluster: the API server sets the `resourceVersion`, so a
+ * resource that was only assembled (e.g. from a form or YAML) doesn't have one.
+ */
+export const isExistingResource = (resource: K8sResourceCommon): boolean =>
+  !!resource.metadata?.resourceVersion;
