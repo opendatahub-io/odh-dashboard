@@ -76,10 +76,52 @@ jobs:
           KUBE_LINTER_SARIF_DIR: ${{ runner.temp }}/kube-linter
         run: make lint-manifests
 
-      - name: Upload kube-linter SARIF
+      - name: Split kube-linter SARIF uploads
+        # Code Scanning accepts at most 20 runs per upload. Keep one run per
+        # profile and split at the midpoint so the current 21 profiles fit in
+        # two uploads while remaining within the service limit for future runs.
+        if: ${{ !cancelled() && steps.lint.outputs.sarif-ready == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        id: split-sarif
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/kube-linter"
+          shopt -s nullglob
+          files=("$source"/*.sarif)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No kube-linter SARIF reports found" >&2
+            exit 1
+          fi
+          if [ "${#files[@]}" -gt 40 ]; then
+            echo "kube-linter profile count exceeds two SARIF uploads" >&2
+            exit 1
+          fi
+          midpoint=$(((${#files[@]} + 1) / 2))
+          for index in "${!files[@]}"; do
+            batch=1
+            if [ "$index" -ge "$midpoint" ]; then
+              batch=2
+            fi
+            destination="$RUNNER_TEMP/kube-linter-upload-$batch"
+            mkdir -p "$destination"
+            cp -- "${files[$index]}" "$destination/"
+          done
+          batch2_ready=false
+          if [ "${#files[@]}" -gt 1 ]; then
+            batch2_ready=true
+          fi
+          printf 'batch2-ready=%s\n' "$batch2_ready" >> "$GITHUB_OUTPUT"
+
+      - name: Upload kube-linter SARIF (batch 1)
         # Fork pull requests cannot grant security-events: write. The engine
         # sets sarif-ready after producing at least one complete profile report.
-        if: ${{ !cancelled() && steps.lint.outputs.sarif-ready == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ !cancelled() && steps.lint.outputs.sarif-ready == 'true' && steps.split-sarif.outcome == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          sarif_file: ${{ runner.temp }}/kube-linter
+          sarif_file: ${{ runner.temp }}/kube-linter-upload-1
+
+      - name: Upload kube-linter SARIF (batch 2)
+        if: ${{ !cancelled() && steps.lint.outputs.sarif-ready == 'true' && steps.split-sarif.outcome == 'success' && steps.split-sarif.outputs.batch2-ready == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/kube-linter-upload-2
