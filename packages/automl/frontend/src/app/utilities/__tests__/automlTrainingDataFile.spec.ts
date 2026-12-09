@@ -31,9 +31,17 @@ describe('automlTrainingDataFile', () => {
       ).toBe(true);
     });
 
-    it('allows text/csv MIME without matching extension in name', () => {
+    it.each(['dataset', 'report.txt'])('rejects CSV MIME without a .csv suffix: %s', (name) => {
+      expect(isAllowedTrainingDataUploadFile(new File(['a,b'], name, { type: 'text/csv' }))).toBe(
+        false,
+      );
+    });
+
+    it('allows uppercase CSV filenames with Windows MIME metadata', () => {
       expect(
-        isAllowedTrainingDataUploadFile(new File(['a,b'], 'dataset', { type: 'text/csv' })),
+        isAllowedTrainingDataUploadFile(
+          new File(['a,b'], 'report.CSV', { type: 'application/vnd.ms-excel' }),
+        ),
       ).toBe(true);
     });
 

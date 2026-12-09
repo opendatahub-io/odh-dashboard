@@ -95,6 +95,8 @@
     "./hooks/useIsNIMAvailable": "./src/hooks/useIsNIMAvailable.ts",
     "./shared/api/models": "./src/shared/api/models.ts",
     "./shared/utils/deploymentKey": "./src/shared/utils/deploymentKey.ts",
+    "./shared/utils/parseDroppingInvalid": "./src/shared/utils/parseDroppingInvalid.ts",
+    "./shared/utils/kubernetesSchemas": "./src/shared/utils/kubernetesSchemas.ts",
     "./shared/api/servingRuntimes": "./src/shared/api/servingRuntimes.ts",
     "./api/prometheus/kservePerformanceMetrics": "./src/api/prometheus/kservePerformanceMetrics.ts",
     "./__mocks__/mockInferenceServiceK8sResource": "./src/__mocks__/mockInferenceServiceK8sResource.ts",

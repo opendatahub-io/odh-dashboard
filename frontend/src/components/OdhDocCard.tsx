@@ -34,6 +34,7 @@ type OdhDocCardProps = {
   showFavorite?: boolean;
   favorite?: boolean;
   updateFavorite?: (isFavorite: boolean) => void;
+  isGlass?: boolean;
 } & React.HTMLProps<HTMLElement>;
 
 // fire an event when any resource on the Resource page is accessed
@@ -59,6 +60,7 @@ const OdhDocCard: React.FC<OdhDocCardProps> = ({
   showFavorite = true,
   favorite = false,
   updateFavorite,
+  isGlass = false,
   ...rest
 }) => {
   const [qsContext, selected] = useQuickStartCardSelected(
@@ -161,6 +163,7 @@ const OdhDocCard: React.FC<OdhDocCardProps> = ({
       data-testid={`card ${odhDoc.metadata.name}`}
       id={odhDoc.metadata.name}
       className={cardClasses}
+      isGlass={isGlass}
       {...rest}
     >
       <CardHeader

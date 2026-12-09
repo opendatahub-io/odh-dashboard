@@ -63,6 +63,10 @@ class CreateEvaluationPage {
     return cy.findByTestId('copy-suite-next-select-benchmarks');
   }
 
+  findCopySuiteNextReviewButton() {
+    return cy.findByTestId('copy-suite-next-review');
+  }
+
   findCopySuiteStepBenchmarks(options?: Partial<Cypress.Timeoutable>) {
     return cy.findByTestId('copy-suite-step-benchmarks', options);
   }
@@ -93,10 +97,6 @@ class CreateEvaluationPage {
     return cy
       .findByTestId('copy-suite-benchmark-sections')
       .find('section[data-testid^="benchmark-section-"]');
-  }
-
-  findBenchmarkJumpLink(index: number) {
-    return cy.findByTestId(`benchmark-jump-link-${index}`).findByRole('link');
   }
 
   findCopySuiteSaveOnlyButton() {
@@ -135,14 +135,6 @@ class CreateEvaluationPage {
       : cy.findByTestId('start-evaluation-run-collection-name');
   }
 
-  findEvaluationCollectionsCard() {
-    return cy.findByTestId('evaluation-collections-card');
-  }
-
-  findCollectionsGallery(options?: Partial<Cypress.Timeoutable>) {
-    return cy.findByTestId('collections-gallery', options);
-  }
-
   findCuratedBenchmarkSuitesPage(options?: Partial<Cypress.Timeoutable>) {
     return cy.findByTestId('curated-benchmark-suites-page', options);
   }
@@ -167,16 +159,8 @@ class CreateEvaluationPage {
     return cy.findByTestId('copy-suite-prerequisite-alert');
   }
 
-  findCollectionCard(collectionId: string) {
-    return cy.findByTestId(`collection-card-${collectionId}`);
-  }
-
   findUseBenchmarkSuiteButton() {
     return cy.findByTestId('use-benchmark-suite-button');
-  }
-
-  findCollectionsNameFilter() {
-    return cy.findByTestId('collections-name-filter');
   }
 
   findStartEvaluationForm(options?: Partial<Cypress.Timeoutable>) {
