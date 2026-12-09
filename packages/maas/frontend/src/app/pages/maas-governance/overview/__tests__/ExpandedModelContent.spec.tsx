@@ -228,7 +228,7 @@ describe('ExpandedModelContent', () => {
         <ExpandedModelContent
           subscriptions={[mockSubscription()]}
           policies={[mockPolicy()]}
-          returnTo="/maas-governance/overview"
+          returnTo="/maas/maas-governance/overview"
         />
       </MemoryRouter>,
     );

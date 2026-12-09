@@ -2029,14 +2029,18 @@ class OverviewTabPage {
     modelId: string,
     namespace: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findModelRowRoot(modelId, namespace).findByTestId('expand-all-subscriptions');
+    return this.findModelRowRoot(modelId, namespace).findByTestId(
+      `variation-v3-subscriptions-expand-toggle-${modelId}`,
+    );
   }
 
   findExpandAllPoliciesInRow(
     modelId: string,
     namespace: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findModelRowRoot(modelId, namespace).findByTestId('expand-all-policies');
+    return this.findModelRowRoot(modelId, namespace).findByTestId(
+      `variation-v3-policies-expand-toggle-${modelId}`,
+    );
   }
 
   findShowMoreGroupsInRow(

@@ -322,6 +322,7 @@ const SectionHeader: React.FC<SectionHeaderProps> = ({
           onClick={onToggleAll}
           style={{ textDecoration: 'none' }}
           data-testid={testId}
+          aria-expanded={allExpanded}
         >
           {allExpanded ? 'Collapse all' : 'Expand all'}
         </Button>
@@ -751,10 +752,8 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
       <Grid hasGutter>
         <GridItem
           span={6}
-          style={{
-            borderRight: '1px solid var(--pf-t--global--border--color--default)',
-            paddingRight: 'var(--pf-t--global--spacer--lg)',
-          }}
+          className="pf-v6-u-pr-lg"
+          style={{ borderRight: '1px solid var(--pf-t--global--border--color--default)' }}
         >
           <SubscriptionsSection
             modelId={modelId}
