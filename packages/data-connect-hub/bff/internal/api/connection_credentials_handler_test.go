@@ -67,6 +67,8 @@ func TestGetConnectionCredentialsHandlerReadsSecret(t *testing.T) {
 	require.Equal(t, "get", client.verb)
 	require.Equal(t, "", client.group)
 	require.Equal(t, "secrets", client.resource)
+	require.Equal(t, "test-project", client.secretNamespace)
+	require.Equal(t, "warehouse", client.secretName)
 }
 
 func TestGetConnectionCredentialsHandlerReturnsNotFoundWhenSecretMissing(t *testing.T) {

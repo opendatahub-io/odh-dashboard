@@ -22,9 +22,10 @@ func (app *App) ConnectionNameAvailabilityHandler(w http.ResponseWriter, r *http
 		app.badRequestResponse(w, r, fmt.Errorf("invalid name: must be a valid RFC 1123 DNS label"))
 		return
 	}
+	query := r.URL.Query()
 	checkSecretNames := true
-	if raw := r.URL.Query().Get("check_secret_names"); raw != "" {
-		parsed, err := strconv.ParseBool(raw)
+	if _, present := query["check_secret_names"]; present {
+		parsed, err := strconv.ParseBool(query.Get("check_secret_names"))
 		if err != nil {
 			app.badRequestResponse(w, r, fmt.Errorf("check_secret_names must be a boolean"))
 			return
@@ -53,6 +54,23 @@ func (app *App) ConnectionNameAvailabilityHandler(w http.ResponseWriter, r *http
 		return
 	}
 
+	var secretClient k8s.KubernetesClientInterface
+	if checkSecretNames {
+		if app.kubernetesClientFactory == nil {
+			app.serverErrorResponse(w, r, fmt.Errorf("kubernetes client is not configured"))
+			return
+		}
+		client, clientErr := app.kubernetesClientFactory.GetClient(r.Context())
+		if clientErr != nil {
+			app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", clientErr))
+			return
+		}
+		secretClient = client
+		if !app.authorizeResource(w, r, namespace, identity, "get", "", "secrets") {
+			return
+		}
+	}
+
 	connections, err := app.listConnections(r.Context(), identity, namespace)
 	if err != nil {
 		app.dataConnectHubErrorResponse(w, r, fmt.Errorf("failed to list data connections: %w", err))
@@ -68,19 +86,7 @@ func (app *App) ConnectionNameAvailabilityHandler(w http.ResponseWriter, r *http
 	}
 
 	if checkSecretNames {
-		if app.kubernetesClientFactory == nil {
-			app.serverErrorResponse(w, r, fmt.Errorf("kubernetes client is not configured"))
-			return
-		}
-		client, err := app.kubernetesClientFactory.GetClient(r.Context())
-		if err != nil {
-			app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
-			return
-		}
-		if !app.authorizeResource(w, r, namespace, identity, "get", "", "secrets") {
-			return
-		}
-		secretExists, err := client.SecretExists(r.Context(), namespace, name)
+		secretExists, err := secretClient.SecretExists(r.Context(), namespace, name)
 		if err != nil {
 			app.serverErrorResponse(w, r, fmt.Errorf("failed to check secret name: %w", err))
 			return

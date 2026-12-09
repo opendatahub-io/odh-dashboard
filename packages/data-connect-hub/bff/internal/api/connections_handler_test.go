@@ -30,6 +30,8 @@ type authorizationTestClient struct {
 	secretErr           error
 	secretData          map[string]string
 	secretDataErr       error
+	secretNamespace     string
+	secretName          string
 	updatedSecret       map[string]string
 	updatedSecrets      []map[string]string
 	secretVersion       string
@@ -69,7 +71,9 @@ func (c *authorizationTestClient) SecretExists(_ context.Context, _ string, _ st
 	return c.secretExists, c.secretErr
 }
 
-func (c *authorizationTestClient) GetSecretData(_ context.Context, _ string, _ string) (map[string]string, error) {
+func (c *authorizationTestClient) GetSecretData(_ context.Context, namespace, name string) (map[string]string, error) {
+	c.secretNamespace = namespace
+	c.secretName = name
 	return c.secretData, c.secretDataErr
 }
 

@@ -451,11 +451,11 @@ func TestUpdateConnectionHandlerDoesNotRestoreSecretOnAmbiguousFailure(t *testin
 
 			app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
 
-			assert.Equal(t, http.StatusInternalServerError, response.Code)
-			assert.Len(t, client.updatedSecrets, 1)
-			assert.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecrets[0])
-			assert.Empty(t, client.restoreVersions)
-			assert.Empty(t, client.restoredSecrets)
+			require.Equal(t, http.StatusInternalServerError, response.Code)
+			require.Len(t, client.updatedSecrets, 1)
+			require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecrets[0])
+			require.Empty(t, client.restoreVersions)
+			require.Empty(t, client.restoredSecrets)
 		})
 	}
 }

@@ -487,6 +487,7 @@ components:
             type: string
     UpdateConnectionRequest:
       type: object
+      minProperties: 1
       description: |
         Partial update for a data connection. Omitted fields are left unchanged.
         Set `description` to `null` to remove it. Credential values are written to
