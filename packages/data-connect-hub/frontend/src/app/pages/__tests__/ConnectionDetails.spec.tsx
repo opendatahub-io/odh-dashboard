@@ -685,6 +685,30 @@ describe('ConnectionDetails', () => {
     });
   });
 
+  it('disables edit while verification is pending', async () => {
+    const user = userEvent.setup();
+    let resolveVerification: () => void = () => undefined;
+    const pendingVerification = new Promise<void>((resolve) => {
+      resolveVerification = resolve;
+    });
+    mockVerifyConnection.mockImplementation(
+      () => (_options, _namespace, _connectionId) => pendingVerification,
+    );
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+
+    renderDetails();
+    await user.click(screen.getByTestId('connection-verify-button'));
+    await user.click(screen.getByTestId('connection-actions-toggle'));
+    const editItem = screen.getByRole('menuitem', { name: 'Edit' });
+    expect(editItem.getAttribute('aria-disabled')).toBe('true');
+
+    await user.hover(editItem);
+    expect(screen.getByText('Wait for verification to finish before editing.')).toBeTruthy();
+
+    resolveVerification();
+    await Promise.resolve();
+  });
+
   it('does not refresh a connection after the details page unmounts', async () => {
     const user = userEvent.setup();
     let resolveVerification: () => void = () => undefined;

@@ -523,6 +523,8 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
               sorted.map((connection) => {
                 const connectionTypeId = connection.resource.data_connection_type_id;
                 const connectionType = getType(connectionTypeId);
+                const isVerifyingConnection = verifying.has(connection.metadata.id);
+                const isEditDisabledForConnection = isEditAccessDisabled || isVerifyingConnection;
 
                 return (
                   <Tr key={connection.metadata.id}>
@@ -644,27 +646,29 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                             Verify connection
                           </DropdownItem>
                           <DropdownItem
-                            isAriaDisabled={isEditAccessDisabled}
+                            isAriaDisabled={isEditDisabledForConnection}
                             tooltipProps={
-                              isEditAccessDisabled
+                              isEditDisabledForConnection
                                 ? {
-                                    content: !isEditAccessLoaded
-                                      ? 'Checking access...'
-                                      : !canUpdateConnection
-                                        ? getConnectionAccessTooltip('update')
-                                        : !canReadSecrets
-                                          ? getConnectionAccessTooltip('get', 'secrets')
-                                          : !canUpdateSecrets
-                                            ? getConnectionAccessTooltip('update', 'secrets')
-                                            : getConnectionAccessTooltip(
-                                                'get',
-                                                'data-connection-types',
-                                              ),
+                                    content: isVerifyingConnection
+                                      ? 'Wait for verification to finish before editing.'
+                                      : !isEditAccessLoaded
+                                        ? 'Checking access...'
+                                        : !canUpdateConnection
+                                          ? getConnectionAccessTooltip('update')
+                                          : !canReadSecrets
+                                            ? getConnectionAccessTooltip('get', 'secrets')
+                                            : !canUpdateSecrets
+                                              ? getConnectionAccessTooltip('update', 'secrets')
+                                              : getConnectionAccessTooltip(
+                                                  'get',
+                                                  'data-connection-types',
+                                                ),
                                   }
                                 : undefined
                             }
                             onClick={() => {
-                              if (isEditAccessDisabled) {
+                              if (isEditDisabledForConnection) {
                                 return;
                               }
                               setActionsFor(undefined);

@@ -926,6 +926,28 @@ describe('ConnectionsTab', () => {
     expect(screen.queryByTestId('mock-edit-connection-wizard')).toBeNull();
   });
 
+  it('disables editing while verification is pending', async () => {
+    const user = userEvent.setup();
+    let resolveVerification: () => void = () => undefined;
+    const pendingVerification = new Promise<void>((resolve) => {
+      resolveVerification = resolve;
+    });
+    mockVerifyConnection.mockImplementation(() => () => pendingVerification);
+    renderConnectionsTab({ namespace: 'test-project' });
+
+    await user.click(screen.getByRole('button', { name: 'Actions for warehouse' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Verify connection' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for warehouse' }));
+    const editItem = screen.getByRole('menuitem', { name: 'Edit' });
+    expect(editItem.getAttribute('aria-disabled')).toBe('true');
+
+    await user.hover(editItem);
+    expect(screen.getByText('Wait for verification to finish before editing.')).toBeTruthy();
+
+    resolveVerification();
+    await Promise.resolve();
+  });
+
   it('disables editing when the user cannot update secrets', async () => {
     const user = userEvent.setup();
     mockUseConnectionAccess.mockImplementation((_namespace, verb, resource) => ({
