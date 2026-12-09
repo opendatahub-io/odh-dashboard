@@ -522,14 +522,12 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
         connection={connection ?? undefined}
         onClose={() => setEditOpen(false)}
         onUpdate={async (data, selectedNamespace, targetConnectionId) => {
-          const updated = await updateConnection('')(
-            {},
-            selectedNamespace,
-            targetConnectionId,
-            data,
-          );
-          await refresh();
-          return updated;
+          try {
+            return await updateConnection('')({}, selectedNamespace, targetConnectionId, data);
+          } finally {
+            // A failed update can still have partially persisted upstream state.
+            await refresh();
+          }
         }}
       />
       {deleteOpen && connection && (

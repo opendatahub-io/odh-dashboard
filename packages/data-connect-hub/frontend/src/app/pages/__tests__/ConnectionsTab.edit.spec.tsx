@@ -1,6 +1,6 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import ConnectionsTab from '~/app/pages/ConnectionsTab';
@@ -13,6 +13,7 @@ import { useConnectionCredentials } from '~/app/hooks/useConnectionCredentials';
 import { useConnectionNameAvailability } from '~/app/hooks/useConnectionNameAvailability';
 import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNamespaces';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
+import { updateConnection } from '~/app/api/dch';
 import type { Connection, NamespaceKind } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnections');
@@ -96,5 +97,35 @@ describe('ConnectionsTab edit integration', () => {
 
     expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('refreshes the list when the update fails', async () => {
+    const refresh = jest.fn();
+    jest.mocked(useConnections).mockReturnValue([[connection], true, undefined, refresh]);
+    jest
+      .mocked(updateConnection)
+      .mockImplementation(() => () => Promise.reject(new Error('update failed')));
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <ConnectionsTab namespace="test-project" />
+      </MemoryRouter>,
+      {
+        wrapper: ({ children }) => (
+          <TrackingProvider trackEvent={jest.fn()}>{children}</TrackingProvider>
+        ),
+      },
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Actions for warehouse' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    fireEvent.change(await screen.findByTestId('connection-description-input'), {
+      target: { value: 'Updated description' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 });

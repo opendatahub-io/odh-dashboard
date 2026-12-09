@@ -728,9 +728,12 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
         connection={editTarget}
         onClose={() => setEditTarget(undefined)}
         onUpdate={async (data, selectedNamespace, connectionId) => {
-          const updated = await updateConnection('')({}, selectedNamespace, connectionId, data);
-          refresh();
-          return updated;
+          try {
+            return await updateConnection('')({}, selectedNamespace, connectionId, data);
+          } finally {
+            // A failed update can still have partially persisted upstream state.
+            refresh();
+          }
         }}
       />
       <CreateConnectionWizard
