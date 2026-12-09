@@ -27,7 +27,8 @@ Both use the OpenShift core dashboard and apply the same feature model:
 When namespace consent enforcement is enabled, notebook and model-registry
 grants require the target namespace to opt in. If `openshift-console` exists,
 the operator independently grants the Dashboard service account `get` access
-to the `console-config` ConfigMap in that namespace.
+to the `console-config` ConfigMap in that namespace. The operator skips this
+grant on XKS/RHAII.
 
 ## ODH Behavior
 

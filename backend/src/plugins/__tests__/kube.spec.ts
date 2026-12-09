@@ -177,4 +177,31 @@ describe('kube plugin console branding', () => {
       expect(mockReadConsoleConfig).toHaveBeenCalledTimes(index + 2);
     }
   });
+
+  it('should warn once about a missing OpenShift console config and keep retrying', async () => {
+    const warnLog = jest.spyOn(app.log, 'warn');
+    mockReadConsoleConfig.mockRejectedValue(missingConfig);
+    await app.ready();
+
+    await jest.advanceTimersByTimeAsync(449_999);
+    expect(warnLog).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(1);
+    expect(warnLog).toHaveBeenCalledWith(
+      'Console ConfigMap openshift-console/console-config is still missing. Retrying every 5 minutes.',
+    );
+
+    await jest.advanceTimersByTimeAsync(600_000);
+    expect(mockReadConsoleConfig).toHaveBeenCalledTimes(7);
+    expect(warnLog).toHaveBeenCalledTimes(1);
+
+    mockReadConsoleConfig.mockResolvedValue({
+      body: { data: { 'console-config.yaml': 'customization: { branding: ocp }' } },
+    });
+    await jest.advanceTimersByTimeAsync(300_000);
+    if (!isKubeFastifyInstance(app)) {
+      throw new Error('Kubernetes plugin was not registered');
+    }
+    expect(app.kube.clusterBranding).toBe('ocp');
+  });
 });

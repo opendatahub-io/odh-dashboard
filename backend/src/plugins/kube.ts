@@ -78,6 +78,7 @@ export default fp(async (fastify: FastifyInstance) => {
   };
   let brandingRetry: ReturnType<typeof setTimeout> | undefined;
   let brandingRetryDelay = CONSOLE_CONFIG_RETRY_DELAY_MS;
+  let warnedAboutMissingConsoleConfig = false;
   let closing = false;
   const refreshClusterBranding = async (isRetry = false): Promise<void> => {
     try {
@@ -95,7 +96,8 @@ export default fp(async (fastify: FastifyInstance) => {
       }
     } catch (e) {
       const message = `Failed to retrieve console cluster info: ${errorHandler(e)}`;
-      if (isHttpError(e) && e.statusCode === 404) {
+      const consoleConfigMissing = isHttpError(e) && e.statusCode === 404;
+      if (consoleConfigMissing) {
         if (isOpenShift === undefined && !closing) {
           try {
             const { body } = await apisApi.getAPIVersions();
@@ -117,6 +119,18 @@ export default fp(async (fastify: FastifyInstance) => {
         fastify.log.error(message);
       }
       if (!closing) {
+        if (
+          consoleConfigMissing &&
+          isOpenShift === true &&
+          brandingRetryDelay === CONSOLE_CONFIG_MAX_RETRY_DELAY_MS &&
+          !warnedAboutMissingConsoleConfig
+        ) {
+          const retryMinutes = CONSOLE_CONFIG_MAX_RETRY_DELAY_MS / 60_000;
+          fastify.log.warn(
+            `Console ConfigMap openshift-console/console-config is still missing. Retrying every ${retryMinutes} minutes.`,
+          );
+          warnedAboutMissingConsoleConfig = true;
+        }
         brandingRetry = setTimeout(() => {
           brandingRetry = undefined;
           void refreshClusterBranding(true);
