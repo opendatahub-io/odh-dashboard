@@ -21,16 +21,17 @@ func (e *BFFClientError) Error() string {
 
 // BFF client error codes
 const (
-	ErrCodeConnectionFailed  = "CONNECTION_FAILED"
-	ErrCodeTimeout           = "TIMEOUT"
-	ErrCodeInvalidResponse   = "INVALID_RESPONSE"
-	ErrCodeServerUnavailable = "SERVER_UNAVAILABLE"
-	ErrCodeUnauthorized      = "UNAUTHORIZED"
-	ErrCodeForbidden         = "FORBIDDEN"
-	ErrCodeNotFound          = "NOT_FOUND"
-	ErrCodeBadRequest        = "BAD_REQUEST"
-	ErrCodeInternalError     = "INTERNAL_ERROR"
-	ErrCodeNotConfigured     = "NOT_CONFIGURED"
+	ErrCodeConnectionFailed        = "CONNECTION_FAILED"
+	ErrCodeTimeout                 = "TIMEOUT"
+	ErrCodeInvalidResponse         = "INVALID_RESPONSE"
+	ErrCodeUpstreamInvalidResponse = "UPSTREAM_INVALID_RESPONSE"
+	ErrCodeServerUnavailable       = "SERVER_UNAVAILABLE"
+	ErrCodeUnauthorized            = "UNAUTHORIZED"
+	ErrCodeForbidden               = "FORBIDDEN"
+	ErrCodeNotFound                = "NOT_FOUND"
+	ErrCodeBadRequest              = "BAD_REQUEST"
+	ErrCodeInternalError           = "INTERNAL_ERROR"
+	ErrCodeNotConfigured           = "NOT_CONFIGURED"
 )
 
 // NewBFFClientError creates a new BFF client error

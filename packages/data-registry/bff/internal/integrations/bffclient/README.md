@@ -11,7 +11,7 @@ bffclient/
 ├── client_test.go      # Client unit tests
 ├── config.go           # Service discovery, URL generation, default configuration
 ├── config_test.go      # Config unit tests
-├── errors.go           # Structured error types with 10 error codes
+├── errors.go           # Structured error types with 11 error codes
 ├── errors_test.go      # Error unit tests
 ├── factory.go          # Factory pattern for real/mock client creation
 ├── factory_test.go     # Factory unit tests
