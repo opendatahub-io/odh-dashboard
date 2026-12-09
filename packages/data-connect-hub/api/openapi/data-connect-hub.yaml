@@ -507,7 +507,10 @@ components:
             type: string
         credentials:
           type: object
-          description: Credential values to write to the referenced secret.
+          description: >-
+            Credential values to write to the referenced secret. This map replaces
+            the complete Secret data set; keys omitted from the map are removed.
+            Callers must send the full credential map.
           minProperties: 1
           additionalProperties:
             type: string
