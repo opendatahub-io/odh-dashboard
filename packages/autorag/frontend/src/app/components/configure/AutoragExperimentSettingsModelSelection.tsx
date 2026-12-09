@@ -518,14 +518,16 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
               >
                 <Thead>
                   <Tr>
-                    <Th
-                      aria-label="Select models"
-                      select={{
-                        onSelect: (_e, isSelecting) => onSelectAll(isSelecting),
-                        isSelected: allSelected,
-                        isDisabled: selectableModelsNotInOppositeCategory.length === 0,
-                      }}
-                    />
+                    <Th aria-label={`Select all ${label.toLowerCase()}`}>
+                      <Checkbox
+                        id={`select-all-${modelType}`}
+                        name={`select-all-${modelType}`}
+                        aria-label={`Select all ${label.toLowerCase()}`}
+                        isChecked={allSelected}
+                        isDisabled={selectableModelsNotInOppositeCategory.length === 0}
+                        onChange={(_, isSelecting) => onSelectAll(isSelecting)}
+                      />
+                    </Th>
                     <Th sort={getSortParams()}>Model name</Th>
                   </Tr>
                 </Thead>

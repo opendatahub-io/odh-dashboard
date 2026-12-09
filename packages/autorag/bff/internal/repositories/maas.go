@@ -525,6 +525,12 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		secret,
 		&expectedResourceVersion,
 	); err != nil {
+		// Admission can reject a write after the SSAR preflight. Preserve that
+		// definitive authorization failure instead of treating it as an ambiguous
+		// write that needs lifecycle recovery.
+		if errors.Is(err, kubernetes.ErrForbidden) {
+			return nil, fmt.Errorf("failed to persist generated MaaS Secret: %w", err)
+		}
 		latest, readErr := r.k8sService.GetSecret(ctx, namespace, secretName)
 		if readErr == nil && generatedSecretMatches(
 			latest,
@@ -705,6 +711,15 @@ func (r *SubscriptionMaaSService) visitMaaSAPIKeyPages(
 				"%w: page at offset %d was empty but reported more results",
 				ErrMaaSKeySearchInvalidPage,
 				pagePagination.Offset,
+			)
+		}
+		if len(result.Keys) > pagePagination.Limit {
+			return fmt.Errorf(
+				"%w: page at offset %d returned %d keys, exceeding requested limit %d",
+				ErrMaaSKeySearchInvalidPage,
+				pagePagination.Offset,
+				len(result.Keys),
+				pagePagination.Limit,
 			)
 		}
 		if visitor(result.Keys) {

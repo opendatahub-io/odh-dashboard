@@ -675,7 +675,7 @@ func TestMaaSBFFClientUsesDevOverrideURL(t *testing.T) {
 		assert.Equal(t, "user-token", request.Header.Get("x-forwarded-access-token"))
 		w.Header().Set("Content-Type", "application/json")
 		_, err := io.WriteString(w, `{"data":[{"subscription_id_header":"enterprise","display_name":"Enterprise"}]}`)
-		require.NoError(t, err)
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(server.Close)
 
@@ -826,6 +826,7 @@ func TestMaaSBFFClientKeyLifecycle(t *testing.T) {
 			if request.Method != http.MethodPost {
 				t.Fatalf("unexpected request method: %s", request.Method)
 			}
+			assert.Equal(t, "/api/v1/api-keys", request.URL.Path)
 			require.NoError(t, json.NewDecoder(request.Body).Decode(&createRequest))
 			return &http.Response{
 				StatusCode: http.StatusOK,

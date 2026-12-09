@@ -273,6 +273,22 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       'pf-v6-u-min-width',
       'pf-v6-u-overflow-auto',
     );
+    expect(screen.getByRole('checkbox', { name: 'Select all generation models' })).toHaveAttribute(
+      'id',
+      'select-all-llm',
+    );
+    expect(screen.getByRole('checkbox', { name: 'Select all generation models' })).toHaveAttribute(
+      'name',
+      'select-all-llm',
+    );
+    expect(screen.getByRole('checkbox', { name: 'Select all embedding models' })).toHaveAttribute(
+      'id',
+      'select-all-embedding',
+    );
+    expect(screen.getByRole('checkbox', { name: 'Select all embedding models' })).toHaveAttribute(
+      'name',
+      'select-all-embedding',
+    );
     expect(screen.getByTestId('generation-models')).toHaveClass('pf-m-nowrap');
     const generationControls = screen.getByTestId('llm-selection-controls');
     expect(within(generationControls).queryByTestId('llm-selected-count')).not.toBeInTheDocument();

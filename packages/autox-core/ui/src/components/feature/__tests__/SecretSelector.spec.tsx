@@ -443,6 +443,53 @@ describe('SecretSelector', () => {
     );
   });
 
+  it('should not notify twice for an unchanged resolved selection', async () => {
+    const onResolvedSelection = jest.fn();
+    const { rerender } = render(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+      />,
+    );
+
+    mockUseSecretsQuery.mockReturnValue({
+      data: secrets,
+      isPending: false,
+      isFetching: false,
+      error: null,
+      refetch: jest.fn(),
+    } as never);
+    rerender(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+      />,
+    );
+    await waitFor(() => expect(onResolvedSelection).toHaveBeenCalledTimes(1));
+
+    mockUseSecretsQuery.mockReturnValue({
+      data: [...secrets],
+      isPending: false,
+      isFetching: false,
+      error: null,
+      refetch: jest.fn(),
+    } as never);
+    rerender(
+      <SecretSelector
+        namespace="test"
+        valueName="valid-secret"
+        onChange={jest.fn()}
+        onResolvedSelection={onResolvedSelection}
+      />,
+    );
+
+    await waitFor(() => expect(onResolvedSelection).toHaveBeenCalledTimes(1));
+  });
+
   it('should preserve a newly available valueName after a refreshed result', () => {
     const onChange = jest.fn();
     const refreshedSecret = { ...secrets[0], uuid: 'new-uuid', name: 'new-secret' };

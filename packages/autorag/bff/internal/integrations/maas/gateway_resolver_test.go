@@ -36,7 +36,7 @@ func TestHTTPGatewayHostResolverUsesDevOverrideURL(t *testing.T) {
 		assert.Equal(t, "user-token", request.Header.Get("x-forwarded-access-token"))
 		w.Header().Set("Content-Type", "application/json")
 		_, err := io.WriteString(w, `{"data":{"url":"https://maas.apps.example.com/maas-api"}}`)
-		require.NoError(t, err)
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(server.Close)
 

@@ -45,6 +45,7 @@ const mockS3MutateAsync = jest.fn().mockResolvedValue({ uploaded: true, key: 'up
 let mockConnectionModalProps: ConnectionModalProps | undefined;
 let mockS3FileExplorerProps:
   | {
+      bucket?: string;
       selectableExtensions?: string[];
       unselectableReason?: string;
       modalDescription?: React.ReactNode;
@@ -268,6 +269,7 @@ jest.mock('@odh-dashboard/internal/concepts/fileExplorer/S3FileExplorer/S3FileEx
     isOpen,
     onSelectFiles,
     onClose,
+    bucket,
     selectableExtensions,
     unselectableReason,
     modalDescription,
@@ -275,11 +277,17 @@ jest.mock('@odh-dashboard/internal/concepts/fileExplorer/S3FileExplorer/S3FileEx
     isOpen: boolean;
     onSelectFiles: (files: ExplorerFiles) => void;
     onClose: () => void;
+    bucket?: string;
     selectableExtensions?: string[];
     unselectableReason?: string;
     modalDescription?: React.ReactNode;
   }) => {
-    mockS3FileExplorerProps = { selectableExtensions, unselectableReason, modalDescription };
+    mockS3FileExplorerProps = {
+      bucket,
+      selectableExtensions,
+      unselectableReason,
+      modalDescription,
+    };
     return isOpen ? (
       <div data-testid="file-explorer-modal">
         <div data-testid="file-explorer-modal-description">{modalDescription}</div>
@@ -1289,6 +1297,7 @@ describe('AutoragConfigure', () => {
       renderComponent();
       fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
 
+      expect(mockS3FileExplorerProps?.bucket).toBe('test-bucket-1');
       expect(mockS3FileExplorerProps?.selectableExtensions).toEqual([
         'pdf',
         'docx',

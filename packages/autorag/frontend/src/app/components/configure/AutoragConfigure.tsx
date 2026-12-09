@@ -1720,6 +1720,7 @@ function AutoragConfigure({
         apiPath="/autorag/api/v1/s3"
         namespace={namespace}
         s3SecretName={inputDataSecretName}
+        bucket={inputDataBucketName}
         isOpen={Boolean(fileExplorerMode)}
         onClose={() => {
           if (fileExplorerMode === 'input_data' && !inputDataS3SelectionCommittedRef.current) {
