@@ -41,7 +41,11 @@ const MODEL_NAME = 'test-yaml-model';
 
 /** The parts of the LLMInferenceService YAML that wizard fields read and write */
 type WizardYamlResource = {
-  metadata: { annotations?: Record<string, string>; labels?: Record<string, string> };
+  metadata: {
+    namespace?: string;
+    annotations?: Record<string, string>;
+    labels?: Record<string, string>;
+  };
   spec: {
     replicas?: unknown;
     router?: { gateway?: { refs?: { name: string; namespace: string }[] } };
@@ -525,15 +529,35 @@ describe('Deployment wizard YAML view', () => {
     });
   });
 
-  it('keeps Next disabled when a YAML edit gives a form field the wrong type', () => {
+  it('drops a form field with the wrong type when forcing continue to the form', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
     editYaml((yaml) => setReplicasOnYaml(yaml, '"abc"'), 'replicas: "abc"');
 
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
-    modelServingWizard.findNumReplicasInput().should('exist');
-    modelServingWizard.findNextButton().should('be.disabled');
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should('contain.text', 'spec.replicas will be dropped: Expected number, received string');
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    // The dropped replicas fall back to the form default
+    modelServingWizard.findNumReplicasInputField().should('have.value', '1');
+    modelServingWizard.findNextButton().should('be.enabled');
+  });
+
+  it('does not deploy YAML with a field of the wrong type, and says what is wrong with it', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYaml((yaml) => setReplicasOnYaml(yaml, '"abc"'), 'replicas: "abc"');
+
+    modelServingWizard.findDeployButton().click();
+    // Nothing is dropped on submit: the YAML is refused as written
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'spec.replicas: Expected number, received string')
+      .and('not.contain.text', 'will be dropped');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
   });
 
   it('keeps the schema-aware YAML editor mounted for typed YAML edits', () => {
@@ -804,6 +828,65 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.findGatewaySelect().should('not.contain.text', 'other-gateway');
   });
 
+  it('deploys YAML without an explicit namespace using the current project', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYamlResource((resource) => {
+      const metadata = { ...resource.metadata };
+      delete metadata.namespace;
+      return { ...resource, metadata };
+    }, `name: ${MODEL_NAME}`);
+
+    modelServingWizard.findDeployButton().click();
+    cy.wait('@createLLMInferenceService').then((interception) => {
+      expect(interception.request.body.metadata.namespace).to.equal('test-project');
+    });
+    modelServingWizard.findErrorMessageAlert().should('not.exist');
+  });
+
+  it('shows a deployment error when YAML uses a namespace outside the current project', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYamlResource(
+      (resource) => ({
+        ...resource,
+        metadata: { ...resource.metadata, namespace: 'test-project2' },
+      }),
+      'namespace: test-project2',
+    );
+
+    modelServingWizard.findDeployButton().click();
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'metadata.namespace must be test-project');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
+  });
+
+  it('shows a deployment error when no project is selected and YAML has no namespace', () => {
+    modelServingWizard.visit();
+    modelServingWizard.findPreconfigureStep().should('exist');
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.findStartFromScratchButton().click();
+    editor.waitForReady();
+    editor.setValue(`apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceService
+metadata:
+  name: ${MODEL_NAME}
+spec: {}
+`);
+    editor.shouldContainTextInModel(`name: ${MODEL_NAME}`);
+
+    modelServingWizard.findDeployButton().click();
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'metadata.namespace: Required when no project is selected');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
+  });
+
   it('submits the YAML-edited values when the last change was in the YAML editor', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
@@ -862,6 +945,55 @@ spec: {}
     modelServingWizard.yaml.findUseSavedFormInputsButton().click();
     // The wizard is still usable instead of being replaced by a runtime error
     modelServingWizard.findModelDeploymentNameInput().should('exist');
+  });
+
+  it('lists what an invalid shape drops and continues to the form without it', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // Valid YAML, but refs must be a list: form fields would crash reading or applying it
+    editYaml(
+      (yaml) => yaml.replace(/\n(\s*)gateway: \{\}/, '\n$1gateway:\n$1  refs: invalid'),
+      'refs: invalid',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'spec.router.gateway.refs will be dropped: Expected array, received string',
+      );
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
+  });
+
+  it('drops an annotation that is not a string and keeps the rest of the metadata', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // An unquoted number: YAML doesn't read it as the string an annotation has to be
+    editYaml(
+      (yaml) =>
+        yaml.replace(/^(\s*)(.*openshift\.io\/display-name.*)$/m, '$1$2\n$1example.com/retries: 3'),
+      'example.com/retries: 3',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'metadata.annotations.example.com/retries will be dropped: Expected string, received number',
+      );
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    expectYamlResource(({ metadata }) => {
+      expect(metadata.annotations).to.not.have.property('example.com/retries');
+      expect(metadata.annotations).to.have.property('openshift.io/display-name', MODEL_NAME);
+    });
   });
 
   it('falls back to YAML edit mode when an existing deployment cannot be displayed in the form', () => {

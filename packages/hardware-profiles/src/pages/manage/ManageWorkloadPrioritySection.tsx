@@ -13,6 +13,8 @@ import {
   NO_PRIORITY_OPTIONS_CONFIGURED_LABEL,
 } from '../nodeResource/const.ts';
 
+const appendMenuToDocumentBody = () => document.body;
+
 type ManageWorkloadPrioritySectionProps = {
   priorityClass: string;
   disabled: boolean;
@@ -107,6 +109,7 @@ const ManageWorkloadPrioritySection: React.FC<ManageWorkloadPrioritySectionProps
         isDisabled={disabled}
         isScrollable
         dataTestId="workload-priority-select"
+        popperProps={{ appendTo: appendMenuToDocumentBody }}
       />
     </FormGroup>
   );

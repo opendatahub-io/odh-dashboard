@@ -159,6 +159,18 @@ const ManageConnectionTypePage: React.FC<Props> = ({ prefill, isEdit, onSave }) 
           title={pageName}
           loaded
           empty={false}
+          footer={
+            <CreateConnectionTypeFooter
+              onSave={() =>
+                onSave(connectionTypeObj).then(() => {
+                  navigate('/settings/environment-setup/connection-types');
+                })
+              }
+              onCancel={onCancel}
+              isSaveDisabled={!canSubmit || !isValid}
+              saveButtonLabel={isEdit ? 'Save' : 'Create'}
+            />
+          }
           breadcrumb={<ManageConnectionTypeBreadcrumbs name={pageName} />}
           headerAction={
             isDrawerExpanded ? undefined : (
@@ -219,6 +231,7 @@ const ManageConnectionTypePage: React.FC<Props> = ({ prefill, isEdit, onSave }) 
                     inputId="connection-type-category"
                     data-testid="connection-type-category"
                     toggleTestId="connection-type-category-toggle"
+                    popperProps={{ appendTo: () => document.body }}
                     ariaLabel="Category"
                     placeholder="Select a category"
                     isCreatable
@@ -254,6 +267,7 @@ const ManageConnectionTypePage: React.FC<Props> = ({ prefill, isEdit, onSave }) 
                             testId="select-model-serving-compatible-type"
                             toggleLabel="Select a model serving compatible type"
                             variant="secondary"
+                            menuAppendTo={() => document.body}
                             dropdownItems={modelServingConnectionTypesMetadata.map((t) => ({
                               key: t.key,
                               label: t.name,
@@ -336,22 +350,6 @@ const ManageConnectionTypePage: React.FC<Props> = ({ prefill, isEdit, onSave }) 
                 </FormGroup>
               </FormSection>
             </Form>
-          </PageSection>
-          <PageSection
-            hasBodyWrapper={false}
-            stickyOnBreakpoint={{ default: 'bottom' }}
-            style={{ flexGrow: 0 }}
-          >
-            <CreateConnectionTypeFooter
-              onSave={() =>
-                onSave(connectionTypeObj).then(() => {
-                  navigate('/settings/environment-setup/connection-types');
-                })
-              }
-              onCancel={onCancel}
-              isSaveDisabled={!canSubmit || !isValid}
-              saveButtonLabel={isEdit ? 'Save' : 'Create'}
-            />
           </PageSection>
         </ApplicationsPage>
       </ConnectionTypePreviewDrawer>

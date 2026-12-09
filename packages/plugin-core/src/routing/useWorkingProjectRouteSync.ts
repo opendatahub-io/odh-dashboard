@@ -12,8 +12,8 @@ export type WorkingProjectRouteSyncOptions = {
   projects: readonly RouteProjectIdentity[];
   selectProject: (project: RouteProjectIdentity) => void;
   enabled: boolean;
-  getProjectPath: ((projectName: string) => string) | null;
-  /** Module-owned destination for query-scoped routes. Null opts out of synchronization. */
+  getProjectPath?: ((projectName: string) => string) | null;
+  /** Module-owned destination for query-based routes; null opts out of route navigation. */
   getProjectLocation?: (projectName: string) => ProjectRouteLocation | null;
   registerProjectRouteSync?: (route?: RouteProjectInput) => () => void;
   /**
@@ -85,7 +85,8 @@ export const useWorkingProjectRouteSync = ({
 }: WorkingProjectRouteSyncOptions): void => {
   const navigate = useNavigate();
   const location = useLocation();
-  // Inline module builders must not cause route registrations to churn on selection.
+  // Keep the latest module-owned builder without forcing route registration to churn when
+  // consumers create the callback inline.
   const latestCustomLocationBuilderRef = React.useRef(buildCustomProjectLocation);
   React.useLayoutEffect(() => {
     latestCustomLocationBuilderRef.current = buildCustomProjectLocation;
@@ -98,7 +99,6 @@ export const useWorkingProjectRouteSync = ({
         if (recoveryLocation) {
           navigate(recoveryLocation, { replace: true });
         }
-        // A null custom destination opts out of navigation, not into the path fallback.
         return;
       }
       if (getProjectPath) {
@@ -110,6 +110,7 @@ export const useWorkingProjectRouteSync = ({
   const getProjectLocation = React.useCallback(
     (projectName: string): ProjectRouteLocation | null => {
       if (buildCustomProjectLocation) {
+        // Custom builders own query-based route semantics and invalid-route recovery.
         return buildCustomProjectLocation(projectName);
       }
       if (!getProjectPath) {

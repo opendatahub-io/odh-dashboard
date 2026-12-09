@@ -2,8 +2,13 @@ import React from 'react';
 import { PageSection, Tab, TabContent, Tabs, TabTitleText } from '@patternfly/react-core';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ProjectObjectType, TitleWithIcon } from '@odh-dashboard/ui-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
 import { useNamespaceSelector, type UseNamespaceSelectorArgs } from 'mod-arch-core';
+import {
+  requiresWorkingProjectSelection,
+  useWorkingProject,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import ConnectionTypesTab from '~/app/pages/ConnectionTypesTab';
 import ConnectionsTab from '~/app/pages/ConnectionsTab';
@@ -31,6 +36,14 @@ const MainPage: React.FC<MainPageProps> = ({ activeTabKey }) => {
     initializationError,
   } = useNamespaceSelector(PERSISTENCE_OPTIONS);
   const namespaceError = namespacesLoadError ?? initializationError;
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const {
+    activeProject,
+    projects: workingProjects,
+    status: workingProjectStatus,
+  } = useWorkingProject();
 
   const requestedProject = searchParams.get(PROJECT_QUERY_PARAM);
   const projectNamespaces = React.useMemo(
@@ -44,14 +57,25 @@ const MainPage: React.FC<MainPageProps> = ({ activeTabKey }) => {
   const validPreferredNamespace = projectNamespaces.find(
     (namespace) => namespace.name === preferredNamespace?.name,
   );
-  const selectedProject =
+  const legacySelectedProject =
     projectNamespaces.find((namespace) => namespace.name === requestedProject)?.name ??
     validPreferredNamespace?.name ??
     projectNamespaces[0]?.name ??
     '';
+  const requestedWorkingProject = workingProjects.find(
+    (project) => project.name === requestedProject,
+  );
+  const selectedProject = isUnifiedProjectSelectorEnabled
+    ? (requestedWorkingProject?.name ?? activeProject?.name ?? '')
+    : legacySelectedProject;
+  const availableProjects = isUnifiedProjectSelectorEnabled ? workingProjects : namespaces;
+  const projectsLoaded = isUnifiedProjectSelectorEnabled
+    ? !requiresWorkingProjectSelection(workingProjectStatus)
+    : namespacesLoaded;
+  const projectsError = isUnifiedProjectSelectorEnabled ? undefined : namespaceError;
 
   React.useEffect(() => {
-    if (!selectedProject) {
+    if (!selectedProject || isUnifiedProjectSelectorEnabled) {
       return;
     }
 
@@ -79,19 +103,23 @@ const MainPage: React.FC<MainPageProps> = ({ activeTabKey }) => {
     searchParams,
     selectedProject,
     setSearchParams,
+    isUnifiedProjectSelectorEnabled,
     updatePreferredNamespace,
   ]);
 
   return (
     <ApplicationsPage
       title={<TitleWithIcon title="Connections" objectType={ProjectObjectType.connections} />}
-      loaded={namespacesLoaded}
-      loadError={namespaceError}
+      loaded={projectsLoaded}
+      loadError={projectsError}
       errorMessage="Unable to load projects"
-      empty={namespacesLoaded && namespaces.length === 0}
+      empty={projectsLoaded && availableProjects.length === 0}
       emptyMessage="No projects available"
       headerContent={
-        namespacesLoaded && !namespaceError && namespaces.length > 0 ? (
+        !isUnifiedProjectSelectorEnabled &&
+        projectsLoaded &&
+        !projectsError &&
+        availableProjects.length > 0 ? (
           <ProjectSelector
             namespace={selectedProject}
             onSelection={(projectName) => {

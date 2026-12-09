@@ -23,7 +23,7 @@ const MarkdownComponent = ({
   dataTestId,
   maxHeading = 1,
 }: MarkdownComponentProps): JSX.Element => (
-  <div className="markdown-content" data-testid={dataTestId}>
+  <div className="odh-markdown-content" data-testid={dataTestId}>
     <Markdown
       components={{
         p: ({ children, ...props }) => (

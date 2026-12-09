@@ -104,7 +104,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       yaml: { yaml: 'kind: LLMInferenceService' },
       setYaml: jest.fn(),
       reinitYamlFromResources: jest.fn(),
-      resources: { resources: {} },
+      resources: {},
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
     });
@@ -179,7 +179,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       yaml: { yaml: 'kind: LLMInferenceService' },
       setYaml: jest.fn(),
       reinitYamlFromResources: jest.fn(),
-      resources: { resources: {} },
+      resources: {},
       yamlSubmitErrors: [],
       yamlToFormErrors: [new Error('failed to load deployment secrets')],
       initialData: {
@@ -225,7 +225,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       yamlAtEntry: stringify(existingModel),
       setYaml: jest.fn(),
       reinitYamlFromResources: jest.fn(),
-      resources: { resources: { model: yamlModel, server } },
+      resources: { model: yamlModel, server },
       initialData: { formData: formDataFromYaml, loaded: true, errors: [] },
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
@@ -357,9 +357,10 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       });
       renderWizard();
 
-      expect(jest.mocked(useFormYamlResources)).toHaveBeenLastCalledWith(
-        isAutoFallback ? existingDeployment : undefined,
-      );
+      expect(jest.mocked(useFormYamlResources)).toHaveBeenLastCalledWith({
+        existingDeployment: isAutoFallback ? existingDeployment : undefined,
+        defaultNamespace: 'test-project',
+      });
     },
   );
 
