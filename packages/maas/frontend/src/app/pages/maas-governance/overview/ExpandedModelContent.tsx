@@ -61,7 +61,6 @@ import DeleteSubscriptionModal from '~/app/pages/subscriptions/DeleteSubscriptio
 import DeleteAuthPolicyModal from '~/app/pages/auth-policies/DeleteAuthPolicyModal';
 import { hasHighlightedGroup } from './utils';
 import GroupChips from './GroupChips';
-import styles from './ExpandedModelContent.module.scss';
 
 const OVERVIEW_LINK_STATE = {
   returnTo: `${URL_PREFIX}/maas-governance/overview`,
@@ -99,7 +98,6 @@ type ExpandableItemProps = {
   onLinkClick?: () => void;
   statusMessage?: string;
   reason?: string;
-  isHighlighted: boolean;
   resourceUrl?: string;
   returnTo: string;
   status?: string;
@@ -122,7 +120,6 @@ const ExpandableItem: React.FC<ExpandableItemProps> = ({
   onLinkClick,
   statusMessage,
   reason,
-  isHighlighted,
   resourceUrl,
   returnTo,
   status,
@@ -141,82 +138,76 @@ const ExpandableItem: React.FC<ExpandableItemProps> = ({
   const contentId = `overview-${resourceType}-${name}-content`;
 
   return (
-    <div
-      className={`${styles['maas-expandable-item']}${
-        isHighlighted ? ` ${styles['m-highlighted']} pf-v6-u-pl-sm` : ''
-      }`}
+    <DataListItem
+      aria-labelledby={headingId}
+      isExpanded={isExpanded}
+      id={`overview-${resourceType}-item-${name}`}
     >
-      <DataListItem
-        aria-labelledby={headingId}
-        isExpanded={isExpanded}
-        id={`overview-${resourceType}-item-${name}`}
-      >
-        <DataListItemRow id={`overview-${resourceType}-item-row-${name}`}>
-          <DataListToggle
-            id={`overview-${resourceType}-toggle-${name}`}
-            rowid={name}
-            isExpanded={isExpanded}
-            aria-controls={contentId}
-            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${displayName ?? name}`}
-            onClick={onToggle}
-          />
-          <DataListItemCells
-            rowid={name}
-            dataListCells={
-              <>
-                <DataListCell>
-                  <Link
-                    id={headingId}
-                    to={linkTo}
-                    state={linkState}
-                    className="pf-v6-c-button pf-m-link pf-m-inline pf-v6-u-font-size-sm"
-                    onClick={onLinkClick}
-                    data-testid="expandable-item-name"
-                  >
-                    <strong>{displayName ?? name}</strong>
-                  </Link>
-                </DataListCell>
-                <DataListCell isFilled={false}>
-                  <PhaseLabel
-                    phase={phase}
-                    resourceType={resourceType}
-                    statusMessage={statusMessage}
-                    status={status}
-                    conditionType={conditionType}
-                    lastTransitionTime={lastTransitionTime}
-                    reason={reason}
-                    resourceName={displayName ?? name}
-                    affectedModels={affectedModels}
-                    overviewLoaded={overviewLoaded}
-                    resourceUrl={resourceUrl}
-                    returnTo={returnTo}
-                    hideSubtext
-                    onClick={() => {
-                      trackEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
-                        popoverType: EventTrackingPopoverType.STATUS,
-                        status: convertStringToPopoverViewedStatus(phase),
-                        location: PhaseLabelLocation.OVERVIEW,
-                      } satisfies MaaSGovernanceStatusPopoverViewedProperties);
-                    }}
-                  />
-                </DataListCell>
-                {actions && <DataListCell isFilled={false}>{actions}</DataListCell>}
-              </>
-            }
-          />
-        </DataListItemRow>
-        <DataListContent
-          id={contentId}
+      <DataListItemRow id={`overview-${resourceType}-item-row-${name}`}>
+        <DataListToggle
+          id={`overview-${resourceType}-toggle-${name}`}
           rowid={name}
-          aria-label={ariaLabel}
-          isHidden={!isExpanded}
-          className="pf-v6-u-pl-2xl pf-v6-u-pt-sm"
-          hasNoPadding
-        >
-          {children}
-        </DataListContent>
-      </DataListItem>
-    </div>
+          isExpanded={isExpanded}
+          aria-controls={contentId}
+          aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${displayName ?? name}`}
+          onClick={onToggle}
+        />
+        <DataListItemCells
+          rowid={name}
+          dataListCells={
+            <>
+              <DataListCell>
+                <Link
+                  id={headingId}
+                  to={linkTo}
+                  state={linkState}
+                  className="pf-v6-c-button pf-m-link pf-m-inline pf-v6-u-font-size-sm"
+                  onClick={onLinkClick}
+                  data-testid="expandable-item-name"
+                >
+                  <strong>{displayName ?? name}</strong>
+                </Link>
+              </DataListCell>
+              <DataListCell isFilled={false}>
+                <PhaseLabel
+                  phase={phase}
+                  resourceType={resourceType}
+                  statusMessage={statusMessage}
+                  status={status}
+                  conditionType={conditionType}
+                  lastTransitionTime={lastTransitionTime}
+                  reason={reason}
+                  resourceName={displayName ?? name}
+                  affectedModels={affectedModels}
+                  overviewLoaded={overviewLoaded}
+                  resourceUrl={resourceUrl}
+                  returnTo={returnTo}
+                  hideSubtext
+                  onClick={() => {
+                    trackEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
+                      popoverType: EventTrackingPopoverType.STATUS,
+                      status: convertStringToPopoverViewedStatus(phase),
+                      location: PhaseLabelLocation.OVERVIEW,
+                    } satisfies MaaSGovernanceStatusPopoverViewedProperties);
+                  }}
+                />
+              </DataListCell>
+              {actions && <DataListCell isFilled={false}>{actions}</DataListCell>}
+            </>
+          }
+        />
+      </DataListItemRow>
+      <DataListContent
+        id={contentId}
+        rowid={name}
+        aria-label={ariaLabel}
+        isHidden={!isExpanded}
+        className="pf-v6-u-pl-2xl pf-v6-u-pt-sm"
+        hasNoPadding
+      >
+        {children}
+      </DataListContent>
+    </DataListItem>
   );
 };
 
@@ -394,7 +385,6 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
       ) : (
         <DataList aria-label="Subscriptions" isCompact data-testid="subscriptions-datalist">
           {subscriptions.map((sub) => {
-            const isHighlighted = hasHighlightedGroup(sub.groups ?? [], highlightedGroup);
             const isExpanded = isEffectivelyExpanded(
               sub.name,
               sub.groups,
@@ -420,7 +410,6 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                 phase={sub.phase}
                 resourceType={PhaseResourceType.SUBSCRIPTION}
                 isExpanded={isExpanded}
-                isHighlighted={isHighlighted}
                 onToggle={() => onToggleSub(sub.name)}
                 statusMessage={sub.statusMessage}
                 reason={sub.reason}
@@ -536,7 +525,6 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
       ) : (
         <DataList aria-label="Authorization policies" isCompact data-testid="policies-datalist">
           {policies.map((policy) => {
-            const isHighlighted = hasHighlightedGroup(policy.groups ?? [], highlightedGroup);
             const isExpanded = isEffectivelyExpanded(
               policy.name,
               policy.groups,
@@ -563,7 +551,6 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                 resourceUrl={getAuthPolicyViewUrl(policy.name)}
                 returnTo={returnTo}
                 isExpanded={isExpanded}
-                isHighlighted={isHighlighted}
                 onToggle={() => onTogglePolicy(policy.name)}
                 statusMessage={policy.statusMessage}
                 reason={policy.reason}
