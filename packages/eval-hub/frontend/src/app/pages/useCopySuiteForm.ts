@@ -12,7 +12,7 @@ import {
   isPercentageMetric,
 } from '~/app/utilities/evaluationUtils';
 import { weightsToPercentages } from '~/app/utilities/weightDistributionUtils';
-import { evaluationBenchmarkSuitesRoute, evaluationsBaseRoute } from '~/app/routes';
+import { evaluationEvaluateRoute, evaluationsBaseRoute } from '~/app/routes';
 import { useNotification } from '~/app/hooks/useNotification';
 import { useCollectionsContext } from '~/app/context/CollectionsContext';
 import { hasCuratedIndex } from '~/app/components/BenchmarkSuitesGallery';
@@ -710,7 +710,7 @@ export function useCopySuiteForm({
     resolver: zodResolver(validationSchema),
     defaultValues: copySuiteDefaultValues,
   });
-  const { isValid: isFormValid } = form.formState;
+  const { isValid: isFormValid, isDirty } = form.formState;
 
   const initializedRef = React.useRef(false);
   const initialBenchmarksRef = React.useRef<CopySuiteBenchmark[]>([]);
@@ -772,11 +772,13 @@ export function useCopySuiteForm({
   );
 
   const setSuiteName = React.useCallback(
-    (value: string) => form.setValue('suiteName', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('suiteName', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setSuiteDescription = React.useCallback(
-    (value: string) => form.setValue('suiteDescription', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('suiteDescription', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   // TEMP: Keep model-only behavior until EvalHub supports more evaluation_targets; restore this code when support is added.
@@ -818,7 +820,7 @@ export function useCopySuiteForm({
           }
           return updatedBenchmark;
         }),
-        { shouldValidate: true },
+        { shouldDirty: true, shouldValidate: true },
       );
     },
     [form, providers],
@@ -828,7 +830,7 @@ export function useCopySuiteForm({
     (selectedKeys: string[]) => {
       if (selectedKeys.length === 0) {
         if (form.getValues('benchmarks').length > 0) {
-          form.setValue('benchmarks', [], { shouldValidate: true });
+          form.setValue('benchmarks', [], { shouldDirty: true, shouldValidate: true });
         }
         return;
       }
@@ -857,11 +859,12 @@ export function useCopySuiteForm({
         .filter((benchmark): benchmark is CopySuiteBenchmark => benchmark !== undefined);
 
       if (nextBenchmarks.length === 0) {
-        form.setValue('benchmarks', [], { shouldValidate: true });
+        form.setValue('benchmarks', [], { shouldDirty: true, shouldValidate: true });
         return;
       }
 
       form.setValue('benchmarks', rebalanceWeights(sortBenchmarksByName(nextBenchmarks)), {
+        shouldDirty: true,
         shouldValidate: true,
       });
     },
@@ -877,7 +880,7 @@ export function useCopySuiteForm({
         currentBenchmarks.map((b, i) =>
           i < normalizedWeights.length ? { ...b, weight: normalizedWeights[i] } : b,
         ),
-        { shouldValidate: true },
+        { shouldDirty: true, shouldValidate: true },
       );
     },
     [form],
@@ -1264,7 +1267,7 @@ export function useCopySuiteForm({
           : `"${savedCollection.name}" has been added to your collections.`,
       );
       refreshCollections();
-      navigate(evaluationBenchmarkSuitesRoute(namespace));
+      navigate(evaluationEvaluateRoute(namespace));
     } catch (e) {
       if (controller && !controller.signal.aborted) {
         const message = e instanceof Error ? e.message : 'An unknown error occurred.';
@@ -1310,6 +1313,7 @@ export function useCopySuiteForm({
 
   return {
     form,
+    isDirty,
     suiteName,
     setSuiteName,
     suiteDescription,

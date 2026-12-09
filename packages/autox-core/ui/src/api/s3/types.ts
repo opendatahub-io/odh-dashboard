@@ -28,6 +28,7 @@ export type UploadFileToS3Params = {
   secretName: string;
   bucket?: string;
   key: string;
+  signal?: AbortSignal;
 };
 
 export type UploadFileToS3Response = {

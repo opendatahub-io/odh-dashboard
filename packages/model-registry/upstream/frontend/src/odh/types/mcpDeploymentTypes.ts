@@ -61,12 +61,18 @@ export type MCPServerCR = {
 
 export enum McpConditionType {
   ACCEPTED = 'Accepted',
-  READY = 'Ready',
+  AVAILABLE = 'Available',
+  VERIFIED = 'Verified',
 }
 
 export enum McpConditionStatus {
   TRUE = 'True',
   FALSE = 'False',
+  UNKNOWN = 'Unknown',
+}
+
+export enum McpVerifiedReason {
+  AUTH_SKIPPED = 'AuthSkipped',
 }
 
 export enum McpAcceptedReason {
@@ -74,10 +80,11 @@ export enum McpAcceptedReason {
   INVALID = 'Invalid',
 }
 
-export enum McpReadyReason {
+export enum McpAvailableReason {
   AVAILABLE = 'Available',
   CONFIGURATION_INVALID = 'ConfigurationInvalid',
-  DEPLOYMENT_UNAVAILABLE = 'DeploymentUnavailable',
+  WORKLOAD_UNAVAILABLE = 'WorkloadUnavailable',
+  GATEWAY_NOT_REGISTERED = 'GatewayNotRegistered',
   SCALED_TO_ZERO = 'ScaledToZero',
   INITIALIZING = 'Initializing',
 }

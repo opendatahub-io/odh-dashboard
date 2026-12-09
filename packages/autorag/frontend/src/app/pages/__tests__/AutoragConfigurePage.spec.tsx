@@ -1,10 +1,12 @@
 /* eslint-disable camelcase */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { BrowserRouter } from 'react-router';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { WorkingProjectProvider } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
 import { UIErrorHandler } from '@odh-dashboard/autox-core/ui/components/primitive';
 import { useMaaSModelsQuery, useSecretsQuery } from '~/app/hooks/queries';
@@ -13,6 +15,14 @@ import { AUTORAG_EVENTS, TrackingOutcome } from '~/app/utilities/tracking';
 import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 
 const trackEventMock = jest.fn();
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
+  useIsAreaAvailable: jest.fn(),
+}));
+jest.mock('~/app/components/AutoragConfigureProjectChangeGuard', () => ({
+  __esModule: true,
+  default: () => <div data-testid="configure-project-change-guard" />,
+}));
 const TrackingWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
   <TrackingProvider trackEvent={trackEventMock}>{children}</TrackingProvider>
 );
@@ -553,6 +563,9 @@ const renderWithProviders = (
 describe('AutoragConfigurePage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest
+      .mocked(useIsAreaAvailable)
+      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
     mockFileExplorerCallCount = 0;
     mockUseParams.mockReturnValue({ namespace: 'test-namespace' });
     mockLocationState = undefined;
@@ -575,6 +588,55 @@ describe('AutoragConfigurePage', () => {
           error: null,
         }) as unknown as ReturnType<typeof useMaaSModelsQuery>,
     );
+  });
+
+  describe('project-change guard', () => {
+    it('should not guard an untouched prefilled reconfigure form', async () => {
+      jest
+        .mocked(useIsAreaAvailable)
+        .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
+      renderWithProviders(
+        <WorkingProjectProvider
+          projects={[{ name: 'test-namespace' }]}
+          activeProject={{ name: 'test-namespace' }}
+          onProjectChange={jest.fn()}
+        >
+          <AutoragConfigurePage
+            sourceRunId="original-run"
+            initialValues={{ display_name: 'Original run', description: 'Original description' }}
+          />
+        </WorkingProjectProvider>,
+      );
+
+      expect(await screen.findByTestId('autorag-name-input')).toHaveValue('Original run');
+      expect(screen.queryByTestId('configure-project-change-guard')).not.toBeInTheDocument();
+    });
+
+    it.each([false, true])('should only guard edited forms when UPS is %s', async (enabled) => {
+      jest
+        .mocked(useIsAreaAvailable)
+        .mockReturnValue({ status: enabled } as ReturnType<typeof useIsAreaAvailable>);
+      renderWithProviders(
+        <WorkingProjectProvider
+          projects={[{ name: 'test-namespace' }]}
+          activeProject={{ name: 'test-namespace' }}
+          onProjectChange={jest.fn()}
+        >
+          <AutoragConfigurePage />
+        </WorkingProjectProvider>,
+      );
+      expect(screen.queryByTestId('configure-project-change-guard')).not.toBeInTheDocument();
+
+      fireEvent.change(await screen.findByTestId('autorag-name-input'), {
+        target: { value: 'My draft' },
+      });
+
+      if (enabled) {
+        expect(await screen.findByTestId('configure-project-change-guard')).toBeInTheDocument();
+      } else {
+        expect(screen.queryByTestId('configure-project-change-guard')).not.toBeInTheDocument();
+      }
+    });
   });
 
   describe('Initial state', () => {
@@ -1160,6 +1222,42 @@ describe('AutoragConfigurePage', () => {
   });
 
   describe('Configure step - Create run', () => {
+    it.each(['success', 'error'])(
+      'should not restore an unmounted project after a delayed %s response',
+      async (outcome) => {
+        let resolveRun: (value: { run_id: string }) => void = () => undefined;
+        let rejectRun: (reason: Error) => void = () => undefined;
+        mockMutateAsync.mockReturnValueOnce(
+          new Promise<{ run_id: string }>((resolve, reject) => {
+            resolveRun = resolve;
+            rejectRun = reject;
+          }),
+        );
+        const user = userEvent.setup();
+        const view = renderWithProviders(<AutoragConfigurePage />);
+        await user.type(await screen.findByLabelText(/Name/i), 'Test Experiment');
+        await user.click(await screen.findByTestId('maas-secret-selector-select-secret'));
+        await user.click(await screen.findByRole('button', { name: 'Next' }));
+        await user.click(await screen.findByTestId('aws-secret-selector-select-secret'));
+        await user.click(await screen.findByRole('button', { name: 'Browse bucket' }));
+        await user.click(await screen.findByTestId('file-explorer-select-file'));
+        const runButton = await screen.findByRole('button', { name: 'Create run' });
+        await waitFor(() => expect(runButton).toBeEnabled());
+        await user.click(runButton);
+        await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
+        view.unmount();
+        await act(async () => {
+          if (outcome === 'success') {
+            resolveRun({ run_id: 'old-project-run' });
+          } else {
+            rejectRun(new Error('Old project request failed'));
+          }
+        });
+        expect(mockNavigate).not.toHaveBeenCalled();
+        expect(mockNotificationError).not.toHaveBeenCalled();
+      },
+    );
+
     it('should call mutateAsync when Create run button is clicked with valid form', async () => {
       const user = userEvent.setup();
       mockMutateAsync.mockResolvedValue({ run_id: 'new-run-123' });

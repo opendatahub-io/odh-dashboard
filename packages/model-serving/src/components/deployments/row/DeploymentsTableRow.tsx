@@ -22,6 +22,7 @@ import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import {
   ModelStatusIcon,
   getDeploymentStatusSubtitle,
+  getDeploymentStatusSubtitleBoldText,
   getDeploymentStatusSubtitleColor,
 } from '@odh-dashboard/model-serving/shared/components';
 import { DeploymentHardwareProfileCell } from './DeploymentHardwareProfileCell';
@@ -114,6 +115,8 @@ export const DeploymentRow: React.FC<{
 
   const navigateToDeploymentWizard = useNavigateToDeploymentWizard(deployment);
   const statusSubtitle = getDeploymentStatusSubtitle(deployment.status);
+  const statusSubtitleBoldText = getDeploymentStatusSubtitleBoldText(deployment.status);
+  const statusSubtitleColor = getDeploymentStatusSubtitleColor(deployment.status);
 
   const openStatusModal = React.useCallback(() => {
     fireDeploymentStatusEvent(trackEvent, DeploymentTrackingEvent.STATUS_LOG_VIEWED, deployment);
@@ -257,7 +260,8 @@ export const DeploymentRow: React.FC<{
                 <UnderlinedTruncateButton
                   data-testid="deployment-status-subtitle"
                   content={statusSubtitle}
-                  color={getDeploymentStatusSubtitleColor(deployment.status)}
+                  boldText={statusSubtitleBoldText}
+                  color={statusSubtitleColor}
                   onClick={openStatusModal}
                 />
               </FlexItem>

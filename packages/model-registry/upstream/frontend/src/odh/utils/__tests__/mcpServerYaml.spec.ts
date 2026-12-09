@@ -3,11 +3,11 @@ import type { MCPServerCR } from '~/odh/types/mcpDeploymentTypes';
 import { mcpServerCRToYaml } from '~/odh/utils/mcpServerYaml';
 
 const makeCR = (specOverrides: Partial<MCPServerCR['spec']> = {}): MCPServerCR => ({
-  apiVersion: 'mcp.x-k8s.io/v1alpha1',
+  apiVersion: 'mcp.x-k8s.io/v1',
   kind: 'MCPServer',
   metadata: { name: 'test-server' },
   spec: {
-    source: { type: 'containerImage', containerImage: { ref: 'quay.io/test:latest' } },
+    source: { type: 'ContainerImage', containerImage: { ref: 'quay.io/test:latest' } },
     config: { port: 8080 },
     ...specOverrides,
   },

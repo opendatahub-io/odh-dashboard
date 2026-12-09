@@ -1,4 +1,5 @@
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   ActionList,
@@ -23,6 +24,7 @@ import {
 } from '@odh-dashboard/autox-core/ui/components/primitive';
 import type { SecretSelection } from '@odh-dashboard/autox-core/ui/components/feature';
 import AutoragConfigure from '~/app/components/configure/AutoragConfigure';
+import AutoragConfigureProjectChangeGuard from '~/app/components/AutoragConfigureProjectChangeGuard';
 import AutoragHeader from '~/app/components/common/AutoragHeader/AutoragHeader';
 import AutoragCreate from '~/app/components/create/AutoragCreate';
 import InvalidProject from '~/app/components/empty-states/InvalidProject';
@@ -104,6 +106,9 @@ function AutoragConfigurePage({
   sourceRunName,
 }: AutoragConfigurePageProps): React.JSX.Element {
   const trackEvent = useTrackEvent();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   const navigate = useNavigate();
   const notification = useNotification();
   const location = useLocation();
@@ -128,6 +133,13 @@ function AutoragConfigurePage({
   );
 
   const pipelineRunsMutation = useCreatePipelineRunMutation(namespace ?? '');
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // The actual baseline the form starts from — not just `initialValues`, which the reconfigure
   // loader may leave partially populated (e.g. a field it couldn't parse from the source run's
@@ -525,6 +537,9 @@ function AutoragConfigurePage({
       loaded={namespacesLoaded}
     >
       <FormProvider {...form}>
+        {unifiedProjectSelectorEnabled && form.formState.isDirty && (
+          <AutoragConfigureProjectChangeGuard />
+        )}
         <RunTriggeredTrackingContext.Provider value={runTriggeredTrackingContextValue}>
           <Stack
             component="form"
@@ -593,9 +608,12 @@ function AutoragConfigurePage({
                         success: true,
                       });
                     }
-                    navigate(`${autoragResultsPathname}/${namespace}/${pipelineRun.run_id}`, {
-                      state: { entrySource: 'direct' },
-                    });
+                    // A project switch unmounts this form; a late response must not restore it.
+                    if (mounted.current) {
+                      navigate(`${autoragResultsPathname}/${namespace}/${pipelineRun.run_id}`, {
+                        state: { entrySource: 'direct' },
+                      });
+                    }
                   } catch (error) {
                     fireAutoragRunTriggered(trackEvent, {
                       ...runTrackingProperties,
@@ -611,6 +629,9 @@ function AutoragConfigurePage({
                         success: false,
                         error: AUTORAG_FAILURE_CATEGORY,
                       });
+                    }
+                    if (!mounted.current) {
+                      return;
                     }
                     catchUIError(error, () =>
                       notification.error(

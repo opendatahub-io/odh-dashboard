@@ -33,6 +33,20 @@ const (
 	HealthCheckPath = "/healthcheck"
 	UserPath        = ApiPathPrefix + "/user"
 	NamespacePath   = ApiPathPrefix + "/namespaces"
+
+	GuardrailsTemplatesPath           = ApiPathPrefix + "/guardrails/templates"
+	GuardrailsTemplateDetailPath      = ApiPathPrefix + "/guardrails/templates/:name"
+	GuardrailsConfigurationsPath      = ApiPathPrefix + "/guardrails/configurations"
+	GuardrailsConfigurationDetailPath = ApiPathPrefix + "/guardrails/configurations/:name"
+	GuardrailsServersPath             = ApiPathPrefix + "/guardrails/servers"
+	AccessReviewPath                  = ApiPathPrefix + "/access-review"
+	GuardrailsServerDetailPath        = ApiPathPrefix + "/guardrails/servers/:name"
+	GuardrailsServerConfigsPath       = ApiPathPrefix + "/guardrails/servers/:name/configs"
+	GuardrailsServerConfigDetailPath  = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId"
+	GuardrailsServerConfigTestPath    = ApiPathPrefix + "/guardrails/servers/:name/configs/:configId/test"
+	GuardrailsServerDefaultPath       = ApiPathPrefix + "/guardrails/servers/:name/default"
+	GuardrailsServerApplyPath         = ApiPathPrefix + "/guardrails/servers/:name"
+	ModelsPath                        = ApiPathPrefix + "/models"
 )
 
 type App struct {
@@ -142,10 +156,13 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		config:                  cfg,
 		logger:                  logger,
 		kubernetesClientFactory: k8sFactory,
-		repositories:            repositories.NewRepositories(),
-		testEnv:                 testEnv,
-		rootCAs:                 rootCAs,
-		bffClientFactory:        bffFactory,
+		repositories: repositories.NewRepositories(&repositories.GuardrailsLocalConfig{
+			DialMap:  cfg.GuardrailsDialMap,
+			RouteCAs: rootCAs,
+		}),
+		testEnv:          testEnv,
+		rootCAs:          rootCAs,
+		bffClientFactory: bffFactory,
 	}
 
 	app.wsTracker = proxy.NewConnectionTracker(app.logger)
@@ -174,7 +191,28 @@ func (app *App) Routes() http.Handler {
 
 	// Minimal Kubernetes-backed starter endpoints
 	apiRouter.GET(UserPath, app.UserHandler)
+	apiRouter.POST(AccessReviewPath, app.AccessReviewHandler)
 	apiRouter.GET(NamespacePath, app.GetNamespacesHandler)
+
+	// Guardrails endpoints
+	apiRouter.GET(GuardrailsTemplatesPath, app.GetGuardrailTemplatesHandler)
+	apiRouter.GET(GuardrailsTemplateDetailPath, app.GetGuardrailTemplateHandler)
+	apiRouter.GET(GuardrailsConfigurationsPath, app.GetGuardrailConfigurationsHandler)
+	apiRouter.GET(GuardrailsConfigurationDetailPath, app.GetGuardrailConfigurationHandler)
+	apiRouter.POST(GuardrailsConfigurationsPath, app.CreateGuardrailConfigurationHandler)
+	apiRouter.PUT(GuardrailsConfigurationDetailPath, app.UpdateGuardrailConfigurationHandler)
+	apiRouter.DELETE(GuardrailsConfigurationDetailPath, app.DeleteGuardrailConfigurationHandler)
+	apiRouter.GET(GuardrailsServersPath, app.AttachNamespace(app.GetGuardrailServersHandler))
+	apiRouter.GET(GuardrailsServerDetailPath, app.AttachNamespace(app.GetGuardrailServerHandler))
+	apiRouter.POST(GuardrailsServerConfigsPath, app.AttachNamespace(app.AttachGuardrailServerConfigHandler))
+	apiRouter.PUT(GuardrailsServerDefaultPath, app.AttachNamespace(app.SetDefaultGuardrailConfigHandler))
+	apiRouter.PUT(GuardrailsServerApplyPath, app.AttachNamespace(app.ApplyGuardrailServerHandler))
+	apiRouter.DELETE(GuardrailsServerConfigDetailPath, app.AttachNamespace(app.RemoveGuardrailServerConfigHandler))
+	apiRouter.DELETE(GuardrailsServerDetailPath, app.AttachNamespace(app.DeleteGuardrailServerHandler))
+	apiRouter.POST(GuardrailsServerConfigTestPath, app.AttachNamespace(app.TestGuardrailServerConfigHandler))
+
+	// Serving models for guardrail model wiring
+	apiRouter.GET(ModelsPath, app.AttachNamespace(app.GetServingModelsHandler))
 
 	// Inter-BFF Communication routes — wire your target BFF endpoints here.
 	// Example:
