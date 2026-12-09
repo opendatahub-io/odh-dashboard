@@ -31,6 +31,7 @@ interface WorkspaceFormPropertiesSelectionProps {
   isResourceNameEditing: boolean;
   onStartResourceNameEdit: () => void;
   onResourceNameChange: (value: string) => void;
+  workspaceName?: string;
 }
 
 const WorkspaceFormPropertiesSelection: React.FunctionComponent<
@@ -47,13 +48,24 @@ const WorkspaceFormPropertiesSelection: React.FunctionComponent<
   isResourceNameEditing,
   onStartResourceNameEdit,
   onResourceNameChange,
+  workspaceName,
 }) => {
-  const [isDataVolumesExpanded, setIsDataVolumesExpanded] = useState(false);
-  const [isSecretsExpanded, setIsSecretsExpanded] = useState(false);
+  const [isDataVolumesExpanded, setIsDataVolumesExpanded] = useState(
+    selectedProperties.volumes.length > 0,
+  );
+  const [isSecretsExpanded, setIsSecretsExpanded] = useState(selectedProperties.secrets.length > 0);
 
   const homeVolumeArray: WorkspacesPodVolumeMountValue[] = useMemo(
-    () => (selectedProperties.homeVolume ? [selectedProperties.homeVolume] : []),
-    [selectedProperties.homeVolume],
+    () =>
+      selectedProperties.homeVolume
+        ? [
+            {
+              ...selectedProperties.homeVolume,
+              mountPath: homeVolumeMountPath || selectedProperties.homeVolume.mountPath,
+            },
+          ]
+        : [],
+    [selectedProperties.homeVolume, homeVolumeMountPath],
   );
 
   const homePvcNames = useMemo(
@@ -208,8 +220,10 @@ const WorkspaceFormPropertiesSelection: React.FunctionComponent<
                 volumes={homeVolumeArray}
                 setVolumes={handleSetHomeVolume}
                 namespace={namespace}
+                isHomeVolume
                 fixedMountPath={homeVolumeMountPath}
                 excludedPvcNames={dataPvcNames}
+                currentWorkspaceName={workspaceName}
               />
             </FormGroup>
             {!selectedProperties.homeVolume && (
@@ -228,6 +242,7 @@ const WorkspaceFormPropertiesSelection: React.FunctionComponent<
             toggleText="Data Volumes"
             onToggle={() => setIsDataVolumesExpanded((prev) => !prev)}
             isExpanded={isDataVolumesExpanded}
+            data-testid="workspace-data-volume-expandable-section"
           >
             {dataVolumesInfo}
             {isDataVolumesExpanded && (
@@ -240,6 +255,7 @@ const WorkspaceFormPropertiesSelection: React.FunctionComponent<
                   setVolumes={(volumes) => onSelect({ ...selectedProperties, volumes })}
                   namespace={namespace}
                   excludedPvcNames={homePvcNames}
+                  currentWorkspaceName={workspaceName}
                 />
               </FormGroup>
             )}

@@ -381,8 +381,15 @@ describe('Create workspace', () => {
         createWorkspace.assertNextButtonDisabled();
       });
 
-      it('should enable Next with a valid resource name', () => {
+      it('should disable Next when resource name contains a dot', () => {
         createWorkspace.typeResourceName('my-workspace.v1');
+        createWorkspace.assertResourceNameInputInvalid();
+        createWorkspace.assertResourceNameCriterionInvalid('chars');
+        createWorkspace.assertNextButtonDisabled();
+      });
+
+      it('should enable Next with a valid resource name', () => {
+        createWorkspace.typeResourceName('my-workspace-v1');
         createWorkspace.assertResourceNameInputValid();
         createWorkspace.assertNextButtonEnabled();
       });
@@ -670,7 +677,7 @@ describe('Create workspace', () => {
       cy.wait('@getEmptyWorkspaceKinds');
 
       // Verify empty state is shown
-      createWorkspace.assertNoResultsFound();
+      createWorkspace.assertEmptyStateVisible();
     });
 
     it('should handle single workspace kind', () => {
@@ -1184,16 +1191,31 @@ describe('Create workspace', () => {
         secretsCreateModal.assertErrorAlertContainsMessage('Key is required');
       });
 
-      it('should validate value is required', () => {
+      it('should allow an empty secret value', () => {
+        const secretName = 'empty-value-secret';
+        cy.interceptApi(
+          'POST /api/:apiVersion/secrets/:namespace',
+          { path: { apiVersion: NOTEBOOKS_API_VERSION, namespace: mockNamespace.name } },
+          mockModArchResponse({
+            name: secretName,
+            type: V1SecretType.SecretTypeOpaque,
+            immutable: false,
+            contents: { key1: {} },
+          }),
+        ).as('createSecret');
+
         openSecretsCreationModal();
 
-        secretsCreateModal.typeSecretName('valid-secret-name');
+        secretsCreateModal.typeSecretName(secretName);
         secretsCreateModal.typeKey(0, 'key1');
-        // Don't fill in value
+        secretsCreateModal.assertValueValue(0, '');
 
         secretsCreateModal.clickCreate();
 
-        secretsCreateModal.assertErrorAlertContainsMessage('Value is required');
+        cy.wait('@createSecret').then(({ request }) => {
+          expect(request.body.data.contents).to.deep.equal({ key1: { base64: '' } });
+        });
+        secretsCreateModal.assertModalNotExists();
       });
 
       it('should validate key format - invalid characters', () => {
@@ -1248,8 +1270,6 @@ describe('Create workspace', () => {
         secretsCreateModal.typeSecretName('valid-secret-name');
         secretsCreateModal.assertErrorAlertContainsMessage('Key is required (pair 1)');
         secretsCreateModal.typeKey(0, 'key1');
-        secretsCreateModal.assertErrorAlertContainsMessage('Value is required (pair 1)');
-        secretsCreateModal.typeValue(0, 'value1');
         secretsCreateModal.assertErrorAlertNotExists();
       });
     });
@@ -1296,7 +1316,7 @@ describe('Create workspace', () => {
       it('should successfully create a secret with valid data', () => {
         const secretName = 'test-secret';
         const key1 = 'username';
-        const value1 = 'admin';
+        const value1 = '日本語🔑 café';
         const key2 = 'password';
         const value2 = 'secret123';
 
@@ -1305,8 +1325,8 @@ describe('Create workspace', () => {
           type: V1SecretType.SecretTypeOpaque,
           immutable: false,
           contents: {
-            [key1]: { base64: btoa(value1) },
-            [key2]: { base64: btoa(value2) },
+            [key1]: {},
+            [key2]: {},
           },
         };
 
@@ -1339,7 +1359,9 @@ describe('Create workspace', () => {
         cy.wait('@createSecret').then((interception) => {
           expect(interception.request.body.data.name).to.equal(secretName);
           expect(interception.request.body.data.type).to.equal('Opaque');
-          expect(interception.request.body.data.contents[key1].base64).to.equal(btoa(value1));
+          expect(interception.request.body.data.contents[key1].base64).to.equal(
+            Cypress.Buffer.from(value1, 'utf8').toString('base64'),
+          );
           expect(interception.request.body.data.contents[key2].base64).to.equal(btoa(value2));
         });
 
@@ -1355,7 +1377,7 @@ describe('Create workspace', () => {
           type: V1SecretType.SecretTypeOpaque,
           immutable: false,
           contents: {
-            key1: { base64: btoa('value1') },
+            key1: {},
           },
         };
 
@@ -1454,7 +1476,7 @@ describe('Create workspace', () => {
           type: V1SecretType.SecretTypeOpaque,
           immutable: false,
           contents: {
-            key1: { base64: btoa('value1') },
+            key1: {},
           },
         };
 
@@ -1518,7 +1540,7 @@ describe('Create workspace', () => {
           type: V1SecretType.SecretTypeOpaque,
           immutable: false,
           contents: {
-            [key1]: { base64: btoa(value1) },
+            [key1]: {},
           },
         };
 
@@ -1596,14 +1618,14 @@ describe('Create workspace', () => {
           name: secret1,
           type: V1SecretType.SecretTypeOpaque,
           immutable: false,
-          contents: { key1: { base64: btoa('value1') } },
+          contents: { key1: {} },
         };
 
         const mockSecret2Response = {
           name: secret2,
           type: V1SecretType.SecretTypeOpaque,
           immutable: false,
-          contents: { key2: { base64: btoa('value2') } },
+          contents: { key2: {} },
         };
 
         navigateToPropertiesStep();
