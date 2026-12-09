@@ -1,0 +1,14 @@
+.evalhub-guidellm-metrics {
+  padding: var(--pf-t--global--spacer--lg);
+  margin-block-start: var(--pf-t--global--spacer--xl);
+}
+
+.evalhub-guidellm-metrics__label {
+  color: var(--pf-t--global--text--color--subtle);
+  margin-block-end: var(--pf-t--global--spacer--sm);
+}
+
+.evalhub-guidellm-metrics__unit {
+  font-size: var(--pf-t--global--font--size--lg);
+  font-weight: var(--pf-t--global--font--weight--body--default);
+}
