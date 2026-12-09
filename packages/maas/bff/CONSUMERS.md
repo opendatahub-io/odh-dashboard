@@ -28,7 +28,7 @@ Keep this list current: **add a row in the same PR** that introduces or changes 
 | Consumer package      | Notes (public routes, client, PRs)                                                                    |
 | :-------------------- | :---------------------------------------------------------------------------------------------------- |
 | `packages/gen-ai/bff` | `POST …/bff/maas/tokens` → `POST /api/v1/api-keys` <br> `GET …/bff/maas/models` → `GET /api/v1/models`|
-| `packages/autorag/bff` | Uses `/subscriptions`, enriched `/models`, `/api-keys`, `/api-keys/search`, `/api-keys/:id`, and `/gateway-url` to provide subscription-aware model discovery and principal-scoped Secret preparation. |
+| `packages/autorag/bff` | Uses `/subscriptions`, enriched `/models`, `/api-keys`, `/api-keys/search`, and `/gateway-url` to provide subscription-aware model discovery and principal-scoped Secret preparation. It does not call `/api-keys/:id`; generated credentials expire naturally. |
 
 ---
 
