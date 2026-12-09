@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ResourceQuota
 metadata:
-  name: diagnostics-quota
+  name: e2e-quota
 spec:
   hard:
     pods: '0'
@@ -9,9 +9,9 @@ spec:
 apiVersion: serving.kserve.io/v1beta1
 kind: InferenceService
 metadata:
-  name: diagnostics-predictor
+  name: e2e-predictor
   annotations:
-    openshift.io/display-name: diagnostics-predictor
+    openshift.io/display-name: e2e-predictor
     serving.kserve.io/deploymentMode: Standard
     opendatahub.io/model-type: predictive
   labels:

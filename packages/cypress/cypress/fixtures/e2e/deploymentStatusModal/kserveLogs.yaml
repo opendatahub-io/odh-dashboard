@@ -1,9 +1,9 @@
 apiVersion: serving.kserve.io/v1beta1
 kind: InferenceService
 metadata:
-  name: diagnostics-logs
+  name: e2e-logs
   annotations:
-    openshift.io/display-name: diagnostics-logs
+    openshift.io/display-name: e2e-logs
     serving.kserve.io/deploymentMode: Standard
     opendatahub.io/model-type: predictive
   labels:
@@ -15,9 +15,9 @@ spec:
       - name: fixture-state
         emptyDir: {}
     initContainers:
-      - name: diagnostics-init
+      - name: e2e-init
         image: registry.redhat.io/ubi9/python-311@sha256:82a16d7c4da926081c0a4cc72a84d5ce37859b50a371d2f9364313f66b89adf7
-        command: [python3, -c, 'print("diagnostics-init")']
+        command: [python3, -c, 'print("e2e-init")']
     containers:
       - name: kserve-container
         image: registry.redhat.io/ubi9/python-311@sha256:82a16d7c4da926081c0a4cc72a84d5ce37859b50a371d2f9364313f66b89adf7
@@ -31,15 +31,15 @@ spec:
 
             state = Path('/state/started')
             if not state.exists():
-                print('diagnostics-previous')
+                print('e2e-previous')
                 state.touch()
                 raise SystemExit(1)
 
-            print('diagnostics-current')
+            print('e2e-current')
 
             def emit():
                 while True:
-                    for trigger in state.parent.glob('diagnostics-fresh-*'):
+                    for trigger in state.parent.glob('e2e-fresh-*'):
                         trigger.unlink()
                         print(trigger.name)
                     sleep(0.2)

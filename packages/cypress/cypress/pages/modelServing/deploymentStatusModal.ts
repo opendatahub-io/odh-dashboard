@@ -2,7 +2,7 @@ import { queryByTestId } from '@testing-library/dom';
 import { modelServingGlobal } from '../modelServing';
 import { projectDetails, projectListPage } from '../projects';
 
-class DeploymentDiagnostics {
+class DeploymentStatusModal {
   visitProjectModelServing(project: string): void {
     cy.visitWithLogin('/');
     projectListPage.navigate();
@@ -100,4 +100,4 @@ class DeploymentDiagnostics {
   }
 }
 
-export const deploymentDiagnostics = new DeploymentDiagnostics();
+export const deploymentStatusModal = new DeploymentStatusModal();

@@ -1,18 +1,18 @@
-import { deploymentDiagnostics as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing/deploymentDiagnostics';
+import { deploymentStatusModal as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing/deploymentStatusModal';
 import {
   applyOpenShiftYaml,
   ensureAdminOcSession,
 } from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
 import { createOpenShiftProject } from '@odh-dashboard/cypress/cypress/utils/oc_commands/project';
 import {
-  createDiagnosticEvent,
-  deleteDiagnosticDeployment,
-  readDiagnosticLogs,
-  waitForDiagnosticPod,
-} from '@odh-dashboard/cypress/cypress/utils/oc_commands/servingDiagnostics';
+  createTestEvent,
+  deleteTestDeploymentAndProject,
+  readServingPodLogs,
+  waitForServingPod,
+} from '@odh-dashboard/cypress/cypress/utils/oc_commands/servingTestResources';
 
-const model = 'diagnostics-llmd';
-const eventMessage = 'diagnostics-epp-scheduler-event';
+const model = 'e2e-llmd';
+const eventMessage = 'e2e-epp-scheduler-event';
 
 // Take a message near the end of the snapshot, where the virtualized viewer opens.
 // The simulator uses quoted klog messages and EPP emits JSON with a body field.
@@ -28,20 +28,20 @@ const distinguishingMessage = (text: string, otherText: string): string => {
   return message;
 };
 
-describe('llm-d deployment diagnostics', () => {
+describe('llm-d deployment status modal', () => {
   const project = `cy-serving-epp-${globalThis.crypto.randomUUID().slice(0, 12)}`;
   const selector = `app.kubernetes.io/name=${model},app.kubernetes.io/component=llminferenceservice`;
 
   before(() => {
     ensureAdminOcSession();
     createOpenShiftProject(project);
-    cy.fixture('e2e/servingDiagnostics/llmdDiagnostics.yaml', 'utf8').then((manifest: string) =>
+    cy.fixture('e2e/deploymentStatusModal/llmdScheduler.yaml', 'utf8').then((manifest: string) =>
       applyOpenShiftYaml(manifest, project).its('exitCode').should('eq', 0),
     );
   });
 
   after(() => {
-    deleteDiagnosticDeployment(project, 'llmisvc', model);
+    deleteTestDeploymentAndProject(project, 'llmisvc', model);
   });
 
   it(
@@ -49,13 +49,13 @@ describe('llm-d deployment diagnostics', () => {
     { tags: ['@Dashboard', '@ModelServing', '@ModelServingCI', '@LLMDServingCI'] },
     () => {
       cy.step('Wait for the real workload and EPP Pods, not the gateway-dependent service');
-      waitForDiagnosticPod(project, `${selector}-workload`).then((workload) => {
-        waitForDiagnosticPod(project, `${selector}-router-scheduler`).then((scheduler) => {
+      waitForServingPod(project, `${selector}-workload`).then((workload) => {
+        waitForServingPod(project, `${selector}-router-scheduler`).then((scheduler) => {
           cy.step('Verify an Event from the scheduler branch');
           serving.visitProjectModelServing(project);
           serving.openDeploymentStatusModal(model).should('be.visible');
           serving.findDeploymentEventsTab().click();
-          createDiagnosticEvent(project, scheduler, eventMessage).then((uid) => {
+          createTestEvent(project, scheduler, eventMessage).then((uid) => {
             serving
               .findDeploymentEventRow(uid)
               .should('be.visible')
@@ -64,8 +64,8 @@ describe('llm-d deployment diagnostics', () => {
           });
 
           cy.step('Switch between workload and EPP and check which Pod supplies the logs');
-          readDiagnosticLogs(project, workload).then((workloadLogs) => {
-            readDiagnosticLogs(project, scheduler).then((schedulerLogs) => {
+          readServingPodLogs(project, workload).then((workloadLogs) => {
+            readServingPodLogs(project, scheduler).then((schedulerLogs) => {
               const workloadLine = distinguishingMessage(workloadLogs, schedulerLogs);
               const schedulerLine = distinguishingMessage(schedulerLogs, workloadLogs);
               serving.findDeploymentLogsTab().click();
