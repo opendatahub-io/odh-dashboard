@@ -20,6 +20,8 @@ import (
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 const testConnectionID = "550e8400-e29b-41d4-a716-446655440001"
@@ -344,6 +346,55 @@ func TestUpdateConnectionHandlerDoesNotPatchWhenSecretUpdateFails(t *testing.T) 
 	require.False(t, patchCalled)
 	require.Empty(t, client.updatedSecrets)
 	require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecret)
+}
+
+func TestUpdateConnectionHandlerForbiddenWhenSecretUpdateDenied(t *testing.T) {
+	patchCalled := false
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, err := w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+				"status":{"state":"ready"}
+			}`))
+			assert.NoError(t, err)
+		case http.MethodPatch:
+			patchCalled = true
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+			http.Error(w, "unexpected method", http.StatusInternalServerError)
+			return
+		}
+	}))
+	defer upstream.Close()
+
+	// SSAR pre-check passes, but the actual Secret write is rejected by the API
+	// server (e.g. an admission policy or an RBAC change after the review).
+	client := &authorizationTestClient{
+		allowed:   true,
+		updateErr: k8serrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "warehouse", errors.New("denied")),
+	}
+	app := &App{
+		repositories:            repositories.NewRepositories(),
+		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: client},
+	}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse-renamed","credentials":{"URI":"postgres://new"}}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusForbidden, response.Code)
+	require.False(t, patchCalled)
+	require.Empty(t, client.updatedSecrets)
 }
 
 func TestUpdateConnectionHandlerRestoresCredentialsOnPreSendTransportFailure(t *testing.T) {

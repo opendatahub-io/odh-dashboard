@@ -16,6 +16,7 @@ import (
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/models"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -199,6 +200,12 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 			}
 			if errors.Is(err, k8s.ErrSecretBinaryData) {
 				app.unprocessableEntityResponse(w, r, "connection credentials contain binary data and cannot be edited")
+				return
+			}
+			if k8serrors.IsForbidden(err) || k8serrors.IsUnauthorized(err) {
+				// The SSAR above only pre-checks access; an admission policy or an
+				// RBAC change can still reject the actual Secret write.
+				app.forbiddenResponse(w, r, "user does not have permission to update the connection credentials secret")
 				return
 			}
 			app.serverErrorResponse(w, r, fmt.Errorf("failed to update connection credentials: %w", err))

@@ -135,6 +135,15 @@ describe('CreateConnectionWizard', () => {
     ).toBe(false);
   });
 
+  it('ignores surrounding whitespace in property keys when comparing rows', () => {
+    expect(
+      arePropertyRowsEqual(
+        [{ id: 1, key: 'region ', value: 'us-east-1' }],
+        [{ id: 1, key: 'region', value: 'us-east-1' }],
+      ),
+    ).toBe(true);
+  });
+
   it('loads connection types only when the wizard is open', () => {
     const { rerender } = render(
       <CreateConnectionWizard isOpen={false} namespace="test-project" onClose={jest.fn()} />,

@@ -48,6 +48,14 @@ describe('useConnectionCredentials', () => {
     expect(mockGetConnectionCredentials).not.toHaveBeenCalled();
   });
 
+  it('clears stale credentials when the connection changes', () => {
+    renderHook(() => useConnectionCredentials('test-project', 'connection-1', true));
+
+    expect(mockUseFetchState).toHaveBeenCalledWith(expect.any(Function), null, {
+      initialPromisePurity: true,
+    });
+  });
+
   it('returns credentials when enabled', async () => {
     renderHook(() => useConnectionCredentials('test-project', 'connection-1', true));
 

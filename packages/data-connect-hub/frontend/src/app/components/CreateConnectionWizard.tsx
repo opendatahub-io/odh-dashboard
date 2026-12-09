@@ -786,8 +786,11 @@ export const arePropertyRowsEqual = (curr: PropertyRow[], orig: PropertyRow[]): 
   if (curr.length !== orig.length) {
     return false;
   }
+  // Keys are trimmed when building the request and when validating duplicates,
+  // so compare trimmed keys here too. Otherwise whitespace-only key changes mark
+  // the form dirty and enable a no-op save.
   const toComparable = (rows: PropertyRow[]) =>
-    rows.map((row) => `${row.key}\u0000${row.value}`).sort();
+    rows.map((row) => `${row.key.trim()}\u0000${row.value}`).sort();
   const currRows = toComparable(curr);
   const origRows = toComparable(orig);
   return currRows.every((row, index) => row === origRows[index]);

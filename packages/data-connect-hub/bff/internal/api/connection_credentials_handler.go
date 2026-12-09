@@ -9,6 +9,7 @@ import (
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 // ConnectionCredentialsPath exposes the credential values stored in the secret
@@ -88,6 +89,12 @@ func (app *App) GetConnectionCredentialsHandler(w http.ResponseWriter, r *http.R
 		}
 		if errors.Is(err, k8s.ErrSecretBinaryData) {
 			app.unprocessableEntityResponse(w, r, "connection credentials contain binary data and cannot be edited")
+			return
+		}
+		if k8serrors.IsForbidden(err) || k8serrors.IsUnauthorized(err) {
+			// The SSAR above only pre-checks access; an admission policy or an
+			// RBAC change can still reject the actual Secret read.
+			app.forbiddenResponse(w, r, "user does not have permission to read the connection credentials secret")
 			return
 		}
 		app.serverErrorResponse(w, r, fmt.Errorf("failed to read connection credentials: %w", err))
