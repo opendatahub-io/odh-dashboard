@@ -338,7 +338,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
               resourceUrl={getSubscriptionViewUrl(sub.name)}
             >
               <Content className="pf-v6-u-mb-sm" data-testid="expandable-item-token-limits">
-                <strong className="pf-v6-u-mr-md">Token limits</strong>
+                <strong className="pf-v6-u-mr-md">Token rate limit</strong>
                 {sub.modelRefs?.length
                   ? // Group rows carry per-model limits on their model refs
                     sub.modelRefs.map((ref) => {

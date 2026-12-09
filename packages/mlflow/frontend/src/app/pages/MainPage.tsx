@@ -1,6 +1,6 @@
 // This page is a temporary placeholder used only to verify BFF connectivity during development.
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -19,6 +19,16 @@ import {
 import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
 
 import { ApplicationsPage, DashboardPopupIconButton } from '@odh-dashboard/ui-core';
+import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  updateProjectQueryParam,
+  useWorkingProjectRouteSync,
+} from '@odh-dashboard/plugin-core/routing';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import {
   MlflowExperimentSelector,
   type MlflowExperiment,
@@ -52,6 +62,17 @@ const MainPage: React.FC = () => {
   const [filterInput, setFilterInput] = useState('');
   const [appliedFilter, setAppliedFilter] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const {
+    activeProject,
+    projects: workingProjects,
+    status: workingProjectStatus,
+    selectProject,
+    registerProjectRouteSync,
+  } = useWorkingProject();
   const { namespaces, preferredNamespace, updatePreferredNamespace, namespacesLoaded } =
     useNamespaceSelectorWithPersistence();
 
@@ -63,11 +84,30 @@ const MainPage: React.FC = () => {
       !excludedNames.has(ns.name),
   );
 
-  const workspace =
-    searchParams.get(WORKSPACE_PARAM) ||
-    preferredNamespace?.name ||
-    filteredNamespaces[0]?.name ||
-    '';
+  const routeWorkspace = searchParams.get(WORKSPACE_PARAM) ?? undefined;
+  const workspace = isUnifiedProjectSelectorEnabled
+    ? routeWorkspace || activeProject?.name
+    : routeWorkspace || preferredNamespace?.name || filteredNamespaces[0]?.name || '';
+  const getProjectPath = React.useCallback(() => location.pathname, [location.pathname]);
+
+  useWorkingProjectRouteSync({
+    activeProjectName: activeProject?.name,
+    routeProjectName: routeWorkspace,
+    projects: workingProjects,
+    selectProject,
+    enabled: isUnifiedProjectSelectorEnabled,
+    getProjectPath: isUnifiedProjectSelectorEnabled ? getProjectPath : undefined,
+    projectQueryParam: isUnifiedProjectSelectorEnabled ? WORKSPACE_PARAM : undefined,
+    registerProjectRouteSync,
+  });
+
+  const hasInvalidWorkspace =
+    isUnifiedProjectSelectorEnabled &&
+    workingProjectStatus !== WorkingProjectStatusValue.Loading &&
+    routeWorkspace &&
+    !workingProjects.some(({ name }) => name === routeWorkspace);
+  const workingProjectsLoading =
+    isUnifiedProjectSelectorEnabled && workingProjectStatus === WorkingProjectStatusValue.Loading;
   const filter = appliedFilter || undefined;
   const setWorkspaceSearchParam = React.useCallback(
     (value: string) => {
@@ -129,35 +169,62 @@ const MainPage: React.FC = () => {
     <ApplicationsPage
       title="MLflow"
       description="MLflow Experiment Tracking"
-      empty={false}
-      loaded
+      empty={Boolean(hasInvalidWorkspace)}
+      emptyStatePage={
+        <InvalidProject
+          namespace={routeWorkspace}
+          getRedirectPath={(projectName) =>
+            `${location.pathname}${updateProjectQueryParam(
+              location.search,
+              WORKSPACE_PARAM,
+              projectName,
+            )}${location.hash}`
+          }
+        />
+      }
+      loaded={!workingProjectsLoading}
       provideChildrenPadding
       removeChildrenTopPadding
     >
       <Stack hasGutter>
-        <StackItem>
-          <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-            <FlexItem>Project</FlexItem>
-            <FlexItem>
-              <Select
-                isOpen={isOpen}
-                selected={workspace}
-                onSelect={onProjectSelect}
-                onOpenChange={(open) => setIsOpen(open)}
-                isScrollable
-                toggle={projectToggle}
-              >
-                <SelectList>
-                  {filteredNamespaces.map((ns) => (
-                    <SelectOption key={ns.name} value={ns.name} isSelected={ns.name === workspace}>
-                      {ns.name}
-                    </SelectOption>
-                  ))}
-                </SelectList>
-              </Select>
-            </FlexItem>
-          </Flex>
-        </StackItem>
+        {isUnifiedProjectSelectorEnabled ? (
+          <StackItem>
+            <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+              <FlexItem>Project</FlexItem>
+              <FlexItem data-testid="mlflow-working-project">
+                {activeProject?.displayName || activeProject?.name || 'No project selected'}
+              </FlexItem>
+            </Flex>
+          </StackItem>
+        ) : (
+          <StackItem>
+            <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+              <FlexItem>Project</FlexItem>
+              <FlexItem>
+                <Select
+                  isOpen={isOpen}
+                  selected={workspace}
+                  onSelect={onProjectSelect}
+                  onOpenChange={(open) => setIsOpen(open)}
+                  isScrollable
+                  toggle={projectToggle}
+                >
+                  <SelectList>
+                    {filteredNamespaces.map((ns) => (
+                      <SelectOption
+                        key={ns.name}
+                        value={ns.name}
+                        isSelected={ns.name === workspace}
+                      >
+                        {ns.name}
+                      </SelectOption>
+                    ))}
+                  </SelectList>
+                </Select>
+              </FlexItem>
+            </Flex>
+          </StackItem>
+        )}
         {workspace && (
           <>
             <StackItem>

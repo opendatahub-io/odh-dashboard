@@ -4777,14 +4777,20 @@ components:
             # OGX Server:
             #    - Your OGX instance must be running and accessible
             #    - Set the OGX_URL variable to the base URL of your OGX server
+            #    - Set the OGX_API_KEY variable to the API key your OGX instance expects.
+            #      The default works when auth is disabled; replace it if your instance
+            #      requires a key.
             #
             # Model Configuration:
-            #    - The selected model (e.g., "llama3.2:3b") must be available in your OGX deployment.
+            #    - The selected model (e.g., "llama3.2:3b") must be registered in your OGX
+            #      deployment. The script resolves the model name against your instance's
+            #      registry automatically; see client.models.list() for the registered ids.
             #
             # Tools (MCP Integration):
             #    - Any tools used must be properly pre-configured in your OGX setup.
 
             OGX_URL = ""
+            OGX_API_KEY = "unused"  # API key for your OGX instance — replace if it requires one
             # Client configuration — adjust these if you experience timeouts with RAG or large file uploads.
             # timeout: Maximum seconds to wait for a response (default: 600s / 10 minutes).
             # max_retries: Number of automatic retries on transient errors (default: 2).
@@ -4792,7 +4798,7 @@ components:
             REQUEST_TIMEOUT = 600.0
             FILES_BASE_PATH = ""
             input_text = "What is the capital of Ireland?"
-            model_name = "ollama/llama3.2:3b"
+            model_name = "llama3.2:3b"
             vector_store_name = "default_vector_store"
             temperature = 0.7
             stream_enabled = False
@@ -4802,9 +4808,42 @@ components:
             ]
 
             import os
-            from openai import OpenAI
+            from openai import OpenAI, PermissionDeniedError
 
-            client = OpenAI(base_url=f"{OGX_URL}/v1", api_key="unused", max_retries=MAX_RETRIES, timeout=REQUEST_TIMEOUT)
+            client = OpenAI(
+                base_url=f"{OGX_URL}/v1",
+                api_key=OGX_API_KEY,
+                max_retries=MAX_RETRIES,
+                timeout=REQUEST_TIMEOUT,
+            )
+
+            # OGX identifies models as "<provider_id>/<model_id>" (e.g. "my-vllm/<model>").
+            # The model name above is the bare model id — resolve it against your OGX
+            # instance's registry so it works regardless of the provider you registered
+            # the model under. See client.models.list() for the available models.
+            # If the key is not allowed to list models (OGX route policies can permit
+            # inference while denying /v1/models), skip resolution and use the model
+            # name as-is — any problem then surfaces from the inference request itself.
+            try:
+                _available_models = [m.id for m in client.models.list()]
+                if model_name not in _available_models:
+                    _matching_models = [m for m in _available_models if m.endswith("/" + model_name)]
+                    if not _matching_models:
+                        raise SystemExit(
+                            f"Model '{model_name}' is not registered on your OGX instance. "
+                            "Run client.models.list() to see available models and set model_name accordingly."
+                        )
+                    if len(_matching_models) > 1:
+                        raise SystemExit(
+                            f"Model '{model_name}' matches multiple registered models: "
+                            f"{', '.join(_matching_models)}. Set model_name to the exact id."
+                        )
+                    model_name = _matching_models[0]
+            except PermissionDeniedError:
+                print(
+                    "Note: this key is not allowed to list models — using model_name as-is. "
+                    "If the request fails, set model_name to the exact registered id."
+                )
 
             # Create vector store
             vector_store = client.vector_stores.create(

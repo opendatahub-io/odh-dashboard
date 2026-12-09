@@ -99,8 +99,9 @@ export const ModelInfoPopover: React.FC<{
 export const ModelRow: React.FC<{
   model: ModelRefInfo;
   context: ModelInfoContext;
+  tokenLimitsLabel: string;
   resetOffset?: boolean;
-}> = ({ model, context, resetOffset }) => (
+}> = ({ model, context, tokenLimitsLabel, resetOffset }) => (
   <Tr data-testid="subscription-model-row" resetOffset={resetOffset}>
     <Td dataLabel="Model">
       <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
@@ -120,7 +121,9 @@ export const ModelRow: React.FC<{
         <Content component={ContentVariants.small}>{model.name}</Content>
       )}
     </Td>
-    <Td dataLabel="Token limits">{formatTokenLimit(model.token_rate_limits, model.unlimited)}</Td>
+    <Td dataLabel={tokenLimitsLabel}>
+      {formatTokenLimit(model.token_rate_limits, model.unlimited)}
+    </Td>
   </Tr>
 );
 
@@ -129,6 +132,7 @@ type SubscriptionModelsTableProps = {
   ariaLabel?: string;
   tableTestId?: string;
   context: ModelInfoContext;
+  tokenLimitsLabel?: string;
   /** Render as a nested table inside an expanded row (aligns with the parent table). */
   isNested?: boolean;
 };
@@ -138,6 +142,7 @@ const SubscriptionModelsTable: React.FC<SubscriptionModelsTableProps> = ({
   ariaLabel = 'Subscription models table',
   tableTestId = 'subscription-models-table',
   context,
+  tokenLimitsLabel = 'Token limits',
   isNested = false,
 }) => (
   <Table
@@ -150,18 +155,24 @@ const SubscriptionModelsTable: React.FC<SubscriptionModelsTableProps> = ({
     <Thead>
       <Tr resetOffset={isNested}>
         <Th width={60}>Model</Th>
-        <Th width={40}>Token limits</Th>
+        <Th width={40}>{tokenLimitsLabel}</Th>
       </Tr>
     </Thead>
     <Tbody>
       {models.length === 0 ? (
         <Tr resetOffset={isNested}>
           <Td dataLabel="Model">No models in this subscription.</Td>
-          <Td dataLabel="Token limits">—</Td>
+          <Td dataLabel={tokenLimitsLabel}>—</Td>
         </Tr>
       ) : (
         models.map((model) => (
-          <ModelRow key={model.name} model={model} context={context} resetOffset={isNested} />
+          <ModelRow
+            key={model.name}
+            model={model}
+            context={context}
+            tokenLimitsLabel={tokenLimitsLabel}
+            resetOffset={isNested}
+          />
         ))
       )}
     </Tbody>

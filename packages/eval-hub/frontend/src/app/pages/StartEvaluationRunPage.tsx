@@ -548,9 +548,9 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
     <BenchmarkThresholdField
       value={form.threshold}
       onChange={form.handleThresholdChange}
-      label={isCollectionReconfigure ? 'Collection threshold' : 'Benchmark threshold'}
+      label="Benchmark threshold"
       fieldId="benchmark-threshold"
-      metric={isCollectionReconfigure ? undefined : form.primaryMetric}
+      metric={form.primaryMetric}
     />
   );
   const primaryMetricField =
@@ -742,7 +742,7 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
               {testDataFields}
               {hardwareProfileField}
               {benchmarkNameField}
-              {thresholdField}
+              {!isCollectionReconfigure && thresholdField}
               {primaryMetricField}
               {additionalArgumentFields}
             </>

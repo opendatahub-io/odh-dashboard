@@ -13,6 +13,8 @@ import { InfoCircleIcon } from '@patternfly/react-icons';
 import { useSearchParams } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { LazyCodeRefComponent } from '@odh-dashboard/plugin-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
 // eslint-disable-next-line @odh-dashboard/no-restricted-imports
 import useIsMlflowCRAvailable from '@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable';
@@ -37,11 +39,16 @@ import MLflowNotConfigured from '../shared/MLflowNotConfigured';
 import MlflowBreadcrumbs, { type BreadcrumbEntry } from '../shared/MlflowBreadcrumbs';
 import LaunchMlflowButton from '../shared/LaunchMlflowButton';
 import { PROMPT_MANAGEMENT_PAGE_TITLE } from '../shared/const';
+import { useTrackWorkingProjectChange } from '../shared/useTrackWorkingProjectChange';
 
 const MlflowPromptManagementPage: React.FC = () => {
   const trackEvent = useTrackEvent();
   const [searchParams] = useSearchParams();
   const workspace = searchParams.get(WORKSPACE_QUERY_PARAM) ?? '';
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const { activeProject } = useWorkingProject();
   const [breadcrumbs, setBreadcrumbs] = React.useState<BreadcrumbEntry[]>([]);
   const {
     available: mlflowAvailable,
@@ -55,6 +62,22 @@ const MlflowPromptManagementPage: React.FC = () => {
     ? dashboardConfig.spec.globalMLflowNamespaces?.[0]
     : undefined;
   const isGlobalProject = !!globalNamespace && workspace === globalNamespace;
+  const getProjectSwitchProperties = React.useCallback(
+    (projectName: string) => ({
+      isGlobalProject: projectName === globalNamespace,
+      selectedProject: projectName,
+    }),
+    [globalNamespace],
+  );
+
+  useTrackWorkingProjectChange({
+    projectName: activeProject?.name,
+    routeProjectName: workspace || undefined,
+    enabled: isUnifiedProjectSelectorEnabled,
+    trackEvent,
+    eventName: 'Prompts global project changed',
+    getEventProperties: getProjectSwitchProperties,
+  });
 
   const loadWrapper = useMemo(
     () => () =>
@@ -99,25 +122,27 @@ const MlflowPromptManagementPage: React.FC = () => {
                 objectType={ProjectObjectType.promptManagement}
               />
             </FlexItem>
-            <FlexItem>
-              <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-                <ProjectIconWithSize size={IconSize.LG} />
-                <FlexItem>
-                  <Content component="p">Project</Content>
-                </FlexItem>
-                <FlexItem>
-                  <ProjectSelectorNavigator
-                    onProjectChange={handleProjectSelectChange}
-                    getRedirectPath={mlflowPromptManagementBaseRoute}
-                    queryParamNamespace={WORKSPACE_QUERY_PARAM}
-                    appendTo={getDashboardMainContainer}
-                    {...(globalNamespace
-                      ? { pinnedNamespace: { name: globalNamespace, label: 'Global project' } }
-                      : {})}
-                  />
-                </FlexItem>
-              </Flex>
-            </FlexItem>
+            {!isUnifiedProjectSelectorEnabled ? (
+              <FlexItem>
+                <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+                  <ProjectIconWithSize size={IconSize.LG} />
+                  <FlexItem>
+                    <Content component="p">Project</Content>
+                  </FlexItem>
+                  <FlexItem>
+                    <ProjectSelectorNavigator
+                      onProjectChange={handleProjectSelectChange}
+                      getRedirectPath={mlflowPromptManagementBaseRoute}
+                      queryParamNamespace={WORKSPACE_QUERY_PARAM}
+                      appendTo={getDashboardMainContainer}
+                      {...(globalNamespace
+                        ? { pinnedNamespace: { name: globalNamespace, label: 'Global project' } }
+                        : {})}
+                    />
+                  </FlexItem>
+                </Flex>
+              </FlexItem>
+            ) : null}
             {isGlobalProject && (
               <FlexItem alignSelf={{ default: 'alignSelfCenter' }}>
                 <Tooltip
