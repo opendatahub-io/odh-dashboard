@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
+	httpclient "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/httpclient"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/models"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
@@ -215,24 +215,22 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		writtenSecretVersion = version
 	}
 
-	// A PATCH error or invalid response does not prove the upstream write was
-	// rejected. Reconcile the connection before rolling back credentials.
-	reconcileAndMaybeRestore := func() {
+	// Only a definitive upstream rejection justifies restoring credentials.
+	// Other failures are ambiguous: the provider may have committed the update,
+	// so leave credentials in place and let the caller retry or refresh.
+	maybeRestoreCredentials := func(patchErr error) {
 		if request.Credentials == nil {
 			return
 		}
-		reconciled, reconcileErr := repository.GetConnection(context.WithoutCancel(r.Context()), connectionID)
-		if reconcileErr != nil {
-			app.logger.Warn(
-				"failed to reconcile connection after update error",
-				"connection_id", connectionID,
-				"error", reconcileErr,
-			)
+		if isDefinitiveConnectionPatchRejection(patchErr) {
+			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, writtenSecretVersion, previousCredentials)
 			return
 		}
-		if !connectionPatchApplied(reconciled, request, description, hasDescription) {
-			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, writtenSecretVersion, previousCredentials)
-		}
+		app.logger.Warn(
+			"not restoring connection credentials after uncertain connection patch failure",
+			"connection_id", connectionID,
+			"error", patchErr,
+		)
 	}
 
 	var updated Connection
@@ -247,7 +245,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 			bytes.NewReader(body),
 		)
 		if err != nil {
-			reconcileAndMaybeRestore()
+			maybeRestoreCredentials(err)
 			if app.upstreamErrorResponse(w, r, err) {
 				return
 			}
@@ -256,19 +254,19 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		}
 		var upstream models.UpstreamConnection
 		if err := json.Unmarshal(responseBody, &upstream); err != nil {
-			reconcileAndMaybeRestore()
-			app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{
+			decodeErr := &repositories.InvalidUpstreamResponseError{
 				Err: fmt.Errorf("failed to decode updated data connection: %w", err),
-			})
+			}
+			maybeRestoreCredentials(decodeErr)
+			app.dataConnectHubErrorResponse(w, r, decodeErr)
 			return
 		}
 		updated = Connection(upstream)
 		models.NormalizeConnection(&updated)
 		if err := validateConnection(updated); err != nil {
-			reconcileAndMaybeRestore()
-			app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{
-				Err: err,
-			})
+			validateErr := &repositories.InvalidUpstreamResponseError{Err: err}
+			maybeRestoreCredentials(validateErr)
+			app.dataConnectHubErrorResponse(w, r, validateErr)
 			return
 		}
 	} else {
@@ -318,28 +316,9 @@ func (app *App) restoreSecretData(
 	}
 }
 
-func connectionPatchApplied(
-	connection Connection,
-	request UpdateConnectionRequest,
-	description *string,
-	hasDescription bool,
-) bool {
-	if request.Name != nil && connection.Resource.Name != *request.Name {
-		return false
-	}
-	if hasDescription {
-		if description == nil {
-			if connection.Resource.Description != nil {
-				return false
-			}
-		} else if connection.Resource.Description == nil || *connection.Resource.Description != *description {
-			return false
-		}
-	}
-	if request.Properties != nil && !maps.Equal(connection.Resource.Properties, map[string]string(request.Properties)) {
-		return false
-	}
-	return true
+func isDefinitiveConnectionPatchRejection(err error) bool {
+	var upstreamErr *httpclient.HTTPError
+	return errors.As(err, &upstreamErr) && upstreamErr.StatusCode >= 400 && upstreamErr.StatusCode < 500
 }
 
 func parseOptionalDescription(raw json.RawMessage) (*string, bool, error) {
