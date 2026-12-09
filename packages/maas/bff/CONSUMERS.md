@@ -16,7 +16,6 @@ These paths represent the **standardized inter-BFF API** for all odh-dashboard p
 | `POST` | `/api/v1/api-keys/search` | Search API-key metadata for the authenticated user |
 | `GET`  | `/api/v1/models`   | List models using the authenticated request identity |
 | `GET`  | `/api/v1/subscriptions` | List subscriptions visible to the authenticated user |
-| `DELETE` | `/api/v1/api-keys/:id` | Revoke an API key |
 | `GET`  | `/api/v1/gateway-url` | Get the externally reachable MaaS API base URL   |
 
 ---
