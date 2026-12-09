@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
   Alert,
   Button,
@@ -14,6 +15,11 @@ import type { PodKind } from '@odh-dashboard/k8s-core';
 import { SimpleSelect } from '@odh-dashboard/ui-core';
 import DeploymentLogViewer, { DEPLOYMENT_LOG_VIEWER_HEIGHT } from './DeploymentLogViewer';
 import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentLogSnapshot';
+import {
+  DeploymentDiagnosticsEvent,
+  fireDeploymentDiagnosticsEvent,
+  type LogSelector,
+} from '../../../shared/tracking/deploymentDiagnosticsTracking';
 import type { Deployment } from '../../../../extension-points';
 
 const unavailable = 'The selected Pod or container is no longer available.';
@@ -57,6 +63,7 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
   // Reserve space for the modal header, tabs, toolbar, and footer.
   const paneHeight = isExpanded ? 'max(10rem, calc(92dvh - 20rem))' : DEPLOYMENT_LOG_VIEWER_HEIGHT;
   const expandLabel = isExpanded ? 'Collapse logs' : 'Expand logs';
+  const trackEvent = useTrackEvent();
   const [selectedUid, setSelectedUid] = React.useState<string>();
   const [selectedContainer, setSelectedContainer] = React.useState<string>();
   const [previous, setPrevious] = React.useState(false);
@@ -186,11 +193,23 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    fireDeploymentDiagnosticsEvent(
+      trackEvent,
+      DeploymentDiagnosticsEvent.LOG_SNAPSHOT_DOWNLOAD_CLICKED,
+      { instance },
+    );
   };
 
   const refreshing = state.status === PodLogSnapshotStatus.READY && state.refreshing;
   const hasNewOutput =
     state.status === PodLogSnapshotStatus.READY && !refreshing && !previous && state.hasNewOutput;
+
+  const trackSelectorOpen = (selector: LogSelector, optionCount: number) => {
+    fireDeploymentDiagnosticsEvent(trackEvent, DeploymentDiagnosticsEvent.LOG_SELECTOR_OPENED, {
+      selector,
+      hasMultipleOptions: optionCount > 1,
+    });
+  };
 
   return (
     <Stack hasGutter>
@@ -233,7 +252,20 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
                   ),
                 },
               ]}
+              onMenuOpen={() =>
+                trackSelectorOpen(
+                  'pod',
+                  pods.filter(({ metadata }) => Boolean(metadata.uid)).length,
+                )
+              }
               onChange={(value) => {
+                if (value !== uid) {
+                  fireDeploymentDiagnosticsEvent(
+                    trackEvent,
+                    DeploymentDiagnosticsEvent.LOG_TARGET_CHANGED,
+                    { selector: 'pod' },
+                  );
+                }
                 setSelectedUid(value);
                 setSelectedContainer(undefined);
                 setPrevious(false);
@@ -260,7 +292,15 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
               value={hasContainer ? container : undefined}
               groupedOptions={groupedOptions}
               isDisabled={!pod || checking || restricted || Boolean(discovery?.error)}
+              onMenuOpen={() => trackSelectorOpen('container', regular.length + init.length)}
               onChange={(value) => {
+                if (value !== container) {
+                  fireDeploymentDiagnosticsEvent(
+                    trackEvent,
+                    DeploymentDiagnosticsEvent.LOG_TARGET_CHANGED,
+                    { selector: 'container' },
+                  );
+                }
                 setSelectedContainer(value);
                 setPrevious(false);
               }}
@@ -278,7 +318,20 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
                 { key: 'previous', label: 'Previous' },
               ]}
               isDisabled={!target || checking || restricted}
-              onChange={(value) => setPrevious(value === 'previous')}
+              onMenuOpen={() => trackSelectorOpen('instance', 2)}
+              onChange={(value) => {
+                if (
+                  (value === 'current' || value === 'previous') &&
+                  (value === 'previous') !== previous
+                ) {
+                  setPrevious(value === 'previous');
+                  fireDeploymentDiagnosticsEvent(
+                    trackEvent,
+                    DeploymentDiagnosticsEvent.LOG_INSTANCE_SELECTED,
+                    { instance: value },
+                  );
+                }
+              }}
             />
           </FlexItem>
           <FlexItem>
@@ -291,7 +344,17 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
             >
               <Button
                 variant={hasNewOutput ? 'primary' : 'secondary'}
-                onClick={refresh}
+                onClick={() => {
+                  refresh();
+                  fireDeploymentDiagnosticsEvent(
+                    trackEvent,
+                    DeploymentDiagnosticsEvent.LOG_REFRESH_CLICKED,
+                    {
+                      instance: previous ? 'previous' : 'current',
+                      newOutputIndicated: hasNewOutput,
+                    },
+                  );
+                }}
                 isLoading={refreshing}
                 isDisabled={
                   !target ||
