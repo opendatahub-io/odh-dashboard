@@ -30,7 +30,7 @@ func mcpGatewayConfigMapName(serverName, suffix string) string {
 	return serverName + mcpGatewayConfigMapInfix + suffix
 }
 
-func buildMcpGatewayConfigMap(namespace, name string, ref models.McpDeploymentGatewayRef) *unstructured.Unstructured {
+func buildMcpGatewayConfigMap(namespace, name string, ref models.McpDeploymentGatewayRef) (*unstructured.Unstructured, error) {
 	return newMcpDeployConfigMap(namespace, name, map[string]string{
 		mcpGatewayExtensionNameKey:      ref.ExtensionName,
 		mcpGatewayExtensionNamespaceKey: ref.ExtensionNamespace,

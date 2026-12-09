@@ -20,32 +20,22 @@ import (
 	redhatrepos "github.com/kubeflow/hub/ui/bff/internal/redhat/repositories"
 )
 
-// mcpConfigMapsForbiddenMessage starts the 403; the reason of each kind of ConfigMap follows it.
 const mcpConfigMapsForbiddenMessage = "You don't have permission to create ConfigMaps in this project."
 
-// mcpDeployConfigMapNameTaken is the 409 for a kind without a nameTaken text.
 const mcpDeployConfigMapNameTaken = "A ConfigMap that deploying this MCP server creates already exists in this project."
 
-// mcpDeployConfigMapName stands for the ConfigMap's name in nameTaken, notCreated and serverKept.
 const mcpDeployConfigMapName = "{name}"
 
-// mcpDeployConfigMapTexts are the error sentences about one kind of ConfigMap that a deploy creates.
 type mcpDeployConfigMapTexts struct {
-	kind redhatrepos.McpDeployConfigMapKind
-	// reason says why the deploy creates the ConfigMap, in the 403 for a caller who may not.
-	reason string
-	// nameTaken is the 409 for a name in use; a kind whose ConfigMap may exist leaves it empty.
-	nameTaken string
-	// notCreated stands in for a cause that cannot be shown, when the MCPServer was kept.
+	kind       redhatrepos.McpDeployConfigMapKind
+	reason     string
+	nameTaken  string
 	notCreated string
-	// serverKept follows the cause when the MCPServer could not be deleted again.
 	serverKept string
 }
 
-// mcpDeployConfigMapKinds are the kinds one deploy creates, in the order of their reasons in a 403.
 type mcpDeployConfigMapKinds []mcpDeployConfigMapTexts
 
-// forbidden is the 403 for a caller who may not create ConfigMaps.
 func (kinds mcpDeployConfigMapKinds) forbidden() string {
 	message := mcpConfigMapsForbiddenMessage
 	for _, texts := range kinds {
@@ -54,7 +44,6 @@ func (kinds mcpDeployConfigMapKinds) forbidden() string {
 	return message
 }
 
-// For returns the texts for the ConfigMap that err is about, or those of the first kind when it names none.
 func (kinds mcpDeployConfigMapKinds) For(err error) *mcpDeployConfigMapTexts {
 	if len(kinds) == 0 {
 		return nil
@@ -92,7 +81,6 @@ var newConfigMapsAccessChecker = func(app *api.App) configMapsAccessChecker {
 	return redhatrepos.NewMcpConfigMapAccessChecker()
 }
 
-// configMapsAccess asks whether the user has the verb on ConfigMaps in the namespace, for every auth method.
 func configMapsAccess(app *api.App, r *http.Request, client k8s.KubernetesClientInterface, checker configMapsAccessChecker, namespace, verb string) (bool, error) {
 	var allowed bool
 	var err error
@@ -127,7 +115,6 @@ func requireConfigMapsCreateAccess(app *api.App, w http.ResponseWriter, r *http.
 	return writeMcpAccessAnswer(app, w, r, namespace, permission, configMaps.forbidden(), allowed, err)
 }
 
-// writeMcpCreateError answers a create that failed; configMaps are the kinds that the deploy creates.
 func writeMcpCreateError(
 	app *api.App,
 	w http.ResponseWriter,
@@ -152,7 +139,11 @@ func writeMcpCreateError(
 	}
 }
 
-// writeMcpCreateServerKept answers a ConfigMap failure whose MCPServer could not be deleted again.
+// mcpForbiddenNamesBFF reports a 403 message that names a service account with internal auth: it is about the BFF's own.
+func mcpForbiddenNamesBFF(app *api.App, err error) bool {
+	return app.Config().AuthMethod == config.AuthMethodInternal && strings.Contains(kubernetesStatusMessage(err), "system:serviceaccount:")
+}
+
 func writeMcpCreateServerKept(app *api.App, w http.ResponseWriter, r *http.Request, texts mcpDeployConfigMapTexts, err error) {
 	app.LogError(r, err)
 	status := mcpDeploymentErrorStatus(err)
@@ -162,8 +153,7 @@ func writeMcpCreateServerKept(app *api.App, w http.ResponseWriter, r *http.Reque
 		status, message = http.StatusConflict, texts.nameTaken
 	case status == http.StatusConflict:
 		message = err.Error()
-	// With internal auth the API server's 403 message is about the BFF service account.
-	case status == http.StatusBadRequest, status == http.StatusForbidden && app.Config().AuthMethod != config.AuthMethodInternal:
+	case status == http.StatusBadRequest, status == http.StatusForbidden && !mcpForbiddenNamesBFF(app, err):
 		message = strings.TrimRight(kubernetesStatusMessage(err), ". ") + "."
 	}
 	body := api.ErrorEnvelope{Error: &httpclient.HTTPError{
@@ -192,7 +182,7 @@ func writeMcpCreateForbidden(
 ) {
 	missing, err := mcpCreateMissingPermission(app, r, client, checker, namespace, len(configMaps) > 0)
 	switch {
-	case err != nil && app.Config().AuthMethod == config.AuthMethodInternal:
+	case mcpForbiddenNamesBFF(app, createErr) && (err != nil || missing == nil):
 		app.Forbidden(w, r, createErr.Error())
 	case err != nil:
 		app.Logger().Warn("MCP deployment create refused by the API server, and the access checks after it failed",
@@ -214,7 +204,6 @@ func writeMcpCreateForbidden(
 	}
 }
 
-// mcpCreateMissingPermission returns the permission the caller lacks for a create, or nil.
 func mcpCreateMissingPermission(
 	app *api.App,
 	r *http.Request,

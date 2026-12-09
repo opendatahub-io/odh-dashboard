@@ -70,8 +70,9 @@ type MCPStorageSource struct {
 }
 
 type MCPRuntimeSpec struct {
-	Replicas *int32           `json:"replicas,omitempty" yaml:"replicas,omitempty"`
-	Security *MCPSecuritySpec `json:"security,omitempty" yaml:"security,omitempty"`
+	Replicas  *int32                       `json:"replicas,omitempty" yaml:"replicas,omitempty"`
+	Security  *MCPSecuritySpec             `json:"security,omitempty" yaml:"security,omitempty"`
+	Resources *corev1.ResourceRequirements `json:"resources,omitempty" yaml:"resources,omitempty"`
 }
 
 type MCPSecuritySpec struct {
@@ -86,4 +87,10 @@ type MCPServerConversionResult struct {
 	EnvComments     []string    `json:"envComments,omitempty"`
 	OptionalEnvVars []MCPEnvVar `json:"optionalEnvVars,omitempty"`
 	PrereqComments  []string    `json:"prereqComments,omitempty"`
+	// EnvironmentVariables lists what the user sets in env; variables a Secret or ConfigMap key supplies are left out.
+	EnvironmentVariables []McpEnvVarMetadata `json:"environmentVariables"`
+}
+
+type MCPServerConversionMetadata struct {
+	EnvironmentVariables []McpEnvVarMetadata `json:"environmentVariables"`
 }

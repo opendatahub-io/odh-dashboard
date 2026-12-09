@@ -14,7 +14,6 @@ import (
 
 var errMissingRequestIdentity = errors.New("missing RequestIdentity in context")
 
-// writeMcpAccessAnswer writes the error for an access check that did not pass and reports whether it passed.
 func writeMcpAccessAnswer(app *api.App, w http.ResponseWriter, r *http.Request, namespace string, permission models.McpMissingPermission, message string, allowed bool, err error) bool {
 	switch {
 	case errors.Is(err, errMissingRequestIdentity):
@@ -33,7 +32,7 @@ func writeMcpAccessAnswer(app *api.App, w http.ResponseWriter, r *http.Request, 
 	return false
 }
 
-// mcpForbiddenEnvelope is the 403 body: app.Forbidden answers "Access forbidden", which names no permission.
+// Not app.Forbidden, whose "Access forbidden" names no permission.
 type mcpForbiddenEnvelope struct {
 	Error mcpForbiddenError `json:"error"`
 }
@@ -44,7 +43,6 @@ type mcpForbiddenError struct {
 	MissingPermission *models.McpMissingPermission `json:"missingPermission,omitempty"`
 }
 
-// mcpServersForbiddenMessage is the 403 text for MCP servers, which the deploy modal shows as it is.
 func mcpServersForbiddenMessage(verb string) string {
 	if verb == "create" {
 		return "You don't have permission to create MCP servers in this project."
@@ -52,7 +50,6 @@ func mcpServersForbiddenMessage(verb string) string {
 	return "Access forbidden"
 }
 
-// writeMcpForbidden answers 403 for a permission the caller is known to lack.
 func writeMcpForbidden(app *api.App, w http.ResponseWriter, r *http.Request, namespace string, missing models.McpMissingPermission, message string) {
 	app.Logger().Warn("MCP access denied",
 		slog.String("verb", missing.Verb),
@@ -76,7 +73,6 @@ func writeMcpForbiddenBody(app *api.App, w http.ResponseWriter, r *http.Request,
 	}
 }
 
-// kubernetesStatusMessage is the API server's own message, or the error's text for any other error.
 func kubernetesStatusMessage(err error) string {
 	var status apierrors.APIStatus
 	if errors.As(err, &status) && status.Status().Message != "" {

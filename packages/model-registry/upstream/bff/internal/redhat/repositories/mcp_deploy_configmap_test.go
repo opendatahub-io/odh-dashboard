@@ -23,7 +23,6 @@ import (
 
 const testMcpServerUID = types.UID("0f8e6f3a-1111-2222-3333-444455556666")
 
-// newFakeMcpDynamicClient gives every MCPServer it creates a UID, as an API server would.
 func newFakeMcpDynamicClient() *dynamicfake.FakeDynamicClient {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		mcpServerGVR: "MCPServerList",
@@ -38,7 +37,6 @@ func newFakeMcpDynamicClient() *dynamicfake.FakeDynamicClient {
 	return dyn
 }
 
-// clientActions lists every call made to the fake client, in order.
 func clientActions(dyn *dynamicfake.FakeDynamicClient) []string {
 	var out []string
 	for _, a := range dyn.Actions() {
@@ -57,7 +55,6 @@ func failCall(dyn *dynamicfake.FakeDynamicClient, verb string, gvr schema.GroupV
 	})
 }
 
-// createTestMcpServer creates the MCPServer that a deploy makes before its ConfigMap, and forgets the call.
 func createTestMcpServer(t *testing.T, dyn *dynamicfake.FakeDynamicClient) *unstructured.Unstructured {
 	t.Helper()
 	server := &unstructured.Unstructured{Object: map[string]interface{}{
@@ -71,7 +68,7 @@ func createTestMcpServer(t *testing.T, dyn *dynamicfake.FakeDynamicClient) *unst
 	return created
 }
 
-// contextAwareClient refuses calls on a finished context, which the fake client does not, and keeps each delete's context.
+// The fake client ignores the context; this one refuses calls on a finished one.
 type contextAwareClient struct {
 	dynamic.Interface
 	deleteContexts []context.Context
@@ -109,16 +106,31 @@ func (r contextAwareResource) Delete(ctx context.Context, name string, options m
 
 const testConfigMapKind McpDeployConfigMapKind = "settings"
 
-func testMcpDeployConfigMap() *unstructured.Unstructured {
-	return newMcpDeployConfigMap("team-ns", "weather-settings", map[string]string{"units": "metric"})
+func testMcpDeployConfigMap(t *testing.T) *unstructured.Unstructured {
+	t.Helper()
+	configMap, err := newMcpDeployConfigMap("team-ns", "weather-settings", map[string]string{"units": "metric"})
+	require.NoError(t, err)
+	return configMap
 }
 
-// The ConfigMap names the MCPServer as its owner in its own create, so it never exists without one.
+func TestNewMcpDeployConfigMap(t *testing.T) {
+	assert.Equal(t, map[string]interface{}{
+		"apiVersion": "v1",
+		"kind":       "ConfigMap",
+		"metadata": map[string]interface{}{
+			"name":      "weather-settings",
+			"namespace": "team-ns",
+			"labels":    map[string]interface{}{"opendatahub.io/dashboard": "true"},
+		},
+		"data": map[string]interface{}{"units": "metric"},
+	}, testMcpDeployConfigMap(t).Object)
+}
+
 func TestCreateMcpDeployConfigMap(t *testing.T) {
 	dyn := newFakeMcpDynamicClient()
 	server := createTestMcpServer(t, dyn)
 
-	err := createMcpDeployConfigMap(context.Background(), dyn, slog.New(slog.DiscardHandler), server, testMcpDeployConfigMap(), mcpDeployConfigMapOptions{})
+	err := createMcpDeployConfigMap(context.Background(), dyn, slog.New(slog.DiscardHandler), server, testMcpDeployConfigMap(t), mcpDeployConfigMapOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"create configmaps"}, clientActions(dyn))
 
@@ -135,7 +147,32 @@ func TestCreateMcpDeployConfigMap(t *testing.T) {
 	assert.Equal(t, owner, configMap.GetOwnerReferences())
 }
 
-// A ConfigMap that may exist is neither changed nor given this server as an owner, and the server stays.
+func TestCreateMcpDeployConfigMapShared(t *testing.T) {
+	dyn := newFakeMcpDynamicClient()
+	server := createTestMcpServer(t, dyn)
+
+	err := createMcpDeployConfigMap(context.Background(), dyn, nil, server, testMcpDeployConfigMap(t), mcpDeployConfigMapOptions{shared: true})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"create configmaps"}, clientActions(dyn))
+
+	sent := dyn.Actions()[0].(k8stesting.CreateActionImpl).GetObject().(*unstructured.Unstructured)
+	_, found, err := unstructured.NestedFieldNoCopy(sent.Object, "metadata", "ownerReferences")
+	require.NoError(t, err)
+	assert.False(t, found, "the create of the ConfigMap carries no ownerReferences")
+}
+
+func TestCreateMcpDeployConfigMapSharedFailureDeletesTheServer(t *testing.T) {
+	dyn := newFakeMcpDynamicClient()
+	server := createTestMcpServer(t, dyn)
+	failCall(dyn, "create", configMapGVR, errors.New("connection reset"))
+
+	err := createMcpDeployConfigMap(context.Background(), dyn, nil, server, testMcpDeployConfigMap(t), mcpDeployConfigMapOptions{shared: true})
+	require.Error(t, err)
+	assert.Equal(t, []string{"create configmaps", "delete mcpservers"}, clientActions(dyn))
+	_, getErr := dyn.Tracker().Get(mcpServerGVR, "team-ns", "weather")
+	assert.True(t, apierrors.IsNotFound(getErr), "MCPServer afterwards: %v", getErr)
+}
+
 func TestCreateMcpDeployConfigMapThatMayExist(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -153,11 +190,12 @@ func TestCreateMcpDeployConfigMapThatMayExist(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dyn := newFakeMcpDynamicClient()
 			server := createTestMcpServer(t, dyn)
-			existing := newMcpDeployConfigMap("team-ns", "weather-settings", map[string]string{"units": "imperial"})
+			existing, err := newMcpDeployConfigMap("team-ns", "weather-settings", map[string]string{"units": "imperial"})
+			require.NoError(t, err)
 			require.NoError(t, dyn.Tracker().Create(configMapGVR, existing.DeepCopy(), "team-ns"))
 			tt.setup(dyn)
 
-			err := createMcpDeployConfigMap(context.Background(), dyn, nil, server, testMcpDeployConfigMap(), mcpDeployConfigMapOptions{mayExist: true})
+			err = createMcpDeployConfigMap(context.Background(), dyn, nil, server, testMcpDeployConfigMap(t), mcpDeployConfigMapOptions{mayExist: true})
 			require.NoError(t, err)
 			assert.Equal(t, []string{"create configmaps"}, clientActions(dyn), "no read, update or delete")
 
@@ -170,12 +208,11 @@ func TestCreateMcpDeployConfigMapThatMayExist(t *testing.T) {
 	}
 }
 
-// A ConfigMap that may exist and is not there yet is created like any other.
 func TestCreateMcpDeployConfigMapThatMayExistIsCreated(t *testing.T) {
 	dyn := newFakeMcpDynamicClient()
 	server := createTestMcpServer(t, dyn)
 
-	err := createMcpDeployConfigMap(context.Background(), dyn, nil, server, testMcpDeployConfigMap(), mcpDeployConfigMapOptions{mayExist: true})
+	err := createMcpDeployConfigMap(context.Background(), dyn, nil, server, testMcpDeployConfigMap(t), mcpDeployConfigMapOptions{mayExist: true})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"create configmaps"}, clientActions(dyn))
 
@@ -184,7 +221,6 @@ func TestCreateMcpDeployConfigMapThatMayExistIsCreated(t *testing.T) {
 	assert.Equal(t, []metav1.OwnerReference{{APIVersion: mcpServerAPIVersion, Kind: mcpServerKind, Name: "weather", UID: testMcpServerUID}}, configMap.GetOwnerReferences())
 }
 
-// The error says which ConfigMap failed and is otherwise its cause.
 func TestMcpDeployConfigMapError(t *testing.T) {
 	refused := apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "weather-settings", errors.New("exceeded quota"))
 	nameTaken := fmt.Errorf("%w: %q in namespace %q", ErrMcpDeployConfigMapExists, "weather-settings", "team-ns")
@@ -213,7 +249,6 @@ func TestMcpDeployConfigMapError(t *testing.T) {
 	}
 }
 
-// A request that is over fails the create of the ConfigMap, and must not stop the delete of the MCPServer.
 func TestCreateMcpDeployConfigMapDeletesTheServerAfterTheRequestIsOver(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -245,7 +280,7 @@ func TestCreateMcpDeployConfigMapDeletesTheServerAfterTheRequestIsOver(t *testin
 			ctx, cancel := tt.ctx()
 			defer cancel()
 
-			err := createMcpDeployConfigMap(ctx, dyn, nil, server, testMcpDeployConfigMap(), mcpDeployConfigMapOptions{})
+			err := createMcpDeployConfigMap(ctx, dyn, nil, server, testMcpDeployConfigMap(t), mcpDeployConfigMapOptions{})
 			require.ErrorIs(t, err, tt.wantErr)
 			var kept *McpServerKeptError
 			assert.False(t, errors.As(err, &kept), "%v", err)
@@ -257,7 +292,6 @@ func TestCreateMcpDeployConfigMapDeletesTheServerAfterTheRequestIsOver(t *testin
 	}
 }
 
-// The delete keeps the values of the request's context and has a time limit of its own.
 func TestCreateMcpDeployConfigMapDeleteHasItsOwnTimeLimit(t *testing.T) {
 	type contextKey struct{}
 	fake := newFakeMcpDynamicClient()
@@ -267,7 +301,7 @@ func TestCreateMcpDeployConfigMapDeleteHasItsOwnTimeLimit(t *testing.T) {
 	ctx := context.WithValue(context.Background(), contextKey{}, "request value")
 
 	before := time.Now()
-	err := createMcpDeployConfigMap(ctx, dyn, nil, server, testMcpDeployConfigMap(), mcpDeployConfigMapOptions{})
+	err := createMcpDeployConfigMap(ctx, dyn, nil, server, testMcpDeployConfigMap(t), mcpDeployConfigMapOptions{})
 	after := time.Now()
 	require.Error(t, err)
 
@@ -282,11 +316,10 @@ func TestCreateMcpDeployConfigMapDeleteHasItsOwnTimeLimit(t *testing.T) {
 	assert.NoError(t, ctx.Err())
 }
 
-// Only a taken name depends on whether the ConfigMap may exist, so every other case runs both ways.
 func TestCreateMcpDeployConfigMapFailures(t *testing.T) {
 	quota := apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "", errors.New("exceeded quota"))
 	others := func(t *testing.T, dyn *dynamicfake.FakeDynamicClient) {
-		require.NoError(t, dyn.Tracker().Create(configMapGVR, testMcpDeployConfigMap(), "team-ns"))
+		require.NoError(t, dyn.Tracker().Create(configMapGVR, testMcpDeployConfigMap(t), "team-ns"))
 	}
 
 	tests := []struct {
@@ -296,9 +329,8 @@ func TestCreateMcpDeployConfigMapFailures(t *testing.T) {
 		wantForbid     bool
 		wantNameTaken  bool
 		wantServerKept bool
-		// wantServer and wantConfigMap say whether an object of that name is left in the namespace.
-		wantServer    bool
-		wantConfigMap bool
+		wantServer     bool
+		wantConfigMap  bool
 	}{
 		{
 			name: "ConfigMap refused: the MCPServer is deleted and the ConfigMap error is returned",
@@ -381,8 +413,7 @@ func TestCreateMcpDeployConfigMapFailures(t *testing.T) {
 				server := createTestMcpServer(t, dyn)
 				tt.setup(t, dyn)
 
-				// A nil logger is allowed.
-				err := createMcpDeployConfigMap(context.Background(), dyn, nil, server, testMcpDeployConfigMap(), mcpDeployConfigMapOptions{kind: testConfigMapKind, mayExist: mayExist})
+				err := createMcpDeployConfigMap(context.Background(), dyn, nil, server, testMcpDeployConfigMap(t), mcpDeployConfigMapOptions{kind: testConfigMapKind, mayExist: mayExist})
 				require.Error(t, err)
 				var failed *McpDeployConfigMapError
 				require.ErrorAs(t, err, &failed)
@@ -396,7 +427,6 @@ func TestCreateMcpDeployConfigMapFailures(t *testing.T) {
 				var kept *McpServerKeptError
 				assert.Equal(t, tt.wantServerKept, errors.As(err, &kept), "%v", err)
 
-				// The server is deleted once, by the UID of the one this request made.
 				require.Equal(t, []string{"create configmaps", "delete mcpservers"}, clientActions(dyn))
 				del := dyn.Actions()[1].(k8stesting.DeleteActionImpl)
 				assert.Equal(t, "weather", del.GetName())

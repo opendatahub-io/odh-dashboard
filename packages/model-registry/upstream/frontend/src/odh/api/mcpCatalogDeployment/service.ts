@@ -18,8 +18,12 @@ import {
   McpDeployment,
   McpDeploymentCreateRequest,
   McpDeploymentUpdateRequest,
+  McpDeployPrerequisitesStatus,
+  McpPrerequisiteNames,
   McpServerDeployReadiness,
 } from '~/odh/types/mcpDeploymentTypes';
+import type { McpServerConversionResult } from '~/odh/types/mcpCatalogDeploymentTypes';
+import type { McpEnvVarMetadata } from '~/app/mcpServerCatalogTypes';
 
 /** Deploy readiness for an image in a namespace. A 403 from the BFF is an answer too. */
 export const getMcpDeployReadiness =
@@ -42,9 +46,45 @@ export const getMcpDeployReadiness =
       throw new Error('Invalid response format');
     });
 
+export const getMcpDeployPrerequisites =
+  (hostPath: string, queryParams: Record<string, unknown> = {}) =>
+  (opts: APIOptions, names: McpPrerequisiteNames): Promise<McpDeployPrerequisitesStatus> =>
+    handleRestFailures(
+      restGET(
+        hostPath,
+        `${URL_PREFIX}/api/${BFF_API_VERSION}/mcp_deploy_prerequisites`,
+        {
+          ...queryParams,
+          ...(names.serviceAccounts.length > 0 && {
+            serviceAccount: names.serviceAccounts.join(','),
+          }),
+          ...(names.configMaps.length > 0 && { configMap: names.configMaps.join(',') }),
+          ...(names.secrets.length > 0 && { secret: names.secrets.join(',') }),
+        },
+        opts,
+      ),
+    ).then((response) => {
+      if (isModArchResponse<McpDeployPrerequisitesStatus>(response)) {
+        return response.data;
+      }
+      throw new Error('Invalid response format');
+    });
+
+const isEnvVarList = (value: unknown): value is McpEnvVarMetadata[] =>
+  Array.isArray(value) &&
+  value.every(
+    (item: unknown) =>
+      typeof item === 'object' &&
+      item !== null &&
+      'name' in item &&
+      typeof item.name === 'string' &&
+      'description' in item &&
+      typeof item.description === 'string',
+  );
+
 export const getMcpServerConverter =
   (hostPath: string, queryParams: Record<string, unknown> = {}) =>
-  (opts: APIOptions, serverId: string): Promise<MCPServerCR> =>
+  (opts: APIOptions, serverId: string): Promise<McpServerConversionResult> =>
     handleRestFailures(
       restGET(
         hostPath,
@@ -54,7 +94,13 @@ export const getMcpServerConverter =
       ),
     ).then((response) => {
       if (isModArchResponse<MCPServerCR>(response)) {
-        return response.data;
+        const environmentVariables = response.metadata?.environmentVariables;
+        return {
+          mcpServer: response.data,
+          environmentVariables: isEnvVarList(environmentVariables)
+            ? environmentVariables
+            : undefined,
+        };
       }
       throw new Error('Invalid response format');
     });

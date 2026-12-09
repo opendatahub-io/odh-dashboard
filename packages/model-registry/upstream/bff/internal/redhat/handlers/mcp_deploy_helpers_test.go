@@ -16,7 +16,6 @@ import (
 	redhatrepos "github.com/kubeflow/hub/ui/bff/internal/redhat/repositories"
 )
 
-// newMcpDeployGateTestAppWithAccess serves the real routes with fake answers for the access checks on MCP servers and ConfigMaps.
 func newMcpDeployGateTestAppWithAccess(
 	t *testing.T,
 	authMethod string,
@@ -43,12 +42,9 @@ func newMcpDeployGateTestAppWithAccess(
 	return app.Routes()
 }
 
-// fakeConfigMapsAccessChecker answers ConfigMap access checks and records what each asked, and about whom.
 type fakeConfigMapsAccessChecker struct {
-	allowed bool
-	// denied are the verbs that are refused although allowed is true.
-	denied []string
-	// allowFirst is the number of checks that pass before allowed and denied apply.
+	allowed    bool
+	denied     []string
 	allowFirst int
 	checkErr   error
 

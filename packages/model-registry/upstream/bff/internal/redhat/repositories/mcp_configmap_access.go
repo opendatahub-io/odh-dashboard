@@ -12,7 +12,6 @@ import (
 	authorizationv1 "k8s.io/client-go/kubernetes/typed/authorization/v1"
 )
 
-// McpConfigMapAccessChecker asks the cluster what may be done with ConfigMaps; the caller's context limits the time.
 type McpConfigMapAccessChecker struct {
 	// Overridable in tests.
 	authorizationClientFor func(client k8s.KubernetesClientInterface) (authorizationv1.AuthorizationV1Interface, error)

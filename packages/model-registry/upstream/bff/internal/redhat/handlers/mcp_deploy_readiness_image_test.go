@@ -614,6 +614,8 @@ func TestMcpDeploymentCreateRefusedWith403(t *testing.T) {
 		Reason:  metav1.StatusReasonForbidden,
 		Message: `admission webhook "images.example.com" denied the request: images from quay.io are not allowed`,
 	}}
+	serviceAccount := apierrors.NewForbidden(schema.GroupResource{Group: "mcp.x-k8s.io", Resource: "mcpservers"}, "",
+		errors.New(`User "system:serviceaccount:opendatahub:model-registry-ui" cannot create resource "mcpservers" in API group "mcp.x-k8s.io" in the namespace "team-ns"`))
 
 	tests := []struct {
 		name string
@@ -674,14 +676,23 @@ func TestMcpDeploymentCreateRefusedWith403(t *testing.T) {
 				"message":"admission webhook \"images.example.com\" denied the request: images from quay.io are not allowed"}}`,
 		},
 		{
-			// The API server's message is then about the BFF service account, not the user.
-			name:       "internal auth, the access check fails: the API server's message is not passed on",
+			name:       "internal auth, the BFF service account is refused and the access check fails: the API server's message is not passed on",
 			authMethod: config.AuthMethodInternal,
 			body:       `{"data":{"image":"` + otherImage + `"}}`,
-			createErr:  webhook,
+			createErr:  serviceAccount,
 			mcpServers: &mcpServersAccessKubeClient{checkErr: errors.New("SAR failed"), allowFirst: 1},
 			configMaps: &fakeConfigMapsAccessChecker{allowed: true},
 			wantBody:   `{"error":{"code":"403","message":"Access forbidden"}}`,
+		},
+		{
+			name:       "internal auth, an admission webhook refuses: the API server's message is passed on",
+			authMethod: config.AuthMethodInternal,
+			body:       `{"data":{"image":"` + otherImage + `"}}`,
+			createErr:  webhook,
+			mcpServers: &mcpServersAccessKubeClient{allow: true},
+			configMaps: &fakeConfigMapsAccessChecker{allowed: true},
+			wantBody: `{"error":{"code":"403",
+				"message":"admission webhook \"images.example.com\" denied the request: images from quay.io are not allowed"}}`,
 		},
 	}
 	for _, tt := range tests {
@@ -780,6 +791,8 @@ func TestMcpDeploymentCreateServerKept(t *testing.T) {
 	const kept = "The MCP server was created without its gateway configuration, so delete it from the MCP deployments page before you deploy again."
 	quota := fmt.Errorf("failed to create gateway ConfigMap: %w", apierrors.NewForbidden(
 		schema.GroupResource{Resource: "configmaps"}, "ocp-mcp-server-gateway-1a2b", errors.New("exceeded quota: team-quota")))
+	serviceAccount := fmt.Errorf("failed to create gateway ConfigMap: %w", apierrors.NewForbidden(
+		schema.GroupResource{Resource: "configmaps"}, "", errors.New(`User "system:serviceaccount:opendatahub:model-registry-ui" cannot create resource "configmaps" in API group "" in the namespace "team-ns"`)))
 
 	tests := []struct {
 		name string
@@ -796,12 +809,18 @@ func TestMcpDeploymentCreateServerKept(t *testing.T) {
 			wantMessage: `configmaps "ocp-mcp-server-gateway-1a2b" is forbidden: exceeded quota: team-quota. ` + kept,
 		},
 		{
-			// The API server's message is then about the BFF service account, not the user.
-			name:        "internal auth, the ConfigMap was refused with 403: the API server's message is not passed on",
+			name:        "internal auth, the BFF service account was refused: the API server's message is not passed on",
+			authMethod:  config.AuthMethodInternal,
+			cause:       serviceAccount,
+			status:      http.StatusForbidden,
+			wantMessage: "The gateway configuration of the MCP server could not be created. " + kept,
+		},
+		{
+			name:        "internal auth, the ConfigMap was refused with 403 by a quota: the API server's message is passed on",
 			authMethod:  config.AuthMethodInternal,
 			cause:       quota,
 			status:      http.StatusForbidden,
-			wantMessage: "The gateway configuration of the MCP server could not be created. " + kept,
+			wantMessage: `configmaps "ocp-mcp-server-gateway-1a2b" is forbidden: exceeded quota: team-quota. ` + kept,
 		},
 		{
 			name:        "the ConfigMap name was taken",

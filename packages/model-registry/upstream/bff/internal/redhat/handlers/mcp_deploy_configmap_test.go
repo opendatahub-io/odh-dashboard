@@ -33,7 +33,6 @@ var testConfigMapTexts = mcpDeployConfigMapTexts{
 	serverKept: "Delete the MCP server before you deploy again.",
 }
 
-// testCacheTexts name the ConfigMap, and are of a kind that may exist.
 var testCacheTexts = mcpDeployConfigMapTexts{
 	kind:       testCacheKind,
 	reason:     "This MCP server keeps its cache in a ConfigMap.",
@@ -84,7 +83,6 @@ func TestMcpDeployConfigMapKindsFor(t *testing.T) {
 	assert.Equal(t, `The cache ConfigMap "{name}" could not be created.`, both[1].notCreated, "the list keeps its texts")
 }
 
-// newMcpDeployConfigMapTest returns an app with the given auth method and a request from test-user.
 func newMcpDeployConfigMapTest(authMethod string, mcpServers *mcpServersAccessKubeClient) (*api.App, *httptest.ResponseRecorder, *http.Request) {
 	app := api.NewTestApp(config.EnvConfig{AuthMethod: authMethod}, nil, &mcpServersAccessKubeFactory{client: mcpServers}, nil)
 	r := httptest.NewRequest(http.MethodPost, "/", nil)
@@ -92,7 +90,6 @@ func newMcpDeployConfigMapTest(authMethod string, mcpServers *mcpServersAccessKu
 	return app, httptest.NewRecorder(), r
 }
 
-// The check asks about the user by name with internal auth, and as the caller with the user's token.
 func TestRequireConfigMapsCreateAccess(t *testing.T) {
 	user := []string{"user test-user team-ns create"}
 	caller := []string{"caller team-ns create"}
@@ -153,25 +150,23 @@ func TestWriteMcpCreateError(t *testing.T) {
 	const serverError = `{"error":{"code":"500","message":"the server encountered a problem and could not process your request"}}`
 	quota := fmt.Errorf("failed to create ConfigMap: %w", apierrors.NewForbidden(
 		schema.GroupResource{Resource: "configmaps"}, "settings", errors.New("exceeded quota: team-quota")))
+	serviceAccount := fmt.Errorf("failed to create ConfigMap: %w", apierrors.NewForbidden(
+		schema.GroupResource{Resource: "configmaps"}, "", errors.New(`User "system:serviceaccount:opendatahub:model-registry-ui" cannot create resource "configmaps" in API group "" in the namespace "team-ns"`)))
 	nameTaken := fmt.Errorf("%w: %q in namespace %q", redhatrepos.ErrMcpDeployConfigMapExists, "settings", "team-ns")
 	message := func(status int, text string) string {
 		return fmt.Sprintf(`{"error":{"code":"%d","message":%q}}`, status, text)
 	}
 
 	tests := []struct {
-		name string
-		// authMethod is the user token's when empty.
-		authMethod string
-		// noConfigMap is a deploy that creates no ConfigMap.
-		noConfigMap bool
-		// kinds are the settings ConfigMap alone when empty.
-		kinds      mcpDeployConfigMapKinds
-		err        error
-		mcpServers *mcpServersAccessKubeClient
-		configMaps *fakeConfigMapsAccessChecker
-		status     int
-		wantBody   string
-		// wantNoConfigMapAsk says the check after a 403 must not ask about ConfigMaps.
+		name               string
+		authMethod         string
+		noConfigMap        bool
+		kinds              mcpDeployConfigMapKinds
+		err                error
+		mcpServers         *mcpServersAccessKubeClient
+		configMaps         *fakeConfigMapsAccessChecker
+		status             int
+		wantBody           string
 		wantNoConfigMapAsk bool
 	}{
 		{
@@ -181,12 +176,18 @@ func TestWriteMcpCreateError(t *testing.T) {
 			wantBody: message(403, `configmaps "settings" is forbidden: exceeded quota: team-quota.`+kept),
 		},
 		{
-			// The API server's message is then about the BFF service account, not the user.
-			name:       "internal auth, the ConfigMap was refused with 403 and the MCPServer was kept: the API server's message is not passed on",
+			name:       "internal auth, the BFF service account was refused and the MCPServer was kept: the API server's message is not passed on",
+			authMethod: config.AuthMethodInternal,
+			err:        &redhatrepos.McpServerKeptError{Cause: serviceAccount},
+			status:     http.StatusForbidden,
+			wantBody:   message(403, "The settings ConfigMap could not be created."+kept),
+		},
+		{
+			name:       "internal auth, the ConfigMap was refused with 403 by a quota and the MCPServer was kept: the API server's message is passed on",
 			authMethod: config.AuthMethodInternal,
 			err:        &redhatrepos.McpServerKeptError{Cause: quota},
 			status:     http.StatusForbidden,
-			wantBody:   message(403, "The settings ConfigMap could not be created."+kept),
+			wantBody:   message(403, `configmaps "settings" is forbidden: exceeded quota: team-quota.`+kept),
 		},
 		{
 			name:     "the ConfigMap name was taken and the MCPServer was kept",
@@ -244,12 +245,42 @@ func TestWriteMcpCreateError(t *testing.T) {
 			wantBody:   message(403, `configmaps "settings" is forbidden: exceeded quota: team-quota`),
 		},
 		{
-			name:       "internal auth, refused with 403 and the access check fails: the API server's message is not passed on",
+			name:       "internal auth, the BFF service account was refused and the access check fails: the API server's message is not passed on",
+			authMethod: config.AuthMethodInternal,
+			err:        serviceAccount,
+			configMaps: &fakeConfigMapsAccessChecker{checkErr: errors.New("SAR failed")},
+			status:     http.StatusForbidden,
+			wantBody:   message(403, "Access forbidden"),
+		},
+		{
+			name:       "internal auth, the BFF service account was refused and no permission is missing: the API server's message is not passed on",
+			authMethod: config.AuthMethodInternal,
+			err:        serviceAccount,
+			status:     http.StatusForbidden,
+			wantBody:   message(403, "Access forbidden"),
+		},
+		{
+			name:       "internal auth, the BFF service account was refused: the caller may not create ConfigMaps",
+			authMethod: config.AuthMethodInternal,
+			err:        serviceAccount,
+			configMaps: &fakeConfigMapsAccessChecker{},
+			status:     http.StatusForbidden,
+			wantBody:   `{"error":{"code":"403","message":"` + testSettingsForbidden + `","missingPermission":{"verb":"create","resource":"configmaps"}}}`,
+		},
+		{
+			name:       "internal auth, refused with 403 by a quota: the API server's message is passed on",
+			authMethod: config.AuthMethodInternal,
+			err:        quota,
+			status:     http.StatusForbidden,
+			wantBody:   message(403, `configmaps "settings" is forbidden: exceeded quota: team-quota`),
+		},
+		{
+			name:       "internal auth, refused with 403 by a quota and the access check fails: the API server's message is passed on",
 			authMethod: config.AuthMethodInternal,
 			err:        quota,
 			configMaps: &fakeConfigMapsAccessChecker{checkErr: errors.New("SAR failed")},
 			status:     http.StatusForbidden,
-			wantBody:   message(403, "Access forbidden"),
+			wantBody:   message(403, `configmaps "settings" is forbidden: exceeded quota: team-quota`),
 		},
 		{
 			name:     "two kinds, the second was refused and the MCPServer was kept: its texts name the ConfigMap",

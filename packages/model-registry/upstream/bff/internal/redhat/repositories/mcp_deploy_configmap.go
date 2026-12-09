@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 )
@@ -19,18 +21,14 @@ const (
 	dashboardResourceLabel = "opendatahub.io/dashboard"
 )
 
-// mcpServerUndoTimeout limits the delete of the MCPServer after its ConfigMap could not be created.
 const mcpServerUndoTimeout = 15 * time.Second
 
 var configMapGVR = schema.GroupVersionResource{Version: "v1", Resource: ConfigMapsResource}
 
-// ErrMcpDeployConfigMapExists means the name of a ConfigMap that a deploy creates is taken.
 var ErrMcpDeployConfigMapExists = errors.New("ConfigMap already exists")
 
-// McpDeployConfigMapKind says which of the ConfigMaps of a deploy one is.
 type McpDeployConfigMapKind string
 
-// McpDeployConfigMapError is every error of createMcpDeployConfigMap. It adds no text of its own.
 type McpDeployConfigMapError struct {
 	Kind  McpDeployConfigMapKind
 	Name  string
@@ -41,7 +39,6 @@ func (e *McpDeployConfigMapError) Error() string { return e.Cause.Error() }
 
 func (e *McpDeployConfigMapError) Unwrap() error { return e.Cause }
 
-// McpServerKeptError is a failed create of a deploy's ConfigMap whose MCPServer could not be deleted.
 type McpServerKeptError struct {
 	Cause error
 }
@@ -52,33 +49,29 @@ func (e *McpServerKeptError) Error() string {
 
 func (e *McpServerKeptError) Unwrap() error { return e.Cause }
 
-// newMcpDeployConfigMap builds a ConfigMap that a deploy creates for its MCPServer.
-func newMcpDeployConfigMap(namespace, name string, data map[string]string) *unstructured.Unstructured {
-	content := make(map[string]interface{}, len(data))
-	for key, value := range data {
-		content[key] = value
-	}
-	return &unstructured.Unstructured{Object: map[string]interface{}{
-		"apiVersion": "v1",
-		"kind":       "ConfigMap",
-		"metadata": map[string]interface{}{
-			"name":      name,
-			"namespace": namespace,
-			"labels":    map[string]interface{}{dashboardResourceLabel: "true"},
+func newMcpDeployConfigMap(namespace, name string, data map[string]string) (*unstructured.Unstructured, error) {
+	object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&corev1.ConfigMap{
+		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: namespace,
+			Labels:    map[string]string{dashboardResourceLabel: "true"},
 		},
-		"data": content,
-	}}
+		Data: data,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert ConfigMap %q to unstructured: %w", name, err)
+	}
+	return &unstructured.Unstructured{Object: object}, nil
 }
 
-// mcpDeployConfigMapOptions are the per-call choices; the zero value is a ConfigMap that must not exist yet.
 type mcpDeployConfigMapOptions struct {
-	// kind is passed on in the error.
-	kind McpDeployConfigMapKind
-	// mayExist makes a ConfigMap of that name already being there a success. It is left as it is.
+	kind     McpDeployConfigMapKind
 	mayExist bool
+	shared   bool
 }
 
-// createMcpDeployConfigMap creates configMap owned by server and deletes server again when that fails.
+// Also deletes server when the ConfigMap cannot be created.
 func createMcpDeployConfigMap(
 	ctx context.Context,
 	dyn dynamic.Interface,
@@ -90,12 +83,14 @@ func createMcpDeployConfigMap(
 	failed := func(cause error) error {
 		return &McpDeployConfigMapError{Kind: options.kind, Name: name, Cause: cause}
 	}
-	configMap.SetOwnerReferences([]metav1.OwnerReference{{
-		APIVersion: mcpServerAPIVersion,
-		Kind:       mcpServerKind,
-		Name:       server.GetName(),
-		UID:        server.GetUID(),
-	}})
+	if !options.shared {
+		configMap.SetOwnerReferences([]metav1.OwnerReference{{
+			APIVersion: mcpServerAPIVersion,
+			Kind:       mcpServerKind,
+			Name:       server.GetName(),
+			UID:        server.GetUID(),
+		}})
+	}
 	_, err := dyn.Resource(configMapGVR).Namespace(namespace).Create(ctx, configMap, metav1.CreateOptions{})
 	if err == nil || (options.mayExist && apierrors.IsAlreadyExists(err)) {
 		return nil

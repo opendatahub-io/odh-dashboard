@@ -47,6 +47,19 @@ describe('CodeBlockComponent', () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(codeContent);
   });
 
+  it('copies the text itself when the code is shown another way', async () => {
+    render(
+      <CodeBlockComponent renderCode={(code) => <mark>{code.toUpperCase()}</mark>}>
+        pip install
+      </CodeBlockComponent>,
+    );
+
+    expect(screen.getByText('PIP INSTALL')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy to clipboard' }));
+
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('pip install');
+  });
+
   it('button remains accessible after successful copy', async () => {
     render(<CodeBlockComponent>some code</CodeBlockComponent>);
 
