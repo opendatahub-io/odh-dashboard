@@ -1,8 +1,11 @@
 import { deploymentDiagnostics as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing/deploymentDiagnostics';
-import { applyOpenShiftYaml } from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
+import {
+  applyOpenShiftYaml,
+  ensureAdminOcSession,
+} from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
+import { createOpenShiftProject } from '@odh-dashboard/cypress/cypress/utils/oc_commands/project';
 import {
   createDiagnosticEvent,
-  createDiagnosticsProject,
   deleteDiagnosticDeployment,
   readDiagnosticLogs,
   waitForDiagnosticPod,
@@ -30,7 +33,8 @@ describe('llm-d deployment diagnostics', () => {
   const selector = `app.kubernetes.io/name=${model},app.kubernetes.io/component=llminferenceservice`;
 
   before(() => {
-    createDiagnosticsProject(project);
+    ensureAdminOcSession();
+    createOpenShiftProject(project);
     cy.fixture('e2e/servingDiagnostics/llmdDiagnostics.yaml', 'utf8').then((manifest: string) =>
       applyOpenShiftYaml(manifest, project).its('exitCode').should('eq', 0),
     );

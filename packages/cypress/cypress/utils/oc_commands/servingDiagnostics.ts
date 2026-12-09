@@ -6,29 +6,17 @@ import {
   execWithOutput,
   pollUntilSuccess,
 } from './baseCommands';
+import { cleanupLLMInferenceService } from './modelServing';
+import {
+  deleteInferenceService,
+  deleteOpenShiftProject,
+  waitForInferenceServiceDeletion,
+} from './project';
+import type { CommandLineResult } from '../../types';
 
 type EventSource = { kind: string; apiVersion: string; name: string; uid?: string };
 type QuotaWarning = { reason: string; source: EventSource };
 type DiagnosticPod = EventSource & { uid: string; container: string };
-
-// Unlike `oc new-project`, creating a namespace does not change the current CLI context.
-export const createDiagnosticsProject = (project: string): Cypress.Chainable<Cypress.Exec> => {
-  ensureAdminOcSession();
-  cy.exec(`oc create namespace ${project}`);
-  cy.exec(`oc wait namespace ${project} --for=jsonpath='{.status.phase}'=Active --timeout=30s`);
-  return cy.exec(`oc label namespace ${project} opendatahub.io/dashboard=true`);
-};
-
-const deleteDiagnosticsProject = (project: string): Cypress.Chainable<Cypress.Exec> =>
-  cy
-    .exec(`oc delete namespace ${project} --wait=false --ignore-not-found`)
-    .then(() =>
-      pollUntilSuccess(
-        `remaining=$(oc get namespace ${project} --ignore-not-found -o name) && test -z "$remaining"`,
-        `namespace ${project} removed`,
-        { maxAttempts: 45, pollIntervalMs: 4000 },
-      ),
-    );
 
 export const findQuotaWarning = (project: string, model: string): Cypress.Chainable<QuotaWarning> =>
   pollUntilSuccess(
@@ -138,24 +126,26 @@ export const deleteDiagnosticDeployment = (
   project: string,
   kind: 'inferenceservice' | 'llmisvc',
   model: string,
-): Cypress.Chainable<Cypress.Exec> => {
+): Cypress.Chainable<CommandLineResult> => {
   ensureAdminOcSession();
-  return cy
-    .exec(`oc -n ${project} delete ${kind} ${model} --ignore-not-found --timeout=90s`, {
-      timeout: 95_000,
-      failOnNonZeroExit: false,
-    })
-    .then((deploymentRemoval) =>
-      deleteDiagnosticsProject(project).then((projectRemoval) => {
-        expect(deploymentRemoval.exitCode, deploymentRemoval.stderr).to.eq(0);
+  const deploymentRemoval =
+    kind === 'llmisvc'
+      ? cleanupLLMInferenceService(model, project)
+      : deleteInferenceService(project).then(() => waitForInferenceServiceDeletion(project));
+
+  return deploymentRemoval.then((result) =>
+    deleteOpenShiftProject(project, { ignoreNotFound: true, timeout: 300_000 }).then(
+      (projectRemoval) => {
+        expect(result.exitCode, result.stderr).to.eq(0);
         return kind === 'llmisvc'
           ? pollUntilSuccess(
               `bindings=$(oc get clusterrolebindings -o json) && printf '%s' "$bindings" | jq -e --arg project ${project} '
                 all(.items[].subjects[]?; .kind != "ServiceAccount" or .namespace != $project)'`,
               `no cluster bindings for ServiceAccounts in ${project}`,
               { maxAttempts: 15, pollIntervalMs: 2000 },
-            )
+            ).then(() => cy.wrap(projectRemoval, { log: false }))
           : cy.wrap(projectRemoval, { log: false });
-      }),
-    );
+      },
+    ),
+  );
 };
