@@ -589,20 +589,18 @@ describe('AutoragLeaderboard component', () => {
         },
         pipelineRun: {
           ...createMockPipelineRun(RuntimeStateKF.FAILED),
-          run_details: {
-            task_details: [
-              // KFP system tasks fail alongside the run and precede the
-              // component tasks in the listing — the stage map identifies
-              // the step that actually failed.
-              {
-                task_id: 'uuid-0',
-                display_name: 'documents-rag-optimization-pipeline-vtx7r',
-                state: 'FAILED',
-              },
-              { task_id: 'uuid-1', display_name: 'documents-discovery', state: 'SUCCEEDED' },
-              { task_id: 'uuid-2', display_name: 'pattern-generation', state: 'FAILED' },
-            ],
-          },
+          tasks: [
+            // KFP system tasks fail alongside the run and precede the
+            // component tasks in the listing — the stage map identifies
+            // the step that actually failed.
+            {
+              task_id: 'uuid-0',
+              display_name: 'documents-rag-optimization-pipeline-vtx7r',
+              state: 'FAILED',
+            },
+            { task_id: 'uuid-1', display_name: 'documents-discovery', state: 'SUCCEEDED' },
+            { task_id: 'uuid-2', display_name: 'pattern-generation', state: 'FAILED' },
+          ],
         },
       });
 
@@ -634,25 +632,23 @@ describe('AutoragLeaderboard component', () => {
         patterns: {},
         pipelineRun: {
           ...createMockPipelineRun(RuntimeStateKF.FAILED),
-          run_details: {
-            task_details: [
-              // No stage map (the publisher itself failed), so the component
-              // walk is unavailable — the fallback must skip the KFP system
-              // tasks via the pipeline name (the S3 rootDir).
-              {
-                task_id: 'uuid-0',
-                display_name: 'documents-rag-optimization-pipeline-vtx7r',
-                state: 'FAILED',
-              },
-              { task_id: 'uuid-1', display_name: 'root', state: 'FAILED' },
-              { task_id: 'uuid-2', display_name: 'executor', state: 'FAILED' },
-              {
-                task_id: 'uuid-3',
-                display_name: 'publish-component-stage-map',
-                state: 'FAILED',
-              },
-            ],
-          },
+          tasks: [
+            // No stage map (the publisher itself failed), so the component
+            // walk is unavailable — the fallback must skip the KFP system
+            // tasks via the pipeline name (the S3 rootDir).
+            {
+              task_id: 'uuid-0',
+              display_name: 'documents-rag-optimization-pipeline-vtx7r',
+              state: 'FAILED',
+            },
+            { task_id: 'uuid-1', display_name: 'root', state: 'FAILED' },
+            { task_id: 'uuid-2', display_name: 'executor', state: 'FAILED' },
+            {
+              task_id: 'uuid-3',
+              display_name: 'publish-component-stage-map',
+              state: 'FAILED',
+            },
+          ],
         },
       });
 

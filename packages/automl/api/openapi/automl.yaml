@@ -1654,7 +1654,18 @@ components:
             $ref: "#/components/schemas/RuntimeStatus"
         error:
           $ref: "#/components/schemas/ErrorInfo"
+        tasks:
+          type: array
+          description: >-
+            KFP v2beta1 tasks for this run (GetRun view=FULL). Replaces
+            run_details.task_details. The S3 artifact directory is still
+            {pipeline root}/{run id}/{task name}/. name is that task name.
+            Artifact URIs are not used to discover those directories.
+          items:
+            $ref: "#/components/schemas/PipelineTask"
         run_details:
+          description: >-
+            No longer populated. Task status is on tasks.
           $ref: "#/components/schemas/RunDetails"
         pipeline_type:
           type: string
@@ -1708,9 +1719,46 @@ components:
           description: Error message
           example: "Pipeline execution failed: unable to connect to data source"
 
+    PipelineTask:
+      type: object
+      description: One KFP v2beta1 task on a run
+      required:
+        - task_id
+      properties:
+        task_id:
+          type: string
+          description: Runtime id of the task
+          example: "8f3c2a10-1b2c-4d5e-9f00-aabbccddeeff"
+        name:
+          type: string
+          description: Pipeline spec task name and the S3 directory name under the run
+          example: "training"
+        display_name:
+          type: string
+          description: Display name when the API sends one
+          example: "training"
+        create_time:
+          type: string
+          format: date-time
+          example: "2026-02-24T10:30:00Z"
+        end_time:
+          type: string
+          format: date-time
+          example: "2026-02-24T10:35:00Z"
+        state:
+          type: string
+          example: "SUCCEEDED"
+        state_history:
+          type: array
+          description: History of state transitions for this task
+          items:
+            $ref: "#/components/schemas/RuntimeStatus"
+        error:
+          $ref: "#/components/schemas/ErrorInfo"
+
     RunDetails:
       type: object
-      description: Detailed information about a run's execution
+      description: No longer populated. Task status is on PipelineRun.tasks.
       properties:
         task_details:
           type: array

@@ -38,6 +38,8 @@ type PipelineRun struct {
 	StateHistory             []RuntimeStatus           `json:"state_history,omitempty"`
 	Error                    *ErrorInfo                `json:"error,omitempty"`
 	RunDetails               *RunDetails               `json:"run_details,omitempty"`
+	// Tasks is populated by GetRun?view=FULL. It replaces RunDetails.TaskDetails.
+	Tasks []PipelineTask `json:"tasks,omitempty"`
 }
 
 // PipelineVersionReference identifies a pipeline and version.
@@ -88,6 +90,23 @@ type TaskDetail struct {
 // ChildTask identifies a child task pod.
 type ChildTask struct {
 	PodName string `json:"pod_name,omitempty"`
+}
+
+// PipelineTask is one KFP v2beta1 task on a run (GetRun view=FULL or ListTasks).
+// Name is the pipeline spec task name. Artifact directories are still
+// {pipeline root}/{run id}/{name}/. This type does not carry artifact URIs;
+// the existing S3 listing uses that directory name.
+type PipelineTask struct {
+	TaskID       string          `json:"task_id"`
+	Name         string          `json:"name,omitempty"`
+	DisplayName  string          `json:"display_name,omitempty"`
+	RunID        string          `json:"run_id,omitempty"`
+	CreateTime   string          `json:"create_time,omitempty"`
+	EndTime      string          `json:"end_time,omitempty"`
+	State        RunState        `json:"state,omitempty"`
+	StateHistory []RuntimeStatus `json:"state_history,omitempty"`
+	ParentTaskID string          `json:"parent_task_id,omitempty"`
+	Error        *ErrorInfo      `json:"error,omitempty"`
 }
 
 // CreatePipelineRunInput is the input payload for creating a pipeline run.

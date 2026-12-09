@@ -495,15 +495,12 @@ func TestToAutoRAGRun(t *testing.T) {
 				{UpdateTime: "t1", State: "PENDING"},
 				{UpdateTime: "t2", State: "RUNNING", Error: &pipelines.ErrorInfo{Code: 2, Message: "warn"}},
 			},
-			RunDetails: &pipelines.RunDetails{
-				TaskDetails: []pipelines.TaskDetail{
-					{
-						TaskID: "task1", State: "SUCCEEDED",
-						Error:      &pipelines.ErrorInfo{Code: 3, Message: "task err"},
-						ChildTasks: []pipelines.ChildTask{{PodName: "pod-1"}},
-						StateHistory: []pipelines.RuntimeStatus{
-							{UpdateTime: "t3", State: "RUNNING"},
-						},
+			Tasks: []pipelines.PipelineTask{
+				{
+					TaskID: "task1", Name: "train", State: "SUCCEEDED",
+					Error: &pipelines.ErrorInfo{Code: 3, Message: "task err"},
+					StateHistory: []pipelines.RuntimeStatus{
+						{UpdateTime: "t3", State: "RUNNING"},
 					},
 				},
 			},
@@ -530,12 +527,15 @@ func TestToAutoRAGRun(t *testing.T) {
 		if len(run.StateHistory) != 2 || run.StateHistory[1].Error == nil {
 			t.Error("StateHistory not mapped")
 		}
-		if run.RunDetails == nil || len(run.RunDetails.TaskDetails) != 1 {
-			t.Fatal("RunDetails not mapped")
+		if run.RunDetails != nil {
+			t.Fatal("run_details.task_details must not be forwarded")
 		}
-		td := run.RunDetails.TaskDetails[0]
-		if td.Error == nil || len(td.ChildTasks) != 1 || len(td.StateHistory) != 1 {
-			t.Errorf("TaskDetail incomplete: %+v", td)
+		if len(run.Tasks) != 1 {
+			t.Fatal("Tasks not mapped")
+		}
+		td := run.Tasks[0]
+		if td.Name != "train" || td.Error == nil || len(td.StateHistory) != 1 {
+			t.Errorf("PipelineTask incomplete: %+v", td)
 		}
 	})
 
@@ -544,7 +544,7 @@ func TestToAutoRAGRun(t *testing.T) {
 		if run.PipelineType != constants.PipelineTypeAutoRAG {
 			t.Errorf("PipelineType = %q", run.PipelineType)
 		}
-		if run.PipelineVersionReference != nil || run.RuntimeConfig != nil || run.Error != nil || run.RunDetails != nil {
+		if run.PipelineVersionReference != nil || run.RuntimeConfig != nil || run.Error != nil || run.Tasks != nil {
 			t.Error("nil fields should stay nil")
 		}
 	})

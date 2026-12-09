@@ -3,17 +3,13 @@ import type { ComponentStageMap } from '~/app/hooks/useComponentStageMap';
 import type { PipelineRun } from '~/app/types';
 import { getStepMetadata } from '~/app/topology/tree-view/stepMetadata';
 
-const buildPipelineRun = (
-  taskDetails: NonNullable<NonNullable<PipelineRun['run_details']>['task_details']>,
-): PipelineRun =>
+const buildPipelineRun = (taskDetails: NonNullable<PipelineRun['tasks']>): PipelineRun =>
   ({
     run_id: 'run-1',
     display_name: 'test-run',
     created_at: '2024-01-01T00:00:00Z',
     state: 'FAILED',
-    run_details: {
-      task_details: taskDetails,
-    },
+    tasks: taskDetails,
   }) as PipelineRun;
 
 describe('getStepMetadata', () => {

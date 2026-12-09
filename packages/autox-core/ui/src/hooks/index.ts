@@ -46,6 +46,9 @@ export {
   findComponentTasksInRunDetails,
   findFirstFailedTaskKey,
   findTaskDirPrefix,
+  pipelineRunTasks,
+  runDetailsFromTasks,
+  taskIdentityNames,
 } from './pipelines/taskMatching';
 export {
   useTaskExecutorError,

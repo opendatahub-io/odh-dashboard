@@ -1427,9 +1427,77 @@ components:
                   message:
                     type: string
                     description: Error message
+        tasks:
+          type: array
+          description: >-
+            KFP v2beta1 tasks for this run (GetRun view=FULL). Replaces
+            run_details.task_details. The S3 artifact directory is still
+            {pipeline root}/{run id}/{task name}/. name is that task name.
+            Artifact URIs are not used to discover those directories.
+          items:
+            type: object
+            required:
+              - task_id
+            properties:
+              task_id:
+                type: string
+                description: Runtime id of the task
+              name:
+                type: string
+                description: Pipeline spec task name and the S3 directory name under the run
+                example: 'text-extraction'
+              display_name:
+                type: string
+                description: Display name when the API sends one. Falls back to name for matching.
+              create_time:
+                type: string
+                format: date-time
+              end_time:
+                type: string
+                format: date-time
+              state:
+                type: string
+                example: 'SUCCEEDED'
+              state_history:
+                type: array
+                description: History of state transitions for this task
+                items:
+                  type: object
+                  properties:
+                    update_time:
+                      type: string
+                      format: date-time
+                      description: When the state changed
+                    state:
+                      type: string
+                      description: The state at this time
+                    error:
+                      type: object
+                      nullable: true
+                      description: Error information if the state change was due to an error
+                      properties:
+                        code:
+                          type: integer
+                          format: int32
+                        message:
+                          type: string
+              error:
+                type: object
+                nullable: true
+                description: Error information if the task failed
+                properties:
+                  code:
+                    type: integer
+                    format: int32
+                    description: Error code
+                  message:
+                    type: string
+                    description: Error message
         run_details:
           type: object
-          description: Detailed information about the pipeline run including task execution details
+          description: >-
+            No longer populated. Task status is on tasks. Kept so older
+            clients that ignore unknown fields still parse the run.
           nullable: true
           properties:
             task_details:
@@ -2499,36 +2567,19 @@ components:
                   state: 'RUNNING'
                 - update_time: '2026-02-24T11:15:00Z'
                   state: 'SUCCEEDED'
-              run_details:
-                task_details:
-                  - run_id: 'abc123-def456'
-                    task_id: 'task-data-preprocessing'
-                    display_name: 'Data Preprocessing'
-                    create_time: '2026-02-24T10:30:00Z'
-                    start_time: '2026-02-24T10:30:05Z'
-                    end_time: '2026-02-24T10:35:00Z'
-                    state: 'SUCCEEDED'
-                    state_history:
-                      - update_time: '2026-02-24T10:30:05Z'
-                        state: 'RUNNING'
-                      - update_time: '2026-02-24T10:35:00Z'
-                        state: 'SUCCEEDED'
-                    child_tasks:
-                      - pod_name: 'data-preprocessing-pod-abc123'
-                  - run_id: 'abc123-def456'
-                    task_id: 'task-model-training'
-                    display_name: 'Model Training'
-                    create_time: '2026-02-24T10:30:00Z'
-                    start_time: '2026-02-24T10:35:10Z'
-                    end_time: '2026-02-24T11:10:00Z'
-                    state: 'SUCCEEDED'
-                    state_history:
-                      - update_time: '2026-02-24T10:35:10Z'
-                        state: 'RUNNING'
-                      - update_time: '2026-02-24T11:10:00Z'
-                        state: 'SUCCEEDED'
-                    child_tasks:
-                      - pod_name: 'model-training-pod-def456'
+              tasks:
+                - task_id: '8f3c2a10-1b2c-4d5e-9f00-aabbccddeeff'
+                  name: 'text-extraction'
+                  display_name: 'text-extraction'
+                  create_time: '2026-02-24T10:30:00Z'
+                  end_time: '2026-02-24T10:35:00Z'
+                  state: 'SUCCEEDED'
+                - task_id: '9a4d3b21-2c3d-5e6f-a011-bbccddeeff00'
+                  name: 'rag-optimization'
+                  display_name: 'rag-optimization'
+                  create_time: '2026-02-24T10:35:10Z'
+                  end_time: '2026-02-24T11:10:00Z'
+                  state: 'SUCCEEDED'
 
     ManagedPipelinesResponse:
       description: List of discovered managed pipelines

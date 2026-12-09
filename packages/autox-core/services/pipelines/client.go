@@ -137,8 +137,18 @@ func (c *client) CreatePipelineRun(ctx context.Context, baseURL string, input *C
 	return &run, nil
 }
 
-// GetPipelineRun retrieves a single pipeline run by ID
+// GetPipelineRun retrieves a single pipeline run by ID.
+// The default view keeps pipeline_version_reference and omits tasks.
 func (c *client) GetPipelineRun(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
+	return c.getPipelineRun(ctx, baseURL, runID, "")
+}
+
+// GetPipelineRunFull retrieves the run with view=FULL so tasks are present.
+func (c *client) GetPipelineRunFull(ctx context.Context, baseURL string, runID string) (*PipelineRun, error) {
+	return c.getPipelineRun(ctx, baseURL, runID, "FULL")
+}
+
+func (c *client) getPipelineRun(ctx context.Context, baseURL string, runID string, view string) (*PipelineRun, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -147,6 +157,9 @@ func (c *client) GetPipelineRun(ctx context.Context, baseURL string, runID strin
 	}
 
 	apiURL := fmt.Sprintf("%s/apis/v2beta1/runs/%s", baseURL, url.PathEscape(runID))
+	if view != "" {
+		apiURL += "?view=" + url.QueryEscape(view)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)

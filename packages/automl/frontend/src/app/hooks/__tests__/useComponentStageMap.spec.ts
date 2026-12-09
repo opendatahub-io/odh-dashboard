@@ -12,17 +12,15 @@ const createMockPipelineRun = (
     display_name: 'Test Run',
     state: 'SUCCEEDED',
     created_at: '2025-01-17T00:00:00Z',
-    run_details: {
-      task_details: taskDetails.map((td) => ({
-        run_id: 'run-123',
-        task_id: td.task_id,
-        display_name: td.display_name,
-        create_time: '2025-01-17T00:00:00Z',
-        start_time: '2025-01-17T00:00:00Z',
-        end_time: '2025-01-17T00:00:00Z',
-        state: td.state,
-      })),
-    },
+    tasks: taskDetails.map((td) => ({
+      run_id: 'run-123',
+      task_id: td.task_id,
+      display_name: td.display_name,
+      create_time: '2025-01-17T00:00:00Z',
+      start_time: '2025-01-17T00:00:00Z',
+      end_time: '2025-01-17T00:00:00Z',
+      state: td.state,
+    })),
   }) as PipelineRun;
 
 const validStageMap = {

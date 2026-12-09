@@ -1,6 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import * as z from 'zod';
-import { useS3ListFilesQuery, useS3FileFetchers } from '@odh-dashboard/autox-core/ui/hooks';
+import {
+  pipelineRunTasks,
+  taskIdentityNames,
+  useS3ListFilesQuery,
+  useS3FileFetchers,
+} from '@odh-dashboard/autox-core/ui/hooks';
 import { useAutoragOutputDir } from '~/app/hooks/useAutoragOutputDir';
 import type { PipelineRun } from '~/app/types';
 
@@ -51,9 +56,7 @@ type UseComponentStageMapReturn = {
 const TASK_ID = 'publish-component-stage-map';
 
 export function isTaskSucceeded(pipelineRun?: PipelineRun): boolean {
-  const task = pipelineRun?.run_details?.task_details?.find(
-    (td) => td.display_name === TASK_ID || td.task_id === TASK_ID,
-  );
+  const task = pipelineRunTasks(pipelineRun).find((td) => taskIdentityNames(td).includes(TASK_ID));
   return task?.state === 'SUCCEEDED';
 }
 

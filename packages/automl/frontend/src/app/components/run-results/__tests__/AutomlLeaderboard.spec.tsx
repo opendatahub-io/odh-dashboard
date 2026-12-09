@@ -575,20 +575,18 @@ describe('AutomlLeaderboard component', () => {
         },
         pipelineRun: {
           ...createMockPipelineRun(RuntimeStateKF.FAILED),
-          run_details: {
-            task_details: [
-              // KFP system tasks fail alongside the run and precede the
-              // component tasks in the listing — the stage map identifies
-              // the step that actually failed.
-              {
-                task_id: 'uuid-0',
-                display_name: 'autogluon-timeseries-training-pipeline-vtx7r',
-                state: 'FAILED',
-              },
-              { task_id: 'uuid-1', display_name: 'data-preparation', state: 'SUCCEEDED' },
-              { task_id: 'uuid-2', display_name: 'training', state: 'FAILED' },
-            ],
-          },
+          tasks: [
+            // KFP system tasks fail alongside the run and precede the
+            // component tasks in the listing — the stage map identifies
+            // the step that actually failed.
+            {
+              task_id: 'uuid-0',
+              display_name: 'autogluon-timeseries-training-pipeline-vtx7r',
+              state: 'FAILED',
+            },
+            { task_id: 'uuid-1', display_name: 'data-preparation', state: 'SUCCEEDED' },
+            { task_id: 'uuid-2', display_name: 'training', state: 'FAILED' },
+          ],
         },
       });
 
@@ -620,25 +618,23 @@ describe('AutomlLeaderboard component', () => {
         models: {},
         pipelineRun: {
           ...createMockPipelineRun(RuntimeStateKF.FAILED),
-          run_details: {
-            task_details: [
-              // No stage map (the publisher itself failed), so the component
-              // walk is unavailable — the fallback must skip the KFP system
-              // tasks via the pipeline name (the S3 rootDir).
-              {
-                task_id: 'uuid-0',
-                display_name: 'autogluon-timeseries-training-pipeline-vtx7r',
-                state: 'FAILED',
-              },
-              { task_id: 'uuid-1', display_name: 'root', state: 'FAILED' },
-              { task_id: 'uuid-2', display_name: 'executor', state: 'FAILED' },
-              {
-                task_id: 'uuid-3',
-                display_name: 'publish-component-stage-map',
-                state: 'FAILED',
-              },
-            ],
-          },
+          tasks: [
+            // No stage map (the publisher itself failed), so the component
+            // walk is unavailable — the fallback must skip the KFP system
+            // tasks via the pipeline name (the S3 rootDir).
+            {
+              task_id: 'uuid-0',
+              display_name: 'autogluon-timeseries-training-pipeline-vtx7r',
+              state: 'FAILED',
+            },
+            { task_id: 'uuid-1', display_name: 'root', state: 'FAILED' },
+            { task_id: 'uuid-2', display_name: 'executor', state: 'FAILED' },
+            {
+              task_id: 'uuid-3',
+              display_name: 'publish-component-stage-map',
+              state: 'FAILED',
+            },
+          ],
         },
       });
 

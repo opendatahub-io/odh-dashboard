@@ -1,6 +1,11 @@
 import { useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { findComponentTasksInRunDetails, findTaskDirPrefix } from './taskMatching';
+import {
+  findComponentTasksInRunDetails,
+  findTaskDirPrefix,
+  pipelineRunTasks,
+  taskIdentityNames,
+} from './taskMatching';
 import type { PipelineRun } from '../../api/pipelines/types';
 import type { S3ListObjectsResponse } from '../../api/s3/types';
 import type { S3ListRefetchIntervalQuery } from '../s3/useS3ListFilesQuery';
@@ -85,10 +90,7 @@ export function useTaskExecutorError(options: UseTaskExecutorErrorOptions): Task
     if (!taskKey || !pipelineRun) {
       return undefined;
     }
-    const matches = findComponentTasksInRunDetails(
-      pipelineRun.run_details?.task_details ?? [],
-      taskKey,
-    );
+    const matches = findComponentTasksInRunDetails(pipelineRunTasks(pipelineRun), taskKey);
     if (matches.length <= 1) {
       return matches[0];
     }
@@ -107,9 +109,7 @@ export function useTaskExecutorError(options: UseTaskExecutorErrorOptions): Task
     if (!task) {
       return [];
     }
-    return [
-      ...new Set([task.display_name, task.task_id].filter((name): name is string => name != null)),
-    ];
+    return taskIdentityNames(task);
   }, [task]);
 
   const isEnabled = Boolean(enabled && namespace && runId && rootDir && task);

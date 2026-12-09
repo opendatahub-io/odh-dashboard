@@ -59,6 +59,10 @@ type Client interface {
 	// Pipeline Run operations
 	CreatePipelineRun(ctx context.Context, baseURL string, input *CreatePipelineRunInput) (*PipelineRun, error)
 	GetPipelineRun(ctx context.Context, baseURL string, runID string) (*PipelineRun, error)
+	// GetPipelineRunFull uses view=FULL. That view adds tasks and pipeline_spec.
+	// On the MLMD-removal API server it omits pipeline_version_reference, so
+	// callers that need the reference merge this with GetPipelineRun.
+	GetPipelineRunFull(ctx context.Context, baseURL string, runID string) (*PipelineRun, error)
 	ListPipelineRuns(ctx context.Context, baseURL string, params *ListRunsParams) (*PipelineRunResponse, error)
 	TerminateRun(ctx context.Context, baseURL string, runID string) error
 	RetryRun(ctx context.Context, baseURL string, runID string) error
@@ -821,6 +825,25 @@ func (s *service) GetPipelineRunWithSpec(ctx context.Context, namespace, runID s
 
 	if run == nil {
 		return nil, ErrPipelineRunNotFound
+	}
+
+	// view=FULL supplies tasks. This API server omits pipeline_version_reference
+	// on that view, so the default run stays the source of the reference.
+	// Tasks come only from view=FULL. A failed fetch must surface so callers
+	// retry it. Returning the default run with no tasks looks complete, and
+	// terminal runs are not polled again.
+	full, fullErr := s.Client.GetPipelineRunFull(ctx, baseURL, runID)
+	if fullErr != nil {
+		if errors.Is(fullErr, ErrPipelineNotFound) {
+			return nil, ErrPipelineRunNotFound
+		}
+		return nil, fmt.Errorf("error fetching pipeline run tasks: %w", fullErr)
+	}
+	if full != nil {
+		run.Tasks = full.Tasks
+		if len(run.PipelineSpec) == 0 && len(full.PipelineSpec) > 0 {
+			run.PipelineSpec = full.PipelineSpec
+		}
 	}
 
 	ref := run.PipelineVersionReference

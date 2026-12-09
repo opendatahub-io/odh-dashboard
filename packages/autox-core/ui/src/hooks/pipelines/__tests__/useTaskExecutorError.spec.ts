@@ -61,12 +61,10 @@ describe('useTaskExecutorError', () => {
     display_name: 'test run',
     created_at: '2026-10-15T01:00:00Z',
     state: 'FAILED',
-    run_details: {
-      task_details: [
-        { task_id: 'uuid-driver', display_name: 'documents-discovery-driver' },
-        { task_id: 'uuid-exec', display_name: 'documents-discovery', state: 'FAILED' },
-      ],
-    },
+    tasks: [
+      { task_id: 'uuid-driver', display_name: 'documents-discovery-driver' },
+      { task_id: 'uuid-exec', display_name: 'documents-discovery', state: 'FAILED' },
+    ],
   };
 
   beforeEach(() => {
@@ -607,13 +605,11 @@ describe('useTaskExecutorError', () => {
     let logBPublished = false;
     const twoFailedTasksRun: PipelineRun = {
       ...failedRun,
-      run_details: {
-        task_details: [
-          { task_id: 'uuid-driver', display_name: 'documents-discovery-driver' },
-          { task_id: 'uuid-exec-a', display_name: 'documents-discovery', state: 'FAILED' },
-          { task_id: 'uuid-exec-b', display_name: 'vector-db-setup', state: 'FAILED' },
-        ],
-      },
+      tasks: [
+        { task_id: 'uuid-driver', display_name: 'documents-discovery-driver' },
+        { task_id: 'uuid-exec-a', display_name: 'documents-discovery', state: 'FAILED' },
+        { task_id: 'uuid-exec-b', display_name: 'vector-db-setup', state: 'FAILED' },
+      ],
     };
     getFiles.mockImplementation(async (_path, _opts, options) => {
       switch (options.path) {
@@ -723,13 +719,11 @@ describe('useTaskExecutorError', () => {
     const execB = `${dirB}exec-b/`;
     const twoFailedTasksRun: PipelineRun = {
       ...failedRun,
-      run_details: {
-        task_details: [
-          { task_id: 'uuid-driver', display_name: 'documents-discovery-driver' },
-          { task_id: 'uuid-exec-a', display_name: 'documents-discovery', state: 'FAILED' },
-          { task_id: 'uuid-exec-b', display_name: 'vector-db-setup', state: 'FAILED' },
-        ],
-      },
+      tasks: [
+        { task_id: 'uuid-driver', display_name: 'documents-discovery-driver' },
+        { task_id: 'uuid-exec-a', display_name: 'documents-discovery', state: 'FAILED' },
+        { task_id: 'uuid-exec-b', display_name: 'vector-db-setup', state: 'FAILED' },
+      ],
     };
     let execAListings = 0;
     getFiles.mockImplementation(async (_path, _opts, options) => {
@@ -832,12 +826,10 @@ describe('useTaskExecutorError', () => {
     const branchTaskDir = `${ROOT_DIR}/${RUN_ID}/pattern-generation-2/`;
     const branchRun: PipelineRun = {
       ...failedRun,
-      run_details: {
-        task_details: [
-          { task_id: 'uuid-1', display_name: 'pattern-generation', state: 'SUCCEEDED' },
-          { task_id: 'uuid-2', display_name: 'pattern-generation-2', state: 'FAILED' },
-        ],
-      },
+      tasks: [
+        { task_id: 'uuid-1', display_name: 'pattern-generation', state: 'SUCCEEDED' },
+        { task_id: 'uuid-2', display_name: 'pattern-generation-2', state: 'FAILED' },
+      ],
     };
     getFiles.mockImplementation(async (_path, _opts, options) => {
       switch (options.path) {
@@ -899,13 +891,11 @@ describe('useTaskExecutorError', () => {
     const baseDir = `${ROOT_DIR}/${RUN_ID}/pattern-generation/`;
     const branchRun: PipelineRun = {
       ...failedRun,
-      run_details: {
-        task_details: [
-          { task_id: 'uuid-1', display_name: 'pattern-generation', state: 'SUCCEEDED' },
-          { task_id: 'uuid-2', display_name: 'pattern-generation-10', state: 'SUCCEEDED' },
-          { task_id: 'uuid-3', display_name: 'pattern-generation-2', state: 'FAILED' },
-        ],
-      },
+      tasks: [
+        { task_id: 'uuid-1', display_name: 'pattern-generation', state: 'SUCCEEDED' },
+        { task_id: 'uuid-2', display_name: 'pattern-generation-10', state: 'SUCCEEDED' },
+        { task_id: 'uuid-3', display_name: 'pattern-generation-2', state: 'FAILED' },
+      ],
     };
     getFiles.mockImplementation(async (_path, _opts, options) => {
       switch (options.path) {
@@ -967,13 +957,11 @@ describe('useTaskExecutorError', () => {
     const baseDir = `${ROOT_DIR}/${RUN_ID}/pattern-generation/`;
     const branchRun: PipelineRun = {
       ...failedRun,
-      run_details: {
-        task_details: [
-          { task_id: 'uuid-1', display_name: 'pattern-generation', state: 'SUCCEEDED' },
-          { task_id: 'uuid-2', display_name: 'pattern-generation-10', state: 'SUCCEEDED' },
-          { task_id: 'uuid-3', display_name: 'pattern-generation-2', state: 'FAILED' },
-        ],
-      },
+      tasks: [
+        { task_id: 'uuid-1', display_name: 'pattern-generation', state: 'SUCCEEDED' },
+        { task_id: 'uuid-2', display_name: 'pattern-generation-10', state: 'SUCCEEDED' },
+        { task_id: 'uuid-3', display_name: 'pattern-generation-2', state: 'FAILED' },
+      ],
     };
     getFiles.mockImplementation(async (_path, _opts, options) => {
       switch (options.path) {

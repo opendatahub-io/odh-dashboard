@@ -2,7 +2,7 @@ import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { Alert, AlertActionCloseButton, Stack, StackItem } from '@patternfly/react-core';
 import React from 'react';
 import { useParams } from 'react-router';
-import { useFetchS3File } from '@odh-dashboard/autox-core/ui/hooks';
+import { runDetailsFromTasks, useFetchS3File } from '@odh-dashboard/autox-core/ui/hooks';
 import { isRunInTerminalState } from '~/app/types/pipeline';
 import { useAutomlResultsContext } from '~/app/context/AutomlResultsContext';
 import { isTaskSucceeded } from '~/app/hooks/useComponentStageMap';
@@ -10,7 +10,6 @@ import { useTreeViewData } from '~/app/topology/tree-view';
 import { transformPipelineData } from '~/app/topology/tree-view/transformPipelineData';
 import { useAutomlTaskTopology } from '~/app/topology/useAutomlTaskTopology';
 import { buildStageMapTopology } from '~/app/topology/buildStageMapTopology';
-import type { RunDetailsKF } from '~/app/types/pipeline';
 import { downloadBlob, normalizePipelineRunState } from '~/app/utilities/utils';
 import {
   fireAutomlModelDetailsViewed,
@@ -59,8 +58,7 @@ function AutomlResults(): React.JSX.Element {
   } = useAutomlResultsContext();
   const { namespace } = useParams<{ namespace: string }>();
 
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  const runDetails = pipelineRun?.run_details as RunDetailsKF | undefined;
+  const runDetails = runDetailsFromTasks(pipelineRun?.tasks);
 
   const runState = React.useMemo(
     () => normalizePipelineRunState(pipelineRun?.state),
