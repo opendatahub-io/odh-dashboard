@@ -194,7 +194,7 @@ and Result:
 | Type | Result cell |
 | --- | --- |
 | `findings` | As raised, before the challenger: `N findings: cat1, cat2` or `No findings.` |
-| `check` | `<status> — <summary>` |
+| `check` | One row: `<status> — <summary>`. Several: `N checks: 2 pass, 1 warning` (per-status counts; per-aspect detail is in `### Checks`) |
 | `signal` | `risk <level> · confidence <level>` |
 | `section` | `product_ask <status>` |
 | `context` | `Context available.`, or the adapter's reason token |
@@ -286,7 +286,15 @@ file matches `REVIEW_PROTECTED_PATHS`. Separately, an `approve` for a PR that
 touches a protected path is downgraded to `comment`.
 
 **Checks.** `pass`, `warning` and `not-applicable` do not affect the action.
-A check whose side file is missing or unreadable becomes `could-not-verify`.
+A `check:*` producer is one of two shapes. It may declare its sub-checks in
+`dimensions.json` `checks[]`, and the Checks table then renders one row per
+returned sub-check, labelled from the registry. Or it may declare nothing,
+which is the single-check form: the producer's own id is the check id and it
+returns one row. Rows are ordered by dispatch order, then declaration order. The
+rule above applies per row: one `fail` sub-check requests changes even when the
+producer's other rows pass, and one `could-not-verify` row blocks approval. A
+check whose side file is missing or unreadable becomes one `could-not-verify`
+row per declared sub-check.
 
 **Adapters.** `ok`, `skipped` and `none` do not affect the action. `error`
 (rate limit, CLI failure, no envelope) refuses approval and is named in the
@@ -303,7 +311,29 @@ mismatch floors it at `low`. The host does not change risk.
 | Check | Role |
 | --- | --- |
 | `pr-description-review` | Surface: are Problem, Solution and Evidence present in the PR body? |
-| `test-impact-review` | Depth: Automation, Efficiency and Evidence depth, including the images attached to the PR. It may return `fail`, which maps to `request-changes`. |
+| `test-impact-review` | Depth: Automation, Efficiency, Evidence depth and Visual evidence, including the images attached to the PR. Any aspect may return `fail`, which maps to `request-changes`. |
+
+Both are multi-check producers. They declare their sub-checks in
+[`dimensions.json`](dimensions.json) `checks[]`, write one check object per
+declared id to their side file, and each renders as its own `### Checks` row:
+
+| Producer | Declared check ids |
+| --- | --- |
+| `test-impact-review` | `test-impact-automation` (Automation), `test-impact-efficiency` (Efficiency), `test-impact-evidence` (Evidence depth), `test-impact-visual` (Visual evidence) |
+| `pr-description-review` | `pr-description-problem` (Problem), `pr-description-solution` (Solution), `pr-description-evidence` (Evidence) |
+
+Gating stays per row: one `fail` sub-check requests changes and one
+`could-not-verify` sub-check blocks approval, even when the producer's other
+rows pass. `not-applicable` rows never add TODO noise. The host labels every
+row from the registry; a persona never names a row. Single-check producers
+need no change: a row without `checks[]` is one check whose id is the row id.
+
+A check producer that did not run leaves its declared rows unverified. A
+`check:*` adapter is a producer by output kind, not by adapter status: even a
+`skipped` one backfills its declared rows as `could-not-verify`, because a
+readiness check that never happened cannot silently approve. That differs from a
+`findings` adapter, whose `skipped` or `none` status contributes nothing and
+leaves the approve path open.
 
 The criteria live in the skills
 ([`pr-description-review`](../.claude/skills/pr-description-review/SKILL.md),
@@ -400,14 +430,15 @@ GitHub.
    places together.
 4. **Registry row.** Add a row to [`dimensions.json`](dimensions.json) with
    `id` equal to the persona name, a `label`, and `output`: `findings`,
-   `check:<name>`, `section:<name>` or `signal:<name>`. Run
-   `scripts/validate-dimensions.sh`.
+   `check:<name>`, `section:<name>` or `signal:<name>`. A `check:*` producer
+   that evaluates several independent aspects declares them in `checks[]`
+   (`[{id,label}]`); run `scripts/validate-dimensions.sh`.
 5. **Side file, if not findings.** The persona writes
    `/sandbox/workspace/output/odh/<name>.json` once and returns `[]`. Follow
    the contract in [`personas/README.md`](personas/README.md). The host reads
-   a check row's `check` object and a signal row's `risk`, `confidence` and
-   `change_summary`; a new section needs rendering support in
-   `post-review.sh`.
+   a check row's `checks[]` array (or a single `check` object) and a signal
+   row's `risk`, `confidence` and `change_summary`; a new section needs
+   rendering support in `post-review.sh`.
 6. **Categories.** A findings reviewer may use only values from the stock
    enum in [`scripts/stock/review-categories.json`](scripts/stock/review-categories.json).
    List them in both the persona frontmatter and the registry row, and map the
@@ -524,8 +555,8 @@ its own orchestrator.
   each one's category. If the relay or the challenger fails they are shown
   as CodeRabbit reported them, unadjudicated.
 - Checks and product ask come from side files. When a reviewer does not
-  write one, a check shows `could-not-verify`, and product ask is omitted with
-  a note under Evidence inspected.
+  write one, a check shows one `could-not-verify` row per declared sub-check,
+  and product ask is omitted with a note under Evidence inspected.
 - The orchestrator no longer synthesizes `## TODO`. The host summarizes the
   findings as gating/non-gating counts and keeps only Judgement bullets.
 - The local orchestrator `SKILL.md`, `agents/review.md`, the vendored stock
