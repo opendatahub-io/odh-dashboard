@@ -29,6 +29,17 @@ func (r *ConnectionCredentialsRepository) UpdateCredentials(
 	namespace string,
 	secretName string,
 	credentials map[string]string,
-) error {
+) (string, error) {
 	return client.UpdateSecretData(ctx, namespace, secretName, credentials)
+}
+
+func (r *ConnectionCredentialsRepository) RestoreCredentials(
+	client k8s.KubernetesClientInterface,
+	ctx context.Context,
+	namespace string,
+	secretName string,
+	expectedVersion string,
+	credentials map[string]string,
+) error {
+	return client.RestoreSecretData(ctx, namespace, secretName, expectedVersion, credentials)
 }

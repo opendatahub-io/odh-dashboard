@@ -61,10 +61,11 @@ func (kc *SharedClientLogic) GetSecretData(ctx context.Context, namespace, name 
 
 // UpdateSecretData replaces the data of an existing secret. The secret's
 // metadata is preserved so that ownership references and labels stay intact.
-func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) error {
+func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	var resourceVersion string
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		secret, err := kc.Client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
 			if k8serrors.IsNotFound(err) {
@@ -76,9 +77,38 @@ func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, na
 		for key, value := range data {
 			secret.Data[key] = []byte(value)
 		}
-		if _, err := kc.Client.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+		updated, err := kc.Client.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{})
+		if err != nil {
 			return fmt.Errorf("failed to update secret: %w", err)
 		}
+		resourceVersion = updated.ResourceVersion
 		return nil
 	})
+	return resourceVersion, err
+}
+
+func (kc *SharedClientLogic) RestoreSecretData(ctx context.Context, namespace, name, expectedVersion string, data map[string]string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	secret, err := kc.Client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			return ErrSecretNotFound
+		}
+		return fmt.Errorf("failed to get secret: %w", err)
+	}
+	if secret.ResourceVersion != expectedVersion {
+		return fmt.Errorf("%w: expected %q, found %q", ErrSecretVersionConflict, expectedVersion, secret.ResourceVersion)
+	}
+	secret.Data = make(map[string][]byte, len(data))
+	for key, value := range data {
+		secret.Data[key] = []byte(value)
+	}
+	if _, err := kc.Client.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+		if k8serrors.IsConflict(err) {
+			return ErrSecretVersionConflict
+		}
+		return fmt.Errorf("failed to restore secret: %w", err)
+	}
+	return nil
 }

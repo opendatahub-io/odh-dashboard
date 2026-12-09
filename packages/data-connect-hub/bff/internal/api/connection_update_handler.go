@@ -193,8 +193,10 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 	// Update the secret first so a secret failure cannot leave the connection
 	// metadata persisted without matching credentials. If the connection patch
 	// later fails, restore the previous secret as a best-effort compensation.
+	writtenSecretVersion := ""
 	if request.Credentials != nil {
-		if err := app.repositories.ConnectionCredentials.UpdateCredentials(k8sClient, r.Context(), namespace, secretName, request.Credentials); err != nil {
+		version, err := app.repositories.ConnectionCredentials.UpdateCredentials(k8sClient, r.Context(), namespace, secretName, request.Credentials)
+		if err != nil {
 			if errors.Is(err, k8s.ErrSecretNotFound) {
 				app.notFoundResponse(w, r)
 				return
@@ -202,6 +204,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 			app.serverErrorResponse(w, r, fmt.Errorf("failed to update connection credentials: %w", err))
 			return
 		}
+		writtenSecretVersion = version
 	}
 
 	// A PATCH error or invalid response does not prove the upstream write was
@@ -220,7 +223,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		if !connectionPatchApplied(reconciled, request, description, hasDescription) {
-			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, previousCredentials)
+			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, writtenSecretVersion, previousCredentials)
 		}
 	}
 
@@ -274,12 +277,30 @@ func (app *App) restoreSecretData(
 	client k8s.KubernetesClientInterface,
 	namespace string,
 	secretName string,
+	expectedVersion string,
 	credentials map[string]string,
 ) {
 	if client == nil || secretName == "" {
 		return
 	}
-	if err := app.repositories.ConnectionCredentials.UpdateCredentials(client, context.WithoutCancel(ctx), namespace, secretName, credentials); err != nil {
+	if err := app.repositories.ConnectionCredentials.RestoreCredentials(
+		client,
+		context.WithoutCancel(ctx),
+		namespace,
+		secretName,
+		expectedVersion,
+		credentials,
+	); err != nil {
+		if errors.Is(err, k8s.ErrSecretVersionConflict) {
+			app.logger.Warn(
+				"skipping connection credential rollback because the secret changed after the update",
+				"namespace", namespace,
+				"secret", secretName,
+				"expected_version", expectedVersion,
+				"error", err,
+			)
+			return
+		}
 		app.logger.Error(
 			"failed to restore connection credentials after update failure",
 			"namespace", namespace,

@@ -54,9 +54,10 @@ func TestGetSecretDataReturnsNotFound(t *testing.T) {
 func TestUpdateSecretDataReplacesDataAndPreservesMetadata(t *testing.T) {
 	client := fake.NewSimpleClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "warehouse",
-			Namespace: "test-project",
-			Labels:    map[string]string{"managed-by": "data-connect-hub"},
+			Name:            "warehouse",
+			Namespace:       "test-project",
+			ResourceVersion: "v1",
+			Labels:          map[string]string{"managed-by": "data-connect-hub"},
 		},
 		Data: map[string][]byte{
 			"URI":      []byte("postgres://old"),
@@ -65,10 +66,11 @@ func TestUpdateSecretDataReplacesDataAndPreservesMetadata(t *testing.T) {
 	})
 	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
 
-	err := logic.UpdateSecretData(context.Background(), "test-project", "warehouse", map[string]string{
+	version, err := logic.UpdateSecretData(context.Background(), "test-project", "warehouse", map[string]string{
 		"URI": "postgres://new",
 	})
 	require.NoError(t, err)
+	require.Equal(t, "v1", version)
 
 	secret, err := client.CoreV1().Secrets("test-project").Get(context.Background(), "warehouse", metav1.GetOptions{})
 	require.NoError(t, err)
@@ -79,7 +81,45 @@ func TestUpdateSecretDataReplacesDataAndPreservesMetadata(t *testing.T) {
 func TestUpdateSecretDataReturnsNotFound(t *testing.T) {
 	logic := &SharedClientLogic{Client: fake.NewSimpleClientset(), Logger: slog.Default()}
 
-	err := logic.UpdateSecretData(context.Background(), "test-project", "missing", map[string]string{"URI": "value"})
+	_, err := logic.UpdateSecretData(context.Background(), "test-project", "missing", map[string]string{"URI": "value"})
 
 	require.ErrorIs(t, err, ErrSecretNotFound)
+}
+
+func TestRestoreSecretDataRequiresMatchingVersion(t *testing.T) {
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "warehouse",
+			Namespace:       "test-project",
+			ResourceVersion: "v2",
+		},
+		Data: map[string][]byte{"URI": []byte("postgres://new")},
+	})
+	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
+
+	err := logic.RestoreSecretData(context.Background(), "test-project", "warehouse", "v1", map[string]string{"URI": "postgres://old"})
+
+	require.ErrorIs(t, err, ErrSecretVersionConflict)
+	secret, getErr := client.CoreV1().Secrets("test-project").Get(context.Background(), "warehouse", metav1.GetOptions{})
+	require.NoError(t, getErr)
+	require.Equal(t, map[string][]byte{"URI": []byte("postgres://new")}, secret.Data)
+}
+
+func TestRestoreSecretDataUpdatesMatchingVersion(t *testing.T) {
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "warehouse",
+			Namespace:       "test-project",
+			ResourceVersion: "v1",
+		},
+		Data: map[string][]byte{"URI": []byte("postgres://new")},
+	})
+	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
+
+	err := logic.RestoreSecretData(context.Background(), "test-project", "warehouse", "v1", map[string]string{"URI": "postgres://old"})
+	require.NoError(t, err)
+
+	secret, getErr := client.CoreV1().Secrets("test-project").Get(context.Background(), "warehouse", metav1.GetOptions{})
+	require.NoError(t, getErr)
+	require.Equal(t, map[string][]byte{"URI": []byte("postgres://old")}, secret.Data)
 }

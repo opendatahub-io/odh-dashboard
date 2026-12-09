@@ -16,6 +16,10 @@ var ErrSecretNotFound = errors.New("secret not found")
 // represented losslessly as JSON strings.
 var ErrSecretBinaryData = errors.New("secret contains non-UTF-8 data")
 
+// ErrSecretVersionConflict indicates that a conditional secret update expected
+// a different secret version than the one currently stored.
+var ErrSecretVersionConflict = errors.New("secret version conflict")
+
 // KubernetesClientInterface exposes only the minimal surface needed by the starter project.
 type KubernetesClientInterface interface {
 	GetNamespaces(ctx context.Context, identity *RequestIdentity) ([]corev1.Namespace, error)
@@ -26,6 +30,10 @@ type KubernetesClientInterface interface {
 	// GetSecretData returns the values stored in a secret as strings.
 	GetSecretData(ctx context.Context, namespace, name string) (map[string]string, error)
 	// UpdateSecretData replaces the data of an existing secret with the provided
-	// key/value pairs while preserving its labels and annotations.
-	UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) error
+	// key/value pairs while preserving its labels and annotations. It returns the
+	// resourceVersion of the written secret.
+	UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) (string, error)
+	// RestoreSecretData replaces the data of an existing secret only when its
+	// resourceVersion matches expectedVersion.
+	RestoreSecretData(ctx context.Context, namespace, name, expectedVersion string, data map[string]string) error
 }

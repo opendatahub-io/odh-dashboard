@@ -32,7 +32,11 @@ type authorizationTestClient struct {
 	secretDataErr       error
 	updatedSecret       map[string]string
 	updatedSecrets      []map[string]string
+	secretVersion       string
 	updateErr           error
+	restoredSecrets     []map[string]string
+	restoreVersions     []string
+	restoreErr          error
 	disallowedResources map[string]bool
 	verb                string
 	group               string
@@ -69,10 +73,26 @@ func (c *authorizationTestClient) GetSecretData(_ context.Context, _ string, _ s
 	return c.secretData, c.secretDataErr
 }
 
-func (c *authorizationTestClient) UpdateSecretData(_ context.Context, _ string, _ string, data map[string]string) error {
+func (c *authorizationTestClient) UpdateSecretData(_ context.Context, _ string, _ string, data map[string]string) (string, error) {
 	c.updatedSecret = data
 	c.updatedSecrets = append(c.updatedSecrets, data)
-	return c.updateErr
+	if c.updateErr != nil {
+		return "", c.updateErr
+	}
+	version := c.secretVersion
+	if version == "" {
+		version = "version-1"
+	}
+	return version, nil
+}
+
+func (c *authorizationTestClient) RestoreSecretData(_ context.Context, _ string, _ string, expectedVersion string, data map[string]string) error {
+	c.restoreVersions = append(c.restoreVersions, expectedVersion)
+	if c.restoreErr != nil {
+		return c.restoreErr
+	}
+	c.restoredSecrets = append(c.restoredSecrets, data)
+	return nil
 }
 
 type authorizationTestFactory struct{ client k8s.KubernetesClientInterface }
