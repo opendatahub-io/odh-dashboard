@@ -73,6 +73,7 @@ func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, na
 	var (
 		resourceVersion string
 		previous        map[string]string
+		updateAttempted bool
 	)
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		secret, err := kc.Client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
@@ -90,6 +91,7 @@ func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, na
 		for key, value := range data {
 			secret.Data[key] = []byte(value)
 		}
+		updateAttempted = true
 		updated, err := kc.Client.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{})
 		if err != nil {
 			return fmt.Errorf("failed to update secret: %w", err)
@@ -100,8 +102,14 @@ func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, na
 	if err == nil || errors.Is(err, ErrSecretNotFound) || errors.Is(err, ErrSecretBinaryData) {
 		return resourceVersion, previous, err
 	}
-	if reconciledVersion, ok := kc.reconcileSecretWrite(ctx, namespace, name, data); ok {
-		return reconciledVersion, previous, nil
+	// Only reconcile an ambiguous write when an Update was actually attempted.
+	// If the snapshot read failed, no write was sent, so there is no committed
+	// write to adopt and no previous-data snapshot the caller could roll back.
+	// Reconciling here would let a later rollback erase valid credentials.
+	if updateAttempted {
+		if reconciledVersion, ok := kc.reconcileSecretWrite(ctx, namespace, name, data); ok {
+			return reconciledVersion, previous, nil
+		}
 	}
 	return "", previous, err
 }

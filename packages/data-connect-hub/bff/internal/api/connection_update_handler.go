@@ -282,6 +282,16 @@ func (app *App) restoreSecretData(
 	if client == nil || secretName == "" {
 		return
 	}
+	if credentials == nil {
+		// No previous-data snapshot was captured, so restoring would replace the
+		// secret with empty data. Leave the credentials untouched instead.
+		app.logger.Warn(
+			"skipping connection credential rollback because no previous-data snapshot was captured",
+			"namespace", namespace,
+			"secret", secretName,
+		)
+		return
+	}
 	if err := app.repositories.ConnectionCredentials.RestoreCredentials(
 		client,
 		context.WithoutCancel(ctx),

@@ -121,6 +121,46 @@ func TestUpdateSecretDataReconcilesCommittedWriteAfterResponseError(t *testing.T
 	require.Equal(t, map[string][]byte{"URI": []byte("postgres://new")}, secret.Data)
 }
 
+func TestUpdateSecretDataDoesNotReconcileWhenSnapshotReadFails(t *testing.T) {
+	// A retried submission can find the secret already holding the requested
+	// values. If the snapshot read fails but no Update is ever sent, the write
+	// must not be reported as a reconciled success: with no previous-data
+	// snapshot, a later rollback would replace the secret's data with an empty
+	// map and erase the stored credentials.
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "warehouse",
+			Namespace:       "test-project",
+			ResourceVersion: "v1",
+		},
+		Data: map[string][]byte{"URI": []byte("postgres://new")},
+	})
+	getCalls := 0
+	client.PrependReactor("get", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
+		getCalls++
+		if getCalls == 1 {
+			return true, nil, errors.New("transient get failure")
+		}
+		return false, nil, nil
+	})
+	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
+
+	version, previous, err := logic.UpdateSecretData(
+		context.Background(),
+		"test-project",
+		"warehouse",
+		map[string]string{"URI": "postgres://new"},
+	)
+
+	require.Error(t, err)
+	require.Empty(t, version)
+	require.Nil(t, previous)
+
+	secret, getErr := client.CoreV1().Secrets("test-project").Get(context.Background(), "warehouse", metav1.GetOptions{})
+	require.NoError(t, getErr)
+	require.Equal(t, map[string][]byte{"URI": []byte("postgres://new")}, secret.Data)
+}
+
 func TestUpdateSecretDataReturnsNotFound(t *testing.T) {
 	logic := &SharedClientLogic{Client: fake.NewSimpleClientset(), Logger: slog.Default()}
 

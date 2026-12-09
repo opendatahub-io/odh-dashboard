@@ -511,6 +511,53 @@ func TestUpdateConnectionHandlerRestoresSecretWhenPatchFails(t *testing.T) {
 	require.Equal(t, []string{"version-1"}, client.restoreVersions)
 }
 
+func TestUpdateConnectionHandlerSkipsRollbackWithoutSnapshot(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, err := w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+				"status":{"state":"ready"}
+			}`))
+			assert.NoError(t, err)
+		case http.MethodPatch:
+			w.WriteHeader(http.StatusBadRequest)
+			_, err := w.Write([]byte(`{"error":{"code":"500","message":"update failed"}}`))
+			assert.NoError(t, err)
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+			http.Error(w, "unexpected method", http.StatusInternalServerError)
+			return
+		}
+	}))
+	defer upstream.Close()
+
+	// A successful secret write that captured no previous-data snapshot (nil)
+	// must not be rolled back; restoring a nil snapshot would erase the secret.
+	client := &authorizationTestClient{allowed: true, secretData: nil}
+	app := &App{
+		repositories:            repositories.NewRepositories(),
+		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: client},
+	}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse-renamed","credentials":{"URI":"postgres://new"}}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	require.Len(t, client.updatedSecrets, 1)
+	require.Empty(t, client.restoreVersions)
+	require.Empty(t, client.restoredSecrets)
+}
+
 func TestUpdateConnectionHandlerSkipsRollbackWhenSecretVersionChanged(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
