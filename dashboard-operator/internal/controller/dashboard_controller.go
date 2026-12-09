@@ -211,25 +211,26 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// Persist the monotonic consent-enforcement latch before branching into
 	// managed, Removed, or deletion handling. A rollout must remain fail-closed
 	// even when enforcement is enabled while the Dashboard is not Managed.
+	var consentErr error
 	if _, err := r.ensureNamespacedRBACConsentEnforced(ctx, dashboard); err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to persist namespaced RBAC consent state: %w", err)
+		consentErr = fmt.Errorf("failed to persist namespaced RBAC consent state: %w", err)
 	}
 
 	if !dashboard.DeletionTimestamp.IsZero() {
 		if controllerutil.ContainsFinalizer(dashboard, dashboardFinalizer) {
-			// Revoke cross-namespace grants before any unrelated cleanup can fail or
-			// wait. The finalizer must not retain access after namespace consent ends.
+			errs := []error{consentErr}
+			// Attempt grant revocation first, even if persisting consent failed.
 			if err := r.cleanupNamespacedRBAC(ctx, dashboard); err != nil {
-				return ctrl.Result{}, fmt.Errorf("failed to cleanup namespaced RBAC: %w", err)
+				errs = append(errs, fmt.Errorf("failed to cleanup namespaced RBAC: %w", err))
 			}
 			if r.supportsLegacyRedirects() && dashboard.Spec.LegacyRedirects != nil {
 				if err := r.cleanupLegacyRedirects(ctx); err != nil {
-					return ctrl.Result{}, fmt.Errorf("failed to cleanup legacy dashboard redirects: %w", err)
+					errs = append(errs, fmt.Errorf("failed to cleanup legacy dashboard redirects: %w", err))
 				}
 			}
-			result, err := lifecycle.Finalize(ctx, dashboard)
-			if err != nil {
-				return result, err
+			result, lifecycleErr := lifecycle.Finalize(ctx, dashboard)
+			if err := errors.Join(append(errs, lifecycleErr)...); err != nil {
+				return ctrl.Result{}, err
 			}
 			if result.RequeueAfter > 0 {
 				return result, nil
@@ -241,7 +242,11 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			}
 		}
 
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, consentErr
+	}
+
+	if consentErr != nil {
+		return ctrl.Result{}, consentErr
 	}
 
 	if !controllerutil.ContainsFinalizer(dashboard, dashboardFinalizer) {
@@ -688,13 +693,14 @@ func (r *DashboardReconciler) reconcileDegradedCondition(
 // these must be removed explicitly on Dashboard teardown.
 func (r *DashboardReconciler) cleanupRayDashboardGatewayRBAC(ctx context.Context) error {
 	logger := log.FromContext(ctx)
+	var errs []error
 
 	role := &rbacv1.Role{}
 	role.SetName(rayDataScienceGatewayRBACName)
 	role.SetNamespace(dataScienceGatewayNamespace)
 	logger.Info("Deleting remapped Ray Gateway Role", "name", role.GetName(), "namespace", role.GetNamespace())
 	if err := r.Delete(ctx, role); client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("deleting Role %s/%s: %w", dataScienceGatewayNamespace, rayDataScienceGatewayRBACName, err)
+		errs = append(errs, fmt.Errorf("deleting Role %s/%s: %w", dataScienceGatewayNamespace, rayDataScienceGatewayRBACName, err))
 	}
 
 	rb := &rbacv1.RoleBinding{}
@@ -702,48 +708,38 @@ func (r *DashboardReconciler) cleanupRayDashboardGatewayRBAC(ctx context.Context
 	rb.SetNamespace(dataScienceGatewayNamespace)
 	logger.Info("Deleting remapped Ray Gateway RoleBinding", "name", rb.GetName(), "namespace", rb.GetNamespace())
 	if err := r.Delete(ctx, rb); client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("deleting RoleBinding %s/%s: %w", dataScienceGatewayNamespace, rayDataScienceGatewayRBACName, err)
+		errs = append(errs, fmt.Errorf("deleting RoleBinding %s/%s: %w", dataScienceGatewayNamespace, rayDataScienceGatewayRBACName, err))
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
-// cleanupCrossNamespaceResources explicitly removes resources on soft removal
-// as well as CR deletion. Observability remains shared while the portal needs it.
+// cleanupCrossNamespaceResources removes Gateway RBAC and observability resources
+// after Reconcile has attempted to revoke namespaced grants.
 func (r *DashboardReconciler) cleanupCrossNamespaceResources(ctx context.Context, dashboard *v1alpha1.Dashboard, preserveObservability bool) error {
-	if err := r.cleanupNamespacedRBAC(ctx, dashboard); err != nil {
-		return fmt.Errorf("namespaced RBAC cleanup: %w", err)
-	}
-
-	if err := r.cleanupRayDashboardGatewayRBAC(ctx); err != nil {
-		return err
-	}
+	errs := []error{r.cleanupRayDashboardGatewayRBAC(ctx)}
 	if err := r.cleanupDataConnectHubGatewayRBAC(ctx, ""); err != nil {
-		return fmt.Errorf("DCH gateway RBAC cleanup: %w", err)
+		errs = append(errs, fmt.Errorf("DCH gateway RBAC cleanup: %w", err))
 	}
-	if preserveObservability {
-		return nil
+	if !preserveObservability {
+		errs = append(errs, r.cleanupManagedObservability(ctx, dashboard))
 	}
-	return r.cleanupManagedObservability(ctx, dashboard)
+	return errors.Join(errs...)
 }
 
 func (r *DashboardReconciler) cleanupManagedObservability(ctx context.Context, dashboard *v1alpha1.Dashboard) error {
 	// The service reference may be removed when observability is disabled. Find
 	// labeled resources across namespaces without relying on the current spec.
-	if err := r.cleanupObservabilityResources(ctx, false, client.MatchingLabels{
+	errs := []error{r.cleanupObservabilityResources(ctx, false, client.MatchingLabels{
 		labels.PlatformPartOf: strings.ToLower(v1alpha1.DashboardKind),
 		moduleComponentLabel:  observabilityComponent,
-	}); err != nil {
-		return err
-	}
+	})}
 	// In the applications namespace, broad legacy-label cleanup would also
 	// remove core resources. Limit it to known observability kinds and names.
 	if r.ApplicationsNamespace != "" {
-		if err := r.cleanupObservabilityResources(ctx, true, client.InNamespace(r.ApplicationsNamespace), client.MatchingLabels{
+		errs = append(errs, r.cleanupObservabilityResources(ctx, true, client.InNamespace(r.ApplicationsNamespace), client.MatchingLabels{
 			labels.PlatformPartOf: strings.ToLower(v1alpha1.DashboardKind),
-		}); err != nil {
-			return err
-		}
+		}))
 	}
 
 	obsNS := ""
@@ -757,7 +753,7 @@ func (r *DashboardReconciler) cleanupManagedObservability(ctx context.Context, d
 	}
 
 	if obsNS == "" || obsNS == r.ApplicationsNamespace {
-		return nil
+		return errors.Join(errs...)
 	}
 
 	// Older observability resources have no component label. The namespace may
@@ -773,9 +769,10 @@ func (r *DashboardReconciler) cleanupManagedObservability(ctx context.Context, d
 		}},
 	})
 	if err != nil {
-		return fmt.Errorf("creating legacy observability selector: %w", err)
+		return errors.Join(append(errs, fmt.Errorf("creating legacy observability selector: %w", err))...)
 	}
-	return r.cleanupObservabilityResources(ctx, true, client.InNamespace(obsNS), client.MatchingLabelsSelector{Selector: legacySelector})
+	errs = append(errs, r.cleanupObservabilityResources(ctx, true, client.InNamespace(obsNS), client.MatchingLabelsSelector{Selector: legacySelector}))
+	return errors.Join(errs...)
 }
 
 // isLegacyObservabilityResource recognizes resources that predate the component
@@ -807,106 +804,44 @@ func isLegacyObservabilityResource(resource client.Object) bool {
 func (r *DashboardReconciler) cleanupObservabilityResources(ctx context.Context, legacyOnly bool, opts ...client.ListOption) error {
 	logger := log.FromContext(ctx)
 	operatorResources := operatorOwnedResources()
-	shouldDelete := func(resource client.Object, kind string) bool {
-		// Chart resource names are configurable and may overlap observability
-		// names. Never remove the operator's own resources, even if mislabeled.
-		if resource.GetNamespace() == r.Namespace && isOperatorOwned(operatorResources, kind, resource.GetName()) {
-			return false
-		}
-		return !legacyOnly || isLegacyObservabilityResource(resource)
-	}
-
-	var svcs corev1.ServiceList
-	if err := r.apiReader().List(ctx, &svcs, opts...); err != nil {
-		return fmt.Errorf("listing observability services: %w", err)
-	}
-	for i := range svcs.Items {
-		if !shouldDelete(&svcs.Items[i], "Service") {
-			continue
-		}
-		obsNS := svcs.Items[i].Namespace
-		logger.Info("Deleting cross-namespace service", "name", svcs.Items[i].Name, "namespace", obsNS)
-		if err := r.Delete(ctx, &svcs.Items[i]); client.IgnoreNotFound(err) != nil {
-			return fmt.Errorf("deleting service %s/%s: %w", obsNS, svcs.Items[i].Name, err)
-		}
-	}
-
-	var cms corev1.ConfigMapList
-	if err := r.apiReader().List(ctx, &cms, opts...); err != nil {
-		return fmt.Errorf("listing observability configmaps: %w", err)
-	}
-	for i := range cms.Items {
-		if !shouldDelete(&cms.Items[i], "ConfigMap") {
-			continue
-		}
-		obsNS := cms.Items[i].Namespace
-		logger.Info("Deleting cross-namespace configmap", "name", cms.Items[i].Name, "namespace", obsNS)
-		if err := r.Delete(ctx, &cms.Items[i]); client.IgnoreNotFound(err) != nil {
-			return fmt.Errorf("deleting configmap %s/%s: %w", obsNS, cms.Items[i].Name, err)
-		}
-	}
-
-	var netpols networkingv1.NetworkPolicyList
-	if err := r.apiReader().List(ctx, &netpols, opts...); err != nil {
-		return fmt.Errorf("listing observability networkpolicies: %w", err)
-	}
-	for i := range netpols.Items {
-		if !shouldDelete(&netpols.Items[i], "NetworkPolicy") {
-			continue
-		}
-		obsNS := netpols.Items[i].Namespace
-		logger.Info("Deleting cross-namespace networkpolicy", "name", netpols.Items[i].Name, "namespace", obsNS)
-		if err := r.Delete(ctx, &netpols.Items[i]); client.IgnoreNotFound(err) != nil {
-			return fmt.Errorf("deleting networkpolicy %s/%s: %w", obsNS, netpols.Items[i].Name, err)
-		}
-	}
-
-	var roles rbacv1.RoleList
-	if err := r.apiReader().List(ctx, &roles, opts...); err != nil {
-		return fmt.Errorf("listing observability roles: %w", err)
-	}
-	for i := range roles.Items {
-		if !shouldDelete(&roles.Items[i], "Role") {
-			continue
-		}
-		if err := r.Delete(ctx, &roles.Items[i]); client.IgnoreNotFound(err) != nil {
-			return fmt.Errorf("deleting observability Role %s/%s: %w", roles.Items[i].Namespace, roles.Items[i].Name, err)
-		}
-	}
-
-	var bindings rbacv1.RoleBindingList
-	if err := r.apiReader().List(ctx, &bindings, opts...); err != nil {
-		return fmt.Errorf("listing observability rolebindings: %w", err)
-	}
-	for i := range bindings.Items {
-		if !shouldDelete(&bindings.Items[i], "RoleBinding") {
-			continue
-		}
-		if err := r.Delete(ctx, &bindings.Items[i]); client.IgnoreNotFound(err) != nil {
-			return fmt.Errorf("deleting observability RoleBinding %s/%s: %w", bindings.Items[i].Namespace, bindings.Items[i].Name, err)
-		}
-	}
-
 	persesList := &unstructured.UnstructuredList{}
 	persesList.SetGroupVersionKind(persesdashboardGVK)
-	if err := r.apiReader().List(ctx, persesList, opts...); err != nil {
-		if !k8serrors.IsNotFound(err) && !meta.IsNoMatchError(err) {
-			return fmt.Errorf("listing observability PersesDashboards: %w", err)
+
+	var errs []error
+	for _, resource := range []struct {
+		kind string
+		list client.ObjectList
+	}{
+		{kind: "Service", list: &corev1.ServiceList{}},
+		{kind: "ConfigMap", list: &corev1.ConfigMapList{}},
+		{kind: "NetworkPolicy", list: &networkingv1.NetworkPolicyList{}},
+		{kind: "Role", list: &rbacv1.RoleList{}},
+		{kind: "RoleBinding", list: &rbacv1.RoleBindingList{}},
+		{kind: "PersesDashboard", list: persesList},
+	} {
+		if err := r.apiReader().List(ctx, resource.list, opts...); err != nil {
+			if resource.list != persesList || (!k8serrors.IsNotFound(err) && !meta.IsNoMatchError(err)) {
+				errs = append(errs, fmt.Errorf("listing observability %s objects: %w", resource.kind, err))
+			}
+			continue
 		}
-	} else {
-		for i := range persesList.Items {
-			if !shouldDelete(&persesList.Items[i], "PersesDashboard") {
+		for _, obj := range extractItems(resource.list) {
+			// Chart resource names can overlap observability names.
+			if obj.GetNamespace() == r.Namespace && isOperatorOwned(operatorResources, resource.kind, obj.GetName()) {
 				continue
 			}
-			obsNS := persesList.Items[i].GetNamespace()
-			logger.Info("Deleting cross-namespace PersesDashboard", "name", persesList.Items[i].GetName(), "namespace", obsNS)
-			if err := r.Delete(ctx, &persesList.Items[i]); client.IgnoreNotFound(err) != nil {
-				return fmt.Errorf("deleting PersesDashboard %s/%s: %w", obsNS, persesList.Items[i].GetName(), err)
+			if legacyOnly && !isLegacyObservabilityResource(obj) {
+				continue
+			}
+			key := client.ObjectKeyFromObject(obj)
+			logger.Info("Deleting observability resource", "kind", resource.kind, "name", key.Name, "namespace", key.Namespace)
+			if err := client.IgnoreNotFound(r.Delete(ctx, obj)); err != nil {
+				errs = append(errs, fmt.Errorf("deleting observability %s %s: %w", resource.kind, key, err))
 			}
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 // dashboardClusterRBACName matches the exact names rendered by the core and
