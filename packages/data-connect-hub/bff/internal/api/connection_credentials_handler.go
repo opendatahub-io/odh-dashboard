@@ -80,7 +80,7 @@ func (app *App) GetConnectionCredentialsHandler(w http.ResponseWriter, r *http.R
 		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
 		return
 	}
-	credentials, err := client.GetSecretData(r.Context(), namespace, secretName)
+	credentials, err := app.repositories.ConnectionCredentials.GetCredentials(client, r.Context(), namespace, secretName)
 	if err != nil {
 		if errors.Is(err, k8s.ErrSecretNotFound) {
 			app.notFoundResponse(w, r)

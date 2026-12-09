@@ -24,9 +24,9 @@ type UpdateConnectionRequest struct {
 	Name *string `json:"name,omitempty"`
 	// Description is a raw value so that an omitted field can be distinguished
 	// from an explicit null (which clears the description).
-	Description json.RawMessage   `json:"description,omitempty"`
-	Properties  map[string]string `json:"properties,omitempty"`
-	Credentials map[string]string `json:"credentials,omitempty"`
+	Description json.RawMessage  `json:"description,omitempty"`
+	Properties  stringProperties `json:"properties,omitempty"`
+	Credentials stringProperties `json:"credentials,omitempty"`
 }
 
 func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, params httprouter.Params) {
@@ -123,7 +123,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 			app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
 			return
 		}
-		previousCredentials, err = k8sClient.GetSecretData(r.Context(), namespace, secretName)
+		previousCredentials, err = app.repositories.ConnectionCredentials.GetCredentials(k8sClient, r.Context(), namespace, secretName)
 		if err != nil {
 			if errors.Is(err, k8s.ErrSecretNotFound) {
 				app.notFoundResponse(w, r)
@@ -193,7 +193,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 	// metadata persisted without matching credentials. If the connection patch
 	// later fails, restore the previous secret as a best-effort compensation.
 	if request.Credentials != nil {
-		if err := k8sClient.UpdateSecretData(r.Context(), namespace, secretName, request.Credentials); err != nil {
+		if err := app.repositories.ConnectionCredentials.UpdateCredentials(k8sClient, r.Context(), namespace, secretName, request.Credentials); err != nil {
 			if errors.Is(err, k8s.ErrSecretNotFound) {
 				app.notFoundResponse(w, r)
 				return
@@ -258,7 +258,7 @@ func (app *App) restoreSecretData(
 	if client == nil || secretName == "" {
 		return
 	}
-	if err := client.UpdateSecretData(context.WithoutCancel(ctx), namespace, secretName, credentials); err != nil {
+	if err := app.repositories.ConnectionCredentials.UpdateCredentials(client, context.WithoutCancel(ctx), namespace, secretName, credentials); err != nil {
 		app.logger.Error(
 			"failed to restore connection credentials after update failure",
 			"namespace", namespace,

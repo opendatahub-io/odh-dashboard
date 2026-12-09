@@ -10,11 +10,12 @@ import (
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
 	"github.com/stretchr/testify/require"
 )
 
 func TestGetConnectionCredentialsHandlerReturnsMockCredentials(t *testing.T) {
-	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default(), repositories: repositories.NewRepositories()}
 	response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections/550e8400-e29b-41d4-a716-446655440001/credentials?namespace=test-project")
 
 	app.GetConnectionCredentialsHandler(response, request, httprouter.Params{{Key: "id", Value: "550e8400-e29b-41d4-a716-446655440001"}})
@@ -44,6 +45,7 @@ func TestGetConnectionCredentialsHandlerReadsSecret(t *testing.T) {
 	defer upstream.Close()
 
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -76,6 +78,7 @@ func TestGetConnectionCredentialsHandlerReturnsNotFoundWhenSecretMissing(t *test
 	defer upstream.Close()
 
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -104,6 +107,7 @@ func TestGetConnectionCredentialsHandlerForbiddenWithoutSecretAccess(t *testing.
 	defer upstream.Close()
 
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -129,6 +133,7 @@ func TestGetConnectionCredentialsHandlerRejectsBinarySecretData(t *testing.T) {
 	defer upstream.Close()
 
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -141,7 +146,7 @@ func TestGetConnectionCredentialsHandlerRejectsBinarySecretData(t *testing.T) {
 }
 
 func TestGetConnectionCredentialsHandlerReturnsNotFoundForUnknownConnection(t *testing.T) {
-	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default(), repositories: repositories.NewRepositories()}
 	response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections/550e8400-e29b-41d4-a716-446655440099/credentials?namespace=test-project")
 
 	app.GetConnectionCredentialsHandler(response, request, httprouter.Params{{Key: "id", Value: "550e8400-e29b-41d4-a716-446655440099"}})
@@ -152,6 +157,7 @@ func TestGetConnectionCredentialsHandlerReturnsNotFoundForUnknownConnection(t *t
 func TestGetConnectionCredentialsHandlerForbidden(t *testing.T) {
 	client := &authorizationTestClient{allowed: false}
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: "https://example.com"},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},

@@ -932,7 +932,7 @@ const KeyValueInput: React.FC<KeyValueInputProps> = ({
 type CreateConnectionWizardFooterProps = {
   onSubmit: () => void;
   onCancel: () => void;
-  isCreating: boolean;
+  isSubmitting: boolean;
   hasSelectedConnectionType: boolean;
   hasValidDetails: boolean;
   hasValidConfiguration: boolean;
@@ -944,7 +944,7 @@ type CreateConnectionWizardFooterProps = {
 const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> = ({
   onSubmit,
   onCancel,
-  isCreating,
+  isSubmitting,
   hasSelectedConnectionType,
   hasValidDetails,
   hasValidConfiguration,
@@ -979,7 +979,7 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
             <Button
               variant="secondary"
               onClick={goToPrevStep}
-              isDisabled={isFirstStep || isCreating}
+              isDisabled={isFirstStep || isSubmitting}
               data-testid="connection-wizard-back"
             >
               Back
@@ -990,8 +990,8 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
               <Button
                 variant="primary"
                 onClick={onSubmit}
-                isLoading={isCreating}
-                isDisabled={isCreating || !hasValidConfiguration || !hasChanges}
+                isLoading={isSubmitting}
+                isDisabled={isSubmitting || !hasValidConfiguration || !hasChanges}
                 data-testid={submitTestId}
               >
                 {submitLabel}
@@ -1000,7 +1000,7 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
               <Button
                 variant="primary"
                 onClick={goToNextStep}
-                isDisabled={isCreating || isNextDisabled}
+                isDisabled={isSubmitting || isNextDisabled}
                 data-testid="connection-wizard-next"
               >
                 Next
@@ -1013,7 +1013,7 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
             <Button
               variant="link"
               onClick={onCancel}
-              isDisabled={isCreating}
+              isDisabled={isSubmitting}
               data-testid="cancel-connection-wizard-button"
             >
               Cancel
@@ -1056,7 +1056,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const [selectedNamespace, setSelectedNamespace] = React.useState(namespace);
   const [baselineFormData, setBaselineFormData] =
     React.useState<CreateConnectionFormData>(initialFormData);
-  const [isCreating, setIsCreating] = React.useState(false);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isDiscardModalOpen, setIsDiscardModalOpen] = React.useState(false);
   const [discardModalCancelMethod, setDiscardModalCancelMethod] =
     React.useState<DataConnectHubCancelMethod>('cancel_button');
@@ -1241,7 +1241,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       setHasResolvedSessionStartIndex(false);
       setSessionStartIndex(1);
       setActiveStepIndex(1);
-      setIsCreating(false);
+      setIsSubmitting(false);
     }
     wasOpenRef.current = isOpen;
   }, [initialFormData, isOpen, namespace]);
@@ -1502,7 +1502,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     setHasResolvedSessionStartIndex(false);
     setSessionStartIndex(1);
     setSelectedNamespace(namespace);
-    setIsCreating(false);
+    setIsSubmitting(false);
     invalidateVerification();
     setPropertyRows(initialPropertyRows);
     setTouchedProperties(new Set());
@@ -1510,7 +1510,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   }, [invalidateVerification, namespace, initialFormData]);
   const handleClose = React.useCallback(
     (cancelMethod: DataConnectHubCancelMethod) => {
-      if (!isCreating) {
+      if (!isSubmitting) {
         if (!isEditing) {
           const tagCount = Object.keys(formData.properties).length;
           fireDataConnectHubTrackEvent(trackEvent, {
@@ -1544,7 +1544,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     [
       activeStepIndex,
       formData.properties,
-      isCreating,
+      isSubmitting,
       isEditing,
       onClose,
       resetForm,
@@ -1555,7 +1555,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   );
   const requestClose = React.useCallback(
     (cancelMethod: DataConnectHubCancelMethod) => {
-      if (!isCreating) {
+      if (!isSubmitting) {
         if (!isFormDirty) {
           handleClose(cancelMethod);
           return;
@@ -1564,7 +1564,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         setDiscardModalCancelMethod(cancelMethod);
       }
     },
-    [handleClose, isCreating, isFormDirty],
+    [handleClose, isSubmitting, isFormDirty],
   );
   const handleTearsheetEscape = React.useCallback(() => {
     if (!isDiscardModalOpen) {
@@ -1589,7 +1589,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         onClose('updated');
         return;
       }
-      setIsCreating(true);
+      setIsSubmitting(true);
       try {
         const credentialsChanged = !arePropertyValuesEqual(
           formData.credentials.properties,
@@ -1636,7 +1636,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         );
       } finally {
         if (openSessionRef.current === creationOpenSession) {
-          setIsCreating(false);
+          setIsSubmitting(false);
         }
       }
       return;
@@ -1661,7 +1661,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       return;
     }
 
-    setIsCreating(true);
+    setIsSubmitting(true);
     try {
       const createdConnection = await onCreate(
         {
@@ -1747,7 +1747,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       notification.error('Unable to create connection', creationError.message);
     } finally {
       if (openSessionRef.current === creationOpenSession) {
-        setIsCreating(false);
+        setIsSubmitting(false);
       }
     }
   }, [
@@ -1801,7 +1801,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
             <CreateConnectionWizardFooter
               onSubmit={handleSubmit}
               onCancel={() => requestClose('cancel_button')}
-              isCreating={isCreating}
+              isSubmitting={isSubmitting}
               hasSelectedConnectionType={hasSelectedConnectionType}
               hasValidDetails={hasValidDetailsWithProperties}
               hasValidConfiguration={hasValidConfiguration}

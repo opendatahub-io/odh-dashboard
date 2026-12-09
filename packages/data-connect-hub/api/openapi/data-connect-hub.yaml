@@ -508,6 +508,7 @@ components:
         credentials:
           type: object
           description: Credential values to write to the referenced secret.
+          minProperties: 1
           additionalProperties:
             type: string
     ConnectionCredentials:

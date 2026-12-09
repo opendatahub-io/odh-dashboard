@@ -15,6 +15,7 @@ import (
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
 	"github.com/stretchr/testify/require"
 )
 
@@ -30,7 +31,7 @@ func requestWithIdentityAndBody(t *testing.T, method, path, body string) (*httpt
 }
 
 func TestUpdateConnectionHandlerUpdatesMockConnection(t *testing.T) {
-	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default(), repositories: repositories.NewRepositories()}
 	response, request := requestWithIdentityAndBody(
 		t,
 		http.MethodPatch,
@@ -50,7 +51,7 @@ func TestUpdateConnectionHandlerUpdatesMockConnection(t *testing.T) {
 }
 
 func TestUpdateConnectionHandlerClearsDescription(t *testing.T) {
-	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default(), repositories: repositories.NewRepositories()}
 	response, request := requestWithIdentityAndBody(
 		t,
 		http.MethodPatch,
@@ -67,7 +68,7 @@ func TestUpdateConnectionHandlerClearsDescription(t *testing.T) {
 }
 
 func TestUpdateConnectionHandlerPreservesDescriptionWhenOmitted(t *testing.T) {
-	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default(), repositories: repositories.NewRepositories()}
 	response, request := requestWithIdentityAndBody(
 		t,
 		http.MethodPatch,
@@ -113,6 +114,7 @@ func TestUpdateConnectionHandlerRemovesMissingProperties(t *testing.T) {
 	defer upstream.Close()
 
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: &authorizationTestClient{allowed: true}},
@@ -161,6 +163,7 @@ func TestUpdateConnectionHandlerDoesNotPatchWhenSecretAccessDenied(t *testing.T)
 		disallowedResources: map[string]bool{"secrets": true},
 	}
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -202,6 +205,7 @@ func TestUpdateConnectionHandlerRejectsBinarySecretData(t *testing.T) {
 
 	client := &authorizationTestClient{allowed: true, secretDataErr: k8s.ErrSecretBinaryData}
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -253,6 +257,7 @@ func TestUpdateConnectionHandlerCredentialsOnlyRefreshesMetadata(t *testing.T) {
 		secretData: map[string]string{"URI": "postgres://old"},
 	}
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -308,6 +313,7 @@ func TestUpdateConnectionHandlerDoesNotPatchWhenSecretUpdateFails(t *testing.T) 
 		updateErr:  errors.New("secret is immutable"),
 	}
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -351,6 +357,7 @@ func TestUpdateConnectionHandlerRestoresSecretWhenPatchFails(t *testing.T) {
 	oldCredentials := map[string]string{"URI": "postgres://old"}
 	client := &authorizationTestClient{allowed: true, secretData: oldCredentials}
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -380,11 +387,13 @@ func TestUpdateConnectionHandlerValidatesRequest(t *testing.T) {
 		{name: "invalid description type", body: `{"description":42}`},
 		{name: "no changes", body: `{}`},
 		{name: "empty credentials", body: `{"credentials":{}}`},
+		{name: "null credential member", body: `{"credentials":{"URI":null}}`},
+		{name: "null property member", body: `{"properties":{"region":null}}`},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+			app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default(), repositories: repositories.NewRepositories()}
 			response, request := requestWithIdentityAndBody(
 				t,
 				http.MethodPatch,
@@ -430,6 +439,7 @@ func TestUpdateConnectionHandlerForwardsPatchAndUpdatesSecret(t *testing.T) {
 
 	client := &authorizationTestClient{allowed: true}
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -457,6 +467,7 @@ func TestUpdateConnectionHandlerForwardsPatchAndUpdatesSecret(t *testing.T) {
 func TestUpdateConnectionHandlerRequiresUpdatePermission(t *testing.T) {
 	client := &authorizationTestClient{allowed: false}
 	app := &App{
+		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: "https://example.com"},
 		logger:                  slog.Default(),
 		kubernetesClientFactory: &authorizationTestFactory{client: client},
@@ -476,7 +487,7 @@ func TestUpdateConnectionHandlerRequiresUpdatePermission(t *testing.T) {
 }
 
 func TestUpdateConnectionHandlerRejectsInvalidPathID(t *testing.T) {
-	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default()}
+	app := &App{config: config.EnvConfig{MockHTTPClient: true, MockK8Client: true}, logger: slog.Default(), repositories: repositories.NewRepositories()}
 	response, request := requestWithIdentityAndBody(
 		t,
 		http.MethodPatch,
