@@ -2,14 +2,7 @@ import * as React from 'react';
 import { ActionsColumn, IAction, Td, Tr } from '@patternfly/react-table';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import {
-  ArtifactKF,
-  ExperimentKF,
-  IOArtifactKF,
-  PipelineRunKF,
-  PipelineTaskKF,
-  RuntimeStateKF,
-} from '#~/concepts/pipelines/kfTypes';
+import { ExperimentKF, PipelineRunKF, RuntimeStateKF } from '#~/concepts/pipelines/kfTypes';
 import { CheckboxTd } from '#~/components/table';
 import {
   RunCreated,
@@ -40,35 +33,14 @@ import {
 import { getDashboardMainContainer } from '#~/utilities/utils';
 import usePipelineRunExperimentInfo from '#~/concepts/pipelines/content/tables/usePipelineRunExperimentInfo';
 import RestoreRunWithArchivedExperimentModal from '#~/pages/pipelines/global/runs/RestoreRunWithArchivedExperimentModal';
-import useTasksForPipelineRun from '#~/concepts/pipelines/apiHooks/useTasksForPipelineRun';
-import { getRegisteredModelData } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
+import { useFetchRunArtifact } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/useFetchRunArtifact';
 import { MlflowExperimentData } from '#~/concepts/mlflow/types';
 import { MlflowNestedRun } from '#~/concepts/pipelines/content/tables/pipelineRun/types';
 import {
   FilterOptions,
   LEGACY_EXPERIMENT_FILTER_PARAM,
 } from '#~/concepts/pipelines/content/tables/usePipelineFilter';
-import { getMlflowExperimentId, getMlflowRunId } from './utils';
-
-const readModelRegistered = (run: object): boolean | undefined => {
-  if (!('modelRegistered' in run)) {
-    return undefined;
-  }
-  return typeof run.modelRegistered === 'boolean' ? run.modelRegistered : undefined;
-};
-
-/** protojson omits an empty repeated field, so a missing list is an empty group. */
-const listedArtifacts = (group: IOArtifactKF): ArtifactKF[] => {
-  const { artifacts } = group;
-  return Array.isArray(artifacts) ? artifacts : [];
-};
-
-const taskOutputsIncludeRegisteredModel = (tasks: PipelineTaskKF[]): boolean =>
-  tasks.some((task) =>
-    (task.outputs?.artifacts ?? []).some((group) =>
-      listedArtifacts(group).some((artifact) => getRegisteredModelData(artifact.metadata)),
-    ),
-  );
+import { getMlflowExperimentId, getMlflowRunId, isPipelineRunRegistered } from './utils';
 
 type PipelineRunTableRowProps = {
   checkboxProps: Omit<React.ComponentProps<typeof CheckboxTd>, 'id'>;
@@ -80,7 +52,7 @@ type PipelineRunTableRowProps = {
   hasRowActions?: boolean;
   runType?: PipelineRunType;
   onRunGroupClick?: (experiment: ExperimentKF) => void;
-  /** Compare runs leaves registration off. The runs table reads it from loaded task artifacts. */
+  /** Compare runs leaves registration off. The runs table reads it from the run's REST artifacts. */
   loadModelRegistration?: boolean;
 };
 
@@ -112,14 +84,10 @@ const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
     useContextExperimentArchivedOrDeleted(experiment);
 
   const { status: modelRegistryAvailable } = useIsAreaAvailable(SupportedArea.MODEL_REGISTRY);
-  const modelRegistered = readModelRegistered(run);
-  const registrationRun =
-    loadModelRegistration && modelRegistryAvailable && modelRegistered === undefined ? run : null;
-  const { data: registrationTasks } = useTasksForPipelineRun(registrationRun);
-  const isRegistered =
-    Boolean(loadModelRegistration) &&
-    modelRegistryAvailable &&
-    (modelRegistered ?? taskOutputsIncludeRegisteredModel(registrationTasks));
+  const { data: runArtifacts } = useFetchRunArtifact(
+    loadModelRegistration && modelRegistryAvailable ? run.run_id : undefined,
+  );
+  const isRegistered = isPipelineRunRegistered(runArtifacts);
   const [searchParams] = useSearchParams();
   const handleRunGroupClick = React.useCallback(() => {
     if (!experiment) {

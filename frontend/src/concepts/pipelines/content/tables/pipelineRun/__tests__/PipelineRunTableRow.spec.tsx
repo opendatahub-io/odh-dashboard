@@ -4,8 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { Table, Tbody } from '@patternfly/react-table';
 import { buildMockRunKF } from '#~/__mocks__/mockRunKF';
-import { IOArtifactKF, IOTypeKF } from '#~/concepts/pipelines/kfTypes';
-import useTasksForPipelineRun from '#~/concepts/pipelines/apiHooks/useTasksForPipelineRun';
+import { useFetchRunArtifact } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/useFetchRunArtifact';
 import PipelineRunTableRow from '#~/concepts/pipelines/content/tables/pipelineRun/PipelineRunTableRow';
 
 jest.mock('#~/concepts/pipelines/context', () => ({
@@ -37,9 +36,8 @@ jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   useIsAreaAvailable: jest.fn(() => ({ status: true })),
   SupportedArea: { MODEL_REGISTRY: 'model-registry' },
 }));
-jest.mock('#~/concepts/pipelines/apiHooks/useTasksForPipelineRun', () => ({
-  __esModule: true,
-  default: jest.fn(() => ({
+jest.mock('#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/useFetchRunArtifact', () => ({
+  useFetchRunArtifact: jest.fn(() => ({
     data: [],
     loaded: true,
     error: undefined,
@@ -47,28 +45,11 @@ jest.mock('#~/concepts/pipelines/apiHooks/useTasksForPipelineRun', () => ({
   })),
 }));
 
-const mockUseTasksForPipelineRun = jest.mocked(useTasksForPipelineRun);
+const mockUseFetchRunArtifact = jest.mocked(useFetchRunArtifact);
 
 describe('PipelineRunTableRow', () => {
-  it('should render a raw run when an output group omits its artifacts field', () => {
-    const omitted = {
-      type: IOTypeKF.OUTPUT,
-      artifact_key: 'model',
-    } as IOArtifactKF;
+  it('should render a run when registration artifacts are empty', () => {
     const run = buildMockRunKF({ display_name: 'raw-run', run_id: 'raw-run-id' });
-    mockUseTasksForPipelineRun.mockReturnValue({
-      data: [
-        {
-          name: 'train',
-          task_id: 'task-1',
-          run_id: run.run_id,
-          outputs: { artifacts: [omitted] },
-        },
-      ],
-      loaded: true,
-      error: undefined,
-      refresh: jest.fn(() => Promise.resolve(undefined)),
-    });
 
     render(
       <BrowserRouter>
@@ -84,7 +65,7 @@ describe('PipelineRunTableRow', () => {
       </BrowserRouter>,
     );
 
-    expect(mockUseTasksForPipelineRun).toHaveBeenCalledWith(run);
+    expect(mockUseFetchRunArtifact).toHaveBeenCalledWith(run.run_id);
     expect(screen.getByText('raw-run')).toBeInTheDocument();
     expect(screen.queryByText('Model registered')).not.toBeInTheDocument();
   });

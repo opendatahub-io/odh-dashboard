@@ -1,5 +1,7 @@
-import { Execution } from '#~/third_party/mlmd';
+import { getRegisteredModelData } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/utils';
 import {
+  ArtifactKF,
+  PipelineTaskKF,
   PluginOutputKF,
   PluginStateKF,
   PipelineRecurringRunKF,
@@ -76,6 +78,9 @@ export const filterByMlflowExperiment = <T extends PipelineRunKF | PipelineRecur
 export const getMetricsColumnsLocalStorageKey = (experimentId?: string): string =>
   experimentId ? `metrics-columns-${experimentId}` : ALL_RUNS_METRICS_COLUMNS_STORAGE_KEY;
 
+export const isPipelineRunRegistered = (artifacts: ArtifactKF[]): boolean =>
+  artifacts.some((artifact) => getRegisteredModelData(artifact.metadata)?.registeredModelName);
+
 export const getMlflowExperimentId = (run: PipelineRunKF): string | undefined => {
   // Only read plugins_output when the plugin succeeded; otherwise fall back to plugins_input.
   // Partial IDs left behind by PLUGIN_FAILED must not drive Compare / experiment links.
@@ -107,16 +112,20 @@ export const getMlflowRunId = (run: PipelineRunKF): string | undefined => {
   return undefined;
 };
 
+const mlflowRunIdFromTask = (task: PipelineTaskKF): string | undefined => {
+  const value = task.status_metadata?.custom_properties?.['plugins.mlflow.run_id'];
+  return typeof value === 'string' && value !== '' ? value : undefined;
+};
+
+/** Child MLflow ids recorded on ListTasks, excluding the run's root MLflow id. */
 export const extractMlflowNestedRuns = (
-  executions: Execution[],
+  tasks: PipelineTaskKF[],
   rootMlflowRunId?: string,
 ): MlflowNestedRun[] =>
-  executions.reduce<MlflowNestedRun[]>((acc, execution) => {
-    const props = execution.getCustomPropertiesMap();
-    const mlflowRunId = props.get('plugins.mlflow.run_id')?.getStringValue();
-    const taskName = props.get('task_name')?.getStringValue();
-    if (mlflowRunId && taskName && mlflowRunId !== rootMlflowRunId) {
-      acc.push({ taskName, mlflowRunId });
+  tasks.flatMap((task) => {
+    const mlflowRunId = mlflowRunIdFromTask(task);
+    if (!mlflowRunId || task.name === '' || mlflowRunId === rootMlflowRunId) {
+      return [];
     }
-    return acc;
-  }, []);
+    return [{ taskName: task.name, mlflowRunId }];
+  });

@@ -9,6 +9,7 @@ import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { isPipelineRunFinished } from '#~/concepts/pipelines/apiHooks/usePipelineRunById';
 import { PipelineAPIs } from '#~/concepts/pipelines/types';
 import {
+  ArtifactKF,
   ArtifactTaskKF,
   ListArtifactTasksResponseKF,
   PipelineRunKF,
@@ -49,7 +50,7 @@ const isAbortError = (error: unknown): boolean =>
   error instanceof Error && error.name === 'AbortError';
 
 const listArtifactTasksForRun = async (
-  api: PipelineAPIs,
+  api: Pick<PipelineAPIs, 'listArtifactTasks'>,
   opts: K8sAPIOptions,
   runId: string,
 ): Promise<ArtifactTaskKF[]> => {
@@ -93,7 +94,7 @@ const listArtifactTasksForRun = async (
 
 /** Pages each run on its own so one run's page budget cannot fail the others. */
 export const listArtifactTasksForRuns = async (
-  api: PipelineAPIs,
+  api: Pick<PipelineAPIs, 'listArtifactTasks'>,
   opts: K8sAPIOptions,
   runIds: string[],
 ): Promise<ArtifactTaskKF[]> => {
@@ -105,10 +106,23 @@ export const listArtifactTasksForRuns = async (
 };
 
 export const listAllArtifactTasks = (
-  api: PipelineAPIs,
+  api: Pick<PipelineAPIs, 'listArtifactTasks'>,
   opts: K8sAPIOptions,
   runId: string,
 ): Promise<ArtifactTaskKF[]> => listArtifactTasksForRuns(api, opts, [runId]);
+
+/** Artifacts linked to one run. ListArtifactTasks has the ids; GetArtifact has type and metadata. */
+export const listArtifactsForRun = async (
+  api: Pick<PipelineAPIs, 'listArtifactTasks' | 'getArtifactResource'>,
+  opts: K8sAPIOptions,
+  runId: string,
+): Promise<ArtifactKF[]> => {
+  const links = await listAllArtifactTasks(api, opts, runId);
+  const artifactIds = [
+    ...new Set(links.map((link) => link.artifact_id).filter((artifactId) => artifactId !== '')),
+  ];
+  return Promise.all(artifactIds.map((artifactId) => api.getArtifactResource(opts, artifactId)));
+};
 
 const useArtifactsForPipelineRun = (
   run: PipelineRunKF | null,
