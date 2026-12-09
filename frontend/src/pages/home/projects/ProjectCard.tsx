@@ -38,6 +38,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
     <TypeBorderedCard
       key={project.metadata.uid}
       sectionType={SectionType.organize}
+      isGlass
       data-testid={`project-card-${project.metadata.name}`}
     >
       <CardHeader>

@@ -7,6 +7,7 @@ import {
   type WorkingProjectProviderProps,
   WorkingProjectProvider,
   WorkingProjectStatusValue,
+  requiresWorkingProjectSelection,
   useProjectChangeHandler,
   useWorkingProject,
 } from '../WorkingProjectContext';
@@ -41,6 +42,19 @@ const WorkingProjectConsumer: React.FC<WorkingProjectConsumerProps> = ({ onConte
 };
 
 describe('WorkingProjectProvider', () => {
+  it.each([
+    [WorkingProjectStatusValue.Loading, true],
+    [WorkingProjectStatusValue.ProjectSourceError, true],
+    [WorkingProjectStatusValue.NoProjectSelected, true],
+    [WorkingProjectStatusValue.ProviderAbsent, false],
+    [WorkingProjectStatusValue.Listed, false],
+    [WorkingProjectStatusValue.EmptyList, false],
+    [WorkingProjectStatusValue.ListingUnavailable, false],
+    [WorkingProjectStatusValue.RouteInvalid, false],
+  ])('should map status %s to project-selection requirement %s', (status, expected) => {
+    expect(requiresWorkingProjectSelection(status)).toBe(expected);
+  });
+
   it('should create and resolve a pending project change through the registered handler', async () => {
     const onProjectChange = jest.fn();
     const onConfirm = jest.fn();
