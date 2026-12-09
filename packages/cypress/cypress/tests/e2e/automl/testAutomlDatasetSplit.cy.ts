@@ -8,16 +8,20 @@ import {
   verifyAutomlRunSubmitted,
 } from '../../../utils/automlTestFlows';
 import { deleteAutoXS3TestFiles } from '../../../utils/oc_commands/autoXS3Cleanup';
-import { deleteOpenShiftProject } from '../../../utils/oc_commands/project';
+import { deleteOpenShiftProjectBestEffort } from '../../../utils/oc_commands/project';
 import { retryableBefore } from '../../../utils/retryableHooks';
-import { generateTestUUID } from '../../../utils/uuidGenerator';
+import { generateAutoXTestId } from '../../../utils/autoXTestId';
+import { stopAutomlRun } from '../../../utils/automlRunCleanup';
 
-const uuid = generateTestUUID();
+const uuid = generateAutoXTestId();
 
 // RHAI-22660: exercise both dataset configurations against the real AutoML BFF.
 describe('AutoML training and validation files E2E', () => {
   let testData: AutomlTestData;
-  let projectName: string;
+  let projectName = '';
+  let projectProvisioned = false;
+  let activeRunId: string | undefined;
+  let submissionPending = false;
 
   retryableBefore(() =>
     cy
@@ -28,12 +32,42 @@ describe('AutoML training and validation files E2E', () => {
       })
       .then(() => {
         provisionProjectForAutoX(projectName, testData.dspaSecretName, testData.awsBucket);
+      })
+      .then(() => {
+        projectProvisioned = true;
       }),
   );
 
+  afterEach(function stopSubmittedRun() {
+    const testFailed = this.currentTest?.state === 'failed';
+    if (activeRunId) {
+      stopAutomlRun(projectName, activeRunId).then((stopped) => {
+        if (stopped) {
+          activeRunId = undefined;
+        } else {
+          cy.log('WARNING: Could not confirm run termination; retaining its project and inputs.');
+          if (!testFailed) {
+            throw new Error('AutoML run did not reach a terminal state during cleanup.');
+          }
+        }
+      });
+    }
+  });
+
   after(() => {
-    deleteAutoXS3TestFiles(projectName, testData.awsBucket, `*${uuid}*`);
-    deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true });
+    if (!projectName) {
+      return;
+    }
+    if (activeRunId || submissionPending) {
+      cy.log(
+        `WARNING: Retaining ${projectName} and its S3 inputs because a run may still be active.`,
+      );
+      return;
+    }
+    if (projectProvisioned) {
+      deleteAutoXS3TestFiles(projectName, testData.awsBucket, `*${uuid}*`);
+    }
+    deleteOpenShiftProjectBestEffort(projectName);
   });
 
   const scenarios = [
@@ -46,6 +80,9 @@ describe('AutoML training and validation files E2E', () => {
       `Can submit an AutoML run using ${description}`,
       { tags: ['@AutoML', '@Featureflagged'] },
       () => {
+        // Do not launch another run if the previous attempt could not be stopped.
+        expect(activeRunId, 'previous run was stopped').to.equal(undefined);
+        expect(submissionPending, 'previous submission was accounted for').to.equal(false);
         const scenarioUuid = `${uuid}-${mode}-${Cypress.currentRetry}`;
         const scenarioData = {
           ...testData,
@@ -73,7 +110,17 @@ describe('AutoML training and validation files E2E', () => {
         automlConfigurePage.findCreateRunButton().should('be.enabled');
 
         cy.step('Observe the submitted dataset parameters without stubbing the backend');
-        cy.intercept('POST', '**/automl/api/v1/pipeline-runs?*').as('createDatasetSplitRun');
+        cy.intercept('POST', '**/automl/api/v1/pipeline-runs?*', (request) => {
+          submissionPending = true;
+          // Record the run before UI assertions, so failed redirects can still be cleaned up.
+          request.on('response', (response) => {
+            const runId = response.body?.data?.run_id;
+            if (typeof runId === 'string' && runId) {
+              activeRunId = runId;
+              submissionPending = false;
+            }
+          });
+        }).as('createDatasetSplitRun');
         submitAutomlRun();
         cy.wait('@createDatasetSplitRun').then(({ request, response }) => {
           const parameters: Record<string, unknown> = request.body;

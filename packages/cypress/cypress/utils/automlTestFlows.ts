@@ -121,7 +121,7 @@ export const configureAutomlRun = (
         { force: true },
       );
       automlConfigurePage.findTestAccordion(60000).should('contain.text', validationFileName);
-      automlConfigurePage.findValidationUploadSpinner().should('not.exist');
+      automlConfigurePage.findValidationUploadSpinner(60000).should('not.exist');
       automlConfigurePage.findDatasetSamplingSuccess('training').should('exist');
       automlConfigurePage.findDatasetSamplingSuccess('test').should('exist');
     }

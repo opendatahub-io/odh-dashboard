@@ -59,8 +59,8 @@ class AutomlConfigurePage {
     return cy.findByTestId('test-data-upload-file-input');
   }
 
-  findValidationUploadSpinner() {
-    return cy.findByTestId('test-data-upload-spinner');
+  findValidationUploadSpinner(timeout?: number) {
+    return cy.findByTestId('test-data-upload-spinner', timeout ? { timeout } : undefined);
   }
 
   findSecretSelector() {
