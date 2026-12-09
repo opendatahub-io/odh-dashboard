@@ -44,14 +44,23 @@ const (
 	mcpRegistryServerAnnotation  = "mcp.opendatahub.io/registry-server"
 	mcpRegistryVersionAnnotation = "mcp.opendatahub.io/registry-version"
 	defaultMcpPort               = int32(8080)
+	maxK8sNameLength             = 253
 )
 
 type McpDeploymentRepository struct {
 	logger *slog.Logger
+	// Overridable in tests.
+	dynamicClientFor func(client k8s.KubernetesClientInterface) (dynamic.Interface, error)
+	randomSuffix     func() string
 }
 
 func NewMcpDeploymentRepository(logger *slog.Logger) *McpDeploymentRepository {
-	return &McpDeploymentRepository{logger: logger}
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	r := &McpDeploymentRepository{logger: logger, randomSuffix: func() string { return uuid.NewString()[:4] }}
+	r.dynamicClientFor = r.buildDynamicClient
+	return r
 }
 
 func (r *McpDeploymentRepository) buildDynamicClient(client k8s.KubernetesClientInterface) (dynamic.Interface, error) {
@@ -75,7 +84,7 @@ func (r *McpDeploymentRepository) List(
 		return models.McpDeploymentList{}, errors.New("namespace is required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeploymentList{}, err
 	}
@@ -111,7 +120,7 @@ func (r *McpDeploymentRepository) Get(
 		return models.McpDeployment{}, errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -141,7 +150,7 @@ func (r *McpDeploymentRepository) Create(
 		return models.McpDeployment{}, err
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -149,6 +158,13 @@ func (r *McpDeploymentRepository) Create(
 	server, err := buildMcpServerFromCreateRequest(namespace, req)
 	if err != nil {
 		return models.McpDeployment{}, err
+	}
+
+	if req.GatewayRef != nil {
+		server.Spec.Gateway = &models.MCPGatewaySpec{
+			Provider:  mcpGatewayProvider,
+			ConfigRef: mcpGatewayConfigMapName(server.Metadata.Name, r.randomSuffix()),
+		}
 	}
 
 	obj, err := convertMcpServerToUnstructured(server)
@@ -162,6 +178,13 @@ func (r *McpDeploymentRepository) Create(
 			return models.McpDeployment{}, fmt.Errorf("%w: %q in namespace %q", ErrMcpDeploymentConflict, server.Metadata.Name, namespace)
 		}
 		return models.McpDeployment{}, fmt.Errorf("failed to create MCPServer: %w", err)
+	}
+
+	if req.GatewayRef != nil {
+		configMap := buildMcpGatewayConfigMap(namespace, server.Spec.Gateway.ConfigRef, *req.GatewayRef)
+		if err := createMcpDeployConfigMap(ctx, dyn, r.logger, created, configMap, mcpDeployConfigMapOptions{kind: McpGatewayConfigMapKind}); err != nil {
+			return models.McpDeployment{}, err
+		}
 	}
 
 	return convertUnstructuredToMcpDeployment(*created)
@@ -178,7 +201,7 @@ func (r *McpDeploymentRepository) Update(
 		return models.McpDeployment{}, errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -216,7 +239,7 @@ func (r *McpDeploymentRepository) Delete(
 		return errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return err
 	}
@@ -231,9 +254,18 @@ func (r *McpDeploymentRepository) Delete(
 	return nil
 }
 
+// ValidateMcpDeploymentCreateRequest checks the shape of a create request, so a handler can
+// reject a malformed one before it checks anything against the cluster.
+func ValidateMcpDeploymentCreateRequest(req models.McpDeploymentCreateRequest) error {
+	return validateCreateRequest(req)
+}
+
 func validateCreateRequest(req models.McpDeploymentCreateRequest) error {
 	if strings.TrimSpace(req.Image) == "" {
 		return fmt.Errorf("%w: image is required", ErrMcpDeploymentValidation)
+	}
+	if ref := req.GatewayRef; ref != nil && (ref.ExtensionName == "" || ref.ExtensionNamespace == "" || ref.Listener == "") {
+		return fmt.Errorf("%w: gatewayRef needs extensionName, extensionNamespace and listener", ErrMcpDeploymentValidation)
 	}
 	if req.Name != "" {
 		if err := validateMcpDeploymentName(req.Name); err != nil {
@@ -244,8 +276,8 @@ func validateCreateRequest(req models.McpDeploymentCreateRequest) error {
 }
 
 func validateMcpDeploymentName(name string) error {
-	if len(name) > 253 {
-		return fmt.Errorf("name must be no more than 253 characters")
+	if len(name) > maxK8sNameLength {
+		return fmt.Errorf("name must be no more than %d characters", maxK8sNameLength)
 	}
 	if !k8sNameRegexp.MatchString(name) {
 		return fmt.Errorf("name must consist of lowercase alphanumeric characters or '-', and must start and end with an alphanumeric character")
@@ -369,6 +401,13 @@ func convertUnstructuredToMcpDeployment(obj unstructured.Unstructured) (models.M
 		specBody.Runtime = server.Spec.Runtime
 	}
 	deployment.YAML = marshalSpecToYAML(specBody)
+
+	if server.Spec.Gateway != nil {
+		deployment.Gateway = &models.McpDeploymentGateway{
+			Provider:  server.Spec.Gateway.Provider,
+			ConfigRef: server.Spec.Gateway.ConfigRef,
+		}
+	}
 
 	deployment.Conditions = extractMcpServerConditions(obj)
 	deployment.Address = extractMcpServerAddress(obj)

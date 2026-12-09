@@ -15,7 +15,11 @@ import {
 } from '@patternfly/react-core';
 import { CodeEditor, Language } from '@patternfly/react-code-editor';
 import { APIOptions } from 'mod-arch-core';
-import { DashboardModalFooter, FieldGroupHelpLabelIcon } from 'mod-arch-shared';
+import {
+  DashboardModalFooter,
+  FieldGroupHelpLabelIcon,
+  useDebounceCallback,
+} from 'mod-arch-shared';
 import { useThemeContext } from '@odh-dashboard/internal/app/ThemeContext';
 import { isValidK8sName, translateDisplayNameForK8s } from '@odh-dashboard/k8s-core';
 import NamespaceSelectorFieldWrapper from '~/odh/components/NamespaceSelectorFieldWrapper';
@@ -25,6 +29,13 @@ import { MAX_K8S_NAME_LENGTH } from '~/concepts/k8s/K8sNameDescriptionField/util
 import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDeployment/service';
 import { mcpDeploymentsUrl } from '~/app/routes/mcpCatalog/mcpCatalog';
 import { McpDeployment, McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
+import useMcpDeployGateway from '~/odh/hooks/useMcpDeployGateway';
+import McpGatewayField from '~/odh/components/McpGatewayField';
+import {
+  canDeployWithGateway,
+  getGatewayAnnouncement,
+  getGatewayRef,
+} from '~/odh/utils/mcpGatewaySelection';
 
 type McpDeployModalProps = {
   isOpen?: boolean;
@@ -103,6 +114,9 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const queryParams = React.useMemo(() => ({ namespace: selectedNamespace }), [selectedNamespace]);
   const [yamlContent, setYamlContent] = React.useState(data?.yaml ?? '');
   const [ociImageValue, setOciImageValue] = React.useState(data?.image ?? '');
+  // The registry flow lets the user type the image; check its prerequisites once typing stops.
+  const [readinessImage, setReadinessImage] = React.useState(data?.image ?? '');
+  const setReadinessImageDebounced = useDebounceCallback(setReadinessImage, 500);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<Error>();
   const abortControllerRef = React.useRef<AbortController>();
@@ -115,6 +129,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   React.useEffect(() => {
     if (data?.image !== undefined) {
       setOciImageValue(data.image);
+      setReadinessImage(data.image);
     }
   }, [data?.image]);
 
@@ -134,6 +149,18 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const handleNamespaceSelect = React.useCallback((projectName: string) => {
     setSelectedNamespace(projectName);
   }, []);
+
+  const readinessNamespace = !isEdit && selectedNamespace ? selectedNamespace : undefined;
+  const readinessImageValue = !isEdit ? readinessImage.trim() || undefined : undefined;
+  const gateway = useMcpDeployGateway(
+    readinessNamespace,
+    readinessImageValue,
+    isRegistryPrefill ? 'registry' : 'catalog',
+  );
+  const refreshGateway = gateway.refresh;
+  // An image still being typed has not been checked yet.
+  const isGatewayBlocking =
+    !isEdit && (readinessImage !== ociImageValue || !canDeployWithGateway(gateway.state));
 
   const handleDeploy = React.useCallback(async () => {
     if (!ociImageValue || !selectedNamespace || !effectiveK8sName) {
@@ -172,6 +199,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           registryVersion: data?.registryVersion,
           image: ociImageValue,
           yaml: yamlContent,
+          gatewayRef: getGatewayRef(gateway.state),
         });
         // The CR is already created at this point. `onDeployed`'s contract requires
         // implementations to handle their own errors, but don't let a caller that breaks that
@@ -188,6 +216,10 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
       setSubmitError(
         e instanceof Error ? e : new Error(`Failed to ${isEdit ? 'update' : 'deploy'} MCP server`),
       );
+      // The gateway may be why the create failed, so it is checked again at once.
+      if (!isEdit && !controller.signal.aborted) {
+        refreshGateway();
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -197,6 +229,8 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     effectiveK8sName,
     displayNameValue,
     yamlContent,
+    gateway.state,
+    refreshGateway,
     data,
     isEdit,
     queryParams,
@@ -217,19 +251,34 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     !hasValidName ||
     !ociImageValue ||
     !selectedNamespace ||
+    isGatewayBlocking ||
     isSubmitting;
 
   const modalTitle = isEdit ? 'Edit MCP server deployment' : 'Deploy MCP server';
+  // The BFF finishes a create it has started, so closing now would only hide the result.
+  const isCreating = isSubmitting && !isEdit;
 
   return (
     <Modal
       isOpen={isOpen}
       variant="medium"
-      onClose={() => onClose()}
+      onClose={isCreating ? undefined : () => onClose()}
       data-testid="mcp-deploy-modal"
     >
       <ModalHeader title={modalTitle} data-testid="mcp-deploy-modal-title" />
       <ModalBody>
+        {!isEdit ? (
+          // Mounted before the first check answers: a live region announces only what changes
+          // after it is mounted, and the gateway field is not there yet.
+          <div
+            aria-live="polite"
+            aria-atomic="true"
+            className="pf-v6-u-screen-reader"
+            data-testid="mcp-deploy-gateway-announcement"
+          >
+            {getGatewayAnnouncement(gateway.state, isRegistryPrefill)}
+          </div>
+        ) : null}
         {isLoading ? (
           <Bullseye>
             <Spinner />
@@ -271,7 +320,10 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
                 id="mcp-deploy-oci-image"
                 value={ociImageValue}
                 isDisabled={!isRegistryPrefill}
-                onChange={(_event, value) => setOciImageValue(value)}
+                onChange={(_event, value) => {
+                  setOciImageValue(value);
+                  setReadinessImageDebounced(value);
+                }}
                 placeholder="e.g. quay.io/mcp/weather:1.2.0"
                 data-testid="mcp-deploy-oci-image-input"
               />
@@ -293,6 +345,14 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
                 isFullWidth
               />
             </FormGroup>
+
+            {!isEdit ? (
+              <McpGatewayField
+                state={gateway.state}
+                isProjectFixed={isRegistryPrefill}
+                onSelect={gateway.select}
+              />
+            ) : null}
 
             <FormGroup
               label="YAML configuration"
@@ -325,6 +385,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           onCancel={() => onClose()}
           isSubmitDisabled={isDeployDisabled}
           isSubmitLoading={isSubmitting}
+          isCancelDisabled={isCreating}
           error={submitError}
           alertTitle="Deployment failed"
         />
