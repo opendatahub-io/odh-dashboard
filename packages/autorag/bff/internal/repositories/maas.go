@@ -481,10 +481,12 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		// key creation, so those outcomes still require metadata reconciliation.
 		if isAmbiguousMaaSKeyCreationError(err) {
 			if searchErr := r.reconcileCreatedKey(ctx, principal, subscriptionName, keyName); searchErr != nil {
-				if !errors.Is(searchErr, errMaaSKeyNotFound) {
-					return nil, fmt.Errorf("%w: key creation outcome is unresolved: %v", ErrMaaSLifecycleRecoveryPending, searchErr)
-				}
+				return nil, fmt.Errorf("%w: key creation outcome is unresolved: %v", ErrMaaSLifecycleRecoveryPending, searchErr)
 			}
+			return nil, fmt.Errorf(
+				"%w: key creation outcome is unresolved after metadata reconciliation",
+				ErrMaaSLifecycleRecoveryPending,
+			)
 		}
 		return nil, fmt.Errorf("failed to create MaaS subscription key: %w", err)
 	}
@@ -691,7 +693,7 @@ func (r *SubscriptionMaaSService) visitMaaSAPIKeyPages(
 	for page := 0; page < maxMaaSKeySearchPages; page++ {
 		pageRequest := request
 		pagePagination := pagination
-		pagePagination.Offset = pagination.Offset + page*pagination.Limit
+		pagePagination.Offset = pagination.Offset
 		pageRequest.Pagination = &pagePagination
 
 		result, err := r.maasBFFClient.SearchAPIKeys(searchCtx, pageRequest)
@@ -711,6 +713,7 @@ func (r *SubscriptionMaaSService) visitMaaSAPIKeyPages(
 		if !result.HasMore {
 			return nil
 		}
+		pagination.Offset += len(result.Keys)
 	}
 	return fmt.Errorf(
 		"%w: maximum pagination pages (%d)",

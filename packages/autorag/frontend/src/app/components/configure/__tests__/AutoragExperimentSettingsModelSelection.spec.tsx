@@ -271,6 +271,7 @@ describe('AutoragExperimentSettingsModelSelection', () => {
       'pf-v6-u-flex-fill',
       'pf-v6-u-min-height',
       'pf-v6-u-min-width',
+      'pf-v6-u-overflow-auto',
     );
     expect(screen.getByTestId('generation-models')).toHaveClass('pf-m-nowrap');
     const generationControls = screen.getByTestId('llm-selection-controls');
@@ -314,11 +315,12 @@ describe('AutoragExperimentSettingsModelSelection', () => {
 
     expect(within(embeddingTable).getByTestId('model-row-model-f')).toBeInTheDocument();
     expect(within(generationTable).getByTestId('model-row-model-f')).toBeInTheDocument();
+    expect(within(generationTable).getAllByRole('row')).toHaveLength(2);
     expect(
       within(screen.getByTestId('llm-selection-controls')).getByRole('button', {
         name: 'Go to previous page',
       }),
-    ).toBeInTheDocument();
+    ).toBeEnabled();
   });
 
   it('should sort model names by their displayed names', async () => {

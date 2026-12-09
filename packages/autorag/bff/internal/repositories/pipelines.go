@@ -226,10 +226,12 @@ func (r *PipelinesRepository) GetManagedRun(ctx context.Context, namespace, runI
 
 // CreateRun validates the request and creates a pipeline run.
 func (r *PipelinesRepository) CreateRun(ctx context.Context, namespace string, req models.CreateAutoRAGRunRequest) (*models.PipelineRun, error) {
+	req.MaaSSecretName = strings.TrimSpace(req.MaaSSecretName)
+	req.MaaSSubscription = strings.TrimSpace(req.MaaSSubscription)
 	if err := ValidateCreateAutoRAGRunRequest(req); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(req.MaaSSecretName) != "" && r.maasConnection != nil {
+	if req.MaaSSecretName != "" && r.maasConnection != nil {
 		if err := r.maasConnection.ValidateManualSecret(ctx, namespace, req.MaaSSecretName); err != nil {
 			return nil, fmt.Errorf("failed to validate MaaS connection: %w", err)
 		}
@@ -320,6 +322,24 @@ func (r *PipelinesRepository) CreateIndexingRun(ctx context.Context, namespace s
 			}
 		}
 		droppedNames = append(droppedNames, name)
+	}
+	if rawSecretName, found := filteredParameters["maas_secret_name"]; found {
+		secretName, ok := rawSecretName.(string)
+		if !ok || strings.TrimSpace(secretName) == "" {
+			return nil, NewValidationError("maas_secret_name must be a non-empty string")
+		}
+		secretName = strings.TrimSpace(secretName)
+		filteredParameters["maas_secret_name"] = secretName
+		// Indexing runs reuse the effective MaaS Secret from the AutoRAG
+		// pattern. Generated subscription Secrets must cross the same
+		// principal, canonical-name, subscription-access, and runway guard
+		// used at the retry boundary; ordinary manual Secret names remain
+		// unchanged by that guard.
+		if r.maasConnection != nil {
+			if err := r.maasConnection.PrepareSecretForRetry(ctx, namespace, secretName); err != nil {
+				return nil, fmt.Errorf("failed to prepare MaaS subscription access for indexing: %w", err)
+			}
+		}
 	}
 
 	if len(filteredParameters) == 0 {

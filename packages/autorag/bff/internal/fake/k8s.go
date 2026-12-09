@@ -318,6 +318,7 @@ func (c *K8sClient) PatchResource(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.ensureResourceStore()
+	c.ensureDSPAResource(gvr, namespace)
 	key := fakeResourceKey{gvr: gvr, namespace: namespace, name: name}
 	current, found := c.resources[key]
 	if !found {

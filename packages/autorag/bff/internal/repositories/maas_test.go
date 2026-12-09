@@ -279,6 +279,57 @@ func TestPrepareSubscriptionSecretReusesKeyFoundOnLaterSearchPage(t *testing.T) 
 	assert.Equal(t, []int{0, maasKeySearchPageSize}, offsets)
 }
 
+func TestMaaSKeySearchAdvancesByReturnedKeyCount(t *testing.T) {
+	expiresAt := time.Now().Add(18 * time.Hour).UTC()
+	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
+	var offsets []int
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return &v1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      name,
+					Namespace: "ns",
+					Annotations: map[string]string{
+						maasGeneratedAnnotation:    maasGeneratedValue,
+						maasSubscriptionAnnotation: "enterprise",
+						maasPrincipalAnnotation:    "alice@example.com",
+						maasKeyIDAnnotation:        "short-page-key",
+						maasExpiresAtAnnotation:    expiresAt.Format(time.RFC3339),
+					},
+				},
+				Data: map[string][]byte{
+					"MAAS_BASE_URL": []byte("https://maas.example.com"),
+					"MAAS_API_KEY":  []byte("existing-key-value"),
+				},
+			}, nil
+		},
+	}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		searchKeysResultFn: func(request models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error) {
+			offsets = append(offsets, request.Pagination.Offset)
+			if request.Pagination.Offset == 0 {
+				return models.MaaSAPIKeySearchResult{
+					Keys: []models.MaaSAPIKeyMetadata{
+						{ID: "unrelated-key-1", Status: "active"},
+						{ID: "unrelated-key-2", Status: "active"},
+					},
+					HasMore: true,
+				}, nil
+			}
+			return models.MaaSAPIKeySearchResult{
+				Keys: []models.MaaSAPIKeyMetadata{{ID: "short-page-key", Status: "active"}},
+			}, nil
+		},
+	})
+
+	rotation, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
+
+	require.NoError(t, err)
+	require.NotNil(t, rotation)
+	assert.True(t, rotation.Reused)
+	assert.Equal(t, []int{0, 2}, offsets)
+}
+
 func TestGeneratedKeyIsActiveStopsAfterFindingTheKey(t *testing.T) {
 	searchCalls := 0
 	repo := newSubscriptionRepository(t, &mockK8sService{}, &mockMaaSBFFClient{
@@ -1032,6 +1083,23 @@ func TestPrepareSubscriptionSecretReconcilesAmbiguousKeyCreation(t *testing.T) {
 	})
 
 	_, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
+}
+
+func TestPrepareSubscriptionSecretReportsRecoveryPendingWhenAmbiguousSearchFindsNothing(t *testing.T) {
+	repo := newSubscriptionRepository(t, &mockK8sService{}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+			return models.MaaSAPIKeyCreateResponse{}, errors.New("timeout")
+		},
+		searchKeysResultFn: func(models.MaaSAPIKeySearchRequest) (models.MaaSAPIKeySearchResult, error) {
+			return models.MaaSAPIKeySearchResult{}, nil
+		},
+	})
+
+	_, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
+
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
 }

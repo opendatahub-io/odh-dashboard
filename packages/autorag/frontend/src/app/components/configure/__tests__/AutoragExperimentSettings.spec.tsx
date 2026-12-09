@@ -1203,18 +1203,19 @@ describe('AutoragExperimentSettings', () => {
 
     it('should keep the empty subscription entry when a persisted subscription is unavailable', async () => {
       const user = userEvent.setup();
-      renderComponent({
-        namespace: 'test-namespace',
-        manualSecrets: [
-          {
-            uuid: 'generated-1',
-            name: 'autorag-maas-enterprise-a1b2c3d4',
-            type: 'maas',
-            generatedBy: 'autorag',
-            maasSubscription: 'enterprise',
+      renderComponent(
+        {
+          namespace: 'test-namespace',
+          subscriptions: [],
+          subscriptionsLoaded: true,
+          connectionsLoaded: true,
+        },
+        {
+          defaultValues: {
+            maas_subscription: 'enterprise',
           },
-        ],
-      });
+        },
+      );
 
       await user.click(screen.getByTestId('autorag-model-access-select'));
 

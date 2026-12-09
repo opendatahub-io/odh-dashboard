@@ -972,6 +972,38 @@ func TestCreateRun(t *testing.T) {
 		}
 	})
 
+	t.Run("trims the manual MaaS Secret before validation and submission", func(t *testing.T) {
+		var validatedSecret string
+		var gotInput *pipelines.CreatePipelineRunInput
+		mock := &mockPipelinesService{
+			discoverNamedPipelinesFn: func(context.Context, string, string, map[string]string) (map[string]*pipelines.DiscoveredPipeline, error) {
+				return testDiscovered(), nil
+			},
+			createPipelineRunFn: func(_ context.Context, _ string, input *pipelines.CreatePipelineRunInput) (*pipelines.PipelineRun, error) {
+				gotInput = input
+				return &pipelines.PipelineRun{RunID: "new-run", State: "PENDING"}, nil
+			},
+		}
+		repo := NewPipelinesRepository(slog.Default(), mock, PipelinesRepositoryConfig{
+			AutoRAGPipelineName: "rag",
+			MaaSConnection: &mockMaaSConnection{
+				validateManualFn: func(_ context.Context, _ string, secretName string) error {
+					validatedSecret = secretName
+					return nil
+				},
+			},
+		})
+		request := validRequest()
+		request.MaaSSecretName = "  maas-secret  "
+
+		_, err := repo.CreateRun(context.Background(), "ns", request)
+
+		require.NoError(t, err)
+		assert.Equal(t, "maas-secret", validatedSecret)
+		require.NotNil(t, gotInput)
+		assert.Equal(t, "maas-secret", gotInput.RuntimeConfig.Parameters["maas_secret_name"])
+	})
+
 	t.Run("subscription source resolves to a generated Secret without forwarding the selector", func(t *testing.T) {
 		var gotInput *pipelines.CreatePipelineRunInput
 		maasConnection := &mockMaaSConnection{
@@ -1231,6 +1263,89 @@ func TestValidateGraphExtractionConfig(t *testing.T) {
 }
 
 func TestCreateIndexingRun(t *testing.T) {
+	t.Run("prepares the effective MaaS Secret before submission", func(t *testing.T) {
+		var preparedSecret string
+		var gotInput *pipelines.CreatePipelineRunInput
+		mock := &mockPipelinesService{
+			discoverNamedPipelinesFn: func(context.Context, string, string, map[string]string) (map[string]*pipelines.DiscoveredPipeline, error) {
+				return map[string]*pipelines.DiscoveredPipeline{
+					constants.PipelineTypeIndexing: {
+						PipelineID: "idx-pid", PipelineVersionID: "idx-vid", PipelineName: "documents-indexing-pipeline",
+					},
+				}, nil
+			},
+			getPipelineInputParametersFn: func(context.Context, string, string, string) ([]string, error) {
+				return []string{"maas_secret_name", "embedding_model_id"}, nil
+			},
+			createPipelineRunFn: func(_ context.Context, _ string, input *pipelines.CreatePipelineRunInput) (*pipelines.PipelineRun, error) {
+				gotInput = input
+				return &pipelines.PipelineRun{RunID: "idx-run", DisplayName: input.DisplayName, State: "PENDING"}, nil
+			},
+		}
+		repo := NewPipelinesRepository(slog.Default(), mock, PipelinesRepositoryConfig{
+			IndexingPipelineName: "documents-indexing-pipeline",
+			MaaSConnection: &mockMaaSConnection{
+				prepareRetryFn: func(_ context.Context, namespace, secretName string) error {
+					assert.Equal(t, "ns", namespace)
+					preparedSecret = secretName
+					return nil
+				},
+			},
+		})
+
+		_, err := repo.CreateIndexingRun(context.Background(), "ns", models.CreateIndexingPipelineRunRequest{
+			DisplayName: "index-run",
+			Parameters: map[string]any{
+				"maas_secret_name":   "  autorag-maas-generated  ",
+				"embedding_model_id": "embed-model",
+			},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, "autorag-maas-generated", preparedSecret)
+		require.NotNil(t, gotInput)
+		assert.Equal(t, "autorag-maas-generated", gotInput.RuntimeConfig.Parameters["maas_secret_name"])
+	})
+
+	t.Run("does not submit an unauthorized generated MaaS Secret", func(t *testing.T) {
+		created := false
+		mock := &mockPipelinesService{
+			discoverNamedPipelinesFn: func(context.Context, string, string, map[string]string) (map[string]*pipelines.DiscoveredPipeline, error) {
+				return map[string]*pipelines.DiscoveredPipeline{
+					constants.PipelineTypeIndexing: {
+						PipelineID: "idx-pid", PipelineVersionID: "idx-vid", PipelineName: "documents-indexing-pipeline",
+					},
+				}, nil
+			},
+			getPipelineInputParametersFn: func(context.Context, string, string, string) ([]string, error) {
+				return []string{"maas_secret_name", "embedding_model_id"}, nil
+			},
+			createPipelineRunFn: func(context.Context, string, *pipelines.CreatePipelineRunInput) (*pipelines.PipelineRun, error) {
+				created = true
+				return nil, nil
+			},
+		}
+		repo := NewPipelinesRepository(slog.Default(), mock, PipelinesRepositoryConfig{
+			IndexingPipelineName: "documents-indexing-pipeline",
+			MaaSConnection: &mockMaaSConnection{
+				prepareRetryFn: func(context.Context, string, string) error {
+					return ErrMaaSLifecycleRecoveryPending
+				},
+			},
+		})
+
+		_, err := repo.CreateIndexingRun(context.Background(), "ns", models.CreateIndexingPipelineRunRequest{
+			DisplayName: "index-run",
+			Parameters: map[string]any{
+				"maas_secret_name":   "autorag-maas-other-principal",
+				"embedding_model_id": "embed-model",
+			},
+		})
+
+		require.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
+		assert.False(t, created)
+	})
+
 	t.Run("success", func(t *testing.T) {
 		var gotInput *pipelines.CreatePipelineRunInput
 		mock := &mockPipelinesService{

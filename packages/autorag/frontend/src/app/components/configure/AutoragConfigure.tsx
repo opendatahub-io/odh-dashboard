@@ -366,6 +366,15 @@ function AutoragConfigure({
         : {},
     [usableSourceForModels],
   );
+  React.useEffect(() => {
+    // If the tear sheet opens while a persisted source lookup is pending, the
+    // preview starts empty. Once that settled lookup identifies an unavailable
+    // source, surface the same source state without overwriting an explicit
+    // choice made inside the tear sheet.
+    if (isExperimentSettingsOpen && !maasPreviewSource && committedMaaSSource) {
+      setMaaSPreviewSource(committedMaaSSource);
+    }
+  }, [committedMaaSSource, isExperimentSettingsOpen, maasPreviewSource]);
   const sourceMatchesCommitted =
     Boolean(usableSourceForModels && committedMaaSSource) &&
     usableSourceForModels?.kind === committedMaaSSource?.kind &&

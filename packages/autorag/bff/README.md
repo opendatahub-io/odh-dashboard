@@ -146,7 +146,7 @@ Three modes are supported (flag `--auth-method` / env `AUTH_METHOD`):
 - Subscription-backed model discovery forwards the authenticated user token to the MaaS BFF, requests the enriched all-model response, and filters models by returned subscription metadata. The `X-MaaS-Subscription` header is not forwarded.
 - The configured MaaS token header is the outbound header expected by the MaaS BFF and may differ from AutoRAG's incoming authentication header; the ingress/proxy is responsible for stripping client-supplied forwarded-header values before authentication.
 - When a subscription is submitted for a pipeline run, AutoRAG prepares a principal-scoped Secret with a regular 24-hour MaaS key. A valid key is reused while its remaining lifetime meets the configured runway; near-expiry preparation creates a new key and records its expiration timestamp. Secret writes use ownership and resource-version checks.
-- Normal pipeline success/failure does not revoke a previous key before natural expiry. If key creation or Secret persistence is ambiguous, AutoRAG preserves the previous known-good Secret and reconciles metadata conservatively; a new key may remain until expiry.
+- Normal pipeline success/failure does not revoke a previous key before natural expiry. If key creation or Secret persistence is ambiguous, AutoRAG reports lifecycle recovery pending after conservative reconciliation; when a Secret write and verification read are inconclusive, the installed credential state is unknown rather than claimed to preserve the previous Secret. A new key may remain until expiry.
 - In `user_token` mode, generated Secret operations use the forwarded user's Kubernetes token, so the user's namespace RBAC must permit the principal-scoped Secret `get`, `create`, and `patch` operations. No lifecycle ConfigMap or Lease permissions are required by the expiry-based flow.
 - Subscription automation is unsupported in `internal` auth mode until a separate MaaS credential/identity contract is approved.
 - For local subscription-aware model-flow development, run `make dev-start-maas` from `packages/autorag`. It starts the MaaS BFF on `:8081`, AutoRAG BFF on `:4001`, and the federated frontend on `:9107`. Set `MAAS_URL` to pass an external MaaS API base URL to the MaaS BFF as `MAAS_API_URL`; if omitted, the MaaS target auto-detects the cluster route. `BFF_MAAS_DEV_URL` is intentionally accepted only with `DEV_MODE=true`.
@@ -174,7 +174,7 @@ curl -i -X POST -H "kubeflow-userid: user@example.com" -H "Content-Type: applica
 # namespace Secret permissions.
 curl -i -X POST -H "kubeflow-userid: user@example.com" -H "Content-Type: application/json" \
   "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace" \
-  -d '{"display_name":"subscription-run","test_data_secret_name":"s","test_data_bucket_name":"b","test_data_key":"k","input_data_secret_name":"s","input_data_bucket_name":"b","input_data_keys":["k"],"maas_subscription":"enterprise","db_secret_name":"database"}'
+  -d '{"display_name":"subscription-run","test_data_secret_name":"s","test_data_bucket_name":"b","test_data_key":"k","input_data_secret_name":"s","input_data_bucket_name":"b","input_data_keys":["k"],"embedding_models":["granite-embedding-278m"],"generation_models":["granite-3-8b-instruct"],"maas_subscription":"enterprise","db_secret_name":"database"}'
 ```
 
 ### Responses endpoint (`POST /api/v1/responses`)

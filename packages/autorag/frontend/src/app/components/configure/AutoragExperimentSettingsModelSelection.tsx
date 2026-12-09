@@ -508,7 +508,7 @@ const ModelSelectionPanel: React.FC<ModelSelectionPanelProps> = ({
               </Flex>
             </Flex>
             <div
-              className="autorag-model-selection__table-container pf-v6-u-flex-fill pf-v6-u-min-height pf-v6-u-min-width"
+              className="pf-v6-u-flex-fill pf-v6-u-min-height pf-v6-u-min-width pf-v6-u-overflow-auto"
               data-testid={`${modelType}-models-table-container`}
             >
               <Table

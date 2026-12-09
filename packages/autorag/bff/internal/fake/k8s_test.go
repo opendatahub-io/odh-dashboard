@@ -382,6 +382,36 @@ func TestK8sClientUsesOneBackingStoreForDSPA(t *testing.T) {
 	}
 }
 
+func TestK8sClientPatchesFixtureDSPAWithoutPriorLookup(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	gvr := schema.GroupVersionResource{
+		Group: "opendatahub.io", Version: "v1alpha1", Resource: "datasciencepipelinesapplications",
+	}
+
+	patched, err := client.PatchResource(
+		ctx,
+		gvr,
+		"my-project",
+		"dspa",
+		types.MergePatchType,
+		[]byte(`{"spec":{"apiServer":{"managedPipelines":{"enabled":false}}}}`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled, found, err := unstructured.NestedBool(
+		patched.Object,
+		"spec",
+		"apiServer",
+		"managedPipelines",
+		"enabled",
+	)
+	if err != nil || !found || enabled {
+		t.Fatalf("patched DSPA managedPipelines.enabled = %v, found=%v, err=%v; want false", enabled, found, err)
+	}
+}
+
 func TestK8sClientTypedSecretReadsShareGenericResourceStore(t *testing.T) {
 	client := &K8sClient{}
 	ctx := context.Background()

@@ -788,6 +788,9 @@ describe('AutoragConfigure', () => {
       expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
         subscription: 'enterprise',
       });
+      expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
+        secretName: 'maas-secret',
+      });
     });
 
     it('should keep a generated Secret unresolved while the subscription lookup is stale', async () => {
@@ -1893,6 +1896,55 @@ describe('AutoragConfigure', () => {
         );
       });
       expect(mockNotificationError).toHaveBeenCalledTimes(2);
+    });
+
+    it('should surface an unavailable persisted subscription when lookup settles after opening settings', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isFetching: true,
+        isError: false,
+        isSuccess: false,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+
+      renderWithInitialValues(
+        {
+          initialInputDataSecret: {
+            uuid: 'secret-1',
+            name: 'Test Secret 1',
+            data: { AWS_S3_BUCKET: 'test-bucket-1', AWS_DEFAULT_REGION: 'us-east-1' },
+            type: 's3',
+            invalid: false,
+          },
+          maas_subscription: 'enterprise',
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'Test Secret 1',
+          test_data_bucket_name: 'test-bucket-1',
+          test_data_key: 'eval.json',
+        },
+        undefined,
+        true,
+      );
+
+      fireEvent.click(screen.getByTestId('select-models-button'));
+      expect(screen.getByTestId('model-access-loading')).toBeInTheDocument();
+
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: { subscriptions: [] },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      fireEvent.click(screen.getByTestId('preset-radio-balanced'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+          'Model access unavailable',
+        );
+      });
     });
   });
 

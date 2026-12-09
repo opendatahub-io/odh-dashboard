@@ -217,7 +217,7 @@ func TestNewAppMockMaaSSubscriptionRunsUseMockGatewayAndTypedSecrets(t *testing.
 		}
 	}
 	if !foundGenerated {
-		t.Fatalf("mock Secret list did not include the generated subscription Secret: %#v", secrets)
+		t.Fatalf("mock Secret list did not include generated subscription Secret %q with the AutoRAG marker", expectedSecretName)
 	}
 	if generatedKeyID != "fake-key-1" {
 		t.Fatalf("second mock subscription run did not reuse the first key: %q", generatedKeyID)
