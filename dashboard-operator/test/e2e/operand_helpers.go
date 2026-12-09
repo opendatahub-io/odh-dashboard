@@ -44,12 +44,12 @@ var expectedModuleOperands = []moduleOperand{
 	{name: "automl", deployment: "automl-ui", service: "odh-dashboard-automl-ui"},
 	{name: "autorag", deployment: "autorag-ui", service: "odh-dashboard-autorag-ui"},
 	{name: "agentOps", deployment: "agent-ops-ui", service: "odh-dashboard-agent-ops-ui"},
-	{name: "notebooks", deployment: "notebooks-ui", service: "odh-dashboard-notebooks-ui"},
+	// notebooks-ui is optional and follows the cluster DSC independently of this fixture.
 	{name: "dataRegistry", deployment: "data-registry-ui", service: "odh-dashboard-data-registry-ui"},
 }
 
 var bffTargets = []bffTarget{
-	// notebooks and dataRegistry are inventory operands, but their current BFFs
+	// The dataRegistry BFF and the optional notebooks BFF
 	// do not implement the common HTTPS /healthcheck contract exercised here.
 	{name: "modelRegistry", service: "odh-dashboard-model-registry-ui", port: 8043},
 	{name: "genAi", service: "odh-dashboard-gen-ai-ui", port: 8143},

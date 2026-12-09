@@ -18,6 +18,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -597,11 +598,33 @@ func (r *DashboardReconciler) preservePersesFederationEntry(ctx context.Context,
 	return nil
 }
 
+// workbenchesV2Managed reads the DSC singleton directly. Older platforms can
+// omit the v3 API or the optional nested field.
+func (r *DashboardReconciler) workbenchesV2Managed(ctx context.Context) (bool, error) {
+	clusters := &unstructured.UnstructuredList{}
+	clusters.SetGroupVersionKind(dscGVK.GroupVersion().WithKind("DataScienceClusterList"))
+	if err := r.apiReader().List(ctx, clusters); err != nil {
+		if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("reading DataScienceCluster for notebooks: %w", err)
+	}
+	if len(clusters.Items) == 0 {
+		return false, nil
+	}
+	state, _, err := unstructured.NestedString(clusters.Items[0].Object, "spec", "components", "workbenches", "workbenchesV2", "managementState")
+	return state == "Managed", err
+}
+
 // reconcileModuleDemand deploys and removes shared BFFs based on both operand
 // lifecycles. Shared modules retain the dashboard ownership label because they
 // are common dependencies rather than resources owned by a single operand.
 func (r *DashboardReconciler) reconcileModuleDemand(ctx context.Context, dashboard *v1alpha1.Dashboard) (map[string]v1alpha1.ModuleStatus, error) {
-	statuses := resolveModuleStatuses(&dashboard.Spec)
+	managed, err := r.workbenchesV2Managed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	statuses := resolveModuleStatuses(&dashboard.Spec, managed)
 	// The MaaS Portal is a RHOAI-only operand. Do not let an unsupported
 	// MaaS Portal request create MaaS/GenAI demand when the core dashboard is removed.
 	portal := effectiveMaaSPortal(dashboard.Spec)

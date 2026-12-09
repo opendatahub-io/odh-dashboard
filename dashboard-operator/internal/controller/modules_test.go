@@ -240,7 +240,7 @@ func TestResolveModuleStatuses(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := resolveModuleStatuses(&tt.spec)
+			got := resolveModuleStatuses(&tt.spec, false)
 
 			require.Len(t, got, tt.wantLen, "result should have exact expected cardinality")
 
@@ -307,7 +307,7 @@ func TestDataRegistryModuleUsesOnlyDataRegistryAvailability(t *testing.T) {
 					"featureStore": {ManagementState: tt.featureStoreState},
 					"dataRegistry": {ManagementState: tt.dataRegistryState},
 				},
-			})
+			}, false)
 
 			status, ok := statuses["dataRegistry"]
 			require.True(t, ok)

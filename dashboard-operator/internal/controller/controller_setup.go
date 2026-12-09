@@ -64,6 +64,17 @@ func SetupWithManager(mgr ctrl.Manager, opts Options) error {
 		Owns(&policyv1.PodDisruptionBudget{}, builder.WithPredicates(podDisruptionBudgetChangedPredicate())).
 		Watches(&corev1.Namespace{}, handler.EnqueueRequestsFromMapFunc(r.mapMaaSPortalOperatorNamespaceToDashboard), builder.WithPredicates(r.maasPortalOperatorNamespacePredicate())).
 		Watches(&corev1.Namespace{}, handler.EnqueueRequestsFromMapFunc(mapNamespacedRBACNamespaceToDashboard), builder.WithPredicates(namespaceNamespacedRBACOptInChangedPredicate()))
+	dscAvailable, err := apiResourceAvailable(mgr.GetRESTMapper(), dscGVK)
+	if err != nil {
+		return fmt.Errorf("discovering DataScienceCluster API: %w", err)
+	}
+	if dscAvailable {
+		dsc := &unstructured.Unstructured{}
+		dsc.SetGroupVersionKind(dscGVK)
+		controllerBuilder.Watches(dsc, handler.EnqueueRequestsFromMapFunc(func(context.Context, client.Object) []reconcile.Request {
+			return []reconcile.Request{{NamespacedName: client.ObjectKey{Name: v1alpha1.DashboardInstanceName}}}
+		}), builder.WithPredicates(predicate.GenerationChangedPredicate{}))
+	}
 	if err := addConfigMapWatches(mgr, controllerBuilder, r); err != nil {
 		return err
 	}
@@ -84,6 +95,8 @@ func SetupWithManager(mgr ctrl.Manager, opts Options) error {
 	}
 	return addOdhDashboardConfigWatch(mgr, dashboardController, r)
 }
+
+var dscGVK = schema.GroupVersionKind{Group: "datasciencecluster.opendatahub.io", Version: "v3", Kind: "DataScienceCluster"}
 
 var certificateGVK = schema.GroupVersionKind{Group: "cert-manager.io", Version: "v1", Kind: "Certificate"}
 

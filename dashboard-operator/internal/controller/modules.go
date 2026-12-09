@@ -158,7 +158,7 @@ var moduleRegistry = map[string]ModuleDefinition{
 //	Pass 1: aggregate demand + DSC component gate + explicit CR overrides
 //	Pass 2: Inter-module dependency resolution (transitive propagation)
 //	Pass 3: Unknown module detection
-func resolveModuleStatuses(spec *v1alpha1.DashboardSpec) map[string]v1alpha1.ModuleStatus {
+func resolveModuleStatuses(spec *v1alpha1.DashboardSpec, workbenchesV2Managed bool) map[string]v1alpha1.ModuleStatus {
 	now := metav1.Now()
 	result := make(map[string]v1alpha1.ModuleStatus, len(moduleRegistry))
 
@@ -194,8 +194,12 @@ func resolveModuleStatuses(spec *v1alpha1.DashboardSpec) map[string]v1alpha1.Mod
 		if len(mod.RequiredDSCComponents) > 0 && (spec.Components != nil || name == "notebooks") {
 			disabled := false
 			for _, comp := range mod.RequiredDSCComponents {
-				ca, exists := spec.Components[comp]
-				if !exists || (ca.ManagementState != "Managed" && ca.ManagementState != "Unmanaged") {
+				ca := spec.Components[comp]
+				available := ca.ManagementState == "Managed" || ca.ManagementState == "Unmanaged"
+				if comp == "workbenchesV2" {
+					available = workbenchesV2Managed
+				}
+				if !available {
 					result[name] = v1alpha1.ModuleStatus{
 						Phase:              v1alpha1.ModulePhaseDisabled,
 						Reason:             "ComponentNotAvailable",

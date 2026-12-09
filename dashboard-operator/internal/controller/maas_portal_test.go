@@ -604,13 +604,13 @@ func TestMaaSPortalRequiredModuleSlugs(t *testing.T) {
 		ManagementSpec: common.ManagementSpec{ManagementState: "Removed"},
 		MaaSPortal:     &v1alpha1.MaaSPortalSpec{ManagementState: "Managed"},
 	}
-	assert.Equal(t, map[string]bool{"maas": true, "gen-ai": true}, maasPortalRequiredModuleSlugs(spec, resolveModuleStatuses(spec)))
+	assert.Equal(t, map[string]bool{"maas": true, "gen-ai": true}, maasPortalRequiredModuleSlugs(spec, resolveModuleStatuses(spec, false)))
 
 	spec.Modules = map[string]v1alpha1.ModuleOverride{"maas": {State: v1alpha1.ModuleDisabled}}
-	assert.Equal(t, map[string]bool{"gen-ai": true}, maasPortalRequiredModuleSlugs(spec, resolveModuleStatuses(spec)))
+	assert.Equal(t, map[string]bool{"gen-ai": true}, maasPortalRequiredModuleSlugs(spec, resolveModuleStatuses(spec, false)))
 
 	spec.MaaSPortal.ManagementState = "Removed"
-	assert.Empty(t, maasPortalRequiredModuleSlugs(spec, resolveModuleStatuses(spec)))
+	assert.Empty(t, maasPortalRequiredModuleSlugs(spec, resolveModuleStatuses(spec, false)))
 }
 
 func TestMarkMaaSPortalFederationConfigMapFailed(t *testing.T) {

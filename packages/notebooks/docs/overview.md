@@ -28,7 +28,7 @@
 
 ## Enabling Workbenches V2
 
-Set `spec.components.workbenches.workbenchesV2.managementState` to `Managed` on the DataScienceCluster to enable Workbenches V2. The dashboard operator requires the platform operator to project this state into `Dashboard.spec.components.workbenchesV2` before it deploys `notebooks-ui`. A missing or removed component disables the module. The deprecated OdhDashboardConfig flag can be retained or removed.
+Set `spec.components.workbenches.workbenchesV2.managementState` to `Managed` on the DataScienceCluster to enable Workbenches V2. The dashboard operator reads this field directly to deploy `notebooks-ui`. A missing or removed component disables the module. The deprecated OdhDashboardConfig flag can be retained or removed.
 
 ## Interactions
 
