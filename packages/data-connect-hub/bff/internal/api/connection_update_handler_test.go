@@ -333,6 +333,74 @@ func TestUpdateConnectionHandlerDoesNotPatchWhenSecretUpdateFails(t *testing.T) 
 	require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecrets[0])
 }
 
+func TestUpdateConnectionHandlerDoesNotRestoreSecretWhenPatchApplied(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		patchStatus int
+		patchBody   string
+	}{
+		{name: "upstream error after commit", patchStatus: http.StatusInternalServerError, patchBody: `{"error":{"code":"500","message":"update failed"}}`},
+		{name: "malformed success response", patchStatus: http.StatusOK, patchBody: `not-json`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			getCalls := 0
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method {
+				case http.MethodGet:
+					getCalls++
+					if getCalls == 1 {
+						_, err := w.Write([]byte(`{
+							"metadata":{"id":"` + testConnectionID + `"},
+							"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+							"status":{"state":"ready"}
+						}`))
+						require.NoError(t, err)
+						return
+					}
+					_, err := w.Write([]byte(`{
+						"metadata":{"id":"` + testConnectionID + `"},
+						"resource":{"name":"warehouse-renamed","description":"Updated","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{"region":"us-east-2"}},
+						"status":{"state":"ready"}
+					}`))
+					require.NoError(t, err)
+				case http.MethodPatch:
+					w.WriteHeader(tc.patchStatus)
+					_, err := w.Write([]byte(tc.patchBody))
+					require.NoError(t, err)
+				default:
+					t.Fatalf("unexpected method %s", r.Method)
+				}
+			}))
+			defer upstream.Close()
+
+			client := &authorizationTestClient{
+				allowed:    true,
+				secretData: map[string]string{"URI": "postgres://old"},
+			}
+			app := &App{
+				repositories:            repositories.NewRepositories(),
+				config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+				logger:                  slog.Default(),
+				kubernetesClientFactory: &authorizationTestFactory{client: client},
+			}
+			response, request := requestWithIdentityAndBody(
+				t,
+				http.MethodPatch,
+				"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+				`{"name":"warehouse-renamed","description":"Updated","properties":{"region":"us-east-2"},"credentials":{"URI":"postgres://new"}}`,
+			)
+
+			app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+			require.Equal(t, http.StatusInternalServerError, response.Code)
+			require.Len(t, client.updatedSecrets, 1)
+			require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecrets[0])
+			require.GreaterOrEqual(t, getCalls, 2)
+		})
+	}
+}
+
 func TestUpdateConnectionHandlerRestoresSecretWhenPatchFails(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

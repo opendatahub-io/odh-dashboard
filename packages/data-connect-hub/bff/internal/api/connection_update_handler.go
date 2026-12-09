@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -203,6 +204,26 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 
+	// A PATCH error or invalid response does not prove the upstream write was
+	// rejected. Reconcile the connection before rolling back credentials.
+	reconcileAndMaybeRestore := func() {
+		if request.Credentials == nil {
+			return
+		}
+		reconciled, reconcileErr := repository.GetConnection(context.WithoutCancel(r.Context()), connectionID)
+		if reconcileErr != nil {
+			app.logger.Warn(
+				"failed to reconcile connection after update error",
+				"connection_id", connectionID,
+				"error", reconcileErr,
+			)
+			return
+		}
+		if !connectionPatchApplied(reconciled, request, description, hasDescription) {
+			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, previousCredentials)
+		}
+	}
+
 	var updated Connection
 	if len(patch) > 0 {
 		body, err := json.Marshal(patch)
@@ -215,7 +236,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 			bytes.NewReader(body),
 		)
 		if err != nil {
-			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, previousCredentials)
+			reconcileAndMaybeRestore()
 			if app.upstreamErrorResponse(w, r, err) {
 				return
 			}
@@ -224,7 +245,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		}
 		var upstream models.UpstreamConnection
 		if err := json.Unmarshal(responseBody, &upstream); err != nil {
-			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, previousCredentials)
+			reconcileAndMaybeRestore()
 			app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{
 				Err: fmt.Errorf("failed to decode updated data connection: %w", err),
 			})
@@ -233,7 +254,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		updated = Connection(upstream)
 		models.NormalizeConnection(&updated)
 		if err := validateConnection(updated); err != nil {
-			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, previousCredentials)
+			reconcileAndMaybeRestore()
 			app.dataConnectHubErrorResponse(w, r, &repositories.InvalidUpstreamResponseError{
 				Err: err,
 			})
@@ -266,6 +287,30 @@ func (app *App) restoreSecretData(
 			"error", err,
 		)
 	}
+}
+
+func connectionPatchApplied(
+	connection Connection,
+	request UpdateConnectionRequest,
+	description *string,
+	hasDescription bool,
+) bool {
+	if request.Name != nil && connection.Resource.Name != *request.Name {
+		return false
+	}
+	if hasDescription {
+		if description == nil {
+			if connection.Resource.Description != nil {
+				return false
+			}
+		} else if connection.Resource.Description == nil || *connection.Resource.Description != *description {
+			return false
+		}
+	}
+	if request.Properties != nil && !maps.Equal(connection.Resource.Properties, map[string]string(request.Properties)) {
+		return false
+	}
+	return true
 }
 
 func parseOptionalDescription(raw json.RawMessage) (*string, bool, error) {
