@@ -26,6 +26,8 @@ type AutoXDspaReplacements = DspaReplacements & {
  * @param projectName Project Name
  * @param dspaSecretName DSPA Secret Name
  * @param bucketKey Which S3 bucket config to use
+ * @param options Set replaceExistingProject to false to reject an existing project;
+ * onProjectCreated runs immediately after a new project is created, before readiness checks
  */
 export const provisionProjectForAutoX = (
   projectName: string,
@@ -70,13 +72,10 @@ export const provisionProjectForAutoX = (
   // receive identical TLS trust configuration, with project deletion owning cleanup.
   const projectCreation =
     options.replaceExistingProject === false
-      ? createAndVerifyProject(projectName)
-      : createCleanProject(projectName);
+      ? createAndVerifyProject(projectName, undefined, options.onProjectCreated)
+      : createCleanProject(projectName, undefined, options.onProjectCreated);
   return projectCreation
-    .then(() => {
-      options.onProjectCreated?.();
-      return createAutoXDspaCABundle(projectName);
-    })
+    .then(() => createAutoXDspaCABundle(projectName))
     .then(() => createDataConnection(dataConnectionReplacements))
     .then(() => assertAutoXDataConnectionEndpoint(projectName, s3Endpoint))
     .then(() => createDSPASecret(dspaSecretReplacements))

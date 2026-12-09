@@ -29,8 +29,15 @@ jest.mock('../s3Buckets', () => ({
   parseS3Endpoint: () => ({ host: 's3.test', scheme: 'https' }),
 }));
 
-const projectCreated = (): Cypress.Chainable<boolean> =>
-  Promise.resolve(true) as unknown as Cypress.Chainable<boolean>;
+const projectCreated = (
+  _name: string,
+  _onCleanup?: () => void,
+  onProjectCreated?: () => void,
+): Cypress.Chainable<boolean> =>
+  Promise.resolve().then(() => {
+    onProjectCreated?.();
+    return true;
+  }) as unknown as Cypress.Chainable<boolean>;
 const asPromise = <T>(value: Cypress.Chainable<T>): Promise<T> => value as unknown as Promise<T>;
 
 describe('provisionProjectForAutoX project ownership', () => {
@@ -43,7 +50,7 @@ describe('provisionProjectForAutoX project ownership', () => {
   // eslint-disable-next-line cypress/no-async-tests -- Jest awaits stubbed commands.
   it('should keep replacement behavior for existing callers', async () => {
     await asPromise(provisionProjectForAutoX('project', 'secret', 'BUCKET_2'));
-    expect(createCleanProject).toHaveBeenCalledWith('project');
+    expect(createCleanProject).toHaveBeenCalledWith('project', undefined, undefined);
     expect(createAndVerifyProject).not.toHaveBeenCalled();
   });
 
@@ -56,7 +63,7 @@ describe('provisionProjectForAutoX project ownership', () => {
     });
     expect(onProjectCreated).not.toHaveBeenCalled();
     await asPromise(provisioning);
-    expect(createAndVerifyProject).toHaveBeenCalledWith('project');
+    expect(createAndVerifyProject).toHaveBeenCalledWith('project', undefined, onProjectCreated);
     expect(createCleanProject).not.toHaveBeenCalled();
     expect(onProjectCreated).toHaveBeenCalledTimes(1);
     expect(onProjectCreated.mock.invocationCallOrder[0]).toBeLessThan(
@@ -87,6 +94,30 @@ describe('provisionProjectForAutoX project ownership', () => {
 
     expect(createCleanProject).not.toHaveBeenCalled();
     expect(onProjectCreated).not.toHaveBeenCalled();
+    expect(createAutoXDspaCABundle).not.toHaveBeenCalled();
+  });
+
+  // eslint-disable-next-line cypress/no-async-tests -- Jest awaits stubbed commands.
+  it('should retain ownership when project creation succeeds but verification fails', async () => {
+    const onProjectCreated = jest.fn();
+    jest.mocked(createAndVerifyProject).mockImplementation(
+      (_name, _onCleanup, onCreated) =>
+        Promise.resolve().then(() => {
+          onCreated?.();
+          throw new Error('Readiness check failed');
+        }) as unknown as Cypress.Chainable<boolean>,
+    );
+
+    await expect(
+      asPromise(
+        provisionProjectForAutoX('project', 'secret', 'BUCKET_2', {
+          replaceExistingProject: false,
+          onProjectCreated,
+        }),
+      ),
+    ).rejects.toThrow('Readiness check failed');
+
+    expect(onProjectCreated).toHaveBeenCalledTimes(1);
     expect(createAutoXDspaCABundle).not.toHaveBeenCalled();
   });
 });

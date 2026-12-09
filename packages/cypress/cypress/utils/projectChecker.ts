@@ -8,9 +8,10 @@ import { ensureAdminOcSession } from './oc_commands/baseCommands';
 export const createAndVerifyProject = (
   projectName: string,
   onProjectCleanupRequired?: () => void,
+  onProjectCreated?: () => void,
 ): Cypress.Chainable<boolean> => {
   onProjectCleanupRequired?.();
-  return createOpenShiftProject(projectName).then((result) => {
+  return createOpenShiftProject(projectName, undefined, onProjectCreated).then((result) => {
     expect(result.exitCode).to.equal(0);
     return verifyOpenShiftProjectExists(projectName).then((exists) => {
       if (!exists) {
@@ -38,6 +39,7 @@ export const cleanupTestProject = (projectName: string): void => {
 export const createCleanProject = (
   projectName: string,
   onProjectCleanupRequired?: () => void,
+  onProjectCreated?: () => void,
 ): Cypress.Chainable<boolean> =>
   verifyOpenShiftProjectExists(projectName).then((exists) => {
     if (exists) {
@@ -61,10 +63,10 @@ export const createCleanProject = (
         };
         return checkDeleted().then(() => {
           cy.log(`Creating project ${projectName}`);
-          return createAndVerifyProject(projectName, onProjectCleanupRequired);
+          return createAndVerifyProject(projectName, onProjectCleanupRequired, onProjectCreated);
         });
       });
     }
     cy.log(`Creating project ${projectName}`);
-    return createAndVerifyProject(projectName, onProjectCleanupRequired);
+    return createAndVerifyProject(projectName, onProjectCleanupRequired, onProjectCreated);
   });
