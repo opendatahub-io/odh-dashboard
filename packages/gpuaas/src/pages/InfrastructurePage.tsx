@@ -28,6 +28,7 @@ import { SyncAltIcon } from '@patternfly/react-icons';
 import { relativeTime } from '@odh-dashboard/internal/utilities/time';
 import {
   INFRASTRUCTURE_PAGE_DESCRIPTION,
+  INFRASTRUCTURE_WORKLOADS_PAGE_DESCRIPTION,
   INFRASTRUCTURE_SECTIONS,
   INFRASTRUCTURE_TABS,
   getDefaultInfrastructureTab,
@@ -35,7 +36,9 @@ import {
   type InfrastructureTabId,
 } from '../const';
 import InfrastructureKueueHelpLink from '../components/InfrastructureKueueHelpLink';
-import InfrastructureWorkloadsSection from '../components/InfrastructureWorkloadsSection';
+import InfrastructureWorkloadsSection, {
+  type InfrastructureWorkloadsRefreshState,
+} from '../components/InfrastructureWorkloadsSection';
 import {
   GPUAAS_EVENTS,
   QUOTA_USAGE_INTERACTION_TYPES,
@@ -168,6 +171,8 @@ const InfrastructurePage: React.FC = () => {
   const quotaUsageTabLoadedAt = React.useRef(Date.now());
   const [activeTabKey, setActiveTabKey] = React.useState<InfrastructureTabId>();
   const [tabRefreshKey, setTabRefreshKey] = React.useState(0);
+  const [workloadsRefreshState, setWorkloadsRefreshState] =
+    React.useState<InfrastructureWorkloadsRefreshState | null>(null);
   const [currentTime, setCurrentTime] = React.useState(() => Date.now());
   const utilizationContentRef = React.useRef<HTMLElement>(null);
   const quotaUsageContentRef = React.useRef<HTMLElement>(null);
@@ -417,6 +422,7 @@ const InfrastructurePage: React.FC = () => {
           kueueAvailable={isKueueAvailable}
           canAccessAdminMetrics={canAccessAdminTabs}
           showHeading={showTabNavigation}
+          onRefreshStateChange={showTabNavigation ? undefined : setWorkloadsRefreshState}
         />
       );
     }
@@ -458,9 +464,29 @@ const InfrastructurePage: React.FC = () => {
               <Content component="h1" data-testid="app-page-title">
                 Infrastructure
               </Content>
-              <Content component="p" data-testid="app-page-description">
-                {INFRASTRUCTURE_PAGE_DESCRIPTION}
-              </Content>
+              <Flex
+                alignItems={{ default: 'alignItemsCenter' }}
+                justifyContent={{ default: 'justifyContentSpaceBetween' }}
+                flexWrap={{ default: 'wrap' }}
+                gap={{ default: 'gapMd' }}
+              >
+                <FlexItem>
+                  <Content component="p" data-testid="app-page-description">
+                    {showTabNavigation
+                      ? INFRASTRUCTURE_PAGE_DESCRIPTION
+                      : INFRASTRUCTURE_WORKLOADS_PAGE_DESCRIPTION}
+                  </Content>
+                </FlexItem>
+                {!showTabNavigation && workloadsRefreshState ? (
+                  <FlexItem>
+                    {renderRefreshBadge(
+                      workloadsRefreshState.onRefresh,
+                      workloadsRefreshState.lastRefreshed,
+                      'infrastructure-workloads-refresh',
+                    )}
+                  </FlexItem>
+                ) : null}
+              </Flex>
             </StackItem>
             {showTabNavigation ? (
               <StackItem>

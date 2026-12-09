@@ -96,18 +96,11 @@ const InfrastructureWorkloadsHeader: React.FC<InfrastructureWorkloadsHeaderProps
   );
 
   if (!showHeading) {
-    return (
-      <Flex
-        alignItems={{ default: 'alignItemsCenter' }}
-        flexWrap={{ default: 'wrap' }}
-        gap={{ default: 'gapMd' }}
-        className="pf-v6-u-pb-md"
-        data-testid="infrastructure-workloads-header-section"
-      >
-        {projectSelector ? <FlexItem>{projectSelector}</FlexItem> : null}
-        <FlexItem align={{ default: 'alignRight' }}>{refreshControl}</FlexItem>
-      </Flex>
-    );
+    return projectSelector ? (
+      <div className="pf-v6-u-pb-md" data-testid="infrastructure-workloads-header-section">
+        {projectSelector}
+      </div>
+    ) : null;
   }
 
   return (
@@ -333,16 +326,23 @@ const InfrastructureWorkloadsContent: React.FC<InfrastructureWorkloadsContentPro
   );
 };
 
+export type InfrastructureWorkloadsRefreshState = {
+  onRefresh: () => void;
+  lastRefreshed: Date;
+};
+
 type InfrastructureWorkloadsSectionProps = {
   kueueAvailable: boolean;
   canAccessAdminMetrics: boolean;
   showHeading?: boolean;
+  onRefreshStateChange?: (state: InfrastructureWorkloadsRefreshState) => void;
 };
 
 const InfrastructureWorkloadsSection: React.FC<InfrastructureWorkloadsSectionProps> = ({
   kueueAvailable,
   canAccessAdminMetrics,
   showHeading = true,
+  onRefreshStateChange,
 }) => {
   const trackEvent = useTrackEvent();
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
@@ -424,6 +424,10 @@ const InfrastructureWorkloadsSection: React.FC<InfrastructureWorkloadsSectionPro
       secondsSinceTabLoad,
     });
   }, [lastRefreshed, refreshNotebooks, trackEvent]);
+
+  React.useEffect(() => {
+    onRefreshStateChange?.({ onRefresh: handleRefresh, lastRefreshed });
+  }, [onRefreshStateChange, handleRefresh, lastRefreshed]);
 
   const handleProjectSelection = React.useCallback(
     (projectName: string) => {
