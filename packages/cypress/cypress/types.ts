@@ -26,6 +26,20 @@ export type UserAuthConfig = {
   PASSWORD: string;
 };
 
+export type MaaSPortalSetupResult = {
+  kubeconfig: string;
+  portalUrl: string;
+  tenantName: string;
+  tenantControlPlaneNamespace: string;
+  tenantNamespace: string;
+  apiGatewayName: string;
+  apiGatewayNamespace: string;
+  organizationId: string;
+  userGroups: string[];
+  adminUser: UserAuthConfig;
+  portalUser: UserAuthConfig;
+};
+
 export type AWSS3BucketDetails = {
   NAME: string;
   REGION: string;
@@ -341,22 +355,17 @@ export type TestConfig = {
   MAAS_URL?: string;
   MAAS_EXTERNAL_PROVIDER_ENDPOINT?: string;
   MAAS_EXTERNAL_PROVIDER_API_KEY?: string;
-  MAAS_PORTAL_URL?: string;
-  ENABLE_MAAS_PORTAL_E2E?: boolean | string;
   ENABLE_MAAS_PORTAL_ONLY_E2E?: boolean | string;
-  MAAS_PORTAL_MODEL_NAME?: string;
-  MAAS_PORTAL_ORGANIZATION_ID?: string;
-  MAAS_PORTAL_USER_GROUPS?: string[];
   MAAS_OWNER_GROUPS?: string[] | string;
   MAAS_API_KEY?: string;
-  MAAS_PORTAL_ADMIN_USER?: UserAuthConfig;
-  MAAS_PORTAL_USER?: UserAuthConfig;
   HF_API_KEY?: string;
   MAAS_GENERATION_MODEL_ID?: string;
   MAAS_EMBEDDING_MODEL_ID?: string;
   // BYOIDC cluster authentication settings
   CLUSTER_AUTH?: string;
   CLUSTER_OIDC_ISSUER?: string;
+  // Explicit opt-in for the MaaS Portal OIDC E2E, which temporarily changes the default tenant issuer.
+  ENABLE_MAAS_PORTAL_E2E?: boolean | string;
   FILEMAPPING?: FileMapping;
 };
 
