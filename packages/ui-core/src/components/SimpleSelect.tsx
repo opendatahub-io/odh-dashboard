@@ -178,7 +178,7 @@ const SimpleSelect: React.FC<SimpleSelectProps> = ({
               data-testid={dataTestId}
               {...(toggleAriaLabel ? { 'aria-label': toggleAriaLabel } : {})}
               onClick={() => {
-                setOpen(!open);
+                setOpen((currentOpen) => !currentOpen);
                 if (!open) {
                   onMenuOpen?.();
                 }
