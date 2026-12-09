@@ -5,5 +5,8 @@ type ModelCatalogModel struct {
 	DisplayName   string `json:"displayName"`
 	Description   string `json:"description"`
 	ServerAddress string `json:"serverAddress"`
-	IsHTTPS       bool   `json:"isHttps"`
+	// ExternalServerAddress is the route address for an off-cluster BFF.
+	// In-cluster callers use ServerAddress. Not serialized.
+	ExternalServerAddress string `json:"-"`
+	IsHTTPS               bool   `json:"isHttps"`
 }
