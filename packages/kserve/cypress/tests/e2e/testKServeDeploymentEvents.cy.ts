@@ -1,7 +1,10 @@
 import { deploymentDiagnostics as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing/deploymentDiagnostics';
-import { applyOpenShiftYaml } from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
 import {
-  createDiagnosticsProject,
+  applyOpenShiftYaml,
+  ensureAdminOcSession,
+} from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
+import { createOpenShiftProject } from '@odh-dashboard/cypress/cypress/utils/oc_commands/project';
+import {
   createDiagnosticEvent,
   deleteDiagnosticDeployment,
   findQuotaWarning,
@@ -13,7 +16,8 @@ describe('Standard KServe deployment Events', () => {
   const project = `cy-serving-events-${globalThis.crypto.randomUUID().slice(0, 12)}`;
 
   before(() => {
-    createDiagnosticsProject(project);
+    ensureAdminOcSession();
+    createOpenShiftProject(project);
     cy.fixture('e2e/servingDiagnostics/kservePredictor.yaml', 'utf8').then((manifest: string) =>
       applyOpenShiftYaml(manifest, project).its('exitCode').should('eq', 0),
     );

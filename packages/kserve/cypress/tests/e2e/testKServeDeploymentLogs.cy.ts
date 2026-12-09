@@ -1,7 +1,10 @@
 import { deploymentDiagnostics as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing/deploymentDiagnostics';
-import { applyOpenShiftYaml } from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
 import {
-  createDiagnosticsProject,
+  applyOpenShiftYaml,
+  ensureAdminOcSession,
+} from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
+import { createOpenShiftProject } from '@odh-dashboard/cypress/cypress/utils/oc_commands/project';
+import {
   deleteDiagnosticDeployment,
   readDiagnosticLogs,
   triggerDiagnosticLog,
@@ -19,7 +22,8 @@ describe('Standard KServe deployment Logs', () => {
   const project = `cy-serving-logs-${globalThis.crypto.randomUUID().slice(0, 12)}`;
 
   before(() => {
-    createDiagnosticsProject(project);
+    ensureAdminOcSession();
+    createOpenShiftProject(project);
     cy.fixture('e2e/servingDiagnostics/kserveLogs.yaml', 'utf8').then((manifest: string) =>
       applyOpenShiftYaml(manifest, project).its('exitCode').should('eq', 0),
     );
