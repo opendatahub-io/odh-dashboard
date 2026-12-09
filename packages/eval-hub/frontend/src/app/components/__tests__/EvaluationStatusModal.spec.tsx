@@ -1,6 +1,6 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest';
 import { mockEvaluationJob } from '~/__tests__/unit/testUtils/mockEvaluationData';
@@ -197,6 +197,28 @@ describe('EvaluationStatusModal progress tab', () => {
     expect(screen.getByTestId('benchmark-step-0')).toBeInTheDocument();
     expect(screen.getByTestId('benchmark-step-1')).toBeInTheDocument();
     expect(screen.getByTestId('benchmark-step-2')).toBeInTheDocument();
+  });
+
+  it('should show a pending icon in the expanded benchmark status detail', () => {
+    const job = mockEvaluationJob({ state: 'pending' });
+    job.status.benchmarks = makeBenchmarks([
+      { id: 'toxigen', status: 'pending', benchmark_index: 0 },
+    ]);
+
+    renderModal(job, job);
+
+    const pendingStep = screen.getByTestId('benchmark-step-0');
+    expect(
+      within(pendingStep)
+        .getByTestId('benchmark-heading-icon')
+        .querySelector('.pf-v6-c-icon__content'),
+    ).toHaveClass('pf-m-info');
+    const pendingIcon = within(pendingStep).getByTestId('benchmark-detail-icon-0');
+    expect(pendingIcon.querySelector('.pf-v6-c-icon__content')).toHaveClass('pf-m-info');
+    expect(within(pendingStep).getByTestId('benchmark-detail-status-0')).toHaveTextContent(
+      'Pending',
+    );
+    expect(within(pendingStep).queryByText('Status')).not.toBeInTheDocument();
   });
 
   it('should show the correct completed/total count', () => {

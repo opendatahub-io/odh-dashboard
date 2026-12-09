@@ -1,0 +1,17 @@
+.evalhub-mlflow-run-tabs {
+  position: relative;
+}
+
+.evalhub-mlflow-run-tabs__pending {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.evalhub-mlflow-run-tabs__loading {
+  position: absolute;
+  inset: 0;
+  background-color: var(--pf-t--global--background--color--primary--default);
+}
