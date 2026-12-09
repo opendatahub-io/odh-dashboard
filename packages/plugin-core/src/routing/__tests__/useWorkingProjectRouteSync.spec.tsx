@@ -3,12 +3,14 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { RouteProjectKindValue, type RouteProjectInput } from '@odh-dashboard/foundation';
 import {
   getProjectRouteWithSuffix,
+  toProjectRouteLocation,
   updateProjectQueryParam,
   useWorkingProjectRouteSync,
   type WorkingProjectRouteSyncOptions,
 } from '../useWorkingProjectRouteSync';
 
 jest.mock('react-router-dom', () => ({
+  ...jest.requireActual<typeof import('react-router-dom')>('react-router-dom'),
   useLocation: jest.fn(),
   useNavigate: jest.fn(),
 }));
@@ -104,6 +106,24 @@ describe('updateProjectQueryParam', () => {
     expect(updateProjectQueryParam('?project=old&project=stale', 'project', 'team/a')).toBe(
       '?project=team%2Fa',
     );
+  });
+});
+
+describe('toProjectRouteLocation', () => {
+  it('should split pathname, search, and hash from a route string', () => {
+    expect(toProjectRouteLocation('/experiments?workspace=project-b#details')).toEqual({
+      pathname: '/experiments',
+      search: '?workspace=project-b',
+      hash: '#details',
+    });
+  });
+
+  it('should return empty search and hash for a pathname-only route', () => {
+    expect(toProjectRouteLocation('/experiments')).toEqual({
+      pathname: '/experiments',
+      search: '',
+      hash: '',
+    });
   });
 });
 
@@ -323,6 +343,125 @@ describe('useWorkingProjectRouteSync', () => {
         {
           pathname: '/pipelines/project-b',
           search: '?workspace=project-b',
+          hash: '',
+        },
+        { replace: true },
+      );
+    });
+
+    it('should split query-bearing project paths before recovery navigation', () => {
+      const registerProjectRouteSync = jest.fn<() => void, [RouteProjectInput?]>(() => jest.fn());
+
+      renderHook(() =>
+        useWorkingProjectRouteSync({
+          activeProjectName: 'project-a',
+          routeProjectName: 'missing',
+          projects,
+          selectProject,
+          enabled: true,
+          getProjectPath: (name) => `/experiments?workspace=${name}#details`,
+          projectQueryParam: 'workspace',
+          preserveRouteState: false,
+          registerProjectRouteSync,
+        }),
+      );
+
+      getRecovery(registerProjectRouteSync.mock.calls[0][0])('project-b');
+
+      expect(navigate).toHaveBeenCalledWith(
+        {
+          pathname: '/experiments',
+          search: '?workspace=project-b',
+          hash: '',
+        },
+        { replace: true },
+      );
+    });
+
+    it('should preserve the configured project query parameter during recovery', () => {
+      const registerProjectRouteSync = jest.fn<() => void, [RouteProjectInput?]>(() => jest.fn());
+
+      renderHook(() =>
+        useWorkingProjectRouteSync({
+          activeProjectName: 'project-a',
+          routeProjectName: 'unknown',
+          projects,
+          selectProject,
+          enabled: true,
+          getProjectPath: () => '/experiments',
+          projectQueryParam: 'workspace',
+          registerProjectRouteSync,
+        }),
+      );
+
+      getRecovery(registerProjectRouteSync.mock.calls[0][0])('project-b');
+
+      expect(navigate).toHaveBeenCalledWith(
+        {
+          pathname: '/experiments',
+          search: '?workspace=project-b',
+          hash: '',
+        },
+        { replace: true },
+      );
+    });
+
+    it('should preserve unrelated query parameters and hash during recovery by default', () => {
+      mockUseLocation.mockReturnValue({
+        pathname: '/experiments',
+        search: '?filter=recent&workspace=unknown',
+        hash: '#metrics',
+      } as ReturnType<typeof useLocation>);
+      const registerProjectRouteSync = jest.fn<() => void, [RouteProjectInput?]>(() => jest.fn());
+
+      renderHook(() =>
+        useWorkingProjectRouteSync({
+          activeProjectName: 'project-a',
+          routeProjectName: 'unknown',
+          projects,
+          selectProject,
+          enabled: true,
+          getProjectPath: () => '/experiments',
+          projectQueryParam: 'workspace',
+          registerProjectRouteSync,
+        }),
+      );
+
+      getRecovery(registerProjectRouteSync.mock.calls[0][0])('project-b');
+
+      expect(navigate).toHaveBeenCalledWith(
+        {
+          pathname: '/experiments',
+          search: '?filter=recent&workspace=project-b',
+          hash: '#metrics',
+        },
+        { replace: true },
+      );
+    });
+
+    it('should encode project names during invalid-route recovery', () => {
+      const registerProjectRouteSync = jest.fn<() => void, [RouteProjectInput?]>(() => jest.fn());
+
+      renderHook(() =>
+        useWorkingProjectRouteSync({
+          activeProjectName: 'project-a',
+          routeProjectName: 'missing',
+          projects,
+          selectProject,
+          enabled: true,
+          getProjectPath: () => '/experiments',
+          projectQueryParam: 'workspace',
+          preserveRouteState: false,
+          registerProjectRouteSync,
+        }),
+      );
+
+      getRecovery(registerProjectRouteSync.mock.calls[0][0])('team/a');
+
+      expect(navigate).toHaveBeenCalledWith(
+        {
+          pathname: '/experiments',
+          search: '?workspace=team%2Fa',
           hash: '',
         },
         { replace: true },
@@ -994,91 +1133,6 @@ describe('useWorkingProjectRouteSync', () => {
       expect(registered).toStrictEqual({ kind: 'project', name: 'project-b' });
       expect(registered).not.toHaveProperty('recover');
     });
-  });
-
-  it('should preserve the configured project query parameter when recovering an invalid route', () => {
-    type RegisterProjectRouteSync = NonNullable<
-      WorkingProjectRouteSyncOptions['registerProjectRouteSync']
-    >;
-    const registerProjectRouteSync = jest.fn<
-      ReturnType<RegisterProjectRouteSync>,
-      Parameters<RegisterProjectRouteSync>
-    >(() => () => undefined);
-
-    renderHook(() =>
-      useWorkingProjectRouteSync({
-        activeProjectName: 'project-a',
-        routeProjectName: 'unknown',
-        projects,
-        selectProject,
-        enabled: true,
-        getProjectPath: () => '/experiments',
-        projectQueryParam: 'workspace',
-        registerProjectRouteSync,
-      }),
-    );
-
-    const registered = registerProjectRouteSync.mock.calls[0][0];
-    if (registered?.kind === 'invalid') {
-      act(() => registered.recover?.('project-b'));
-    }
-
-    expect(navigate).toHaveBeenCalledWith(
-      {
-        pathname: '/experiments',
-        search: '?workspace=project-b',
-        hash: '',
-      },
-      { replace: true },
-    );
-  });
-
-  it('should preserve other query parameters and the hash during invalid-route recovery', () => {
-    type RegisterProjectRouteSync = NonNullable<
-      WorkingProjectRouteSyncOptions['registerProjectRouteSync']
-    >;
-    const registerProjectRouteSync = jest.fn<
-      ReturnType<RegisterProjectRouteSync>,
-      Parameters<RegisterProjectRouteSync>
-    >(() => () => undefined);
-    mockUseLocation.mockReturnValue({
-      pathname: '/experiments',
-      search: '?filter=recent&workspace=unknown',
-      hash: '#metrics',
-    } as ReturnType<typeof useLocation>);
-
-    renderHook(() =>
-      useWorkingProjectRouteSync({
-        activeProjectName: 'project-a',
-        routeProjectName: 'unknown',
-        projects,
-        selectProject,
-        enabled: true,
-        getProjectPath: () => '/experiments',
-        projectQueryParam: 'workspace',
-        registerProjectRouteSync,
-      }),
-    );
-
-    const registered = registerProjectRouteSync.mock.calls[0][0];
-    if (registered?.kind !== 'invalid') {
-      throw new Error(
-        `expected an invalid route registration, received ${JSON.stringify(registered)}`,
-      );
-    }
-
-    act(() => {
-      registered.recover?.('project-b');
-    });
-
-    expect(navigate).toHaveBeenCalledWith(
-      {
-        pathname: '/experiments',
-        search: '?filter=recent&workspace=project-b',
-        hash: '#metrics',
-      },
-      { replace: true },
-    );
   });
 
   it('should navigate using a custom query-based project location', () => {

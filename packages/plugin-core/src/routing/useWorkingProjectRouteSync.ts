@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { parsePath, useLocation, useNavigate } from 'react-router-dom';
 import { RouteProjectKindValue, type RouteProjectInput } from '@odh-dashboard/foundation';
 
 type RouteProjectIdentity = {
@@ -42,11 +42,11 @@ export type ProjectRouteLocation = {
 };
 
 export const toProjectRouteLocation = (route: string): ProjectRouteLocation => {
-  const url = new URL(route, window.location.origin);
+  const { pathname, search, hash } = parsePath(route);
   return {
-    pathname: url.pathname,
-    search: url.search,
-    hash: url.hash,
+    pathname: pathname ?? '',
+    search: search ?? '',
+    hash: hash ?? '',
   };
 };
 
@@ -123,7 +123,7 @@ export const useWorkingProjectRouteSync = ({
       }
       if (getProjectPath) {
         if (projectQueryParam) {
-          const pathname = preserveRouteState
+          const projectPath = preserveRouteState
             ? getProjectRouteWithSuffix(
                 location.pathname,
                 routeProjectName ?? '',
@@ -131,9 +131,12 @@ export const useWorkingProjectRouteSync = ({
                 getProjectPath,
               )
             : getProjectPath(projectName);
-          const search = preserveRouteState
-            ? updateProjectQueryParam(location.search, projectQueryParam, projectName)
-            : updateProjectQueryParam('', projectQueryParam, projectName);
+          const { pathname, search: projectSearch } = toProjectRouteLocation(projectPath);
+          const search = updateProjectQueryParam(
+            preserveRouteState ? location.search : projectSearch ?? '',
+            projectQueryParam,
+            projectName,
+          );
 
           navigate(
             {
