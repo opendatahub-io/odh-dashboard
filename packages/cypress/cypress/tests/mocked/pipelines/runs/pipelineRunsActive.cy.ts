@@ -655,6 +655,37 @@ describe('Pipeline runs - Active runs', () => {
 
       describe('Labels', () => {
         it('shows model registered label when fine tuning and model registry is enabled', () => {
+          // Mock dashboard config with Model Registry enabled
+          cy.interceptOdh(
+            'GET /api/config',
+            mockDashboardConfig({
+              disableModelRegistry: false,
+            }),
+          );
+
+          // Mock run artifacts with model registration data
+          cy.interceptOdh(
+            'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/runs/:runId/artifacts',
+            {
+              path: {
+                namespace: projectName,
+                serviceName: 'dspa',
+                runId: 'run-1',
+              },
+            },
+            {
+              artifacts: [
+                {
+                  metadata: {
+                    'mdmd.registered-model-name': {
+                      stringValue: 'my-model',
+                    },
+                  },
+                },
+              ],
+            },
+          );
+
           pipelineRunsGlobal.visit(projectName, 'active');
           activeRunsTable
             .findModelRegisteredLabel('Test active run 1')
