@@ -10,6 +10,7 @@ import {
 } from '~/app/pages/subscriptions/allSubscriptions/const';
 
 type TypeaheadSelectProps = {
+  selected?: string;
   selectOptions: { value: string; content: string; isCreateOption?: boolean }[];
   filterFunction?: (
     filterValue: string,
@@ -35,11 +36,13 @@ const renderedCategories: string[] = [];
 jest.mock('@odh-dashboard/ui-core/components/FilterToolbar', () => ({
   __esModule: true,
   default: ({
+    filterData,
     filterOptionRenders,
   }: {
+    filterData: Record<string, string | { label: string; value: string } | undefined>;
     filterOptionRenders: Record<
       string,
-      (props: { onChange: () => void; value?: string }) => React.ReactNode
+      (props: { onChange: () => void; value?: string; label?: string }) => React.ReactNode
     >;
   }) => {
     renderedCategories.length = 0;
@@ -47,7 +50,11 @@ jest.mock('@odh-dashboard/ui-core/components/FilterToolbar', () => ({
       <>
         {Object.entries(filterOptionRenders).map(([category, renderField]) => {
           renderedCategories.push(category);
-          return renderField({ onChange: jest.fn() });
+          const data = filterData[category];
+          return renderField({
+            onChange: jest.fn(),
+            ...(typeof data === 'string' ? { value: data } : data),
+          });
         })}
       </>
     );
@@ -149,6 +156,23 @@ describe('SubscriptionsFilterToolbar', () => {
     expect(withFragment[1]).toEqual(
       expect.objectContaining({ content: 'Filter by "granite-8b"', isCreateOption: true }),
     );
+  });
+
+  it('should show an exact selection with its friendly label instead of a fragment', () => {
+    renderToolbar({
+      subscription: undefined,
+      group: undefined,
+      model: { label: 'Granite 8B', value: 'granite-8b' },
+    });
+
+    // The model field renders last; an exact selection keeps its resource value
+    // and label, so no synthesized fragment option replaces the friendly label
+    expect(typeaheadProps.selected).toBe('granite-8b');
+    expect(typeaheadProps.selectOptions).toContainEqual({
+      value: 'granite-8b',
+      content: 'Granite 8B',
+    });
+    expect(typeaheadProps.selectOptions).toHaveLength(2);
   });
 
   it('forwards the filter selection to the host-supplied callback', () => {

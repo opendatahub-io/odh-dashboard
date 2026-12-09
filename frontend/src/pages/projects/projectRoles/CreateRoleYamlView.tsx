@@ -1,5 +1,14 @@
 import * as React from 'react';
-import { Button, Content, Flex, FlexItem, Stack, StackItem, Tooltip } from '@patternfly/react-core';
+import {
+  Button,
+  Content,
+  Flex,
+  FlexItem,
+  PageSection,
+  Stack,
+  StackItem,
+  Tooltip,
+} from '@patternfly/react-core';
 import { Language } from '@patternfly/react-code-editor';
 import {
   CompressArrowsAltIcon,
@@ -156,22 +165,26 @@ const CreateRoleYamlView: React.FC<CreateRoleYamlViewProps> = ({
   return (
     <Stack hasGutter data-testid="create-role-yaml-view">
       <StackItem isFilled>
-        {/* PF gap: no pf-v6-u-background-color-100 equivalent in v6 — remove when added */}
-        <div
-          ref={editorContainerRef}
-          data-testid="yaml-editor-container"
-          style={{ background: 'var(--pf-t--global--background--color--primary--default)' }}
-        >
-          <DashboardCodeEditor
-            code={yamlContent}
-            isReadOnly
-            isLanguageLabelVisible
-            language={Language.yaml}
-            height={isFullScreen ? '100%' : undefined}
-            codeEditorHeight={isFullScreen ? 'calc(100vh - 66px)' : '500px'}
-            testId="yaml-code-editor"
-            customControls={customControls}
-          />
+        <div ref={editorContainerRef} data-testid="yaml-editor-container">
+          <PageSection
+            component="div"
+            hasBodyWrapper={false}
+            padding={{ default: 'noPadding' }}
+            isPlain={!isFullScreen}
+            isNoPlainOnGlass={isFullScreen}
+            className={isFullScreen ? 'pf-v6-u-h-100' : undefined}
+          >
+            <DashboardCodeEditor
+              code={yamlContent}
+              isReadOnly
+              isLanguageLabelVisible
+              language={Language.yaml}
+              hasDefaultWrapperStyles={false}
+              codeEditorHeight={isFullScreen ? 'calc(100vh - 66px)' : '500px'}
+              testId="yaml-code-editor"
+              customControls={customControls}
+            />
+          </PageSection>
         </div>
       </StackItem>
     </Stack>

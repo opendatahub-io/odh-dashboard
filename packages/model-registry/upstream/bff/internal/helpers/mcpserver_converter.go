@@ -24,7 +24,7 @@ func ConvertToMCPServer(metadata *models.McpRuntimeMetadata, opts ConversionOpti
 	}
 
 	cr := &models.MCPServer{
-		APIVersion: "mcp.x-k8s.io/v1alpha1",
+		APIVersion: "mcp.x-k8s.io/v1",
 		Kind:       "MCPServer",
 		Metadata: models.MCPMetadata{
 			Name: opts.Name,

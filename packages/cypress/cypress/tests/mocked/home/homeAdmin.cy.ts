@@ -49,6 +49,15 @@ describe('Home page Admin section', () => {
     homeAdminSection.find().should('not.exist');
   });
 
+  it('the enable your team card should opt into the glass surface', () => {
+    asProductAdminUser();
+    homePage.initHomeIntercepts();
+    homePage.visit();
+    const homeAdminSection = homePage.getHomeAdminSection();
+    homeAdminSection.find().scrollIntoView();
+    homeAdminSection.findSectionCard().should('have.class', 'pf-m-glass');
+  });
+
   it('should hide notebook images card when not available', () => {
     asProductAdminUser();
     homePage.initHomeIntercepts({ disableBYONImageStream: true });
