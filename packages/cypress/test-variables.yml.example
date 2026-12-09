@@ -48,3 +48,16 @@ MAAS_URL: https://maas.apps.your-cluster.com
 MAAS_API_KEY: your-api-key-here
 MAAS_GENERATION_MODEL_ID: your-generation-model-id
 MAAS_EMBEDDING_MODEL_ID: your-embedding-model-id
+
+# Optional AutoRAG externally managed vector providers. AutoRAG E2E creates only
+# the dashboard connection Secret from these values; it never provisions Milvus or
+# Neo4j. Each provider's live tests are skipped independently when required values
+# are absent.
+AUTORAG_MILVUS_URI: ''
+AUTORAG_MILVUS_TOKEN: ''
+AUTORAG_MILVUS_CA_CERT: ''
+AUTORAG_NEO4J_URI: ''
+AUTORAG_NEO4J_USERNAME: ''
+AUTORAG_NEO4J_PASSWORD: ''
+AUTORAG_NEO4J_DATABASE: ''
+AUTORAG_NEO4J_CA_CERT: ''

@@ -14,10 +14,16 @@ import {
   Flex,
   FlexItem,
   Label,
+  MenuToggle,
   Skeleton,
   Tooltip,
 } from '@patternfly/react-core';
-import { ColumnsIcon, ExclamationCircleIcon, StarIcon } from '@patternfly/react-icons';
+import {
+  ColumnsIcon,
+  EllipsisVIcon,
+  ExclamationCircleIcon,
+  StarIcon,
+} from '@patternfly/react-icons';
 import {
   ActionsColumn,
   InnerScrollContainer,
@@ -1313,6 +1319,20 @@ function AutoragLeaderboard({
                     }`}
                   >
                     <ActionsColumn
+                      actionsToggle={({ onToggle, isOpen, isDisabled, toggleRef }) => (
+                        <MenuToggle
+                          ref={toggleRef}
+                          variant="plain"
+                          aria-label="Kebab toggle"
+                          icon={<EllipsisVIcon />}
+                          isExpanded={isOpen}
+                          isDisabled={isDisabled}
+                          data-testid={`leaderboard-actions-toggle-${
+                            entry.rank ?? `unranked-${entry.patternKey}`
+                          }`}
+                          onClick={(event) => onToggle(event)}
+                        />
+                      )}
                       items={[
                         /* eslint-disable @typescript-eslint/no-unnecessary-condition */
                         ...(onTryPattern

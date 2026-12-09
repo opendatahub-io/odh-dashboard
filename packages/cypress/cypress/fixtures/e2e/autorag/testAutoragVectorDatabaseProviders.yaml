@@ -1,0 +1,11 @@
+projectNamePrefix: 'cy-e2e-autorag-provider'
+dspaSecretName: dashboard-dspa-secret
+s3SecretName: ods-ci-ds-pipelines
+maasSecretName: cy-maas-secret
+vectorDbSecretName: cy-vector-db-secret
+runName: autorag-provider-run
+runDescription: 'E2E test for AutoRAG vector database provider coverage'
+documentFile: autorag-test-document.txt
+evaluationFile: autorag-evaluation-data.json
+awsBucket: BUCKET_2
+maxRagPatterns: 5

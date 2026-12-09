@@ -1,0 +1,7 @@
+[
+  {
+    "question": "What does the AutoRAG audio fixture represent?",
+    "correct_answers": ["A supported audio knowledge input."],
+    "correct_answer_document_keys": ["autorag-test-audio.wav"]
+  }
+]

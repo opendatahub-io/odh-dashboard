@@ -79,6 +79,14 @@ class AutoragConfigurePage {
     return cy.findByTestId('autorag-next-button');
   }
 
+  findCancelButton() {
+    return cy.findByTestId('autorag-cancel-button');
+  }
+
+  findBackButton() {
+    return cy.findByTestId('autorag-back-button');
+  }
+
   findConfigureStepSubtitle() {
     return cy.findByTestId('configure-step-subtitle');
   }
@@ -98,6 +106,10 @@ class AutoragConfigurePage {
 
   findUploadFileInput() {
     return cy.findByTestId('autorag-upload-file-input');
+  }
+
+  findKnowledgeUploadZone() {
+    return cy.findByTestId('knowledge-upload-zone');
   }
 
   findUploadSpinner() {
@@ -149,6 +161,14 @@ class AutoragConfigurePage {
     return this.findModelRowOnCurrentPage(modelType, modelId).findByRole('checkbox');
   }
 
+  findSelectAllModelsCheckbox(modelType: 'llm' | 'embedding') {
+    return this.findModelTable(modelType).find('thead input[type="checkbox"]');
+  }
+
+  findModelNameHeader(modelType: 'llm' | 'embedding') {
+    return this.findModelTable(modelType).find('thead th').eq(1);
+  }
+
   findModelPagination(modelType: 'llm' | 'embedding') {
     return cy.findByTestId(`${modelType}-pagination`);
   }
@@ -194,12 +214,20 @@ class AutoragConfigurePage {
     return cy.findByTestId('add-pgvector-connection-option');
   }
 
+  findAddMilvusConnectionOption() {
+    return cy.findByTestId('add-milvus-connection-option');
+  }
+
   findAddNeo4jConnectionOption() {
     return cy.findByTestId('add-neo4j-connection-option');
   }
 
-  findPgvectorConnectionNameInput() {
+  findVectorDbConnectionNameInput() {
     return cy.findByTestId('vector-db-connection-name');
+  }
+
+  findPgvectorConnectionNameInput() {
+    return this.findVectorDbConnectionNameInput();
   }
 
   findPgvectorInput(field: 'host' | 'port' | 'db' | 'user' | 'password') {
@@ -210,9 +238,25 @@ class AutoragConfigurePage {
     return cy.findByTestId('modal-submit-button');
   }
 
+  findVectorDbProvider(provider: 'milvus' | 'pgvector' | 'neo4j') {
+    return cy.findByTestId(`vector-db-provider-${provider}`);
+  }
+
+  findMilvusInput(field: 'uri' | 'token' | 'ca-cert') {
+    return cy.findByTestId(`milvus-${field}-input`);
+  }
+
+  findNeo4jInput(field: 'uri' | 'username' | 'password' | 'database' | 'ca-cert') {
+    return cy.findByTestId(`neo4j-${field}-input`);
+  }
+
   // Step 2 - Optimization
   findOptimizationMetricSelect() {
     return cy.findByTestId('optimization-metric-select');
+  }
+
+  findPresetRadio(preset: string) {
+    return cy.findByTestId(`preset-radio-${preset}`);
   }
 
   findMetricOption(value: string) {
@@ -225,6 +269,10 @@ class AutoragConfigurePage {
 
   findMaxRagPatternsInputField() {
     return this.findMaxRagPatternsInput().find('input');
+  }
+
+  findMaxRagPatternsError() {
+    return cy.findByTestId('max-rag-patterns-error');
   }
 
   // Step 2 - Experiment settings
@@ -256,6 +304,10 @@ class AutoragConfigurePage {
     return cy.findByTestId('evaluation-file-selector').find('input[type="file"]');
   }
 
+  findEvaluationUploadZone() {
+    return cy.findByTestId('evaluation-upload-zone');
+  }
+
   // Evaluation file selector (text input showing the selected file key)
   findEvaluationFileValue() {
     return cy.findByTestId('evaluation-file-selector').find('input[readonly]');
@@ -263,6 +315,10 @@ class AutoragConfigurePage {
 
   findEvaluationFileClearButton() {
     return cy.findByTestId('evaluation-file-selector').findByRole('button', { name: 'Clear file' });
+  }
+
+  findEvaluationFileS3BrowseButton() {
+    return cy.findByTestId('evaluation-file-selector').findByRole('button', { name: /S3/i });
   }
 
   // Evaluation file creator modal
@@ -297,6 +353,18 @@ class AutoragConfigurePage {
   // Uploaded file table
   findUploadedFileCell() {
     return cy.findByTestId('uploaded-file-cell');
+  }
+
+  findUploadedFileActionsToggle() {
+    return cy.findByTestId('uploaded-file-actions-toggle');
+  }
+
+  findRemoveUploadedFileAction() {
+    return cy.findByTestId('remove-uploaded-file-action');
+  }
+
+  findReplaceUploadedFileAction() {
+    return cy.findByTestId('replace-uploaded-file-action');
   }
 
   // Submit
