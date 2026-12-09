@@ -272,7 +272,7 @@ func TestUpdateConnectionHandlerCredentialsOnlyRefreshesMetadata(t *testing.T) {
 	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
 
 	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, map[string]any{"name": "warehouse"}, patchedBody)
+	require.Equal(t, map[string]any{"properties": map[string]any{}}, patchedBody)
 	require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecret)
 	var envelope ConnectionResponse
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))

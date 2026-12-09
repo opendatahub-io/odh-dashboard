@@ -167,8 +167,10 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 	if request.Credentials != nil && len(patch) == 0 {
 		// Credentials-only updates still need an upstream connection PATCH so DCH
 		// advances metadata.updated_at. The UI uses that timestamp to mark the old
-		// verification result stale. DCH preserves status on connection updates.
-		patch["name"] = current.Resource.Name
+		// verification result stale. Use an empty properties merge patch as a
+		// metadata touch: it leaves existing properties unchanged and avoids
+		// replaying any previously read connection fields.
+		patch["properties"] = map[string]any{}
 	}
 
 	apiURL := app.config.DataConnectHubAPIURL
