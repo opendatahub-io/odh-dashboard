@@ -24,7 +24,11 @@ import { ApiKeyColumn } from '~/app/pages/keys-and-subs/apiKeys/allKeys/columns'
 import CreateApiKeyModal from '~/app/pages/keys-and-subs/apiKeys/CreateApiKeyModal';
 import AccessDetailsModal from '~/app/pages/keys-and-subs/apiKeys/AccessDetailsModal';
 import RevokeApiKeyModal from '~/app/pages/keys-and-subs/apiKeys/RevokeApiKeyModal';
-import { ApiKeyCreateInitiatedFrom, ApiKeyRevokeInitiatedFrom } from '~/app/types/event-tracking';
+import {
+  ApiKeyAccessModalInitiatedFrom,
+  ApiKeyCreateInitiatedFrom,
+  ApiKeyRevokeInitiatedFrom,
+} from '~/app/types/event-tracking';
 
 const subscriptionApiKeyColumns: ApiKeyColumn[] = [
   {
@@ -162,6 +166,7 @@ const MySubscriptionsApiKeyTable: React.FC<MySubscriptionsApiKeyTableProps> = ({
         <AccessDetailsModal
           apiKey={accessDetailsApiKey}
           subscription={subscription}
+          initiatedFrom={ApiKeyAccessModalInitiatedFrom.MODEL_ROW}
           onClose={() => setAccessDetailsApiKey(undefined)}
         />
       )}

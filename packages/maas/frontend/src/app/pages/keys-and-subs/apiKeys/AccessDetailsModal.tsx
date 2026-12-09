@@ -28,6 +28,7 @@ import {
   Stack,
   StackItem,
 } from '@patternfly/react-core';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { APIOptions, FetchStateCallbackPromise, NotReadyError, useFetchState } from 'mod-arch-core';
 import FieldGroupHelpLabelIcon from '@odh-dashboard/ui-core/components/FieldGroupHelpLabelIcon';
 import { getMaaSModelsList } from '~/app/api/maas-models';
@@ -35,6 +36,17 @@ import { MaaSModel } from '~/app/types/maas-model';
 import { APIKey } from '~/app/types/api-key';
 import { ModelRefInfo, UserSubscription } from '~/app/types/subscriptions';
 import { useKeysAndSubsContext } from '~/app/context/KeysAndSubsContext';
+import {
+  ApiKeyAccessDetailCopiedField,
+  ApiKeyAccessDetailCopiedProperties,
+  ApiKeyAccessInitiatedFrom,
+  ApiKeyAccessModalClosedProperties,
+  ApiKeyAccessModalClosedVia,
+  ApiKeyAccessModalInitiatedFrom,
+  ApiKeyAccessModalViewedProperties,
+  ApiKeyAccessModelSelectedProperties,
+  MaaSEvents,
+} from '~/app/types/event-tracking';
 import { getUserSubscription } from '~/app/api/subscriptions';
 import {
   buildApiKeyUsageExample,
@@ -67,6 +79,8 @@ type AccessDetailsModalProps = {
   apiKey: APIKey;
   /** Individually loaded subscription for the key, when the caller already has it. */
   subscription?: UserSubscription;
+  /** Where the modal was opened from (used for event tracking). */
+  initiatedFrom: ApiKeyAccessModalInitiatedFrom;
   onClose: () => void;
 };
 
@@ -78,12 +92,45 @@ type AccessDetailsModalProps = {
 const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
   apiKey,
   subscription: subscriptionProp,
+  initiatedFrom,
   onClose,
 }) => {
+  const trackEvent = useTrackEvent();
   const { subscriptions, subscriptionsLoaded } = useKeysAndSubsContext();
   const [isModelSelectOpen, setIsModelSelectOpen] = React.useState(false);
   const [selectedModel, setSelectedModel] = React.useState<string | undefined>(undefined);
   const [copied, setCopied] = React.useState(false);
+  const openedAtRef = React.useRef(Date.now());
+  const closedTrackedRef = React.useRef(false);
+  const hasCopiedDetailRef = React.useRef(false);
+  const viewedTrackedRef = React.useRef(false);
+
+  const fireModalClosed = (closedVia: ApiKeyAccessModalClosedVia) => {
+    if (closedTrackedRef.current) {
+      return;
+    }
+    closedTrackedRef.current = true;
+    trackEvent(MaaSEvents.API_KEY_ACCESS_MODAL_CLOSED, {
+      closedVia,
+      confirmationChecked: false,
+      keyCopied: hasCopiedDetailRef.current,
+      detailsExpanded: true,
+      secondsOpen: Math.round((Date.now() - openedAtRef.current) / 1000),
+    } satisfies ApiKeyAccessModalClosedProperties);
+  };
+
+  const fireDetailCopied = (copiedField: ApiKeyAccessDetailCopiedField) => {
+    hasCopiedDetailRef.current = true;
+    trackEvent(MaaSEvents.API_KEY_ACCESS_DETAIL_COPIED, {
+      copied: copiedField,
+      initiatedFrom: ApiKeyAccessInitiatedFrom.ACCESS_MODAL,
+    } satisfies ApiKeyAccessDetailCopiedProperties);
+  };
+
+  const handleClose = () => {
+    fireModalClosed(ApiKeyAccessModalClosedVia.CLOSE_BUTTON);
+    onClose();
+  };
 
   // Prefer the individually loaded subscription (which is not filtered to the
   // viewer's My Subscriptions view); fall back to the context list, and lazily
@@ -117,6 +164,20 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
   );
 
   const subscription = subscriptionProp ?? contextSubscription ?? fetchedSubscription;
+
+  const modelCount = subscription?.model_refs.length ?? 0;
+  const hasMultipleModels = modelCount > 1;
+
+  // Track the modal view once the subscription model count is known (or immediately when it is).
+  React.useEffect(() => {
+    if ((subscriptionProp || subscriptionsLoaded) && !viewedTrackedRef.current) {
+      viewedTrackedRef.current = true;
+      trackEvent(MaaSEvents.API_KEY_ACCESS_MODAL_VIEWED, {
+        initiatedFrom,
+        hasMultipleModels,
+      } satisfies ApiKeyAccessModalViewedProperties);
+    }
+  }, [subscriptionProp, subscriptionsLoaded, hasMultipleModels, initiatedFrom, trackEvent]);
 
   const availableModelOptions = React.useMemo(
     () =>
@@ -177,11 +238,16 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
     '—';
   const subscriptionIdValue = subscription?.subscription_id_header ?? apiKey.subscription;
 
+  const handleUsageExampleCopy = () => {
+    hasCopiedDetailRef.current = true;
+    fireDetailCopied(ApiKeyAccessDetailCopiedField.USAGE_EXAMPLE);
+  };
+
   return (
     <Modal
       variant="medium"
       isOpen
-      onClose={onClose}
+      onClose={handleClose}
       aria-label="API key access details"
       data-testid="api-key-access-details-modal"
     >
@@ -259,6 +325,7 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
                   id="access-details-base-url"
                   label="Base URL"
                   value={baseUrl}
+                  onCopy={() => fireDetailCopied(ApiKeyAccessDetailCopiedField.BASE_URL)}
                   labelHelp={
                     <FieldGroupHelpLabelIcon
                       buttonTestId="access-details-base-url-help-icon"
@@ -272,6 +339,7 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
                   id="access-details-subscription-id"
                   label="Subscription ID"
                   value={subscriptionIdValue}
+                  onCopy={() => fireDetailCopied(ApiKeyAccessDetailCopiedField.SUBSCRIPTION_ID)}
                 />
               )}
               {subscription && (
@@ -291,8 +359,13 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
                     onOpenChange={setIsModelSelectOpen}
                     selected={effectiveSelectedModel}
                     onSelect={(_event, value) => {
-                      if (typeof value === 'string') {
+                      if (typeof value === 'string' && value !== effectiveSelectedModel) {
                         setSelectedModel(value);
+                        trackEvent(MaaSEvents.API_KEY_ACCESS_MODEL_SELECTED, {
+                          hasMultipleModels,
+                          modelCount,
+                          initiatedFrom: ApiKeyAccessInitiatedFrom.ACCESS_MODAL,
+                        } satisfies ApiKeyAccessModelSelectedProperties);
                       }
                       setIsModelSelectOpen(false);
                     }}
@@ -328,6 +401,7 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
                   id="access-details-model-id"
                   label="Model ID"
                   value={modelId}
+                  onCopy={() => fireDetailCopied(ApiKeyAccessDetailCopiedField.MODEL_ID)}
                 />
               )}
               {subscription &&
@@ -358,7 +432,10 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
                           onClick={() => {
                             void navigator.clipboard
                               .writeText(usageExample)
-                              .then(() => setCopied(true))
+                              .then(() => {
+                                setCopied(true);
+                                handleUsageExampleCopy();
+                              })
                               .catch(() => undefined);
                           }}
                           onTooltipHidden={() => setCopied(false)}
@@ -410,7 +487,12 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
         </Stack>
       </ModalBody>
       <ModalFooter>
-        <Button key="close" variant="primary" onClick={onClose} data-testid="access-details-close">
+        <Button
+          key="close"
+          variant="primary"
+          onClick={handleClose}
+          data-testid="access-details-close"
+        >
           Close
         </Button>
       </ModalFooter>

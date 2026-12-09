@@ -34,6 +34,11 @@ export const MaaSEvents = {
   API_KEY_CREATED: 'API Key Created',
   API_KEY_CREATION_SUBSCRIPTION_BROWSED: 'API Key Creation Subscription Browsed',
   API_KEY_COPIED: 'API Key Copied',
+  API_KEY_ACCESS_MODAL_VIEWED: 'API Key Access Modal Viewed',
+  API_KEY_ACCESS_DETAILS_TOGGLED: 'API Key Access Details Toggled',
+  API_KEY_ACCESS_DETAIL_COPIED: 'API Key Access Detail Copied',
+  API_KEY_ACCESS_MODEL_SELECTED: 'API Key Access Model Selected',
+  API_KEY_ACCESS_MODAL_CLOSED: 'API Key Access Modal Closed',
   API_KEY_REVOKED: 'API Key Revoked',
   API_KEYS_BULK_REVOKED: 'API Keys Bulk Revoked',
   MY_SUBSCRIPTIONS_GROUPBY_CHANGED: 'My Subscriptions GroupBy Changed',
@@ -619,6 +624,33 @@ export enum ApiKeyBulkRevokeMode {
   ALL_FOR_USER = 'all_for_user',
 }
 
+/** Where the API key access details (View) modal was opened from. */
+export enum ApiKeyAccessModalInitiatedFrom {
+  ACCESS_COLUMN = 'access-column',
+  MODEL_ROW = 'model-row',
+  KEBAB_MENU = 'kebab-menu',
+}
+
+/** Which access detail field was copied. */
+export enum ApiKeyAccessDetailCopiedField {
+  BASE_URL = 'baseUrl',
+  USAGE_EXAMPLE = 'usageExample',
+  DOCS_URL = 'docsUrl',
+  SUBSCRIPTION_ID = 'subscriptionId',
+  MODEL_ID = 'modelId',
+}
+
+/** Which surface the access details interaction happened in. */
+export enum ApiKeyAccessInitiatedFrom {
+  KEY_CREATED = 'key-created',
+  ACCESS_MODAL = 'access-modal',
+}
+
+/** How the access modal was dismissed. */
+export enum ApiKeyAccessModalClosedVia {
+  CLOSE_BUTTON = 'close-button',
+}
+
 export enum MySubscriptionsGrouping {
   SUBSCRIPTION = 'subscription',
   MODEL = 'model',
@@ -654,6 +686,34 @@ export type ApiKeyCreationSubscriptionBrowsedProperties = {
 export type ApiKeyCopiedProperties = {
   copied: boolean;
   initiatedFrom: ApiKeyCreateInitiatedFrom;
+};
+
+export type ApiKeyAccessModalViewedProperties = {
+  initiatedFrom: ApiKeyAccessModalInitiatedFrom;
+  hasMultipleModels: boolean;
+};
+
+export type ApiKeyAccessDetailsToggledProperties = {
+  isExpanded: boolean;
+};
+
+export type ApiKeyAccessDetailCopiedProperties = {
+  copied: ApiKeyAccessDetailCopiedField;
+  initiatedFrom: ApiKeyAccessInitiatedFrom;
+};
+
+export type ApiKeyAccessModelSelectedProperties = {
+  hasMultipleModels: boolean;
+  modelCount: number;
+  initiatedFrom: ApiKeyAccessInitiatedFrom;
+};
+
+export type ApiKeyAccessModalClosedProperties = {
+  closedVia: ApiKeyAccessModalClosedVia;
+  confirmationChecked: boolean;
+  keyCopied: boolean;
+  detailsExpanded: boolean;
+  secondsOpen: number;
 };
 
 export type ApiKeyRevokedProperties = {
