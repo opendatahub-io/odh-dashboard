@@ -84,10 +84,10 @@ const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
     useContextExperimentArchivedOrDeleted(experiment);
 
   const { status: modelRegistryAvailable } = useIsAreaAvailable(SupportedArea.MODEL_REGISTRY);
-  const [mlmdData] = useFetchRunArtifact(
+  const { data: runArtifacts } = useFetchRunArtifact(
     loadModelRegistration && modelRegistryAvailable ? run.run_id : undefined,
   );
-  const isRegistered = isPipelineRunRegistered(mlmdData);
+  const isRegistered = isPipelineRunRegistered(runArtifacts);
   const [searchParams] = useSearchParams();
   const handleRunGroupClick = React.useCallback(() => {
     if (!experiment) {
