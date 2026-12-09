@@ -249,7 +249,10 @@ describe('MaaS Governance Page / Overview Tab', () => {
     overviewTabPage.expandModelRow('llama-3-70b-instruct', 'maas-models');
     overviewTabPage
       .findModelRowRoot('llama-3-70b-instruct', 'maas-models')
-      .should('contain.text', 'No authorization policies')
+      .should(
+        'contain.text',
+        'To authorize users to access this model, create and assign an authorization policy.',
+      )
       .and('contain.text', 'Enterprise Multi-Group Llama');
 
     // Expand the single subscription within Llama row (no "Expand all" since only 1)
@@ -261,19 +264,11 @@ describe('MaaS Governance Page / Overview Tab', () => {
     overviewTabPage
       .findModelRowRoot('llama-3-70b-instruct', 'maas-models')
       .should('contain.text', 'Token rate limit');
-    overviewTabPage
-      .findShowMoreGroupsInRow('llama-3-70b-instruct', 'maas-models')
-      .should('contain.text', '4 more');
-    overviewTabPage.findShowMoreGroupsInRow('llama-3-70b-instruct', 'maas-models').click();
+    // All groups are displayed as chips without overflow controls
     overviewTabPage
       .findModelRowRoot('llama-3-70b-instruct', 'maas-models')
       .contains('interns')
       .should('be.visible');
-    overviewTabPage
-      .findShowLessGroupsInRow('llama-3-70b-instruct', 'maas-models')
-      .should('contain.text', 'Show less');
-    overviewTabPage.findShowLessGroupsInRow('llama-3-70b-instruct', 'maas-models').click();
-    overviewTabPage.findShowMoreGroupsInRow('llama-3-70b-instruct', 'maas-models').should('exist');
 
     // Expand primary Granite row (maas-models) without expanding the sandbox duplicate
     overviewTabPage.expandModelRow('granite-3-8b-instruct', 'maas-models');

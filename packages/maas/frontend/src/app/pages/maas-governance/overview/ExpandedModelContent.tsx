@@ -54,9 +54,15 @@ import {
   MaaSSettingsDetailsViewedProperties,
   MaaSResourceDeletedProperties,
   EventTrackingEditSource,
+  EventTrackingPopoverType,
+  MaaSGovernanceStatusPopoverViewedProperties,
+  convertStringToPopoverViewedStatus,
 } from '~/app/types/event-tracking';
 import DeleteSubscriptionModal from '~/app/pages/subscriptions/DeleteSubscriptionModal';
 import DeleteAuthPolicyModal from '~/app/pages/auth-policies/DeleteAuthPolicyModal';
+import PhaseLabel from '~/app/shared/Phase/PhaseLabel';
+import { PhaseLabelLocation, PhaseResourceType } from '~/app/utilities/phaseLabelUtils';
+import { useGovernanceResourceAffectedModels } from '~/app/hooks/useGovernanceAffectedModels';
 import { hasHighlightedGroup } from './utils';
 
 const buildLinkState = (returnTo: string) => ({
@@ -195,22 +201,20 @@ const SectionHeader: React.FC<SectionHeaderProps> = ({
     className="pf-m-align-items-center pf-m-gap-md pf-v6-u-mb-sm"
   >
     {showToggle && (
-      <div style={{ display: 'contents' }}>
-        <Button
-          id={`variation-v3-${section}-expand-toggle-${modelId}`}
-          data-testid={`variation-v3-${section}-expand-toggle-${modelId}`}
-          variant="plain"
-          aria-label={allExpanded ? 'Collapse all' : 'Expand all'}
-          aria-expanded={allExpanded}
-          className={`pf-v6-u-ml-md${allExpanded ? ' pf-m-expanded' : ''}`}
-          onClick={onToggleAll}
-          icon={
-            <div className="pf-v6-c-table__toggle-icon">
-              {allExpanded ? <RhMicronsCaretUpIcon /> : <RhMicronsCaretDownIcon />}
-            </div>
-          }
-        />
-      </div>
+      <Button
+        id={`variation-v3-${section}-expand-toggle-${modelId}`}
+        data-testid={`variation-v3-${section}-expand-toggle-${modelId}`}
+        variant="plain"
+        aria-label={allExpanded ? 'Collapse all' : 'Expand all'}
+        aria-expanded={allExpanded}
+        className={`pf-v6-u-ml-md${allExpanded ? ' pf-m-expanded' : ''}`}
+        onClick={onToggleAll}
+        icon={
+          <div className="pf-v6-c-table__toggle-icon">
+            {allExpanded ? <RhMicronsCaretUpIcon /> : <RhMicronsCaretDownIcon />}
+          </div>
+        }
+      />
     )}
     <Title
       id={`variation-v3-${section}-title-${modelId}`}
@@ -290,6 +294,78 @@ type SubscriptionsSectionProps = {
   setDeleteSubscription: (subscription: ModelOverviewSubscription) => void;
 };
 
+const SubscriptionPhaseLabel: React.FC<{
+  subscription: ModelOverviewSubscription;
+  returnTo: string;
+}> = ({ subscription, returnTo }) => {
+  const { affectedModels, overviewLoaded } = useGovernanceResourceAffectedModels(
+    subscription.name,
+    subscription.phase,
+    PhaseResourceType.SUBSCRIPTION,
+  );
+  const trackEvent = useTrackEvent();
+  return (
+    <PhaseLabel
+      phase={subscription.phase}
+      resourceType={PhaseResourceType.SUBSCRIPTION}
+      statusMessage={subscription.statusMessage}
+      reason={subscription.reason}
+      status={subscription.status}
+      conditionType={subscription.conditionType}
+      lastTransitionTime={subscription.lastTransitionTime}
+      resourceName={subscription.displayName ?? subscription.name}
+      resourceUrl={getSubscriptionViewUrl(subscription.name)}
+      returnTo={returnTo}
+      affectedModels={affectedModels}
+      overviewLoaded={overviewLoaded}
+      hideSubtext
+      onClick={() => {
+        trackEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
+          popoverType: EventTrackingPopoverType.STATUS,
+          status: convertStringToPopoverViewedStatus(subscription.phase),
+          location: PhaseLabelLocation.OVERVIEW,
+        } satisfies MaaSGovernanceStatusPopoverViewedProperties);
+      }}
+    />
+  );
+};
+
+const PolicyPhaseLabel: React.FC<{ policy: ModelOverviewPolicy; returnTo: string }> = ({
+  policy,
+  returnTo,
+}) => {
+  const { affectedModels, overviewLoaded } = useGovernanceResourceAffectedModels(
+    policy.name,
+    policy.phase,
+    PhaseResourceType.AUTHPOLICY,
+  );
+  const trackEvent = useTrackEvent();
+  return (
+    <PhaseLabel
+      phase={policy.phase}
+      resourceType={PhaseResourceType.AUTHPOLICY}
+      statusMessage={policy.statusMessage}
+      reason={policy.reason}
+      status={policy.status}
+      conditionType={policy.conditionType}
+      lastTransitionTime={policy.lastTransitionTime}
+      resourceName={policy.displayName ?? policy.name}
+      resourceUrl={getAuthPolicyViewUrl(policy.name)}
+      returnTo={returnTo}
+      affectedModels={affectedModels}
+      overviewLoaded={overviewLoaded}
+      hideSubtext
+      onClick={() => {
+        trackEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
+          popoverType: EventTrackingPopoverType.STATUS,
+          status: convertStringToPopoverViewedStatus(policy.phase),
+          location: PhaseLabelLocation.OVERVIEW,
+        } satisfies MaaSGovernanceStatusPopoverViewedProperties);
+      }}
+    />
+  );
+};
+
 const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
   modelId,
   subscriptions,
@@ -351,7 +427,6 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
             );
             const headingId = `variation-v3-heading-${modelId}-subscription-${index}`;
             const contentId = `variation-v3-content-${modelId}-subscription-${index}`;
-            const phaseId = `variation-v3-phase-${modelId}-subscription-${index}`;
             const actionToggleId = `variation-v3-actions-menu-${modelId}-subscription-${index}-toggle`;
             const subscriptionTokenLimits =
               sub.unlimited === true ? 'Unlimited' : formatTokenLimits(sub.tokenRateLimits ?? []);
@@ -400,9 +475,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                           </Link>
                         </DataListCell>
                         <DataListCell isFilled={false}>
-                          <Label id={phaseId} status="success" variant="outline" isCompact>
-                            {sub.phase ?? 'Ready'}
-                          </Label>
+                          <SubscriptionPhaseLabel subscription={sub} returnTo={returnTo} />
                         </DataListCell>
                         <DataListCell isFilled={false} className="pf-v6-c-data-list__item-action">
                           <EntryActions
@@ -603,7 +676,6 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
             );
             const headingId = `variation-v3-heading-${modelId}-policy-${index}`;
             const contentId = `variation-v3-content-${modelId}-policy-${index}`;
-            const phaseId = `variation-v3-phase-${modelId}-policy-${index}`;
             const actionToggleId = `variation-v3-actions-menu-${modelId}-policy-${index}-toggle`;
 
             return (
@@ -649,9 +721,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                           </Link>
                         </DataListCell>
                         <DataListCell isFilled={false}>
-                          <Label id={phaseId} status="success" variant="outline" isCompact>
-                            {policy.phase ?? 'Ready'}
-                          </Label>
+                          <PolicyPhaseLabel policy={policy} returnTo={returnTo} />
                         </DataListCell>
                         <DataListCell isFilled={false} className="pf-v6-c-data-list__item-action">
                           <EntryActions
@@ -735,6 +805,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
 
 type ExpandedModelContentProps = {
   modelId?: string;
+  modelNamespace?: string;
   subscriptions: Array<ModelOverviewSubscription & { modelRefs?: ModelSubscriptionRef[] }>;
   policies: ModelOverviewPolicy[];
   returnTo: string;
@@ -746,6 +817,7 @@ type DeleteTarget<T> = { resource: T; token: number };
 
 const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
   modelId = 'test-model',
+  modelNamespace,
   subscriptions,
   policies,
   returnTo,
@@ -761,6 +833,8 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
     React.useState<DeleteTarget<ModelOverviewSubscription>>();
   const [deletePolicy, setDeletePolicy] = React.useState<DeleteTarget<ModelOverviewPolicy>>();
   const nextDeleteToken = React.useRef(0);
+
+  const scopeId = modelNamespace ? `${modelId}-${modelNamespace}` : modelId;
 
   const toggleSub = React.useCallback(
     (name: string) => setExpandedSubs((prev) => toggleExpandedItem(prev, name)),
@@ -826,14 +900,14 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
 
   return (
     <>
-      <Grid id={`variation-v3-columns-${modelId}-grid`} hasGutter={false}>
+      <Grid id={`variation-v3-columns-${scopeId}-grid`} hasGutter={false}>
         <GridItem
           span={6}
           className="pf-v6-u-pr-md"
-          id={`variation-v3-columns-${modelId}-subscriptions-column`}
+          id={`variation-v3-columns-${scopeId}-subscriptions-column`}
         >
           <SubscriptionsSection
-            modelId={modelId}
+            modelId={scopeId}
             subscriptions={subscriptions}
             expandedSubs={expandedSubs}
             onToggleSub={toggleSub}
@@ -847,24 +921,24 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
             setDeleteSubscription={openDeleteSubscription}
           />
         </GridItem>
-        <GridItem span={6} id={`variation-v3-columns-${modelId}-policies-column`}>
+        <GridItem span={6} id={`variation-v3-columns-${scopeId}-policies-column`}>
           <Flex
-            id={`variation-v3-columns-${modelId}-policies-layout`}
+            id={`variation-v3-columns-${scopeId}-policies-layout`}
             className="pf-v6-u-h-100"
             alignItems={{ default: 'alignItemsStretch' }}
             gap={{ default: 'gapMd' }}
           >
             <Divider
-              id={`variation-v3-columns-${modelId}-divider`}
+              id={`variation-v3-columns-${scopeId}-divider`}
               className="pf-v6-u-h-100"
               orientation={{ default: 'vertical' }}
             />
             <FlexItem
-              id={`variation-v3-columns-${modelId}-policies-content`}
+              id={`variation-v3-columns-${scopeId}-policies-content`}
               flex={{ default: 'flex_1' }}
             >
               <PoliciesSection
-                modelId={modelId}
+                modelId={scopeId}
                 policies={policies}
                 expandedPolicies={expandedPolicies}
                 onTogglePolicy={togglePolicy}
