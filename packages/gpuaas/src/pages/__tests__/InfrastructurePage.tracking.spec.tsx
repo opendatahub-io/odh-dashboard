@@ -245,6 +245,11 @@ describe('InfrastructurePage - Tracking Events', () => {
 
         expect(screen.getByTestId('infrastructure-workloads')).toBeVisible();
         expect(screen.queryByTestId('infrastructure-tabs')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('infrastructure-workloads-title')).not.toBeInTheDocument();
+        expect(
+          screen.queryByTestId('infrastructure-workloads-description'),
+        ).not.toBeInTheDocument();
+        expect(screen.getByTestId('infrastructure-workloads-refresh')).toBeVisible();
         expect(screen.queryByTestId('cluster-summary')).not.toBeInTheDocument();
         expect(screen.queryByTestId('quota-usage')).not.toBeInTheDocument();
         expect(mockUseInfrastructureMetrics).toHaveBeenCalledWith(false);
@@ -268,6 +273,8 @@ describe('InfrastructurePage - Tracking Events', () => {
       ),
     );
     expect(screen.getByTestId('infrastructure-workloads')).toBeVisible();
+    expect(screen.getByTestId('infrastructure-workloads-title')).toHaveTextContent('Workloads');
+    expect(screen.getByTestId('infrastructure-workloads-description')).toBeVisible();
   });
 
   describe('Infrastructure Data Refresh', () => {

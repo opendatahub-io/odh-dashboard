@@ -416,6 +416,7 @@ const InfrastructurePage: React.FC = () => {
         <InfrastructureWorkloadsSection
           kueueAvailable={isKueueAvailable}
           canAccessAdminMetrics={canAccessAdminTabs}
+          showHeading={showTabNavigation}
         />
       );
     }
