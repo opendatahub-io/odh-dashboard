@@ -44,7 +44,7 @@ describe('AutoML training and validation files E2E', () => {
   scenarios.forEach(({ mode, description }) => {
     it(
       `Can submit an AutoML run using ${description}`,
-      { tags: ['@AutoML', '@AutoMLCI', '@Featureflagged'] },
+      { tags: ['@AutoML', '@Featureflagged'] },
       () => {
         const scenarioUuid = `${uuid}-${mode}-${Cypress.currentRetry}`;
         const scenarioData = {
