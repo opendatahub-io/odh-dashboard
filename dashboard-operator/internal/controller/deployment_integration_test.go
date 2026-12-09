@@ -4,18 +4,116 @@ package controller_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/metadata/labels"
 
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 	ctrlpkg "github.com/opendatahub-io/odh-dashboard/dashboard-operator/internal/controller"
 )
+
+func TestIntegration_ManagedDashboardDeploymentRevertsResourceDrift(t *testing.T) {
+	ctx := context.Background()
+	manifests := createIntegrationManifests(t, nil)
+	overlay := filepath.Join(manifests, "rhoai")
+	require.NoError(t, os.WriteFile(filepath.Join(overlay, "kustomization.yaml"), []byte(`apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - configmap.yaml
+  - deployment.yaml
+`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(overlay, "deployment.yaml"), []byte(`apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rhods-dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rhods-dashboard
+  template:
+    metadata:
+      labels:
+        app: rhods-dashboard
+    spec:
+      containers:
+      - name: dashboard
+        image: registry.example.com/dashboard:latest
+        resources:
+          requests:
+            cpu: 100m
+          limits:
+            memory: 512Mi
+`), 0o644))
+
+	r := newManifestReconciler(manifests)
+	r.Platform = cluster.SelfManagedRhoai
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		Gateway: &v1alpha1.GatewaySpec{Domain: "test.example.com"},
+		Modules: disableAllModulesExcept(),
+	})
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() {
+		deleteDashboard(t)
+		cleanupModuleResources(t)
+	})
+	reconcile(t, r) // Install the Dashboard finalizer before deploying the operands.
+	reconcile(t, r)
+
+	key := types.NamespacedName{Name: rhoaiDashboardName, Namespace: integrationNamespace}
+	getDeployment := func() *appsv1.Deployment {
+		deployment := &appsv1.Deployment{}
+		require.NoError(t, k8sClient.Get(ctx, key, deployment))
+		return deployment
+	}
+	deployment := getDeployment()
+	require.NotContains(t, deployment.Spec.Template.Spec.Containers[0].Resources.Limits, corev1.ResourceCPU)
+	patch := client.RawPatch(types.StrategicMergePatchType, []byte(`{"spec":{"template":{"spec":{"containers":[{"name":"dashboard","resources":{"limits":{"cpu":"1001m"}}}]}}}}`))
+	require.NoError(t, k8sClient.Patch(ctx, deployment, patch, client.FieldOwner(ssaDriftExternalManager)))
+
+	setManaged := func(value string) {
+		live := getDeployment()
+		before := live.DeepCopy()
+		if live.Annotations == nil {
+			live.Annotations = make(map[string]string)
+		}
+		live.Annotations["opendatahub.io/managed"] = value
+		require.NoError(t, k8sClient.Patch(ctx, live, client.MergeFrom(before), client.FieldOwner(ssaDriftExternalManager)))
+	}
+	for _, mode := range []string{"", "false"} {
+		if mode != "" {
+			setManaged(mode)
+		}
+		reconcile(t, r)
+		deployment = getDeployment()
+		require.Equal(t, resource.MustParse("1001m"), *deployment.Spec.Template.Spec.Containers[0].Resources.Limits.Cpu(),
+			"CPU override should survive reconciliation with managed=%q", mode)
+	}
+
+	setManaged("true")
+	reconcile(t, r)
+	deployment = getDeployment()
+	container := deployment.Spec.Template.Spec.Containers[0]
+	require.NotContains(t, container.Resources.Limits, corev1.ResourceCPU,
+		"managed reconciliation should remove the CPU limit omitted from the manifest")
+	assert.Equal(t, resource.MustParse("100m"), *container.Resources.Requests.Cpu())
+	assert.Equal(t, resource.MustParse("512Mi"), *container.Resources.Limits.Memory())
+	assert.Equal(t, "registry.example.com/dashboard:latest", container.Image)
+
+	reconcile(t, r)
+	assert.Equal(t, deployment.Generation, getDeployment().Generation, "a settled reconcile should not change the Deployment spec")
+}
 
 // TestIntegration_DeploysResources verifies that a Managed Dashboard renders and
 // applies the core manifests plus the standalone module Deployments/Services for
