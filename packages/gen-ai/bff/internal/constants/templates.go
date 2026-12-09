@@ -17,9 +17,14 @@ const PythonCodeTemplate = `# OGX Quickstart Script
 # OGX Server:
 #    - Your OGX instance must be running and accessible
 #    - Set the OGX_URL variable to the base URL of your OGX server
+#    - Set the OGX_API_KEY variable to the API key your OGX instance expects.
+#      The default works when auth is disabled; replace it if your instance
+#      requires a key.
 #
 # Model Configuration:
-#    - The selected model (e.g., "llama3.2:3b") must be available in your OGX deployment with the correct API key.
+#    - The selected model (e.g., "llama3.2:3b") must be registered in your OGX
+#      deployment. The script resolves the model name against your instance's
+#      registry automatically; see client.models.list() for the registered ids.
 #
 # Tools (MCP Integration):
 #    - Any tools used must be properly pre-configured in your OGX setup.
@@ -35,6 +40,8 @@ const PythonCodeTemplate = `# OGX Quickstart Script
 #
 # Audio Transcription (ASR):
 #    - Set ASR_MODEL_URL to the URL of your ASR model
+#    - Set ASR_MODEL_API_KEY to the API key your ASR model endpoint expects,
+#      if any (any value works when auth is disabled)
 #    - The model "{{.ASRModel}}" will be used for transcription
 {{- end }}
 {{- if .VisionImage }}
@@ -65,6 +72,7 @@ const PythonCodeTemplate = `# OGX Quickstart Script
 
 # Configuration adjust as needed:
 OGX_URL = ""
+OGX_API_KEY = "unused"  # API key for your OGX instance — replace if it requires one
 # Client configuration — adjust these if you experience timeouts with RAG or large file uploads.
 # timeout: Maximum seconds to wait for a response (default: 600s / 10 minutes).
 # max_retries: Number of automatic retries on transient errors (default: 2).
@@ -72,6 +80,7 @@ MAX_RETRIES = 2
 REQUEST_TIMEOUT = 600.0
 {{- if .ASRModel }}
 ASR_MODEL_URL = ""
+ASR_MODEL_API_KEY = "unused"  # API key for your ASR model endpoint — replace if it requires one
 ASR_MODEL_NAME = "{{.ASRModel}}"
 AUDIO_FILE_PATH = ""  # Path to your audio file (.wav or .mp3)
 {{- end }}
@@ -108,7 +117,7 @@ temperature = {{.Temperature}}
 {{- if .Stream }}
 stream_enabled = True
 {{- end }}
-{{- if .Instructions }}
+{{- if and .Instructions (not .Prompt) }}
 system_instructions = """{{.Instructions}}"""
 {{- end }}
 {{- if .Files }}
@@ -124,13 +133,46 @@ import os
 import requests
 {{- end }}
 
-from openai import OpenAI
+from openai import OpenAI, PermissionDeniedError
 
-client = OpenAI(base_url=f"{OGX_URL}/v1", api_key="unused", max_retries=MAX_RETRIES, timeout=REQUEST_TIMEOUT)
+client = OpenAI(
+    base_url=f"{OGX_URL}/v1",
+    api_key=OGX_API_KEY,
+    max_retries=MAX_RETRIES,
+    timeout=REQUEST_TIMEOUT,
+)
+
+# OGX identifies models as "<provider_id>/<model_id>" (e.g. "my-vllm/<model>").
+# The model name above is the bare model id — resolve it against your OGX
+# instance's registry so it works regardless of the provider you registered
+# the model under. See client.models.list() for the available models.
+# If the key is not allowed to list models (OGX route policies can permit
+# inference while denying /v1/models), skip resolution and use the model
+# name as-is — any problem then surfaces from the inference request itself.
+try:
+    _available_models = [m.id for m in client.models.list()]
+    if model_name not in _available_models:
+        _matching_models = [m for m in _available_models if m.endswith("/" + model_name)]
+        if not _matching_models:
+            raise SystemExit(
+                f"Model '{model_name}' is not registered on your OGX instance. "
+                "Run client.models.list() to see available models and set model_name accordingly."
+            )
+        if len(_matching_models) > 1:
+            raise SystemExit(
+                f"Model '{model_name}' matches multiple registered models: "
+                f"{', '.join(_matching_models)}. Set model_name to the exact id."
+            )
+        model_name = _matching_models[0]
+except PermissionDeniedError:
+    print(
+        "Note: this key is not allowed to list models — using model_name as-is. "
+        "If the request fails, set model_name to the exact registered id."
+    )
 {{- if .ASRModel }}
 
 # --- Audio Transcription ---
-asr_client = OpenAI(base_url=f"{ASR_MODEL_URL}/v1", api_key="unused")
+asr_client = OpenAI(base_url=f"{ASR_MODEL_URL}/v1", api_key=ASR_MODEL_API_KEY)
 with open(AUDIO_FILE_PATH, "rb") as audio_file:
     transcription = asr_client.audio.transcriptions.create(
         model=ASR_MODEL_NAME,
@@ -171,9 +213,27 @@ prompt_variable_values = {
     "{{$key}}": "{{$value}}",
   {{- end }}
 }
-system_instructions = next(m["content"] for m in prompt.format(**prompt_variable_values) if m["role"] == "system")
+_formatted = prompt.format(**prompt_variable_values)
 {{- else }}
-system_instructions = next(m["content"] for m in prompt.format() if m["role"] == "system")
+_formatted = prompt.format()
+{{- end }}
+# Prompts may be plain strings or chat prompts (list of messages).
+# String prompts become the system instructions. For chat prompts, the
+# first system message (if any) becomes the system instructions — the
+# configured instructions are kept when the prompt has none — and the
+# prompt's remaining messages are carried into the request input,
+# followed by the input text.
+if isinstance(_formatted, str):
+    system_instructions = _formatted
+else:
+    _system_messages = [m for m in _formatted if m.get("role") == "system"]
+    system_instructions = (
+        _system_messages[0]["content"] if _system_messages else """{{.Instructions}}""" or None
+    )
+{{- if not .VisionImage }}
+    _prompt_messages = [m for m in _formatted if m.get("role") != "system"]
+    if _prompt_messages:
+        input_text = _prompt_messages + [{"role": "user", "content": input_text}]
 {{- end }}
 {{- end }}
 {{- if and .VectorStore .VectorStore.ID }}
@@ -299,8 +359,11 @@ def _guardrail_check(messages, rails, task, prompt_content):
 {{- end }}
 {{- if and .GuardrailConfig .GuardrailConfig.InputPrompt }}
 
+# A chat prompt may have turned input_text into a list of messages; the
+# guardrail checks the user's actual input (the final user message).
+_guardrail_input = input_text[-1]["content"] if isinstance(input_text, list) else input_text
 _input_result = _guardrail_check(
-    messages=[{"role": "user", "content": input_text}],
+    messages=[{"role": "user", "content": _guardrail_input}],
     rails={"input": {"flows": ["self check input"]}},
     task="self_check_input",
     prompt_content={{printf "%q" .GuardrailConfig.InputPrompt}},

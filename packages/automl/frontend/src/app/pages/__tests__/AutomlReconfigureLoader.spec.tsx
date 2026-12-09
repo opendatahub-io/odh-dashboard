@@ -27,6 +27,24 @@ jest.mock('mod-arch-core', () => ({
   }),
 }));
 
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn().mockReturnValue({ status: false }),
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn().mockReturnValue({
+    projects: [],
+    activeProject: null,
+    selectProject: jest.fn(),
+    status: 'listed',
+  }),
+  WorkingProjectStatusValue: {
+    Loading: 'loading',
+    Listed: 'listed',
+  },
+}));
+
 const mockUsePipelineRunQuery = jest.fn();
 jest.mock('~/app/hooks/usePipelineRunQuery', () => ({
   usePipelineRunQuery: (...args: unknown[]) => mockUsePipelineRunQuery(...args),
@@ -156,6 +174,18 @@ describe('AutomlReconfigureLoader', () => {
     capturedProps = {};
     mockUseParams.mockReturnValue({ namespace: 'test-ns', runId: 'run-123' });
 
+    const { useIsAreaAvailable } = jest.requireMock('@odh-dashboard/plugin-core/areas');
+    const { useWorkingProject } = jest.requireMock(
+      '@odh-dashboard/ui-core/context/WorkingProjectContext',
+    );
+    useIsAreaAvailable.mockReturnValue({ status: false });
+    useWorkingProject.mockReturnValue({
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
+      status: 'listed',
+    });
+
     const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
     useNamespaceSelector.mockReturnValue({
       namespaces: [{ name: 'test-ns' }],
@@ -224,6 +254,39 @@ describe('AutomlReconfigureLoader', () => {
   });
 
   describe('empty states', () => {
+    it('should load reconfigure from a valid UPS project even when the legacy namespace hook has an error', async () => {
+      const { useIsAreaAvailable } = jest.requireMock('@odh-dashboard/plugin-core/areas');
+      const { useWorkingProject } = jest.requireMock(
+        '@odh-dashboard/ui-core/context/WorkingProjectContext',
+      );
+      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
+
+      useIsAreaAvailable.mockReturnValue({ status: true });
+      useWorkingProject.mockReturnValue({
+        projects: [{ name: 'test-ns', displayName: 'Test project' }],
+        activeProject: { name: 'test-ns', displayName: 'Test project' },
+        selectProject: jest.fn(),
+        status: 'listed',
+      });
+      useNamespaceSelector.mockReturnValue({
+        namespaces: [],
+        updatePreferredNamespace: jest.fn(),
+        namespacesLoaded: false,
+        namespacesLoadError: new Error('legacy namespace request failed'),
+      });
+      mockUsePipelineRunQuery.mockReturnValue({
+        data: createMockPipelineRun(),
+        isPending: false,
+        isError: false,
+        error: null,
+      });
+
+      renderPage();
+
+      expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
+      expect(screen.queryByTestId('invalid-project')).not.toBeInTheDocument();
+    });
+
     it('should render InvalidPipelineRun when run ID is not found (404)', () => {
       mockUsePipelineRunQuery.mockReturnValue({
         data: undefined,
@@ -300,6 +363,31 @@ describe('AutomlReconfigureLoader', () => {
   });
 
   describe('passing initialValues to AutomlConfigurePage', () => {
+    it('should pass the UPS route namespace and run ID to the configure page', async () => {
+      const { useIsAreaAvailable } = jest.requireMock('@odh-dashboard/plugin-core/areas');
+      const { useWorkingProject } = jest.requireMock(
+        '@odh-dashboard/ui-core/context/WorkingProjectContext',
+      );
+      useIsAreaAvailable.mockReturnValue({ status: true });
+      useWorkingProject.mockReturnValue({
+        projects: [{ name: 'test-ns' }],
+        activeProject: { name: 'test-ns' },
+        selectProject: jest.fn(),
+        status: 'listed',
+      });
+      mockUsePipelineRunQuery.mockReturnValue({
+        data: createMockPipelineRun(),
+        isPending: false,
+        isError: false,
+        error: null,
+      });
+
+      renderPage();
+
+      expect(await screen.findByTestId('source-run-id')).toHaveTextContent('run-123');
+      expect(capturedProps.sourceRunId).toBe('run-123');
+    });
+
     it('should pass sourceRunId to AutomlConfigurePage', async () => {
       mockUsePipelineRunQuery.mockReturnValue({
         data: createMockPipelineRun(),

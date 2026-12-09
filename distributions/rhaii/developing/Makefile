@@ -63,7 +63,7 @@ endif
 	@TAR=$$(mktemp /tmp/rhaii-dashboard-prebuilt.XXXXXX) || exit 1; trap 'rm -f "$$TAR"' EXIT; \
 	$(CONTAINER_RUNTIME) save docker.io/library/rhaii-dashboard:latest -o "$$TAR" && \
 	kind load image-archive "$$TAR" --name rhaii-tilt
-	@kubectl --context kind-rhaii-tilt rollout restart deployment/rhaii-dashboard -n opendatahub 2>/dev/null || true
+	@kubectl --context kind-rhaii-tilt rollout restart deployment/rhaii-dashboard -n redhat-ods-applications 2>/dev/null || true
 	@echo "Loaded $(RHAII_IMAGE) as rhaii-dashboard:latest into Kind."
 
 .PHONY: setup-kserve

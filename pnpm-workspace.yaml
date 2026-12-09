@@ -67,8 +67,8 @@ overrides:
   '@openshift/dynamic-plugin-sdk-utils': '5.0.1'
   '@openshift/dynamic-plugin-sdk-utils>immutable': '3.8.4'
   '@openshift/dynamic-plugin-sdk-utils>react-redux': '^8.1.3'
-  '@openshift/dynamic-plugin-sdk-utils>react-router': '^7.18.3'
-  '@openshift/dynamic-plugin-sdk-utils>react-router-dom': '^7.18.3'
+  '@openshift/dynamic-plugin-sdk-utils>react-router': '^7.18.5'
+  '@openshift/dynamic-plugin-sdk-utils>react-router-dom': '^7.18.5'
   '@openshift/dynamic-plugin-sdk-utils>react': '^18.3.1'
   '@openshift/dynamic-plugin-sdk-utils>react-dom': '^18.3.1'
   '@openshift/dynamic-plugin-sdk-utils>@patternfly/react-core': '6.7.0'
@@ -79,8 +79,8 @@ overrides:
   '@patternfly/react-topology>react': '^18.3.1'
   '@types/react': '^18.3.31'
   csstype: '^3.2.3'
-  react-router: '^7.18.3'
-  react-router-dom: '^7.18.3'
+  react-router: '^7.18.5'
+  react-router-dom: '^7.18.5'
   ws: '^8.21.0'
   '@types/ws': '^8.18.1'
   dompurify: '^3.4.17'
@@ -114,6 +114,10 @@ overrides:
   'brace-expansion@^1': '^1.1.21'
   'brace-expansion@^2': '^2.1.7'
   'brace-expansion@^5': '^5.0.12'
+  # CVE-2026-133245: rehype-raw 7 pulls hast-util-raw 9.1.0 (parse5 ^7). 9.2.1 moves that
+  # runtime path to parse5 ^8.1.0. Pin the 8.x line to 8.1.1 and leave parse5 7 for jsdom.
+  hast-util-raw: ^9.2.1
+  'parse5@>=8.0.0 <8.1.1': 8.1.1
   # CVE floors already on v3.6.0-fixes (#10821). Selectors stay inside the same major.
   'compression@<1.8.2': '^1.8.2'
   'handlebars@<4.7.10': '^4.7.10'

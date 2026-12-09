@@ -1,21 +1,12 @@
 import * as React from 'react';
+import { Card, CardBody, CardHeader, CardTitle, Flex, FlexItem } from '@patternfly/react-core';
+import type { EvaluationJob, Provider } from '~/app/types';
 import {
-  Card,
-  CardBody,
-  CardHeader,
-  CardTitle,
-  Content,
-  Flex,
-  FlexItem,
-  Label,
-} from '@patternfly/react-core';
-import { CheckCircleIcon, TimesCircleIcon } from '@patternfly/react-icons';
-import { EvaluationJob } from '~/app/types';
-import {
-  getBenchmarkDisplayName,
-  getBenchmarkResultScore,
-  isBenchmarkFailed,
+  formatBenchmarkScore,
+  formatThresholdValue,
+  getBenchmarkResultData,
 } from '~/app/utilities/evaluationUtils';
+import BenchmarkResultStatusLabel from '~/app/components/BenchmarkResultStatusLabel';
 import './BenchmarkResultCard.scss';
 
 type BenchmarkResultCardProps = {
@@ -23,6 +14,7 @@ type BenchmarkResultCardProps = {
   benchmarkIndex?: number;
   occurrenceIndex: number;
   job: EvaluationJob;
+  provider?: Provider;
   isSelected?: boolean;
   onClick?: () => void;
 };
@@ -32,19 +24,27 @@ const BenchmarkResultCard: React.FC<BenchmarkResultCardProps> = ({
   benchmarkIndex,
   occurrenceIndex,
   job,
+  provider,
   isSelected,
   onClick,
 }) => {
   const resolvedIndex = benchmarkIndex ?? occurrenceIndex;
-  const result = job.results.benchmarks?.find(
-    (b, idx) => b.id === benchmarkId && (b.benchmark_index ?? idx) === resolvedIndex,
-  );
-  const score = getBenchmarkResultScore(job, benchmarkId, resolvedIndex);
-  const passStatus = result?.test?.pass;
-  // Failed benchmark runs never produce test results — derive the fail mark from the job's
-  // per-benchmark status so the card still shows a failure indicator.
-  const benchmarkFailed = passStatus == null && isBenchmarkFailed(job, benchmarkId, resolvedIndex);
+  const {
+    result,
+    benchmarkConfig,
+    primaryMetric,
+    threshold,
+    passStatus,
+    benchmarkFailed,
+    benchmarkName,
+  } = getBenchmarkResultData(job, benchmarkId, resolvedIndex, provider);
+  const score = result ? (formatBenchmarkScore(result, primaryMetric) ?? '-') : '-';
   const cardKey = `${benchmarkId}-${resolvedIndex}`;
+  const providerName =
+    provider?.title?.trim() ||
+    provider?.name.trim() ||
+    result?.provider_id ||
+    benchmarkConfig?.provider_id;
 
   return (
     <Card
@@ -69,51 +69,42 @@ const BenchmarkResultCard: React.FC<BenchmarkResultCardProps> = ({
         }
       >
         <CardTitle id={`benchmark-label-${cardKey}`}>
-          <Flex direction={{ default: 'column' }} gap={{ default: 'gapXs' }}>
-            <FlexItem>
-              <Content component="p" className="pf-v6-u-font-weight-bold">
-                {getBenchmarkDisplayName(benchmarkId)}
-              </Content>
-            </FlexItem>
-            <FlexItem>
-              <Content component="p" className="evalhub-benchmark-result-card__subtitle">
-                {benchmarkId}
-              </Content>
-            </FlexItem>
-          </Flex>
+          <span className="evalhub-benchmark-result-card__name">{benchmarkName}</span>
+          <span className="evalhub-benchmark-result-card__subtitle">
+            {benchmarkId}
+            {providerName && ` · ${providerName}`}
+          </span>
         </CardTitle>
       </CardHeader>
       <CardBody>
-        <Flex direction={{ default: 'column' }} gap={{ default: 'gapSm' }}>
+        <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
           {score !== '-' && (
             <FlexItem>
-              <Content
-                component="p"
-                className="pf-v6-u-font-size-xl pf-v6-u-font-weight-bold"
+              <span
+                className="evalhub-benchmark-result-card__score"
                 data-testid={`benchmark-score-${cardKey}`}
               >
                 {score}
-              </Content>
+              </span>
+              {threshold !== undefined && (
+                <span
+                  className="evalhub-benchmark-result-card__threshold"
+                  data-testid={`benchmark-threshold-${cardKey}`}
+                >
+                  {' '}
+                  / {formatThresholdValue(threshold, primaryMetric)}
+                </span>
+              )}
             </FlexItem>
           )}
-          {passStatus != null || benchmarkFailed ? (
+          {(passStatus != null || benchmarkFailed) && (
             <FlexItem>
-              <Label
-                variant="outline"
-                color={passStatus ? 'green' : 'red'}
-                icon={
-                  passStatus ? (
-                    <CheckCircleIcon color="var(--pf-t--global--color--status--success--default)" />
-                  ) : (
-                    <TimesCircleIcon color="var(--pf-t--global--color--status--danger--default)" />
-                  )
-                }
-                data-testid={`benchmark-pass-label-${cardKey}`}
-              >
-                {passStatus ? 'Pass' : 'Fail'}
-              </Label>
+              <BenchmarkResultStatusLabel
+                passed={passStatus === true}
+                testId={`benchmark-pass-label-${cardKey}`}
+              />
             </FlexItem>
-          ) : null}
+          )}
         </Flex>
       </CardBody>
     </Card>

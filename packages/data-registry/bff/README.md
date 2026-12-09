@@ -350,8 +350,11 @@ export INSECURE_SKIP_VERIFY=true
 
 `GET /api/v1/connections/{namespace}` returns `ConnectionRef` objects in `data`, with
 optional `name` and `connectionType` display fields. Partial type resolution is reported
-through `metadata.warnings`. It calls the DCH BFF's `/api/v1/connections` and
-`/api/v1/connection-types` concurrently with the user's token and selected project.
+through `metadata.warnings`. It makes one request to the DCH BFF's
+`/api/v1/connections?namespace={namespace}&resolve_connection_types=true` endpoint with the user's
+token and selected project; the DCH BFF embeds each resolved type in the connection response. A
+DCH 403, including denied connection-type read access, follows the existing RHOAI Secret fallback
+behavior.
 The project is distinct from the namespace hosting either BFF. Asset routes remain proxies.
 
 An empty `BFF_DCH_SERVICE_NAME` disables DCH. The federated manifest sets it to
@@ -371,13 +374,14 @@ the service name must still be set. Set `BFF_DCH_TLS_ENABLED=false` only for loc
 with `DEV_MODE=true`; startup rejects this setting outside development mode when DCH is enabled.
 Production must keep TLS enabled and certificate verification on.
 
-`BFF_DCH_TIMEOUT_SECONDS` bounds both requests together (default 5 seconds). Network errors,
-timeouts, upstream 5xx, 403 responses, and 404 responses from either DCH collection endpoint
-trigger Secret fallback using the original request context. Treating collection-endpoint 403s
-and 404s as unavailable supports clusters where the DCH BFF is present before its backend API
-and RBAC resources are installed. The fallback uses the current user's token and independently
-enforces project Secret access. A 401, other 4xx responses, and invalid contracts do not trigger
-fallback. DCH authentication failures return 401, and other non-fallback errors return 502.
+`BFF_DCH_TIMEOUT_SECONDS` bounds the DCH request (default 5 seconds). Network errors, timeouts,
+upstream 5xx responses other than `UPSTREAM_INVALID_RESPONSE`, 403 responses, and 404 responses
+from the DCH connections endpoint trigger Secret fallback using the original request context.
+Treating 403s and 404s as unavailable supports clusters where the DCH BFF is present before its
+backend API and RBAC resources are installed. The fallback uses the current user's token and
+independently enforces project Secret access. A 401, other 4xx responses, invalid contracts, and
+`UPSTREAM_INVALID_RESPONSE` do not trigger fallback. Authentication failures return 401, and
+other non-fallback errors return 502.
 A missing connector type omits that connection and returns a warning. The service does not
 probe DCH during startup, cache user connection lists, or convert saved references.
 

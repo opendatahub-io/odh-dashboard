@@ -230,7 +230,7 @@ describe('Subscriptions Page', () => {
     premiumRow.findExpandedModelTokenLimits().should('have.length', 2);
     premiumRow
       .findModelsExpandedPanel()
-      .findByRole('columnheader', { name: 'Token limits' })
+      .findByRole('columnheader', { name: 'Token rate limit' })
       .should('be.visible');
     premiumRow
       .findModelsExpandedPanel()

@@ -7,6 +7,9 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import MlflowMcpRegistryDetailPage from '../MlflowMcpRegistryDetailPage';
 import { MCP_REGISTRY_BASENAME } from '../const';
 
@@ -41,6 +44,19 @@ jest.mock('react-router-dom', () => ({
 }));
 
 jest.mock('@module-federation/runtime', () => ({ loadRemote: jest.fn() }));
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn(),
+}));
+
+jest.mock('@odh-dashboard/plugin-core/routing', () => ({
+  useWorkingProjectRouteSync: jest.fn(),
+}));
 
 type LazyCodeRefProps = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -79,7 +95,17 @@ jest.mock('@odh-dashboard/ui-core', () => ({
   ),
 }));
 
+jest.mock('@odh-dashboard/ui-core/components/InvalidProject', () => ({
+  __esModule: true,
+  default: ({ namespace }: { namespace: string }) => (
+    <div data-testid="invalid-project">Project {namespace} was not found.</div>
+  ),
+}));
+
 const mockProject = { metadata: { name: 'my-project' } } as ProjectKind;
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
+const mockUseWorkingProjectRouteSync = jest.mocked(useWorkingProjectRouteSync);
 
 const renderPage = ({
   workspace,
@@ -122,6 +148,16 @@ describe('MlflowMcpRegistryDetailPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     capturedWrapperProps = undefined;
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'my-project' },
+      projects: [{ name: 'my-project' }, { name: 'other-project' }],
+      selectProject: jest.fn(),
+      registerProjectRouteSync: jest.fn(),
+      status: 'listed',
+    });
   });
 
   it('should redirect to the default project while preserving the requested server when no workspace is selected', () => {
@@ -162,7 +198,39 @@ describe('MlflowMcpRegistryDetailPage', () => {
     expect(capturedWrapperProps?.basename).toBe(MCP_REGISTRY_BASENAME);
   });
 
+  it('should render invalid-project recovery instead of mounting the wrapper for an unknown workspace', () => {
+    renderPage({ workspace: 'missing-project' });
+
+    expect(screen.getByTestId('invalid-project')).toHaveTextContent(
+      'Project missing-project was not found.',
+    );
+    expect(screen.queryByTestId('mcp-registry-invalid-project')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('lazy-wrapper')).not.toBeInTheDocument();
+    expect(mockNavigateEl).not.toHaveBeenCalled();
+  });
+
+  it('should redirect a project change from the nested detail route to the registry listing', () => {
+    renderPage({ workspace: 'my-project', serverName: 'my-server' });
+
+    const routeSyncOptions = mockUseWorkingProjectRouteSync.mock.calls[0][0];
+
+    expect(routeSyncOptions.getProjectPath?.('other-project')).toBe(
+      `${MCP_REGISTRY_BASENAME}?workspace=other-project`,
+    );
+    expect(routeSyncOptions.preserveRouteState).toBe(false);
+  });
+
   it('should mount the wrapper even with no projects (no redirect target available)', () => {
+    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: null,
+      projects: [],
+      selectProject: jest.fn(),
+      registerProjectRouteSync: jest.fn(),
+      status: 'empty-list',
+    });
     renderPage({ workspace: undefined, projects: [] });
 
     expect(screen.getByTestId('lazy-wrapper')).toBeInTheDocument();
