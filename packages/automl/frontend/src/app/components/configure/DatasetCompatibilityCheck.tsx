@@ -337,16 +337,12 @@ function DatasetCompatibilityCheck({
                     </TabContentBody>
                   </Tab>
                   <Tab eventKey={1} title={<TabTitleText>Data preview</TabTitleText>}>
-                    <Flex
-                      direction={{ default: 'column' }}
-                      rowGap={{ default: 'rowGap2xl' }}
-                      className="pf-v6-u-mt-lg"
-                    >
+                    <Stack hasGutter className="pf-v6-u-mt-lg">
                       {[
                         { label: 'Training data', file: trainingFile, sample: training },
                         { label: 'Test data', file: testFile, sample: test },
                       ].map(({ label, file, sample }) => (
-                        <FlexItem key={label}>
+                        <StackItem key={label}>
                           <Card isCompact>
                             <CardBody>
                               <DatasetSampleTable
@@ -380,9 +376,9 @@ function DatasetCompatibilityCheck({
                               />
                             </CardBody>
                           </Card>
-                        </FlexItem>
+                        </StackItem>
                       ))}
-                    </Flex>
+                    </Stack>
                   </Tab>
                 </Tabs>
               </StackItem>

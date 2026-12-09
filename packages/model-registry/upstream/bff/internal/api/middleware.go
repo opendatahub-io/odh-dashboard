@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"runtime/debug"
 	"strings"
 
@@ -104,7 +105,7 @@ func (app *App) AttachModelCatalogRESTClient(next func(http.ResponseWriter, *htt
 			return
 		}
 
-		modelCatalog, err := app.repositories.ModelCatalog.GetModelCatalogWithMode(r.Context(), client, namespace, app.config.DeploymentMode.IsFederatedMode())
+		modelCatalog, err := app.repositories.ModelCatalog.GetModelCatalog(r.Context(), client, namespace)
 		if err != nil {
 			app.notFoundResponse(w, r)
 			return
@@ -121,17 +122,28 @@ func (app *App) AttachModelCatalogRESTClient(next func(http.ResponseWriter, *htt
 			apiPath = repositories.ModelCatalogV1APIPath
 		}
 
-		modelCatalogBaseURL := modelCatalog.ServerAddress
+		inClusterBaseURL := modelCatalog.ServerAddress
+		externalBaseURL := modelCatalog.ExternalServerAddress
 		if apiPath != repositories.ModelCatalogAPIPath {
-			modelCatalogBaseURL = strings.Replace(modelCatalogBaseURL, repositories.ModelCatalogAPIPath, apiPath, 1)
+			inClusterBaseURL = strings.Replace(inClusterBaseURL, repositories.ModelCatalogAPIPath, apiPath, 1)
+			if externalBaseURL != "" {
+				externalBaseURL = strings.Replace(externalBaseURL, repositories.ModelCatalogAPIPath, apiPath, 1)
+			}
 		}
 
-		// If we are in dev mode, we need to resolve the server address to the local host
-		// to allow the client to connect to the model registry via port forwarded from the cluster to the local machine.
-		// If you are in federated mode, we do not want to override the server address.
-		if app.config.DevMode && !app.config.DeploymentMode.IsFederatedMode() {
-			modelCatalogBaseURL = app.repositories.ModelCatalog.ResolveServerAddress("localhost", int32(app.config.DevModeCatalogPort), modelCatalog.IsHTTPS, "", app.config.DeploymentMode.IsFederatedMode(), apiPath)
-		}
+		// Local dev port-forwards the catalog, because the in-cluster service DNS
+		// name does not resolve off-cluster (RHOAIENG-101859). Cluster-backed Cypress
+		// also runs the BFF off-cluster, but it does not port-forward: it reaches the
+		// catalog route through the runner proxy (E2E_USE_PROXY_FROM_ENV). In-cluster
+		// processes keep the service DNS name.
+		localhostBaseURL := app.repositories.ModelCatalog.ResolveServerAddress("localhost", int32(app.config.DevModeCatalogPort), modelCatalog.IsHTTPS, apiPath)
+		modelCatalogBaseURL := repositories.SelectCatalogBaseURL(
+			app.config.DevMode,
+			os.Getenv("E2E_USE_PROXY_FROM_ENV") == "true",
+			inClusterBaseURL,
+			externalBaseURL,
+			localhostBaseURL,
+		)
 
 		// Set up a child logger for the rest client that automatically adds the request id to all statements for
 		// tracing.
