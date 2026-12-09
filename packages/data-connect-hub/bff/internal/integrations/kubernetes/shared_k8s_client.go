@@ -2,8 +2,10 @@ package kubernetes
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"time"
 	"unicode/utf8"
 
@@ -95,7 +97,34 @@ func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, na
 		resourceVersion = updated.ResourceVersion
 		return nil
 	})
-	return resourceVersion, previous, err
+	if err == nil || errors.Is(err, ErrSecretNotFound) || errors.Is(err, ErrSecretBinaryData) {
+		return resourceVersion, previous, err
+	}
+	if reconciledVersion, ok := kc.reconcileSecretWrite(ctx, namespace, name, data); ok {
+		return reconciledVersion, previous, nil
+	}
+	return "", previous, err
+}
+
+// reconcileSecretWrite handles the ambiguous case where the API server may have
+// committed the update but the response was lost or could not be decoded.
+func (kc *SharedClientLogic) reconcileSecretWrite(
+	ctx context.Context,
+	namespace string,
+	name string,
+	desired map[string]string,
+) (string, bool) {
+	recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	secret, err := kc.Client.CoreV1().Secrets(namespace).Get(recoveryCtx, name, metav1.GetOptions{})
+	if err != nil {
+		return "", false
+	}
+	current, err := secretDataToStrings(secret.Data)
+	if err != nil || !maps.Equal(current, desired) {
+		return "", false
+	}
+	return secret.ResourceVersion, true
 }
 
 func (kc *SharedClientLogic) RestoreSecretData(ctx context.Context, namespace, name, expectedVersion string, data map[string]string) error {

@@ -2,13 +2,17 @@ package kubernetes
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestGetSecretDataDecodesSecretValues(t *testing.T) {
@@ -77,6 +81,44 @@ func TestUpdateSecretDataReplacesDataAndPreservesMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string][]byte{"URI": []byte("postgres://new")}, secret.Data)
 	require.Equal(t, map[string]string{"managed-by": "data-connect-hub"}, secret.Labels)
+}
+
+func TestUpdateSecretDataReconcilesCommittedWriteAfterResponseError(t *testing.T) {
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "warehouse",
+			Namespace:       "test-project",
+			ResourceVersion: "v1",
+		},
+		Data: map[string][]byte{"URI": []byte("postgres://old")},
+	})
+	client.PrependReactor("update", "secrets", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		updateAction, ok := action.(k8stesting.UpdateAction)
+		require.True(t, ok)
+		secret, ok := updateAction.GetObject().(*corev1.Secret)
+		require.True(t, ok)
+		require.NoError(t, client.Tracker().Update(
+			schema.GroupVersionResource{Version: "v1", Resource: "secrets"},
+			secret,
+			"test-project",
+		))
+		return true, nil, errors.New("response lost after commit")
+	})
+	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
+
+	version, previous, err := logic.UpdateSecretData(
+		context.Background(),
+		"test-project",
+		"warehouse",
+		map[string]string{"URI": "postgres://new"},
+	)
+
+	require.NoError(t, err)
+	require.Equal(t, "v1", version)
+	require.Equal(t, map[string]string{"URI": "postgres://old"}, previous)
+	secret, getErr := client.CoreV1().Secrets("test-project").Get(context.Background(), "warehouse", metav1.GetOptions{})
+	require.NoError(t, getErr)
+	require.Equal(t, map[string][]byte{"URI": []byte("postgres://new")}, secret.Data)
 }
 
 func TestUpdateSecretDataReturnsNotFound(t *testing.T) {

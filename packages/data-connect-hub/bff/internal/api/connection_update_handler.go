@@ -215,7 +215,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		if request.Credentials == nil {
 			return
 		}
-		if isDefinitiveConnectionPatchRejection(patchErr) {
+		if isDefinitiveConnectionPatchRejection(patchErr) || isTransportFailureBeforeSend(patchErr) {
 			app.restoreSecretData(r.Context(), k8sClient, namespace, secretName, writtenSecretVersion, previousCredentials)
 			return
 		}
@@ -312,6 +312,11 @@ func (app *App) restoreSecretData(
 func isDefinitiveConnectionPatchRejection(err error) bool {
 	var upstreamErr *httpclient.HTTPError
 	return errors.As(err, &upstreamErr) && upstreamErr.StatusCode >= 400 && upstreamErr.StatusCode < 500
+}
+
+func isTransportFailureBeforeSend(err error) bool {
+	var transportErr *httpclient.TransportError
+	return errors.As(err, &transportErr) && !transportErr.RequestWritten
 }
 
 func parseOptionalDescription(raw json.RawMessage) (*string, bool, error) {

@@ -10,7 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptrace"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,6 +46,17 @@ type HTTPError struct {
 	StatusCode int `json:"-"`
 	ErrorResponse
 }
+
+// TransportError describes a request that failed at the transport layer and
+// records whether the HTTP request was written before the failure.
+type TransportError struct {
+	Err            error
+	RequestWritten bool
+}
+
+func (e *TransportError) Error() string { return e.Err.Error() }
+
+func (e *TransportError) Unwrap() error { return e.Err }
 
 const maxResponseBodySize = 10 << 20
 
@@ -217,9 +230,17 @@ func (c *HTTPClient) PATCH(url string, body io.Reader) ([]byte, error) {
 
 	logUpstreamReq(c.logger, requestId, req)
 
+	var requestWritten atomic.Bool
+	trace := &httptrace.ClientTrace{
+		WroteRequest: func(httptrace.WroteRequestInfo) {
+			requestWritten.Store(true)
+		},
+	}
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+
 	response, err := c.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, &TransportError{Err: err, RequestWritten: requestWritten.Load()}
 	}
 	defer response.Body.Close()
 

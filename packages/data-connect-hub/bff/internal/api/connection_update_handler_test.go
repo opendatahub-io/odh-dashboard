@@ -6,9 +6,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/julienschmidt/httprouter"
@@ -342,6 +344,60 @@ func TestUpdateConnectionHandlerDoesNotPatchWhenSecretUpdateFails(t *testing.T) 
 	require.False(t, patchCalled)
 	require.Empty(t, client.updatedSecrets)
 	require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecret)
+}
+
+func TestUpdateConnectionHandlerRestoresCredentialsOnPreSendTransportFailure(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected method %s", r.Method)
+			http.Error(w, "unexpected method", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(`{
+			"metadata":{"id":"` + testConnectionID + `"},
+			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+			"status":{"state":"ready"}
+		}`))
+		require.NoError(t, err)
+	}))
+	defer upstream.Close()
+
+	var dialCount atomic.Int32
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if dialCount.Add(1) == 1 {
+				var dialer net.Dialer
+				return dialer.DialContext(ctx, network, addr)
+			}
+			return nil, errors.New("dial refused")
+		},
+	}
+	client := &authorizationTestClient{
+		allowed:    true,
+		secretData: map[string]string{"URI": "postgres://old"},
+	}
+	app := &App{
+		repositories:                repositories.NewRepositories(),
+		config:                      config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                      slog.Default(),
+		kubernetesClientFactory:     &authorizationTestFactory{client: client},
+		dataConnectHubHTTPTransport: transport,
+	}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse-renamed","credentials":{"URI":"postgres://new"}}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	require.Len(t, client.updatedSecrets, 1)
+	require.Len(t, client.restoredSecrets, 1)
+	require.Equal(t, map[string]string{"URI": "postgres://old"}, client.restoredSecrets[0])
 }
 
 func TestUpdateConnectionHandlerDoesNotRestoreSecretOnAmbiguousFailure(t *testing.T) {
