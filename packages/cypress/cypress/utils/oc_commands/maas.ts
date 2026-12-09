@@ -1,3 +1,4 @@
+import { dump, load } from 'js-yaml';
 import { getClusterAppsDomain } from './baseCommands';
 import type { CommandLineResult } from '../../types';
 import { Path } from '../../types';
@@ -8,6 +9,7 @@ import {
   classifyOcGet,
   getApiKeyCleanupResult,
   getApiKeyCleanupSkipReason,
+  shellSingleQuote,
 } from '../maasApiKeyCleanup';
 import { getOwnerGroupsReplacements } from '../maasOwnerGroups';
 
@@ -462,8 +464,37 @@ export const createExternalProviderSecret = (
   projectName: string,
   resourceName: string,
   fixturePath = 'resources/maas/ExternalProviderSecret.yaml',
-): Cypress.Chainable<CommandLineResult> =>
-  applyExternalModelsFixture('Secret', projectName, resourceName, fixturePath);
+  apiKey?: string,
+): Cypress.Chainable<CommandLineResult> => {
+  if (apiKey === undefined) {
+    return applyExternalModelsFixture('Secret', projectName, resourceName, fixturePath);
+  }
+
+  const project = assertValidK8sNamespace(projectName);
+  const name = assertValidK8sLabel(resourceName, 'secret name');
+  return cy.fixture(fixturePath, 'utf8').then((template: string) => {
+    const rendered = replacePlaceholdersInYaml(template, {
+      PROJECT_NAME: project,
+      RESOURCE_NAME: name,
+    });
+    const secret = load(rendered) as { stringData?: Record<string, string> };
+    secret.stringData = { ...secret.stringData, 'api-key': apiKey };
+    return cy.task('createSecureTempFile', dump(secret), { log: false }).then((filePath) => {
+      if (typeof filePath !== 'string') {
+        throw new Error('Unable to create the temporary external provider Secret manifest.');
+      }
+      const command = `oc apply -f ${shellSingleQuote(filePath)} >/dev/null 2>&1`;
+      return cy.exec(command, { failOnNonZeroExit: false, log: false }).then((result) =>
+        cy.task('deleteSecureTempFile', filePath, { log: false }).then(() => {
+          if (result.exitCode !== 0) {
+            throw new Error(`Unable to apply external provider Secret ${name} in ${project}.`);
+          }
+          return result;
+        }),
+      );
+    });
+  });
+};
 
 export function checkSecretExists(
   projectName: string,

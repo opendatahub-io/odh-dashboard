@@ -15,6 +15,8 @@ type PipelineVersionSelectorProps = {
   selection?: string;
   isCreatePage?: boolean;
   onSelect: (version: PipelineVersionKF) => void;
+  /** Menu mount target; portal outside overflow containers to avoid clipping. */
+  appendTo?: 'inline' | HTMLElement | (() => HTMLElement);
 };
 
 const PipelineVersionSelector: React.FC<PipelineVersionSelectorProps> = ({
@@ -22,6 +24,7 @@ const PipelineVersionSelector: React.FC<PipelineVersionSelectorProps> = ({
   selection,
   isCreatePage,
   onSelect,
+  appendTo,
 }) => {
   const {
     fetchedSize,
@@ -45,6 +48,7 @@ const PipelineVersionSelector: React.FC<PipelineVersionSelectorProps> = ({
   return (
     <SearchSelector
       dataTestId="pipeline-version-selector"
+      appendTo={appendTo}
       onSearchChange={(newValue) => searchProps.onChange(newValue)}
       onSearchClear={() => onSearchClear()}
       searchValue={searchProps.value ?? ''}

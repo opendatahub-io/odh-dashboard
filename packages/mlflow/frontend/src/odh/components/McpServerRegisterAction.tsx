@@ -2,6 +2,8 @@ import React from 'react';
 import { Button, ButtonVariant, FlexItem, Tooltip } from '@patternfly/react-core';
 import { useMLflowStatus } from '@odh-dashboard/internal/concepts/mlflow/hooks/useMLflowStatus';
 import useFetchAIHub from '@odh-dashboard/internal/concepts/areas/useFetchAIHub';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import type { McpDeploySpec, McpServer } from '~/app/types/mcpCatalogTypes';
 import { useMcpServerConverter } from '~/app/hooks/useMcpServerCatalog';
 import { getRegisterButtonState } from '~/odh/utils';
@@ -26,10 +28,15 @@ type OpenRegisterModal = {
   server: McpServer;
   registriesNamespace: string;
   deploySpec?: McpDeploySpec;
+  workspace: string;
 };
 
 const McpServerRegisterAction: React.FC<McpServerRegisterActionProps> = ({ server }) => {
   const mlflowStatus = useMLflowStatus(true);
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const { activeProject } = useWorkingProject();
   const [aiHub, aiHubLoaded, aiHubError] = useFetchAIHub();
   const registriesNamespace = aiHub?.instancesNamespace || '';
   const [crData, crLoaded, crError] = useMcpServerConverter(
@@ -48,20 +55,25 @@ const McpServerRegisterAction: React.FC<McpServerRegisterActionProps> = ({ serve
     converterSettled: crLoaded || !!crError,
   });
   const [openModal, setOpenModal] = React.useState<OpenRegisterModal | null>(null);
+  const canOpenModal =
+    buttonState.enabled &&
+    !!server.data &&
+    (!isUnifiedProjectSelectorEnabled || !!activeProject?.name);
 
   const registerButton = (
     <Button
       variant={ButtonVariant.secondary}
       onClick={() => {
-        if (buttonState.enabled && server.data) {
+        if (canOpenModal && server.data) {
           setOpenModal({
             server: server.data,
             registriesNamespace,
             deploySpec: crData?.spec,
+            workspace: activeProject?.name ?? '',
           });
         }
       }}
-      isAriaDisabled={!buttonState.enabled}
+      isAriaDisabled={!canOpenModal}
       isLoading={buttonState.loading}
       data-testid="mcp-register-button"
     >
@@ -81,6 +93,7 @@ const McpServerRegisterAction: React.FC<McpServerRegisterActionProps> = ({ serve
           server={openModal.server}
           registriesNamespace={openModal.registriesNamespace}
           deploySpec={openModal.deploySpec}
+          workspace={openModal.workspace}
           onClose={() => setOpenModal(null)}
         />
       )}
