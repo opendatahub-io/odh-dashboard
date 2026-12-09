@@ -57,6 +57,9 @@ MAAS_URL: https://maas.apps.your-cluster.com
 ENABLE_MAAS_PORTAL_ONLY_E2E: false
 # Set true only on a dedicated E2E cluster: this spec temporarily replaces the default MaaS tenant OIDC issuer.
 ENABLE_MAAS_PORTAL_E2E: false
+# Optional pre-created namespace watched by the Keycloak Operator. When set,
+# the test cleans up its generated resources and leaves this namespace intact.
+# MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: keycloak-operator
 # Optional groups for MaaSSubscription and MaaSAuthPolicy fixtures in other MaaS specs.
 # MAAS_OWNER_GROUPS:
 #   - rhods-admins

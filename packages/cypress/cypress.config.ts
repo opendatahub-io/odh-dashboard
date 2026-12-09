@@ -25,6 +25,7 @@ import { logToConsole, LogLevel } from './cypress/utils/logger';
 import { getCypressTestPatterns } from './cypress/utils/discoverTestPatterns';
 import { setupDataRegistryTasks } from './cypress/utils/api/dataRegistryNodeTask';
 import { setupMaaSPortalE2E } from './scripts/maas-portal-e2e';
+import type { MaaSPortalSetupResult } from './cypress/types';
 
 const getCyEnvVariables = (envVars: Record<string, string | undefined>) => {
   return Object.fromEntries(
@@ -55,7 +56,16 @@ const resultsDir = path.resolve(
 
 const isCI = !!env.CI;
 
-const buildMaaSPortalSetupResult = (prepared: ReturnType<typeof setupMaaSPortalE2E>) => ({
+const requiredPortalSetupValue = (value: string | undefined, name: string): string => {
+  if (!value?.trim()) {
+    throw new Error(`[MaaS Portal E2E setup] Missing ${name}.`);
+  }
+  return value;
+};
+
+const buildMaaSPortalSetupResult = (
+  prepared: ReturnType<typeof setupMaaSPortalE2E>,
+): MaaSPortalSetupResult => ({
   kubeconfig: prepared.kubeconfig,
   portalUrl: prepared.portalUrl,
   tenantName: prepared.tenantName,
@@ -63,21 +73,37 @@ const buildMaaSPortalSetupResult = (prepared: ReturnType<typeof setupMaaSPortalE
   tenantNamespace: prepared.tenantNamespace,
   apiGatewayName: prepared.apiGatewayName,
   apiGatewayNamespace: prepared.apiGatewayNamespace,
-  organizationId: prepared.environment.MAAS_PORTAL_ORGANIZATION_ID,
-  userGroups: prepared.environment.MAAS_PORTAL_USER_GROUPS?.split(','),
+  organizationId: requiredPortalSetupValue(
+    prepared.environment.MAAS_PORTAL_ORGANIZATION_ID,
+    'MAAS_PORTAL_ORGANIZATION_ID',
+  ),
+  userGroups: requiredPortalSetupValue(
+    prepared.environment.MAAS_PORTAL_USER_GROUPS,
+    'MAAS_PORTAL_USER_GROUPS',
+  ).split(','),
   adminUser: {
     AUTH_TYPE: '',
-    USERNAME: prepared.environment.MAAS_PORTAL_ADMIN_USER_USERNAME,
-    PASSWORD: prepared.environment.MAAS_PORTAL_ADMIN_USER_PASSWORD,
+    USERNAME: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_ADMIN_USER_USERNAME,
+      'MAAS_PORTAL_ADMIN_USER_USERNAME',
+    ),
+    PASSWORD: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_ADMIN_USER_PASSWORD,
+      'MAAS_PORTAL_ADMIN_USER_PASSWORD',
+    ),
   },
   portalUser: {
     AUTH_TYPE: '',
-    USERNAME: prepared.environment.MAAS_PORTAL_USER_USERNAME,
-    PASSWORD: prepared.environment.MAAS_PORTAL_USER_PASSWORD,
+    USERNAME: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_USER_USERNAME,
+      'MAAS_PORTAL_USER_USERNAME',
+    ),
+    PASSWORD: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_USER_PASSWORD,
+      'MAAS_PORTAL_USER_PASSWORD',
+    ),
   },
 });
-
-type MaaSPortalSetupResult = ReturnType<typeof buildMaaSPortalSetupResult>;
 
 export default defineConfig({
   experimentalMemoryManagement: true,
@@ -158,6 +184,7 @@ export default defineConfig({
           return;
         }
         const cleanup = portalCleanup;
+        portalSetupResult = undefined;
         try {
           cleanup();
           portalCleanup = undefined;
@@ -268,6 +295,9 @@ export default defineConfig({
         maasPortalSetup() {
           if (portalSetupResult) {
             return portalSetupResult;
+          }
+          if (portalCleanup) {
+            throw new Error('MaaS Portal cleanup must succeed before starting another setup.');
           }
           const prepared = setupMaaSPortalE2E();
           portalCleanup = prepared.cleanup;

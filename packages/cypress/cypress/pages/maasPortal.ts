@@ -23,21 +23,18 @@ class MaaSPortalPage {
       },
       {
         validate: () => {
-          const apiUrl = `${url.replace(/\/$/, '')}/maas/api/v1`;
-          for (const endpoint of ['whoami', 'subscriptions']) {
-            cy.request({
-              url: `${apiUrl}/${endpoint}`,
-              followRedirect: false,
-              failOnStatusCode: false,
-              log: false,
-            }).then((response) => {
-              expect(response.status, `${endpoint} HTTP status`).to.equal(200);
-              expect(response.headers['content-type'], `${endpoint} response type`).to.include(
-                'application/json',
-              );
-              expect(response.body, `${endpoint} response`).to.have.property('data');
-            });
-          }
+          cy.request({
+            url: `${url.replace(/\/$/, '')}/maas/api/v1/whoami`,
+            followRedirect: false,
+            failOnStatusCode: false,
+            log: false,
+          }).then((response) => {
+            expect(response.status, 'whoami HTTP status').to.equal(200);
+            expect(response.headers['content-type'], 'whoami response type').to.include(
+              'application/json',
+            );
+            expect(response.body, 'whoami response').to.have.property('data');
+          });
         },
       },
     );

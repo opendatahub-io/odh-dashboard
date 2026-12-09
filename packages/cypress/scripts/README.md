@@ -16,8 +16,21 @@ If the default `AITenant` is not in `ai-tenants`, set
 `MAAS_PORTAL_E2E_TENANT_NAMESPACE` in the environment. Setup, tenant lookup,
 and API-key cleanup all use that namespace.
 
-The Keycloak Operator must watch all namespaces because each run creates a new
-`maas-e2e-*` namespace. The default Portal host must be available through a
+If `MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE` is absent, each run creates a new
+`maas-e2e-*` namespace and deletes it during cleanup. This default requires
+the community Keycloak Operator installed in AllNamespaces mode so it watches
+the generated namespace. The Red Hat build of Keycloak Operator's OwnNamespace
+and SingleNamespace modes, and the `setup-keycloak.sh` install that scopes the
+community operator to its own namespace, do not watch generated namespaces.
+
+To use a namespace-scoped operator, set
+`MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE` in `CY_TEST_CONFIG` to a pre-created
+namespace the operator watches. The run creates uniquely named Keycloak,
+PostgreSQL, and Route resources there; cleanup deletes only those run-specific
+resources and leaves the namespace intact. Do not run this spec concurrently
+with another run using the same tenant, even when the namespace is shared.
+
+The default Portal host must be available through a
 Route named `maas-gateway-route` (or a Route named after the Gateway) in
 `openshift-ingress`. A default LoadBalancer Gateway without such a Route is not
 supported by this runner. Set `MAAS_PORTAL_E2E_GATEWAY_ROUTE_NAME` when the
@@ -28,7 +41,10 @@ This spec replaces the default tenant's OIDC issuer for the duration of the
 run. It must run only when `ENABLE_MAAS_PORTAL_E2E: true` is explicitly set in
 `CY_TEST_CONFIG`, and only against a dedicated E2E cluster. Keep it out of
 shared-cluster smoke runs even after removing its `@Maintain` quarantine tag.
-Other MaaS/Portal specs must not run concurrently on the same cluster.
+The default MaaS Gateway's generated AuthPolicy also uses the tenant issuer, so
+OIDC-token API calls through that Gateway are validated against the temporary
+Keycloak realm while the test runs. Other MaaS/Portal specs must not run
+concurrently on the same cluster.
 
 When using `OC_SERVER` and `OCP_ADMIN_TOKEN` without a `CY_TEST_CONFIG` file,
 also provide `BASE_URL` for the Dashboard test harness. If using
@@ -50,9 +66,11 @@ generated model name in the JSON body.
 
 Cleanup revokes the test API key through the MaaS API, deletes only named test
 resources, restores the original `AITenant` OIDC configuration, and removes
-the temporary Keycloak namespace and Gateway CA Secret. Revoked key records
-remain subject to MaaS retention policy. If cleanup fails, the runner prints
-the temporary directory containing its kubeconfig and recovery state.
+the Gateway CA Secret. It deletes a generated Keycloak namespace or, when a
+pre-created namespace is used, only the run's Keycloak, PostgreSQL, and Route
+resources. Revoked key records remain subject to MaaS retention policy. If
+cleanup fails, the runner prints the temporary directory containing its
+kubeconfig and recovery state.
 
 If the Cypress process is interrupted and a stale state remains, find its state
 file and recover it after confirming no test is still using that directory:
@@ -72,10 +90,10 @@ MAAS_PORTAL_E2E_TENANT_NAME="$(jq -r '.tenantName' "$STATE_FILE")" \
 MAAS_PORTAL_E2E_TENANT_NAMESPACE="$(jq -r '.tenantNamespace' "$STATE_FILE")" \
 MAAS_PORTAL_E2E_KEYCLOAK_NAME="$(jq -r '.keycloakName' "$STATE_FILE")" \
 MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME="$(jq -r '.clientSecretName' "$STATE_FILE")" \
-bash packages/cypress/scripts/maas-portal-shared-environment.sh cleanup
+bash scripts/maas-portal-shared-environment.sh cleanup
 ```
 
-Run this spec only on a dedicated E2E cluster. It temporarily changes the
-default tenant's issuer, so other MaaS and Portal tests must not run at the
-same time. The spec remains in `non-ci-specs.json` until the complete run is
-verified on representative clusters. Do not commit live tokens or credentials.
+The dedicated-cluster requirement also protects OIDC-token API calls through
+the default MaaS Gateway, as described above. The spec remains in
+`non-ci-specs.json` until the complete run is verified on representative
+clusters. Do not commit live tokens or credentials.

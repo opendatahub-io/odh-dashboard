@@ -30,7 +30,7 @@ import {
   verifyMaaSApiKeyRevoked,
 } from '../../../utils/maasApiKeyRevocation';
 import { verifyPortalSubscriptionVisible } from '../../../utils/maasPortalSubscriptions';
-import type { UserAuthConfig } from '../../../types';
+import type { MaaSPortalSetupResult } from '../../../types';
 
 const testSuffix = `${generateTestUUID()}-${Date.now().toString(36).slice(-5)}`;
 let projectName: string;
@@ -43,22 +43,9 @@ const providerFixture = 'resources/maas/ExternalProviderPortal.yaml';
 const subscriptionFixture = 'resources/maas/MaaSSubscriptionPortal.yaml';
 const authPolicyFixture = 'resources/maas/MaaSAuthPolicyPortal.yaml';
 const configuredClusterAuth = Cypress.env('CLUSTER_AUTH') as string | undefined;
-type PortalSetupDetails = {
-  kubeconfig: string;
-  portalUrl: string;
-  tenantName: string;
-  tenantControlPlaneNamespace: string;
-  tenantNamespace: string;
-  apiGatewayName: string;
-  apiGatewayNamespace: string;
-  organizationId: string;
-  userGroups: string[];
-  adminUser: UserAuthConfig;
-  portalUser: UserAuthConfig;
-};
 
 describe('MaaS Portal role access and API-key lifecycle', () => {
-  let portalDetails: PortalSetupDetails | undefined;
+  let portalDetails: MaaSPortalSetupResult | undefined;
   let keyCreationAttempted = false;
 
   before(function enableMaaSPortalE2E() {
@@ -72,7 +59,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
     }
     Cypress.env('CLUSTER_AUTH', 'oidc');
     cy.step('Prepare MaaS Portal OIDC and cluster access');
-    cy.task<PortalSetupDetails>('maasPortalSetup', null, { timeout: 1200000, log: false }).then(
+    cy.task<MaaSPortalSetupResult>('maasPortalSetup', null, { timeout: 1200000, log: false }).then(
       (details) => {
         portalDetails = details;
         setMaaSPortalE2EKubeconfig(details.kubeconfig);
@@ -225,7 +212,13 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       copyApiKeyModal.expandAccessDetails();
       copyApiKeyModal.findBaseURL().invoke('val').should('not.be.empty');
       copyApiKeyModal.findModelID().invoke('val').should('not.be.empty');
-      copyApiKeyModal.findUsageExample().should('contain.text', '/v1/chat/completions');
+      // Assert in a callback so a failure prints a boolean instead of the usage example, which can contain the API key.
+      copyApiKeyModal.findUsageExample().should(($usageExample) => {
+        expect(
+          $usageExample.text().includes('/v1/chat/completions'),
+          'usage example contains /v1/chat/completions',
+        ).to.equal(true);
+      });
       copyApiKeyModal
         .findEndpointCompatibilityAlert()
         .scrollIntoView()

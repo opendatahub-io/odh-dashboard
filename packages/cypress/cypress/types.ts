@@ -26,6 +26,20 @@ export type UserAuthConfig = {
   PASSWORD: string;
 };
 
+export type MaaSPortalSetupResult = {
+  kubeconfig: string;
+  portalUrl: string;
+  tenantName: string;
+  tenantControlPlaneNamespace: string;
+  tenantNamespace: string;
+  apiGatewayName: string;
+  apiGatewayNamespace: string;
+  organizationId: string;
+  userGroups: string[];
+  adminUser: UserAuthConfig;
+  portalUser: UserAuthConfig;
+};
+
 export type AWSS3BucketDetails = {
   NAME: string;
   REGION: string;

@@ -13,7 +13,12 @@ GATEWAY_NAMESPACE="${MAAS_PORTAL_E2E_GATEWAY_NAMESPACE:-openshift-ingress}"
 GATEWAY_NAME="${MAAS_PORTAL_E2E_API_GATEWAY_NAME:-maas-default-gateway}"
 GATEWAY_ROUTE_NAME="${MAAS_PORTAL_E2E_GATEWAY_ROUTE_NAME:-maas-gateway-route}"
 TENANT_NAME="${MAAS_PORTAL_E2E_TENANT_NAME:-models-as-a-service}"
-NAMESPACE="${MAAS_PORTAL_E2E_NAMESPACE:?MAAS_PORTAL_E2E_NAMESPACE is required}"
+PRECREATED_NAMESPACE="${MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE:-}"
+if [[ -n "$PRECREATED_NAMESPACE" ]]; then
+  NAMESPACE="$PRECREATED_NAMESPACE"
+else
+  NAMESPACE="${MAAS_PORTAL_E2E_NAMESPACE:?MAAS_PORTAL_E2E_NAMESPACE is required}"
+fi
 KEYCLOAK_NAME="${MAAS_PORTAL_E2E_KEYCLOAK_NAME:?MAAS_PORTAL_E2E_KEYCLOAK_NAME is required}"
 CLIENT_SECRET_NAME="${MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME:?MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME is required}"
 REALM="${MAAS_PORTAL_E2E_KEYCLOAK_REALM:-tenant-a}"
@@ -75,7 +80,7 @@ tenant_workload_namespace() {
 }
 
 save_state() {
-  local original_oidc original_issuer workload_namespace tenant_json
+  local original_oidc original_issuer workload_namespace tenant_json namespace_created_json
   tenant_json="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json)"
   original_oidc="$(jq -c '.spec.oidc // empty' <<<"$tenant_json")"
   original_issuer="$(jq -r '.spec.oidc.issuerUrl // empty' <<<"$tenant_json")"
@@ -85,20 +90,64 @@ save_state() {
   fi
   workload_namespace="$(jq -r '.status.tenantNamespace // empty' <<<"$tenant_json")"
   [[ -n "$workload_namespace" ]] || fail 'The default MaaS AITenant has no tenant namespace'
+  if [[ "$NAMESPACE_CREATED" == true ]]; then
+    namespace_created_json=true
+  else
+    namespace_created_json=false
+  fi
   mkdir -p "$(dirname "$STATE_FILE")"
   jq -n \
     --arg namespace "$NAMESPACE" \
+    --argjson namespaceCreated "$namespace_created_json" \
     --arg tenantName "$TENANT_NAME" \
     --arg tenantNamespace "$TENANT_NAMESPACE" \
     --arg workloadNamespace "$workload_namespace" \
     --arg keycloakName "$KEYCLOAK_NAME" \
     --arg clientSecretName "$CLIENT_SECRET_NAME" \
     --arg originalOidc "$original_oidc" \
-    '{namespace:$namespace,tenantName:$tenantName,tenantNamespace:$tenantNamespace,
+    '{namespace:$namespace,namespaceCreated:$namespaceCreated,
+      tenantName:$tenantName,tenantNamespace:$tenantNamespace,
       workloadNamespace:$workloadNamespace,
       keycloakName:$keycloakName,clientSecretName:$clientSecretName,
       originalOidc:$originalOidc}' >"$STATE_FILE"
   chmod 600 "$STATE_FILE"
+}
+
+prepare_keycloak_namespace() {
+  [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] ||
+    fail "Invalid Keycloak namespace name: $NAMESPACE"
+  oc get crd keycloaks.k8s.keycloak.org >/dev/null 2>&1 ||
+    fail 'The Keycloak Operator CRD keycloaks.k8s.keycloak.org is not installed'
+
+  if [[ -n "$PRECREATED_NAMESPACE" ]]; then
+    local phase
+    phase="$(oc get namespace "$NAMESPACE" -o jsonpath='{.status.phase}' 2>/dev/null)" ||
+      fail "Pre-created Keycloak namespace $NAMESPACE does not exist or is not accessible"
+    [[ "$phase" == Active ]] ||
+      fail "Pre-created Keycloak namespace $NAMESPACE is not Active (phase: ${phase:-unknown})"
+  else
+    oc create namespace "$NAMESPACE" >/dev/null
+    NAMESPACE_CREATED=true
+    oc label namespace "$NAMESPACE" app.kubernetes.io/managed-by=maas-portal-e2e --overwrite >/dev/null
+  fi
+
+  local db_name workload_namespace resource
+  db_name="${KEYCLOAK_NAME}-postgres"
+  workload_namespace="$(tenant_workload_namespace)"
+  [[ -n "$workload_namespace" ]] || fail 'The default MaaS AITenant has no tenant namespace'
+  for resource in \
+    "deployment/${db_name}" \
+    "service/${db_name}" \
+    "secret/${db_name}-credentials" \
+    "keycloak/${KEYCLOAK_NAME}" \
+    "route/${KEYCLOAK_NAME}"; do
+    if oc get "$resource" -n "$NAMESPACE" >/dev/null 2>&1; then
+      fail "Refusing to overwrite existing resource $NAMESPACE/$resource"
+    fi
+  done
+  if oc get secret "$CLIENT_SECRET_NAME" -n "$workload_namespace" >/dev/null 2>&1; then
+    fail "Refusing to overwrite existing OIDC client Secret $workload_namespace/$CLIENT_SECRET_NAME"
+  fi
 }
 
 restore_tenant() {
@@ -134,17 +183,11 @@ create_keycloak() {
   [[ -n "$keycloak_api_version" ]] ||
     fail 'The installed Keycloak CRD does not serve v2beta1 or v2alpha1'
   db_name="${KEYCLOAK_NAME}-postgres"
-  if oc get secret "${db_name}-credentials" -n "$NAMESPACE" >/dev/null 2>&1; then
-    db_password="$(oc get secret "${db_name}-credentials" -n "$NAMESPACE" \
-      -o jsonpath='{.data.password}' | base64 -d)"
-  else
-    db_password="$(openssl rand -hex 24)"
-  fi
+  db_password="$(openssl rand -hex 24)"
 
   oc create secret generic "${db_name}-credentials" -n "$NAMESPACE" \
     --from-literal=username=keycloak \
-    --from-literal=password="$db_password" \
-    --dry-run=client -o yaml | oc apply -f - >/dev/null
+    --from-literal=password="$db_password" >/dev/null
 
   oc apply -f - >/dev/null <<EOF
 apiVersion: apps/v1
@@ -355,26 +398,45 @@ configure_default_tenant() {
 }
 
 wait_for_portal() {
-  local url route_json redirect_url effective_url response_code proxy_json proxy_namespace proxy_issuer route_found
+  local url route_json redirect_url effective_url response_code proxy_json proxy_namespace proxy_issuer route_found route_namespace
   url="$(portal_origin)/maas-portal/"
-  route_json=''
-  route_found=false
   proxy_namespace=''
   for _ in {1..60}; do
-    if [[ -z "$proxy_namespace" ]]; then
-      proxy_namespace="$(oc get deployments -A -o json | jq -r \
-        --arg name "$AUTH_PROXY_NAME" \
-        '[.items[] | select(.metadata.name == $name) | .metadata.namespace] | first // empty')"
+    proxy_namespace="$(oc get deployments -A -o json | jq -r \
+      --arg name "$AUTH_PROXY_NAME" \
+      '[.items[] | select(.metadata.name == $name) | .metadata.namespace] | first // empty')"
+    [[ -n "$proxy_namespace" ]] && break
+    sleep 2
+  done
+  [[ -n "$proxy_namespace" ]] ||
+    fail "The shared Portal auth proxy deployment/$AUTH_PROXY_NAME was not created"
+  oc rollout status "deployment/${AUTH_PROXY_NAME}" -n "$proxy_namespace" \
+    --timeout=5m >/dev/null
+
+  route_found=false
+  route_namespace=''
+  for _ in {1..60}; do
+    if [[ -z "$route_namespace" ]]; then
+      route_namespace="$(oc get httproutes -A -o json | jq -r \
+        --arg gateway "$GATEWAY_NAME" \
+        --arg namespace "$GATEWAY_NAMESPACE" \
+        '[.items[] |
+          . as $route |
+          select(.metadata.name == "maas-consumer-portal" and
+            any(.spec.parentRefs[]?;
+              .name == $gateway and
+              ((.namespace // $route.metadata.namespace) == $namespace))) |
+          .metadata.namespace] | first // empty')"
     fi
-    if [[ -n "$proxy_namespace" ]]; then
-      oc rollout status "deployment/${AUTH_PROXY_NAME}" -n "$proxy_namespace" \
-        --timeout=5m >/dev/null
+    if [[ -n "$route_namespace" ]]; then
+      route_json="$(oc get httproute maas-consumer-portal -n "$route_namespace" -o json 2>/dev/null)" || route_json=''
+    else
+      route_json=''
     fi
-    route_json="$(oc get httproutes -A -o json)"
-    if jq -e \
+    if [[ -n "$route_json" ]] && jq -e \
       --arg gateway "$GATEWAY_NAME" \
       --arg namespace "$GATEWAY_NAMESPACE" \
-      '[.items[] |
+      '[. |
         . as $route |
         select(.metadata.name == "maas-consumer-portal" and
           any(.spec.parentRefs[]?;
@@ -398,8 +460,6 @@ wait_for_portal() {
   done
   [[ "$route_found" == true ]] ||
     fail "HTTPRoute/maas-consumer-portal does not attach /maas-portal to Gateway ${GATEWAY_NAMESPACE}/${GATEWAY_NAME}"
-  [[ -n "$proxy_namespace" ]] ||
-    fail "The shared Portal auth proxy deployment/$AUTH_PROXY_NAME was not created"
   proxy_json="$(oc get deployment "$AUTH_PROXY_NAME" -n "$proxy_namespace" -o json)"
   proxy_issuer="$(jq -r '
     [.spec.template.spec.containers[]?.args[]? |
@@ -410,29 +470,51 @@ wait_for_portal() {
 }
 
 cleanup() {
-  local cleanup_failed=0 client_secret_name workload_namespace namespace
+  local cleanup_failed=0 client_secret_name workload_namespace namespace namespace_created db_name
   if [[ -f "$STATE_FILE" ]]; then
     jq -e '
       (.namespace | (type == "string" and length > 0)) and
+      (.namespaceCreated == null or (.namespaceCreated | type == "boolean")) and
       (.tenantName | (type == "string" and length > 0)) and
       (.tenantNamespace | (type == "string" and length > 0)) and
       (.workloadNamespace | (type == "string" and length > 0)) and
+      (.keycloakName | (type == "string" and length > 0)) and
       (.clientSecretName | (type == "string" and length > 0)) and
       (.originalOidc | type == "string")
     ' "$STATE_FILE" >/dev/null ||
       fail "Cleanup state is invalid; preserving it for recovery: $STATE_FILE"
     namespace="$(jq -r '.namespace' "$STATE_FILE")"
+    # `//` treats false as missing; preserve false for pre-created namespaces.
+    namespace_created="$(jq -r 'if .namespaceCreated == null then true else .namespaceCreated end' "$STATE_FILE")"
     TENANT_NAME="$(jq -r '.tenantName' "$STATE_FILE")"
     TENANT_NAMESPACE="$(jq -r '.tenantNamespace' "$STATE_FILE")"
     workload_namespace="$(jq -r '.workloadNamespace' "$STATE_FILE")"
+    KEYCLOAK_NAME="$(jq -r '.keycloakName' "$STATE_FILE")"
     client_secret_name="$(jq -r '.clientSecretName' "$STATE_FILE")"
     # If restoring OIDC fails, retain the issuer, Secret, and state for retry.
     restore_tenant || fail "Could not restore AITenant OIDC; recovery state remains in $STATE_FILE"
     oc delete secret "$client_secret_name" \
       -n "$workload_namespace" \
       --ignore-not-found >/dev/null || cleanup_failed=1
-    oc delete namespace "$namespace" \
-      --ignore-not-found --wait=true >/dev/null || cleanup_failed=1
+    if [[ "$namespace_created" == true ]]; then
+      oc delete namespace "$namespace" \
+        --ignore-not-found --wait=true >/dev/null || cleanup_failed=1
+    else
+      db_name="${KEYCLOAK_NAME}-postgres"
+      oc delete route "$KEYCLOAK_NAME" -n "$namespace" \
+        --ignore-not-found >/dev/null || cleanup_failed=1
+      if oc delete keycloak "$KEYCLOAK_NAME" -n "$namespace" \
+        --ignore-not-found --wait=true --timeout=5m >/dev/null; then
+        oc delete service "$db_name" -n "$namespace" \
+          --ignore-not-found >/dev/null || cleanup_failed=1
+        oc delete deployment "$db_name" -n "$namespace" \
+          --ignore-not-found --wait=true >/dev/null || cleanup_failed=1
+        oc delete secret "${db_name}-credentials" -n "$namespace" \
+          --ignore-not-found >/dev/null || cleanup_failed=1
+      else
+        cleanup_failed=1
+      fi
+    fi
     if (( ! cleanup_failed )); then
       rm -f "$STATE_FILE"
     fi
@@ -466,9 +548,7 @@ APPLICATIONS_NAMESPACE="$(applications_namespace)"
   fail 'Could not resolve the dashboard applications namespace'
 oc get service maas-portal -n "$APPLICATIONS_NAMESPACE" >/dev/null
 
-oc create namespace "$NAMESPACE" >/dev/null
-NAMESPACE_CREATED=true
-oc label namespace "$NAMESPACE" app.kubernetes.io/managed-by=maas-portal-e2e --overwrite >/dev/null
+prepare_keycloak_namespace
 save_state
 create_keycloak
 configure_realm "$KEYCLOAK_BASE_URL"

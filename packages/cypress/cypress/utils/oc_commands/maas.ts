@@ -22,14 +22,14 @@ export const setMaaSPortalE2EKubeconfig = (kubeconfig?: string): void => {
   maasPortalE2EKubeconfig = kubeconfig;
 };
 
-const quoteShellArgument = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+const quoteShellArg = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
 
 const execMaaSOc = (
   command: string,
   options?: Parameters<typeof cy.exec>[1],
 ): ReturnType<typeof cy.exec> => {
   const kubeconfigPrefix = maasPortalE2EKubeconfig
-    ? `export KUBECONFIG=${quoteShellArgument(maasPortalE2EKubeconfig)}; `
+    ? `export KUBECONFIG=${quoteShellArg(maasPortalE2EKubeconfig)}; `
     : '';
   return cy.exec(`${kubeconfigPrefix}${command}`, options);
 };
@@ -59,9 +59,6 @@ const assertValidK8sLabel = (value: string, description: string): string => {
 
 const assertValidK8sNamespace = (namespace: string): string =>
   assertValidK8sLabel(namespace, 'namespace');
-
-/** Quote a shell argument after allowlist validation (defense in depth for cy.exec). */
-const quoteShellArg = (value: string): string => `"${value}"`;
 
 /** Status phases used with `oc wait` (e.g. Ready, Active) — alphanumeric only. */
 const assertValidK8sPhase = (phase: string): string => {

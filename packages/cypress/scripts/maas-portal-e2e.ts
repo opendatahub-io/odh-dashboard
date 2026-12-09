@@ -15,6 +15,7 @@ type TestVariables = {
   OCP_API_URL?: string;
   OCP_ADMIN_USER?: Credentials;
   OCP_ADMIN_TOKEN?: string;
+  MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE?: string;
 };
 
 const sharedEnvironmentScript = path.join(__dirname, 'maas-portal-shared-environment.sh');
@@ -184,6 +185,17 @@ export const setupMaaSPortalE2E = (): {
   cleanup: () => void;
 } => {
   const variables = readTestVariables();
+  const configuredKeycloakNamespace =
+    process.env.MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE?.trim() ||
+    variables.MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE?.trim() ||
+    '';
+  if (
+    configuredKeycloakNamespace &&
+    (configuredKeycloakNamespace.length > 63 ||
+      !/^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/.test(configuredKeycloakNamespace))
+  ) {
+    fail('MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE must be a valid Kubernetes namespace name.');
+  }
   const environment = setupClusterAccess(variables);
   const kubeconfig = environment.KUBECONFIG ?? fail('The temporary KUBECONFIG was not created.');
   const kubeconfigDirectory = path.dirname(kubeconfig);
@@ -191,7 +203,12 @@ export const setupMaaSPortalE2E = (): {
   const suffix = randomBytes(4).toString('hex');
   const tenantControlPlaneNamespace =
     environment.MAAS_PORTAL_E2E_TENANT_NAMESPACE || defaultTenantControlPlaneNamespace;
-  environment.MAAS_PORTAL_E2E_NAMESPACE = `maas-e2e-${suffix}`;
+  environment.MAAS_PORTAL_E2E_NAMESPACE = configuredKeycloakNamespace || `maas-e2e-${suffix}`;
+  if (configuredKeycloakNamespace) {
+    environment.MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE = configuredKeycloakNamespace;
+  } else {
+    delete environment.MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE;
+  }
   environment.MAAS_PORTAL_E2E_API_GATEWAY_NAME = 'maas-default-gateway';
   environment.MAAS_PORTAL_E2E_TENANT_NAME = 'models-as-a-service';
   environment.MAAS_PORTAL_E2E_TENANT_NAMESPACE = tenantControlPlaneNamespace;
