@@ -257,6 +257,66 @@ describe('EditConnectionWizard', () => {
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('does not send injected defaults on a metadata-only edit', async () => {
+    mockUseConnectionCredentials.mockReturnValue([{}, true, undefined]);
+    mockUseConnectionTypes.mockReturnValue([
+      [
+        new ConnectionTypeInstance({
+          metadata: {
+            id: connectionTypeId,
+            created_at: '2026-09-08T16:00:00Z',
+            updated_at: '2026-09-08T16:00:00Z',
+          },
+          resource: {
+            name: 'PostgreSQL',
+            provider: 'postgresql',
+            credentials_fields: [
+              {
+                name: 'URI',
+                label: 'URI',
+                required: true,
+                type: 'string',
+                default_value: 'postgres://default',
+              },
+            ],
+          },
+          status: { flight_ready: true },
+        }),
+      ],
+      true,
+      undefined,
+    ]);
+    const onUpdate = jest.fn(() => Promise.resolve(connection));
+    const user = userEvent.setup();
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    fireEvent.change(await screen.findByTestId('connection-description-input'), {
+      target: { value: 'Updated description' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: 'Updated description',
+          credentials: undefined,
+        }),
+        'test-project',
+        connection.metadata.id,
+      ),
+    );
+  });
+
   it('keeps save disabled with multiple available connection types', async () => {
     mockUseConnectionTypes.mockReturnValue([
       [

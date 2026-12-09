@@ -1590,7 +1590,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       try {
         const credentialsChanged = !arePropertyValuesEqual(
           formData.credentials.properties,
-          initialFormData.credentials.properties,
+          baselineFormData.credentials.properties,
         );
         const updatedConnection = await onUpdate(
           {
@@ -1748,10 +1748,10 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       }
     }
   }, [
+    baselineFormData.credentials.properties,
     connectionId,
     formData,
     hasValidConfiguration,
-    initialFormData.credentials.properties,
     isEditing,
     isEmbedded,
     notification,
