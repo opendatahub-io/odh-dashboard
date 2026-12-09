@@ -1,0 +1,20 @@
+.evalhub-benchmark-result-summary__title {
+  margin-block-start: var(--pf-t--global--spacer--md);
+}
+
+.evalhub-benchmark-result-summary__description {
+  margin-block-start: var(--pf-t--global--spacer--sm);
+}
+
+.evalhub-benchmark-result-summary__metric {
+  margin-block-start: var(--pf-t--global--spacer--md);
+}
+
+.evalhub-benchmark-result-summary__score-row {
+  margin-block-start: var(--pf-t--global--spacer--sm);
+}
+
+.evalhub-benchmark-result-summary__score-unit {
+  font-size: var(--pf-t--global--font--size--xl);
+  font-weight: var(--pf-t--global--font--weight--body--default);
+}

@@ -260,7 +260,7 @@ describe('MaaS Governance Page / Overview Tab', () => {
     );
     overviewTabPage
       .findModelRowRoot('llama-3-70b-instruct', 'maas-models')
-      .should('contain.text', 'Token limits');
+      .should('contain.text', 'Token rate limit');
     overviewTabPage
       .findShowMoreGroupsInRow('llama-3-70b-instruct', 'maas-models')
       .should('contain.text', '4 more');

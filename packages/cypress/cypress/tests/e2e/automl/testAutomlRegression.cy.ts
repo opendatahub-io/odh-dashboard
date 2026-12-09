@@ -3,33 +3,43 @@ import { deleteOpenShiftProject } from '../../../utils/oc_commands/project';
 import { deleteAutoXS3TestFiles } from '../../../utils/oc_commands/autoXS3Cleanup';
 import { provisionProjectForAutoX } from '../../../utils/autoXPipelines';
 import { retryableBefore } from '../../../utils/retryableHooks';
-import { generateTestUUID } from '../../../utils/uuidGenerator';
+import { generateAutoXTestId } from '../../../utils/autoXTestId';
 import type { AutomlTestData } from '../../../types';
 import { automlConfigurePage } from '../../../pages/automl/configurePage';
+import type { AutomlSourceRunState } from '../../../utils/automlTestFlows';
 import {
   configureAutomlRun,
+  ensureCompletedAutomlRun,
   submitAutomlRun,
   waitForAutomlRunCompletion,
   verifyAutomlResultsInteraction,
+  verifyAutomlReconfiguration,
   verifyAndChangeOptimizationMetric,
 } from '../../../utils/automlTestFlows';
 
-const uuid = generateTestUUID();
+const uuid = generateAutoXTestId();
 
 describe('AutoML Regression E2E', { testIsolation: false }, () => {
   let testData: AutomlTestData;
   let projectName: string;
-  retryableBefore(() =>
-    cy
-      .fixture('e2e/automl/testAutomlRegression.yaml', 'utf8')
+  const sourceRun: AutomlSourceRunState = {};
+  let projectProvisioned = false;
+  retryableBefore(() => {
+    if (projectProvisioned) {
+      return;
+    }
+    cy.fixture('e2e/automl/testAutomlRegression.yaml', 'utf8')
       .then((yamlContent: string) => {
         testData = yaml.load(yamlContent) as AutomlTestData;
         projectName = `${testData.projectNamePrefix}-${uuid}`;
       })
       .then(() => {
         provisionProjectForAutoX(projectName, testData.dspaSecretName, testData.awsBucket);
-      }),
-  );
+      })
+      .then(() => {
+        projectProvisioned = true;
+      });
+  });
 
   after(() => {
     deleteAutoXS3TestFiles(projectName, testData.awsBucket, `*${uuid}*`);
@@ -43,7 +53,9 @@ describe('AutoML Regression E2E', { testIsolation: false }, () => {
       retries: { runMode: 0, openMode: 0 },
     },
     () => {
-      configureAutomlRun(testData, projectName, uuid);
+      configureAutomlRun(testData, projectName, uuid).then((resolvedKey) => {
+        sourceRun.trainingDataKey = resolvedKey;
+      });
 
       cy.step('Select target column');
       automlConfigurePage.findTargetColumnSelect().should('not.be.disabled').click();
@@ -68,6 +80,9 @@ describe('AutoML Regression E2E', { testIsolation: false }, () => {
 
       cy.step('Wait for run to complete and verify leaderboard');
       waitForAutomlRunCompletion();
+      cy.url().then((resultsUrl) => {
+        sourceRun.resultsUrl = resultsUrl;
+      });
     },
   );
 
@@ -75,7 +90,15 @@ describe('AutoML Regression E2E', { testIsolation: false }, () => {
     'Can interact with results page (leaderboard, model details, download)',
     { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
     () => {
+      ensureCompletedAutomlRun(testData, sourceRun, projectName, uuid);
       verifyAutomlResultsInteraction('regression');
+    },
+  );
+  it(
+    'Can discard draft edits and submit a reconfigured run without changing the source',
+    { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
+    () => {
+      verifyAutomlReconfiguration(testData, sourceRun, projectName, uuid);
     },
   );
 });

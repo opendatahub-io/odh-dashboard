@@ -124,7 +124,7 @@ describe('API keys - Subscription Tab', () => {
 
     subscriptionsTab.expandSubscriptionRow(0);
     subscriptionsTab.findSubscriptionModelsTable('premium-team-sub').within(() => {
-      cy.findByRole('columnheader', { name: 'Token limits' }).should('be.visible');
+      cy.findByRole('columnheader', { name: 'Token rate limit' }).should('be.visible');
       cy.findByRole('row', { name: /Granite 3 8B Instruct/ })
         .findByRole('cell', { name: '100,000 / 24 hours' })
         .should('be.visible');
@@ -160,7 +160,7 @@ describe('API keys - Subscription Tab', () => {
       .findModelsTable()
       .findByRole('grid', { name: 'Subscriptions for Flan T5 Small' })
       .within(() => {
-        cy.findByRole('columnheader', { name: 'Token limits' }).should('be.visible');
+        cy.findByRole('columnheader', { name: 'Token rate limit' }).should('be.visible');
         cy.findByRole('row', { name: /Premium Team/ })
           .findByRole('cell', { name: 'Unlimited' })
           .should('be.visible');

@@ -2,7 +2,10 @@ import {
   mockSubscriptionListItems,
   mockSubscriptions,
 } from '@odh-dashboard/cypress/cypress/__mocks__/maasFixtures';
-import { subscriptionsPage } from '@odh-dashboard/cypress/cypress/pages/modelsAsAService';
+import {
+  subscriptionsPage,
+  viewSubscriptionPage,
+} from '@odh-dashboard/cypress/cypress/pages/modelsAsAService';
 import { portal } from '../../pages/portal';
 import { maasApi, portalPath, setupPortalMocks } from '../../support/portal';
 
@@ -21,10 +24,21 @@ describe('Grid Model access', () => {
     cy.findByRole('columnheader', { name: 'Status' }).should('not.exist');
     cy.findByRole('button', { name: /create subscription/i }).should('not.exist');
     cy.findByTestId('subscription-actions').should('not.exist');
-    cy.findByRole('link', { name: 'Premium Team Subscription' }).click();
+
+    const premiumRow = subscriptionsPage.getRow('Premium Team Subscription');
+    premiumRow.findExpandModelButton().click();
+    premiumRow
+      .findModelsExpandedPanel()
+      .findByRole('columnheader', { name: 'Token limits' })
+      .should('be.visible');
+    premiumRow.findTitleButton().click();
     cy.wait('@subscriptionDetails');
     cy.location('pathname').should('eq', portalPath('/maas/model-access/view/premium-team-sub'));
     cy.findByTestId('app-page-title').should('contain.text', 'Premium Team');
+    viewSubscriptionPage
+      .findModelsTable()
+      .findByRole('columnheader', { name: 'Token limits' })
+      .should('be.visible');
     cy.reload();
     cy.findByTestId('breadcrumb-model-access-link').should(
       'have.attr',
