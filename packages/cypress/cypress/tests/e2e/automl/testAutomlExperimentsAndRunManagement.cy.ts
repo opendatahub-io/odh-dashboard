@@ -1,10 +1,9 @@
 import yaml from 'js-yaml';
 import { deleteOpenShiftProject } from '../../../utils/oc_commands/project';
 import { deleteAutoXS3TestFiles } from '../../../utils/oc_commands/autoXS3Cleanup';
-import { HTPASSWD_CLUSTER_ADMIN_USER } from '../../../utils/e2eUsers';
 import { provisionProjectForAutoX, waitForManagedPipelines } from '../../../utils/autoXPipelines';
 import { retryableBefore } from '../../../utils/retryableHooks';
-import { generateTestUUID } from '../../../utils/uuidGenerator';
+import { generateAutoXTestId } from '../../../utils/autoXTestId';
 import type { AutomlTestData } from '../../../types';
 import { automlConfigurePage } from '../../../pages/automl/configurePage';
 import { automlExperimentsPage } from '../../../pages/automl/experimentsPage';
@@ -16,7 +15,7 @@ import {
   verifyAutomlRunSubmitted,
 } from '../../../utils/automlTestFlows';
 
-const uuid = generateTestUUID();
+const uuid = generateAutoXTestId();
 
 describe('AutoML Experiments List and Run Management E2E', { testIsolation: false }, () => {
   let testData: AutomlTestData;
@@ -42,8 +41,7 @@ describe('AutoML Experiments List and Run Management E2E', { testIsolation: fals
     'Shows empty state and create run button on experiments page',
     { tags: ['@AutoML', '@AutoMLRegression', '@Featureflagged'] },
     () => {
-      cy.step('Login and wait for pipeline server');
-      cy.visitWithLogin(automlExperimentsPage.pathWithDefaults(), HTPASSWD_CLUSTER_ADMIN_USER);
+      cy.step('Wait for the pipeline server and managed pipelines');
       waitForAutoXDspaReady(projectName);
       waitForManagedPipelines(projectName);
 

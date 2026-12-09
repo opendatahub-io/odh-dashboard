@@ -162,6 +162,8 @@ export type BenchmarkState = {
 
 type BenchmarkTestResult = {
   primary_score?: number;
+  primary_score_metric?: string;
+  lower_is_better?: boolean;
   threshold?: number;
   pass?: boolean;
 };

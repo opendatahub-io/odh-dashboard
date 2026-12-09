@@ -23,7 +23,9 @@ type BenchmarkThresholdFieldProps = {
   description?: string;
   helpText?: string;
   fieldId?: string;
-  metric?: string;
+  metric?: string | null;
+  allowNegative?: boolean;
+  allowDecimals?: boolean;
   isDisabled?: boolean;
 };
 
@@ -35,10 +37,12 @@ const BenchmarkThresholdField: React.FC<BenchmarkThresholdFieldProps> = ({
   description = 'Set the minimum passing score for this evaluation. Results below this threshold will be marked as failing.',
   fieldId = 'benchmark-threshold',
   metric,
+  allowNegative = false,
+  allowDecimals = false,
   isDisabled = false,
 }) => {
   const isPercentage = isPercentageMetric(metric);
-  const isWholeNumber = isWholeNumberThresholdMetric(metric);
+  const isWholeNumber = !allowDecimals && isWholeNumberThresholdMetric(metric);
   const metricUnit = getMetricUnit(metric);
   const [sliderValue, setSliderValue] = React.useState(value);
   const [inputValue, setInputValue] = React.useState(value);
@@ -80,7 +84,11 @@ const BenchmarkThresholdField: React.FC<BenchmarkThresholdFieldProps> = ({
 
   const handleRawInputBlur = React.useCallback(() => {
     const parsedValue = Number(rawInputValue);
-    if (rawInputValue.trim() === '' || !Number.isFinite(parsedValue) || parsedValue < 0) {
+    if (
+      rawInputValue.trim() === '' ||
+      !Number.isFinite(parsedValue) ||
+      (!allowNegative && parsedValue < 0)
+    ) {
       setRawInputValue(String(value));
       return;
     }
@@ -90,7 +98,7 @@ const BenchmarkThresholdField: React.FC<BenchmarkThresholdFieldProps> = ({
     if (resolved !== value) {
       onChange(resolved);
     }
-  }, [isWholeNumber, onChange, rawInputValue, value]);
+  }, [allowNegative, isWholeNumber, onChange, rawInputValue, value]);
 
   const rawMetricInput = (
     <InputGroup className="pf-v6-u-w-50">
@@ -99,7 +107,7 @@ const BenchmarkThresholdField: React.FC<BenchmarkThresholdFieldProps> = ({
           id={fieldId}
           data-testid={fieldId}
           type="number"
-          min={0}
+          min={allowNegative ? undefined : 0}
           step={isWholeNumber ? 1 : 'any'}
           value={rawInputValue}
           aria-label={label}

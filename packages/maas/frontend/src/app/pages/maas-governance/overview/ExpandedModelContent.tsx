@@ -459,7 +459,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                       <DescriptionListTerm
                         id={`variation-v3-token-limits-term-${modelId}-subscription-${index}`}
                       >
-                        Token limits
+                        Token rate limit
                       </DescriptionListTerm>
                       <DescriptionListDescription
                         id={`variation-v3-token-limits-value-${modelId}-subscription-${index}`}

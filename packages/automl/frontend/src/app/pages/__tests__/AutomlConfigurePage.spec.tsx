@@ -700,6 +700,63 @@ describe('AutomlConfigurePage', () => {
   });
 
   describe('Configure step - Create run', () => {
+    it.each([0, 101])(
+      'should block submission for prediction length %i and allow it after correction',
+      async (invalidPredictionLength) => {
+        const user = userEvent.setup();
+        mockMutateAsync.mockResolvedValue({ run_id: 'new-run-123' });
+        renderWithProviders(
+          <AutomlConfigurePage
+            initialValues={{
+              display_name: 'Time series run',
+              task_type: 'timeseries',
+              train_data_secret_name: 'Test AWS Secret',
+              train_data_bucket_name: 'test-bucket',
+              train_data_file_key: 'test-file.csv',
+              target_column: 'column2',
+              timestamp_column: 'column3',
+              id_column: 'column1',
+              prediction_length: 1,
+            }}
+            initialInputDataSecret={{
+              uuid: 'aws-secret-1',
+              name: 'Test AWS Secret',
+              data: { AWS_S3_BUCKET: 'test-bucket', AWS_DEFAULT_REGION: 'us-east-1' },
+              type: 's3',
+              invalid: false,
+            }}
+          />,
+        );
+        await user.click(await screen.findByTestId('automl-next-button'));
+
+        const runButton = await screen.findByTestId('automl-create-run-button');
+        await waitFor(() => expect(runButton).toBeEnabled());
+
+        const input = screen.getByTestId('prediction-length-input').querySelector('input')!;
+        fireEvent.change(input, { target: { value: String(invalidPredictionLength) } });
+        fireEvent.blur(input);
+        await waitFor(() => {
+          expect(input).toHaveAttribute('aria-invalid', 'true');
+          expect(runButton).toBeDisabled();
+        });
+        await user.click(runButton);
+        expect(mockMutateAsync).not.toHaveBeenCalled();
+
+        fireEvent.change(input, { target: { value: '100' } });
+        fireEvent.blur(input);
+        await waitFor(() => {
+          expect(input).not.toHaveAttribute('aria-invalid', 'true');
+          expect(runButton).toBeEnabled();
+        });
+        await user.click(runButton);
+        await waitFor(() => {
+          expect(mockMutateAsync).toHaveBeenCalledWith(
+            expect.objectContaining({ task_type: 'timeseries', prediction_length: 100 }),
+          );
+        });
+      },
+    );
+
     it('should ignore a late successful response after the page unmounts', async () => {
       const user = userEvent.setup();
       let resolveMutation: (value: { run_id: string }) => void = () => undefined;

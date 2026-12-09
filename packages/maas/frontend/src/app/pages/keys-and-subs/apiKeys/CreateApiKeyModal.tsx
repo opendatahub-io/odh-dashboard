@@ -885,6 +885,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
                       <MaasModelsSection
                         modelRefSummaries={modelRefSummaries}
                         modelRefsWithRateLimits={subscriptionModelRefs}
+                        tokenLimitsLabel="Token rate limit"
                         hideColumns={['project', 'status']}
                         titleHeadingLevel="h3"
                         titleSize="md"

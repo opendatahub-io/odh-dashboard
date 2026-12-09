@@ -56,11 +56,13 @@ const apiKeyName = `portal-oc-key-${suffix}`;
 const runPortalOnlyE2E =
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === true ||
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === 'true';
+const configuredClusterAuth = Cypress.env('CLUSTER_AUTH') as string | undefined;
 
 describe('MaaS Portal API keys with OpenShift authentication', () => {
   let dscSnapshot: MaaSPortalDscSnapshot | undefined;
   let portalUrl: string;
   before(() => {
+    Cypress.env('CLUSTER_AUTH', 'openshift');
     if (runPortalOnlyE2E) {
       const applicationsNamespace = getRequiredApplicationsNamespace();
 
@@ -113,6 +115,7 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
 
   after(() => {
     let restoreError: string | null = null;
+    Cypress.env('CLUSTER_AUTH', configuredClusterAuth ?? '');
     ensureAdminOcSession();
     if (dscSnapshot) {
       cy.step('Restore the DSC dashboard state captured before the portal-only switch');
@@ -139,7 +142,7 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
 
   it(
     'creates an API key as an OpenShift user, gets HTTP 200, then revokes it and gets HTTP 403',
-    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain'] },
+    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain', '@NonConcurrent'] },
     () => {
       cy.step('Sign in to the gateway MaaS Portal as a regular OpenShift user');
       cy.then(() => maasPortalPage.visitWithOpenShiftLogin(portalUrl, LDAP_CONTRIBUTOR_USER));
