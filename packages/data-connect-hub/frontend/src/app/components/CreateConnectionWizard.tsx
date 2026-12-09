@@ -1591,25 +1591,28 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       }
       setIsSubmitting(true);
       try {
-        const credentialsChanged = !arePropertyValuesEqual(
-          formData.credentials.properties,
-          baselineFormData.credentials.properties,
-        );
-        const updatedConnection = await onUpdate(
-          {
-            name: formData.name,
-            description: formData.description ?? null,
-            properties: formData.properties,
-            credentials: credentialsChanged
-              ? normalizeCredentialProperties(
-                  selectedConnectionType,
-                  formData.credentials.properties,
-                )
-              : undefined,
-          },
-          selectedNamespace,
-          connectionId,
-        );
+        const updateRequest: UpdateConnectionRequest = {};
+        if (formData.name !== baselineFormData.name) {
+          updateRequest.name = formData.name;
+        }
+        if ((formData.description ?? null) !== (baselineFormData.description ?? null)) {
+          updateRequest.description = formData.description ?? null;
+        }
+        if (!arePropertyValuesEqual(formData.properties, baselineFormData.properties)) {
+          updateRequest.properties = formData.properties;
+        }
+        if (
+          !arePropertyValuesEqual(
+            formData.credentials.properties,
+            baselineFormData.credentials.properties,
+          )
+        ) {
+          updateRequest.credentials = normalizeCredentialProperties(
+            selectedConnectionType,
+            formData.credentials.properties,
+          );
+        }
+        const updatedConnection = await onUpdate(updateRequest, selectedNamespace, connectionId);
         if (openSessionRef.current !== creationOpenSession) {
           return;
         }
@@ -1751,7 +1754,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       }
     }
   }, [
-    baselineFormData.credentials.properties,
+    baselineFormData,
     connectionId,
     formData,
     hasValidConfiguration,

@@ -199,9 +199,6 @@ describe('EditConnectionWizard', () => {
     await waitFor(() =>
       expect(onUpdate).toHaveBeenCalledWith(
         {
-          name: 'warehouse',
-          description: 'Sales data warehouse',
-          properties: { region: 'us-east-1' },
           credentials: { URI: 'postgres://new' },
         },
         'test-project',
@@ -209,6 +206,35 @@ describe('EditConnectionWizard', () => {
       ),
     );
     expect(onClose).toHaveBeenCalledWith('updated');
+  });
+
+  it('sends null when the description is cleared', async () => {
+    const onUpdate = jest.fn(() => Promise.resolve(connection));
+    const user = userEvent.setup();
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    fireEvent.change(await screen.findByTestId('connection-description-input'), {
+      target: { value: '' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith(
+        { description: null },
+        'test-project',
+        connection.metadata.id,
+      ),
+    );
   });
 
   it('keeps save disabled when defaults fill missing credential fields', async () => {
@@ -307,10 +333,9 @@ describe('EditConnectionWizard', () => {
 
     await waitFor(() =>
       expect(onUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({
+        {
           description: 'Updated description',
-          credentials: undefined,
-        }),
+        },
         'test-project',
         connection.metadata.id,
       ),
