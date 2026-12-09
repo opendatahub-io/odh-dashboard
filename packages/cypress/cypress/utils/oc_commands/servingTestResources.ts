@@ -133,19 +133,23 @@ export const deleteTestDeploymentAndProject = (
       ? cleanupLLMInferenceService(model, project)
       : deleteInferenceService(project).then(() => waitForInferenceServiceDeletion(project));
 
-  return deploymentRemoval.then((result) =>
-    deleteOpenShiftProject(project, { ignoreNotFound: true, timeout: 300_000 }).then(
-      (projectRemoval) => {
-        expect(result.exitCode, result.stderr).to.eq(0);
-        return kind === 'llmisvc'
-          ? pollUntilSuccess(
-              `bindings=$(oc get clusterrolebindings -o json) && printf '%s' "$bindings" | jq -e --arg project ${project} '
-                all(.items[].subjects[]?; .kind != "ServiceAccount" or .namespace != $project)'`,
-              `no cluster bindings for ServiceAccounts in ${project}`,
-              { maxAttempts: 15, pollIntervalMs: 2000 },
-            ).then(() => cy.wrap(projectRemoval, { log: false }))
-          : cy.wrap(projectRemoval, { log: false });
-      },
-    ),
-  );
+  return deploymentRemoval.then((result) => {
+    // The project delete watch can keep waiting after the backing namespace is gone.
+    deleteOpenShiftProject(project, { wait: false, ignoreNotFound: true });
+    return pollUntilSuccess(
+      `remaining=$(oc get namespace ${project} --ignore-not-found -o name) && test -z "$remaining"`,
+      `namespace ${project} removed`,
+      { maxAttempts: 45, pollIntervalMs: 4000 },
+    ).then((projectRemoval) => {
+      expect(result.exitCode, result.stderr).to.eq(0);
+      return kind === 'llmisvc'
+        ? pollUntilSuccess(
+            `bindings=$(oc get clusterrolebindings -o json) && printf '%s' "$bindings" | jq -e --arg project ${project} '
+              all(.items[].subjects[]?; .kind != "ServiceAccount" or .namespace != $project)'`,
+            `no cluster bindings for ServiceAccounts in ${project}`,
+            { maxAttempts: 15, pollIntervalMs: 2000 },
+          ).then(() => cy.wrap(projectRemoval, { log: false }))
+        : cy.wrap(projectRemoval, { log: false });
+    });
+  });
 };

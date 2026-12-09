@@ -49,37 +49,49 @@ describe('llm-d deployment status modal', () => {
     { tags: ['@Dashboard', '@ModelServing', '@ModelServingCI', '@LLMDServingCI'] },
     () => {
       cy.step('Wait for the real workload and EPP Pods, not the gateway-dependent service');
-      waitForServingPod(project, `${selector}-workload`).then((workload) => {
-        waitForServingPod(project, `${selector}-router-scheduler`).then((scheduler) => {
+      waitForServingPod(project, `${selector}-workload`)
+        .then((workload) =>
+          waitForServingPod(project, `${selector}-router-scheduler`).then((scheduler) => ({
+            workload,
+            scheduler,
+          })),
+        )
+        .then(({ workload, scheduler }) => {
           cy.step('Verify an Event from the scheduler branch');
           serving.visitProjectModelServing(project);
           serving.openDeploymentStatusModal(model).should('be.visible');
           serving.findDeploymentEventsTab().click();
-          createTestEvent(project, scheduler, eventMessage).then((uid) => {
+          return createTestEvent(project, scheduler, eventMessage).then((uid) => {
             serving
               .findDeploymentEventRow(uid)
               .should('be.visible')
               .and('contain.text', eventMessage)
               .and('contain.text', scheduler.name);
+            return cy.wrap({ workload, scheduler }, { log: false });
           });
-
+        })
+        .then(({ workload, scheduler }) => {
+          cy.step('Read each Pod’s logs from Kubernetes for comparison');
+          return readServingPodLogs(project, workload).then((workloadLogs) =>
+            readServingPodLogs(project, scheduler).then((schedulerLogs) => ({
+              workload,
+              scheduler,
+              workloadLine: distinguishingMessage(workloadLogs, schedulerLogs),
+              schedulerLine: distinguishingMessage(schedulerLogs, workloadLogs),
+            })),
+          );
+        })
+        .then(({ workload, scheduler, workloadLine, schedulerLine }) => {
           cy.step('Switch between workload and EPP and check which Pod supplies the logs');
-          readServingPodLogs(project, workload).then((workloadLogs) => {
-            readServingPodLogs(project, scheduler).then((schedulerLogs) => {
-              const workloadLine = distinguishingMessage(workloadLogs, schedulerLogs);
-              const schedulerLine = distinguishingMessage(schedulerLogs, workloadLogs);
-              serving.findDeploymentLogsTab().click();
-              serving.findDeploymentLogPod().click();
-              serving.findDeploymentLogOption(workload.uid).click();
-              serving.findDeploymentLogLine(workloadLine).should('exist');
-              serving.findDeploymentLogPod().click();
-              serving.findDeploymentLogOption(scheduler.uid).should('contain.text', 'EPP').click();
-              serving.findDeploymentLogLine(schedulerLine).should('exist');
-              serving.findDeploymentLogLine(workloadLine).should('not.exist');
-            });
-          });
+          serving.findDeploymentLogsTab().click();
+          serving.findDeploymentLogPod().click();
+          serving.findDeploymentLogOption(workload.uid).click();
+          serving.findDeploymentLogLine(workloadLine).should('exist');
+          serving.findDeploymentLogPod().click();
+          serving.findDeploymentLogOption(scheduler.uid).should('contain.text', 'EPP').click();
+          serving.findDeploymentLogLine(schedulerLine).should('exist');
+          serving.findDeploymentLogLine(workloadLine).should('not.exist');
         });
-      });
     },
   );
 });
