@@ -54,6 +54,7 @@ type SimpleSelectProps = {
   toggleLabel?: React.ReactNode;
   placeholder?: string;
   onChange: (key: string, isPlaceholder: boolean) => void;
+  onMenuOpen?: () => void;
   isFullWidth?: boolean;
   toggleProps?: MenuToggleProps;
   isDisabled?: boolean;
@@ -73,6 +74,7 @@ type SimpleSelectProps = {
 const SimpleSelect: React.FC<SimpleSelectProps> = ({
   isDisabled,
   onChange,
+  onMenuOpen,
   options,
   groupedOptions,
   placeholder = 'Select...',
@@ -175,7 +177,12 @@ const SimpleSelect: React.FC<SimpleSelectProps> = ({
               innerRef={toggleRef}
               data-testid={dataTestId}
               {...(toggleAriaLabel ? { 'aria-label': toggleAriaLabel } : {})}
-              onClick={() => setOpen((currentOpen) => !currentOpen)}
+              onClick={() => {
+                setOpen(!open);
+                if (!open) {
+                  onMenuOpen?.();
+                }
+              }}
               icon={icon}
               isExpanded={open}
               isDisabled={

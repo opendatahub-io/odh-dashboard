@@ -17,11 +17,16 @@ import {
 } from '@patternfly/react-core';
 import { SyncIcon } from '@patternfly/react-icons';
 import SimpleSelect from '@odh-dashboard/ui-core/components/SimpleSelect';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
   filterDeploymentEventRows,
   type DeploymentEventRow,
   type EventSeverityFilter,
 } from './deploymentEventRows';
+import {
+  DeploymentDiagnosticsEvent,
+  fireDeploymentDiagnosticsEvent,
+} from '../../../shared/tracking/deploymentDiagnosticsTracking';
 
 export type DeploymentEventsTabBodyProps = {
   rows: readonly DeploymentEventRow[];
@@ -33,6 +38,7 @@ export type DeploymentEventsTabBodyProps = {
 
 const severities: readonly EventSeverityFilter[] = ['All', 'Warning', 'Normal'];
 const severityOptions = severities.map((key) => ({ key, label: key }));
+const trackingSeverity = { All: 'all', Warning: 'warning', Normal: 'normal' } as const;
 const errorMessages = {
   denied: 'Insufficient permissions to view Events',
   'review-error': 'Unable to check Event permissions',
@@ -47,6 +53,7 @@ const DeploymentEventsTabBody: React.FC<DeploymentEventsTabBodyProps> = ({
   autoRefresh,
 }) => {
   const autoRefreshId = React.useId();
+  const trackEvent = useTrackEvent();
   const [search, setSearch] = React.useState('');
   const [severity, setSeverity] = React.useState<EventSeverityFilter>('All');
   const visibleRows = filterDeploymentEventRows(rows, search, severity);
@@ -91,9 +98,20 @@ const DeploymentEventsTabBody: React.FC<DeploymentEventsTabBodyProps> = ({
                 toggleProps={{ isInForm: true }}
                 value={severity}
                 options={severityOptions}
-                onChange={(value) =>
-                  setSeverity(severities.find((option) => option === value) ?? 'All')
-                }
+                onChange={(value) => {
+                  const nextSeverity = severities.find((option) => option === value);
+                  if (!nextSeverity || nextSeverity === severity) {
+                    return;
+                  }
+                  setSeverity(nextSeverity);
+                  fireDeploymentDiagnosticsEvent(
+                    trackEvent,
+                    DeploymentDiagnosticsEvent.EVENT_SEVERITY_FILTER_CHANGED,
+                    {
+                      severity: trackingSeverity[nextSeverity],
+                    },
+                  );
+                }}
               />
             </FlexItem>
             {autoRefresh && (
@@ -106,7 +124,14 @@ const DeploymentEventsTabBody: React.FC<DeploymentEventsTabBodyProps> = ({
                     </>
                   }
                   isChecked={autoRefresh.enabled}
-                  onChange={(_event, checked) => autoRefresh.onChange(checked)}
+                  onChange={(_event, checked) => {
+                    autoRefresh.onChange(checked);
+                    fireDeploymentDiagnosticsEvent(
+                      trackEvent,
+                      DeploymentDiagnosticsEvent.EVENT_AUTO_REFRESH_TOGGLED,
+                      { enabled: checked },
+                    );
+                  }}
                 />
               </FlexItem>
             )}
