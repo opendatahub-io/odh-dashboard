@@ -16,6 +16,8 @@ type ExperimentSelectorProps = {
   selection?: string;
   onSelect: (experiment: ExperimentKF) => void;
   dataTestId?: string;
+  /** Menu mount target; portal outside overflow containers to avoid clipping. */
+  appendTo?: 'inline' | HTMLElement | (() => HTMLElement);
 };
 
 const InnerExperimentSelector: React.FC<
@@ -33,6 +35,7 @@ const InnerExperimentSelector: React.FC<
   selection,
   onSelect,
   dataTestId = 'experiment-selector',
+  appendTo,
 }) => {
   const [isModalOpen, setIsModalOpen] = React.useState(false);
   const { refreshAllAPI } = usePipelinesAPI();
@@ -41,6 +44,7 @@ const InnerExperimentSelector: React.FC<
     <>
       <SearchSelector
         dataTestId={dataTestId}
+        appendTo={appendTo}
         onSearchChange={(newValue) => searchProps.onChange(newValue)}
         onSearchClear={() => onSearchClear()}
         searchValue={searchProps.value ?? ''}

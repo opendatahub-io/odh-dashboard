@@ -21,6 +21,12 @@ describe('Home page Resources section', () => {
     homeResourceSection.findCard('create-jupyter-notebook').should('be.visible');
   });
 
+  it('resource cards should opt into the glass surface', () => {
+    const homeResourceSection = homePage.getHomeResourceSection();
+    homeResourceSection.find().scrollIntoView();
+    homeResourceSection.findCard('create-jupyter-notebook').should('have.class', 'pf-m-glass');
+  });
+
   it('should show the RHOAI tutorial cards', () => {
     const tutorialDoc = (name: string, displayName: string): OdhDocument => ({
       kind: 'OdhDocument',
