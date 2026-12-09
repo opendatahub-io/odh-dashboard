@@ -8,15 +8,18 @@
  * outside its scope (see docs/content-security-policy.md), so only responses that contain
  * the dashboard root are treated as the dashboard document.
  *
- * The three outcomes are kept distinct on purpose: collapsing a failed verification into
+ * The outcomes are kept distinct on purpose: collapsing a failed verification into
  * "not the dashboard document" would let a spec pass without ever checking a policy, which
- * is exactly what this guard exists to prevent.
+ * is exactly what this guard exists to prevent. A build that predates CSP support is the
+ * one case where there is nothing to verify, and it is reported as such instead of failing.
  */
 export type DocumentPolicyOutcome =
   /** The dashboard shell, carrying a non-empty policy header. */
   | { status: 'verified'; policy: string }
   /** A document outside the dashboard policy boundary, or not a document at all. */
   | { status: 'not-a-dashboard-document'; detail: string }
+  /** The dashboard shell was served by a build that predates CSP support. */
+  | { status: 'policy-not-supported'; detail: string }
   /** The dashboard shell could not be read, or it carried no policy. Never a skip. */
   | { status: 'verification-error'; detail: string };
 
@@ -27,6 +30,14 @@ export type DocumentWindow = {
 };
 
 const isDashboardShell = (html: string): boolean => html.includes('id="root"');
+
+/**
+ * Whether the shell was built with CSP support. Every CSP-capable server renders the shell
+ * with a nonce on its inline script, including a server that failed to substitute the
+ * placeholder; a shell built before CSP support has no nonce. This distinguishes an old
+ * deployment from a CSP-capable one that is missing the header, which must keep failing.
+ */
+const hasScriptNonce = (html: string): boolean => /<script\b[^>]*\bnonce\s*=/i.test(html);
 
 export const readDocumentPolicy = async (
   win: DocumentWindow,
@@ -65,6 +76,12 @@ export const readDocumentPolicy = async (
     response.headers.get('content-security-policy') ??
     response.headers.get('content-security-policy-report-only');
   if (!policy) {
+    if (!hasScriptNonce(html)) {
+      return {
+        status: 'policy-not-supported',
+        detail: 'the dashboard build predates CSP support (its shell carries no script nonce)',
+      };
+    }
     return {
       status: 'verification-error',
       detail: 'the dashboard document carried no Content-Security-Policy header',

@@ -123,3 +123,16 @@ Segment's `track()` call returns without throwing. Asynchronous delivery is best
 later failure leaves the throttle in place. URLs are stripped of credentials, query strings and
 fragments. The reporter uses `invalid` for an unparseable URL. In development, the reporter
 logs violations with `console.warn` and skips telemetry.
+
+## End-to-end guard
+
+`packages/cypress/cypress/support/cspViolations.ts` fails an end-to-end spec on an
+unexpected violation and reads the document it loaded to confirm a policy was actually
+delivered. A dashboard shell with a policy header is verified. A shell with no header is a
+failure, because an empty violation list proves nothing when no policy was applied.
+
+The guard also runs against deployments built before this policy existed. Those builds
+render the shell without a nonce, so a shell that has neither a policy header nor a nonce
+on any `<script>` is reported as `policy-not-supported` and the spec logs a warning instead
+of failing. A shell that carries a nonce but no header is still a verification failure:
+that build is CSP-capable, and its policy is missing or was stripped in transit.

@@ -144,7 +144,8 @@ const dashboardOrigin = (win: ClassifiableWindow): string | null => {
 
 /**
  * Classifies one load: the dashboard shell (`verified`), another document
- * (`not-a-dashboard-document`), or unreadable (`verification-error`, which never becomes a
+ * (`not-a-dashboard-document`), a shell from a build that predates CSP support
+ * (`policy-not-supported`), or unreadable (`verification-error`, which never becomes a
  * skip). The caller stores the result on the load. A later load of the same URL is
  * classified again.
  */
@@ -231,7 +232,11 @@ afterEach(() => {
     // not to its URL: client-side navigation rewrites `location.href` without a new load.
     // `loads.at(-1)` covers a document restored without a fresh `window:before:load`.
     const currentLoad = documentLoadFor(loads, win.document) ?? loads.at(-1);
-    if (win.document.querySelector('#root') && currentLoad?.status !== 'verified') {
+    if (
+      win.document.querySelector('#root') &&
+      currentLoad?.status !== 'verified' &&
+      currentLoad?.status !== 'policy-not-supported'
+    ) {
       violations = [];
       throw new Error(
         'The CSP guard could not verify the dashboard document policy: the loaded document ' +
@@ -250,6 +255,14 @@ after(() => {
   // reports the remaining silent case, where the document that loaded was never the
   // dashboard shell, so the guard proved nothing for this spec.
   if (Cypress.env('MOCK') || !documentLoaded || verifiedAnyDocument) {
+    return;
+  }
+  if (loads.some((load) => load.status === 'policy-not-supported')) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      'CSP guard: this spec ran against a dashboard build that predates CSP support, so ' +
+        'there was no Content-Security-Policy header to verify.',
+    );
     return;
   }
   // eslint-disable-next-line no-console

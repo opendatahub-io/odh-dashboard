@@ -72,7 +72,11 @@ export const describeViolation = (violation: CspViolationRecord): string =>
     violation.sourceFile || 'n/a'
   })`;
 
-export type DocumentLoadStatus = 'verified' | 'not-a-dashboard-document';
+export type DocumentLoadStatus =
+  | 'verified'
+  | 'not-a-dashboard-document'
+  /** The dashboard build predates CSP support, so there is no policy to verify. */
+  | 'policy-not-supported';
 
 /** One browser load of a document. A later load of the same URL is a different entry. */
 export type DocumentLoad = {

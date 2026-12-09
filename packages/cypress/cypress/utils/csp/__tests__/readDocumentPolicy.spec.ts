@@ -1,7 +1,13 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { type DocumentWindow, readDocumentPolicy } from '../readDocumentPolicy';
 
-const DASHBOARD_HTML = '<!doctype html><html><body><div id="root"></div></body></html>';
+const PRE_CSP_DASHBOARD_HTML =
+  '<!doctype html><html><head><script>theme()</script></head>' +
+  '<body><div id="root"></div></body></html>';
+
+const CSP_DASHBOARD_HTML =
+  '<!doctype html><html><head><script nonce="test-nonce">theme()</script></head>' +
+  '<body><div id="root"></div></body></html>';
 
 const response = (
   html: string,
@@ -27,7 +33,7 @@ const windowWith = (fetchImpl: unknown, href = 'https://dashboard.example/'): Do
 describe('readDocumentPolicy', () => {
   it('reports the policy of the dashboard shell', async () => {
     const fetchMock = jest.fn(async () =>
-      response(DASHBOARD_HTML, {
+      response(CSP_DASHBOARD_HTML, {
         headers: { 'content-security-policy-report-only': "default-src 'self'" },
       }),
     );
@@ -48,7 +54,7 @@ describe('readDocumentPolicy', () => {
     const outcome = await readDocumentPolicy(
       windowWith(
         jest.fn(async () =>
-          response(DASHBOARD_HTML, {
+          response(CSP_DASHBOARD_HTML, {
             headers: {
               'content-security-policy': "default-src 'none'",
               'content-security-policy-report-only': "default-src 'self'",
@@ -97,13 +103,39 @@ describe('readDocumentPolicy', () => {
 
   it('fails verification when the dashboard shell carries no policy', async () => {
     const outcome = await readDocumentPolicy(
-      windowWith(jest.fn(async () => response(DASHBOARD_HTML))),
+      windowWith(jest.fn(async () => response(CSP_DASHBOARD_HTML))),
     );
 
     expect(outcome.status).toBe('verification-error');
     if (outcome.status === 'verification-error') {
       expect(outcome.detail).toContain('no Content-Security-Policy header');
     }
+  });
+
+  it('reports a dashboard shell from a build without CSP support as unsupported', async () => {
+    const outcome = await readDocumentPolicy(
+      windowWith(jest.fn(async () => response(PRE_CSP_DASHBOARD_HTML))),
+    );
+
+    expect(outcome.status).toBe('policy-not-supported');
+    if (outcome.status === 'policy-not-supported') {
+      expect(outcome.detail).toContain('predates CSP support');
+    }
+  });
+
+  it('fails verification when the nonce placeholder was not substituted', async () => {
+    const outcome = await readDocumentPolicy(
+      windowWith(
+        jest.fn(async () =>
+          response(
+            '<html><head><script nonce="__CSP_NONCE__">theme()</script></head>' +
+              '<body><div id="root"></div></body></html>',
+          ),
+        ),
+      ),
+    );
+
+    expect(outcome.status).toBe('verification-error');
   });
 
   it('fails verification when the body cannot be read', async () => {
@@ -122,7 +154,7 @@ describe('readDocumentPolicy', () => {
   });
   it('reads the supplied document instead of the one the window shows', async () => {
     const fetchMock = jest.fn(async () =>
-      response(DASHBOARD_HTML, {
+      response(CSP_DASHBOARD_HTML, {
         headers: { 'content-security-policy-report-only': "default-src 'self'" },
       }),
     );
@@ -145,7 +177,7 @@ describe('readDocumentPolicy', () => {
     // validate against the union the Fetch standard defines instead of the mock's argument.
     const fetchMock = jest.fn(async (_url: string, init?: RequestInit) => {
       sentInit = init;
-      return response(DASHBOARD_HTML);
+      return response(CSP_DASHBOARD_HTML);
     });
 
     await readDocumentPolicy(windowWith(fetchMock));
