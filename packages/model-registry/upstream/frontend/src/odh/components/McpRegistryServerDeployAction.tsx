@@ -1,11 +1,18 @@
 import React from 'react';
 import { FlexItem } from '@patternfly/react-core';
 import useMcpServerDeployAvailable from '~/odh/hooks/useMcpServerDeployAvailable';
-import useMcpImageDeployReadiness from '~/odh/hooks/useMcpImageDeployReadiness';
 import type { McpDeployModalData, McpDeployment } from '~/odh/types/mcpDeploymentTypes';
 import McpDeployModal from '~/odh/components/McpDeployModal';
-import McpDeployButton from '~/odh/components/McpDeployButton';
-import { DeployButtonState, getMcpDeployReadinessBlock } from '~/odh/utils/mcpDeployReadiness';
+import McpDeployButton, {
+  DeployButtonState,
+  getDeployUnavailableState,
+} from '~/odh/components/McpDeployButton';
+import UserInteractionProviderWrapper from '~/odh/components/UserInteractionProviderWrapper';
+import {
+  UserInteractionContext,
+  useUserInteraction,
+  type UserInteractionAPI,
+} from '~/concepts/userInteraction';
 
 type McpRegistryServerDeployActionProps = {
   deployData?: McpDeployModalData;
@@ -29,11 +36,6 @@ const isMcpRegistryServerDeployActionProps = (
  * server via hooks and route params), this component accepts pre-computed
  * `McpDeployModalData` — the caller handles registry-to-modal data
  * conversion and provides an optional post-deploy callback.
- *
- * Deploy also waits for the deploy readiness of the prefilled image, so servers that
- * require an MCP gateway (the MCP server for Red Hat OpenShift) stay blocked without one.
- * Without a prefilled image the user enters one in the deploy modal, and the BFF checks it
- * when creating the deployment.
  */
 const McpRegistryServerDeployAction: React.FC<McpRegistryServerDeployActionProps> = ({
   deployData,
@@ -41,38 +43,16 @@ const McpRegistryServerDeployAction: React.FC<McpRegistryServerDeployActionProps
   onDeployed,
 }) => {
   const { available, loaded } = useMcpServerDeployAvailable();
-  // Without MCP Lifecycle nothing can be deployed, so there is nothing to check (or poll).
-  const [readiness, readinessLoaded, readinessError] = useMcpImageDeployReadiness(
-    loaded && available ? deployData?.namespace : undefined,
-    deployData?.image,
-  );
   const [openModal, setOpenModal] = React.useState(false);
 
   const buttonState = React.useMemo<DeployButtonState>(() => {
     if (disabledReason) {
       return { enabled: false, loading: false, tooltip: disabledReason };
     }
-    if (!loaded) {
-      return { enabled: false, loading: true, tooltip: 'Checking deploy availability...' };
-    }
-    if (!available) {
-      return {
-        enabled: false,
-        loading: false,
-        tooltip: 'MCP Lifecycle is not available in this cluster.',
-      };
-    }
-    if (!deployData) {
-      return { enabled: false, loading: false };
-    }
-    if (deployData.image) {
-      const readinessBlock = getMcpDeployReadinessBlock(readiness, readinessLoaded, readinessError);
-      if (readinessBlock) {
-        return { enabled: false, ...readinessBlock };
-      }
-    }
-    return { enabled: true, loading: false };
-  }, [disabledReason, loaded, available, deployData, readiness, readinessLoaded, readinessError]);
+    return (
+      getDeployUnavailableState(loaded, available) ?? { enabled: !!deployData, loading: false }
+    );
+  }, [disabledReason, loaded, available, deployData]);
 
   return (
     <FlexItem>
@@ -94,13 +74,48 @@ const McpRegistryServerDeployAction: React.FC<McpRegistryServerDeployActionProps
   );
 };
 
+type TrackingApiReporterProps = {
+  onApi: (api: UserInteractionAPI) => void;
+};
+
+const TrackingApiReporter: React.FC<TrackingApiReporterProps> = ({ onApi }) => {
+  const api = useUserInteraction();
+  React.useEffect(() => onApi(api), [api, onApi]);
+  return null;
+};
+
 const McpRegistryServerDeployActionExtension: React.ComponentType<Record<string, unknown>> = (
   props,
 ) => {
+  const outerApi = useUserInteraction();
+  const apiRef = React.useRef(outerApi);
+  const keepApi = React.useCallback((latest: UserInteractionAPI) => {
+    apiRef.current = latest;
+  }, []);
+  // Stable object that calls the latest API, so a new API on every render re-renders nothing.
+  const api = React.useMemo<UserInteractionAPI>(
+    () => ({
+      trackFormEvent: (...args) => apiRef.current.trackFormEvent(...args),
+      trackLinkEvent: (...args) => apiRef.current.trackLinkEvent(...args),
+      trackSimpleEvent: (...args) => apiRef.current.trackSimpleEvent(...args),
+      trackPageEvent: () => apiRef.current.trackPageEvent(),
+    }),
+    [],
+  );
   if (!isMcpRegistryServerDeployActionProps(props)) {
     return null;
   }
-  return <McpRegistryServerDeployAction {...props} />;
+  // The wrapper remounts its children when its provider resolves, so the modal stays outside it.
+  return (
+    <>
+      <UserInteractionProviderWrapper>
+        <TrackingApiReporter onApi={keepApi} />
+      </UserInteractionProviderWrapper>
+      <UserInteractionContext.Provider value={api}>
+        <McpRegistryServerDeployAction {...props} />
+      </UserInteractionContext.Provider>
+    </>
+  );
 };
 
 export default McpRegistryServerDeployActionExtension;

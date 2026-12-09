@@ -20,6 +20,12 @@ type MCPServerSpec struct {
 	Source  MCPSourceSpec   `json:"source"`
 	Config  MCPConfigSpec   `json:"config"`
 	Runtime *MCPRuntimeSpec `json:"runtime,omitempty"`
+	Gateway *MCPGatewaySpec `json:"gateway,omitempty"`
+}
+
+type MCPGatewaySpec struct {
+	Provider  string `json:"provider"`
+	ConfigRef string `json:"configRef,omitempty"`
 }
 
 type MCPSourceSpec struct {
