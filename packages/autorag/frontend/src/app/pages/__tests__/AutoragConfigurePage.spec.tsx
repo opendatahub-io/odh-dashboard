@@ -1236,7 +1236,8 @@ describe('AutoragConfigurePage', () => {
         const user = userEvent.setup();
         const view = renderWithProviders(<AutoragConfigurePage />);
         await user.type(await screen.findByLabelText(/Name/i), 'Test Experiment');
-        await user.click(await screen.findByTestId('maas-secret-selector-select-secret'));
+        // The test harness seeds a persisted subscription source; model-access source selection
+        // belongs to the configure-step tear sheet, not the create step.
         await user.click(await screen.findByRole('button', { name: 'Next' }));
         await user.click(await screen.findByTestId('aws-secret-selector-select-secret'));
         await user.click(await screen.findByRole('button', { name: 'Browse bucket' }));
