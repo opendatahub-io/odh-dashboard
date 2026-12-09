@@ -108,9 +108,8 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 	}
 
 	var (
-		k8sClient           k8s.KubernetesClientInterface
-		secretName          string
-		previousCredentials map[string]string
+		k8sClient  k8s.KubernetesClientInterface
+		secretName string
 	)
 	if request.Credentials != nil {
 		secretName = current.Resource.CredentialsRef.Secret
@@ -130,19 +129,7 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 			app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
 			return
 		}
-		previousCredentials, err = app.repositories.ConnectionCredentials.GetCredentials(k8sClient, r.Context(), namespace, secretName)
-		if err != nil {
-			if errors.Is(err, k8s.ErrSecretNotFound) {
-				app.notFoundResponse(w, r)
-				return
-			}
-			if errors.Is(err, k8s.ErrSecretBinaryData) {
-				app.unprocessableEntityResponse(w, r, "connection credentials contain binary data and cannot be edited")
-				return
-			}
-			app.serverErrorResponse(w, r, fmt.Errorf("failed to read connection credentials: %w", err))
-			return
-		}
+
 	}
 
 	patch := map[string]any{}
@@ -202,17 +189,23 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 	// metadata persisted without matching credentials. If the connection patch
 	// later fails, restore the previous secret as a best-effort compensation.
 	writtenSecretVersion := ""
+	var previousCredentials map[string]string
 	if request.Credentials != nil {
-		version, err := app.repositories.ConnectionCredentials.UpdateCredentials(k8sClient, r.Context(), namespace, secretName, request.Credentials)
+		version, previous, err := app.repositories.ConnectionCredentials.UpdateCredentials(k8sClient, r.Context(), namespace, secretName, request.Credentials)
 		if err != nil {
 			if errors.Is(err, k8s.ErrSecretNotFound) {
 				app.notFoundResponse(w, r)
+				return
+			}
+			if errors.Is(err, k8s.ErrSecretBinaryData) {
+				app.unprocessableEntityResponse(w, r, "connection credentials contain binary data and cannot be edited")
 				return
 			}
 			app.serverErrorResponse(w, r, fmt.Errorf("failed to update connection credentials: %w", err))
 			return
 		}
 		writtenSecretVersion = version
+		previousCredentials = previous
 	}
 
 	// Only a definitive upstream rejection justifies restoring credentials.

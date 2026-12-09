@@ -203,7 +203,7 @@ func TestUpdateConnectionHandlerRejectsBinarySecretData(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	client := &authorizationTestClient{allowed: true, secretDataErr: k8s.ErrSecretBinaryData}
+	client := &authorizationTestClient{allowed: true, updateErr: k8s.ErrSecretBinaryData}
 	app := &App{
 		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
@@ -329,8 +329,8 @@ func TestUpdateConnectionHandlerDoesNotPatchWhenSecretUpdateFails(t *testing.T) 
 
 	require.Equal(t, http.StatusInternalServerError, response.Code)
 	require.False(t, patchCalled)
-	require.Len(t, client.updatedSecrets, 1)
-	require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecrets[0])
+	require.Empty(t, client.updatedSecrets)
+	require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecret)
 }
 
 func TestUpdateConnectionHandlerDoesNotRestoreSecretOnAmbiguousFailure(t *testing.T) {
@@ -422,8 +422,8 @@ func TestUpdateConnectionHandlerRestoresSecretWhenPatchFails(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	oldCredentials := map[string]string{"URI": "postgres://old"}
-	client := &authorizationTestClient{allowed: true, secretData: oldCredentials}
+	interveningCredentials := map[string]string{"URI": "postgres://intervening"}
+	client := &authorizationTestClient{allowed: true, secretData: interveningCredentials}
 	app := &App{
 		repositories:            repositories.NewRepositories(),
 		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
@@ -439,11 +439,14 @@ func TestUpdateConnectionHandlerRestoresSecretWhenPatchFails(t *testing.T) {
 
 	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
 
+	// The rollback must restore the data replaced by the successful secret write,
+	// not an older snapshot captured before an intervening update.
+
 	require.Equal(t, http.StatusBadRequest, response.Code)
 	require.Len(t, client.updatedSecrets, 1)
 	require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecrets[0])
 	require.Len(t, client.restoredSecrets, 1)
-	require.Equal(t, oldCredentials, client.restoredSecrets[0])
+	require.Equal(t, interveningCredentials, client.restoredSecrets[0])
 	require.Equal(t, []string{"version-1"}, client.restoreVersions)
 }
 

@@ -49,22 +49,29 @@ func (kc *SharedClientLogic) GetSecretData(ctx context.Context, namespace, name 
 		}
 		return nil, fmt.Errorf("failed to get secret: %w", err)
 	}
-	data := make(map[string]string, len(secret.Data))
-	for key, value := range secret.Data {
+	return secretDataToStrings(secret.Data)
+}
+
+func secretDataToStrings(data map[string][]byte) (map[string]string, error) {
+	result := make(map[string]string, len(data))
+	for key, value := range data {
 		if !utf8.Valid(value) {
 			return nil, fmt.Errorf("%w: key %q", ErrSecretBinaryData, key)
 		}
-		data[key] = string(value)
+		result[key] = string(value)
 	}
-	return data, nil
+	return result, nil
 }
 
 // UpdateSecretData replaces the data of an existing secret. The secret's
 // metadata is preserved so that ownership references and labels stay intact.
-func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) (string, error) {
+func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) (string, map[string]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var resourceVersion string
+	var (
+		resourceVersion string
+		previous        map[string]string
+	)
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		secret, err := kc.Client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
@@ -72,6 +79,10 @@ func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, na
 				return ErrSecretNotFound
 			}
 			return fmt.Errorf("failed to get secret: %w", err)
+		}
+		previous, err = secretDataToStrings(secret.Data)
+		if err != nil {
+			return err
 		}
 		secret.Data = make(map[string][]byte, len(data))
 		for key, value := range data {
@@ -84,7 +95,7 @@ func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, na
 		resourceVersion = updated.ResourceVersion
 		return nil
 	})
-	return resourceVersion, err
+	return resourceVersion, previous, err
 }
 
 func (kc *SharedClientLogic) RestoreSecretData(ctx context.Context, namespace, name, expectedVersion string, data map[string]string) error {

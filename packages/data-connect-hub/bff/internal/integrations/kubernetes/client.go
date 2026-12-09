@@ -31,8 +31,8 @@ type KubernetesClientInterface interface {
 	GetSecretData(ctx context.Context, namespace, name string) (map[string]string, error)
 	// UpdateSecretData replaces the data of an existing secret with the provided
 	// key/value pairs while preserving its labels and annotations. It returns the
-	// resourceVersion of the written secret.
-	UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) (string, error)
+	// resourceVersion of the written secret and the data that this write replaced.
+	UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) (string, map[string]string, error)
 	// RestoreSecretData replaces the data of an existing secret only when its
 	// resourceVersion matches expectedVersion.
 	RestoreSecretData(ctx context.Context, namespace, name, expectedVersion string, data map[string]string) error

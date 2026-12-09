@@ -29,7 +29,7 @@ func (r *ConnectionCredentialsRepository) UpdateCredentials(
 	namespace string,
 	secretName string,
 	credentials map[string]string,
-) (string, error) {
+) (string, map[string]string, error) {
 	return client.UpdateSecretData(ctx, namespace, secretName, credentials)
 }
 

@@ -66,11 +66,12 @@ func TestUpdateSecretDataReplacesDataAndPreservesMetadata(t *testing.T) {
 	})
 	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
 
-	version, err := logic.UpdateSecretData(context.Background(), "test-project", "warehouse", map[string]string{
+	version, previous, err := logic.UpdateSecretData(context.Background(), "test-project", "warehouse", map[string]string{
 		"URI": "postgres://new",
 	})
 	require.NoError(t, err)
 	require.Equal(t, "v1", version)
+	require.Equal(t, map[string]string{"URI": "postgres://old", "password": "old-password"}, previous)
 
 	secret, err := client.CoreV1().Secrets("test-project").Get(context.Background(), "warehouse", metav1.GetOptions{})
 	require.NoError(t, err)
@@ -81,7 +82,7 @@ func TestUpdateSecretDataReplacesDataAndPreservesMetadata(t *testing.T) {
 func TestUpdateSecretDataReturnsNotFound(t *testing.T) {
 	logic := &SharedClientLogic{Client: fake.NewSimpleClientset(), Logger: slog.Default()}
 
-	_, err := logic.UpdateSecretData(context.Background(), "test-project", "missing", map[string]string{"URI": "value"})
+	_, _, err := logic.UpdateSecretData(context.Background(), "test-project", "missing", map[string]string{"URI": "value"})
 
 	require.ErrorIs(t, err, ErrSecretNotFound)
 }

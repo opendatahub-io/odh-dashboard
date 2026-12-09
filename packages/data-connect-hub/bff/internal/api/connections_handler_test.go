@@ -73,17 +73,17 @@ func (c *authorizationTestClient) GetSecretData(_ context.Context, _ string, _ s
 	return c.secretData, c.secretDataErr
 }
 
-func (c *authorizationTestClient) UpdateSecretData(_ context.Context, _ string, _ string, data map[string]string) (string, error) {
+func (c *authorizationTestClient) UpdateSecretData(_ context.Context, _ string, _ string, data map[string]string) (string, map[string]string, error) {
 	c.updatedSecret = data
-	c.updatedSecrets = append(c.updatedSecrets, data)
 	if c.updateErr != nil {
-		return "", c.updateErr
+		return "", nil, c.updateErr
 	}
+	c.updatedSecrets = append(c.updatedSecrets, data)
 	version := c.secretVersion
 	if version == "" {
 		version = "version-1"
 	}
-	return version, nil
+	return version, c.secretData, nil
 }
 
 func (c *authorizationTestClient) RestoreSecretData(_ context.Context, _ string, _ string, expectedVersion string, data map[string]string) error {
