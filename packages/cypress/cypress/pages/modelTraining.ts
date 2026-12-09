@@ -94,6 +94,24 @@ class ModelTrainingGlobal {
   findCancelLoadingButton() {
     return cy.findByRole('button', { name: 'Cancel' });
   }
+
+  findWorkingProjectSelector() {
+    return cy.findByTestId('working-project-selector');
+  }
+
+  findWorkingProjectOption(name: string) {
+    return cy.findByTestId(`working-project-option-${name}`);
+  }
+
+  findWorkingProjectSubmitButton() {
+    return cy.findByTestId('modal-submit-button');
+  }
+
+  selectWorkingProject(name: string) {
+    this.findWorkingProjectSelector().click();
+    this.findWorkingProjectOption(name).click();
+    this.findWorkingProjectSubmitButton().click();
+  }
 }
 
 class TrainingJobTable {

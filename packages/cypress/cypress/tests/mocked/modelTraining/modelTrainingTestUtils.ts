@@ -27,6 +27,7 @@ import { ProjectModel } from '../../../utils/models';
 
 export const projectName = 'test-model-training-project';
 export const projectDisplayName = 'Test Model Training Project';
+export const otherProjectName = 'other-project';
 
 export const modelTrainingTestIds = {
   allProjectsBanner: 'training-jobs-all-projects-banner',
@@ -153,7 +154,7 @@ export const mockAllProjectsTrainJobs = [
   ...mockTrainJobK8sResourceList([
     {
       name: 'other-project-training-job',
-      namespace: 'other-project',
+      namespace: otherProjectName,
       status: TrainingJobState.RUNNING,
       numNodes: 1,
       creationTimestamp: '2024-01-20T10:00:00Z',
@@ -183,7 +184,7 @@ export const mockAllProjectsRayJobs = [
   ...mockRayJobK8sResourceList([
     {
       name: 'other-project-ray-job',
-      namespace: 'other-project',
+      namespace: otherProjectName,
       jobStatus: RayJobStatusValue.RUNNING,
       jobDeploymentStatus: RayJobDeploymentStatus.RUNNING,
       entrypoint: 'python other_project.py',
@@ -471,7 +472,7 @@ export const initIntercepts = ({
         enableKueue: true,
       }),
       mockProjectK8sResource({
-        k8sName: 'other-project',
+        k8sName: otherProjectName,
         displayName: 'Other Project',
         enableKueue: false,
       }),
@@ -534,6 +535,26 @@ export const initIntercepts = ({
       mockK8sResourceList(mockWorkloads),
     );
   }
+
+  cy.interceptK8sList(
+    {
+      model: TrainJobModel,
+      ns: otherProjectName,
+    },
+    mockK8sResourceList(
+      mockAllProjectsTrainJobs.filter((job) => job.metadata.namespace === otherProjectName),
+    ),
+  );
+
+  cy.interceptK8sList(
+    {
+      model: RayJobModel,
+      ns: otherProjectName,
+    },
+    mockK8sResourceList(
+      mockAllProjectsRayJobs.filter((job) => job.metadata.namespace === otherProjectName),
+    ),
+  );
 
   if (allProjects) {
     cy.interceptK8sList(

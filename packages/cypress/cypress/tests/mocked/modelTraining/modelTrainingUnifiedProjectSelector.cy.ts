@@ -5,11 +5,31 @@ import {
   mockAllProjectsTrainJobs,
   mockRayJobs,
   mockTrainJobs,
+  otherProjectName,
   projectDisplayName,
   projectName,
 } from './modelTrainingTestUtils';
 import { asClusterAdminUser, asProjectEditUser } from '../../../utils/mockUsers';
 import { modelTrainingGlobal } from '../../../pages/modelTraining';
+
+const switchToOtherProjectWithMastheadSelector = () => {
+  initIntercepts({ allProjects: true });
+  modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+  modelTrainingGlobal.findTrainingJobTable().should('contain.text', mockTrainJobs[0].metadata.name);
+
+  modelTrainingGlobal.selectWorkingProject(otherProjectName);
+
+  cy.location('pathname').should('eq', `/develop-train/training-jobs/${otherProjectName}`);
+  modelTrainingGlobal
+    .findTrainingJobTable()
+    .should('contain.text', mockAllProjectsTrainJobs.at(-1)?.metadata.name ?? '')
+    .and('contain.text', mockAllProjectsRayJobs.at(-1)?.metadata.name ?? '')
+    .and('not.contain.text', mockTrainJobs[0].metadata.name)
+    .and('not.contain.text', mockRayJobs[0].metadata.name);
+  modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
+  cy.get('@allProjectsTrainJobs.all').should('have.length', 0);
+  cy.get('@allProjectsRayJobs.all').should('have.length', 0);
+};
 
 describe('Model Training unified project selector', () => {
   beforeEach(() => {
@@ -68,6 +88,15 @@ describe('Model Training unified project selector', () => {
     modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
     cy.get('@allProjectsTrainJobs.all').should('have.length', 0);
     cy.get('@allProjectsRayJobs.all').should('have.length', 0);
+  });
+
+  it('should switch an admin to another project with the masthead selector', () => {
+    switchToOtherProjectWithMastheadSelector();
+  });
+
+  it('should switch a non-admin to another project with the masthead selector', () => {
+    asProjectEditUser({ projects: [projectName, otherProjectName] });
+    switchToOtherProjectWithMastheadSelector();
   });
 
   it('should preserve the legacy project selector when the flag is disabled', () => {
