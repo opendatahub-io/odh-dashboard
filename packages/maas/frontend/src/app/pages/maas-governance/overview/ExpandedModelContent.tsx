@@ -1,18 +1,33 @@
 import * as React from 'react';
 import {
   Button,
-  Card,
   Content,
+  DataList,
+  DataListCell,
+  DataListContent,
+  DataListItem,
+  DataListItemCells,
+  DataListItemRow,
+  DataListToggle,
+  DescriptionList,
+  DescriptionListDescription,
+  DescriptionListGroup,
+  DescriptionListTerm,
   Divider,
   Flex,
   FlexItem,
   Grid,
   GridItem,
+  MenuToggle,
   Title,
   Tooltip,
 } from '@patternfly/react-core';
-import { RhMicronsCaretDownIcon, RhMicronsCaretUpIcon } from '@patternfly/react-icons';
-import { ActionsColumn, ExpandableRowContent, Table, Tbody, Tr, Td } from '@patternfly/react-table';
+import {
+  EllipsisVIcon,
+  RhMicronsCaretDownIcon,
+  RhMicronsCaretUpIcon,
+} from '@patternfly/react-icons';
+import { ActionsColumn } from '@patternfly/react-table';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
@@ -78,7 +93,6 @@ type ExpandableItemProps = {
   linkState: { returnTo: string; breadcrumbLabel?: string };
   phase?: string;
   resourceType: PhaseResourceType;
-  rowIndex: number;
   isExpanded: boolean;
   onToggle: () => void;
   children: React.ReactNode;
@@ -102,7 +116,6 @@ const ExpandableItem: React.FC<ExpandableItemProps> = ({
   linkState,
   phase,
   resourceType,
-  rowIndex,
   isExpanded,
   onToggle,
   children,
@@ -124,74 +137,85 @@ const ExpandableItem: React.FC<ExpandableItemProps> = ({
     resourceType,
   );
 
+  const headingId = `overview-${resourceType}-${name}-heading`;
+  const contentId = `overview-${resourceType}-${name}-content`;
+
   return (
     <div
       className={`${styles['maas-expandable-item']}${
         isHighlighted ? ` ${styles['m-highlighted']} pf-v6-u-pl-sm` : ''
       }`}
     >
-      <Table aria-label={ariaLabel} borders={false} variant="compact">
-        <Tbody isExpanded={isExpanded}>
-          <Tr>
-            <Td expand={{ rowIndex, isExpanded, onToggle }} />
-            <Td>
-              <Flex
-                justifyContent={{ default: 'justifyContentSpaceBetween' }}
-                alignItems={{ default: 'alignItemsCenter' }}
-              >
-                <FlexItem>
+      <DataListItem
+        aria-labelledby={headingId}
+        isExpanded={isExpanded}
+        id={`overview-${resourceType}-item-${name}`}
+      >
+        <DataListItemRow id={`overview-${resourceType}-item-row-${name}`}>
+          <DataListToggle
+            id={`overview-${resourceType}-toggle-${name}`}
+            rowid={name}
+            isExpanded={isExpanded}
+            aria-controls={contentId}
+            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${displayName ?? name}`}
+            onClick={onToggle}
+          />
+          <DataListItemCells
+            rowid={name}
+            dataListCells={
+              <>
+                <DataListCell>
                   <Link
+                    id={headingId}
                     to={linkTo}
                     state={linkState}
-                    className="pf-v6-u-font-weight-bold pf-v6-u-font-size-md"
+                    className="pf-v6-c-button pf-m-link pf-m-inline pf-v6-u-font-size-sm"
                     onClick={onLinkClick}
                     data-testid="expandable-item-name"
                   >
-                    {displayName ?? name}
+                    <strong>{displayName ?? name}</strong>
                   </Link>
-                </FlexItem>
-                <FlexItem>
-                  <Flex
-                    spaceItems={{ default: 'spaceItemsSm' }}
-                    alignItems={{ default: 'alignItemsCenter' }}
-                  >
-                    <FlexItem>
-                      <PhaseLabel
-                        phase={phase}
-                        resourceType={resourceType}
-                        statusMessage={statusMessage}
-                        status={status}
-                        conditionType={conditionType}
-                        lastTransitionTime={lastTransitionTime}
-                        reason={reason}
-                        resourceName={displayName ?? name}
-                        affectedModels={affectedModels}
-                        overviewLoaded={overviewLoaded}
-                        resourceUrl={resourceUrl}
-                        returnTo={returnTo}
-                        hideSubtext
-                        onClick={() => {
-                          trackEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
-                            popoverType: EventTrackingPopoverType.STATUS,
-                            status: convertStringToPopoverViewedStatus(phase),
-                            location: PhaseLabelLocation.OVERVIEW,
-                          } satisfies MaaSGovernanceStatusPopoverViewedProperties);
-                        }}
-                      />
-                    </FlexItem>
-                    {actions && <FlexItem>{actions}</FlexItem>}
-                  </Flex>
-                </FlexItem>
-              </Flex>
-            </Td>
-          </Tr>
-          <Tr isExpanded={isExpanded}>
-            <Td colSpan={2}>
-              <ExpandableRowContent>{children}</ExpandableRowContent>
-            </Td>
-          </Tr>
-        </Tbody>
-      </Table>
+                </DataListCell>
+                <DataListCell isFilled={false}>
+                  <PhaseLabel
+                    phase={phase}
+                    resourceType={resourceType}
+                    statusMessage={statusMessage}
+                    status={status}
+                    conditionType={conditionType}
+                    lastTransitionTime={lastTransitionTime}
+                    reason={reason}
+                    resourceName={displayName ?? name}
+                    affectedModels={affectedModels}
+                    overviewLoaded={overviewLoaded}
+                    resourceUrl={resourceUrl}
+                    returnTo={returnTo}
+                    hideSubtext
+                    onClick={() => {
+                      trackEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
+                        popoverType: EventTrackingPopoverType.STATUS,
+                        status: convertStringToPopoverViewedStatus(phase),
+                        location: PhaseLabelLocation.OVERVIEW,
+                      } satisfies MaaSGovernanceStatusPopoverViewedProperties);
+                    }}
+                  />
+                </DataListCell>
+                {actions && <DataListCell isFilled={false}>{actions}</DataListCell>}
+              </>
+            }
+          />
+        </DataListItemRow>
+        <DataListContent
+          id={contentId}
+          rowid={name}
+          aria-label={ariaLabel}
+          isHidden={!isExpanded}
+          className="pf-v6-u-pl-2xl pf-v6-u-pt-sm"
+          hasNoPadding
+        >
+          {children}
+        </DataListContent>
+      </DataListItem>
     </div>
   );
 };
@@ -254,7 +278,20 @@ const EntryActions: React.FC<EntryActionsProps> = ({
   // carries it for test selectors.
   return (
     <span data-testid={testId}>
-      <ActionsColumn items={items} />
+      <ActionsColumn
+        items={items}
+        actionsToggle={({ onToggle, isOpen, isDisabled: toggleDisabled, toggleRef }) => (
+          <MenuToggle
+            ref={toggleRef}
+            variant="plain"
+            aria-label={`Actions for ${resource === 'maassubscriptions' ? 'subscription' : 'policy'} ${name}`}
+            onClick={onToggle}
+            isExpanded={isOpen}
+            isDisabled={toggleDisabled}
+            icon={<EllipsisVIcon />}
+          />
+        )}
+      />
     </span>
   );
 };
@@ -274,11 +311,7 @@ const SectionHeader: React.FC<SectionHeaderProps> = ({
   onToggleAll,
   testId,
 }) => (
-  <Flex
-    alignItems={{ default: 'alignItemsCenter' }}
-    gap={{ default: 'gapMd' }}
-    className="pf-v6-u-mb-sm"
-  >
+  <Flex className="pf-m-align-items-center pf-m-gap-md pf-v6-u-mb-sm">
     {showToggle && (
       <FlexItem>
         <Tooltip content={allExpanded ? 'Collapse all' : 'Expand all'}>
@@ -289,7 +322,7 @@ const SectionHeader: React.FC<SectionHeaderProps> = ({
             aria-expanded={allExpanded}
             onClick={onToggleAll}
             data-testid={testId}
-            className="pf-v6-u-ml-md"
+            className={`pf-v6-u-ml-md${allExpanded ? ' pf-m-expanded' : ''}`}
             icon={
               <div className="pf-v6-c-table__toggle-icon">
                 {allExpanded ? <RhMicronsCaretUpIcon /> : <RhMicronsCaretDownIcon />}
@@ -300,25 +333,15 @@ const SectionHeader: React.FC<SectionHeaderProps> = ({
       </FlexItem>
     )}
     <FlexItem>
-      <Title headingLevel="h4" size="md">
+      <Title
+        headingLevel="h4"
+        size="md"
+        className="pf-v6-u-font-size-sm pf-v6-u-m-0 pf-v6-u-pt-xs pf-v6-u-pb-xs"
+      >
         {title}
       </Title>
     </FlexItem>
   </Flex>
-);
-
-type EmptyStateProps = {
-  title: string;
-  subtitle: string;
-};
-
-const SectionEmptyState: React.FC<EmptyStateProps> = ({ title, subtitle }) => (
-  <div className="pf-v6-u-text-align-center pf-v6-u-mt-lg">
-    <Content component="h4">{title}</Content>
-    <Content component="p" className="pf-v6-u-mt-sm pf-v6-u-font-size-md">
-      {subtitle}
-    </Content>
-  </div>
 );
 
 type SubscriptionsSectionProps = {
@@ -364,18 +387,24 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
         testId="expand-all-subscriptions"
       />
       {subscriptions.length === 0 ? (
-        <SectionEmptyState
-          title="No subscriptions"
-          subtitle="To make this model callable through the MaaS API gateway and to configure rate limits, add this model to a subscription."
-        />
+        <Content component="p" data-testid="empty-subscriptions">
+          No subscriptions. To make this model callable through the MaaS API gateway and to
+          configure rate limits, add this model to a subscription.
+        </Content>
       ) : (
-        subscriptions.map((sub, index) => {
-          const isHighlighted = hasHighlightedGroup(sub.groups ?? [], highlightedGroup);
-          return (
-            <React.Fragment key={sub.name}>
-              {index > 0 && <Divider />}
+        <DataList aria-label="Subscriptions" isCompact data-testid="subscriptions-datalist">
+          {subscriptions.map((sub) => {
+            const isHighlighted = hasHighlightedGroup(sub.groups ?? [], highlightedGroup);
+            const isExpanded = isEffectivelyExpanded(
+              sub.name,
+              sub.groups,
+              expandedSubs,
+              highlightedGroup,
+            );
+            return (
               <ExpandableItem
-                ariaLabel={`Subscription ${sub.displayName ?? sub.name}`}
+                key={sub.name}
+                ariaLabel={`Subscription ${sub.displayName ?? sub.name} details`}
                 name={sub.name}
                 displayName={sub.displayName}
                 linkTo={`${URL_PREFIX}/maas-governance/subscriptions/view/${sub.name}`}
@@ -390,13 +419,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                 returnTo={returnTo}
                 phase={sub.phase}
                 resourceType={PhaseResourceType.SUBSCRIPTION}
-                rowIndex={index}
-                isExpanded={isEffectivelyExpanded(
-                  sub.name,
-                  sub.groups,
-                  expandedSubs,
-                  highlightedGroup,
-                )}
+                isExpanded={isExpanded}
                 isHighlighted={isHighlighted}
                 onToggle={() => onToggleSub(sub.name)}
                 statusMessage={sub.statusMessage}
@@ -413,9 +436,14 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                     namespace={sub.namespace}
                     isDisabled={!!sub.deletionTimestamp}
                     shouldRunCheck={shouldRunCheck}
-                    onViewDetails={() =>
-                      navigate(getSubscriptionViewUrl(sub.name), { state: OVERVIEW_LINK_STATE })
-                    }
+                    onViewDetails={() => {
+                      trackEvent(MaaSEvents.MAAS_RESOURCE_DETAILS_VIEWED, {
+                        resourceType: EventTrackingResourceType.SUBSCRIPTION,
+                        source: EventTrackingSource.OVERVIEW_MODEL,
+                        resourceStatus: sub.phase ?? '',
+                      } satisfies MaaSSettingsDetailsViewedProperties);
+                      navigate(getSubscriptionViewUrl(sub.name), { state: OVERVIEW_LINK_STATE });
+                    }}
                     onEdit={() =>
                       navigate(getSubscriptionEditUrl(sub.name), {
                         state: {
@@ -428,22 +456,31 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                   />
                 }
               >
-                <Content className="pf-v6-u-mb-sm" data-testid="expandable-item-token-limits">
-                  <strong className="pf-v6-u-mr-md">Token limits</strong>
-                  {sub.unlimited === true
-                    ? 'Unlimited'
-                    : formatTokenLimits(sub.tokenRateLimits ?? [])}
-                </Content>
-                <GroupChips
-                  groups={sub.groups ?? []}
-                  highlightedGroup={highlightedGroup}
-                  setHighlightedGroup={setHighlightedGroup}
-                  onGroupSelect={onGroupSelect}
-                />
+                <DescriptionList isCompact isHorizontal isFluid>
+                  <DescriptionListGroup>
+                    <DescriptionListTerm>Token limits</DescriptionListTerm>
+                    <DescriptionListDescription data-testid="expandable-item-token-limits">
+                      {sub.unlimited === true
+                        ? 'Unlimited'
+                        : formatTokenLimits(sub.tokenRateLimits ?? [])}
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                  <DescriptionListGroup>
+                    <DescriptionListTerm>Groups</DescriptionListTerm>
+                    <DescriptionListDescription>
+                      <GroupChips
+                        groups={sub.groups ?? []}
+                        highlightedGroup={highlightedGroup}
+                        setHighlightedGroup={setHighlightedGroup}
+                        onGroupSelect={onGroupSelect}
+                      />
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                </DescriptionList>
               </ExpandableItem>
-            </React.Fragment>
-          );
-        })
+            );
+          })}
+        </DataList>
       )}
     </>
   );
@@ -492,18 +529,24 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
         testId="expand-all-policies"
       />
       {policies.length === 0 ? (
-        <SectionEmptyState
-          title="No authorization policies"
-          subtitle="To authorize users to access this model, create and assign an authorization policy."
-        />
+        <Content component="p" data-testid="empty-policies">
+          No authorization policies. To authorize users to access this model, create and assign an
+          authorization policy.
+        </Content>
       ) : (
-        policies.map((policy, index) => {
-          const isHighlighted = hasHighlightedGroup(policy.groups ?? [], highlightedGroup);
-          return (
-            <React.Fragment key={policy.name}>
-              {index > 0 && <Divider />}
+        <DataList aria-label="Authorization policies" isCompact data-testid="policies-datalist">
+          {policies.map((policy) => {
+            const isHighlighted = hasHighlightedGroup(policy.groups ?? [], highlightedGroup);
+            const isExpanded = isEffectivelyExpanded(
+              policy.name,
+              policy.groups,
+              expandedPolicies,
+              highlightedGroup,
+            );
+            return (
               <ExpandableItem
-                ariaLabel={`Policy ${policy.displayName ?? policy.name}`}
+                key={policy.name}
+                ariaLabel={`Policy ${policy.displayName ?? policy.name} details`}
                 name={policy.name}
                 displayName={policy.displayName}
                 linkTo={`${URL_PREFIX}/maas-governance/auth-policies/view/${policy.name}`}
@@ -517,15 +560,9 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                 linkState={OVERVIEW_LINK_STATE}
                 phase={policy.phase}
                 resourceType={PhaseResourceType.AUTHPOLICY}
-                rowIndex={index}
                 resourceUrl={getAuthPolicyViewUrl(policy.name)}
                 returnTo={returnTo}
-                isExpanded={isEffectivelyExpanded(
-                  policy.name,
-                  policy.groups,
-                  expandedPolicies,
-                  highlightedGroup,
-                )}
+                isExpanded={isExpanded}
                 isHighlighted={isHighlighted}
                 onToggle={() => onTogglePolicy(policy.name)}
                 statusMessage={policy.statusMessage}
@@ -541,9 +578,14 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     namespace={policy.namespace}
                     isDisabled={!!policy.deletionTimestamp}
                     shouldRunCheck={shouldRunCheck}
-                    onViewDetails={() =>
-                      navigate(getAuthPolicyViewUrl(policy.name), { state: OVERVIEW_LINK_STATE })
-                    }
+                    onViewDetails={() => {
+                      trackEvent(MaaSEvents.MAAS_RESOURCE_DETAILS_VIEWED, {
+                        resourceType: EventTrackingResourceType.AUTHPOLICY,
+                        source: EventTrackingSource.OVERVIEW_MODEL,
+                        resourceStatus: policy.phase ?? '',
+                      } satisfies MaaSSettingsDetailsViewedProperties);
+                      navigate(getAuthPolicyViewUrl(policy.name), { state: OVERVIEW_LINK_STATE });
+                    }}
                     onEdit={() =>
                       navigate(getAuthPolicyEditUrl(policy.name), {
                         state: {
@@ -556,16 +598,23 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                   />
                 }
               >
-                <GroupChips
-                  groups={policy.groups ?? []}
-                  highlightedGroup={highlightedGroup}
-                  setHighlightedGroup={setHighlightedGroup}
-                  onGroupSelect={onGroupSelect}
-                />
+                <DescriptionList isCompact isHorizontal isFluid>
+                  <DescriptionListGroup>
+                    <DescriptionListTerm>Groups</DescriptionListTerm>
+                    <DescriptionListDescription>
+                      <GroupChips
+                        groups={policy.groups ?? []}
+                        highlightedGroup={highlightedGroup}
+                        setHighlightedGroup={setHighlightedGroup}
+                        onGroupSelect={onGroupSelect}
+                      />
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                </DescriptionList>
               </ExpandableItem>
-            </React.Fragment>
-          );
-        })
+            );
+          })}
+        </DataList>
       )}
     </>
   );
@@ -665,15 +714,9 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
   }, [policies, expandedPolicies, highlightedGroup]);
 
   return (
-    <Card className="pf-v6-u-p-md">
-      <Grid hasGutter>
-        <GridItem
-          span={6}
-          className="pf-v6-u-pr-lg"
-          style={{
-            borderRight: '1px solid var(--pf-t--global--border--color--default)',
-          }}
-        >
+    <>
+      <Grid hasGutter={false} className="pf-v6-u-p-md">
+        <GridItem span={6} className="pf-v6-u-pr-md">
           <SubscriptionsSection
             subscriptions={subscriptions}
             expandedSubs={expandedSubs}
@@ -688,61 +731,70 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
           />
         </GridItem>
         <GridItem span={6}>
-          <PoliciesSection
-            policies={policies}
-            expandedPolicies={expandedPolicies}
-            onTogglePolicy={togglePolicy}
-            onToggleAll={toggleAllPolicies}
-            highlightedGroup={highlightedGroup}
-            setHighlightedGroup={setHighlightedGroup}
-            returnTo={returnTo}
-            shouldRunCheck={isExpanded}
-            onGroupSelect={onGroupSelect}
-            setDeletePolicy={openDeletePolicy}
-          />
+          <Flex
+            className="pf-v6-u-h-100"
+            alignItems={{ default: 'alignItemsStretch' }}
+            gap={{ default: 'gapMd' }}
+          >
+            <Divider className="pf-v6-u-h-100" orientation={{ default: 'vertical' }} />
+            <FlexItem flex={{ default: 'flex_1' }}>
+              <PoliciesSection
+                policies={policies}
+                expandedPolicies={expandedPolicies}
+                onTogglePolicy={togglePolicy}
+                onToggleAll={toggleAllPolicies}
+                highlightedGroup={highlightedGroup}
+                setHighlightedGroup={setHighlightedGroup}
+                returnTo={returnTo}
+                shouldRunCheck={isExpanded}
+                onGroupSelect={onGroupSelect}
+                setDeletePolicy={openDeletePolicy}
+              />
+            </FlexItem>
+          </Flex>
         </GridItem>
-        {deleteSubscription && (
-          <DeleteSubscriptionModal
-            subscription={deleteSubscription.resource}
-            onClose={(deleted) => {
-              // A delete that finishes after its dialog was cancelled must not
-              // close a delete dialog opened afterwards, even for the same entry.
-              setDeleteSubscription((current) =>
-                current?.token === deleteSubscription.token ? undefined : current,
-              );
-              if (deleted) {
-                trackEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
-                  resourceType: EventTrackingResourceType.SUBSCRIPTION,
-                  source: EventTrackingSource.LIST_KEBAB,
-                  resourceStatus: deleteSubscription.resource.phase ?? '',
-                  outcome: TrackingOutcome.submit,
-                } satisfies MaaSResourceDeletedProperties);
-                refresh();
-              }
-            }}
-          />
-        )}
-        {deletePolicy && (
-          <DeleteAuthPolicyModal
-            authPolicy={deletePolicy.resource}
-            onClose={(deleted) => {
-              setDeletePolicy((current) =>
-                current?.token === deletePolicy.token ? undefined : current,
-              );
-              if (deleted) {
-                trackEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
-                  resourceType: EventTrackingResourceType.AUTHPOLICY,
-                  source: EventTrackingSource.LIST_KEBAB,
-                  resourceStatus: deletePolicy.resource.phase ?? '',
-                  outcome: TrackingOutcome.submit,
-                } satisfies MaaSResourceDeletedProperties);
-                refresh();
-              }
-            }}
-          />
-        )}
       </Grid>
-    </Card>
+      {deleteSubscription && (
+        <DeleteSubscriptionModal
+          subscription={deleteSubscription.resource}
+          onClose={(deleted) => {
+            // A delete that finishes after its dialog was cancelled must not
+            // close a delete dialog opened afterwards, even for the same entry.
+            setDeleteSubscription((current) =>
+              current?.token === deleteSubscription.token ? undefined : current,
+            );
+            if (deleted) {
+              trackEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
+                resourceType: EventTrackingResourceType.SUBSCRIPTION,
+                source: EventTrackingSource.LIST_KEBAB,
+                resourceStatus: deleteSubscription.resource.phase ?? '',
+                outcome: TrackingOutcome.submit,
+              } satisfies MaaSResourceDeletedProperties);
+              refresh();
+            }
+          }}
+        />
+      )}
+      {deletePolicy && (
+        <DeleteAuthPolicyModal
+          authPolicy={deletePolicy.resource}
+          onClose={(deleted) => {
+            setDeletePolicy((current) =>
+              current?.token === deletePolicy.token ? undefined : current,
+            );
+            if (deleted) {
+              trackEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
+                resourceType: EventTrackingResourceType.AUTHPOLICY,
+                source: EventTrackingSource.LIST_KEBAB,
+                resourceStatus: deletePolicy.resource.phase ?? '',
+                outcome: TrackingOutcome.submit,
+              } satisfies MaaSResourceDeletedProperties);
+              refresh();
+            }
+          }}
+        />
+      )}
+    </>
   );
 };
 
