@@ -154,14 +154,16 @@ paths:
       operationId: getConnections
       summary: List project connections for asset registration and display
       description: |
-        Calls the DCH BFF connections and connection-types endpoints using the current
-        user's token. Resolves connector type IDs to provider labels. Returns DCH connections
-        only on success, including an empty list. Falls back to RHOAI Secrets when DCH is
-        unconfigured, unreachable, times out, returns an upstream 5xx, returns 403, or returns 404
-        from either collection endpoint. A DCH 403 can also indicate that the DCH API and its RBAC
-        resources are not installed; the fallback Secret lookup performs its own authorization
-        using the current user's token. Other 4xx responses and invalid response contracts do not
-        trigger fallback. Unresolved type IDs omit the affected connections and produce an
+        Calls GET /api/v1/connections once with namespace and resolve_connection_types=true query
+        parameters, using the current user's token. Resolves connector type IDs to provider labels
+        from resource.data_connection_type.resource.provider. Returns DCH connections only on
+        success, including an empty list. Falls back to RHOAI Secrets when DCH is unconfigured,
+        unreachable, times out, returns an upstream 5xx other than UPSTREAM_INVALID_RESPONSE,
+        returns 403, or returns 404 from the connections endpoint. A DCH 403 can indicate that the
+        DCH API or its RBAC resources are not installed, or that the caller cannot read connection
+        types; the fallback Secret lookup performs its own authorization using the current user's
+        token. Other 4xx responses, invalid response contracts, and UPSTREAM_INVALID_RESPONSE do
+        not trigger fallback. Connections without a resolved type omit the affected connections and produce an
         UNRESOLVED_CONNECTION_TYPE warning. When a configured DCH lookup
         fails and the RHOAI fallback succeeds, metadata.warnings includes DCH_FALLBACK.
         When DCH lookup succeeds, metadata.rhaiConnections includes current RHOAI
@@ -196,11 +198,22 @@ paths:
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
-          description: DCH returned an invalid contract or rejected the integration request.
+          description: >-
+            Data Registry returns HTTP 502 when the integration request is rejected or the
+            response contract is invalid. When DCH responds with UPSTREAM_INVALID_RESPONSE,
+            including with HTTP 500, Data Registry preserves that code and does not fall back to
+            RHOAI Secrets.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/BffErrorEnvelope"
+              examples:
+                upstreamInvalidResponse:
+                  summary: DCH returned an invalid connection response
+                  value:
+                    error:
+                      code: "UPSTREAM_INVALID_RESPONSE"
+                      message: Data Connect Hub returned an invalid response.
 
   /api/v1/config:
     get:
@@ -1504,16 +1517,17 @@ components:
     BffError:
       description: >-
         BFF-native error shape, returned for errors the BFF itself generates (missing
-        auth, unconfigured upstream, routing errors). Distinct from the upstream Iceberg
-        REST `ErrorResponse` shape in data-registry-api.yaml, which is relayed verbatim by
-        the proxy for errors originating upstream.
+        auth, unconfigured upstream, routing errors), and normalized errors from native
+        integrations such as Data Connect Hub. Distinct from the upstream Iceberg REST
+        `ErrorResponse` shape in data-registry-api.yaml, which is relayed verbatim by the
+        proxy for errors originating upstream.
       required:
         - code
         - message
       type: object
       properties:
         code:
-          description: HTTP status code, as a string
+          description: HTTP status code or stable machine-readable error code, as a string
           type: string
           example: "401"
         message:
