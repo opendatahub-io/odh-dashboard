@@ -1,9 +1,9 @@
 apiVersion: serving.kserve.io/v1alpha2
 kind: LLMInferenceService
 metadata:
-  name: diagnostics-llmd
+  name: e2e-llmd
   annotations:
-    openshift.io/display-name: diagnostics-llmd
+    openshift.io/display-name: e2e-llmd
     opendatahub.io/model-type: generative
   labels:
     opendatahub.io/dashboard: 'true'
@@ -12,7 +12,7 @@ spec:
     # uri is required by the LLMIS schema but not used by llm-d-inference-sim.
     uri: hf://placeholder/no-model
     # Match metadata.name so MaaS completions use the same model id as the LLMIS resource.
-    name: diagnostics-llmd
+    name: e2e-llmd
   # Skip storage-initializer; simulator generates responses without model weights.
   storageInitializer:
     enabled: false
@@ -29,7 +29,7 @@ spec:
           - --port
           - '8000'
           - --model
-          - diagnostics-llmd
+          - e2e-llmd
           - --mode
           - random
           - --no-mm-encoder-only
