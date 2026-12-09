@@ -576,9 +576,10 @@ describe('ChatbotSettingsPanel', () => {
 
       const modelPanel = screen.getByTestId('chatbot-settings-page-tab-content-model');
       // toHaveStyle normalizes shorthand inconsistently across jsdom versions, so
-      // assert the individual inline style properties directly
-      expect(modelPanel.style.display).toBe('flex');
-      expect(modelPanel.style.flexDirection).toBe('column');
+      // assert the individual inline style properties directly. The column layout
+      // itself comes from the PatternFly Flex component's classes
+      expect(modelPanel.className).toContain('pf-v6-l-flex');
+      expect(modelPanel.className).toContain('pf-m-column');
       expect(modelPanel.style.flex).toBe('1 1 auto');
       expect(modelPanel.style.minHeight).toBe('0');
       expect(modelPanel.style.overflow).toBe('auto');
