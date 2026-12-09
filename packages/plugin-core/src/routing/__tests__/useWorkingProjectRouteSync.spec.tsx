@@ -324,7 +324,7 @@ describe('useWorkingProjectRouteSync', () => {
     } as ReturnType<typeof useLocation>);
     const registerProjectRouteSync = jest.fn(() => jest.fn());
     const { rerender } = renderHook(
-      ({ activeProjectName }) =>
+      ({ activeProjectName }: { activeProjectName: string }) =>
         useWorkingProjectRouteSync({
           activeProjectName,
           routeProjectName: 'project-a',
@@ -373,6 +373,61 @@ describe('useWorkingProjectRouteSync', () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(selectProject).not.toHaveBeenCalled();
     expect(registerProjectRouteSync).not.toHaveBeenCalled();
+  });
+
+  it('should not navigate or fall back when the custom location builder returns null', () => {
+    const getProjectLocation = () => null;
+    const { rerender } = renderHook(
+      ({ activeProjectName }: { activeProjectName: string }) =>
+        useWorkingProjectRouteSync({
+          activeProjectName,
+          routeProjectName: 'project-a',
+          projects,
+          selectProject,
+          enabled: true,
+          getProjectPath: (name) => `/legacy/${name}`,
+          getProjectLocation,
+        }),
+      { initialProps: { activeProjectName: 'project-a' } },
+    );
+
+    rerender({ activeProjectName: 'project-b' });
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('should use the custom location builder for invalid-route recovery without a project path', () => {
+    const registerProjectRouteSync = jest.fn<
+      ReturnType<NonNullable<WorkingProjectRouteSyncOptions['registerProjectRouteSync']>>,
+      Parameters<NonNullable<WorkingProjectRouteSyncOptions['registerProjectRouteSync']>>
+    >(() => () => undefined);
+    const getProjectLocation = (projectName: string) => ({
+      pathname: '/connections',
+      search: `?project=${projectName}`,
+    });
+
+    renderHook(() =>
+      useWorkingProjectRouteSync({
+        activeProjectName: 'project-a',
+        routeProjectName: 'missing-project',
+        projects,
+        selectProject,
+        enabled: true,
+        getProjectLocation,
+        registerProjectRouteSync,
+      }),
+    );
+
+    const route = registerProjectRouteSync.mock.calls[0]?.[0];
+    expect(route?.kind).toBe('invalid');
+    if (route?.kind === 'invalid') {
+      route.recover?.('project-b');
+    }
+
+    expect(navigate).toHaveBeenCalledWith(
+      { pathname: '/connections', search: '?project=project-b' },
+      { replace: true },
+    );
   });
 
   it('should not select or navigate for an invalid route project', () => {
@@ -600,7 +655,7 @@ describe('useWorkingProjectRouteSync', () => {
   });
 
   describe('route state preservation', () => {
-    it('should keep the route suffix, query and hash by default', () => {
+    it('should keep the route suffix, query and hash when route state preservation is enabled', () => {
       mockUseLocation.mockReturnValue({
         pathname: '/pipelines/project-a/runs/run-1',
         search: '?pipeline_version=3',
@@ -615,6 +670,7 @@ describe('useWorkingProjectRouteSync', () => {
             selectProject,
             enabled: true,
             getProjectPath: (name) => `/pipelines/${name}`,
+            preserveRouteState: true,
           }),
         { initialProps: { activeProjectName: 'project-a' } },
       );

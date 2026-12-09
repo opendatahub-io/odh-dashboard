@@ -1450,6 +1450,7 @@ describe('Workbench Hardware Profiles', () => {
     });
 
     it('shows warning icon next to HP dropdown when local queue is missing (edit mode)', () => {
+      cy.viewport(1280, 600);
       setupKueueIntercepts({ localQueueExists: false });
       // In edit mode the pre-selected profile is preserved even if its LQ is absent, so the
       // warning icon and banner both appear.
@@ -1472,10 +1473,10 @@ describe('Workbench Hardware Profiles', () => {
       cy.wait('@hardwareProfiles');
       cy.wait('@getLocalQueues');
 
-      cy.findByTestId('local-queue-missing-icon').should('be.visible').click();
-      cy.contains(
-        "This hardware profile requires a local queue that isn't available in this project. Select a different hardware profile.",
-      ).should('be.visible');
+      editSpawnerPage.findLocalQueueMissingIcon().scrollIntoView().should('be.visible').click();
+      editSpawnerPage.shouldBeOutsideScrollContainer(
+        editSpawnerPage.findLocalQueueMissingPopoverBody().should('be.visible'),
+      );
     });
 
     it('does not show LQ warning when the referenced local queue exists', () => {

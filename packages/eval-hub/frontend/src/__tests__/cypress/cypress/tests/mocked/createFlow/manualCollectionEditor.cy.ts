@@ -146,7 +146,7 @@ describe('Manual collection editor benchmark selection', () => {
         value: 'Updated suite',
       });
     });
-    cy.url().should('include', `/evaluation/${NAMESPACE}/collections`);
+    cy.url().should('include', `/evaluation/${NAMESPACE}?tab=evaluate`);
   });
 });
 
@@ -315,6 +315,6 @@ describe('Manual collection editor curated collection prerequisites', () => {
         judge_model: 'gpt-4o',
       });
     });
-    cy.url().should('include', `/evaluation/${NAMESPACE}/collections`);
+    cy.url().should('include', `/evaluation/${NAMESPACE}?tab=evaluate`);
   });
 });
