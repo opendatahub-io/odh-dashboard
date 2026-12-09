@@ -1,4 +1,5 @@
 import React from 'react';
+import { MetadataAnnotation } from '@odh-dashboard/k8s-core';
 import { useSecretOps } from '@odh-dashboard/plugin-core';
 import { getServingRuntimeFromTemplate, isTemplateKind } from '@odh-dashboard/model-serving/shared';
 import { useDeployMethod } from './useDeployMethod';
@@ -119,11 +120,21 @@ export const useModelDeploymentSubmit = (
             ),
         );
 
+        // YAML edit is authoritative: only create a connection when the edited model explicitly
+        // references one. Otherwise a connectionless model would pick up a form-derived hidden
+        // connection even though the user never added the annotation in YAML.
+        const yamlConnectionSecret =
+          resources.model?.metadata.annotations?.[MetadataAnnotation.ConnectionName] || undefined;
+        const connectionSecretName =
+          viewMode === 'yaml-edit' ? yamlConnectionSecret : getConnectionSecret(formState);
+        const shouldCreateConnection =
+          viewMode !== 'yaml-edit' || yamlConnectionSecret !== undefined;
+
         await deployModel(
           formState,
           externalData,
           secretOps,
-          getConnectionSecret(formState),
+          connectionSecretName,
           deployMethod.properties,
           existingDeployment,
           resources.model,
@@ -134,6 +145,7 @@ export const useModelDeploymentSubmit = (
           applyAllFieldDataFn,
           runPreDeploy,
           runPostDeploy,
+          { shouldCreateConnection },
         );
 
         try {

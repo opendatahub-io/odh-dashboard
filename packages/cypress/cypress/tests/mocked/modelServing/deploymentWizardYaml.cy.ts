@@ -1014,6 +1014,36 @@ spec: {}
     editor.upload().should('exist');
   });
 
+  it('does not create a connection while saving an auto-fallback YAML deployment', () => {
+    const existingDeployment = mockLLMInferenceServiceK8sResource({});
+    cy.interceptK8sList(LLMInferenceServiceModel, mockK8sResourceList([existingDeployment]));
+    cy.intercept('PUT', '**/llminferenceservices/test-llm-inference-service*', (req) => {
+      req.reply({ statusCode: 200, body: req.body });
+    }).as('validateLLMInferenceService');
+    cy.interceptK8s('POST', { model: SecretModel, ns: 'test-project' }, (req) => {
+      req.reply({ statusCode: 200, body: req.body });
+    }).as('createSecret');
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+
+    modelServingWizard.yaml.findYAMLEditFallbackAlert().should('be.visible');
+    editYamlResource((resource) => withSpec(resource, { replicas: 2 }), 'replicas: 2');
+
+    modelServingWizard.findDeployButton().click();
+
+    // Connection creation runs during the save's validation request. Waiting for that request is
+    // enough to catch the regression without coupling the test to the number of later update calls.
+    cy.wait('@validateLLMInferenceService').then((interception) => {
+      expect(interception.request.url).to.include('?dryRun=All');
+      expect(interception.request.body.spec.replicas).to.equal(2);
+      expect(interception.request.body.metadata.annotations).to.not.have.property(
+        'opendatahub.io/connections',
+      );
+    });
+    cy.get<Interception[]>('@createSecret.all').should('have.length', 0);
+  });
+
   it('turns opted-out settings back on from a YAML edit', () => {
     enableTokenAuthenticationField();
     setupWizardWithFormData();
