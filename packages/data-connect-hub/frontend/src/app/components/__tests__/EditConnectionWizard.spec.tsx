@@ -267,20 +267,14 @@ describe('EditConnectionWizard', () => {
     fireEvent.change(screen.getByTestId('credential-URI'), {
       target: { value: 'postgres://db' },
     });
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    fireEvent.change(screen.getByTestId('connection-description-input'), {
-      target: { value: 'Updated description' },
-    });
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    const saveButton = (await screen.findByRole('button', { name: 'Save' })) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(false);
+    await user.click(saveButton);
 
     await waitFor(() =>
       expect(onUpdate).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          description: 'Updated description',
-          credentials: { URI: 'postgres://db' },
-        }),
+        { credentials: { URI: 'postgres://db' } },
         'test-project',
         connection.metadata.id,
       ),

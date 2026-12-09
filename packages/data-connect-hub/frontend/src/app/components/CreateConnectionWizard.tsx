@@ -1211,6 +1211,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     selectedNamespace !== namespace ||
     !isConnectionFormDataEqual(formData, baselineFormData) ||
     !arePropertyRowsEqual(propertyRows, baselinePropertyRows);
+  const hasFormChanges = !isEditing || isFormDirty || resendCredentialsRef.current;
 
   const invalidateVerification = React.useCallback(() => {
     verificationRequestRef.current += 1;
@@ -1821,7 +1822,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
               hasSelectedConnectionType={hasSelectedConnectionType}
               hasValidDetails={hasValidDetailsWithProperties}
               hasValidConfiguration={hasValidConfiguration}
-              hasChanges={isEditing ? isFormDirty : true}
+              hasChanges={hasFormChanges}
               submitLabel={isEditing ? 'Save' : 'Create connection'}
               submitTestId={isEditing ? 'save-connection-submit' : 'create-connection-submit'}
             />
