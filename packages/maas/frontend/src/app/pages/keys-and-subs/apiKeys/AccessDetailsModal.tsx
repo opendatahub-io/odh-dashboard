@@ -127,8 +127,10 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
     } satisfies ApiKeyAccessDetailCopiedProperties);
   };
 
-  const handleClose = () => {
-    fireModalClosed(ApiKeyAccessModalClosedVia.CLOSE_BUTTON);
+  const handleClose = (
+    closedVia: ApiKeyAccessModalClosedVia = ApiKeyAccessModalClosedVia.CLOSE_BUTTON,
+  ) => {
+    fireModalClosed(closedVia);
     onClose();
   };
 
@@ -168,16 +170,29 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
   const modelCount = subscription?.model_refs.length ?? 0;
   const hasMultipleModels = modelCount > 1;
 
-  // Track the modal view once the subscription model count is known (or immediately when it is).
+  // Subscription resolution priority: caller prop, then individually fetched, then the loaded context list.
+  const resolvedSubscription = React.useMemo(
+    () =>
+      subscriptionProp ??
+      fetchedSubscription ??
+      (subscriptionsLoaded ? contextSubscription : undefined),
+    [subscriptionProp, fetchedSubscription, subscriptionsLoaded, contextSubscription],
+  );
+
+  // Track the modal view once the subscription is resolved (or terminally unavailable).
   React.useEffect(() => {
-    if ((subscriptionProp || subscriptionsLoaded) && !viewedTrackedRef.current) {
-      viewedTrackedRef.current = true;
-      trackEvent(MaaSEvents.API_KEY_ACCESS_MODAL_VIEWED, {
-        initiatedFrom,
-        hasMultipleModels,
-      } satisfies ApiKeyAccessModalViewedProperties);
+    if (viewedTrackedRef.current) {
+      return;
     }
-  }, [subscriptionProp, subscriptionsLoaded, hasMultipleModels, initiatedFrom, trackEvent]);
+    if (!resolvedSubscription && !fetchedSubscriptionError) {
+      return;
+    }
+    viewedTrackedRef.current = true;
+    trackEvent(MaaSEvents.API_KEY_ACCESS_MODAL_VIEWED, {
+      initiatedFrom,
+      hasMultipleModels: (resolvedSubscription?.model_refs.length ?? 0) > 1,
+    } satisfies ApiKeyAccessModalViewedProperties);
+  }, [resolvedSubscription, fetchedSubscriptionError, initiatedFrom, trackEvent]);
 
   const availableModelOptions = React.useMemo(
     () =>
@@ -247,7 +262,8 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
     <Modal
       variant="medium"
       isOpen
-      onClose={handleClose}
+      onClose={() => handleClose()}
+      onEscapePress={() => handleClose(ApiKeyAccessModalClosedVia.ESCAPE_KEY)}
       aria-label="API key access details"
       data-testid="api-key-access-details-modal"
     >
@@ -490,7 +506,7 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
         <Button
           key="close"
           variant="primary"
-          onClick={handleClose}
+          onClick={() => handleClose()}
           data-testid="access-details-close"
         >
           Close

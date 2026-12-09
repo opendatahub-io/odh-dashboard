@@ -364,17 +364,6 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
   const hasCopiedKey = React.useRef(false);
   const createdModalOpenedAtRef = React.useRef<number | undefined>(undefined);
   const createdModalClosedTrackedRef = React.useRef(false);
-  // Latest dismissal-relevant state for the unmount (navigate-away) handler.
-  const createdModalStateRef = React.useRef<{
-    createdToken: string | undefined;
-    hasAcknowledgedKeyCopy: boolean;
-    isAccessDetailsExpanded: boolean;
-  }>({ createdToken: undefined, hasAcknowledgedKeyCopy, isAccessDetailsExpanded });
-  createdModalStateRef.current = {
-    createdToken,
-    hasAcknowledgedKeyCopy,
-    isAccessDetailsExpanded,
-  };
 
   const fireAccessDetailsToggled = (isExpanded: boolean) => {
     trackEvent(MaaSEvents.API_KEY_ACCESS_DETAILS_TOGGLED, {
@@ -394,13 +383,11 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
       return;
     }
     createdModalClosedTrackedRef.current = true;
-    const { hasAcknowledgedKeyCopy: checked, isAccessDetailsExpanded: expanded } =
-      createdModalStateRef.current;
     trackEvent(MaaSEvents.API_KEY_ACCESS_MODAL_CLOSED, {
       closedVia,
-      confirmationChecked: checked,
+      confirmationChecked: hasAcknowledgedKeyCopy,
       keyCopied: hasCopiedKey.current,
-      detailsExpanded: expanded,
+      detailsExpanded: isAccessDetailsExpanded,
       secondsOpen: Math.round((Date.now() - createdModalOpenedAtRef.current) / 1000),
     } satisfies ApiKeyAccessModalClosedProperties);
   };
@@ -435,14 +422,17 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
     }
   };
 
-  const handleClose = (created?: boolean) => {
+  const handleClose = (
+    created?: boolean,
+    closedVia: ApiKeyAccessModalClosedVia = ApiKeyAccessModalClosedVia.CLOSE_BUTTON,
+  ) => {
     if (createdToken && !hasAcknowledgedKeyCopy) {
       return;
     }
     if (!createdToken) {
       trackEvent(MaaSEvents.API_KEY_CREATED, getCreateTrackingProps(TrackingOutcome.cancel));
     } else {
-      fireAccessModalClosed(ApiKeyAccessModalClosedVia.CLOSE_BUTTON);
+      fireAccessModalClosed(closedVia);
       if (!hasCopiedKey.current) {
         fireKeyCopiedEvent(false);
       }
@@ -567,7 +557,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
       {...(createdToken
         ? {
             onEscapePress: () => {
-              handleClose(true);
+              handleClose(true, ApiKeyAccessModalClosedVia.ESCAPE_KEY);
             },
           }
         : { onClose: () => handleClose() })}

@@ -649,6 +649,7 @@ export enum ApiKeyAccessInitiatedFrom {
 /** How the access modal was dismissed. */
 export enum ApiKeyAccessModalClosedVia {
   CLOSE_BUTTON = 'close-button',
+  ESCAPE_KEY = 'escape-key',
 }
 
 export enum MySubscriptionsGrouping {
