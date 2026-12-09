@@ -1,6 +1,12 @@
 import * as React from 'react';
 import '@testing-library/jest-dom';
-import { screen, fireEvent, within, type RenderOptions } from '@testing-library/react';
+import {
+  screen,
+  fireEvent,
+  within,
+  render as rtlRender,
+  type RenderOptions,
+} from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
@@ -8,7 +14,7 @@ import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus'
 import type { Deployment, DeploymentCondition } from '../../../../extension-points';
 import { ModelDeploymentState } from '../../../shared/types';
 import DeploymentStatusModal from '../DeploymentStatusModal';
-import { createTrackingRender } from '../../../__tests__/TrackingProvider';
+import { TrackingProvider } from '../../../__tests__/TrackingProvider';
 
 const MockLogsPanel = ({ onToggleExpand }: { onToggleExpand: () => void }) => {
   const [count, setCount] = React.useState(0);
@@ -29,14 +35,21 @@ jest.mock('../logs/DeploymentLogsTab', () => ({
 }));
 
 const mockTrackEvent = jest.fn();
-const renderWithTracking = createTrackingRender(mockTrackEvent);
 const emptyStore = new PluginStore({});
-const render = (ui: React.ReactNode, options?: RenderOptions) =>
-  renderWithTracking(ui, {
-    wrapper: ({ children }) => (
-      <PluginStoreProvider store={emptyStore}>{children}</PluginStoreProvider>
-    ),
+const DefaultWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+  <PluginStoreProvider store={emptyStore}>{children}</PluginStoreProvider>
+);
+const render = (
+  ui: React.ReactNode,
+  { wrapper: Wrapper = DefaultWrapper, ...options }: RenderOptions = {},
+) =>
+  rtlRender(ui, {
     ...options,
+    wrapper: ({ children }) => (
+      <Wrapper>
+        <TrackingProvider trackEvent={mockTrackEvent}>{children}</TrackingProvider>
+      </Wrapper>
+    ),
   });
 
 const createMockDeployment = (
@@ -79,7 +92,15 @@ describe('DeploymentStatusModal', () => {
     expect(screen.getByRole('tab', { name: /progress/i })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
     expect(screen.getByRole('dialog')).toHaveClass('pf-m-md');
+    expect(mockTrackEvent).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'Model Deploying Status Logs Tab Selected',
+      { deploymentKind: 'InferenceService', primaryDeploymentStatus: 'Loaded' },
+      { pageContextPolicy: expect.any(Function) },
+    );
     expect(screen.getByRole('dialog')).toHaveClass('pf-m-lg');
     const dialog = screen.getByRole('dialog');
     expect(dialog.style.getPropertyValue('--pf-v6-c-modal-box--Width')).toBe('');
@@ -156,6 +177,11 @@ describe('DeploymentStatusModal', () => {
     const eventsTab = screen.getByRole('tab', { name: 'Events' });
     expect(eventsTab).toHaveAttribute('aria-selected', 'false');
     fireEvent.click(eventsTab);
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'Model Deploying Status Events Tab Selected',
+      { deploymentKind: 'InferenceService', primaryDeploymentStatus: 'Loaded' },
+      { pageContextPolicy: expect.any(Function) },
+    );
     expect(screen.getByRole('dialog')).toHaveClass('pf-m-md');
     expect(screen.getByRole('tabpanel', { name: 'Events' })).toHaveAttribute(
       'id',
