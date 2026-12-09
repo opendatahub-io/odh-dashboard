@@ -134,7 +134,10 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     yamlSubmitErrors,
     yamlToFormErrors,
     hasImmutableIdentityError,
-  } = useFormYamlResources(existingDeployment, project?.metadata.name);
+  } = useFormYamlResources({
+    existingDeployment: isAutoFallback ? existingDeployment : undefined,
+    defaultNamespace: currentProjectName,
+  });
 
   const handleSwitchToForm = (updateFormWithYaml: boolean) => {
     const formDataFromYaml = initialDataFromYaml?.formData;

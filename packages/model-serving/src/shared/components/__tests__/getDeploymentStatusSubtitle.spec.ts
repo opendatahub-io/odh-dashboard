@@ -3,6 +3,7 @@ import { t_global_text_color_regular as RegularColor } from '@patternfly/react-t
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import {
   getDeploymentStatusSubtitle,
+  getDeploymentStatusSubtitleBoldText,
   getDeploymentStatusSubtitleColor,
 } from '../getDeploymentStatusSubtitle';
 
@@ -52,7 +53,7 @@ describe('getDeploymentStatusSubtitle', () => {
     expect(subtitle).toBe('Waiting for quota in my-queue');
   });
 
-  it('appends pod admission counts after queue position when both are present', () => {
+  it('shows only queue position when pod admission counts are also present', () => {
     const subtitle = getDeploymentStatusSubtitle({
       state: ModelDeploymentState.PENDING,
       kueueStatus: {
@@ -62,6 +63,27 @@ describe('getDeploymentStatusSubtitle', () => {
         podAdmissionCounts: { admitted: 3, total: 5 },
       },
     });
-    expect(subtitle).toBe('2nd in my-queue (3 of 5 pods admitted)');
+    expect(subtitle).toBe('2nd in my-queue');
+  });
+});
+
+describe('getDeploymentStatusSubtitleBoldText', () => {
+  it('returns the queue name when the subtitle is a Kueue message', () => {
+    expect(
+      getDeploymentStatusSubtitleBoldText({
+        state: ModelDeploymentState.PENDING,
+        kueueStatus: { status: KueueWorkloadStatus.Queued, queueName: 'my-queue' },
+      }),
+    ).toBe('my-queue');
+  });
+
+  it('returns undefined when the subtitle is the deployment failure message', () => {
+    expect(
+      getDeploymentStatusSubtitleBoldText({
+        state: ModelDeploymentState.FAILED_TO_LOAD,
+        message: 'Failed to pull image',
+        kueueStatus: { status: KueueWorkloadStatus.Admitted, queueName: 'my-queue' },
+      }),
+    ).toBeUndefined();
   });
 });

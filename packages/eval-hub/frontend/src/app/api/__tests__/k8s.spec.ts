@@ -878,6 +878,23 @@ describe('getCollections', () => {
     expect(result).toEqual({ items: collections });
   });
 
+  it('should map total_count, limit, and truncated from object response', async () => {
+    const collections: Collection[] = [{ resource: { id: 'col-1' }, name: 'Alpha' }];
+    mockRestGET.mockResolvedValue({
+      data: { items: collections, total_count: 258, limit: 100, truncated: true },
+    });
+    mockIsModArchResponse.mockReturnValue(true);
+
+    const result = await getCollections('', { namespace: 'test-ns' })({});
+
+    expect(result).toEqual({
+      items: collections,
+      total_count: 258,
+      limit: 100,
+      truncated: true,
+    });
+  });
+
   it('should wrap array response in items object for backward compatibility', async () => {
     const collections: Collection[] = [{ resource: { id: 'col-2' }, name: 'Beta' }];
     mockRestGET.mockResolvedValue({ data: collections });

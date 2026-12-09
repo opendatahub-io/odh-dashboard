@@ -19,6 +19,11 @@ import { FieldPath, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ContextBreadcrumb } from '@odh-dashboard/autox-core/ui/components/primitive';
 import type { SecretSelection } from '@odh-dashboard/autox-core/ui/components/feature';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useProjectChangeHandler,
+  useWorkingProject,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import AutomlHeader from '~/app/components/common/AutomlHeader/AutomlHeader';
 import AutomlConfigure from '~/app/components/configure/AutomlConfigure';
 import AutomlCreate from '~/app/components/create/AutomlCreate';
@@ -57,6 +62,17 @@ type AutomlConfigurePageProps = {
   sourceRunName?: string;
 };
 
+const ProjectChangeGuard: React.FC = () => {
+  const { selectProject } = useWorkingProject();
+
+  useProjectChangeHandler((project) => ({
+    description: `Switching to ${project.name} will discard your progress in the AutoML form.`,
+    onConfirm: () => selectProject(project),
+  }));
+
+  return null;
+};
+
 function AutomlConfigurePage({
   initialValues,
   initialInputDataSecret,
@@ -66,6 +82,10 @@ function AutomlConfigurePage({
   const trackEvent = useTrackEvent();
   const navigate = useNavigate();
   const notification = useNotification();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const mounted = React.useRef(true);
   const location = useLocation();
   const locationFrom =
     location.state != null && typeof location.state === 'object' && 'from' in location.state
@@ -110,6 +130,15 @@ function AutomlConfigurePage({
     resolver: zodResolver(configureSchema.full),
     defaultValues: initialFormValues,
   });
+  const { isDirty } = form.formState;
+
+  React.useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const [displayName, description] = useWatch({
     control: form.control,
@@ -125,6 +154,8 @@ function AutomlConfigurePage({
   });
 
   const [step, setStep] = useState<'create' | 'configure'>('create');
+  const [isDatasetUploading, setIsDatasetUploading] = useState(false);
+  const [isDatasetSamplingBlocked, setIsDatasetSamplingBlocked] = useState(false);
   const isRecommendedRef = React.useRef(true);
   const funnelStepRef = React.useRef<AutomlFunnelStep>('defineDetails');
   // Cancel is only rendered on step 'create'. `sourceRunId` is set for every reconfigure flow
@@ -222,10 +253,11 @@ function AutomlConfigurePage({
     // Reconfigure keeps form state so users can edit step 1 without losing step 2 selections.
     if (!sourceRunId) {
       const createFieldSet = new Set<string>(createFields);
-      type DefaultKey = keyof typeof configureSchema.defaults;
-      const isDefaultKey = (key: string): key is DefaultKey => key in configureSchema.defaults;
-      for (const key of Object.keys(configureSchema.defaults)) {
-        if (!createFieldSet.has(key) && isDefaultKey(key)) {
+      type ConfigureKey = keyof ConfigureSchema;
+      const isConfigureKey = (key: string): key is ConfigureKey =>
+        key in configureSchema.base.shape;
+      for (const key of Object.keys(configureSchema.base.shape)) {
+        if (!createFieldSet.has(key) && isConfigureKey(key)) {
           form.setValue(key, configureSchema.defaults[key], { shouldValidate: false });
         }
       }
@@ -263,7 +295,12 @@ function AutomlConfigurePage({
           type="submit"
           variant="primary"
           data-testid="automl-create-run-button"
-          isDisabled={!form.formState.isValid || form.formState.isSubmitting}
+          isDisabled={
+            !form.formState.isValid ||
+            form.formState.isSubmitting ||
+            isDatasetUploading ||
+            isDatasetSamplingBlocked
+          }
         >
           {sourceRunId ? 'Create new run' : 'Create run'}
         </Button>
@@ -357,6 +394,7 @@ function AutomlConfigurePage({
       loadError={namespacesLoadError}
       loaded={namespacesLoaded}
     >
+      {unifiedProjectSelectorEnabled && isDirty && <ProjectChangeGuard />}
       <FormProvider {...form}>
         <Stack
           component="form"
@@ -373,6 +411,10 @@ function AutomlConfigurePage({
                 Boolean(description?.trim()),
               );
               setStep('configure');
+              return;
+            }
+
+            if (isDatasetUploading || isDatasetSamplingBlocked) {
               return;
             }
 
@@ -408,6 +450,9 @@ function AutomlConfigurePage({
                 }
                 try {
                   const pipelineRun = await pipelineRunsMutation.mutateAsync(data);
+                  if (!mounted.current) {
+                    return;
+                  }
                   if (sourceRunId) {
                     fireAutomlRunReconfigured(trackEvent, {
                       ...trackingProperties,
@@ -427,6 +472,9 @@ function AutomlConfigurePage({
                     state: { entrySource: 'direct' },
                   });
                 } catch (error) {
+                  if (!mounted.current) {
+                    return;
+                  }
                   const errorMessage = error instanceof Error ? error.message : '';
                   if (sourceRunId) {
                     fireAutomlRunReconfigured(trackEvent, {
@@ -467,8 +515,9 @@ function AutomlConfigurePage({
                 <AutomlCreate />
               ) : (
                 <AutomlConfigure
-                  initialValues={initialValues}
                   initialInputDataSecret={initialInputDataSecret}
+                  onDatasetUploadChange={setIsDatasetUploading}
+                  onDatasetSamplingBlockedChange={setIsDatasetSamplingBlocked}
                   onRecommendationChange={(isRecommended) => {
                     isRecommendedRef.current = isRecommended;
                   }}

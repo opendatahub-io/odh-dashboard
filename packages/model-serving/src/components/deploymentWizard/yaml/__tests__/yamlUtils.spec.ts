@@ -64,6 +64,25 @@ describe('convertYamlToResources', () => {
     expect(convertYamlToResources(stringify(model))).toStrictEqual({ resources: { model } });
   });
 
+  it('should apply the default namespace when the YAML omits it', () => {
+    const model = { ...resource, metadata: { name: resource.metadata.name } };
+
+    expect(convertYamlToResources(stringify(model), { defaultNamespace: 'project-ns' })).toEqual({
+      resources: {
+        model: { ...resource, metadata: { ...resource.metadata, namespace: 'project-ns' } },
+      },
+    });
+  });
+
+  it('should reject a namespace that differs from the selected project', () => {
+    const result = convertYamlToResources(stringify(resource), {
+      defaultNamespace: 'project-ns',
+    });
+
+    expect(result.resources.model).toBeUndefined();
+    expect(result.error).toEqual(new Error('metadata.namespace must be project-ns'));
+  });
+
   it.each([undefined, '', ' \n\t'])('should reject empty YAML: %j', (yaml) => {
     expect(convertYamlToResources(yaml)).toStrictEqual({
       resources: { model: undefined },

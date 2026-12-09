@@ -2,7 +2,21 @@ import * as React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import * as ModArchCore from 'mod-arch-core';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import EvalHubProjectSelector from '~/app/components/EvalHubProjectSelector';
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
+  useIsAreaAvailable: jest.fn(),
+}));
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
+  useWorkingProject: jest.fn(),
+}));
 
 const mockNavigate = jest.fn();
 
@@ -21,14 +35,17 @@ jest.mock('@odh-dashboard/ui-core/components/projectSelector/ProjectSelector', (
     onSelection,
     namespace,
     isLoading,
+    namespacesOverride,
   }: {
     onSelection: (name: string) => void;
     namespace: string;
     isLoading: boolean;
+    namespacesOverride: { name: string; displayName?: string }[];
   }) => (
     <div data-testid="project-selector">
       <span data-testid="selector-namespace">{namespace}</span>
       <span data-testid="selector-loading">{String(isLoading)}</span>
+      <span data-testid="selector-options">{JSON.stringify(namespacesOverride)}</span>
       <button data-testid="select-project" onClick={() => onSelection('new-project')}>
         Select
       </button>
@@ -44,6 +61,15 @@ describe('EvalHubProjectSelector', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(useWorkingProject).mockReturnValue({
+      status: WorkingProjectStatusValue.Listed,
+      projects: [{ name: 'new-project' }],
+      activeProject: null,
+      selectProject: jest.fn(),
+    });
+    jest
+      .mocked(useIsAreaAvailable)
+      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
     mockUseNamespaceSelector.mockReturnValue({
       namespaces: [{ name: 'project-a' }, { name: 'new-project' }],
       updatePreferredNamespace: mockUpdatePreferredNamespace,
@@ -59,6 +85,54 @@ describe('EvalHubProjectSelector', () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId('project-selector')).toBeInTheDocument();
+  });
+
+  it('should recover using shared projects without writing the legacy preference', () => {
+    jest
+      .mocked(useIsAreaAvailable)
+      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
+    mockUseNamespaceSelector.mockReturnValue({
+      ...mockUseNamespaceSelector(),
+      namespaces: [],
+      namespacesLoaded: false,
+    });
+    render(
+      <MemoryRouter>
+        <EvalHubProjectSelector namespace="project-a" getRedirectPath={mockGetRedirectPath} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('project-selector')).toBeInTheDocument();
+    expect(screen.getByTestId('selector-loading')).toHaveTextContent('false');
+    expect(screen.getByTestId('selector-options')).toHaveTextContent(
+      JSON.stringify([{ name: 'new-project', displayName: 'new-project' }]),
+    );
+    fireEvent.click(screen.getByTestId('select-project'));
+    expect(mockUpdatePreferredNamespace).not.toHaveBeenCalled();
+    expect(jest.mocked(useWorkingProject)().selectProject).not.toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith({
+      pathname: '/eval-hub/new-project',
+      search: '',
+    });
+  });
+
+  it('should use the shared loading status when UPS is enabled', () => {
+    jest
+      .mocked(useIsAreaAvailable)
+      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
+    jest.mocked(useWorkingProject).mockReturnValue({
+      ...jest.mocked(useWorkingProject)(),
+      status: WorkingProjectStatusValue.Loading,
+      projects: [],
+    });
+    render(
+      <MemoryRouter>
+        <EvalHubProjectSelector getRedirectPath={mockGetRedirectPath} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('selector-loading')).toHaveTextContent('true');
+    fireEvent.click(screen.getByTestId('select-project'));
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockUpdatePreferredNamespace).not.toHaveBeenCalled();
   });
 
   it('should pass namespace to the selector', () => {

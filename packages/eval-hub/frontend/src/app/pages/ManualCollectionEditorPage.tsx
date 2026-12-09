@@ -20,8 +20,6 @@ import { useFetchState, FetchStateCallbackPromise, NotReadyError } from 'mod-arc
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { getCollection } from '~/app/api/k8s';
 import {
-  evaluationBenchmarkSuitesNavigationState,
-  evaluationBenchmarkSuitesRoute,
   evaluationCuratedBenchmarkSuitesRoute,
   evaluationEvaluateNavigationState,
   evaluationEvaluateRoute,
@@ -39,6 +37,7 @@ import {
   type CuratedEvaluationTarget,
 } from '~/app/curatedSuiteConfig';
 import ContextBreadcrumb from '~/app/components/ContextBreadcrumb';
+import EvalHubFormProjectChangeHandler from '~/app/components/EvalHubFormProjectChangeHandler';
 import StartEvaluationRunModal from '~/app/components/StartEvaluationRunModal';
 import CopySuiteBenchmarkSelectionStep from '~/app/components/CopySuiteBenchmarkSelectionStep';
 import CopySuiteBenchmarksStep from '~/app/pages/CopySuiteBenchmarksStep';
@@ -124,11 +123,6 @@ const ManualCollectionEditorPage: React.FC<ManualCollectionEditorPageProps> = ({
     typeof navigationState === 'object' &&
     'source' in navigationState &&
     navigationState.source === 'gallery';
-  const isBenchmarkSuitesOrigin =
-    navigationState &&
-    typeof navigationState === 'object' &&
-    'source' in navigationState &&
-    navigationState.source === evaluationBenchmarkSuitesNavigationState.source;
   const navigationEvaluationTarget =
     navigationState &&
     typeof navigationState === 'object' &&
@@ -138,20 +132,15 @@ const ManualCollectionEditorPage: React.FC<ManualCollectionEditorPageProps> = ({
       ? navigationState.sourceEvaluationTarget
       : undefined;
   const hasExplicitOrigin =
-    isEvaluateOrigin ||
-    isGalleryOrigin ||
-    isBenchmarkSuitesOrigin ||
-    navigationEvaluationTarget !== undefined;
+    isEvaluateOrigin || isGalleryOrigin || navigationEvaluationTarget !== undefined;
   const sourceEvaluationTarget: CuratedEvaluationTarget | undefined = hasExplicitOrigin
     ? navigationEvaluationTarget
     : [sourceCollection?.evaluation_targets?.[0]].find(isCuratedEvaluationTarget);
   const cancelRoute = isGalleryOrigin
     ? evaluationGalleryRoute(namespace)
-    : isBenchmarkSuitesOrigin
-      ? evaluationBenchmarkSuitesRoute(namespace)
-      : sourceEvaluationTarget
-        ? evaluationCuratedBenchmarkSuitesRoute(namespace, sourceEvaluationTarget)
-        : evaluationEvaluateRoute(namespace);
+    : sourceEvaluationTarget
+      ? evaluationCuratedBenchmarkSuitesRoute(namespace, sourceEvaluationTarget)
+      : evaluationEvaluateRoute(namespace);
 
   const {
     providers,
@@ -275,29 +264,6 @@ const ManualCollectionEditorPage: React.FC<ManualCollectionEditorPageProps> = ({
         }
       />,
     );
-  } else if (isBenchmarkSuitesOrigin) {
-    breadcrumbItems.push(
-      <BreadcrumbItem
-        key="benchmarkSuites"
-        render={() =>
-          renderBreadcrumbLink(
-            evaluationEvaluateRoute(namespace),
-            'Benchmark collections',
-            'copy-suite-breadcrumb-benchmark-suites',
-          )
-        }
-      />,
-      <BreadcrumbItem
-        key="myBenchmarkSuites"
-        render={() =>
-          renderBreadcrumbLink(
-            evaluationBenchmarkSuitesRoute(namespace),
-            'My benchmark collections',
-            'copy-suite-breadcrumb-my-benchmark-suites',
-          )
-        }
-      />,
-    );
   } else if (curatedSuitePage && sourceEvaluationTarget) {
     breadcrumbItems.push(
       <BreadcrumbItem
@@ -318,7 +284,7 @@ const ManualCollectionEditorPage: React.FC<ManualCollectionEditorPageProps> = ({
         render={() =>
           renderBreadcrumbLink(
             evaluationEvaluateRoute(namespace),
-            'Benchmark collections',
+            'Custom collections',
             'copy-suite-breadcrumb-benchmark-suites',
           )
         }
@@ -488,6 +454,7 @@ const ManualCollectionEditorPage: React.FC<ManualCollectionEditorPageProps> = ({
           className="evalhub-copy-suite-page__section"
         >
           <FormProvider {...form.form}>
+            <EvalHubFormProjectChangeHandler isDirty={form.isDirty && !isRunModalOpen} />
             <div
               id="copy-suite-editor"
               className="evalhub-copy-suite-page__editor"
@@ -516,6 +483,7 @@ const ManualCollectionEditorPage: React.FC<ManualCollectionEditorPageProps> = ({
           {isRunModalOpen && (isCreateMode || pendingCollection) ? (
             <StartEvaluationRunModal
               isOpen={isRunModalOpen}
+              hasUnsavedParentChanges={form.isDirty}
               onClose={() => setIsRunModalOpen(false)}
               namespace={namespace}
               collection={pendingCollection}

@@ -1,6 +1,11 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useWorkingProject,
+  WorkingProjectProvider,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -10,11 +15,7 @@ import { getCollection } from '~/app/api/k8s';
 import { useProviders } from '~/app/hooks/useProviders';
 import { useCopySuiteForm, type CopySuiteBenchmark } from '~/app/pages/useCopySuiteForm';
 import ManualCollectionEditorPage from '~/app/pages/ManualCollectionEditorPage';
-import {
-  evaluationBenchmarkSuitesNavigationState,
-  evaluationEvaluateNavigationState,
-  evaluationGalleryNavigationState,
-} from '~/app/routes';
+import { evaluationEvaluateNavigationState, evaluationGalleryNavigationState } from '~/app/routes';
 import { COLLECTION_METADATA_OPTIONS } from '~/app/pages/const';
 import {
   getCopySuiteSchema,
@@ -26,6 +27,16 @@ import type { Collection, Provider } from '~/app/types';
 
 const { render, renderHook } = setupTrackingTest();
 const mockUseCanCreateCollections = jest.fn();
+let workingProject: ReturnType<typeof useWorkingProject>;
+const ProjectObserver: React.FC = () => {
+  workingProject = useWorkingProject();
+  return null;
+};
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
+  useIsAreaAvailable: jest.fn(),
+}));
 
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
@@ -215,6 +226,7 @@ const makeForm = (overrides: Partial<Form> = {}): Form => {
 
   return {
     form: rhfForm,
+    isDirty: overrides.isDirty ?? false,
     suiteName: formValues.suiteName,
     setSuiteName: jest.fn(),
     suiteDescription: formValues.suiteDescription,
@@ -291,32 +303,12 @@ const renderGalleryOriginPage = () =>
     </MemoryRouter>,
   );
 
-const renderBenchmarkSuitesOriginPage = (collectionId = 'source-collection') =>
+const renderEvaluateOriginPage = (collectionId = 'source-collection') =>
   render(
     <MemoryRouter
       initialEntries={[
         {
           pathname: `/evaluation/test-namespace/create/collections/${collectionId}/copy`,
-          state: evaluationBenchmarkSuitesNavigationState,
-        },
-      ]}
-    >
-      <LocationDisplay />
-      <Routes>
-        <Route
-          path="/evaluation/:namespace/create/collections/:collectionId/copy"
-          element={<ManualCollectionEditorPage mode="copy" />}
-        />
-      </Routes>
-    </MemoryRouter>,
-  );
-
-const renderEvaluateOriginPage = () =>
-  render(
-    <MemoryRouter
-      initialEntries={[
-        {
-          pathname: '/evaluation/test-namespace/create/collections/source-collection/copy',
           state: evaluationEvaluateNavigationState,
         },
       ]}
@@ -382,6 +374,9 @@ const goToReviewStep = () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest
+    .mocked(useIsAreaAvailable)
+    .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
   mockUseCanCreateCollections.mockReturnValue({ data: true, isError: false, isPending: false });
   mockGetCollection.mockReturnValue(jest.fn());
   mockUseProviders.mockReturnValue({ providers, loaded: true, loadError: undefined });
@@ -389,6 +384,35 @@ beforeEach(() => {
 });
 
 describe('ManualCollectionEditorPage', () => {
+  it.each([false, true])('should register project confirmation only when dirty=%s', (isDirty) => {
+    jest
+      .mocked(useIsAreaAvailable)
+      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
+    mockUseFetchState.mockReturnValue([undefined, true, undefined, jest.fn()]);
+    mockUseCopySuiteForm.mockReturnValue(makeForm({ isDirty }));
+    render(
+      <WorkingProjectProvider
+        projects={[{ name: 'test-namespace' }]}
+        activeProject={{ name: 'test-namespace' }}
+        onProjectChange={jest.fn()}
+      >
+        <MemoryRouter initialEntries={['/evaluation/test-namespace/create/collections/new']}>
+          <ProjectObserver />
+          <Routes>
+            <Route
+              path="/evaluation/:namespace/create/collections/new"
+              element={<ManualCollectionEditorPage mode="create" />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </WorkingProjectProvider>,
+    );
+
+    expect(workingProject.hasProjectChangeHandler).toBe(isDirty);
+    goToSelectBenchmarksStep();
+    expect(workingProject.hasProjectChangeHandler).toBe(isDirty);
+  });
+
   it('should render the reusable blank create suite flow with a create CTA', () => {
     mockUseFetchState.mockReturnValue([undefined, true, undefined, jest.fn()]);
 
@@ -416,7 +440,7 @@ describe('ManualCollectionEditorPage', () => {
       'Set the collection name, description, and category.',
     );
     expect(screen.queryByLabelText('Collection threshold')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Benchmark collections' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Custom collections' })).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
       'Create collection',
     );
@@ -535,7 +559,7 @@ describe('ManualCollectionEditorPage', () => {
 
     renderEvaluateOriginPage();
 
-    expect(screen.getByRole('link', { name: 'Benchmark collections' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Custom collections' })).toHaveAttribute(
       'href',
       '/evaluation/test-namespace?tab=evaluate',
     );
@@ -741,7 +765,7 @@ describe('ManualCollectionEditorPage', () => {
     expect(screen.queryByTestId('copy-suite-prerequisite-alert')).not.toBeInTheDocument();
   });
 
-  it('should not show curated prerequisites when copying a tenant collection from benchmark suites', () => {
+  it('should not show curated prerequisites when copying a tenant collection from custom collections', () => {
     mockUseFetchState.mockReturnValue([
       {
         ...sourceCollection,
@@ -752,7 +776,7 @@ describe('ManualCollectionEditorPage', () => {
       jest.fn(),
     ]);
 
-    renderBenchmarkSuitesOriginPage('trustworthiness-v1');
+    renderEvaluateOriginPage('trustworthiness-v1');
 
     expect(screen.getByTestId('copy-suite-step-settings')).toBeInTheDocument();
     expect(screen.queryByTestId('copy-suite-prerequisite-alert')).not.toBeInTheDocument();
@@ -802,34 +826,6 @@ describe('ManualCollectionEditorPage', () => {
     );
   });
 
-  it('should show the tenant benchmark suites breadcrumb and return route when opened from there', () => {
-    mockUseFetchState.mockReturnValue([
-      {
-        ...sourceCollection,
-        // eslint-disable-next-line camelcase
-        evaluation_targets: ['model'],
-      },
-      true,
-      undefined,
-      jest.fn(),
-    ]);
-
-    renderBenchmarkSuitesOriginPage();
-
-    expect(screen.getByRole('link', { name: 'Benchmark collections' })).toHaveAttribute(
-      'href',
-      '/evaluation/test-namespace?tab=evaluate',
-    );
-    expect(screen.getByRole('link', { name: 'My benchmark collections' })).toHaveAttribute(
-      'href',
-      '/evaluation/test-namespace/collections',
-    );
-    expect(screen.queryByRole('link', { name: 'Model collections' })).not.toBeInTheDocument();
-    expect(mockUseCopySuiteForm).toHaveBeenCalledWith(
-      expect.objectContaining({ cancelRoute: '/evaluation/test-namespace/collections' }),
-    );
-  });
-
   it('should preserve the Gallery source when creating a suite', () => {
     mockUseFetchState.mockReturnValue([undefined, true, undefined, jest.fn()]);
 
@@ -841,20 +837,6 @@ describe('ManualCollectionEditorPage', () => {
     );
     expect(mockUseCopySuiteForm).toHaveBeenCalledWith(
       expect.objectContaining({ cancelRoute: '/evaluation/test-namespace?tab=gallery' }),
-    );
-  });
-
-  it('should preserve the tenant benchmark suites source when creating a suite', () => {
-    mockUseFetchState.mockReturnValue([undefined, true, undefined, jest.fn()]);
-
-    renderCreatePage(evaluationBenchmarkSuitesNavigationState);
-
-    expect(screen.getByRole('link', { name: 'My benchmark collections' })).toHaveAttribute(
-      'href',
-      '/evaluation/test-namespace/collections',
-    );
-    expect(mockUseCopySuiteForm).toHaveBeenCalledWith(
-      expect.objectContaining({ cancelRoute: '/evaluation/test-namespace/collections' }),
     );
   });
 
