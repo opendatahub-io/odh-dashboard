@@ -42,9 +42,10 @@ jobs:
   post-bypass-notice:
     if: github.repository == 'opendatahub-io/odh-dashboard'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Reconcile bypass notices
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -56,18 +57,34 @@ jobs:
           # Hidden marker: presence means the notice for this PR was already
           # posted, so a re-run (or a later sweep window) never duplicates it.
           MARKER='<!-- audit-bypass-notice -->'
+          # Only this identity may suppress a notice. Trusting the marker text
+          # alone would let any commenter pre-empt it by pasting the marker.
+          BOT='github-actions[bot]'
           posted=0
           skipped=0
+          failed=0
+
+          if [[ ! "$LOOKBACK_DAYS" =~ ^[0-9]{1,2}$ ]] || [ "$LOOKBACK_DAYS" -lt 1 ]; then
+            echo "::error::lookback_days must be a whole number from 1 to 99"
+            exit 1
+          fi
 
           if [ -n "$SINGLE_PR" ]; then
+            if [[ ! "$SINGLE_PR" =~ ^[0-9]{1,7}$ ]]; then
+              echo "::error::pull_request must be a pull request number"
+              exit 1
+            fi
             printf '%s\n' "$SINGLE_PR" > prs.txt
           else
             since=$(date -u -d "-${LOOKBACK_DAYS} days" +%Y-%m-%dT%H:%M:%SZ)
             # `--paginate` with `--jq` emits one number per line across pages.
-            gh api --method GET --paginate search/issues \
+            if ! gh api --method GET --paginate search/issues \
               -f q="repo:$REPO is:pr is:merged label:ok-to-skip-audit merged:>=${since}" \
               -f per_page=100 \
-              --jq '.items[].number' > prs.txt
+              --jq '.items[].number' > prs.txt; then
+              echo "::error::failed to query merged bypass PRs"
+              exit 1
+            fi
           fi
 
           if [ ! -s prs.txt ]; then
@@ -75,87 +92,150 @@ jobs:
             exit 0
           fi
 
-          while read -r pr; do
-            [ -n "$pr" ] || continue
+          # Strip control characters (except newline and tab), backticks, and
+          # leading @ so artifact text cannot inject markup or mentions into a
+          # bot comment.
+          sanitize() {
+            tr -d '\000-\010\013-\037' | sed -e 's/`/'"'"'/g' -e 's/^@/\\@/'
+          }
 
-            # `case` rather than a grep pipeline: grep -q closes the pipe early,
-            # and under pipefail that reads as "marker absent", which would
-            # duplicate every comment.
-            comments=$(gh api "repos/$REPO/issues/$pr/comments" --paginate --jq '.[].body')
-            case "$comments" in
-              *"$MARKER"*)
-                echo "PR #$pr: notice already posted, skipping"
-                skipped=$((skipped + 1))
+          # Builds the comment body from the downloaded reports. Returns 1 when
+          # no report passes validation, so the PR is skipped rather than
+          # commented on with unvalidated text.
+          compose() {
+            local dir="$1" body="$2" report added=0 dir_v count_v advisories
+            : > "$body"
+            while IFS= read -r -d '' report; do
+              dir_v=$(head -1 "$report" | sed 's/^DIR=//' | sanitize)
+              count_v=$(sed -n '2p' "$report" | sed 's/^COUNT=//' | sanitize)
+              if [[ ! "$dir_v" =~ ^[A-Za-z0-9._/-]{1,120}$ ]]; then
+                echo "  ignoring report with unusable DIR: $report"
                 continue
-                ;;
-            esac
-
-            head_sha=$(gh api "repos/$REPO/pulls/$pr" --jq '.head.sha // ""')
-            if [ -z "$head_sha" ]; then
-              echo "PR #$pr: cannot read head SHA, skipping"
-              skipped=$((skipped + 1))
-              continue
-            fi
-
-            run_id=$(gh run list \
-              --repo "$REPO" \
-              --workflow dependency-validation.yml \
-              --limit 100 \
-              --json databaseId,headSha,conclusion \
-              --jq "[.[] | select(.headSha == \"$head_sha\" and .conclusion == \"success\")] | .[0].databaseId")
-
-            if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
-              echo "PR #$pr: no successful Dependency Validation run for $head_sha, skipping"
-              skipped=$((skipped + 1))
-              continue
-            fi
-
-            out="work/$pr"
-            mkdir -p "$out"
-            gh run download "$run_id" \
-              --repo "$REPO" \
-              --pattern "audit-bypass-*" \
-              --dir "$out" 2>/dev/null || true
-
-            reports=$(find "$out" -name 'report.txt' -type f 2>/dev/null || true)
-            if [ -z "$reports" ]; then
-              echo "PR #$pr: run $run_id has no bypass artifact, skipping"
-              skipped=$((skipped + 1))
-              continue
-            fi
-
-            body="$out/comment.md"
+              fi
+              if [[ ! "$count_v" =~ ^[0-9]{1,4}$ ]]; then
+                echo "  ignoring report with unusable COUNT: $report"
+                continue
+              fi
+              advisories=$(tail -n +3 "$report" | head -n 50 | sanitize)
+              {
+                printf '**%s** new production %s in `%s` not present on the base branch:\n' \
+                  "$count_v" "$([ "$count_v" = "1" ] && echo advisory || echo advisories)" "$dir_v"
+                printf '\n%s\n\n' "$advisories"
+              } >> "$body"
+              added=$((added + 1))
+            done < <(find "$dir" -name 'report.txt' -type f -print0 2>/dev/null || true)
+            [ "$added" -gt 0 ] || return 1
             {
               printf '%s\n' "$MARKER"
               echo "### Audit bypassed via \`ok-to-skip-audit\` label"
               echo ""
-              for report in $reports; do
-                dir=$(head -1 "$report" | sed 's/^DIR=//')
-                count=$(sed -n '2p' "$report" | sed 's/^COUNT=//')
-                advisories=$(tail -n +3 "$report")
-
-                word="advisories"
-                [ "$count" = "1" ] && word="advisory"
-                echo "**${count}** new production ${word} in \`${dir}\` not present on the base branch:"
-                echo ""
-                echo "$advisories" | sed 's/^/- /'
-                echo ""
-              done
+              cat "$body"
               echo "> This PR was merged with known advisories accepted via the \`ok-to-skip-audit\` label."
-            } > "$body"
+            } > "$body.final"
+            mv "$body.final" "$body"
+          }
+
+          # One PR per call. Returns 0 for posted or deliberately skipped, 1 for
+          # a failure; the caller counts failures and keeps going so one bad PR
+          # cannot strand every PR behind it in the sweep.
+          handle_pr() {
+            local pr="$1" comments head_sha run_id live out body
+            if ! comments=$(gh api "repos/$REPO/issues/$pr/comments" --paginate \
+              --jq ".[] | select(.user.login == \"$BOT\") | .body"); then
+              echo "::error::PR #$pr: failed to read comments"
+              return 1
+            fi
+            case "$comments" in
+              *"$MARKER"*)
+                echo "PR #$pr: notice already posted, skipping"
+                skipped=$((skipped + 1))
+                return 0
+                ;;
+            esac
+
+            if ! head_sha=$(gh api "repos/$REPO/pulls/$pr" --jq '.head.sha // ""'); then
+              echo "::error::PR #$pr: failed to read head SHA"
+              return 1
+            fi
+            if [ -z "$head_sha" ]; then
+              echo "PR #$pr: no head SHA, skipping"
+              skipped=$((skipped + 1))
+              return 0
+            fi
+
+            # Filter by commit and status before the limit, so a PR is found no
+            # matter how many newer runs exist.
+            if ! run_id=$(gh run list --repo "$REPO" \
+              --workflow dependency-validation.yml \
+              --commit "$head_sha" \
+              --status success \
+              --json databaseId --jq '.[0].databaseId // ""'); then
+              echo "::error::PR #$pr: failed to query workflow runs"
+              return 1
+            fi
+            if [ -z "$run_id" ]; then
+              echo "PR #$pr: no successful Dependency Validation run for $head_sha, skipping"
+              skipped=$((skipped + 1))
+              return 0
+            fi
+
+            if ! live=$(gh api "repos/$REPO/actions/runs/$run_id/artifacts" --paginate \
+              --jq '[.artifacts[] | select((.name | startswith("audit-bypass-")) and (.expired | not))] | length'); then
+              echo "::error::PR #$pr: failed to list artifacts for run $run_id"
+              return 1
+            fi
+            if [ "$live" = "0" ]; then
+              echo "PR #$pr: run $run_id has no live bypass artifact, skipping"
+              skipped=$((skipped + 1))
+              return 0
+            fi
+
+            out="work/$pr"
+            rm -rf "$out"
+            mkdir -p "$out"
+            if ! gh run download "$run_id" --repo "$REPO" \
+              --pattern 'audit-bypass-*' --dir "$out" >/dev/null; then
+              echo "::error::PR #$pr: failed to download artifacts from run $run_id"
+              return 1
+            fi
+
+            body="$out/comment.md"
+            if ! compose "$out" "$body"; then
+              echo "PR #$pr: no usable bypass report, skipping"
+              skipped=$((skipped + 1))
+              return 0
+            fi
 
             if [ "$DRY_RUN" = "true" ]; then
               echo "PR #$pr: would post bypass notice (dry run)"
+            elif ! gh pr comment "$pr" --repo "$REPO" --body-file "$body" >/dev/null; then
+              echo "::error::PR #$pr: failed to post bypass notice"
+              return 1
             else
-              gh pr comment "$pr" --repo "$REPO" --body-file "$body"
               echo "PR #$pr: posted bypass notice"
             fi
             posted=$((posted + 1))
+            return 0
+          }
+
+          while read -r pr; do
+            [ -n "$pr" ] || continue
+            if ! handle_pr "$pr"; then
+              failed=$((failed + 1))
+            fi
           done < prs.txt
 
-          echo "posted=$posted skipped=$skipped" >> "$GITHUB_STEP_SUMMARY"
           {
             echo "### Audit bypass notice sweep"
             echo "- posted: $posted"
             echo "- skipped: $skipped"
+            echo "- failed: $failed"
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "- dry run: no comments were posted"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$failed" -gt 0 ]; then
+            echo "::error::$failed PR(s) failed; see the log above"
+            exit 1
+          fi

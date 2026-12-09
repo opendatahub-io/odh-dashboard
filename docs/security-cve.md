@@ -126,7 +126,7 @@ expected is missing, check open Renovate PRs before treating it as a failure.
 | `renovate/<tier>` | Renovate update tier (see [Renovate](#renovate)); patch and stable-minor tiers are auto-merge eligible |
 | `lgtm` + `approved` | Auto-merge eligible; Tide merges when CI is green |
 | `dependabot-needs-human` | Auto-merge PR (either bot) stuck on failing CI |
-| `ok-to-skip-audit` | Accepts a PR-gate finding. At merge, [`audit-bypass-notice.yml`](../.github/workflows/audit-bypass-notice.yml) comments with the accepted `pnpm audit` findings. Go findings are not included. |
+| `ok-to-skip-audit` | Accepts a PR-gate finding. After merge, an hourly [`audit-bypass-notice.yml`](../.github/workflows/audit-bypass-notice.yml) sweep comments with the accepted `pnpm audit` findings, so the notice can lag the merge by up to an hour; dispatch the workflow manually to reconcile sooner. Go findings are not included. |
 
 Use `ok-to-skip-audit` only for an explicitly accepted risk (for example, no fix exists yet) and
 explain why in the PR description. For a Go finding, list the accepted vulnerability IDs there too,
