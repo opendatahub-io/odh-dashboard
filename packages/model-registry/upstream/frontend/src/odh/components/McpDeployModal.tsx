@@ -1,5 +1,4 @@
 import React from 'react';
-import { useNavigate } from 'react-router';
 import {
   Alert,
   Bullseye,
@@ -24,6 +23,8 @@ import {
 import { useThemeContext } from '@odh-dashboard/internal/app/ThemeContext';
 import { isValidK8sName, translateDisplayNameForK8s } from '@odh-dashboard/k8s-core';
 import NamespaceSelectorFieldWrapper from '~/odh/components/NamespaceSelectorFieldWrapper';
+import McpDeployModalProgress from '~/odh/components/mcpDeployProgress/McpDeployModalProgress';
+import { MCP_DEPLOY_COMPLETE_DESCRIPTIONS } from '~/odh/components/mcpDeployProgress/const';
 import K8sNameDescriptionField from '~/concepts/k8s/K8sNameDescriptionField/K8sNameDescriptionField';
 import { K8sNameDescriptionFieldData } from '~/concepts/k8s/K8sNameDescriptionField/types';
 import { MAX_K8S_NAME_LENGTH } from '~/concepts/k8s/K8sNameDescriptionField/utils';
@@ -55,7 +56,7 @@ type McpDeployModalProps = {
   isLoading?: boolean;
   loadError?: Error;
   /**
-   * Called after the CR is created, before `onClose`, for caller-specific follow-up.
+   * Called after the CR is created, before the progress view shows it, for caller-specific follow-up.
    * Should catch and report its own errors — a rejection here doesn't fail the deploy itself.
    */
   onDeployed?: (deployment: McpDeployment) => void | Promise<void>;
@@ -76,7 +77,6 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   // McpDeployModalData.registryServer. Centralized here so the three usages below can't drift
   // from each other or from this convention.
   const isRegistryPrefill = !!data?.registryServer;
-  const navigate = useNavigate();
   const { theme } = useThemeContext();
 
   const [displayNameValue, setDisplayNameValue] = React.useState(
@@ -134,6 +134,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const setReadinessImageDebounced = useDebounceCallback(setReadinessImage, 500);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<Error>();
+  const [createdDeployment, setCreatedDeployment] = React.useState<McpDeployment>();
   const abortControllerRef = React.useRef<AbortController>();
 
   // `data` can arrive after this modal has already mounted (e.g. the catalog flow opens the
@@ -246,8 +247,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
         } catch {
           // Intentionally swallowed — see comment above.
         }
-        onClose(true);
-        navigate(mcpDeploymentsUrl(selectedNamespace));
+        setCreatedDeployment(created);
       }
     } catch (e) {
       setSubmitError(
@@ -277,7 +277,6 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     queryParams,
     onClose,
     onDeployed,
-    navigate,
     refreshPrerequisites,
   ]);
 
@@ -302,14 +301,36 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     isSubmitting;
 
   const modalTitle = isEdit ? 'Edit MCP server deployment' : 'Deploy MCP server';
-  // The BFF finishes a create it has started, so closing now would only hide the result.
-  const isCreating = isSubmitting && !isEdit;
+
+  if (createdDeployment || (isSubmitting && !isEdit)) {
+    return (
+      <Modal
+        isOpen={isOpen}
+        variant="medium"
+        // A create in flight can't be cancelled; closing would only hide its result.
+        onClose={createdDeployment ? () => onClose(true) : undefined}
+        data-testid="mcp-deploy-modal"
+      >
+        <McpDeployModalProgress
+          created={createdDeployment}
+          description={
+            isRegistryPrefill
+              ? MCP_DEPLOY_COMPLETE_DESCRIPTIONS.REGISTRY_VERSION
+              : MCP_DEPLOY_COMPLETE_DESCRIPTIONS.CATALOG_VERSION
+          }
+          version={isRegistryPrefill ? data.registryVersion : data?.catalogVersion}
+          deploymentsUrl={mcpDeploymentsUrl(selectedNamespace)}
+          onClose={() => onClose(true)}
+        />
+      </Modal>
+    );
+  }
 
   return (
     <Modal
       isOpen={isOpen}
       variant="medium"
-      onClose={isCreating ? undefined : () => onClose()}
+      onClose={() => onClose()}
       data-testid="mcp-deploy-modal"
     >
       <ModalHeader title={modalTitle} data-testid="mcp-deploy-modal-title" />
@@ -456,7 +477,6 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           onCancel={() => onClose()}
           isSubmitDisabled={isDeployDisabled}
           isSubmitLoading={isSubmitting}
-          isCancelDisabled={isCreating}
           error={submitError}
           alertTitle="Deployment failed"
         />

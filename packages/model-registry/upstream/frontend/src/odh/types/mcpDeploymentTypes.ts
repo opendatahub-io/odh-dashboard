@@ -67,6 +67,7 @@ export enum McpConditionType {
   ACCEPTED = 'Accepted',
   AVAILABLE = 'Available',
   VERIFIED = 'Verified',
+  GATEWAY_REGISTERED = 'GatewayRegistered',
 }
 
 export enum McpConditionStatus {
@@ -166,6 +167,22 @@ export type McpDeploymentUpdateRequest = {
   yaml?: string;
 };
 
+export type McpDeploymentEvent = {
+  type: string;
+  reason: string;
+  message?: string;
+  timestamp?: string;
+  firstTimestamp?: string;
+  kind: string;
+  name: string;
+};
+
+export type McpDeploymentProgress = {
+  hasGateway: boolean;
+  eventsReadable: boolean;
+  events: McpDeploymentEvent[];
+};
+
 export type McpDeployModalData = {
   name?: string;
   displayName?: string;
@@ -182,6 +199,7 @@ export type McpDeployModalData = {
    */
   registryServer?: string;
   registryVersion?: string;
+  catalogVersion?: string;
   image: string;
   yaml?: string;
 };

@@ -40,6 +40,7 @@ import {
   mockAuthRequiredDeployment,
   mockHandshakeFailedDeployment,
   mockDeploymentListResponse,
+  mockMcpDeploymentProgress,
 } from '../../../utils/mcpDeploymentUtils';
 import {
   ProjectModel,
@@ -505,11 +506,13 @@ const initDeployIntercepts = ({
   artifacts = [{ uri: TEST_SERVER_IMAGE }],
   readiness = NOT_GATED_READINESS,
   runtimeMetadata,
+  image = TEST_SERVER_IMAGE,
 }: {
   mcpLifecycleManagementState?: 'Managed' | 'Unmanaged' | 'Removed';
   artifacts?: { uri: string }[];
   readiness?: DeployReadinessResponse;
   runtimeMetadata?: Record<string, unknown>;
+  image?: string;
 } = {}) => {
   const defaultDscStatus = mockDscStatus({});
   initBaseIntercepts(
@@ -610,7 +613,7 @@ const initDeployIntercepts = ({
     body: {
       data: mockMcpServerCR({
         spec: {
-          source: { type: 'ContainerImage', containerImage: { ref: TEST_SERVER_IMAGE } },
+          source: { type: 'ContainerImage', containerImage: { ref: image } },
           config: { port: 8080, path: '/sse' },
         },
       }),
@@ -1267,6 +1270,91 @@ describe('MCP Deploy from Catalog', () => {
       .findLoadError()
       .should('be.visible')
       .and('contain.text', 'Failed to load MCP server configuration');
+  });
+
+  it('should follow the server until it runs, then open the deployments page', () => {
+    initDeployIntercepts();
+
+    const created = { name: 'my-server', namespace: 'test-project' };
+    let answerCreate: () => void = () => undefined;
+    const createAnswered = new Promise<void>((resolve) => {
+      answerCreate = resolve;
+    });
+    let isRunning = false;
+    cy.intercept('POST', `${MCP_DEPLOYMENTS_API}*`, (req) =>
+      createAnswered.then(() => req.reply({ body: { data: mockInitializingDeployment(created) } })),
+    ).as('createDeployment');
+    cy.intercept('GET', `${MCP_DEPLOYMENTS_API}/my-server?*`, (req) => {
+      req.reply({
+        body: {
+          data: isRunning ? mockRunningDeployment(created) : mockInitializingDeployment(created),
+        },
+      });
+    }).as('getDeployment');
+    cy.intercept('GET', `${MCP_DEPLOYMENTS_API}/my-server/progress*`, {
+      body: { data: mockMcpDeploymentProgress() },
+    }).as('getProgress');
+
+    cy.visitWithLogin(`/ai-hub/mcp-servers/catalog/${TEST_SERVER_ID}`);
+    mcpServerDetailsPage.clickDeployButton();
+    cy.wait('@getConverter');
+    mcpDeployModal.shouldBeOpen();
+
+    mcpDeployModal.findNameInput().type('My Server');
+    mcpDeployModal.selectProject('Test Project');
+    mcpDeployModal.findSubmitButton().click();
+
+    mcpDeployModal.findTitle().should('have.text', 'Deploying MCP server');
+    mcpDeployModal
+      .findProgressStep('create')
+      .should('contain.text', 'Create the MCP server')
+      .and('have.attr', 'data-status', 'inProgress');
+    mcpDeployModal.findProgressStep('ready').should('have.attr', 'data-status', 'pending');
+    mcpDeployModal.findWorkingButton().should('have.attr', 'aria-disabled', 'true');
+    cy.then(() => answerCreate());
+
+    cy.wait('@createDeployment');
+    mcpDeployModal.findProgressStep('create').should('have.attr', 'data-status', 'done');
+    mcpDeployModal.findProgressStep('accepted').should('have.attr', 'data-status', 'done');
+    mcpDeployModal.findProgressStep('ready').should('have.attr', 'data-status', 'inProgress');
+    mcpDeployModal.findProgressSubStep('server').should('contain.text', 'MCP server: my-server');
+    mcpDeployModal
+      .findProgressSubStep('operator')
+      .should('contain.text', 'MCP lifecycle operator status: Accepted');
+    mcpDeployModal.findProgressNote().should('be.visible');
+    mcpDeployModal.findViewDeploymentsButton().should('be.visible');
+    cy.testA11y();
+
+    cy.wait('@getProgress').then((interception) => {
+      expect(interception.request.query).to.deep.equal({ namespace: 'test-project' });
+    });
+    cy.wait('@getDeployment').then((interception) => {
+      expect(interception.request.query).to.deep.equal({ namespace: 'test-project' });
+    });
+    mcpDeployModal.findProgressSubStep('pod-assigned').should('have.attr', 'data-status', 'done');
+    mcpDeployModal
+      .findProgressSubStep('image-pulled')
+      .should('contain.text', 'Pulling image')
+      .and('have.attr', 'data-status', 'inProgress');
+    mcpDeployModal.findProgressSubStep('handshake').should('have.attr', 'data-status', 'pending');
+    cy.then(() => {
+      isRunning = true;
+    });
+
+    mcpDeployModal.findTitle().should('have.text', 'Deployment complete');
+    mcpDeployModal.findProgressStep('ready').should('have.attr', 'data-status', 'done');
+    mcpDeployModal.findProgressSubStep('image-pulled').should('have.attr', 'data-status', 'done');
+    mcpDeployModal.findProgressSubStep('handshake').should('have.attr', 'data-status', 'done');
+    mcpDeployModal
+      .findCompleteAlert()
+      .should('contain.text', 'MCP server is running')
+      .and('contain.text', 'Your MCP server was deployed with the default catalog version.');
+    mcpDeployModal.findCompleteVersion().should('contain.text', 'Version: 1.0.0');
+    cy.testA11y();
+
+    mcpDeployModal.findViewDeploymentsButton().click();
+    mcpDeployModal.shouldNotExist();
+    cy.location('pathname').should('eq', '/ai-hub/mcp-servers/deployments/test-project');
   });
 
   it('should enable deploy button when a valid name is entered', () => {

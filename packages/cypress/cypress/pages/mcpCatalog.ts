@@ -20,8 +20,11 @@ class McpCatalogPage {
     return cy.findAllByTestId(/^mcp-catalog-card-\d+$/);
   }
 
-  findCardDetailsLink(serverId: string) {
-    return cy.findByTestId(`mcp-catalog-card-detail-link-${serverId}`);
+  findCardDetailsLinkByName(name: string) {
+    return cy.contains(
+      '[data-testid^="mcp-catalog-card-detail-link-"]',
+      new RegExp(`^${Cypress._.escapeRegExp(name)}$`),
+    );
   }
 
   findPageTitle() {
@@ -30,6 +33,10 @@ class McpCatalogPage {
 
   findSearchInput() {
     return cy.findByTestId('mcp-catalog-search-input');
+  }
+
+  findSearchTextInput() {
+    return this.findSearchInput().find('input');
   }
 }
 
@@ -81,6 +88,10 @@ class McpDeployModal {
 
   findSubmitButton() {
     return this.find().findByTestId('modal-submit-button');
+  }
+
+  findViewDeploymentsButton() {
+    return this.find().findByTestId('mcp-deploy-view-deployments-button');
   }
 }
 

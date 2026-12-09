@@ -1,6 +1,9 @@
 import * as yaml from 'js-yaml';
 import { HTPASSWD_CLUSTER_ADMIN_USER } from '../../../utils/e2eUsers';
-import { createOpenShiftProject, deleteOpenShiftProject } from '../../../utils/oc_commands/project';
+import {
+  deleteOpenShiftProject,
+  recreateOpenShiftProject,
+} from '../../../utils/oc_commands/project';
 import {
   setupMcpServerDeployResources,
   cleanupMcpServerDeployResources,
@@ -21,7 +24,7 @@ describe('MCP Server Deploy from Catalog', () => {
   let deploymentName: string;
   let clusterRoleBindingName: string;
   let expectedDeploymentStatus: string;
-  let mcpServerId: string;
+  let mcpServerName: string;
   const uuid = generateTestUUID();
 
   retryableBefore(() =>
@@ -33,9 +36,9 @@ describe('MCP Server Deploy from Catalog', () => {
         deploymentName = `${testData.deploymentName}-${uuid}`;
         clusterRoleBindingName = `${testData.clusterRoleBindingName}-${uuid}`;
         expectedDeploymentStatus = testData.expectedDeploymentStatus;
-        mcpServerId = testData.mcpServerId;
+        mcpServerName = testData.mcpServerName;
       })
-      .then(() => createOpenShiftProject(projectName))
+      .then(() => recreateOpenShiftProject(projectName))
       .then(() =>
         setupMcpServerDeployResources(projectName, {
           serviceAccountName: testData.serviceAccountName,
@@ -63,8 +66,11 @@ describe('MCP Server Deploy from Catalog', () => {
       cy.step('Verify MCP catalog cards are visible');
       mcpCatalogPage.findMcpCatalogCards().should('have.length.at.least', 1);
 
-      cy.step(`Open the details page for MCP server with ID ${mcpServerId}`);
-      mcpCatalogPage.findCardDetailsLink(mcpServerId).should('be.visible').click();
+      cy.step(`Search the catalog for the MCP server ${mcpServerName}`);
+      mcpCatalogPage.findSearchTextInput().clear().type(`${mcpServerName}{enter}`);
+
+      cy.step(`Open the details page for MCP server ${mcpServerName}`);
+      mcpCatalogPage.findCardDetailsLinkByName(mcpServerName).should('be.visible').click();
 
       cy.step(
         'Wait for the Deploy button to be enabled (DSC mcplifecycleoperator Managed/Unmanaged)',
@@ -91,7 +97,10 @@ describe('MCP Server Deploy from Catalog', () => {
       cy.step('Submit the deployment');
       mcpDeployModal.findSubmitButton().should('be.enabled').click();
 
-      cy.step('Verify redirect to MCP deployments page after deploy');
+      cy.step('Open the deployments page from the deploy progress view');
+      mcpDeployModal.findViewDeploymentsButton().should('be.visible').click();
+
+      cy.step('Verify the MCP deployments page opened');
       mcpDeploymentsPage.findProjectSelectorToggle().should('be.visible');
 
       cy.step('Select the test project in the deployments page project selector');

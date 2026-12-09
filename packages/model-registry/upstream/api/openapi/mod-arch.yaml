@@ -1533,6 +1533,51 @@ paths:
       summary: Delete an MCP Catalog source
       description: Deletes an existing MCP Catalog Source.
 
+  # MCP deployment endpoints
+  /api/v1/mcp_deployments/{mcpDeploymentName}/progress:
+    description: >-
+      The REST endpoint/path used to follow a deployed MCP server while it starts
+      (downstream-only).
+    get:
+      summary: Get the startup progress of a deployed MCP server
+      tags:
+        - MCPCatalogService
+      parameters:
+        - $ref: "#/components/parameters/kubeflowUserId"
+        - $ref: "#/components/parameters/namespace"
+        - name: mcpDeploymentName
+          in: path
+          required: true
+          description: Name of the `MCPServer`.
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/McpDeploymentProgressResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The caller cannot read MCP servers in the namespace.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      operationId: getMcpDeploymentProgress
+      description: >-
+        Reports what the `MCPServer` conditions do not say about a server that is starting:
+        whether it has `spec.gateway`, and the Kubernetes events of the Deployment it owns
+        and of that Deployment's ReplicaSets and Pods. The request fails when the `MCPServer`
+        is missing or cannot be read. Events that cannot be read are reported with
+        `eventsReadable: false`. When the BFF runs with the `internal` auth method, reads
+        would use its own service account, so only the `MCPServer` is read and
+        `eventsReadable` is false.
+
   # Model catalog settings endpoints
   /api/v1/settings/model_catalog/source_configs:
     summary: Path used to manage Model catalog sources.
@@ -4471,6 +4516,60 @@ components:
           required:
             - items
         - $ref: "#/components/schemas/BaseResourceList"
+    McpDeploymentEvent:
+      description: A Kubernetes event about the server's workload.
+      type: object
+      required:
+        - type
+        - reason
+        - kind
+        - name
+      properties:
+        type:
+          type: string
+          enum:
+            - Normal
+            - Warning
+        reason:
+          type: string
+          example: Scheduled
+        message:
+          type: string
+        timestamp:
+          type: string
+          description: >-
+            When the event was last seen. Kubernetes records a repeated event as one object
+            whose last time moves.
+        firstTimestamp:
+          type: string
+          description: When the event was first seen.
+        kind:
+          type: string
+          description: Kind of the object the event is about.
+          example: Pod
+        name:
+          type: string
+    McpDeploymentProgress:
+      description: Startup progress of a deployed `MCPServer` beyond its conditions.
+      type: object
+      required:
+        - hasGateway
+        - eventsReadable
+        - events
+      properties:
+        hasGateway:
+          type: boolean
+          description: True for an `MCPServer` with `spec.gateway`.
+        eventsReadable:
+          type: boolean
+          description: >-
+            False when the workload or its events could not be read, so an empty `events`
+            does not mean nothing has happened yet.
+        events:
+          type: array
+          description: The workload's events, oldest first.
+          items:
+            $ref: "#/components/schemas/McpDeploymentEvent"
     CatalogSourcePreviewRequest:
       description: Request to preview catalog source configuration effects.
       type: object
@@ -5741,6 +5840,15 @@ components:
                     items:
                       $ref: "#/components/schemas/ModelTransferJobEvent"
       description: A response containing events for a `ModelTransferJob`.
+    McpDeploymentProgressResponse:
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                $ref: "#/components/schemas/McpDeploymentProgress"
+      description: A response containing the startup progress of a deployed `MCPServer`.
 
     McpServerListResponse:
       content:

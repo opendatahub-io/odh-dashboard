@@ -17,6 +17,7 @@ import {
   McpDeployReadinessAnswer,
   McpDeployment,
   McpDeploymentCreateRequest,
+  McpDeploymentProgress,
   McpDeploymentUpdateRequest,
   McpDeployPrerequisitesStatus,
   McpPrerequisiteNames,
@@ -144,3 +145,68 @@ export const updateMcpDeployment =
       }
       throw new Error('Invalid response format');
     });
+
+export class McpDeploymentReadError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
+const getErrorCode = (body: unknown): string | undefined =>
+  typeof body === 'object' &&
+  body !== null &&
+  'error' in body &&
+  typeof body.error === 'object' &&
+  body.error !== null &&
+  'code' in body.error &&
+  typeof body.error.code === 'string'
+    ? body.error.code
+    : undefined;
+
+// handleRestFailures drops the status code, which tells a deleted server from a failed read.
+const readMcpDeployment = async <T>(
+  hostPath: string,
+  path: string,
+  queryParams: Record<string, unknown>,
+  opts: APIOptions,
+): Promise<T> => {
+  let code: string | undefined;
+  const response = await handleRestFailures(
+    restGET(hostPath, path, queryParams, opts).then((body: unknown) => {
+      code = getErrorCode(body);
+      return body;
+    }),
+  ).catch((e: unknown) => {
+    if (code && e instanceof Error) {
+      throw new McpDeploymentReadError(e.message, code);
+    }
+    throw e;
+  });
+  if (isModArchResponse<T>(response)) {
+    return response.data;
+  }
+  throw new Error('Invalid response format');
+};
+
+export const getMcpDeployment =
+  (hostPath: string, queryParams: Record<string, unknown> = {}) =>
+  (opts: APIOptions, deploymentName: string): Promise<McpDeployment> =>
+    readMcpDeployment(
+      hostPath,
+      `${URL_PREFIX}/api/${BFF_API_VERSION}/mcp_deployments/${deploymentName}`,
+      queryParams,
+      opts,
+    );
+
+export const getMcpDeploymentProgress =
+  (hostPath: string, queryParams: Record<string, unknown> = {}) =>
+  (opts: APIOptions, deploymentName: string): Promise<McpDeploymentProgress> =>
+    readMcpDeployment(
+      hostPath,
+      `${URL_PREFIX}/api/${BFF_API_VERSION}/mcp_deployments/${deploymentName}/progress`,
+      queryParams,
+      opts,
+    );
