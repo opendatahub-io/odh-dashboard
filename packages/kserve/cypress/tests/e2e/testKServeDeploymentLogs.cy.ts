@@ -31,7 +31,9 @@ describe('Standard KServe deployment Logs', () => {
 
   it(
     'inspects container instances and refreshes and downloads the displayed snapshot',
-    { tags: ['@Dashboard', '@ModelServing', '@ModelServingCI', '@KServeCI'] },
+    {
+      tags: ['@Smoke', '@SmokeSet3', '@Dashboard', '@ModelServing', '@ModelServingCI', '@KServeCI'],
+    },
     () => {
       // The same Pod keeps any output emitted by a previous attempt.
       const freshMarker = `diagnostics-fresh-${globalThis.crypto.randomUUID().slice(0, 8)}`;
