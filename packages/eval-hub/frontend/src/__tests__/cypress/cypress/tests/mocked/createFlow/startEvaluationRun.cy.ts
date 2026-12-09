@@ -2,6 +2,7 @@
 import { mockNamespace } from '~/__mocks__/mockNamespace';
 import { mockUserSettings } from '~/__mocks__/mockUserSettings';
 import { mockEvalHubHealth } from '~/__mocks__/mockEvalHubHealth';
+import { mockCollectionsListResponse } from '~/__mocks__/mockCollection';
 import { mockProvider } from '~/__mocks__/mockProvider';
 import { mockBenchmark } from '~/__mocks__/mockBenchmark';
 import { mockEvaluationJob } from '~/__mocks__/mockEvaluationJob';
@@ -126,6 +127,12 @@ const initBaseIntercepts = () => {
 
   cy.interceptApi('GET /api/:apiVersion/evaluations/jobs', { path: API_VERSION }, []);
 
+  cy.interceptApi(
+    'GET /api/:apiVersion/evaluations/collections',
+    { path: API_VERSION },
+    mockCollectionsListResponse([]),
+  );
+
   mockInferenceServices([]);
   mockVerifyConnectionSuccess();
   mockQueueScheduling();
@@ -151,7 +158,7 @@ const navigateToBenchmarkConfiguration = (
   cy.interceptApi('GET /api/:apiVersion/evaluations/providers', { path: API_VERSION }, [provider]);
 
   singleBenchmarkWizardPage.visit(NAMESPACE);
-  singleBenchmarkWizardPage.findBreadcrumb().should('contain.text', 'Benchmarks');
+  singleBenchmarkWizardPage.findSelectionTitle().should('contain.text', 'Evaluations');
   singleBenchmarkWizardPage
     .findSelectBenchmarkButton({ providerId: provider.resource.id, benchmarkId })
     .click();
@@ -785,7 +792,18 @@ describe('Start Evaluation Run - Cancel', () => {
 
     startEvaluationRunPage.findCancelButton().click();
 
-    cy.url().should('include', `/evaluation/${NAMESPACE}/create/single-benchmark`);
+    cy.url().should('include', `/evaluation/${NAMESPACE}?tab=individual-benchmarks`);
+    singleBenchmarkWizardPage
+      .findBenchmarkCard({ providerId: testProvider.resource.id, benchmarkId: 'bench-alpha' })
+      .should('have.attr', 'data-selected', 'true');
+  });
+
+  it('should return to the benchmark selector with the benchmark still selected via breadcrumb', () => {
+    navigateToBenchmarkStart();
+
+    startEvaluationRunPage.findBreadcrumbLink().click();
+
+    cy.url().should('include', `/evaluation/${NAMESPACE}?tab=individual-benchmarks`);
     singleBenchmarkWizardPage
       .findBenchmarkCard({ providerId: testProvider.resource.id, benchmarkId: 'bench-alpha' })
       .should('have.attr', 'data-selected', 'true');

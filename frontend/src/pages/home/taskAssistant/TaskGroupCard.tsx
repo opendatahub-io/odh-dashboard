@@ -31,6 +31,7 @@ const TaskGroupCard: React.FC<TaskGroupCardProps> = ({ group, tasks }) => {
     <TypeBorderedCard
       sectionType={sectionType}
       isFullHeight
+      isGlass
       data-testid={`task-group-card-${group.id}`}
     >
       <CardHeader>

@@ -134,6 +134,7 @@ type HardwareProfileSelectProps = {
   selectionIndicator?: React.ReactNode;
   excludeDRAProfiles?: boolean;
   claimTemplateNames?: ResourceClaimTemplateNamesResult;
+  menuAppendTo?: 'inline' | HTMLElement | (() => HTMLElement);
 };
 
 const EXISTING_SETTINGS_KEY = '.existing';
@@ -159,6 +160,7 @@ const HardwareProfileSelect: React.FC<HardwareProfileSelectProps> = ({
   project,
   excludeDRAProfiles = false,
   claimTemplateNames: sharedClaimTemplateNames,
+  menuAppendTo,
 }) => {
   const [searchHardwareProfile, setSearchHardwareProfile] = React.useState('');
   const [
@@ -581,6 +583,7 @@ const HardwareProfileSelect: React.FC<HardwareProfileSelectProps> = ({
                     projectGroupTestId="project-scoped-hardware-profiles"
                     globalGroupTestId="global-scoped-hardware-profiles"
                     isFullWidth
+                    appendTo={menuAppendTo}
                   />
                 </FlexItem>
                 {selectionIndicator && <FlexItem>{selectionIndicator}</FlexItem>}
@@ -683,6 +686,7 @@ const HardwareProfileSelect: React.FC<HardwareProfileSelectProps> = ({
                     isFullWidth
                     isSkeleton={!hardwareProfilesLoaded && !hardwareProfilesError}
                     isScrollable
+                    popperProps={{ appendTo: menuAppendTo }}
                   />
                 </FlexItem>
                 {selectionIndicator && <FlexItem>{selectionIndicator}</FlexItem>}

@@ -645,6 +645,8 @@ export type CollectionsListResponse = {
   items: Collection[];
   total_count?: number;
   limit?: number;
+  /** Fetch-all mode only: true when the BFF aggregate hit its item cap. */
+  truncated?: boolean;
 };
 
 // ---------------------------------------------------------------------------
