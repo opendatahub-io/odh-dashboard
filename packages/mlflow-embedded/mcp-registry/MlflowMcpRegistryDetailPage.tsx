@@ -3,11 +3,15 @@ import { Bullseye, PageSection, Spinner } from '@patternfly/react-core';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { LazyCodeRefComponent, useExtensions } from '@odh-dashboard/plugin-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { isActionExtension } from '@odh-dashboard/plugin-core/extension-points';
 import { ExtensibleActions } from '@odh-dashboard/plugin-core/helpers/ui';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { useNotification } from '@odh-dashboard/ui-core/contexts/NotificationContext';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
+import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
 import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { WORKSPACE_QUERY_PARAM } from '@odh-dashboard/internal/routes/pipelines/mlflow';
 import type { APIOptions } from 'mod-arch-core';
@@ -41,6 +45,25 @@ const MlflowMcpRegistryDetailPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const workspace = searchParams.get(WORKSPACE_QUERY_PARAM) ?? '';
   const { projects, preferredProject } = React.useContext(ProjectsContext);
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const {
+    activeProject,
+    projects: workingProjects,
+    selectProject,
+    registerProjectRouteSync,
+  } = useWorkingProject();
+  useWorkingProjectRouteSync({
+    activeProjectName: activeProject?.name,
+    routeProjectName: workspace || undefined,
+    projects: workingProjects,
+    selectProject,
+    enabled: isUnifiedProjectSelectorEnabled,
+    getProjectPath: isUnifiedProjectSelectorEnabled ? mcpRegistryBaseRoute : undefined,
+    preserveRouteState: false,
+    registerProjectRouteSync,
+  });
   const storedProject = getStoredPreferredProject(projects);
   const syncHostRoute = useHostRouteSync();
   const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbEntry[]>([]);
@@ -148,14 +171,32 @@ const MlflowMcpRegistryDetailPage: React.FC = () => {
     [],
   );
 
-  if (!workspace && projects.length > 0) {
-    const defaultProject = storedProject ?? preferredProject ?? projects[0];
+  const defaultProject =
+    storedProject ?? preferredProject ?? projects.find((project) => project.metadata.name);
+  const defaultProjectName = isUnifiedProjectSelectorEnabled
+    ? activeProject?.name
+    : defaultProject && defaultProject.metadata.name;
+
+  if (!workspace && defaultProjectName) {
     // Preserve the requested server (e.g. a bookmarked/shared detail URL
     // without a workspace param) instead of dropping back to the list.
     const redirectTo = serverName
-      ? mcpServerDetailRoute(serverName, defaultProject.metadata.name)
-      : mcpRegistryBaseRoute(defaultProject.metadata.name);
+      ? mcpServerDetailRoute(serverName, defaultProjectName)
+      : mcpRegistryBaseRoute(defaultProjectName);
     return <Navigate to={redirectTo} replace />;
+  }
+
+  const hasInvalidWorkspace =
+    isUnifiedProjectSelectorEnabled &&
+    Boolean(workspace) &&
+    !workingProjects.some(({ name }) => name === workspace);
+
+  if (hasInvalidWorkspace) {
+    return (
+      <PageSection hasBodyWrapper={false}>
+        <InvalidProject namespace={workspace} getRedirectPath={mcpRegistryBaseRoute} />
+      </PageSection>
+    );
   }
 
   return (
