@@ -505,6 +505,7 @@ func TestUpdateConnectionHandlerValidatesRequest(t *testing.T) {
 		{name: "invalid description type", body: `{"description":42}`},
 		{name: "no changes", body: `{}`},
 		{name: "empty credentials", body: `{"credentials":{}}`},
+		{name: "invalid credential key", body: `{"credentials":{"bad/key":"value"}}`},
 		{name: "null credential member", body: `{"credentials":{"URI":null}}`},
 		{name: "null property member", body: `{"properties":{"region":null}}`},
 	}

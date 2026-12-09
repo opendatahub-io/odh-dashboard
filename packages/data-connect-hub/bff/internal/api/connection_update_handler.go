@@ -77,6 +77,12 @@ func (app *App) UpdateConnectionHandler(w http.ResponseWriter, r *http.Request, 
 		app.badRequestResponse(w, r, fmt.Errorf("credentials must not be empty"))
 		return
 	}
+	for key := range request.Credentials {
+		if errors := validation.IsConfigMapKey(key); len(errors) > 0 {
+			app.badRequestResponse(w, r, fmt.Errorf("invalid credential key %q: %s", key, errors[0]))
+			return
+		}
+	}
 	if request.Name == nil && !hasDescription && request.Properties == nil && request.Credentials == nil {
 		app.badRequestResponse(w, r, fmt.Errorf("request does not contain any changes"))
 		return

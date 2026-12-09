@@ -510,7 +510,8 @@ components:
           description: >-
             Credential values to write to the referenced secret. This map replaces
             the complete Secret data set; keys omitted from the map are removed.
-            Callers must send the full credential map.
+            Callers must send the full credential map, and each key must be a valid
+            Kubernetes ConfigMap key.
           minProperties: 1
           additionalProperties:
             type: string
