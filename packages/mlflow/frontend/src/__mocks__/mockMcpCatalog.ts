@@ -37,7 +37,7 @@ export const mockMcpToolList = (partial?: Partial<McpToolList>): McpToolList => 
 });
 
 export const mockMcpDeploySpec = (partial?: Partial<McpDeploySpec>): McpDeploySpec => ({
-  source: { type: 'containerImage', containerImage: { ref: 'quay.io/example:1' } },
+  source: { type: 'ContainerImage', containerImage: { ref: 'quay.io/example:1' } },
   config: { port: 8080 },
   ...partial,
 });
