@@ -24,6 +24,7 @@ import (
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/metadata/labels"
 )
 
@@ -231,7 +232,8 @@ func TestMaaSPortalTeardownWaitsForLegacyFinalizers(t *testing.T) {
 				dashboard.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 			}
 			route := &gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Name: legacyMaaSPortalName, Namespace: maasPortalTestNamespace, Finalizers: []string{"test/hold-route"}}}
-			builder := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, route)
+			builder := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, route).
+				WithStatusSubresource(dashboard)
 			gatewayGrant := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{
 				Name: rayDataScienceGatewayRBACName, Namespace: dataScienceGatewayNamespace,
 			}}
@@ -253,6 +255,11 @@ func TestMaaSPortalTeardownWaitsForLegacyFinalizers(t *testing.T) {
 				assert.Contains(t, dashboard.Finalizers, dashboardFinalizer, "retain the Dashboard finalizer until legacy resources are gone")
 				assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(gatewayGrant), gatewayGrant)))
 				require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(observability), observability))
+				ready := conditions.FindStatusCondition(dashboard, string(common.ConditionTypeReady))
+				require.NotNil(t, ready)
+				assert.Equal(t, metav1.ConditionFalse, ready.Status)
+				assert.Equal(t, "FinalizationInProgress", ready.Reason)
+				assert.Equal(t, common.PhaseNotReady, dashboard.Status.Phase)
 			} else {
 				var retry time.Duration
 				if lifecycle == "removed" {

@@ -71,7 +71,7 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 
 	statuses, err := r.reconcileModuleDemand(ctx, dashboard)
 	if err != nil {
-		r.persistRemovedFailureStatus(ctx, dashboard, previousStatus, cm, "ModuleDeployFailed", err)
+		r.persistReconcileFailureStatus(ctx, dashboard, previousStatus, cm, "ModuleDeployFailed", err)
 		return dashboardRemovalResult{}, fmt.Errorf("failed to reconcile MaaS Portal-required modules: %w", err)
 	}
 	preserveModuleStatusTransitionTimes(dashboard.Status.ModuleStatuses, statuses)
@@ -90,7 +90,7 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 	preserveObservability := portalManaged && (!observabilityConfigResolved || (dashboard.Spec.Observability != nil && dashboard.Spec.Observability.Enabled))
 	teardown, err := r.teardownManagedResources(ctx, dashboard, statuses, preserveObservability, true)
 	if err != nil {
-		r.persistRemovedFailureStatus(ctx, dashboard, previousStatus, cm, "TeardownFailed", err)
+		r.persistReconcileFailureStatus(ctx, dashboard, previousStatus, cm, "TeardownFailed", err)
 		return dashboardRemovalResult{}, fmt.Errorf("failed to tear down RHOAI dashboard resources: %w", err)
 	}
 	if teardown.Pending {

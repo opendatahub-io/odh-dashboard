@@ -179,7 +179,7 @@ func (r *DashboardReconciler) reconcileOpenShiftFeatures(ctx context.Context, da
 	state.federationData, err = r.deployFederationConfigMap(ctx, statuses, dashboard, observabilityConfigResolved)
 	if err != nil {
 		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithError(err), conditions.WithReason("FederationConfigMapFailed"))
-		cm.MarkTrue(string(common.ConditionTypeDegraded), conditions.WithReason("FederationConfigMapFailed"), conditions.WithError(err))
+		cm.MarkTrue(string(common.ConditionTypeDegraded), conditions.WithError(err), conditions.WithReason("FederationConfigMapFailed"))
 		logger.Error(err, "Failed to deploy federation ConfigMap")
 		return openShiftFeatureState{}, fmt.Errorf("federation ConfigMap: %w", err)
 	}
@@ -203,12 +203,11 @@ func (r *DashboardReconciler) completeOpenShiftReconcile(ctx context.Context, da
 		return ctrl.Result{}, fmt.Errorf("patching federation hash: %w", err)
 	}
 
-	url := r.reconcileURL(ctx, dashboard, cm)
+	url := r.reconcileURL(ctx, dashboard)
 	availabilityRetryAfter, err := r.reconcileDashboardAvailability(ctx, dashboard, cm, availabilityTarget)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	r.reconcileDegradedCondition(cm, state.statuses)
 	requeueAfter := minNonZeroDuration(cfg.ReconcileInterval, availabilityRetryAfter, extraRetryAfter, state.observabilityRetryAfter)
 	if dashboard.Spec.Observability == nil && requeueAfter == 0 {
 		requeueAfter = observabilityRetryInterval

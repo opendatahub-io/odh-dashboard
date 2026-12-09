@@ -51,7 +51,7 @@ func (l odhDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1.D
 	// that failed to deploy.
 	statuses, err := r.reconcileModuleDemand(ctx, dashboard)
 	if err != nil {
-		r.persistRemovedFailureStatus(ctx, dashboard, previousStatus, cm, "ModuleDeployFailed", err)
+		r.persistReconcileFailureStatus(ctx, dashboard, previousStatus, cm, "ModuleDeployFailed", err)
 		return dashboardRemovalResult{}, fmt.Errorf("failed to reconcile ODH module resources: %w", err)
 	}
 	preserveModuleStatusTransitionTimes(dashboard.Status.ModuleStatuses, statuses)
@@ -59,7 +59,7 @@ func (l odhDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1.D
 
 	teardown, err := r.teardownManagedResources(ctx, dashboard, statuses, false, true)
 	if err != nil {
-		r.persistRemovedFailureStatus(ctx, dashboard, previousStatus, cm, "TeardownFailed", err)
+		r.persistReconcileFailureStatus(ctx, dashboard, previousStatus, cm, "TeardownFailed", err)
 		return dashboardRemovalResult{}, fmt.Errorf("failed to tear down ODH dashboard resources: %w", err)
 	}
 	if teardown.Pending {
