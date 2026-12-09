@@ -339,28 +339,17 @@ func TestUpdateConnectionHandlerDoesNotRestoreSecretOnAmbiguousFailure(t *testin
 		patchStatus int
 		patchBody   string
 	}{
-		{name: "upstream error after commit", patchStatus: http.StatusInternalServerError, patchBody: `{"error":{"code":"500","message":"update failed"}}`},
+		{name: "upstream server error", patchStatus: http.StatusInternalServerError, patchBody: `{"error":{"code":"500","message":"update failed"}}`},
 		{name: "malformed success response", patchStatus: http.StatusOK, patchBody: `not-json`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			getCalls := 0
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.Method {
 				case http.MethodGet:
-					getCalls++
-					if getCalls == 1 {
-						_, err := w.Write([]byte(`{
-							"metadata":{"id":"` + testConnectionID + `"},
-							"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
-							"status":{"state":"ready"}
-						}`))
-						require.NoError(t, err)
-						return
-					}
 					_, err := w.Write([]byte(`{
 						"metadata":{"id":"` + testConnectionID + `"},
-						"resource":{"name":"warehouse-renamed","description":"Updated","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{"region":"us-east-2"}},
+						"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
 						"status":{"state":"ready"}
 					}`))
 					require.NoError(t, err)
@@ -396,7 +385,8 @@ func TestUpdateConnectionHandlerDoesNotRestoreSecretOnAmbiguousFailure(t *testin
 			require.Equal(t, http.StatusInternalServerError, response.Code)
 			require.Len(t, client.updatedSecrets, 1)
 			require.Equal(t, map[string]string{"URI": "postgres://new"}, client.updatedSecrets[0])
-			require.Equal(t, 1, getCalls)
+			require.Empty(t, client.restoreVersions)
+			require.Empty(t, client.restoredSecrets)
 		})
 	}
 }
