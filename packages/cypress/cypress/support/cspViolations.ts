@@ -28,7 +28,11 @@
  * violation. Entries are `<effective-directive> <blocked-host>`, for example
  * `img-src legacy-images.example.com`.
  */
-import { type DocumentWindow, readDocumentPolicy } from '../utils/csp/readDocumentPolicy';
+import {
+  type DocumentWindow,
+  documentHasScriptNonce,
+  readDocumentPolicy,
+} from '../utils/csp/readDocumentPolicy';
 import {
   type CspViolationRecord,
   type DocumentLoad,
@@ -226,22 +230,30 @@ afterEach(() => {
       throw failure.value;
     }
 
-    // `#root` proves the loaded document is the dashboard shell. If the response read for
-    // this load was another document, the session or a replica answered instead, and that
-    // response says nothing about the loaded document. The load is matched to its document,
-    // not to its URL: client-side navigation rewrites `location.href` without a new load.
-    // `loads.at(-1)` covers a document restored without a fresh `window:before:load`.
+    // `#root` proves the loaded document is the dashboard shell. The load is matched to its
+    // document, not to its URL: client-side navigation rewrites `location.href` without a
+    // new load. `loads.at(-1)` covers a document restored without a fresh
+    // `window:before:load`.
     const currentLoad = documentLoadFor(loads, win.document) ?? loads.at(-1);
     if (
       win.document.querySelector('#root') &&
       currentLoad?.status !== 'verified' &&
       currentLoad?.status !== 'policy-not-supported'
     ) {
-      violations = [];
-      throw new Error(
-        'The CSP guard could not verify the dashboard document policy: the loaded document ' +
-          'is the dashboard shell, but the response read for its URL was not.',
-      );
+      if (currentLoad && !documentHasScriptNonce(win.document)) {
+        // The response read for this URL can be another document (for example, the auth
+        // proxy answered instead), and that response says nothing about the loaded
+        // document. The loaded shell's own nonce is the remaining capability signal: no
+        // nonce means the build predates CSP support and has nothing to verify; a nonce
+        // means the header should have been present, so the failure stays closed.
+        currentLoad.status = 'policy-not-supported';
+      } else {
+        violations = [];
+        throw new Error(
+          'The CSP guard could not verify the dashboard document policy: the loaded document ' +
+            'is the dashboard shell, but the response read for its URL was not.',
+        );
+      }
     }
 
     expectNoUnexpectedViolations(

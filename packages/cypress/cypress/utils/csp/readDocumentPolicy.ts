@@ -39,6 +39,12 @@ const isDashboardShell = (html: string): boolean => html.includes('id="root"');
  */
 const hasScriptNonce = (html: string): boolean => /<script\b[^>]*\bnonce\s*=/i.test(html);
 
+/** Whether the loaded document was rendered by a CSP-capable build. */
+export const documentHasScriptNonce = (doc: Document): boolean =>
+  Array.from(doc.querySelectorAll('script')).some(
+    (script) => script.hasAttribute('nonce') || (script.nonce?.length ?? 0) > 0,
+  );
+
 export const readDocumentPolicy = async (
   win: DocumentWindow,
   documentUrl: string = win.location.href,

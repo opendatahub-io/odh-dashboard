@@ -1,5 +1,9 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { type DocumentWindow, readDocumentPolicy } from '../readDocumentPolicy';
+import {
+  type DocumentWindow,
+  documentHasScriptNonce,
+  readDocumentPolicy,
+} from '../readDocumentPolicy';
 
 const PRE_CSP_DASHBOARD_HTML =
   '<!doctype html><html><head><script>theme()</script></head>' +
@@ -31,6 +35,14 @@ const windowWith = (fetchImpl: unknown, href = 'https://dashboard.example/'): Do
   } as unknown as DocumentWindow);
 
 describe('readDocumentPolicy', () => {
+  it('detects the nonce that marks a CSP-capable shell', () => {
+    const documentWith = (html: string): Document =>
+      new DOMParser().parseFromString(html, 'text/html');
+
+    expect(documentHasScriptNonce(documentWith('<script nonce="abc">theme()</script>'))).toBe(true);
+    expect(documentHasScriptNonce(documentWith('<script>theme()</script>'))).toBe(false);
+  });
+
   it('reports the policy of the dashboard shell', async () => {
     const fetchMock = jest.fn(async () =>
       response(CSP_DASHBOARD_HTML, {

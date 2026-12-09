@@ -136,3 +136,7 @@ render the shell without a nonce, so a shell that has neither a policy header no
 on any `<script>` is reported as `policy-not-supported` and the spec logs a warning instead
 of failing. A shell that carries a nonce but no header is still a verification failure:
 that build is CSP-capable, and its policy is missing or was stripped in transit.
+
+If the response read for the URL is another document, such as an auth-proxy response, the
+guard makes the same distinction from the loaded shell's nonce. A loaded shell with no nonce
+is a pre-CSP build; one with a nonce keeps the missing-header failure.
