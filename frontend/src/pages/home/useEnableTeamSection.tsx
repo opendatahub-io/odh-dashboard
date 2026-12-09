@@ -139,7 +139,7 @@ export const useEnableTeamSection = (): React.ReactNode => {
 
   return (
     <PageSection variant="secondary" hasBodyWrapper={false} data-testid="landing-page-admin">
-      <Card className="odh-home-card">
+      <Card className="odh-home-card" isGlass>
         <CardBody>
           <CollapsibleSection
             title="Enable your team"

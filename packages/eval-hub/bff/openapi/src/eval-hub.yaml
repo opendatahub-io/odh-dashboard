@@ -127,7 +127,10 @@ paths:
             type: string
         - name: limit
           in: query
-          description: Maximum number of collections to return (1-100, default 50)
+          description: >-
+            Maximum number of collections to return (1-100, default 50). Omitting both
+            limit and offset returns an aggregated list of every upstream page, capped
+            at 1000 items.
           required: false
           schema:
             type: integer
@@ -136,12 +139,14 @@ paths:
             default: 50
         - name: offset
           in: query
-          description: Number of collections to skip for pagination (default 0)
+          description: >-
+            Number of collections to skip for pagination. Omitting offset (and
+            limit) selects aggregated mode; explicitly supplying offset — even
+            offset=0 — selects single-page mode, so no default is declared.
           required: false
           schema:
             type: integer
             minimum: 0
-            default: 0
         - name: name
           in: query
           description: Filter collections by name (case-insensitive substring match)
@@ -2665,6 +2670,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Collection'
+        truncated:
+          type: boolean
+          description: >-
+            Present and true only in fetch-all mode (no limit/offset), when the
+            aggregated list hit the 1000-item cap
 
     CollectionImportRequest:
       type: object
