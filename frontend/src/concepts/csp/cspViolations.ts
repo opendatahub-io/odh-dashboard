@@ -9,12 +9,14 @@
  * so they carry the same cluster/version context as the dashboard's other events.
  *
  * Outside development a violation is forwarded once per unique violation (disposition +
- * effective directive + blocked host) per browser per 24 hours, and only once the Segment
- * SDK is available: a violation raised before the SDK initializes is held and forwarded when
- * the SDK signals readiness, so a startup-only violation is not stranded. In development
- * every violation is logged.
- * URLs are stripped of query strings, fragments and credentials before transmission.
- * See docs/content-security-policy.md.
+ * effective directive + blocked origin: scheme + host) per browser per 24 hours, and only
+ * once the Segment SDK is available: a violation raised before the SDK initializes is held
+ * and forwarded when the SDK signals readiness, so a startup-only violation is not stranded.
+ * The first failing path is sent as `blockedURI`; later paths on the same origin are
+ * throttled. In development every violation is logged. Segment is also skipped for
+ * Puppeteer `pptr` sourceFiles so automation injection noise does not reach product
+ * telemetry. URLs are stripped of query strings, fragments and credentials before
+ * transmission. See docs/content-security-policy.md.
  */
 
 import { isSegmentReady, subscribeToSegmentReady } from '@odh-dashboard/analytics';
@@ -29,6 +31,7 @@ const NON_NETWORK_SCHEMES = ['inline', 'eval', 'wasm-eval', 'data', 'blob', 'fil
 
 export type CspViolationReport = {
   effectiveDirective: string;
+  blockedURI: string;
   blockedHost: string;
   disposition: string;
   pagePath: string;
@@ -63,6 +66,12 @@ const parseUrl = (raw: string, base: string): URL | null => {
 /** Reported instead of an unparseable URL, which may still carry credentials. */
 export const INVALID_URL_MARKER = 'invalid';
 
+/** Puppeteer labels injected scripts `pptr` / `pptr:…`; do not resolve those onto the page origin. */
+export const isPuppeteerSourceFile = (raw: string): boolean => {
+  const lower = raw.toLowerCase();
+  return lower === 'pptr' || lower.startsWith('pptr:');
+};
+
 /**
  * Drops credentials, query string and fragment. Relative input resolves against the
  * page origin so the reported value is always an absolute, sanitized URL. Input that
@@ -72,6 +81,9 @@ export const INVALID_URL_MARKER = 'invalid';
 export const sanitizeUrl = (raw: string, base: string = window.location.origin): string => {
   if (!raw) {
     return '';
+  }
+  if (isPuppeteerSourceFile(raw)) {
+    return 'pptr';
   }
   const url = parseUrl(raw, base);
   if (!url) {
@@ -96,6 +108,52 @@ export const blockedHost = (blockedURI: string, base: string = window.location.o
   return url ? url.host : sanitizeUrl(blockedURI, base);
 };
 
+/**
+ * Scheme + host + path for network URLs; non-network tokens (`inline`, `data`, …) only —
+ * never forward large `data:` / `blob:` payloads.
+ */
+export const sanitizeBlockedUri = (
+  blockedURI: string,
+  base: string = window.location.origin,
+): string => {
+  if (!blockedURI) {
+    return '';
+  }
+  const scheme = blockedURI.split(':')[0].toLowerCase();
+  if (NON_NETWORK_SCHEMES.includes(scheme)) {
+    return scheme;
+  }
+  return sanitizeUrl(blockedURI, base);
+};
+
+/**
+ * Scheme + host for throttle/dedup. Path is omitted so same-origin API/`/wss` URLs with
+ * namespace/resource segments do not multiply daily Segment events; `blockedURI` still
+ * carries the first failing path as a property. Preserves `ws` vs `wss` vs `https`.
+ * Accepts raw event URIs or already-sanitized `blockedURI` values (including
+ * {@link INVALID_URL_MARKER} and non-network tokens).
+ */
+export const sanitizeBlockedOrigin = (
+  blockedURI: string,
+  base: string = window.location.origin,
+): string => {
+  if (!blockedURI || blockedURI === INVALID_URL_MARKER) {
+    return blockedURI;
+  }
+  if (NON_NETWORK_SCHEMES.includes(blockedURI.toLowerCase())) {
+    return blockedURI.toLowerCase();
+  }
+  const scheme = blockedURI.split(':')[0].toLowerCase();
+  if (NON_NETWORK_SCHEMES.includes(scheme)) {
+    return scheme;
+  }
+  const url = parseUrl(blockedURI, base);
+  if (!url) {
+    return INVALID_URL_MARKER;
+  }
+  return `${url.protocol}//${url.host}`;
+};
+
 const subscribers = new Set<(report: CspViolationReport) => void>();
 
 /**
@@ -113,8 +171,9 @@ export const subscribeToCspViolations = (
 
 /** Uniqueness includes the disposition: a report-only and an enforced event differ. */
 const violationKey = (
-  report: Pick<CspViolationReport, 'disposition' | 'effectiveDirective' | 'blockedHost'>,
-): string => `${report.disposition}|${report.effectiveDirective}|${report.blockedHost}`;
+  report: Pick<CspViolationReport, 'disposition' | 'effectiveDirective' | 'blockedURI'>,
+): string =>
+  `${report.disposition}|${report.effectiveDirective}|${sanitizeBlockedOrigin(report.blockedURI)}`;
 
 const toReport = (
   event: SecurityPolicyViolationEvent,
@@ -122,6 +181,7 @@ const toReport = (
   origin: string,
 ): CspViolationReport => ({
   effectiveDirective: event.effectiveDirective,
+  blockedURI: sanitizeBlockedUri(event.blockedURI, origin),
   blockedHost: blockedHost(event.blockedURI, origin),
   disposition: event.disposition,
   pagePath,
@@ -302,14 +362,15 @@ export const installCspViolationReporter = ({
   };
 
   const sendTelemetry = (report: CspViolationReport, key: string): void => {
-    if (process.env.APP_ENV === 'development') {
+    if (process.env.APP_ENV === 'development' || report.sourceFile === 'pptr') {
       return;
     }
 
     if (!isSegmentReady()) {
       // Deduplicate against the throttle: a violation already delivered in this browser
       // must not be queued again, or it would be re-sent when the SDK reports readiness.
-      if (!(key in readThrottle(storage, now()))) {
+      // Keep the first report for this key so `blockedURI` stays the first failing path.
+      if (!(key in readThrottle(storage, now())) && !pendingDelivery.has(key)) {
         pendingDelivery.set(key, report);
       }
       return;
@@ -329,7 +390,9 @@ export const installCspViolationReporter = ({
 
     // eslint-disable-next-line no-console
     console.warn(
-      `[CSP] ${report.effectiveDirective} blocked ${report.blockedHost} on ${report.pagePath}`,
+      `[CSP] ${report.effectiveDirective} blocked ${report.blockedURI || report.blockedHost} on ${
+        report.pagePath
+      }`,
     );
 
     notifySubscribers(report, key);
