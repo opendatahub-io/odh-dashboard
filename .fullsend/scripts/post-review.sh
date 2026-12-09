@@ -156,7 +156,9 @@ RELAY_PERSONA = "host-findings"
 UNCHALLENGED_CATEGORIES = frozenset({
     "sub-agent-failure", "protected-path", "provenance-warning", "scope-authorization-implicit",
 })
-CHALLENGER_FAILURE_PREFIX = "The challenger sub-agent did not return findings:"
+# The orchestrator words the failure itself: "did not return findings: timed
+# out…", "did not return a complete parseable adjudication…".
+CHALLENGER_FAILURE_PREFIX = "The challenger sub-agent did not return"
 IMAGE_LIMIT_PREFIX = "Could not verify image evidence:"
 CHANGE_SUMMARY_MAX = 500
 NO_CHANGE_SUMMARY = "No change summary was recorded for this run."
@@ -726,6 +728,86 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
             challenger_failed = False
             audit_applied = True
             notes.append("The challenger did not return in time, so its decisions were taken from the audit it had already written.")
+
+    # The audit is not always that complete. To keep a long answer short the
+    # challenger can leave descriptions out of its decisions or point at its
+    # input instead of copying it, and an answer cut at the output limit can
+    # stop part-way. Its decisions are still usable when each one can be tied
+    # to exactly one finding in the result: by finding id, else by category,
+    # file and line. Findings with no such decision stand unchecked, and while
+    # any remain the challenger still counts as failed.
+    if challenger_failed and not audit_applied and audit and isinstance(audit.get("adjudicated"), list):
+        place = lambda f: (f["category"], f["file"], f.get("line"))
+        entries = []
+        for raw in audit["adjudicated"]:
+            if not isinstance(raw, dict):
+                continue
+            action = raw.get("challenger_action")
+            severity = raw.get("severity").lower() if isinstance(raw.get("severity"), str) else ""
+            category = text(raw.get("category"))
+            if action not in CHALLENGER_ACTIONS or severity not in SEVERITIES or not category:
+                continue
+            target = raw.get("merged_into") if action == "merged" else None
+            entries.append({
+                "id": raw.get("id") if isinstance(raw.get("id"), str) else None,
+                "place": (category, text(raw.get("file")) or "N/A", positive_int(raw.get("line")) or None),
+                "action": action, "severity": severity, "reason": text(raw.get("challenger_reason")),
+                "target": target if isinstance(target, dict) else None,
+            })
+        reviewed = [f for f in agent_findings if not is_challenger_failure(f)]
+
+        def entry_for(finding):
+            if finding.get("id"):
+                by_id = [e for e in entries if e["id"] == finding["id"]]
+                same_id = [f for f in reviewed if f.get("id") == finding["id"]]
+                if len(by_id) == 1 and len(same_id) == 1 and by_id[0]["place"] == place(finding):
+                    return by_id[0]
+            here = [e for e in entries if e["place"] == place(finding)]
+            same_place = [f for f in reviewed if place(f) == place(finding)]
+            return here[0] if len(here) == 1 and len(same_place) == 1 else None
+
+        matched = [(f, entry_for(f)) for f in reviewed]
+        survivors = {e["place"] for _, e in matched
+                     if e and e["action"] not in ("removed", "justified") and e["target"] is None}
+        decided_count = sum(1 for _, e in matched if e)
+        if decided_count:
+            decided = []
+            rebuilt = []
+            for finding, entry in matched:
+                if not entry:
+                    decided.append(finding)
+                    continue
+                action, severity = entry["action"], entry["severity"]
+                target = entry["target"]
+                absorbed = bool(target) and (
+                    text(target.get("category")), text(target.get("file")) or "N/A",
+                    positive_int(target.get("line")) or None) in survivors
+                if action == "merged" and not absorbed:
+                    # The survivor, or a finding whose merge target is not in
+                    # the result: either way it stays.
+                    action = "merged-survivor" if target is None else "kept"
+                lower = SEVERITIES.index(severity) > SEVERITIES.index(finding["severity"])
+                higher = SEVERITIES.index(severity) < SEVERITIES.index(finding["severity"])
+                after = finding
+                if (action == "downgraded" and lower) or (action == "merged-survivor" and higher):
+                    after = dict(finding, severity=severity)
+                rebuilt.append((after, action, entry["reason"]))
+                if action not in ("removed", "justified", "merged"):
+                    decided.append(after)
+            undecided = len(reviewed) - decided_count
+            if undecided:
+                agent_findings = decided + [f for f in agent_findings if is_challenger_failure(f)]
+                notes.append(
+                    f"The challenger did not finish. The {decided_count} decision{'s' if decided_count != 1 else ''} "
+                    f"in the audit it had written were applied; {undecided} finding{'s' if undecided != 1 else ''} "
+                    f"it did not decide {'are' if undecided != 1 else 'is'} shown unchecked.")
+            else:
+                agent_findings = decided
+                as_raised = [dict(f) for f in reviewed]
+                adjudicated = rebuilt
+                challenger_failed = False
+                notes.append("The challenger did not return in time, so its decisions were taken from the audit it had already written.")
+            audit_applied = True
 
     # Host adapter findings come back from the review through the relay
     # persona. Turn each one back into the adapter's finding, and work out
@@ -1938,11 +2020,48 @@ def render_justified_section(result):
             ) or code_span_text(finding.get("dimension"))
             origin = f"`{origin_shown}` · "
         sev = (finding.get("severity") or "info").capitalize()
-        lines += ["", f"- {origin}**{inline_text(finding.get('category'))}** ({loc}) · _{sev}_: {inline_text(finding.get('description'))}"]
+        described = inline_text(finding.get("description"))
         reason = inline_text(finding.get("removal_reason") or "")
+        if COMPACT >= 3:
+            described, reason = clip(described, 160), clip(reason, 240)
+        lines += ["", f"- {origin}**{inline_text(finding.get('category'))}** ({loc}) · _{sev}_: {described}"]
         if reason:
             lines.append(f"  - Justification: {reason}")
     return lines
+
+# How far the comment body has been shortened to fit the size limit. 0 is the
+# full body. Each level keeps everything the level before it kept, shorter:
+#   1  no remediation on low and info findings
+#   2  no remediation on any finding or in the audit lists
+#   3  low and info findings, and the audit lists, clipped to one line each
+#   4  every finding clipped, and the removed-findings audit reduced to a count
+# The verdict, the counts and the closing sections are never shortened: the
+# poster cuts an over-long comment from the end, which is where they are.
+COMPACT = 0
+BODY_BUDGET = 56000
+
+
+def clip(value, limit):
+    value = value or ""
+    return value if len(value) <= limit else value[:limit].rstrip() + "…"
+
+
+def shown_description(finding):
+    """A finding's description at the current compaction level."""
+    described = inline_text(finding.get("description"))
+    minor = (finding.get("severity") or "info").lower() in ("low", "info")
+    if COMPACT >= 4:
+        return clip(described, 160 if minor else 320)
+    if COMPACT >= 3 and minor:
+        return clip(described, 160)
+    return described
+
+
+def shows_remediation(finding):
+    if COMPACT >= 2:
+        return False
+    return not (COMPACT >= 1 and (finding.get("severity") or "info").lower() in ("low", "info"))
+
 
 def render_removed_audit(result):
     """Collapsed audit list of challenger-removed findings (ignore for disposition).
@@ -1965,6 +2084,9 @@ def render_removed_audit(result):
     ]
     if not non_justified:
         return []
+    if COMPACT >= 4:
+        return ["", f"{len(non_justified)} removed finding{'s' if len(non_justified) != 1 else ''} "
+                    "not listed here, to fit the comment size limit."]
     run_url = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
     lines = [
         "",
@@ -1985,13 +2107,16 @@ def render_removed_audit(result):
                 code_span_text(dimension_label(i)) for i in origin_ids
             ) or code_span_text(finding.get("dimension"))
             origin = f"`{origin_shown}` · "
+        described = inline_text(finding.get("description"))
+        reason = inline_text(finding.get("removal_reason") or "")
+        if COMPACT >= 3:
+            described, reason = clip(described, 160), clip(reason, 240)
         lines += [
             "",
-            f"- {origin}**{inline_text(finding.get('category'))}** ({loc}): {inline_text(finding.get('description'))}",
+            f"- {origin}**{inline_text(finding.get('category'))}** ({loc}): {described}",
         ]
         if finding.get("why"):
             lines.append(f"  - Why: {inline_text(finding.get('why'))}")
-        reason = inline_text(finding.get("removal_reason") or "")
         if reason:
             lines.append(f"  - Removal reason: {reason}")
     lines += ["", "</details>"]
@@ -2594,12 +2719,17 @@ def render_body(result, previous_md, action):
                     ) or code_span_text(finding.get("dimension"))
                     origin = f"`{origin_shown}` · "
                 tail = " · actionable follow-up" if is_actionable_nit(finding) else ""
-                lines += ["", f"- {origin}**{inline_text(finding.get('category'))}** ({loc}){tail}: {inline_text(finding.get('description'))}"]
+                lines += ["", f"- {origin}**{inline_text(finding.get('category'))}** ({loc}){tail}: {shown_description(finding)}"]
                 if finding.get("why"):
                     lines.append(f"  - Why: {inline_text(finding.get('why'))}")
-                if finding.get("remediation"):
+                if finding.get("remediation") and shows_remediation(finding):
                     lines += render_remediation(finding.get("remediation"))
         lines += render_justified_section(result)
+        if COMPACT:
+            lines += ["", "_This comment was shortened to fit the size limit: "
+                          + ("remediation text" if COMPACT < 3 else "remediation text and long descriptions")
+                          + (" on low and info findings" if COMPACT == 1 else "")
+                          + " left out. The findings and their counts are complete._"]
     elif action == "approve":
         lines += ["", "Looks good to me."]
 
@@ -2682,7 +2812,10 @@ result = compute_product_ask_overall(result)
 result = apply_product_ask(result)
 result = cap_confidence(result)
 action, _reason = compute_action(result)
-body = render_body(result, previous_md, action)
+for COMPACT in range(5):
+    body = render_body(result, previous_md, action)
+    if len(body.encode("utf-8")) <= BODY_BUDGET:
+        break
 out = dict(result)
 out["action"] = action
 if body:
@@ -4265,6 +4398,35 @@ COUNTS
     echo "PASS remediation renders snippets as code and prose inline"
   fi
 
+  # A comment that would exceed the size limit is shortened in steps, so the
+  # poster does not cut the closing sections off its end. Every finding is
+  # still listed.
+  jq -n --arg long "$(printf 'The handler keeps the stale value after the request fails. %.0s' {1..12})" \
+        --arg fix "$(printf 'Reset the value in the catch block and add a test for the failed request. %.0s' {1..10})" \
+    "{${common}, findings: ([range(0; 90)] | map({severity: (if . < 10 then \"high\" elif . < 50 then \"medium\" else \"low\" end), category: \"logic-error\", file: \"src/f\\(.).ts\", line: 3, description: (\"\\(.) \" + \$long), remediation: \$fix, dimension: \"correctness\"})), product_ask: {status: \"none\"}}" \
+    > "${tmp}/big.json"
+  transform_review_result "${tmp}/big.json" > "${tmp}/big-out.json"
+  body=$(jq -r .body "${tmp}/big-out.json")
+  if [[ "$(printf '%s' "${body}" | wc -c)" -gt 56000 ]]; then
+    echo "FAIL size: an oversized comment was not shortened to the budget" >&2
+    fail=1
+  elif [[ "$(grep -c '^- `Correctness` · \*\*logic-error\*\*' <<<"${body}")" -ne 90 ]] \
+      || ! grep -q '^### High (10)$' <<<"${body}" || ! grep -q '^### Low (40)$' <<<"${body}"; then
+    echo "FAIL size: a shortened comment must still list every finding" >&2
+    fail=1
+  elif ! grep -q '^### Challenger$' <<<"${body}" || [[ "$(tail -n 1 <<<"${body}")" != "</details>" ]] \
+      || ! grep -q '^_This comment was shortened to fit the size limit' <<<"${body}"; then
+    echo "FAIL size: a shortened comment lost its closing sections or does not say it was shortened" >&2
+    fail=1
+  else
+    echo "PASS an oversized comment is shortened in steps and keeps every finding and its closing sections"
+  fi
+  # A comment within the limit is not touched.
+  if grep -q 'shortened to fit the size limit' <<<"$(jq -r .body "${tmp}/request-changes-out.json")"; then
+    echo "FAIL size: a normal comment was shortened" >&2
+    fail=1
+  fi
+
   # Unmet Jira criteria are not a sticky section. Product ask covers description↔Jira.
   printf '%s' "{${common},\"jira_criteria\":[{\"criterion\":\"Gate is present\",\"verdict\":\"MISS\",\"evidence\":\"No gate in diff.\"}]}" > "${tmp}/jira-miss.json"
   body=$(transform_review_result "${tmp}/jira-miss.json" | jq -r .body)
@@ -5178,13 +5340,40 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
      and ([.producers.challenger.removed_findings[] | [.file, .challenger_action]] == [["a.ts","removed"],["c.ts","justified"]])
      and (.inspected.could_not_verify | index("The challenger did not return in time, so its decisions were taken from the audit it had already written."))' \
     'a\.ts:3 already guards this'
-  # An audit that does not decide every finding it lists is not applied.
+  # An audit that stops part-way (the answer was cut) is applied as far as it
+  # goes: the findings it did not decide stand, and the challenger still
+  # counts as failed.
   jq '.adjudicated |= .[0:3]' "${case_dir}/output/odh/challenger.json" > "${case_dir}/c.json" && mv "${case_dir}/c.json" "${case_dir}/output/odh/challenger.json"
   norm_run
-  norm_expect "an incomplete audit from a failed challenger is not applied" \
-    '([.findings[] | select(.category != "sub-agent-failure") | .file] == ["a.ts","b.ts","c.ts","d.ts"])
+  norm_expect "a cut-off audit from a failed challenger is applied as far as it goes" \
+    '([.findings[] | select(.category != "sub-agent-failure") | [.file, .severity]] == [["b.ts","low"],["d.ts","medium"]])
      and .producers.challenger.status == "failed"
-     and ((.inspected.could_not_verify // []) | index("The challenger did not return in time, so its decisions were taken from the audit it had already written.") | not)'
+     and (.inspected.could_not_verify | index("The challenger did not finish. The 3 decisions in the audit it had written were applied; 1 finding it did not decide are shown unchecked.") | not)
+     and (.inspected.could_not_verify | index("The challenger did not finish. The 3 decisions in the audit it had written were applied; 1 finding it did not decide is shown unchecked."))'
+  # The challenger shortened its audit: as_raised points at its input and the
+  # decisions carry no description. Each decision is tied to its finding by
+  # category, file and line.
+  jq -n --argjson a "${ct_a}" --argjson b "${ct_b}" --argjson c "${ct_c}" --argjson d "${ct_d}" \
+    '{as_raised: ("IDENTICAL TO merged-findings.json" | explode | map([.] | implode)),
+      adjudicated: ([
+        $a + {challenger_action: "removed", challenger_reason: "a.ts:3 already guards this."},
+        ($b | .severity = "low") + {challenger_action: "downgraded", challenger_reason: "Only a debug path."},
+        $c + {challenger_action: "justified", challenger_reason: "The PR Justifications name the follow-up PR."},
+        $d + {challenger_action: "kept", challenger_reason: "Confirmed."}] | map(del(.description, .actionable)))}' > "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "a shortened audit is applied by matching each decision to its finding" \
+    '([.findings[] | [.file, .severity, .category]] == [["b.ts","low","edge-case"],["d.ts","medium","naming-convention"]])
+     and (.producers.challenger | .status == "ran" and .input == 4 and .kept == 1 and .removed == 2 and .downgraded == 1)
+     and ([.producers.challenger.removed_findings[] | [.file, .challenger_action]] == [["a.ts","removed"],["c.ts","justified"]])' \
+    'a\.ts:3 already guards this'
+  # Two decisions at one place cannot be told apart without a description or
+  # an id: that finding stands unchecked.
+  jq --argjson a "${ct_a}" '.adjudicated += [($a | del(.description)) + {challenger_action: "kept", challenger_reason: "Confirmed."}]' \
+    "${case_dir}/output/odh/challenger.json" > "${case_dir}/c.json" && mv "${case_dir}/c.json" "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "a decision that fits more than one way is not applied" \
+    '([.findings[] | select(.category != "sub-agent-failure") | [.file, .severity]] == [["a.ts","high"],["b.ts","low"],["d.ts","medium"]])
+     and .producers.challenger.status == "failed"'
 
   # A merge in the audit: the absorbed finding goes and the survivor takes
   # the higher severity, so a blocking finding merged into a minor one still
