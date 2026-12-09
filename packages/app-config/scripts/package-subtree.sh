@@ -368,6 +368,10 @@ _git_upstream_cmd() {
   git "$@"
 }
 
+_write_upstream_patch() {
+  git diff --binary --full-index --no-ext-diff "$3" "$1" "$2" --
+}
+
 _filter_rev_list() {
   local from_commit="$1"
   local to_commit="$2"

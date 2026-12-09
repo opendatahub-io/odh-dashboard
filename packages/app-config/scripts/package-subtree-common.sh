@@ -87,16 +87,21 @@ pin_upstream_sync_target() {
   fi
 }
 
+is_full_commit_id() {
+  local resolved
+  resolved=$(git rev-parse --verify --end-of-options "$1^{commit}" 2>/dev/null) && [ "$resolved" = "$1" ]
+}
+
 resolve_upstream_target_commit() {
   local pinned_commit="$1"
   local requested_commit="$2"
 
   if [ -n "$pinned_commit" ]; then
-    if ! git cat-file -e "$pinned_commit^{commit}" 2>/dev/null; then
+    if ! is_full_commit_id "$pinned_commit"; then
       error_msg "Pinned upstream target $pinned_commit is unavailable"
       return 1
     fi
-    if [ -n "$requested_commit" ] && [ "$(git rev-parse "$requested_commit^{commit}")" != "$pinned_commit" ]; then
+    if [ -n "$requested_commit" ] && [ "$(git rev-parse --verify --end-of-options "$requested_commit^{commit}")" != "$pinned_commit" ]; then
       error_msg "Requested commit $requested_commit differs from pinned target $pinned_commit"
       return 1
     fi
@@ -109,15 +114,22 @@ resolve_upstream_target_commit() {
   fi
 }
 
-# A processed commit may be on a side branch and not contain the original
-# baseline in its ancestry. Always enumerate from that baseline, then skip
-# through the last processed commit in the same ordered list.
+# Replay mainline trees so each merge includes its final resolution exactly once.
 remaining_upstream_commits() {
   local base_commit="$1"
   local processed_commit="$2"
   local target_commit="$3"
   local commits
-  commits=$(git rev-list --no-merges --reverse "$base_commit..$target_commit") || return 1
+  if ! is_full_commit_id "$base_commit" || ! git merge-base --is-ancestor "$base_commit" "$target_commit"; then
+    error_msg "Invalid upstream sync base $base_commit for target $target_commit"
+    return 1
+  fi
+  commits=$(git rev-list --first-parent --ancestry-path --reverse --end-of-options "$base_commit..$target_commit" --) || return 1
+  # A baseline reached through a secondary parent may be outside Git's
+  # first-parent walk. The direct tree diff still covers the entire update.
+  if [ -z "$commits" ] && [ "$base_commit" != "$target_commit" ]; then
+    commits="$target_commit"
+  fi
 
   if [ "$processed_commit" = "$base_commit" ]; then
     printf '%s\n' "$commits"
@@ -224,6 +236,10 @@ check_working_tree_clean() {
 }
 
 # ── Patch helpers ────────────────────────────────────────────────
+
+_write_upstream_patch() {
+  _git_upstream_cmd format-patch "$3" -1 "$2" --stdout
+}
 
 filter_and_transform_patch() {
   local input_patch="$1"
@@ -461,6 +477,7 @@ apply_patch_based_update() {
 
   _pre_apply_hook
 
+  local previous_commit="$from_commit"
   local commit_count=0
   for commit in $commits; do
     commit_count=$((commit_count + 1))
@@ -470,13 +487,14 @@ apply_patch_based_update() {
     commit_msg=$(_git_upstream_cmd log -1 --format="%s" "$commit")
 
     local patch_file="$TMP_DIR/patch_${commit}.patch"
-    _git_upstream_cmd format-patch --find-renames -1 "$commit" --stdout > "$patch_file"
+    _write_upstream_patch "$previous_commit" "$commit" --find-renames > "$patch_file"
 
     local split_patch=""
     if grep -q '^rename from ' "$patch_file"; then
       split_patch="$TMP_DIR/split_${commit}.patch"
-      _git_upstream_cmd format-patch --no-renames -1 "$commit" --stdout > "$split_patch"
+      _write_upstream_patch "$previous_commit" "$commit" --no-renames > "$split_patch"
     fi
+    previous_commit="$commit"
     local filtered_patch="$TMP_DIR/filtered_${commit}.patch"
     filter_and_transform_patch "$patch_file" "$upstream_subdir" "$filtered_patch" "$split_patch"
 
