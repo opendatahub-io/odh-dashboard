@@ -18,6 +18,7 @@ import {
 } from '@patternfly/react-core';
 import { CubesIcon, EllipsisVIcon, ExternalLinkAltIcon } from '@patternfly/react-icons';
 import { useCheckboxTableBase, Table } from 'mod-arch-shared';
+import { InnerScrollContainer } from '@patternfly/react-table';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import SupportIconDark from '~/app/bgimages/support-icon-dark.svg';
 import SupportIconLight from '~/app/bgimages/support-icon-light.svg';
@@ -441,7 +442,7 @@ const MCPServersPanel: React.FC<MCPServersPanelProps> = ({
 
   const renderServerTable = (servers: MCPServer[], tableTestId: string) => (
     // Scroll the table horizontally within its own container
-    <div style={{ overflowX: 'auto' }}>
+    <InnerScrollContainer>
       <Table
         data={servers}
         columns={MCPPanelColumns}
@@ -450,7 +451,7 @@ const MCPServersPanel: React.FC<MCPServersPanelProps> = ({
         rowRenderer={renderServerRow}
         data-testid={tableTestId}
       />
-    </div>
+    </InnerScrollContainer>
   );
 
   const alerts = (
