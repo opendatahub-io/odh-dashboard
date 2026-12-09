@@ -303,6 +303,15 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		gatewayResolver = maas.NewCachedGatewayHostResolver(maas.NewHTTPGatewayHostResolver(gatewayConfig))
 	}
 
+	maasRepository := repositories.NewMaaSRepositoryWithBFF(
+		logger,
+		maasClient,
+		k8sService,
+		gatewayResolver,
+		maasBFFClient,
+	)
+	maasConnection := maasRepository.MaaSConnectionService()
+
 	// The Responses repository uses the same configured MaaS transport as discovery.
 	responsesFactory := maas.NewClientFactoryWithHTTPClient(maasHTTPClient)
 	if cfg.MockMaaSClient {
@@ -312,22 +321,26 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	}
 	var responsesRepo *repositories.ResponsesRepository
 	if pfManager != nil {
-		responsesRepo = repositories.NewResponsesRepositoryWithMaaSClientFactoryAndGatewayResolver(logger, k8sService, responsesFactory, gatewayResolver, pfManager)
+		responsesRepo = repositories.NewResponsesRepositoryWithMaaSConnectionService(
+			logger,
+			k8sService,
+			responsesFactory,
+			gatewayResolver,
+			maasConnection,
+			pfManager,
+		)
 	} else {
-		responsesRepo = repositories.NewResponsesRepositoryWithMaaSClientFactoryAndGatewayResolver(logger, k8sService, responsesFactory, gatewayResolver)
+		responsesRepo = repositories.NewResponsesRepositoryWithMaaSConnectionService(
+			logger,
+			k8sService,
+			responsesFactory,
+			gatewayResolver,
+			maasConnection,
+		)
 	}
 	if routerCARefreshEnabled {
 		routerCACancel = startRouterCARefresh(cfg.PodNamespace, maasRootCAPool, logger)
 	}
-
-	maasRepository := repositories.NewMaaSRepositoryWithBFF(
-		logger,
-		maasClient,
-		k8sService,
-		gatewayResolver,
-		maasBFFClient,
-	)
-	maasConnection := maasRepository.MaaSConnectionService()
 
 	app := &App{
 		config:             cfg,

@@ -158,6 +158,11 @@ Three modes are supported (flag `--auth-method` / env `AUTH_METHOD`):
 
 When running with the mocked Kubernetes client (MOCK_K8S_CLIENT=true), the user `user@example.com` has RBAC allowing all endpoints.
 
+The examples below use `AUTH_METHOD=user_token` (the default for `make run`). Replace
+`<token>` with a valid bearer token for subscription-backed requests; `kubeflow-userid` alone
+does not provide the MaaS BFF credential. Alternatively, use a fully mocked target with
+`MOCK_MAAS_CLIENT=true`.
+
 ```shell
 curl -i localhost:4000/healthcheck
 curl -i -H "kubeflow-userid: user@example.com" localhost:4000/api/v1/user
@@ -172,7 +177,7 @@ curl -i -X POST -H "kubeflow-userid: user@example.com" -H "Content-Type: applica
 
 # Create a subscription-backed pipeline run. It requires principal-scoped
 # namespace Secret permissions.
-curl -i -X POST -H "kubeflow-userid: user@example.com" -H "Content-Type: application/json" \
+curl -i -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
   "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace" \
   -d '{"display_name":"subscription-run","test_data_secret_name":"s","test_data_bucket_name":"b","test_data_key":"k","input_data_secret_name":"s","input_data_bucket_name":"b","input_data_keys":["k"],"embedding_models":["granite-embedding-278m"],"generation_models":["granite-3-8b-instruct"],"maas_subscription":"enterprise","db_secret_name":"database"}'
 ```

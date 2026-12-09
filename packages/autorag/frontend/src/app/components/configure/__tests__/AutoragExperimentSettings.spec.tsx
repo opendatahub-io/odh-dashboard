@@ -288,6 +288,33 @@ describe('AutoragExperimentSettings', () => {
       ).not.toBeVisible();
     });
 
+    it('should return focus to the model access toggle when the source menu closes with Escape', async () => {
+      const user = userEvent.setup();
+      renderComponent({
+        namespace: 'test-namespace',
+        subscriptions: [
+          {
+            name: 'enterprise',
+            displayName: 'Enterprise',
+            priority: 1,
+            secretName: 'autorag-maas-enterprise-a1b2c3d4',
+          },
+        ],
+        subscriptionsLoaded: true,
+      });
+
+      const toggle = screen.getByTestId('autorag-model-access-select');
+      await user.click(toggle);
+      const option = screen.getByTestId('autorag-subscription-option-enterprise');
+      const optionButton = option.querySelector('button');
+      expect(optionButton).not.toBeNull();
+      optionButton?.focus();
+
+      await user.keyboard('{Escape}');
+
+      expect(toggle).toHaveFocus();
+    });
+
     it('should render Save and Cancel buttons', () => {
       renderComponent();
       expect(screen.getByTestId('experiment-settings-save')).toBeInTheDocument();
@@ -1217,6 +1244,11 @@ describe('AutoragExperimentSettings', () => {
         },
       );
 
+      await waitFor(() =>
+        expect(screen.getByTestId('autorag-model-access-select')).toHaveTextContent(
+          'enterprise (temporarily unavailable)',
+        ),
+      );
       await user.click(screen.getByTestId('autorag-model-access-select'));
 
       expect(screen.getByTestId('autorag-no-subscriptions-option')).toBeInTheDocument();

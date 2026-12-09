@@ -2975,6 +2975,19 @@ describe('AutoragConfigure', () => {
       expect(browseButton).not.toBeInTheDocument();
     });
 
+    it('should disable file upload while a retained Secret is unresolved', () => {
+      renderWithInitialValues(
+        {
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+        },
+        undefined,
+        true,
+      );
+
+      expect(screen.getByRole('button', { name: 'Upload file' })).toBeDisabled();
+    });
+
     it('should display an empty state when an invalid secret is selected', () => {
       renderComponent();
 

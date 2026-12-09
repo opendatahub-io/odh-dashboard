@@ -490,6 +490,13 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
           name: subscription.name,
           label: subscription.displayName || subscription.name,
         };
+      } else {
+        currentSource = {
+          kind: 'subscription',
+          name: persistedSubscriptionName,
+          label: `${persistedSubscriptionName} (temporarily unavailable)`,
+          unavailable: true,
+        };
       }
     } else if (persistedSecretName) {
       // Manual connections do not depend on subscription discovery. Restore
@@ -726,9 +733,9 @@ const AutoragExperimentSettings: React.FC<AutoragExperimentSettingsProps> = ({
           return;
         }
         if (isSourceSelectOpen) {
-          event.preventDefault();
-          event.stopPropagation();
-          setIsSourceSelectOpen(false);
+          // Let PatternFly Select handle Escape so it closes the menu and restores
+          // focus to the model-access toggle. The tear sheet owns Escape only when
+          // no nested control is open.
           return;
         }
         closeWithoutSaving();

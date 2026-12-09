@@ -534,6 +534,9 @@ function AutoragConfigure({
       'optimization_metric',
     ],
   });
+  const inputDataSecretResolved = Boolean(
+    inputDataSecretName && selectedSecret?.name === inputDataSecretName && !selectedSecret.invalid,
+  );
 
   // Reconfigure loaders defer resolving the restored storage connection until this step is
   // mounted. Once the shared secret query resolves, hydrate the local selection so invalid
@@ -758,6 +761,13 @@ function AutoragConfigure({
       if (!file || !namespace) {
         return;
       }
+      if (!inputDataSecretResolved) {
+        notification.error(
+          'Select a valid S3 connection',
+          'Resolve the selected S3 connection before uploading a file.',
+        );
+        return;
+      }
       if (file.size > AUTORAG_UPLOAD_MAX_BYTES) {
         notification.error('File too large', AUTORAG_UPLOAD_TOO_LARGE_DETAIL);
         return;
@@ -822,6 +832,7 @@ function AutoragConfigure({
       trackEvent,
       inputDataBucketName,
       inputDataSecretName,
+      inputDataSecretResolved,
       namespace,
       notification,
       onKnowledgeSourceConfigured,
@@ -981,7 +992,7 @@ function AutoragConfigure({
                             buttonId="document-input-upload"
                             data-testid="input-data-source-upload-toggle"
                             isSelected={inputDataSourceMode === 'upload'}
-                            isDisabled={isSubmitting}
+                            isDisabled={isSubmitting || !inputDataSecretResolved}
                             onChange={() => setInputDataSourceMode('upload')}
                           />
                         </ToggleGroup>
@@ -1012,13 +1023,7 @@ function AutoragConfigure({
                               variant="secondary"
                               data-testid="browse-bucket-button"
                               onClick={() => setFileExplorerMode('input_data')}
-                              isDisabled={
-                                !inputDataSecretName ||
-                                !selectedSecret ||
-                                selectedSecret.name !== inputDataSecretName ||
-                                selectedSecret.invalid ||
-                                isSubmitting
-                              }
+                              isDisabled={!inputDataSecretResolved || isSubmitting}
                             >
                               Browse bucket
                             </Button>
@@ -1110,7 +1115,7 @@ function AutoragConfigure({
                                 data-testid="knowledge-upload-zone"
                                 dropzoneProps={{
                                   accept: INPUT_DATA_FILE_ACCEPT,
-                                  disabled: isSubmitting || isInputDataFileUploading,
+                                  disabled: isSubmitting || !inputDataSecretResolved,
                                   maxFiles: AUTORAG_UPLOAD_MAX_FILES,
                                   maxSize: AUTORAG_UPLOAD_MAX_BYTES,
                                   multiple: false,

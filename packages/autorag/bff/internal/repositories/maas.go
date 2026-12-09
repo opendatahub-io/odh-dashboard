@@ -386,6 +386,30 @@ func (r *SubscriptionMaaSService) acquireRotationLock(
 	}, nil
 }
 
+func (r *SubscriptionMaaSService) canReuseGeneratedSecret(
+	ctx context.Context,
+	secret *v1.Secret,
+	subscriptionName,
+	namespace,
+	principal string,
+) (bool, error) {
+	if !generatedSecretOwnedBy(secret, subscriptionName, namespace, principal) {
+		return false, nil
+	}
+	expiresAt, ok := secretExpiry(secret)
+	if !ok ||
+		!hasMaaSKeyRunway(expiresAt, time.Now()) ||
+		strings.TrimSpace(string(secret.Data["MAAS_BASE_URL"])) == "" ||
+		strings.TrimSpace(string(secret.Data["MAAS_API_KEY"])) == "" {
+		return false, nil
+	}
+	active, err := r.generatedKeyIsActive(ctx, principal, subscriptionName, secret)
+	if err != nil {
+		return false, fmt.Errorf("failed to verify generated MaaS key status: %w", err)
+	}
+	return active && hasMaaSKeyRunway(expiresAt, time.Now()), nil
+}
+
 func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 	ctx context.Context,
 	namespace,
@@ -441,26 +465,25 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		if !generatedSecretOwnedBy(current, subscriptionName, namespace, principal) {
 			return nil, fmt.Errorf("%w: %s", ErrMaaSSecretCollision, secretName)
 		}
-		if expiresAt, ok := secretExpiry(current); ok &&
-			hasMaaSKeyRunway(expiresAt, time.Now()) &&
-			strings.TrimSpace(string(current.Data["MAAS_BASE_URL"])) != "" &&
-			strings.TrimSpace(string(current.Data["MAAS_API_KEY"])) != "" {
-			active, statusErr := r.generatedKeyIsActive(ctx, principal, subscriptionName, current)
-			if statusErr != nil {
-				return nil, fmt.Errorf("failed to verify generated MaaS key status: %w", statusErr)
-			}
-			// The status lookup is an external request. Recheck the runway after it
-			// returns so a credential cannot be reused after crossing the boundary.
-			if active && hasMaaSKeyRunway(expiresAt, time.Now()) {
-				return &SubscriptionSecretRotation{
-					Namespace:        namespace,
-					SecretName:       secretName,
-					SubscriptionName: subscriptionName,
-					Principal:        principal,
-					KeyID:            current.Annotations[maasKeyIDAnnotation],
-					Reused:           true,
-				}, nil
-			}
+		reusable, statusErr := r.canReuseGeneratedSecret(
+			ctx,
+			current,
+			subscriptionName,
+			namespace,
+			principal,
+		)
+		if statusErr != nil {
+			return nil, statusErr
+		}
+		if reusable {
+			return &SubscriptionSecretRotation{
+				Namespace:        namespace,
+				SecretName:       secretName,
+				SubscriptionName: subscriptionName,
+				Principal:        principal,
+				KeyID:            current.Annotations[maasKeyIDAnnotation],
+				Reused:           true,
+			}, nil
 		}
 	}
 
@@ -518,13 +541,14 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 	if current != nil {
 		expectedResourceVersion = current.ResourceVersion
 	}
-	if _, err := kubernetes.UpsertSecret(
+	stored, err := kubernetes.UpsertSecret(
 		ctx,
 		r.k8sService,
 		namespace,
 		secret,
 		&expectedResourceVersion,
-	); err != nil {
+	)
+	if err != nil {
 		// Admission can reject a write after the SSAR preflight. Preserve that
 		// definitive authorization failure instead of treating it as an ambiguous
 		// write that needs lifecycle recovery.
@@ -549,10 +573,45 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 				Reused:           true,
 			}, nil
 		}
+		if readErr == nil {
+			reusable, reuseErr := r.canReuseGeneratedSecret(
+				ctx,
+				latest,
+				subscriptionName,
+				namespace,
+				principal,
+			)
+			if reuseErr != nil {
+				return nil, reuseErr
+			}
+			if reusable {
+				return &SubscriptionSecretRotation{
+					Namespace:        namespace,
+					SecretName:       secretName,
+					SubscriptionName: subscriptionName,
+					Principal:        principal,
+					KeyID:            latest.Annotations[maasKeyIDAnnotation],
+					Reused:           true,
+				}, nil
+			}
+		}
 		return nil, fmt.Errorf(
 			"%w: generated MaaS Secret write outcome could not be verified; the installed credential state is unknown: %v",
 			ErrMaaSLifecycleRecoveryPending,
 			err,
+		)
+	}
+	if !generatedSecretMatches(
+		stored,
+		secret,
+		subscriptionName,
+		namespace,
+		principal,
+		key.ID,
+	) {
+		return nil, fmt.Errorf(
+			"%w: generated MaaS Secret write response did not preserve the requested credential fields",
+			ErrMaaSLifecycleRecoveryPending,
 		)
 	}
 	return &SubscriptionSecretRotation{
