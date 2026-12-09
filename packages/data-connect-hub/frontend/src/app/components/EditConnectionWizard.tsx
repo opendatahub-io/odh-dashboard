@@ -2,17 +2,17 @@ import React from 'react';
 import { Alert, Bullseye, Spinner } from '@patternfly/react-core';
 import { Tearsheet, TearsheetBody, TearsheetHeader } from '@patternfly/react-component-groups';
 import CreateConnectionWizard, {
+  type ConnectionWizardInternalCloseOutcome,
   type CreateConnectionFormData,
 } from '~/app/components/CreateConnectionWizard';
 import { useConnectionCredentials } from '~/app/hooks/useConnectionCredentials';
 import type { Connection, UpdateConnectionRequest } from '~/app/types';
-import type { ConnectionWizardCloseOutcome } from '~/types/embeddable-create-connection-wizard';
 
 type EditConnectionWizardProps = {
   isOpen: boolean;
   namespace: string;
   connection?: Connection;
-  onClose: (outcome: ConnectionWizardCloseOutcome) => void;
+  onClose: (outcome: ConnectionWizardInternalCloseOutcome) => void;
   onUpdate?: (
     data: UpdateConnectionRequest,
     selectedNamespace: string,

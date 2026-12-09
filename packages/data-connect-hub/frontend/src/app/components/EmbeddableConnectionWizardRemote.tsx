@@ -216,7 +216,11 @@ const EmbeddableConnectionWizardRemote: React.FC<EmbeddableConnectionWizardProps
           <CreateConnectionWizard
             isOpen={isOpen}
             namespace={namespace}
-            onClose={(outcome) => onClose?.(outcome)}
+            onClose={(outcome) => {
+              if (outcome !== 'updated') {
+                onClose?.(outcome);
+              }
+            }}
             initialFormData={
               initialConnectionTypeId
                 ? { data_connection_type_id: initialConnectionTypeId }

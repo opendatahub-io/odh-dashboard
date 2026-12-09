@@ -97,10 +97,13 @@ import './CreateConnectionWizard.scss';
 
 export type CreateConnectionFormData = CreateConnectionRequest;
 
+/** Internal wizard outcome. The public creation wizard remains created/cancelled only. */
+export type ConnectionWizardInternalCloseOutcome = ConnectionWizardCloseOutcome | 'updated';
+
 export type CreateConnectionWizardProps = {
   isOpen: boolean;
   namespace: string;
-  onClose: (outcome: ConnectionWizardCloseOutcome) => void;
+  onClose: (outcome: ConnectionWizardInternalCloseOutcome) => void;
   onCreate?: (
     data: CreateConnectionFormData,
     selectedNamespace: string,
