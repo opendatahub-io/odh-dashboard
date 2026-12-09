@@ -9,13 +9,14 @@
  * so they carry the same cluster/version context as the dashboard's other events.
  *
  * Outside development a violation is forwarded once per unique violation (disposition +
- * effective directive + sanitized blocked URI) per browser per 24 hours, and only once the
- * Segment SDK is available: a violation raised before the SDK initializes is held and
- * forwarded when the SDK signals readiness, so a startup-only violation is not stranded.
- * In development every violation is logged. Segment is also skipped for Puppeteer
- * `pptr` sourceFiles so automation injection noise does not reach product telemetry.
- * URLs are stripped of query strings, fragments and credentials before transmission.
- * See docs/content-security-policy.md.
+ * effective directive + blocked origin: scheme + host) per browser per 24 hours, and only
+ * once the Segment SDK is available: a violation raised before the SDK initializes is held
+ * and forwarded when the SDK signals readiness, so a startup-only violation is not stranded.
+ * The first failing path is sent as `blockedURI`; later paths on the same origin are
+ * throttled. In development every violation is logged. Segment is also skipped for
+ * Puppeteer `pptr` sourceFiles so automation injection noise does not reach product
+ * telemetry. URLs are stripped of query strings, fragments and credentials before
+ * transmission. See docs/content-security-policy.md.
  */
 
 import { isSegmentReady, subscribeToSegmentReady } from '@odh-dashboard/analytics';
@@ -125,6 +126,34 @@ export const sanitizeBlockedUri = (
   return sanitizeUrl(blockedURI, base);
 };
 
+/**
+ * Scheme + host for throttle/dedup. Path is omitted so same-origin API/`/wss` URLs with
+ * namespace/resource segments do not multiply daily Segment events; `blockedURI` still
+ * carries the first failing path as a property. Preserves `ws` vs `wss` vs `https`.
+ * Accepts raw event URIs or already-sanitized `blockedURI` values (including
+ * {@link INVALID_URL_MARKER} and non-network tokens).
+ */
+export const sanitizeBlockedOrigin = (
+  blockedURI: string,
+  base: string = window.location.origin,
+): string => {
+  if (!blockedURI || blockedURI === INVALID_URL_MARKER) {
+    return blockedURI;
+  }
+  if (NON_NETWORK_SCHEMES.includes(blockedURI.toLowerCase())) {
+    return blockedURI.toLowerCase();
+  }
+  const scheme = blockedURI.split(':')[0].toLowerCase();
+  if (NON_NETWORK_SCHEMES.includes(scheme)) {
+    return scheme;
+  }
+  const url = parseUrl(blockedURI, base);
+  if (!url) {
+    return INVALID_URL_MARKER;
+  }
+  return `${url.protocol}//${url.host}`;
+};
+
 const subscribers = new Set<(report: CspViolationReport) => void>();
 
 /**
@@ -143,7 +172,8 @@ export const subscribeToCspViolations = (
 /** Uniqueness includes the disposition: a report-only and an enforced event differ. */
 const violationKey = (
   report: Pick<CspViolationReport, 'disposition' | 'effectiveDirective' | 'blockedURI'>,
-): string => `${report.disposition}|${report.effectiveDirective}|${report.blockedURI}`;
+): string =>
+  `${report.disposition}|${report.effectiveDirective}|${sanitizeBlockedOrigin(report.blockedURI)}`;
 
 const toReport = (
   event: SecurityPolicyViolationEvent,
@@ -339,7 +369,8 @@ export const installCspViolationReporter = ({
     if (!isSegmentReady()) {
       // Deduplicate against the throttle: a violation already delivered in this browser
       // must not be queued again, or it would be re-sent when the SDK reports readiness.
-      if (!(key in readThrottle(storage, now()))) {
+      // Keep the first report for this key so `blockedURI` stays the first failing path.
+      if (!(key in readThrottle(storage, now())) && !pendingDelivery.has(key)) {
         pendingDelivery.set(key, report);
       }
       return;
