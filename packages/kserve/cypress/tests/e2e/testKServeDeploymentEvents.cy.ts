@@ -25,7 +25,9 @@ describe('Standard KServe deployment Events', () => {
 
   it(
     'shows owned controller failure Events before predictor Pods exist and refreshes live Events',
-    { tags: ['@Dashboard', '@ModelServing', '@ModelServingCI', '@KServeCI'] },
+    {
+      tags: ['@Smoke', '@SmokeSet3', '@Dashboard', '@ModelServing', '@ModelServingCI', '@KServeCI'],
+    },
     () => {
       // Retries reuse the project and its retained Events.
       const attempt = globalThis.crypto.randomUUID().slice(0, 8);
@@ -67,7 +69,7 @@ describe('Standard KServe deployment Events', () => {
               serving.findDeploymentEventRows().should('have.length', 1);
               serving.findDeploymentEventSeverity().click();
               serving.findDeploymentEventSeverityOption('Warning').click();
-              serving.findDeploymentEventRow(related).should('not.exist');
+              serving.findDeploymentEventRows().should('not.exist');
               serving.findDeploymentEventSearch().clear();
               expectQuotaWarning();
               serving.findDeploymentEventSeverity().click();
