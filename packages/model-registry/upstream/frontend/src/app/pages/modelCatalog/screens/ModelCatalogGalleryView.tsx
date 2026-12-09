@@ -38,65 +38,19 @@ import {
   ModelCatalogLoadMoreClickedProperties,
   ModelCatalogPerformanceFilterAppliedProperties,
   ModelCatalogCategorySelectedProperties,
+  PendingSearchTracking,
   toCategorySelectedValue,
 } from '~/app/pages/modelCatalog/tracking';
+import { useAfterCatalogQuery } from '~/app/pages/modelCatalog/hooks/useAfterCatalogQuery';
 
 type ModelCatalogPageProps = {
   searchTerm: string;
   handleFilterReset: () => void;
   isSingleCategory?: boolean;
   singleCategoryLabel?: string;
-  pendingSearchTracking?: boolean;
+  pendingSearchTracking?: PendingSearchTracking[];
   searchResubmitNonce?: number;
-  onSearchTrackingFired?: () => void;
-};
-
-/** Wait for a real loading cycle, then run `onReady` after the catalog query settles. */
-const useAfterCatalogQuery = (
-  pending: unknown,
-  loaded: boolean,
-  loadError: Error | undefined,
-  onReady: () => void,
-  onSkip: () => void,
-  deps: React.DependencyList,
-  /** When bumped while pending+loaded, settle without waiting for a loading cycle. */
-  settleWithoutLoadingKey = 0,
-): void => {
-  const hasSeenLoadingRef = React.useRef(false);
-  const lastSettleKeyRef = React.useRef(0);
-
-  React.useEffect(() => {
-    if (!pending) {
-      hasSeenLoadingRef.current = false;
-      return;
-    }
-    if (!loaded) {
-      hasSeenLoadingRef.current = true;
-      return;
-    }
-    if (settleWithoutLoadingKey !== 0 && settleWithoutLoadingKey !== lastSettleKeyRef.current) {
-      hasSeenLoadingRef.current = true;
-      lastSettleKeyRef.current = settleWithoutLoadingKey;
-    }
-  }, [pending, loaded, settleWithoutLoadingKey]);
-
-  React.useEffect(() => {
-    if (!pending || !hasSeenLoadingRef.current) {
-      return;
-    }
-    if (loadError) {
-      onSkip();
-      return;
-    }
-    if (!loaded) {
-      return;
-    }
-
-    // Defer so useCatalogModelsBySources can sync size before we read it.
-    const timeoutId = window.setTimeout(onReady, 0);
-    return () => window.clearTimeout(timeoutId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- onReady/onSkip close over caller deps
-  }, [pending, loaded, loadError, settleWithoutLoadingKey, ...deps]);
+  onSearchTrackingSettled?: (actionIds: readonly string[]) => void;
 };
 
 const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
@@ -104,9 +58,9 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
   handleFilterReset,
   isSingleCategory = false,
   singleCategoryLabel,
-  pendingSearchTracking = false,
+  pendingSearchTracking = [],
   searchResubmitNonce = 0,
-  onSearchTrackingFired,
+  onSearchTrackingSettled,
 }) => {
   const {
     selectedSourceLabel,
@@ -132,6 +86,8 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
   } = React.useContext(ModelCatalogContext);
   const { trackSimpleEvent } = useUserInteraction();
   const catalogModelsRef = React.useRef({ size: 0 });
+  const pendingSearchTrackingRef = React.useRef(pendingSearchTracking);
+  pendingSearchTrackingRef.current = pendingSearchTracking;
   const pendingFilterAppliedRef = React.useRef(pendingFilterAppliedTracking);
   pendingFilterAppliedRef.current = pendingFilterAppliedTracking;
   const pendingVramFilterAppliedRef = React.useRef(pendingVramFilterAppliedTracking);
@@ -196,11 +152,14 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
   catalogModelsRef.current = { size: catalogModels.size };
 
   useAfterCatalogQuery(
-    pendingSearchTracking && onSearchTrackingFired,
+    pendingSearchTracking.length > 0
+      ? pendingSearchTracking.map((pending) => pending.actionId).join('|')
+      : '',
     catalogModelsLoaded,
     catalogModelsLoadError,
     () => {
-      if (!onSearchTrackingFired) {
+      const pendingItems = pendingSearchTrackingRef.current;
+      if (pendingItems.length === 0 || !onSearchTrackingSettled) {
         return;
       }
       const resultCount = catalogModelsRef.current.size;
@@ -214,17 +173,23 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
         hasActiveFilters: activeFilterCount > 0,
         countActiveFilters: activeFilterCount,
       };
-      trackSimpleEvent(MODEL_CATALOG_EVENTS.SEARCH_SUBMITTED, properties);
-      onSearchTrackingFired();
+      pendingItems.forEach(() => {
+        trackSimpleEvent(MODEL_CATALOG_EVENTS.SEARCH_SUBMITTED, properties);
+      });
+      onSearchTrackingSettled(pendingItems.map((pending) => pending.actionId));
     },
-    () => onSearchTrackingFired?.(),
+    () => {
+      onSearchTrackingSettled?.(
+        pendingSearchTrackingRef.current.map((pending) => pending.actionId),
+      );
+    },
     [
       catalogModels.size,
       filters,
       performanceViewEnabled,
       getPerformanceFilterDefaultValue,
       trackSimpleEvent,
-      onSearchTrackingFired,
+      onSearchTrackingSettled,
     ],
     searchResubmitNonce,
   );

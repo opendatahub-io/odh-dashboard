@@ -196,6 +196,16 @@ describe('appendOrClearPending', () => {
     expect(withBoth[1].actionId).toBeTruthy();
     expect(withBoth[0].actionId).not.toBe(withBoth[1].actionId);
   });
+
+  it('should append search pending actions without overwriting earlier ones', () => {
+    const withFirst = appendOrClearPending([], { kind: 'search' as const });
+    const withBoth = appendOrClearPending(withFirst, { kind: 'search' as const });
+
+    expect(withBoth).toHaveLength(2);
+    expect(withBoth[0].kind).toBe('search');
+    expect(withBoth[1].kind).toBe('search');
+    expect(withBoth[0].actionId).not.toBe(withBoth[1].actionId);
+  });
 });
 
 describe('removePendingByActionIds', () => {

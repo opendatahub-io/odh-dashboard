@@ -16,6 +16,10 @@ import {
   ModelCatalogCategorySelectedProperties,
   ModelCatalogFiltersResetProperties,
   ModelCatalogFiltersResetSource,
+  PendingSearchTracking,
+  PendingSearchTrackingPayload,
+  appendOrClearPending,
+  removePendingByActionIds,
   resetDetailsViewedTracking,
   toCategorySelectedValue,
 } from '~/app/pages/modelCatalog/tracking';
@@ -23,9 +27,13 @@ import ModelCatalogSourceLabelSelectorNavigator from './ModelCatalogSourceLabelS
 import ModelCatalogAllModelsView from './ModelCatalogAllModelsView';
 import ModelCatalogGalleryView from './ModelCatalogGalleryView';
 
+const SEARCH_PENDING_PAYLOAD: PendingSearchTrackingPayload = { kind: 'search' };
+
 const ModelCatalog: React.FC = () => {
   const [searchTerm, setSearchTerm] = React.useState('');
-  const [pendingSearchTracking, setPendingSearchTracking] = React.useState(false);
+  const [pendingSearchTracking, setPendingSearchTracking] = React.useState<PendingSearchTracking[]>(
+    [],
+  );
   /** Bumped only when the same search term is submitted again (no query refetch). */
   const [searchResubmitNonce, setSearchResubmitNonce] = React.useState(0);
 
@@ -53,7 +61,7 @@ const ModelCatalog: React.FC = () => {
     selectedSourceLabel === CategoryName.allModels &&
     !searchTerm &&
     !filtersApplied &&
-    !pendingSearchTracking &&
+    pendingSearchTracking.length === 0 &&
     pendingFilterAppliedTracking.length === 0 &&
     pendingVramFilterAppliedTracking.length === 0 &&
     pendingPerformanceFilterAppliedTracking.length === 0;
@@ -78,26 +86,26 @@ const ModelCatalog: React.FC = () => {
     (term: string) => {
       if (term === searchTerm) {
         // Same query will not refetch — Gallery must emit without a loading cycle.
-        setPendingSearchTracking(true);
+        setPendingSearchTracking((prev) => appendOrClearPending(prev, SEARCH_PENDING_PAYLOAD));
         setSearchResubmitNonce((nonce) => nonce + 1);
         return;
       }
       setSearchTerm(term);
-      setPendingSearchTracking(true);
+      setPendingSearchTracking((prev) => appendOrClearPending(prev, SEARCH_PENDING_PAYLOAD));
     },
     [searchTerm],
   );
 
   const handleClearSearch = React.useCallback(() => {
     if (searchTerm.trim().length > 0) {
-      setPendingSearchTracking(true);
+      setPendingSearchTracking((prev) => appendOrClearPending(prev, SEARCH_PENDING_PAYLOAD));
     }
     setSearchTerm('');
   }, [searchTerm]);
 
   const handleFilterReset = React.useCallback(
     (source: ModelCatalogFiltersResetSource) => {
-      setPendingSearchTracking(false);
+      setPendingSearchTracking([]);
       setSearchTerm('');
       clearAllFilters();
       // Fire on click — Gallery often unmounts when All models returns.
@@ -107,8 +115,8 @@ const ModelCatalog: React.FC = () => {
     [clearAllFilters, trackSimpleEvent],
   );
 
-  const handleSearchTrackingFired = React.useCallback(() => {
-    setPendingSearchTracking(false);
+  const settlePendingSearchTracking = React.useCallback((actionIds: readonly string[]) => {
+    setPendingSearchTracking((prev) => removePendingByActionIds(prev, actionIds));
   }, []);
 
   return (
@@ -163,7 +171,7 @@ const ModelCatalog: React.FC = () => {
             singleCategoryLabel={singleCategoryLabel}
             pendingSearchTracking={pendingSearchTracking}
             searchResubmitNonce={searchResubmitNonce}
-            onSearchTrackingFired={handleSearchTrackingFired}
+            onSearchTrackingSettled={settlePendingSearchTracking}
           />
         )}
       />

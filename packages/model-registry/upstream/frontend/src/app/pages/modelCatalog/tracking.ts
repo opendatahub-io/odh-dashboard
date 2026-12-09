@@ -310,6 +310,13 @@ export const getToggledFilterValue = (
   return prev.find((value) => !nextValues.includes(value));
 };
 
+export type PendingSearchTracking = {
+  actionId: string;
+  kind: 'search';
+};
+
+export type PendingSearchTrackingPayload = Omit<PendingSearchTracking, 'actionId'>;
+
 export type PendingFilterAppliedTracking = {
   actionId: string;
   filterType: ModelCatalogFilterAppliedType;
