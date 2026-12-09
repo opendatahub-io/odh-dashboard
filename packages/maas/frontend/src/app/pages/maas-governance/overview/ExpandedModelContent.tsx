@@ -307,6 +307,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
           aria-label={`Subscriptions for ${modelId}`}
           isCompact
           data-testid="subscriptions-datalist"
+          style={{ backgroundColor: 'transparent' }}
         >
           {subscriptions.map((sub, index) => {
             const isExpanded = isEffectivelyExpanded(
@@ -329,8 +330,12 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                 id={`variation-v3-item-${modelId}-subscription-${index}`}
                 isExpanded={isExpanded}
                 aria-labelledby={headingId}
+                style={{ backgroundColor: 'transparent' }}
               >
-                <DataListItemRow id={`variation-v3-item-row-${modelId}-subscription-${index}`}>
+                <DataListItemRow
+                  id={`variation-v3-item-row-${modelId}-subscription-${index}`}
+                  style={{ backgroundColor: 'transparent' }}
+                >
                   <DataListToggle
                     id={`variation-v3-toggle-${modelId}-subscription-${index}`}
                     rowid={`${modelId}-subscription-${index}`}
@@ -407,6 +412,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                   isHidden={!isExpanded}
                   className="pf-v6-u-pl-2xl pf-v6-u-pt-sm"
                   hasNoPadding
+                  style={{ backgroundColor: 'transparent' }}
                 >
                   <DescriptionList
                     id={`variation-v3-details-${modelId}-subscription-${index}`}
@@ -516,6 +522,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
           aria-label={`Authorization policies for ${modelId}`}
           isCompact
           data-testid="policies-datalist"
+          style={{ backgroundColor: 'transparent' }}
         >
           {policies.map((policy, index) => {
             const isExpanded = isEffectivelyExpanded(
@@ -535,8 +542,12 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                 id={`variation-v3-item-${modelId}-policy-${index}`}
                 isExpanded={isExpanded}
                 aria-labelledby={headingId}
+                style={{ backgroundColor: 'transparent' }}
               >
-                <DataListItemRow id={`variation-v3-item-row-${modelId}-policy-${index}`}>
+                <DataListItemRow
+                  id={`variation-v3-item-row-${modelId}-policy-${index}`}
+                  style={{ backgroundColor: 'transparent' }}
+                >
                   <DataListToggle
                     id={`variation-v3-toggle-${modelId}-policy-${index}`}
                     rowid={`${modelId}-policy-${index}`}
@@ -613,6 +624,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                   isHidden={!isExpanded}
                   className="pf-v6-u-pl-2xl pf-v6-u-pt-sm"
                   hasNoPadding
+                  style={{ backgroundColor: 'transparent' }}
                 >
                   <DescriptionList
                     id={`variation-v3-details-${modelId}-policy-${index}`}
