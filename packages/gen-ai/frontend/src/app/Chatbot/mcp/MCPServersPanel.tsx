@@ -440,14 +440,17 @@ const MCPServersPanel: React.FC<MCPServersPanelProps> = ({
   }
 
   const renderServerTable = (servers: MCPServer[], tableTestId: string) => (
-    <Table
-      data={servers}
-      columns={MCPPanelColumns}
-      defaultSortColumn={0}
-      enablePagination={false}
-      rowRenderer={renderServerRow}
-      data-testid={tableTestId}
-    />
+    // Scroll the table horizontally within its own container
+    <div style={{ overflowX: 'auto' }}>
+      <Table
+        data={servers}
+        columns={MCPPanelColumns}
+        defaultSortColumn={0}
+        enablePagination={false}
+        rowRenderer={renderServerRow}
+        data-testid={tableTestId}
+      />
+    </div>
   );
 
   const alerts = (

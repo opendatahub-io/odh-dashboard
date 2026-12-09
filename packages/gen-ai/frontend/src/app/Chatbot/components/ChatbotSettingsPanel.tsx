@@ -495,7 +495,8 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
           tabIndex={activeTabKey === 0 ? 0 : -1}
           aria-label="Model settings"
           style={{
-            display: activeTabKey !== 0 ? 'none' : 'block',
+            display: activeTabKey !== 0 ? 'none' : 'flex',
+            flexDirection: 'column',
             flex: '1 1 auto',
             minHeight: 0,
             overflow: 'auto',
@@ -520,7 +521,8 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
           tabIndex={activeTabKey === 1 ? 0 : -1}
           aria-label="Prompt settings"
           style={{
-            display: activeTabKey !== 1 ? 'none' : 'block',
+            display: activeTabKey !== 1 ? 'none' : 'flex',
+            flexDirection: 'column',
             flex: '1 1 auto',
             minHeight: 0,
             overflow: 'auto',
@@ -539,7 +541,8 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
           tabIndex={activeTabKey === 2 ? 0 : -1}
           aria-label="RAG settings"
           style={{
-            display: activeTabKey !== 2 ? 'none' : 'block',
+            display: activeTabKey !== 2 ? 'none' : 'flex',
+            flexDirection: 'column',
             flex: '1 1 auto',
             minHeight: 0,
             overflow: 'auto',
@@ -563,7 +566,8 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
           tabIndex={activeTabKey === 3 ? 0 : -1}
           aria-label="MCP settings"
           style={{
-            display: activeTabKey !== 3 ? 'none' : 'block',
+            display: activeTabKey !== 3 ? 'none' : 'flex',
+            flexDirection: 'column',
             flex: '1 1 auto',
             minHeight: 0,
             overflow: 'auto',
@@ -592,7 +596,8 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
             tabIndex={activeTabKey === 4 ? 0 : -1}
             aria-label="Guardrails settings"
             style={{
-              display: activeTabKey !== 4 ? 'none' : 'block',
+              display: activeTabKey !== 4 ? 'none' : 'flex',
+              flexDirection: 'column',
               flex: '1 1 auto',
               minHeight: 0,
               overflow: 'auto',
