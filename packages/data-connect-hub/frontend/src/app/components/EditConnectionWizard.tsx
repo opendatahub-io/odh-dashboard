@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert, Bullseye, Spinner } from '@patternfly/react-core';
 import { Tearsheet, TearsheetBody, TearsheetHeader } from '@patternfly/react-component-groups';
 import CreateConnectionWizard, {
-  type ConnectionWizardInternalCloseOutcome,
+  type ConnectionWizardEditCloseOutcome,
   type CreateConnectionFormData,
 } from '~/app/components/CreateConnectionWizard';
 import { useConnectionCredentials } from '~/app/hooks/useConnectionCredentials';
@@ -12,7 +12,7 @@ type EditConnectionWizardProps = {
   isOpen: boolean;
   namespace: string;
   connection?: Connection;
-  onClose: (outcome: ConnectionWizardInternalCloseOutcome) => void;
+  onClose: (outcome: ConnectionWizardEditCloseOutcome) => void;
   onUpdate?: (
     data: UpdateConnectionRequest,
     selectedNamespace: string,
@@ -105,7 +105,12 @@ const EditConnectionWizard: React.FC<EditConnectionWizardProps> = ({
       connectionId={connection.metadata.id}
       initialFormData={initialFormData}
       onClose={onClose}
-      onUpdate={onUpdate}
+      onUpdate={
+        onUpdate ??
+        (() => {
+          throw new Error('Connection update handler is not configured');
+        })
+      }
     />
   );
 };

@@ -276,6 +276,7 @@ export const getConnectionCredentials =
       isModArchResponse<unknown>(parsed) &&
       isRecord(parsed.data) &&
       isRecord(parsed.data.credentials) &&
+      !Array.isArray(parsed.data.credentials) &&
       Object.entries(parsed.data.credentials).every(
         ([key, value]) => typeof key === 'string' && typeof value === 'string',
       )

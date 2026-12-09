@@ -11,6 +11,7 @@ import (
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -33,14 +34,18 @@ func TestGetConnectionCredentialsHandlerReadsSecret(t *testing.T) {
 		secretData: map[string]string{"URI": "postgres://db", "username": "admin"},
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, http.MethodGet, r.Method)
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected method %s", r.Method)
+			http.Error(w, "unexpected method", http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, err := w.Write([]byte(`{
 			"metadata":{"id":"550e8400-e29b-41d4-a716-446655440001"},
 			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
 			"status":{"state":"ready"}
 		}`))
-		require.NoError(t, err)
+		assert.NoError(t, err)
 	}))
 	defer upstream.Close()
 
@@ -73,7 +78,7 @@ func TestGetConnectionCredentialsHandlerReturnsNotFoundWhenSecretMissing(t *test
 			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
 			"status":{"state":"ready"}
 		}`))
-		require.NoError(t, err)
+		assert.NoError(t, err)
 	}))
 	defer upstream.Close()
 
@@ -102,7 +107,7 @@ func TestGetConnectionCredentialsHandlerForbiddenWithoutSecretAccess(t *testing.
 			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
 			"status":{"state":"ready"}
 		}`))
-		require.NoError(t, err)
+		assert.NoError(t, err)
 	}))
 	defer upstream.Close()
 
@@ -128,7 +133,7 @@ func TestGetConnectionCredentialsHandlerRejectsBinarySecretData(t *testing.T) {
 			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
 			"status":{"state":"ready"}
 		}`))
-		require.NoError(t, err)
+		assert.NoError(t, err)
 	}))
 	defer upstream.Close()
 

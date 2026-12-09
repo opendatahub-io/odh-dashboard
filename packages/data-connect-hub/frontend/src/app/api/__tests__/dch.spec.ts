@@ -719,6 +719,8 @@ describe('getConnectionCredentials', () => {
   it.each([
     ['a non-mod-arch response', false, { data: { credentials: {} } }],
     ['missing credentials', true, { data: {} }],
+    ['array credentials', true, { data: { credentials: [] } }],
+    ['non-empty array credentials', true, { data: { credentials: ['postgres://db'] } }],
     ['non-string credential values', true, { data: { credentials: { URI: 123 } } }],
   ])('rejects %s', async (_description, isResponse, body) => {
     mockIsModArchResponse.mockReturnValue(isResponse);

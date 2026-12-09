@@ -97,26 +97,37 @@ import './CreateConnectionWizard.scss';
 
 export type CreateConnectionFormData = CreateConnectionRequest;
 
-/** Internal wizard outcome. The public creation wizard remains created/cancelled only. */
+/** Outcomes produced by the internal combined wizard implementation. */
 export type ConnectionWizardInternalCloseOutcome = ConnectionWizardCloseOutcome | 'updated';
+export type ConnectionWizardEditCloseOutcome = 'updated' | 'cancelled';
 
-export type CreateConnectionWizardProps = {
+type CreateConnectionWizardBaseProps = {
   isOpen: boolean;
   namespace: string;
-  onClose: (outcome: ConnectionWizardInternalCloseOutcome) => void;
   onCreate?: (
     data: CreateConnectionFormData,
     selectedNamespace: string,
   ) => Connection | void | Promise<Connection | void>;
   initialFormData?: Partial<CreateConnectionFormData>;
-  mode?: 'create' | 'edit';
-  connectionId?: string;
-  onUpdate?: (
-    data: UpdateConnectionRequest,
-    selectedNamespace: string,
-    connectionId: string,
-  ) => Connection | void | Promise<Connection | void>;
 };
+
+export type CreateConnectionWizardProps =
+  | (CreateConnectionWizardBaseProps & {
+      mode?: 'create';
+      onClose: (outcome: ConnectionWizardCloseOutcome) => void;
+      connectionId?: never;
+      onUpdate?: never;
+    })
+  | (CreateConnectionWizardBaseProps & {
+      mode: 'edit';
+      onClose: (outcome: ConnectionWizardEditCloseOutcome) => void;
+      connectionId: string;
+      onUpdate: (
+        data: UpdateConnectionRequest,
+        selectedNamespace: string,
+        connectionId: string,
+      ) => Connection | void | Promise<Connection | void>;
+    });
 
 const INITIAL_FORM_DATA: CreateConnectionFormData = {
   name: '',
@@ -1025,16 +1036,12 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
   );
 };
 
-const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
-  isOpen,
-  namespace,
-  onClose,
-  onCreate,
-  initialFormData: propInitialFormData,
-  mode = 'create',
-  connectionId,
-  onUpdate,
-}) => {
+const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = (props) => {
+  const { isOpen, namespace, onCreate, initialFormData: propInitialFormData } = props;
+  const mode = props.mode ?? 'create';
+  const connectionId = props.mode === 'edit' ? props.connectionId : undefined;
+  const onUpdate = props.mode === 'edit' ? props.onUpdate : undefined;
+  const onClose = props.onClose as (outcome: ConnectionWizardInternalCloseOutcome) => void;
   const isEditing = mode === 'edit';
   const trackEvent = useTrackEvent();
   const {
@@ -1721,7 +1728,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
             projectName
           ) : projectHomePath ? (
             <Button
-              component={(props) => <Link {...props} to={projectHomePath} />}
+              component={(linkProps) => <Link {...linkProps} to={projectHomePath} />}
               variant="link"
               isInline
             >
