@@ -237,6 +237,56 @@ describe('EditConnectionWizard', () => {
     );
   });
 
+  it('resends credentials after a failed credential submit', async () => {
+    const onUpdate = jest.fn(() => Promise.resolve(connection));
+    onUpdate.mockImplementationOnce(() => Promise.reject(new Error('update failed')));
+    const user = userEvent.setup();
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    const uriInput = (await screen.findByTestId('credential-URI')) as HTMLInputElement;
+    fireEvent.change(uriInput, { target: { value: 'postgres://new' } });
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.change(screen.getByTestId('credential-URI'), {
+      target: { value: 'postgres://db' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.change(screen.getByTestId('connection-description-input'), {
+      target: { value: 'Updated description' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          description: 'Updated description',
+          credentials: { URI: 'postgres://db' },
+        }),
+        'test-project',
+        connection.metadata.id,
+      ),
+    );
+  });
+
   it('keeps save disabled when defaults fill missing credential fields', async () => {
     mockUseConnectionCredentials.mockReturnValue([{}, true, undefined]);
     mockUseConnectionTypes.mockReturnValue([

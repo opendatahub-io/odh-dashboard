@@ -1080,6 +1080,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const lastTrackedConnectionTypeIdRef = React.useRef<string>();
   const hasNotifiedNameAvailabilityFailureRef = React.useRef(false);
   const hasNotifiedConnectionTypesFailureRef = React.useRef(false);
+  const resendCredentialsRef = React.useRef(false);
   const [allConnectionTypes, connectionTypesLoaded, connectionTypesError] = useConnectionTypes(
     selectedNamespace,
     isOpen,
@@ -1235,6 +1236,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       lastTrackedConnectionTypeIdRef.current = undefined;
       hasNotifiedNameAvailabilityFailureRef.current = false;
       hasNotifiedConnectionTypesFailureRef.current = false;
+      resendCredentialsRef.current = false;
     } else if (!isOpen && wasOpenRef.current) {
       openSessionRef.current += 1;
       setIsOpenSessionReady(false);
@@ -1503,6 +1505,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     setSessionStartIndex(1);
     setSelectedNamespace(namespace);
     setIsSubmitting(false);
+    resendCredentialsRef.current = false;
     invalidateVerification();
     setPropertyRows(initialPropertyRows);
     setTouchedProperties(new Set());
@@ -1590,6 +1593,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         return;
       }
       setIsSubmitting(true);
+      let credentialsSubmitted = false;
       try {
         const updateRequest: UpdateConnectionRequest = {};
         if (formData.name !== baselineFormData.name) {
@@ -1602,6 +1606,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
           updateRequest.properties = formData.properties;
         }
         if (
+          resendCredentialsRef.current ||
           !arePropertyValuesEqual(
             formData.credentials.properties,
             baselineFormData.credentials.properties,
@@ -1611,11 +1616,13 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
             selectedConnectionType,
             formData.credentials.properties,
           );
+          credentialsSubmitted = true;
         }
         const updatedConnection = await onUpdate(updateRequest, selectedNamespace, connectionId);
         if (openSessionRef.current !== creationOpenSession) {
           return;
         }
+        resendCredentialsRef.current = false;
         const connectionName = updatedConnection?.resource.name ?? formData.name;
         notification.success(
           'Connection updated',
@@ -1632,6 +1639,12 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       } catch (error) {
         if (openSessionRef.current !== creationOpenSession) {
           return;
+        }
+        if (credentialsSubmitted) {
+          // The backend may have written the secret before failing another part
+          // of the update, and rollback is best effort. Resend credentials on
+          // retry so the wizard cannot report success over an uncertain secret.
+          resendCredentialsRef.current = true;
         }
         notification.error(
           'Unable to update connection',
