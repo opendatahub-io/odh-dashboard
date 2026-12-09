@@ -163,8 +163,8 @@ paths:
         DCH API or its RBAC resources are not installed, or that the caller cannot read connection
         types; the fallback Secret lookup performs its own authorization using the current user's
         token. Other 4xx responses, invalid response contracts, and UPSTREAM_INVALID_RESPONSE do
-        not trigger fallback. Connections without a resolved type omit the affected connections and produce an
-        UNRESOLVED_CONNECTION_TYPE warning. When a configured DCH lookup
+        not trigger fallback. Connections without a resolved type omit the affected connections
+        and produce an UNRESOLVED_CONNECTION_TYPE warning. When a configured DCH lookup
         fails and the RHOAI fallback succeeds, metadata.warnings includes DCH_FALLBACK.
         When DCH lookup succeeds, metadata.rhaiConnections includes current RHOAI
         connection details for resolving saved RHOAI asset references; those entries
@@ -200,9 +200,9 @@ paths:
         "502":
           description: >-
             Data Registry returns HTTP 502 when the integration request is rejected or the
-            response contract is invalid. When DCH responds with UPSTREAM_INVALID_RESPONSE,
-            including with HTTP 500, Data Registry preserves that code and does not fall back to
-            RHOAI Secrets.
+            response contract is invalid. When DCH responds with a 5xx status and the error code
+            UPSTREAM_INVALID_RESPONSE (for example HTTP 500), Data Registry preserves that code and
+            does not fall back to RHOAI Secrets.
           content:
             application/json:
               schema:
