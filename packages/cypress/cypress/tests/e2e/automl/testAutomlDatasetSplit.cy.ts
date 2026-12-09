@@ -20,11 +20,12 @@ describe('AutoML training and validation files E2E', () => {
   let testData: AutomlTestData;
   let projectName = '';
   let projectProvisioned = false;
+  let projectCreated = false;
   let activeRunId: string | undefined;
   let submissionPending = false;
 
   retryableBefore(() => {
-    // This must precede provisioning: createCleanProject deletes an existing namespace.
+    // Do not retry provisioning or submit another run while its predecessor is unresolved.
     if (activeRunId || submissionPending) {
       throw new Error('Cannot reprovision the AutoML project while a run may still be active.');
     }
@@ -38,7 +39,12 @@ describe('AutoML training and validation files E2E', () => {
         projectName = `${testData.projectNamePrefix}-${uuid}`;
       })
       .then(() => {
-        provisionProjectForAutoX(projectName, testData.dspaSecretName, testData.awsBucket);
+        provisionProjectForAutoX(projectName, testData.dspaSecretName, testData.awsBucket, {
+          replaceExistingProject: false,
+          onProjectCreated: () => {
+            projectCreated = true;
+          },
+        });
       })
       .then(() => {
         projectProvisioned = true;
@@ -62,7 +68,7 @@ describe('AutoML training and validation files E2E', () => {
   });
 
   after(() => {
-    if (!projectName) {
+    if (!projectName || !projectCreated) {
       return;
     }
     if (activeRunId || submissionPending) {
@@ -132,6 +138,10 @@ describe('AutoML training and validation files E2E', () => {
             const runId = response.body?.data?.run_id;
             if (typeof runId === 'string' && runId) {
               activeRunId = runId;
+              submissionPending = false;
+            } else if ([400, 401, 403, 413, 422].includes(response.statusCode)) {
+              // Validation/auth rejections did not create a run. Keep ambiguous
+              // outcomes (including timeouts, 5xx, and missing responses) pending.
               submissionPending = false;
             }
           });

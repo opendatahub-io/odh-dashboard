@@ -78,6 +78,51 @@ describe('stopAutomlRun', () => {
     },
   );
 
+  it.each([429, 500, 502, 503, 504])(
+    'should re-read before retrying a transient %s termination failure',
+    async (status) => {
+      fetchRun
+        .mockResolvedValueOnce(response('RUNNING'))
+        .mockResolvedValueOnce(response('', status))
+        .mockResolvedValueOnce(response('RUNNING'))
+        .mockResolvedValueOnce(response(''))
+        .mockResolvedValueOnce(response('CANCELED'));
+
+      await expect(stopRun()).resolves.toBe(true);
+
+      expect(fetchRun.mock.calls.map(([, options]) => options?.method ?? 'GET')).toEqual([
+        'GET',
+        'POST',
+        'GET',
+        'POST',
+        'GET',
+      ]);
+    },
+  );
+
+  it.each([429, 503])(
+    'should avoid another POST if termination succeeded despite a %s response',
+    async (status) => {
+      fetchRun
+        .mockResolvedValueOnce(response('RUNNING'))
+        .mockResolvedValueOnce(response('', status))
+        .mockResolvedValueOnce(response('CANCELED'));
+      await expect(stopRun()).resolves.toBe(true);
+      expect(fetchRun).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it('should retain inputs when transient termination failures persist until the deadline', async () => {
+    fetchRun.mockImplementation((_url, options) => {
+      if (options?.method === 'POST') {
+        return Promise.resolve(response('', 503));
+      }
+      return Promise.resolve(response('RUNNING'));
+    });
+    await expect(stopRun()).resolves.toBe(false);
+    expect(now).toBe(120000);
+  });
+
   it.each([400, 409])(
     'should retry termination after %s when the run is still active',
     async (status) => {

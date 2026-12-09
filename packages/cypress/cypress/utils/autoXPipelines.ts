@@ -3,7 +3,7 @@ import { createDataConnection } from './oc_commands/dataConnection';
 import { assertAutoXDspaCABundleReference, createAutoXDspaCABundle } from './oc_commands/autoXDspa';
 import { createDSPASecret, createDSPA } from './oc_commands/dspa';
 import { AWS_BUCKETS, parseS3Endpoint } from './s3Buckets';
-import { createCleanProject } from './projectChecker';
+import { createAndVerifyProject, createCleanProject } from './projectChecker';
 import type {
   CommandLineResult,
   DataConnectionReplacements,
@@ -31,6 +31,7 @@ export const provisionProjectForAutoX = (
   projectName: string,
   dspaSecretName: string,
   bucketKey: 'BUCKET_2' | 'BUCKET_3',
+  options: { replaceExistingProject?: boolean; onProjectCreated?: () => void } = {},
 ): Cypress.Chainable<CommandLineResult> => {
   const bucketConfig = AWS_BUCKETS[bucketKey];
   // Use DSPA_S3_ENDPOINT for in-cluster AutoX connectivity (disconnected clusters),
@@ -67,8 +68,15 @@ export const provisionProjectForAutoX = (
 
   // RHAI-59341: keep the CA bundle in the shared AutoX path so AutoML and AutoRAG
   // receive identical TLS trust configuration, with project deletion owning cleanup.
-  return createCleanProject(projectName)
-    .then(() => createAutoXDspaCABundle(projectName))
+  const projectCreation =
+    options.replaceExistingProject === false
+      ? createAndVerifyProject(projectName)
+      : createCleanProject(projectName);
+  return projectCreation
+    .then(() => {
+      options.onProjectCreated?.();
+      return createAutoXDspaCABundle(projectName);
+    })
     .then(() => createDataConnection(dataConnectionReplacements))
     .then(() => assertAutoXDataConnectionEndpoint(projectName, s3Endpoint))
     .then(() => createDSPASecret(dspaSecretReplacements))

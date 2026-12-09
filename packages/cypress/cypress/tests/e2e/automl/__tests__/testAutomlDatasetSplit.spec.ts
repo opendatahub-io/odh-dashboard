@@ -3,7 +3,17 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect as assert, it, jest } from '@jest/globals';
 
-const mockProvision = jest.fn();
+const mockProvision =
+  jest.fn<
+    (
+      project: string,
+      secret: string,
+      bucket: string,
+      options?: { replaceExistingProject?: boolean; onProjectCreated?: () => void },
+    ) => void
+  >();
+const mockDeleteProject = jest.fn();
+const mockDeleteInputs = jest.fn();
 const mockSetup = jest.fn<(callback: () => unknown) => void>();
 const mockStopRun = jest.fn();
 const mockConfigureRun = jest.fn(() => ({
@@ -20,10 +30,10 @@ jest.mock('../../../../utils/retryableHooks', () => ({ retryableBefore: mockSetu
 jest.mock('../../../../utils/automlRunCleanup', () => ({ stopAutomlRun: mockStopRun }));
 jest.mock('../../../../utils/autoXTestId', () => ({ generateAutoXTestId: () => 'test-id' }));
 jest.mock('../../../../utils/oc_commands/autoXS3Cleanup', () => ({
-  deleteAutoXS3TestFiles: jest.fn(),
+  deleteAutoXS3TestFiles: mockDeleteInputs,
 }));
 jest.mock('../../../../utils/oc_commands/project', () => ({
-  deleteOpenShiftProjectBestEffort: jest.fn(),
+  deleteOpenShiftProjectBestEffort: mockDeleteProject,
 }));
 jest.mock('../../../../utils/automlTestFlows', () => ({
   configureAutomlRun: mockConfigureRun,
@@ -51,14 +61,18 @@ const submissionBoundary = new Error('Reached the real run submission boundary')
 let setup: () => unknown;
 let scenario: () => void;
 let cleanup: (this: { currentTest: { state: string } }) => void;
+let finalCleanup: () => void;
 let requestHandler: (request: {
-  on: (event: string, callback: (response: { body: unknown }) => void) => void;
+  on: (event: string, callback: (response: { body: unknown; statusCode?: number }) => void) => void;
 }) => void;
 let fixtureReads: ReturnType<typeof jest.fn>;
 
 describe('dataset split retry setup', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockProvision.mockImplementation((_project, _secret, _bucket, options) => {
+      options?.onProjectCreated?.();
+    });
     Object.values(mockChain).forEach((method) => method.mockReturnValue(mockChain));
     mockSetup.mockImplementation((callback) => {
       setup = callback;
@@ -78,7 +92,9 @@ describe('dataset split retry setup', () => {
       afterEach: (callback: typeof cleanup) => {
         cleanup = callback;
       },
-      after: jest.fn(),
+      after: (callback: () => void) => {
+        finalCleanup = callback;
+      },
       expect: (actual: unknown) => ({
         to: { equal: (value: unknown) => assert(actual).toBe(value) },
       }),
@@ -141,5 +157,49 @@ describe('dataset split retry setup', () => {
 
     assert(mockProvision).toHaveBeenCalledTimes(1);
     assert(fixtureReads).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([400, 401, 403, 413, 422])(
+    'should allow a retry and cleanup after a definitive %s creation rejection',
+    (statusCode) => {
+      setup();
+      assert(scenario).toThrow(submissionBoundary);
+      requestHandler({ on: (_event, callback) => callback({ body: {}, statusCode }) });
+      cleanup.call({ currentTest: { state: 'failed' } });
+
+      assert(setup).not.toThrow();
+      assert(scenario).toThrow(submissionBoundary);
+      assert(mockConfigureRun).toHaveBeenCalledTimes(2);
+      finalCleanup();
+      assert(mockDeleteInputs).toHaveBeenCalledTimes(1);
+      assert(mockDeleteProject).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([200, 408, 409, 429, 500, 502, 503, 504])(
+    'should retain the project after an ambiguous %s creation response without a run ID',
+    (statusCode) => {
+      setup();
+      assert(scenario).toThrow(submissionBoundary);
+      requestHandler({ on: (_event, callback) => callback({ body: {}, statusCode }) });
+
+      assert(setup).toThrow('Cannot reprovision');
+      finalCleanup();
+      assert(mockDeleteInputs).not.toHaveBeenCalled();
+      assert(mockDeleteProject).not.toHaveBeenCalled();
+    },
+  );
+
+  it('should neither replace nor clean up a project retained by an earlier execution', () => {
+    mockProvision.mockImplementationOnce(() => {
+      throw new Error('Project already exists');
+    });
+
+    assert(setup).toThrow('Project already exists');
+    assert(mockProvision.mock.calls[0][3]?.replaceExistingProject).toBe(false);
+    finalCleanup();
+
+    assert(mockDeleteInputs).not.toHaveBeenCalled();
+    assert(mockDeleteProject).not.toHaveBeenCalled();
   });
 });

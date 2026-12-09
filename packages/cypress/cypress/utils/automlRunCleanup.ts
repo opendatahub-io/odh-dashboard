@@ -39,7 +39,11 @@ export const stopAutomlRun = (projectName: string, runId: string): Cypress.Chain
           );
           // The BFF returns 400 for an invalid run state; the pipeline may finish
           // between the read and terminate requests. Confirm its state again.
-          if (!termination.ok && ![400, 409].includes(termination.status)) {
+          if (
+            !termination.ok &&
+            ![400, 409, 429].includes(termination.status) &&
+            termination.status < 500
+          ) {
             return false;
           }
           terminationRequested = termination.ok;
