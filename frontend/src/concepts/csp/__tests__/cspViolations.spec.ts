@@ -380,9 +380,7 @@ describe('installCspViolationReporter', () => {
 
     document.dispatchEvent(violation);
     expect(track).toHaveBeenCalledTimes(2);
-    expect(storage.getItem(CSP_VIOLATION_STORAGE_KEY)).toContain(
-      'script-src|https://evil.example',
-    );
+    expect(storage.getItem(CSP_VIOLATION_STORAGE_KEY)).toContain('script-src|https://evil.example');
 
     document.dispatchEvent(violation);
     expect(track).toHaveBeenCalledTimes(2);
@@ -402,9 +400,7 @@ describe('installCspViolationReporter', () => {
     document.dispatchEvent(violation);
 
     expect(track).toHaveBeenCalledTimes(1);
-    expect(storage.data[CSP_VIOLATION_STORAGE_KEY]).toContain(
-      'script-src|https://evil.example',
-    );
+    expect(storage.data[CSP_VIOLATION_STORAGE_KEY]).toContain('script-src|https://evil.example');
   });
 
   it('replays violations buffered before the reporter was installed', () => {
@@ -628,9 +624,7 @@ describe('installCspViolationReporter', () => {
     second();
 
     expect(track).toHaveBeenCalledTimes(1);
-    expect(storage.data[CSP_VIOLATION_STORAGE_KEY]).toContain(
-      'script-src|https://evil.example',
-    );
+    expect(storage.data[CSP_VIOLATION_STORAGE_KEY]).toContain('script-src|https://evil.example');
   });
 
   it('notifies subscribers once per unique violation per session', () => {
