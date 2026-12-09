@@ -232,7 +232,7 @@ const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
       )}
       {!runtimeTask && specInputParameters.length > 0 && (
         <FlexItem>
-          <TaskDetailsSection title="Input parameters">
+          <TaskDetailsSection title="Input parameters" testId="Input-parameters">
             <TaskDetailsPrintKeyValues
               items={specInputParameters.map((param) => ({
                 label: param.label,
@@ -244,7 +244,7 @@ const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
       )}
       {!runtimeTask && specOutputParameters.length > 0 && (
         <FlexItem>
-          <TaskDetailsSection title="Output parameters">
+          <TaskDetailsSection title="Output parameters" testId="Output-parameters">
             <TaskDetailsPrintKeyValues
               items={specOutputParameters.map((param) => ({
                 label: param.label,
@@ -256,14 +256,14 @@ const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
       )}
       {inputParameters.length > 0 && (
         <FlexItem>
-          <TaskDetailsSection title="Input parameters">
+          <TaskDetailsSection title="Input parameters" testId="Input-parameters">
             <TaskDetailsPrintKeyValues items={inputParameters} />
           </TaskDetailsSection>
         </FlexItem>
       )}
       {(inputArtifacts.length > 0 || inputLinkPending) && (
         <FlexItem>
-          <TaskDetailsSection title="Input artifacts">
+          <TaskDetailsSection title="Input artifacts" testId="Input-artifacts">
             {inputArtifacts.length > 0 && <TaskDetailsPrintKeyValues items={inputArtifacts} />}
             {inputLinkPending && <Spinner size="md" aria-label="Loading input artifacts" />}
           </TaskDetailsSection>
@@ -271,14 +271,14 @@ const SelectedNodeInputOutputTab: React.FC<SelectedNodeInputOutputTabProps> = ({
       )}
       {outputParameters.length > 0 && (
         <FlexItem>
-          <TaskDetailsSection title="Output parameters">
+          <TaskDetailsSection title="Output parameters" testId="Output-parameters">
             <TaskDetailsPrintKeyValues items={outputParameters} />
           </TaskDetailsSection>
         </FlexItem>
       )}
       {(outputArtifacts.length > 0 || outputLinkPending) && (
         <FlexItem>
-          <TaskDetailsSection title="Output artifacts">
+          <TaskDetailsSection title="Output artifacts" testId="Output-artifacts">
             {outputArtifacts.length > 0 && <TaskDetailsPrintKeyValues items={outputArtifacts} />}
             {outputLinkPending && <Spinner size="md" aria-label="Loading output artifacts" />}
           </TaskDetailsSection>

@@ -13,7 +13,6 @@ import { buildMockPipeline } from '@odh-dashboard/internal/__mocks__';
 import { ArtifactType } from '@odh-dashboard/internal/concepts/pipelines/kfTypes';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
-import { initMlmdIntercepts } from './mlmdUtils';
 import { pipelineDetails } from '../../../pages/pipelines';
 import {
   DataSciencePipelineApplicationModel,
@@ -509,7 +508,6 @@ describe('Pipeline Graph Edge Cases', () => {
 
     beforeEach(() => {
       initIntercepts();
-      initMlmdIntercepts(projectId);
       cy.interceptOdh(
         'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/pipelines/:pipelineId/versions',
         {

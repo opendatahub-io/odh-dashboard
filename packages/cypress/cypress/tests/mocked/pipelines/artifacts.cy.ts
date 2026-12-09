@@ -15,7 +15,11 @@ import {
   RuntimeStateKF,
 } from '@odh-dashboard/internal/concepts/pipelines/kfTypes';
 import { configIntercept, dspaIntercepts, projectsIntercept } from './intercepts';
-import { initMlmdIntercepts } from './mlmdUtils';
+import {
+  interceptArtifactTasks,
+  interceptRunTasks,
+  metricsVisualizationTasks,
+} from './pipelineTaskFixtures';
 import { pipelineRunDetails } from '../../../pages/pipelines';
 import {
   artifactDetails,
@@ -188,7 +192,6 @@ describe('Artifacts', () => {
         'https://test.s3.dualstack.us-east-1.amazonaws.com/metrics-visualization-pipeline/5e873c64-39fa-4dd4-83db-eff0cdd1e274/html-visualization/html_artifact?X-Amz-Algorithm=AWS4-HMAC-SHA256\u0026X-Amz-Credential=AKIAYQPE7PSILMBBLXMO%2F20240808%2Fus-east-1%2Fs3%2Faws4_request\u0026X-Amz-Date=20240808T070034Z\u0026X-Amz-Expires=15\u0026X-Amz-SignedHeaders=host\u0026response-content-disposition=attachment%3B%20filename%3D%22%22\u0026X-Amz-Signature=de39ee684dd606e75da3b07c1b9f0820f7442ea7a037ae1bffccea9e33610ea9',
         '<html>helloWorld</html>',
       );
-      initMlmdIntercepts(projectName);
     });
 
     it('check for visualization', () => {
@@ -205,7 +208,12 @@ export const initIntercepts = (isRunError = false): void => {
   configIntercept();
   dspaIntercepts(projectName);
   projectsIntercept([{ k8sName: projectName, displayName: 'Test project' }]);
-  initMlmdIntercepts(projectName);
+  interceptRunTasks(
+    projectName,
+    mockMetricsVisualizationRun.run_id,
+    metricsVisualizationTasks(mockMetricsVisualizationRun.run_id),
+  );
+  interceptArtifactTasks(projectName);
   cy.interceptOdh(
     'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/pipelines/:pipelineId',
     {

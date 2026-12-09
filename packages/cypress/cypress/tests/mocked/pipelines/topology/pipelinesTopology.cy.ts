@@ -40,7 +40,12 @@ import {
 } from '../../../../utils/models';
 import { deleteModal } from '../../../../pages/components/DeleteModal';
 import { toastNotifications } from '../../../../pages/components/ToastNotifications';
-import { initMlmdIntercepts } from '../mlmdUtils';
+import {
+  cachedCreateDatasetTasks,
+  interceptArtifactTasks,
+  interceptRunTasks,
+  irisPipelineTasks,
+} from '../pipelineTaskFixtures';
 
 const projectId = 'test-project';
 const mockPipeline = buildMockPipeline({
@@ -306,6 +311,8 @@ const initIntercepts = (pipelineVersion = mockVersion, run = mockRun) => {
       containerName: 'step-main',
     }),
   ).as('logsLoaded');
+  interceptRunTasks(projectId, run.run_id, irisPipelineTasks(run.run_id));
+  interceptArtifactTasks(projectId);
 };
 
 describe('Pipeline topology', () => {
@@ -479,9 +486,10 @@ describe('Pipeline topology', () => {
 
       pipelineDetails.findGroupButton('for-loop-2').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
-      pipelineDetails.findGroupTask('simple-task').focus();
+      // Nested DAG tasks are scoped (`for-loop-2~simple-task`); the label stays simple-task.
+      pipelineDetails.findGroupTask('for-loop-2~simple-task').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
-      pipelineDetails.findGroupTask('simple-task').should('not.exist');
+      pipelineDetails.findGroupTask('for-loop-2~simple-task').should('not.exist');
       // PatternFly may return focus to the group's trigger as the popover closes.
       pipelineDetails.findGroupButton('for-loop-2').focus();
       pipelineDetails.findDrawerTaskTitle().should('be.focused');
@@ -499,13 +507,13 @@ describe('Pipeline topology', () => {
 
       pipelineDetails.findGroupButton('for-loop-2').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
-      pipelineDetails.findGroupTask('simple-task').focus();
+      pipelineDetails.findGroupTask('for-loop-2~simple-task').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
       pipelineDetails.findDrawerTaskTitle().should('be.focused');
 
       pipelineDetails.findGroupButton('for-loop-2').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
-      pipelineDetails.findGroupTask('simple-task').focus();
+      pipelineDetails.findGroupTask('for-loop-2~simple-task').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
       pipelineDetails.findDrawerTaskTitle().should('be.focused');
     });
@@ -521,9 +529,9 @@ describe('Pipeline topology', () => {
       afterNextFocusEffect(() => {
         pipelineDetails.findGroupButton('for-loop-2').focus();
         cy.press(Cypress.Keyboard.Keys.ENTER);
-        pipelineDetails.findGroupTask('simple-task').focus();
+        pipelineDetails.findGroupTask('for-loop-2~simple-task').focus();
         cy.press(Cypress.Keyboard.Keys.ENTER);
-        pipelineDetails.findGroupTask('simple-task').should('not.exist');
+        pipelineDetails.findGroupTask('for-loop-2~simple-task').should('not.exist');
         pipelineDetails.findGroupToggle('for-loop-2').focus();
       });
       pipelineDetails.findGroupToggle('for-loop-2').should('be.focused');
@@ -607,10 +615,12 @@ describe('Pipeline topology', () => {
 
       pipelineDetails.findGraphButtons().then(($buttons) => {
         const buttonIds = [...$buttons].map((button) => button.dataset.pipelineNodeId);
-        const firstChildIndex = buttonIds.indexOf('z-first');
-        const secondChildIndex = buttonIds.indexOf('a-second');
-        const childButtonOrder = buttonIds.filter((id) => id === 'z-first' || id === 'a-second');
-        expect(childButtonOrder).to.deep.equal(['z-first', 'a-second']);
+        const firstChildIndex = buttonIds.indexOf('for-loop-2~z-first');
+        const secondChildIndex = buttonIds.indexOf('for-loop-2~a-second');
+        const childButtonOrder = buttonIds.filter(
+          (id) => id === 'for-loop-2~z-first' || id === 'for-loop-2~a-second',
+        );
+        expect(childButtonOrder).to.deep.equal(['for-loop-2~z-first', 'for-loop-2~a-second']);
         expect(firstChildIndex).to.be.greaterThan(0);
         expect(secondChildIndex).to.be.greaterThan(firstChildIndex);
 
@@ -618,13 +628,13 @@ describe('Pipeline topology', () => {
         cy.press(Cypress.Keyboard.Keys.TAB);
         pipelineDetails
           .findFocusedGraphButton()
-          .should('have.attr', 'data-pipeline-node-id', 'z-first');
+          .should('have.attr', 'data-pipeline-node-id', 'for-loop-2~z-first');
 
         cy.wrap($buttons[secondChildIndex - 1]).focus();
         cy.press(Cypress.Keyboard.Keys.TAB);
         pipelineDetails
           .findFocusedGraphButton()
-          .should('have.attr', 'data-pipeline-node-id', 'a-second');
+          .should('have.attr', 'data-pipeline-node-id', 'for-loop-2~a-second');
       });
     });
 
@@ -748,7 +758,7 @@ describe('Pipeline topology', () => {
       );
 
       pipelineDetails.findGroupHoverSurface('for-loop-2').trigger('mouseenter');
-      pipelineDetails.findGroupPreviewTask('simple-task').should('be.visible');
+      pipelineDetails.findGroupPreviewTask('for-loop-2~simple-task').should('be.visible');
     });
 
     it('opens collapsed group details when the group is clicked', () => {
@@ -776,7 +786,8 @@ describe('Pipeline topology', () => {
       pipelineRunDetails.findGroupToggle('for-loop-2').focus();
       cy.press(Cypress.Keyboard.Keys.ENTER);
       expectNoDrawerFocusTimer(() => {
-        pipelineRunDetails.findTaskNode('simple-task').click();
+        // Nested DAG tasks are scoped (`for-loop-2~simple-task`); the label stays simple-task.
+        pipelineRunDetails.findTaskNode('for-loop-2~simple-task').click();
         pipelineRunDetails.findDrawerTaskTitle().should('exist');
         pipelineRunDetails.findGroupToggle('for-loop-2').focus();
         cy.press(Cypress.Keyboard.Keys.ENTER);
@@ -997,6 +1008,8 @@ describe('Pipeline topology', () => {
           { path: { namespace: projectId, serviceName: 'dspa', runId: failedRunId } },
           mockFailedRun,
         );
+        // The page stays on the task-load error until ListTasks for this run id resolves.
+        interceptRunTasks(projectId, failedRunId, irisPipelineTasks(failedRunId));
       });
 
       it('shows success notification after retrying a failed run', () => {
@@ -1304,7 +1317,7 @@ describe('Pipeline topology', () => {
     });
 
     it('test cached logs', () => {
-      initMlmdIntercepts(projectId);
+      interceptRunTasks(projectId, mockRun.run_id, cachedCreateDatasetTasks(mockRun.run_id));
       navigateToLogsTab();
       pipelineRunDetails.findLogsCachedAlert().should('be.visible');
     });
@@ -1388,51 +1401,42 @@ describe('Pipeline topology', () => {
     });
 
     it('should handle log retrieval errors (404, 500)', () => {
-      const mockPod = () =>
+      const podName = 'iris-training-pipeline-v4zp7-2757091352';
+      const openLogs = (
+        alias: string,
+        statusCode: number,
+        body: ReturnType<typeof mock404Error>,
+      ) => {
+        pipelineRunDetails.visit(projectId, mockRun.run_id);
+        pipelineRunDetails.findTaskNode('create-dataset').click();
+
         cy.interceptK8s(
           PodModel,
           mockPipelinePodK8sResource({
             namespace: projectId,
-            name: 'iris-training-pipeline-v4zp7-2757091352',
+            name: podName,
             isPending: false,
           }),
         );
+        cy.interceptK8s(
+          {
+            model: PodModel,
+            path: 'log',
+            name: podName,
+            ns: projectId,
+            queryParams: { container: 'step-main', tailLines: '500' },
+          },
+          { statusCode, body },
+        ).as(alias);
 
-      // 404 pod not found
-      mockPod();
-      cy.interceptK8s(
-        {
-          model: PodModel,
-          path: 'log',
-          name: 'iris-training-pipeline-v4zp7-2757091352',
-          ns: projectId,
-          queryParams: { container: 'step-main', tailLines: '500' },
-        },
-        { statusCode: 404, body: mock404Error({}) },
-      ).as('logs404');
+        pipelineRunDetails.findRightDrawer().findRightDrawerLogsTab().click();
+        cy.wait(`@${alias}`);
+        pipelineRunDetails.findLogs().should('be.visible');
+        pipelineRunDetails.findLogsSuccessAlert().should('not.exist');
+      };
 
-      navigateToLogsTab();
-      cy.wait('@logs404');
-      pipelineRunDetails.findLogs().should('be.visible');
-      pipelineRunDetails.findLogsSuccessAlert().should('not.exist');
-
-      // 500 server error
-      mockPod();
-      cy.interceptK8s(
-        {
-          model: PodModel,
-          path: 'log',
-          name: 'iris-training-pipeline-v4zp7-2757091352',
-          ns: projectId,
-          queryParams: { container: 'step-main', tailLines: '500' },
-        },
-        { statusCode: 500, body: mock500Error({}) },
-      ).as('logs500');
-
-      navigateToLogsTab();
-      cy.wait('@logs500');
-      pipelineRunDetails.findLogs().should('be.visible');
-      pipelineRunDetails.findLogsSuccessAlert().should('not.exist');
+      openLogs('logs404', 404, mock404Error({}));
+      openLogs('logs500', 500, mock500Error({}));
     });
 
     it('should handle empty and malformed log data', () => {

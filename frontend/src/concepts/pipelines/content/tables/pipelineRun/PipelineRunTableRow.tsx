@@ -52,7 +52,7 @@ type PipelineRunTableRowProps = {
   hasRowActions?: boolean;
   runType?: PipelineRunType;
   onRunGroupClick?: (experiment: ExperimentKF) => void;
-  /** Model-registered status still comes from MLMD. Compare runs leaves it off until that lookup moves to REST. */
+  /** Compare runs leaves registration off. The runs table reads it from the run's REST artifacts. */
   loadModelRegistration?: boolean;
 };
 

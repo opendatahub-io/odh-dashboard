@@ -34,7 +34,11 @@ jest.mock('#~/concepts/pipelines/content/tables/usePipelineFilter', () => ({
 }));
 jest.mock('#~/concepts/pipelines/content/tables/pipelineRun/useMetricColumns', () => ({
   useMetricColumns: jest.fn((runs: unknown[]) => ({
-    runs: (runs as Array<Record<string, unknown>>).map((r) => ({ ...r, metrics: [] })),
+    runs: (runs as Array<Record<string, unknown>>).map((r) => ({
+      ...r,
+      metrics: [],
+      modelRegistered: false,
+    })),
     metricsColumnNames: [],
     runArtifactsLoaded: true,
     runArtifactsError: undefined,
@@ -293,7 +297,7 @@ describe('PipelineRunTable', () => {
       const mockedColumns = jest.mocked(useMetricColumns);
       const original = mockedColumns.getMockImplementation();
       mockedColumns.mockImplementation(() => ({
-        runs: [{ ...failedRun, metrics: [] }],
+        runs: [{ ...failedRun, metrics: [], modelRegistered: false }],
         metricsColumnNames: [],
         runArtifactsLoaded: true,
         runArtifactsError: undefined,
