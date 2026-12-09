@@ -23,8 +23,15 @@ describe('AutoML training and validation files E2E', () => {
   let activeRunId: string | undefined;
   let submissionPending = false;
 
-  retryableBefore(() =>
-    cy
+  retryableBefore(() => {
+    // This must precede provisioning: createCleanProject deletes an existing namespace.
+    if (activeRunId || submissionPending) {
+      throw new Error('Cannot reprovision the AutoML project while a run may still be active.');
+    }
+    if (projectProvisioned) {
+      return;
+    }
+    return cy
       .fixture('e2e/automl/testAutomlDatasetSplit.yaml', 'utf8')
       .then((yamlContent: string) => {
         testData = yaml.load(yamlContent) as AutomlTestData;
@@ -35,8 +42,8 @@ describe('AutoML training and validation files E2E', () => {
       })
       .then(() => {
         projectProvisioned = true;
-      }),
-  );
+      });
+  });
 
   afterEach(function stopSubmittedRun() {
     const testFailed = this.currentTest?.state === 'failed';
@@ -89,7 +96,15 @@ describe('AutoML training and validation files E2E', () => {
           runName: `${testData.runName}-${scenarioUuid}`,
           validationDataFile: mode === 'separate' ? testData.validationDataFile : undefined,
         };
-        configureAutomlRun(scenarioData, projectName, scenarioUuid);
+        let trainingDataKey: string;
+        let validationDataKey: string | undefined;
+        configureAutomlRun(scenarioData, projectName, scenarioUuid, {
+          onValidationDataUploaded: (key) => {
+            validationDataKey = key;
+          },
+        }).then((key) => {
+          trainingDataKey = key;
+        });
 
         if (mode === 'auto') {
           cy.step('Verify a single dataset is sufficient in automatic split mode');
@@ -125,18 +140,16 @@ describe('AutoML training and validation files E2E', () => {
         cy.wait('@createDatasetSplitRun').then(({ request, response }) => {
           const parameters: Record<string, unknown> = request.body;
           expect(response?.statusCode).to.be.oneOf([200, 201]);
-          expect(parameters.train_data_file_key).to.equal(
-            `${testData.trainingDataFile.replace('.csv', '')}-${scenarioUuid}.csv`,
-          );
+          expect(trainingDataKey).to.be.a('string').and.not.equal('');
+          expect(parameters.train_data_file_key).to.equal(trainingDataKey);
           expect(parameters.train_data_secret_name).to.equal(
             `aws-connection-${testData.secretName}`,
           );
           expect(parameters.train_data_bucket_name).to.be.a('string').and.not.equal('');
 
           if (mode === 'separate') {
-            expect(parameters.test_data_file_key).to.equal(
-              `${(testData.validationDataFile as string).replace('.csv', '')}-${scenarioUuid}.csv`,
-            );
+            expect(validationDataKey).to.be.a('string').and.not.equal('');
+            expect(parameters.test_data_file_key).to.equal(validationDataKey);
             expect(parameters.test_data_file_key).not.to.equal(parameters.train_data_file_key);
             expect(parameters.test_data_bucket_name).to.equal(parameters.train_data_bucket_name);
           } else {

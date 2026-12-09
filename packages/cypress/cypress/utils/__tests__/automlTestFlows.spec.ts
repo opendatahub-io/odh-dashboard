@@ -9,6 +9,7 @@ import { automlResultsPage } from '../../pages/automl/resultsPage';
 import { loadAutomlConfigurationFixture } from '../dataLoader';
 import type { AutomlConfigurationTestData, AutomlTestData } from '../../types';
 import {
+  configureAutomlRun,
   ensureCompletedAutomlRun,
   waitForAutomlRunCompletion,
   verifyAutomlReconfiguration,
@@ -173,6 +174,47 @@ describe('ensureCompletedAutomlRun', () => {
 
   afterEach(() => {
     Object.assign(globalThis, { expect });
+  });
+
+  // eslint-disable-next-line cypress/no-async-tests -- Jest awaits stubbed commands.
+  it('should use server-resolved keys for both files after upload collisions', async () => {
+    const validationKey = 'server-resolved-validation-2.csv';
+    const onValidationDataUploaded = jest.fn();
+    Object.assign(cy, {
+      wait: jest.fn((alias: string) =>
+        Promise.resolve({
+          response: {
+            statusCode: 201,
+            body: {
+              uploaded: true,
+              key:
+                alias === '@automlValidationDataUpload'
+                  ? validationKey
+                  : completedRun.trainingDataKey,
+            },
+          },
+        }),
+      ),
+    });
+
+    await expect(
+      asPromise(
+        configureAutomlRun(
+          { ...testData, validationDataFile: 'validation.csv' },
+          'project',
+          'uuid',
+          {
+            onValidationDataUploaded,
+          },
+        ),
+      ),
+    ).resolves.toBe(completedRun.trainingDataKey);
+
+    expect(onValidationDataUploaded).toHaveBeenCalledWith(validationKey);
+    expect(mockElement.should).toHaveBeenCalledWith('contain.text', validationKey);
+    expect(mockElement.contains).toHaveBeenCalledWith('td', completedRun.trainingDataKey);
+    expect(cy.intercept).toHaveBeenCalledWith('POST', '**/api/v1/s3/files/validation-uuid.csv?*');
+    expect(cy.wait).toHaveBeenCalledWith('@automlValidationDataUpload', { responseTimeout: 60000 });
   });
 
   // eslint-disable-next-line cypress/no-async-tests -- Jest awaits stubbed commands.

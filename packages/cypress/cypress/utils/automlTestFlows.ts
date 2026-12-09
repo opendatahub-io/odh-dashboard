@@ -50,6 +50,7 @@ export const uploadAutomlTrainingDataFile = (
  * page, click create run, fill name/description, select S3 connection, upload
  * CSV file, and verify/select the file via the file explorer. When
  * validationDataFile is provided, also select separate datasets and upload it.
+ * onValidationDataUploaded receives the validation file's resolved S3 key.
  * Set selectFromBucket to false to keep the uploaded file selected for replacement tests.
  *
  * After this, configure task-specific options (task type, columns, preset, etc.)
@@ -59,7 +60,10 @@ export const configureAutomlRun = (
   testData: AutomlTestData,
   projectName: string,
   uuid: string,
-  options: { selectFromBucket?: boolean } = {},
+  options: {
+    selectFromBucket?: boolean;
+    onValidationDataUploaded?: (key: string) => void;
+  } = {},
 ): Cypress.Chainable<string> => {
   cy.step('Wait for the pipeline server and managed pipelines');
   waitForAutoXDspaReady(projectName);
@@ -111,6 +115,9 @@ export const configureAutomlRun = (
 
       cy.step('Upload a different CSV file for validation');
       const validationFileName = `${testData.validationDataFile.replace('.csv', '')}-${uuid}.csv`;
+      cy.intercept('POST', `**/api/v1/s3/files/${encodeURIComponent(validationFileName)}?*`).as(
+        'automlValidationDataUpload',
+      );
       automlConfigurePage.findTestAccordion().click();
       automlConfigurePage.findValidationUploadToggle().click();
       automlConfigurePage.findValidationUploadInput().selectFile(
@@ -120,10 +127,25 @@ export const configureAutomlRun = (
         },
         { force: true },
       );
-      automlConfigurePage.findTestAccordion(60000).should('contain.text', validationFileName);
-      automlConfigurePage.findValidationUploadSpinner(60000).should('not.exist');
-      automlConfigurePage.findDatasetSamplingSuccess('training').should('exist');
-      automlConfigurePage.findDatasetSamplingSuccess('test').should('exist');
+      return cy
+        .wait<unknown, { uploaded: boolean; key: string }>('@automlValidationDataUpload', {
+          responseTimeout: 60000,
+        })
+        .then(({ response }) => {
+          if (!response) {
+            throw new Error('AutoML validation data upload did not return a response.');
+          }
+          expect(response.statusCode).to.eq(201);
+          expect(response.body.uploaded).to.eq(true);
+          const validationKey = response.body.key;
+          expect(validationKey).to.be.a('string').and.not.eq('');
+          options.onValidationDataUploaded?.(validationKey);
+          automlConfigurePage.findTestAccordion(60000).should('contain.text', validationKey);
+          automlConfigurePage.findValidationUploadSpinner(60000).should('not.exist');
+          automlConfigurePage.findDatasetSamplingSuccess('training').should('exist');
+          automlConfigurePage.findDatasetSamplingSuccess('test').should('exist');
+        })
+        .then(() => resolvedKey);
     }
 
     return cy.wrap(resolvedKey);

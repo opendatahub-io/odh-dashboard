@@ -78,6 +78,53 @@ describe('stopAutomlRun', () => {
     },
   );
 
+  it.each([400, 409])(
+    'should retry termination after %s when the run is still active',
+    async (status) => {
+      fetchRun
+        .mockResolvedValueOnce(response('PENDING'))
+        .mockResolvedValueOnce(response('', status))
+        .mockResolvedValueOnce(response('RUNNING'))
+        .mockResolvedValueOnce(response(''))
+        .mockResolvedValueOnce(response('CANCELING'))
+        .mockResolvedValueOnce(response('CANCELED'));
+
+      await expect(stopRun()).resolves.toBe(true);
+
+      expect(fetchRun.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(
+        2,
+      );
+    },
+  );
+
+  it.each([404, 429, 500, 502, 503, 504])(
+    'should retry a transient %s state read before stopping the run',
+    async (status) => {
+      fetchRun
+        .mockResolvedValueOnce(response('', status))
+        .mockResolvedValueOnce(response('RUNNING'))
+        .mockResolvedValueOnce(response(''))
+        .mockResolvedValueOnce(response('CANCELED'));
+
+      await expect(stopRun()).resolves.toBe(true);
+
+      expect(fetchRun).toHaveBeenCalledTimes(4);
+      expect(now).toBe(4000);
+    },
+  );
+
+  it('should tolerate a transient read failure while cancellation is in progress', async () => {
+    fetchRun
+      .mockResolvedValueOnce(response('RUNNING'))
+      .mockResolvedValueOnce(response(''))
+      .mockResolvedValueOnce(response('', 503))
+      .mockResolvedValueOnce(response('CANCELED'));
+
+    await expect(stopRun()).resolves.toBe(true);
+
+    expect(fetchRun.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+  });
+
   it('should keep inputs when cancellation never reaches a terminal state', async () => {
     fetchRun.mockResolvedValue(response('CANCELING'));
     await expect(stopRun()).resolves.toBe(false);
@@ -85,10 +132,18 @@ describe('stopAutomlRun', () => {
     expect(fetchRun.mock.calls.every(([, options]) => !options?.method)).toBe(true);
   });
 
-  it('should keep inputs when the API cannot confirm the run state', async () => {
+  it('should keep inputs when transient read failures persist until the deadline', async () => {
     fetchRun.mockResolvedValue(response('', 503));
     await expect(stopRun()).resolves.toBe(false);
+    expect(fetchRun).toHaveBeenCalledTimes(60);
+    expect(now).toBe(120000);
+  });
+
+  it.each([401, 403])('should stop polling immediately on a %s state read', async (status) => {
+    fetchRun.mockResolvedValue(response('', status));
+    await expect(stopRun()).resolves.toBe(false);
     expect(fetchRun).toHaveBeenCalledTimes(1);
+    expect(now).toBe(0);
   });
 
   it('should keep inputs when termination is rejected', async () => {

@@ -14,6 +14,12 @@ export const stopAutomlRun = (projectName: string, runId: string): Cypress.Chain
       do {
         const response = await win.fetch(url, { signal: AbortSignal.timeout(10000) });
         if (!response.ok) {
+          if ([404, 429].includes(response.status) || response.status >= 500) {
+            await new Promise<void>((resolve) => {
+              win.setTimeout(resolve, 2000);
+            });
+            continue;
+          }
           return false;
         }
         const body: { data?: { state?: string } } = await response.json();
@@ -36,7 +42,7 @@ export const stopAutomlRun = (projectName: string, runId: string): Cypress.Chain
           if (!termination.ok && ![400, 409].includes(termination.status)) {
             return false;
           }
-          terminationRequested = true;
+          terminationRequested = termination.ok;
         }
         await new Promise<void>((resolve) => {
           win.setTimeout(resolve, 2000);
