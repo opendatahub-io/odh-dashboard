@@ -640,8 +640,16 @@ const WorkingProjectModal: React.FC<
   const emptyProjectContent =
     typeof emptyListContent === 'function' ? emptyListContent(onClose) : emptyListContent;
 
+  const isActiveProjectSelected =
+    selectedName === activeProject?.name && selectedName !== projectToReview;
+
   const submitSelection = async () => {
-    if (!selectedProject || (manualFallback && selectedName === activeProject?.name) || selecting) {
+    if (
+      !selectedProject ||
+      (manualFallback && selectedName === activeProject?.name) ||
+      isActiveProjectSelected ||
+      selecting
+    ) {
       return;
     }
     setSelecting(true);
@@ -953,6 +961,7 @@ const WorkingProjectModal: React.FC<
         activeProject={activeProject}
         selecting={selecting}
         hasUserSelectedProject={hasUserSelectedProject}
+        isActiveProjectSelected={isActiveProjectSelected}
         selectionError={selectionError}
         onSubmit={submitSelection}
         onClose={close}

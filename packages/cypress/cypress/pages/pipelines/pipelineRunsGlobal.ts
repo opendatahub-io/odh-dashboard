@@ -60,10 +60,14 @@ class PipelineRunsGlobal {
     return cy.findByTestId(`working-project-option-${name}`);
   }
 
+  findWorkingProjectSubmitButton() {
+    return cy.findByTestId('modal-submit-button');
+  }
+
   selectWorkingProject(name: string) {
     this.findWorkingProjectSelector().click();
     this.findWorkingProjectOption(name).click();
-    cy.findByTestId('modal-submit-button').click();
+    this.findWorkingProjectSubmitButton().click();
   }
 
   findSwitchProjectModal() {
