@@ -125,8 +125,13 @@ shorten a warning or fail by dropping its gap or remedy.
 | ➖ not applicable | ≤ ~120 chars | The single reason | Test-file references, artifact byte counts, repeated limitation boilerplate |
 | ❔ could not verify | ≤ ~200 chars per issue | What could not be verified and why, naming each distinct artifact once | The same link twice, or a restatement of the whole change |
 
-- On a pass, leave `details` empty and put the verdict and its single pointer
-  in the summary.
+- On a pass, put the verdict and its single pointer in the summary and leave
+  `details` empty, except one `Could not verify image evidence: <detail>` line
+  for an uninspectable extra artifact offered beside accepted proof (see
+  [Visual evidence](#4-visual-evidence)). The host reads that prefix from the
+  row.
+- A `not-applicable` row carries only its single reason, plus that same line
+  when an uninspectable extra artifact was offered.
 - Do not restate the same coverage in both Automation and Evidence depth. Say
   it once in the row that depends on it; the other row is a one-line pointer.
 
