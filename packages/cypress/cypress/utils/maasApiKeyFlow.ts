@@ -13,37 +13,62 @@ import {
 } from '../pages/modelsAsAService';
 
 const waitForMaaSSubscription = (subscriptionName: string): void => {
-  const verifySubscription = (attempt = 0): Cypress.Chainable<void> =>
-    cy.reload().then(() =>
-      cy.wait('@maasSubscriptions').then(({ response }) => {
-        expect(response?.statusCode, 'MaaS subscriptions HTTP status').to.equal(200);
-        const body = response?.body as {
-          data?: Array<{
-            subscription_id_header?: string;
-            subscription_description?: string;
-            model_refs?: unknown;
-          }>;
-        };
-        const subscription = body.data?.find(
-          (item) => item.subscription_id_header === subscriptionName,
-        );
-        if (subscription) {
-          expect(subscription.subscription_description, 'subscription description').to.be.a(
-            'string',
-          );
-          expect(subscription.model_refs, 'subscription model references').to.be.an('array');
-          return cy.wrap(undefined as void);
-        }
-        if (attempt >= 11) {
-          throw new Error(`The MaaS app did not expose subscription ${subscriptionName}`);
-        }
-        return verifySubscription(attempt + 1);
-      }),
+  const timeoutMs = 60_000;
+  const timeoutError = (): never => {
+    throw new Error(
+      `The MaaS app did not expose subscription ${subscriptionName} within ${
+        timeoutMs / 1000
+      } seconds`,
     );
+  };
+  const verifySubscription = (deadline: number): Cypress.Chainable<void> => {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      timeoutError();
+    }
+
+    return cy.reload({ timeout: remainingMs }).then(() => {
+      const responseWaitMs = deadline - Date.now();
+      if (responseWaitMs <= 0) {
+        timeoutError();
+      }
+
+      return cy
+        .wait('@maasSubscriptions', {
+          timeout: responseWaitMs,
+          requestTimeout: responseWaitMs,
+          responseTimeout: responseWaitMs,
+        })
+        .then(({ response }) => {
+          if (Date.now() >= deadline) {
+            timeoutError();
+          }
+          expect(response?.statusCode, 'MaaS subscriptions HTTP status').to.equal(200);
+          const body = response?.body as {
+            data?: Array<{
+              subscription_id_header?: string;
+              subscription_description?: string;
+              model_refs?: unknown;
+            }>;
+          };
+          const subscription = body.data?.find(
+            (item) => item.subscription_id_header === subscriptionName,
+          );
+          if (subscription) {
+            expect(subscription.subscription_description, 'subscription description').to.be.a(
+              'string',
+            );
+            expect(subscription.model_refs, 'subscription model references').to.be.an('array');
+            return cy.wrap(undefined as void);
+          }
+          return verifySubscription(deadline);
+        });
+    });
+  };
 
   cy.intercept({ method: 'GET', url: '**/maas/api/v1/subscriptions*' }).as('maasSubscriptions');
-  cy.step('Wait for the generated subscription to be available to the MaaS app');
-  verifySubscription();
+  cy.step(`Wait up to ${timeoutMs / 1000} seconds for the generated subscription to be available`);
+  cy.then(() => verifySubscription(Date.now() + timeoutMs));
 };
 
 /** Create a key for this test's subscription and verify inference with it. */

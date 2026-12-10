@@ -389,6 +389,7 @@ export const createMaaSSubscription = (
       SUBSCRIPTION_DESCRIPTION: subscriptionDescription,
       MODEL_NAME: model,
       PROJECT_NAME: project,
+      OWNER_USERS: '[]',
       ...getOwnerGroupsReplacements(
         yamlContent,
         fixtureReplacements,
@@ -421,6 +422,7 @@ export const createMaaSAuthPolicy = (
       POLICY_NAME: name,
       MODEL_NAME: model,
       PROJECT_NAME: project,
+      OWNER_USERS: '[]',
       ...getOwnerGroupsReplacements(
         yamlContent,
         fixtureReplacements,

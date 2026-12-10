@@ -27,6 +27,10 @@ import {
 } from '../../../utils/maasApiKeyFlow';
 
 const uuid = generateTestUUID();
+const clusterAdminOwnerReplacements = {
+  OWNER_GROUPS: '[]',
+  OWNER_USERS: JSON.stringify([HTPASSWD_CLUSTER_ADMIN_USER.USERNAME]),
+};
 let testResources:
   | {
       projectName: string;
@@ -66,11 +70,19 @@ describe('MaaS API keys with htpasswd cluster-admin authentication', () => {
         fixtureData.subscriptionDescription,
         projectName,
         modelName,
+        'resources/maas/MaaSSubscription.yaml',
+        clusterAdminOwnerReplacements,
       );
       checkMaaSSubscriptionState(subscriptionName, modelsAsAServiceNamespace, {
         phase: fixtureData.phase,
       });
-      createMaaSAuthPolicy(policyName, projectName, modelName);
+      createMaaSAuthPolicy(
+        policyName,
+        projectName,
+        modelName,
+        'resources/maas/MaaSAuthPolicy.yaml',
+        clusterAdminOwnerReplacements,
+      );
       checkMaaSAuthPolicyState(policyName, modelsAsAServiceNamespace, {
         phase: fixtureData.phase,
       });
