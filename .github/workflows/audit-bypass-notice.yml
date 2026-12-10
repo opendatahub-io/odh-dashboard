@@ -20,9 +20,9 @@ on:
         default: '1'
         type: string
       pull_request:
-        description: 'Optional single PR number to reconcile'
+        description: 'Optional single MERGED PR number to reconcile'
         required: false
-        type: number
+        type: string
       dry_run:
         description: 'Log actions only; post no comments'
         required: false
@@ -70,7 +70,7 @@ jobs:
           fi
 
           if [ -n "$SINGLE_PR" ]; then
-            if [[ ! "$SINGLE_PR" =~ ^[0-9]{1,7}$ ]]; then
+            if [[ ! "$SINGLE_PR" =~ ^[1-9][0-9]{0,6}$ ]]; then
               echo "::error::pull_request must be a pull request number"
               exit 1
             fi
@@ -109,18 +109,20 @@ jobs:
               dir_v=$(head -1 "$report" | sed 's/^DIR=//' | sanitize)
               count_v=$(sed -n '2p' "$report" | sed 's/^COUNT=//' | sanitize)
               if [[ ! "$dir_v" =~ ^[A-Za-z0-9._/-]{1,120}$ ]]; then
-                echo "  ignoring report with unusable DIR: $report"
+                echo "  ignoring report with unusable DIR"
                 continue
               fi
               if [[ ! "$count_v" =~ ^[0-9]{1,4}$ ]]; then
-                echo "  ignoring report with unusable COUNT: $report"
+                echo "  ignoring report with unusable COUNT"
                 continue
               fi
               advisories=$(tail -n +3 "$report" | head -n 50 | sanitize)
               {
                 printf '**%s** new production %s in `%s` not present on the base branch:\n' \
                   "$count_v" "$([ "$count_v" = "1" ] && echo advisory || echo advisories)" "$dir_v"
-                printf '\n%s\n\n' "$advisories"
+                # Literal text: audit output can contain markdown, and a link in
+                # a bot's security notice reads as repository-endorsed.
+                printf '\n```text\n%s\n```\n\n' "$advisories"
               } >> "$body"
               added=$((added + 1))
             done < <(find "$dir" -name 'report.txt' -type f -print0 2>/dev/null || true)
@@ -135,11 +137,37 @@ jobs:
             mv "$body.final" "$body"
           }
 
+          # Prints the newest successful dependency-validation run for this PR
+          # that still has a live audit-bypass artifact. Returns 1 when there is
+          # none and 2 when the API call failed.
+          find_run() {
+            local pr="$1" head_sha="$2" id live ids
+            # Newest first; a labelled-only run reports success without a
+            # bypass artifact, so walk until one has a live report.
+            if ! ids=$(gh api --method GET --paginate "repos/$REPO/actions/runs" \
+              -f head_sha="$head_sha" -f status=success -f per_page=100 \
+              --jq ".workflow_runs[] | select(.path == \".github/workflows/dependency-validation.yml\") | select(any(.pull_requests[]?; .number == $pr)) | .id"); then
+              return 2
+            fi
+            while IFS= read -r id; do
+              [ -n "$id" ] || continue
+              if ! live=$(gh api "repos/$REPO/actions/runs/$id/artifacts" --paginate \
+                --jq '[.artifacts[] | select((.name | startswith("audit-bypass-")) and (.expired | not))] | length'); then
+                return 2
+              fi
+              if [ "$live" != "0" ]; then
+                echo "$id"
+                return 0
+              fi
+            done <<< "$ids"
+            return 1
+          }
+
           # One PR per call. Returns 0 for posted or deliberately skipped, 1 for
           # a failure; the caller counts failures and keeps going so one bad PR
           # cannot strand every PR behind it in the sweep.
           handle_pr() {
-            local pr="$1" comments head_sha run_id live out body
+            local pr="$1" comments pr_state head_sha merged run_id rc out body
             if ! comments=$(gh api "repos/$REPO/issues/$pr/comments" --paginate \
               --jq ".[] | select(.user.login == \"$BOT\") | .body"); then
               echo "::error::PR #$pr: failed to read comments"
@@ -153,39 +181,40 @@ jobs:
                 ;;
             esac
 
-            if ! head_sha=$(gh api "repos/$REPO/pulls/$pr" --jq '.head.sha // ""'); then
-              echo "::error::PR #$pr: failed to read head SHA"
+            if ! pr_state=$(gh api "repos/$REPO/pulls/$pr" \
+              --jq '[(.head.sha // ""), ((.merged // false) | tostring)] | @tsv'); then
+              echo "::error::PR #$pr: failed to read the pull request"
               return 1
             fi
+            head_sha=${pr_state%%$'\t'*}
+            merged=${pr_state#*$'\t'}
             if [ -z "$head_sha" ]; then
               echo "PR #$pr: no head SHA, skipping"
               skipped=$((skipped + 1))
               return 0
             fi
-
-            # Filter by commit and status before the limit, so a PR is found no
-            # matter how many newer runs exist.
-            if ! run_id=$(gh run list --repo "$REPO" \
-              --workflow dependency-validation.yml \
-              --commit "$head_sha" \
-              --status success \
-              --json databaseId --jq '.[0].databaseId // ""'); then
-              echo "::error::PR #$pr: failed to query workflow runs"
-              return 1
-            fi
-            if [ -z "$run_id" ]; then
-              echo "PR #$pr: no successful Dependency Validation run for $head_sha, skipping"
+            # Only merged PRs get a bypass notice; a single-PR dispatch for an
+            # open or closed-unmerged PR would otherwise claim it merged.
+            if [ "$merged" != "true" ]; then
+              echo "PR #$pr: not merged, skipping"
               skipped=$((skipped + 1))
               return 0
             fi
 
-            if ! live=$(gh api "repos/$REPO/actions/runs/$run_id/artifacts" --paginate \
-              --jq '[.artifacts[] | select((.name | startswith("audit-bypass-")) and (.expired | not))] | length'); then
-              echo "::error::PR #$pr: failed to list artifacts for run $run_id"
-              return 1
-            fi
-            if [ "$live" = "0" ]; then
-              echo "PR #$pr: run $run_id has no live bypass artifact, skipping"
+            # Take the newest successful run that (a) belongs to this PR and
+            # (b) actually carries a live bypass artifact. A newer labelled-only
+            # run also reports success but has no artifact, and a run from
+            # another PR that shares the head SHA reports different findings.
+            # `if ! cmd; then rc=$?` would read the negated status, so keep the
+            # real exit code: 2 means the API failed and must not look like a
+            # deliberate skip.
+            run_id=$(find_run "$pr" "$head_sha") && rc=0 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              if [ "$rc" -eq 2 ]; then
+                echo "::error::PR #$pr: failed to query workflow runs or artifacts"
+                return 1
+              fi
+              echo "PR #$pr: no successful run with a live bypass artifact for $head_sha, skipping"
               skipped=$((skipped + 1))
               return 0
             fi
@@ -206,7 +235,7 @@ jobs:
               return 0
             fi
 
-            if [ "$DRY_RUN" = "true" ]; then
+            if [ "${DRY_RUN:-false}" = "true" ]; then
               echo "PR #$pr: would post bypass notice (dry run)"
             elif ! gh pr comment "$pr" --repo "$REPO" --body-file "$body" >/dev/null; then
               echo "::error::PR #$pr: failed to post bypass notice"

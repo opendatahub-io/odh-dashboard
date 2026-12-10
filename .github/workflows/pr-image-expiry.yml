@@ -23,7 +23,7 @@ on:
       pull_request:
         description: 'Optional single CLOSED PR number to label (backfill only)'
         required: false
-        type: number
+        type: string
 
 permissions:
   contents: read
@@ -99,7 +99,7 @@ jobs:
           fi
 
           if [ -n "$SINGLE_PR" ]; then
-            if [[ ! "$SINGLE_PR" =~ ^[0-9]{1,7}$ ]]; then
+            if [[ ! "$SINGLE_PR" =~ ^[1-9][0-9]{0,6}$ ]]; then
               echo "::error::pull_request must be a pull request number"
               exit 1
             fi
@@ -143,7 +143,9 @@ jobs:
             # treating every failure as absent would hide expired credentials
             # and Quay outages until the PR left the lookback window.
             if ! crane manifest "$ref" > "$errfile" 2>&1; then
-              err=$(cat "$errfile")
+              # Registry diagnostics are untrusted text: strip control characters
+              # and newlines so they cannot inject a runner command.
+              err=$(tr -d '\000-\010\013-\037' < "$errfile" | tr '\n' ' ' | cut -c1-300)
               case "$err" in
                 *MANIFEST_UNKNOWN*|*NAME_UNKNOWN*|*" 404 "*|*"not found"*)
                   echo "PR #$pr: no image $ref, skipping"
