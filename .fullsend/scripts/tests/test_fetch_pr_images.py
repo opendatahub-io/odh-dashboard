@@ -249,6 +249,43 @@ class ExtractTests(unittest.TestCase):
             ["https://example.test/x.png"],
         )
 
+    def test_pr_template_instructions_comment_is_not_media(self):
+        # The PR template ships a large `<!-- Instructions ... -->` block in
+        # every description. A link pasted inside it is invisible to a reader,
+        # so it must never become an image candidate. Inject a real-looking
+        # attachment into the block and confirm only the visible image counts.
+        template = (ROOT / ".github/pull_request_template.md").read_text(encoding="utf-8")
+        marker = "<!-- Instructions"
+        start = template.index(marker)
+        insert_at = template.index("\n", start) + 1
+        hidden = "![hidden](%shidden)\n" % ATTACHMENT
+        body = template[:insert_at] + hidden + template[insert_at:]
+        body += "\n## Evidence\n\n![shown](%sshown)\n" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_media_inside_an_html_comment_is_not_extracted(self):
+        body = (
+            "<!-- template boilerplate: ![x](%sdead) "
+            "https://github.com/user-attachments/assets/deadurl -->\n"
+            "![real](%slive)" % (ATTACHMENT, ATTACHMENT)
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "live"],
+        )
+
+    def test_unterminated_html_comment_hides_the_rest(self):
+        # An unterminated `<!--` comments out the remainder in a browser, so a
+        # URL after it cannot be evidence either.
+        body = "![shown](%sshown)\n<!-- oops ![x](%sdead)" % (ATTACHMENT, ATTACHMENT)
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
     def test_captions_drop_control_characters(self):
         media = images.extract_media("![bad\x00\x1b caption](%sx)" % ATTACHMENT)
         self.assertEqual(media[0].caption, "bad caption")
@@ -289,15 +326,6 @@ class AllowlistTests(unittest.TestCase):
         self.assertTrue(images.url_allowed(base + "shot.png?raw=true"), "query tolerated")
         for name in ("index.html", "app.ts", "archive.tar.gz", "no-suffix", "shot.webp"):
             self.assertFalse(images.url_allowed(base + name), name)
-
-    def test_loggable_url_survives_malformed_input(self):
-        self.assertEqual(images._loggable("https://["), "<malformed-url>")
-
-    def test_loggable_url_drops_signed_query(self):
-        self.assertEqual(
-            images._loggable("https://private-user-images.githubusercontent.com/1/x.png?jwt=abc#f"),
-            "https://private-user-images.githubusercontent.com/1/x.png",
-        )
 
     def test_rejected_urls(self):
         for url in (
@@ -601,6 +629,40 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(len(result.manifest["videos"]), 1)
         self.assertEqual(len(result.manifest["images"]), 1)
 
+    def test_html_comment_media_is_not_captured_or_counted(self):
+        # A dead link hidden in the template comment must not consume an
+        # attempt or a candidate slot, so the visible image is fetched and no
+        # skip is reported.
+        body = (
+            "<!-- Instructions\n"
+            "![dead](https://github.com/user-attachments/assets/8f74dbf4-dead)\n"
+            "-->\n"
+            "![shot](%sshown)" % ATTACHMENT
+        )
+        result = self.capture(body, mapping={ATTACHMENT + "shown": png_bytes()})
+        self.assertEqual(self.calls, [ATTACHMENT + "shown"])
+        self.assertEqual(
+            [e["source_url"] for e in result.manifest["images"]],
+            [ATTACHMENT + "shown"],
+        )
+        self.assertEqual(result.manifest["skipped"], [])
+
+    def test_skipped_entries_carry_stable_label_and_position(self):
+        body = "![a](%sa)![dead](%sdead)![c](%sc)" % (ATTACHMENT, ATTACHMENT, ATTACHMENT)
+        result = self.capture(
+            body,
+            mapping={ATTACHMENT + "a": png_bytes(), ATTACHMENT + "c": png_bytes()},
+            fails=[ATTACHMENT + "dead"],
+        )
+        skipped = result.manifest["skipped"]
+        self.assertEqual(len(skipped), 1)
+        self.assertEqual(skipped[0]["label"], "Attachment 2")
+        self.assertEqual(skipped[0]["position"], 2)
+        self.assertEqual(skipped[0]["url"], ATTACHMENT + "dead")
+        # Captured artifacts keep their body position even when one between
+        # them was skipped, so a position always names the author's ordering.
+        self.assertEqual([e["position"] for e in result.manifest["images"]], [1, 3])
+
     def test_unsupported_still_reports_not_a_supported_image(self):
         result = self.capture(
             "![x](%sx)" % ATTACHMENT, mapping={ATTACHMENT + "x": b"<svg/>"}
@@ -610,12 +672,22 @@ class CaptureTests(unittest.TestCase):
             result.manifest["skipped"][0]["reason"], "not-a-supported-image"
         )
 
-    def test_default_image_limit_is_twelve(self):
-        self.assertEqual(images.Limits().max_images, 12)
-        body = "".join("![s%d](%si%d)" % (i, ATTACHMENT, i) for i in range(14))
+    def test_default_image_limit_captures_more_than_twelve(self):
+        self.assertEqual(images.Limits().max_images, 32)
+        # The byte budget, not the count, is the real bound: a body with more
+        # than the old 12-image cap captures every screenshot that fits.
+        body = "".join("![s%d](%si%d)" % (i, ATTACHMENT, i) for i in range(20))
         result = self.capture(body)
-        self.assertEqual(len(result.manifest["images"]), 12)
-        self.assertEqual([e["reason"] for e in result.manifest["skipped"]], ["image-limit"] * 2)
+        self.assertEqual(len(result.manifest["images"]), 20)
+        self.assertEqual(result.manifest["skipped"], [])
+
+    def test_image_count_limit_still_bounds_pathological_bodies(self):
+        body = "".join("![s%d](%si%d)" % (i, ATTACHMENT, i) for i in range(40))
+        result = self.capture(body)
+        self.assertEqual(len(result.manifest["images"]), 32)
+        self.assertEqual(
+            [e["reason"] for e in result.manifest["skipped"]], ["image-limit"] * 8
+        )
 
     def test_failed_attempts_consume_attempt_budget(self):
         body = "".join("![s%d](%si%d)" % (i, ATTACHMENT, i) for i in range(5))
@@ -932,10 +1004,14 @@ class MainLoggingTests(unittest.TestCase):
                 )
             logged = buffer.getvalue()
             self.assertEqual(rc, 0)
-            self.assertIn("private-user-images.githubusercontent.com/1/x.png", logged)
+            # The aggregated notice cites the stable label, not the raw URL, so
+            # a signed query can never reach the log.
+            self.assertIn("Attachment 1 (http-404)", logged)
+            self.assertNotIn("private-user-images.githubusercontent.com/1/x.png", logged)
             self.assertNotIn("SECRETSIGNEDTOKEN", logged)
             manifest = json.loads((Path(out) / "pr-images.json").read_text())
             self.assertEqual(manifest["skipped"][0]["url"], signed)
+            self.assertEqual(manifest["skipped"][0]["label"], "Attachment 1")
 
     def test_malformed_url_does_not_abort_notices(self):
         with tempfile.TemporaryDirectory() as out:
@@ -946,7 +1022,9 @@ class MainLoggingTests(unittest.TestCase):
                 )
             logged = buffer.getvalue()
         self.assertEqual(rc, 0)
-        self.assertIn("<malformed-url>", logged)
+        # A malformed URL still produces a skip notice; it is cited by label so
+        # logging never re-parses the broken URL.
+        self.assertIn("Attachment 1 (host-not-allowlisted)", logged)
 
     def test_workflow_safe_strips_control_and_escapes(self):
         self.assertEqual(
@@ -968,6 +1046,23 @@ class MainLoggingTests(unittest.TestCase):
         # the workflow-command escape still neutralizes the percent.
         self.assertNotIn("\n::error::pwned", logged)
         self.assertIn("boom ::error::pwned%25", logged)
+
+    def test_skip_notices_aggregate_into_one_line(self):
+        with tempfile.TemporaryDirectory() as out:
+            buffer = io.StringIO()
+            with unittest.mock.patch.object(
+                images, "fetch_media", side_effect=RuntimeError("http-404")
+            ), contextlib.redirect_stdout(buffer):
+                rc = images.main(
+                    ["--body", "![a](%sa)![b](%sb)" % (ATTACHMENT, ATTACHMENT),
+                     "--out-dir", out]
+                )
+            logged = buffer.getvalue()
+        self.assertEqual(rc, 0)
+        notices = [line for line in logged.splitlines() if line.startswith("::notice::")]
+        self.assertEqual(len(notices), 1)
+        self.assertIn("Attachment 1 (http-404)", notices[0])
+        self.assertIn("Attachment 2 (http-404)", notices[0])
 
 
 if __name__ == "__main__":

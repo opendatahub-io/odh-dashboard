@@ -1161,10 +1161,6 @@ for _dim_id, _entry in DIMENSION_REGISTRY.items():
     for _check_id, _check_label in _entry.get("checks") or []:
         CHECK_REGISTRY.setdefault(_check_id, {"label": _check_label, "owner": _dim_id})
 
-# Image-limitation details the personas write; collected from the retained rows
-# after reconciliation (see reconcile_readiness_checks).
-IMAGE_LIMIT_PREFIX = "Could not verify image evidence:"
-
 def dimension_label(dim_id):
     """Human-facing name for a registry id or declared sub-check id."""
     if not isinstance(dim_id, str) or not dim_id:
@@ -1573,14 +1569,10 @@ def reconcile_readiness_checks(result, producers, ran_ids, inspected):
 
     kept = [row for _, row in sorted(enumerate(kept), key=sort_key)]
 
-    # Image-evidence limits belong to the retained rows: a dropped duplicate or
-    # a conflicting row has no trustworthy details, so the notes are collected
-    # here, after reconciliation, rather than from the pre-reconciliation side
-    # file where a discarded row's limitation would still reach the audit.
-    for row in kept:
-        for detail in row.get("details") or []:
-            if isinstance(detail, str) and detail.startswith(IMAGE_LIMIT_PREFIX):
-                add_limit(inspected, detail)
+    # Image-evidence limits stay on the retained rows' `details` and are
+    # rendered once, in the Checks table. Copying them into
+    # inspected.could_not_verify duplicated every line between the check row
+    # and the "Could not verify" list, so it is deliberately not done here.
 
     if kept or "checks" in result:
         result["checks"] = kept
@@ -4254,15 +4246,16 @@ COUNTS
     echo "PASS a discarded row's image limitation stays out of the evidence audit"
   fi
 
-  # A retained row's image limitation is still published, proving the notes are
-  # collected from the reconciled rows rather than dropped altogether.
+  # A retained row's image limitation is published exactly once: it stays in
+  # the Visual evidence row's details and is not duplicated into the evidence
+  # audit's "Could not verify" list.
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the change.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the change.\",\"details\":[\"Could not verify image evidence: the recording was not inspectable.\"]}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-retained-image.json"
   transform_review_result "${tmp}/multi-check-retained-image.json" > "${tmp}/multi-check-retained-image-out.json"
-  if ! jq -e '.action == "approve" and ((.inspected.could_not_verify // []) | index("Could not verify image evidence: the recording was not inspectable."))' "${tmp}/multi-check-retained-image-out.json" >/dev/null; then
-    echo "FAIL multi-check-retained-image: a retained row's image limitation was not recorded" >&2
+  if ! jq -e '.action == "approve" and ([.checks[] | select(.id == "test-impact-visual") | .details[]] | index("Could not verify image evidence: the recording was not inspectable.")) and (((.inspected.could_not_verify // []) | index("Could not verify image evidence: the recording was not inspectable.")) | not)' "${tmp}/multi-check-retained-image-out.json" >/dev/null; then
+    echo "FAIL multi-check-retained-image: a retained row's image limitation must stay in details and out of the audit" >&2
     fail=1
   else
-    echo "PASS a retained row's image limitation is recorded from the reconciled row"
+    echo "PASS a retained row's image limitation is published once, in the row details"
   fi
 
   # A single valid failing row is not a duplicate and must still gate.
@@ -5582,9 +5575,11 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
        and .producers.challenger == {"status": "skipped", "reason": "no findings to adjudicate"}
        and (.producers.dispatched | index("correctness") and index("rating") and index("product-ask-review") and index("test-impact-review"))
        and ([.producers.skipped[] | select(.id == "rbac-review")][0].reason == "no findings or not selected")
-       and (.inspected.could_not_verify | index("Could not verify image evidence: the screenshot was not available."))' \
+       and ([.checks[] | select(.id == "test-impact-visual") | .details[]] | index("Could not verify image evidence: the screenshot was not available."))
+       and (((.inspected.could_not_verify // []) | index("Could not verify image evidence: the screenshot was not available.")) | not)' \
       '^Skipped — no findings to adjudicate\.$' \
       '^\| Test: Automation \| ✅ pass \|' \
+      '^\| Test: Visual evidence \| ✅ pass \|.*Could not verify image evidence: the screenshot was not available\.' \
       '^\| PR description: Evidence \| ✅ pass \|' \
       '^\| RBAC \| findings \| ➖ \| no findings or not selected \|' \
       '^\| Jira \| context \| ⚪ \| no issue key \|' \

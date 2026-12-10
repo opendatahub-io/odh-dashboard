@@ -416,9 +416,14 @@ GitHub.
   `Video 1`, ...) and its body order in `position`, so reviewers cite
   `[Image 1](source_url)` instead of a UUID; animated GIFs are kept and carry
   a frame count, and a recording is catalogued in the manifest's `videos`
-  list by container and declared size without being downloaded. Every
-  failure is a skip reason or a warning, never a failed review. The
-  limits are environment overrides read by
+  list by container and declared size without being downloaded. HTML comments
+  (such as the PR template's `<!-- Instructions ... -->` block) are stripped
+  before extraction, so an invisible link cannot consume an image or attempt
+  slot; skipped attachments carry an `Attachment N` label and are reported in
+  one aggregated line per review, not once per image. Every failure is a skip
+  reason or a warning, never a failed review. The image-count cap is loose
+  (32) and the total-byte cap (24 MiB) is the real bound. The limits are
+  environment overrides read by
   [`fetch_pr_images.py`](scripts/fetch_pr_images.py): `REVIEW_PR_IMAGES_MAX`,
   `REVIEW_PR_IMAGE_MAX_BYTES`, `REVIEW_PR_IMAGES_MAX_BYTES`,
   `REVIEW_PR_IMAGE_MAX_DIMENSION`, `REVIEW_PR_IMAGE_MAX_PIXELS`,

@@ -137,9 +137,12 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 @dataclass
 class Limits:
-    # 12 covers the before/after tables seen in real PRs (largest legitimate
-    # sets were 14, 12, 10); the total-byte cap is the real bound.
-    max_images: int = 12
+    # Count cap is deliberately loose: the 24 MiB total-byte cap is the real
+    # bound, so a body with dozens of screenshots captures everything that fits
+    # instead of stopping at the first twelve. 32 leaves headroom over the
+    # largest legitimate evidence sets (14 before/after images) without
+    # letting a pathological body drive unbounded fetches on its own.
+    max_images: int = 32
     max_image_bytes: int = 8 * 1024 * 1024
     max_total_bytes: int = 24 * 1024 * 1024
     max_dimension: int = 8192
@@ -148,8 +151,9 @@ class Limits:
     # Independent fetch-attempt budget. Rejected, failed, or unsupported
     # images still cost a request, so cap attempts separately from the
     # accepted-image count; this bounds work when a PR carries many stale or
-    # unusable links.
-    max_attempts: int = 24
+    # unusable links. Kept above max_images so a few dead links cannot crowd
+    # out live evidence before the byte budget applies.
+    max_attempts: int = 40
     # Wall-clock ceiling for the whole capture. pre-review.sh waits on this
     # step, so it must fail open promptly instead of serializing timeouts.
     capture_timeout: float = 120.0
@@ -232,8 +236,43 @@ def _comment_context(raw: str) -> str:
     return _single_line(raw, limit=2000)
 
 
+def _strip_html_comments(text: str) -> str:
+    """Remove HTML comments so non-rendered template markup is not evidence.
+
+    A PR template ships a large ``<!-- Instructions ... -->`` block in every
+    description. GitHub never renders it, so a URL or image pasted inside the
+    block is invisible to a human reader; capturing it would spend an image or
+    attempt slot, and if the hidden file were a valid image it would be labelled
+    and credited as visual proof. Comments are removed before extraction so
+    their contents are never candidates. A scanner, not a regex, keeps the work
+    linear: an unterminated ``<!--`` hides the rest of the body in a browser,
+    so the remainder is dropped as well.
+    """
+    if "<!--" not in text:
+        return text
+    parts = []
+    position = 0
+    while True:
+        start = text.find("<!--", position)
+        if start == -1:
+            parts.append(text[position:])
+            break
+        parts.append(text[position:start])
+        end = text.find("-->", start + 4)
+        if end == -1:
+            # Unterminated comment: the browser renders nothing after it.
+            break
+        position = end + 3
+    return "".join(parts)
+
+
 def extract_media(text: str, origin: str = "body") -> list:
-    """Return attached images in document order, deduplicated by URL."""
+    """Return attached images in document order, deduplicated by URL.
+
+    Media inside HTML comments is ignored: those bytes never render in the PR
+    body, so they cannot be evidence and must not consume the capture budget.
+    """
+    text = _strip_html_comments(text or "")
     if not text:
         return []
 
@@ -538,22 +577,6 @@ class _ValidatingRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _loggable(url: str) -> str:
-    """URL for logs. Drops query/fragment, which can carry signed tokens
-    (`private-user-images` URLs embed `?jwt=`). The manifest keeps the full
-    URL because it is the join key back to the PR body.
-
-    Malformed URLs (`https://[`) raise from ``urlsplit``; logging runs outside
-    the capture fail-open handler, so fall back to a constant rather than let a
-    bad link abort the remaining notices.
-    """
-    try:
-        parts = urllib.parse.urlsplit(url)
-    except ValueError:
-        return "<malformed-url>"
-    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
-
-
 def _workflow_safe(text) -> str:
     """Escape a value for an Actions workflow command (`::notice::`,
     `::warning::`).
@@ -759,30 +782,39 @@ def capture(
     image_dir.mkdir(parents=True, exist_ok=True)
     files = []
     total_bytes = 0
-    index = 0
-    # Order in the PR body across every catalogued artifact. A reviewer can
-    # point at "the second attachment" without decoding a UUID, and the label
-    # is stable because it follows the author's own ordering.
-    position = 0
+    image_count = 0
+    # Every candidate is numbered by its order in the PR body. A skipped
+    # attachment keeps the same stable handle it would have had if captured, so
+    # a reviewer can point at "the second attachment" without decoding a UUID,
+    # and the label follows the author's own ordering.
     attempts = 0
     if deadline is None:
         deadline = time.monotonic() + limits.capture_timeout
 
-    def skip(item: Media, reason: str) -> None:
-        # Reasons can carry exception text; keep the manifest single-line.
-        manifest["skipped"].append({"url": item.url, "reason": _single_line(reason)})
+    def skip(item: Media, reason: str, position: int) -> None:
+        # Reasons can carry exception text; keep the manifest single-line. The
+        # label/position let a skip be cited like any other artifact instead of
+        # falling back to the raw UUID the persona forbids.
+        entry = {
+            "label": "Attachment {}".format(position),
+            "position": position,
+            "url": item.url,
+            "reason": _single_line(reason),
+        }
+        if item.caption:
+            entry["caption"] = item.caption
+        manifest["skipped"].append(entry)
 
-    def record_video(item: Media, container: str, total_bytes=None, sha256=None) -> None:
+    def record_video(item: Media, container: str, position: int,
+                     total_bytes=None, sha256=None) -> None:
         # A video is catalogued for the reviewer, never stored: its frames are
         # not inspectable here, but "the author attached a recording" is a fact
         # the review must be able to state instead of implying nothing arrived.
-        nonlocal position
-        index = len(manifest["videos"]) + 1
-        position += 1
+        video_index = len(manifest["videos"]) + 1
         entry = {
-            "label": "Video {}".format(index),
+            "label": "Video {}".format(video_index),
             "position": position,
-            "index": index,
+            "index": video_index,
             "source_url": item.url,
             "caption": item.caption,
             "origin": item.origin,
@@ -798,48 +830,51 @@ def capture(
             entry["source_context"] = item.context
         manifest["videos"].append(entry)
 
+    # The candidate being processed, kept as (item, position) so the hard-stop
+    # handler can name it atomically instead of via a second variable that could
+    # drift if the alarm fires between two assignments.
     current = None
     try:
-        for item in ordered:
-            current = item
-            if index >= limits.max_images:
-                skip(item, "image-limit")
+        for position, item in enumerate(ordered, 1):
+            current = (item, position)
+            if image_count >= limits.max_images:
+                skip(item, "image-limit", position)
                 continue
             if time.monotonic() >= deadline:
                 # Global capture deadline: stop starting fetches so a slow or
                 # hostile PR cannot hold pre-review.sh open past its budget.
-                skip(item, "capture-deadline")
+                skip(item, "capture-deadline", position)
                 continue
             if attempts >= limits.max_attempts:
                 # Attempt budget counts every request, including ones that fail or
                 # are rejected after download, so a PR full of dead links cannot
                 # trigger unbounded sequential fetches.
-                skip(item, "attempt-limit")
+                skip(item, "attempt-limit", position)
                 continue
             if total_bytes >= limits.max_total_bytes:
                 # Accepted bytes already fill the budget; do not download more.
-                skip(item, "total-bytes-limit")
+                skip(item, "total-bytes-limit", position)
                 continue
             if not url_allowed(item.url):
-                skip(item, "host-not-allowlisted")
+                skip(item, "host-not-allowlisted", position)
                 continue
             attempts += 1
             try:
                 data = fetch(item.url)
             except _VideoDetected as video:
                 # The probe stopped the download early; no bytes are kept.
-                record_video(item, video.container, video.total_bytes)
+                record_video(item, video.container, position, total_bytes=video.total_bytes)
                 current = None
                 continue
             except Exception as error:  # noqa: BLE001 - fail open on any fetch problem
-                skip(item, str(error))
+                skip(item, str(error), position)
                 continue
 
             if len(data) > limits.max_image_bytes:
-                skip(item, "image-too-large")
+                skip(item, "image-too-large", position)
                 continue
             if total_bytes + len(data) > limits.max_total_bytes:
-                skip(item, "total-bytes-limit")
+                skip(item, "total-bytes-limit", position)
                 continue
             sniffed = sniff_image(data)
             if not sniffed:
@@ -848,24 +883,24 @@ def capture(
                     record_video(
                         item,
                         container,
+                        position,
                         total_bytes=len(data),
                         sha256=hashlib.sha256(data).hexdigest(),
                     )
                     current = None
                     continue
-                skip(item, "not-a-supported-image")
+                skip(item, "not-a-supported-image", position)
                 continue
             extension, width, height, animated = sniffed
             if width > limits.max_dimension or height > limits.max_dimension:
-                skip(item, "dimension-limit")
+                skip(item, "dimension-limit", position)
                 continue
             if width * height > limits.max_pixels:
-                skip(item, "pixel-limit")
+                skip(item, "pixel-limit", position)
                 continue
 
-            index += 1
-            position += 1
-            name = "{}{}.{}".format(IMAGE_PREFIX, index, extension)
+            image_count += 1
+            name = "{}{}.{}".format(IMAGE_PREFIX, image_count, extension)
             path = image_dir / name
             path.write_bytes(data)
             files.append(path)
@@ -873,9 +908,9 @@ def capture(
             entry = {
                 # Stable, human-readable handle for the reviewer. The UUID in
                 # the URL is not something a person can say aloud or search.
-                "label": "Image {}".format(index),
+                "label": "Image {}".format(image_count),
                 "position": position,
-                "index": index,
+                "index": image_count,
                 "path": name,
                 "source_url": item.url,
                 "caption": item.caption,
@@ -899,7 +934,8 @@ def capture(
         # The hard stop fires mid-download. Keep everything captured so far and
         # record why the set is incomplete instead of discarding the capture.
         if current is not None:
-            skip(current, "capture-hard-timeout")
+            item, position = current
+            skip(item, "capture-hard-timeout", position)
         manifest["limitations"].append("capture-hard-timeout")
         warning_lines.append(
             "PR image capture hit its hard timeout; images may be missing"
@@ -1115,9 +1151,15 @@ def _self_test() -> int:
           == ["https://raw.githubusercontent.com/o/r/main/shot.png?raw=true"])
     check("extract: unterminated bracket run stays bounded",
           extract_media("![" * 5000) == [])
-    check("log line drops signed query", "jwt=" not in _loggable(
-        "https://private-user-images.githubusercontent.com/1/x.png?jwt=abc"
-    ))
+    check("extract: media inside an HTML comment is ignored",
+          extract_media(
+              "<!-- Instructions\n![hidden](https://github.com/user-attachments/assets/h)\n-->"
+          ) == [])
+    check("extract: media outside an HTML comment is kept",
+          [item.url for item in extract_media(
+              "<!-- hide ![a](https://github.com/user-attachments/assets/h) -->"
+              "![shown](https://github.com/user-attachments/assets/s)"
+          )] == ["https://github.com/user-attachments/assets/s"])
     check("media request carries no credentials", all(
         "Authorization" not in _request_for(url).headers
         for url in (
@@ -1240,11 +1282,20 @@ def main(argv=None) -> int:
             len(manifest["skipped"]),
         )
     )
-    for entry in manifest["skipped"]:
-        print(
-            "::notice::PR image skipped: {} ({})".format(
-                _workflow_safe(_loggable(entry["url"])),
+    if manifest["skipped"]:
+        # One aggregated notice per capture: per-image lines turned into dozens
+        # of identical "could not verify" rows across a review's stickies. Cite
+        # each skipped attachment by its stable label, never the raw UUID URL.
+        skipped_items = "; ".join(
+            "{} ({})".format(
+                _workflow_safe(entry["label"]),
                 _workflow_safe(entry["reason"]),
+            )
+            for entry in manifest["skipped"]
+        )
+        print(
+            "::notice::PR images skipped ({}): {}".format(
+                len(manifest["skipped"]), skipped_items
             )
         )
     for warning in result.warnings:
