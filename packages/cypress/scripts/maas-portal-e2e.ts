@@ -126,7 +126,11 @@ const setupClusterAccess = (variables: TestVariables): NodeJS.ProcessEnv => {
   const environment = { ...process.env, KUBECONFIG: kubeconfig };
   try {
     const server =
-      process.env.OC_SERVER || process.env.OCP_API_URL || variables.OCP_API_URL?.trim() || '';
+      process.env.OC_SERVER ||
+      process.env.CYPRESS_OC_SERVER ||
+      process.env.OCP_API_URL ||
+      variables.OCP_API_URL?.trim() ||
+      '';
 
     const admin = variables.OCP_ADMIN_USER;
     const username = admin?.USERNAME || process.env.ADMIN_USER_USERNAME || '';
