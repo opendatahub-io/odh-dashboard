@@ -56,8 +56,8 @@ Rules for every side file:
 | `challenger.json` | `{"as_raised": [finding], "adjudicated": [finding + "challenger_action" + "challenger_reason" + optional "merged_into"]}` | Producers table, challenger audit, Justified section |
 | `rating.json` | `{"risk": {"level", "why"}, "confidence": {"level", "why"}, "change_summary": string}` | Signal table, verdict policy, change summary |
 | `product-ask-review.json` | `{"product_ask": {...}}` | Product ask section |
-| `test-impact-review.json` | `{"check": {"id": "test-impact", "status", "summary", "details"}}` | Checks table and verdict policy |
-| `pr-description-review.json` | `{"check": {"id": "pr-description", "status", "summary", "details"}}` | Checks table and verdict policy |
+| `test-impact-review.json` | `{"checks": [{"id": "test-impact-automation"\|"test-impact-efficiency"\|"test-impact-evidence"\|"test-impact-visual", "status", "summary", "details"}]}` | Checks table (one row per aspect) and verdict policy |
+| `pr-description-review.json` | `{"checks": [{"id": "pr-description-problem"\|"pr-description-solution"\|"pr-description-evidence", "status", "summary", "details"}]}` | Checks table (one row per aspect) and verdict policy |
 
 Field details:
 
@@ -79,6 +79,15 @@ Field details:
   `rating.json` because the rating persona runs on every review.
 - `risk.level` is `low`, `medium`, `high` or `critical`; `confidence.level`
   is `low`, `medium` or `high`. Each `why` is one or two sentences.
+- A check persona writes `checks[]`, one object per registry-declared
+  sub-check id (`checks[]` in its `dimensions.json` row), and returns exactly
+  one object per declared id. The host flattens them into one Checks-table
+  row each, labelled from the registry; it drops an undeclared id and floors a
+  declared id the persona omitted to `could-not-verify`. A single-check
+  persona may still write one `{"check": {...}}` object, which is treated as a
+  one-element array. Each object must carry its registry-declared `id`; any
+  `label` it writes is ignored, because the host labels every row from the
+  registry.
 - `check.status` is `pass`, `fail`, `warning`, `not-applicable` or
   `could-not-verify`.
 - `product_ask` keeps the shape the `product-ask-review` skill defines

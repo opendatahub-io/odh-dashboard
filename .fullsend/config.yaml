@@ -61,14 +61,14 @@ agents:
           # Copies a staged file into its answer and picks a category for
           # each entry; no other judgement.
           host-findings: openai/gpt-6-luna
-    # Pin the built-in fix agent to the agents v0.58.0 release (8f5ebd4a),
+    # Pin the built-in fix agent to the agents v0.59.0 release (0dd8e37b),
     # matching the Fullsend version in .github/workflows/fullsend.yaml. Without
     # this entry fix tracks fullsend-ai/agents@main. fix.yaml's relative
     # scripts, skills and schema resolve against this URL, so this pins the
     # whole agent. To move it, edit the URL to the next release's commit and
     # hash; a bare `fullsend agent update fix` re-resolves to main.
     - name: fix
-      source: https://raw.githubusercontent.com/fullsend-ai/agents/8f5ebd4ad8021d6d593e1f692e81bb22ce2549da/harness/fix.yaml#sha256=c4e9e2299cbbf11f27c99c75fc0f314e917a602f8126febe0c1ff040de8b6eb3
+      source: https://raw.githubusercontent.com/fullsend-ai/agents/0dd8e37b7d97dad1fb011c045fcbddfbe063f36d/harness/fix.yaml#sha256=e555d73d0bb7388d8811c7446b58d95cd50923d33406de4b4837867e6792b24a
 allowed_remote_resources:
     - https://raw.githubusercontent.com/fullsend-ai/fullsend/
     - https://raw.githubusercontent.com/fullsend-ai/agents/
