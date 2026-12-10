@@ -488,10 +488,12 @@ components:
     UpdateConnectionRequest:
       type: object
       minProperties: 1
+      additionalProperties: false
       description: |
         Partial update for a data connection. Omitted fields are left unchanged.
         Set `description` to `null` to remove it. Credential values are written to
-        the secret referenced by the connection.
+        the secret referenced by the connection. Unknown fields, such as the
+        immutable connection type or project, are rejected.
       properties:
         name:
           type: string

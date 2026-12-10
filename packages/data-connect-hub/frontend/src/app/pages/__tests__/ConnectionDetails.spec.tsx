@@ -705,8 +705,10 @@ describe('ConnectionDetails', () => {
     await user.hover(editItem);
     expect(screen.getByText('Wait for verification to finish before editing.')).toBeTruthy();
 
-    resolveVerification();
-    await Promise.resolve();
+    await act(async () => {
+      resolveVerification();
+      await Promise.resolve();
+    });
   });
 
   it('does not refresh a connection after the details page unmounts', async () => {

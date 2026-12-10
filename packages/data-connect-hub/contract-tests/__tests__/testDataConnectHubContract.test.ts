@@ -196,6 +196,41 @@ describe('Data Connect Hub BFF Contract Tests', () => {
       }
     });
 
+    it('should reject an update that only sets an immutable field', async () => {
+      const result = await apiClient.patch(
+        `/api/v1/connections/${connectionId}?namespace=default`,
+        // eslint-disable-next-line camelcase
+        { data_connection_type_id: '550e8400-e29b-41d4-a716-446655440003' },
+      );
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          bffSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
+    });
+
+    it('should reject an update that includes an unknown field with a valid one', async () => {
+      const result = await apiClient.patch(
+        `/api/v1/connections/${connectionId}?namespace=default`,
+        { name: 'warehouse-renamed', unknownField: 'value' },
+      );
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          bffSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
+    });
+
     it('should return not found for an unknown connection', async () => {
       const result = await apiClient.get(
         `/api/v1/connections/${unknownResourceId}?namespace=default`,
