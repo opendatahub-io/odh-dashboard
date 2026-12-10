@@ -30,8 +30,10 @@ import {
   cleanupHardwareProfiles,
   createCleanHardwareProfile,
 } from '../../../../utils/oc_commands/hardwareProfiles';
-import { cleanupTemplates } from '../../../../utils/oc_commands/templates';
-import { createCustomResource } from '../../../../utils/oc_commands/customResources';
+import {
+  cleanupTemplates,
+  ensureServingRuntimeTemplate,
+} from '../../../../utils/oc_commands/templates';
 import { generateTestUUID } from '../../../../utils/uuidGenerator';
 import { skipOnArm } from '../../../../utils/skipUtils';
 
@@ -44,10 +46,10 @@ let modelFilePath: string;
 let tolerationValue: string;
 let modelFormat: string;
 let servingRuntime: string;
+let servingRuntimeName: string | undefined;
 let isS390x: boolean;
 const awsBucket = 'BUCKET_3' as const;
 const projectUuid = generateTestUUID();
-const applicationNamespace: string = Cypress.env('APPLICATIONS_NAMESPACE');
 
 describe('ModelServing - tolerations tests', () => {
   skipOnArm();
@@ -73,18 +75,12 @@ describe('ModelServing - tolerations tests', () => {
       cy.log(`Loaded project name: ${projectName}`);
       createCleanHardwareProfile(testData.resourceYamlPath);
 
-      const { servingRuntimeName, servingRuntimeYamlPath } = testData;
-      if (isS390x && servingRuntimeName && servingRuntimeYamlPath) {
+      if (isS390x && testData.servingRuntimeName && testData.servingRuntimeYamlPath) {
+        servingRuntimeName = `${testData.servingRuntimeName}-${projectUuid}`;
         cy.log(`Creating ServingRuntime for s390x: ${servingRuntimeName}`);
         // Clean up any existing Template/ServingRuntime (fail setup if stale ones can't be
         // removed) then apply fresh via Template resource.
-        cleanupTemplates(servingRuntimeName, { failOnError: true }).then(() => {
-          createCustomResource(applicationNamespace, servingRuntimeYamlPath).then((result) => {
-            if (result.exitCode !== 0) {
-              throw new Error(`Failed to create ServingRuntime template: ${result.stderr}`);
-            }
-          });
-        });
+        ensureServingRuntimeTemplate(servingRuntimeName, testData.servingRuntimeYamlPath);
       }
 
       // Provision project with data connection (also handles project create/clean)
@@ -114,9 +110,9 @@ describe('ModelServing - tolerations tests', () => {
       if (data.clusterRole) {
         removeClusterRoleFromUser(data.clusterRole, contributor, projectName);
       }
-      if (isS390x && data.servingRuntimeName) {
-        cy.log(`Cleaning up ServingRuntime: ${data.servingRuntimeName}`);
-        cleanupTemplates(data.servingRuntimeName);
+      if (isS390x && servingRuntimeName) {
+        cy.log(`Cleaning up ServingRuntime: ${servingRuntimeName}`);
+        cleanupTemplates(servingRuntimeName);
       }
       // Delete provisioned Project
       if (projectName) {

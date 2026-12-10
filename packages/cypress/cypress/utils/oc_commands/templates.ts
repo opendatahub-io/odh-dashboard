@@ -176,9 +176,11 @@ export const renderYamlFileWithReplacements = (
 /**
  * Ensures that a ServingRuntime template is created cleanly in the applications namespace.
  * Cleans up any existing template with the given name, then creates the resource from YAML.
+ * The name is substituted for the {{SERVING_RUNTIME_NAME}} placeholder in the YAML, so callers can
+ * pass a per-run unique name. Callers are responsible for calling `cleanupTemplates(name)` in `after()`.
  *
- * @param servingRuntimeName The metadata.name of the ServingRuntime inside the Template.
- * @param servingRuntimeYamlPath Path to the YAML fixture defining the custom resource.
+ * @param name The metadata.name of the ServingRuntime inside the Template.
+ * @param yamlPath Path to the YAML fixture defining the custom resource.
  * @returns A Cypress.Chainable resolving to the creation result with exit code 0 verified.
  */
 export const ensureServingRuntimeTemplate = (
@@ -195,7 +197,9 @@ export const ensureServingRuntimeTemplate = (
   }
 
   return cleanupTemplates(name, { failOnError: true })
-    .then(() => createCustomResource(namespace, yamlPath))
+    .then(() =>
+      createCustomResource(namespace, yamlPath, undefined, { SERVING_RUNTIME_NAME: name }),
+    )
     .then((result) => {
       expect(result.exitCode, `Failed to create ${name}: ${result.stderr}`).to.equal(0);
     });

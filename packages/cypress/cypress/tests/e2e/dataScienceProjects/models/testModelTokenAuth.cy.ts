@@ -17,7 +17,10 @@ import {
   verifyModelExternalToken,
 } from '../../../../utils/oc_commands/modelServing';
 import { deleteOpenShiftProject } from '../../../../utils/oc_commands/project';
-import { ensureServingRuntimeTemplate } from '../../../../utils/oc_commands/templates';
+import {
+  cleanupTemplates,
+  ensureServingRuntimeTemplate,
+} from '../../../../utils/oc_commands/templates';
 import { HTPASSWD_CLUSTER_ADMIN_USER } from '../../../../utils/e2eUsers';
 import { skipOnArm } from '../../../../utils/skipUtils';
 import { MODEL_STATUS_TIMEOUT } from '../../../../support/timeouts';
@@ -29,6 +32,7 @@ let modelName: string;
 let modelFilePath: string;
 let modelFormat: string;
 let servingRuntime: string;
+let servingRuntimeName: string | undefined;
 let awsBucket: 'BUCKET_1' | 'BUCKET_3';
 const uuid = generateTestUUID();
 
@@ -45,6 +49,9 @@ describe('A model can be deployed with token auth', () => {
         modelFilePath = testData.modelOpenVinoExamplePath;
         modelFormat = testData.modelFormat;
         servingRuntime = testData.servingRuntime;
+        servingRuntimeName = testData.servingRuntimeName
+          ? `${testData.servingRuntimeName}-${uuid}`
+          : undefined;
         awsBucket = testData.awsBucket ?? 'BUCKET_1';
 
         if (!projectName) {
@@ -52,10 +59,7 @@ describe('A model can be deployed with token auth', () => {
         }
         cy.log(`Loaded project name: ${projectName}`);
 
-        return ensureServingRuntimeTemplate(
-          testData.servingRuntimeName,
-          testData.servingRuntimeYamlPath,
-        );
+        return ensureServingRuntimeTemplate(servingRuntimeName, testData.servingRuntimeYamlPath);
       })
       .then(() => {
         // Create a Project
@@ -67,6 +71,11 @@ describe('A model can be deployed with token auth', () => {
       });
   });
   after(() => {
+    // Remove the ServingRuntime template created in setup
+    if (servingRuntimeName) {
+      cleanupTemplates(servingRuntimeName);
+    }
+
     // Delete provisioned Project - wait for completion due to RHOAIENG-19969 to support test retries, 5 minute timeout
     // TODO: Review this timeout once RHOAIENG-19969 is resolved
     deleteOpenShiftProject(projectName, { wait: true, ignoreNotFound: true, timeout: 300000 });

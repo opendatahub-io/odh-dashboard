@@ -1,7 +1,7 @@
 apiVersion: template.openshift.io/v1
 kind: Template
 metadata:
-  name: ibmz-triton-rest
+  name: "{{SERVING_RUNTIME_NAME}}"
   annotations:
     opendatahub.io/runtime-version: latest
     opendatahub.io/apiProtocol: REST
@@ -15,7 +15,7 @@ objects:
   - apiVersion: serving.kserve.io/v1alpha1
     kind: ServingRuntime
     metadata:
-      name: ibmz-triton-rest
+      name: "{{SERVING_RUNTIME_NAME}}"
       annotations:
         opendatahub.io/runtime-version: latest
         prometheus.kserve.io/path: /metrics

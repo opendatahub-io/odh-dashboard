@@ -16,7 +16,10 @@ import {
 } from '../../../../utils/oc_commands/modelServing';
 import { addUserToProject } from '../../../../utils/oc_commands/project';
 import { cleanupTestProject } from '../../../../utils/projectChecker';
-import { ensureServingRuntimeTemplate } from '../../../../utils/oc_commands/templates';
+import {
+  cleanupTemplates,
+  ensureServingRuntimeTemplate,
+} from '../../../../utils/oc_commands/templates';
 import { loadDSPFixture } from '../../../../utils/dataLoader';
 import { HTPASSWD_CLUSTER_ADMIN_USER, LDAP_CONTRIBUTOR_USER } from '../../../../utils/e2eUsers';
 import { retryableBefore } from '../../../../utils/retryableHooks';
@@ -38,6 +41,7 @@ let modelFilePath: string;
 let pvStorageName: string;
 let modelFormat: string;
 let servingRuntime: string;
+let servingRuntimeName: string | undefined;
 let servingRuntimeVersionStatus: string;
 let contributor: string;
 let awsBucket: 'BUCKET_1' | 'BUCKET_3';
@@ -64,6 +68,9 @@ describe('Verify a contributor can deploy a model from a PVC', () => {
         pvStorageName = testData.pvStorageName;
         modelFormat = testData.modelFormat;
         servingRuntime = testData.servingRuntime;
+        servingRuntimeName = testData.servingRuntimeName
+          ? `${testData.servingRuntimeName}-${uuid}`
+          : undefined;
         servingRuntimeVersionStatus = testData.servingRuntimeVersionStatus;
         contributor = LDAP_CONTRIBUTOR_USER.USERNAME;
         awsBucket = testData.awsBucket ?? 'BUCKET_1';
@@ -77,10 +84,7 @@ describe('Verify a contributor can deploy a model from a PVC', () => {
           throw new Error('Project name is undefined or empty in the loaded fixture');
         }
 
-        return ensureServingRuntimeTemplate(
-          testData.servingRuntimeName,
-          testData.servingRuntimeYamlPath,
-        );
+        return ensureServingRuntimeTemplate(servingRuntimeName, testData.servingRuntimeYamlPath);
       })
       .then(() => {
         // Create a Project for model serving and add contributor
@@ -89,6 +93,10 @@ describe('Verify a contributor can deploy a model from a PVC', () => {
       });
   });
   after(() => {
+    // Remove the ServingRuntime template created in setup
+    if (servingRuntimeName) {
+      cleanupTemplates(servingRuntimeName);
+    }
     if (!projectName) {
       return;
     }

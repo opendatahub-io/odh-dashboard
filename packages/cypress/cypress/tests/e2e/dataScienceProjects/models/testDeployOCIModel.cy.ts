@@ -15,7 +15,10 @@ import {
   checkInferenceServiceState,
   verifyModelExternalToken,
 } from '../../../../utils/oc_commands/modelServing';
-import { ensureServingRuntimeTemplate } from '../../../../utils/oc_commands/templates';
+import {
+  cleanupTemplates,
+  ensureServingRuntimeTemplate,
+} from '../../../../utils/oc_commands/templates';
 import type { DeployOCIModelData } from '../../../../types';
 import { loadDeployOCIModelFixture } from '../../../../utils/dataLoader';
 import { generateTestUUID } from '../../../../utils/uuidGenerator';
@@ -29,6 +32,7 @@ let modelDeploymentURI: string;
 let modelDeploymentName: string;
 let modelFormat: string;
 let servingRuntime: string;
+let servingRuntimeName: string | undefined;
 const uuid = generateTestUUID();
 let secretDetailsFile: string;
 
@@ -68,12 +72,12 @@ describe(
           modelDeploymentName = testData.modelDeploymentName;
           modelFormat = testData.modelFormat;
           servingRuntime = testData.servingRuntime;
+          servingRuntimeName = testData.servingRuntimeName
+            ? `${testData.servingRuntimeName}-${uuid}`
+            : undefined;
           cy.log(`Loaded project name: ${projectName}`);
 
-          return ensureServingRuntimeTemplate(
-            testData.servingRuntimeName,
-            testData.servingRuntimeYamlPath,
-          );
+          return ensureServingRuntimeTemplate(servingRuntimeName, testData.servingRuntimeYamlPath);
         })
         .then(() => {
           createCleanProject(projectName);
@@ -81,6 +85,10 @@ describe(
     });
 
     after(() => {
+      // Remove the ServingRuntime template created in setup
+      if (servingRuntimeName) {
+        cleanupTemplates(servingRuntimeName);
+      }
       if (secretDetailsFile) {
         cy.task('deleteOCISecretFile', secretDetailsFile, { log: false });
       }
