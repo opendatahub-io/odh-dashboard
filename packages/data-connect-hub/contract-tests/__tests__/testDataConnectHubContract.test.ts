@@ -58,6 +58,25 @@ describe('Data Connect Hub BFF Contract Tests', () => {
     });
   });
 
+  describe('Namespace Access Endpoint', () => {
+    it('should return namespaces matching the requested access checks', async () => {
+      const result = await apiClient.post('/api/v1/namespaces/access', {
+        checks: [
+          { verb: 'create', group: 'dataconnecthub.opendatahub.io', resource: 'data-connections' },
+          {
+            verb: 'get',
+            group: 'dataconnecthub.opendatahub.io',
+            resource: 'data-connection-types',
+          },
+        ],
+      });
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/NamespacesResponse/content/application~1json/schema',
+        status: 200,
+      });
+    });
+  });
+
   describe('Connections Endpoint', () => {
     it('should retrieve connections for a project', async () => {
       const result = await apiClient.get('/api/v1/connections?namespace=default');

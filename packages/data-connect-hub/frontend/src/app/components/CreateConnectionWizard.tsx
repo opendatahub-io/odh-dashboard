@@ -1054,8 +1054,11 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         : [{ name: namespace }],
     [isNamespaceSelectable, namespace, namespaces],
   );
-  const [availableNamespaces, availableNamespacesLoaded, availableNamespacesError] =
-    useCreateConnectionNamespaces(namespacesForAccess, isOpen);
+  const [checkedNamespaces, checkedNamespacesLoaded, checkedNamespacesError] =
+    useCreateConnectionNamespaces(isOpen && isNamespaceSelectable);
+  const availableNamespaces = isNamespaceSelectable ? checkedNamespaces : namespacesForAccess;
+  const availableNamespacesLoaded = isNamespaceSelectable ? checkedNamespacesLoaded : true;
+  const availableNamespacesError = isNamespaceSelectable ? checkedNamespacesError : undefined;
   const selectedConnectionType = connectionTypes.find(
     (connectionType) => connectionType.metadata.id === formData.data_connection_type_id,
   );

@@ -97,8 +97,8 @@ describe('EmbeddableConnectionWizardRemote', () => {
       true,
       undefined,
     ]);
-    mockUseCreateConnectionNamespaces.mockImplementation((namespaces: NamespaceKind[]) => [
-      namespaces,
+    mockUseCreateConnectionNamespaces.mockImplementation(() => [
+      [{ name: 'test-project', displayName: 'Test Project' }],
       true,
       undefined,
     ]);

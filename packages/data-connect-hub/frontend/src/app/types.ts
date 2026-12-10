@@ -54,6 +54,12 @@ export type NamespaceKind = {
   displayName?: string;
 };
 
+export type NamespaceAccessCheck = {
+  verb: 'get' | 'list' | 'create' | 'update' | 'patch' | 'delete';
+  group: string;
+  resource: string;
+};
+
 export type { Connection } from '~/types/connection';
 export type {
   ConnectionType,

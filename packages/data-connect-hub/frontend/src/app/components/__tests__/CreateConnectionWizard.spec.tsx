@@ -19,7 +19,7 @@ import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNa
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import { useConnectionNameAvailability } from '~/app/hooks/useConnectionNameAvailability';
 import { testCredentials } from '~/app/api/dch';
-import type { Connection, CreateConnectionRequest, NamespaceKind } from '~/app/types';
+import type { Connection, CreateConnectionRequest } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnectionTypes');
 jest.mock('~/app/hooks/useNamespaces');
@@ -88,8 +88,8 @@ describe('CreateConnectionWizard', () => {
     mockTestCredentials.mockImplementation(() => () => Promise.resolve());
     mockUseConnectionTypes.mockReturnValue([connectionTypes, true, undefined]);
     mockUseNamespaces.mockReturnValue([[{ name: 'test-project' }], true, undefined]);
-    mockUseCreateConnectionNamespaces.mockImplementation((namespaces: NamespaceKind[]) => [
-      namespaces,
+    mockUseCreateConnectionNamespaces.mockImplementation(() => [
+      [{ name: 'test-project' }],
       true,
       undefined,
     ]);
@@ -686,6 +686,11 @@ describe('CreateConnectionWizard', () => {
       jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => Promise<Connection>>();
     onCreate.mockResolvedValue(createdConnection);
     mockUseNamespaces.mockReturnValue([
+      [{ name: 'test-project', displayName: 'Test Project' }],
+      true,
+      undefined,
+    ]);
+    mockUseCreateConnectionNamespaces.mockReturnValue([
       [{ name: 'test-project', displayName: 'Test Project' }],
       true,
       undefined,
@@ -2291,13 +2296,7 @@ describe('CreateConnectionWizard', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
-    expect(mockUseCreateConnectionNamespaces).toHaveBeenCalledWith(
-      [
-        { name: 'test-project', displayName: 'Test Project' },
-        { name: 'read-only-project', displayName: 'Read-only Project' },
-      ],
-      true,
-    );
+    expect(mockUseCreateConnectionNamespaces).toHaveBeenCalledWith(true);
 
     await user.click(screen.getByTestId('connection-project-select'));
     expect(screen.getByRole('option', { name: 'Test Project' })).toBeTruthy();

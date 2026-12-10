@@ -362,8 +362,69 @@ paths:
           $ref: '#/components/responses/UpstreamErrorResponse'
       operationId: testCredentials
       description: Tests credentials against the selected data source without creating a connection.
+  /api/v1/namespaces/access:
+    summary: Path used to list namespaces where the caller has a set of accesses.
+    post:
+      tags:
+        - K8SOperation
+      summary: List namespaces with access
+      description: >-
+        Returns the namespaces from the caller's visible namespace list where every requested
+        access check is allowed. Cluster administrators receive all visible namespaces without
+        per-namespace access reviews.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NamespaceAccessRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/NamespacesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: getNamespacesWithAccess
 components:
   schemas:
+    NamespaceAccessRequest:
+      type: object
+      required:
+        - checks
+      properties:
+        checks:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/ResourceAccessCheck'
+    ResourceAccessCheck:
+      type: object
+      required:
+        - verb
+        - group
+        - resource
+      properties:
+        verb:
+          type: string
+          enum:
+            - get
+            - list
+            - create
+            - update
+            - patch
+            - delete
+        group:
+          type: string
+          minLength: 1
+          maxLength: 253
+        resource:
+          type: string
+          minLength: 1
+          maxLength: 253
     CreateConnectionRequest:
       type: object
       required:
