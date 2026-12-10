@@ -109,21 +109,26 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 	if err != nil {
 		return nil, fmt.Errorf("error fetching secrets from namespace %s: %w", namespace, err)
 	}
-
-	var filtered []kubernetes.SecretInfo
+	filtered := make([]kubernetes.SecretInfo, 0, len(secretInfos))
+	for _, secret := range secretInfos {
+		if secret.Annotations[maasRollbackSnapshotAnnotation] == maasRollbackSnapshotValue {
+			continue
+		}
+		filtered = append(filtered, secret)
+	}
 	switch secretType {
 	case "":
-		filtered = secretInfos
+		// Keep all non-lifecycle Secrets for unfiltered callers.
 	case "storage":
-		filtered = kubernetes.FilterSecretInfos(secretInfos, storageTypeRequiredKeys)
+		filtered = kubernetes.FilterSecretInfos(filtered, storageTypeRequiredKeys)
 	case "ogx":
-		filtered = kubernetes.FilterSecretInfos(secretInfos, ogxTypeRequiredKeys)
+		filtered = kubernetes.FilterSecretInfos(filtered, ogxTypeRequiredKeys)
 	case "maas":
-		filtered = kubernetes.FilterSecretInfos(secretInfos, maasTypeRequiredKeys)
+		filtered = kubernetes.FilterSecretInfos(filtered, maasTypeRequiredKeys)
 	case "vector-db":
-		filtered = filterVectorDBSecretInfos(secretInfos)
+		filtered = filterVectorDBSecretInfos(filtered)
 	case "database":
-		filtered = filterDatabaseSecretInfos(secretInfos, provider)
+		filtered = filterDatabaseSecretInfos(filtered, provider)
 	default:
 		return nil, fmt.Errorf("invalid secret type: %s", secretType)
 	}
@@ -131,8 +136,21 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 	result := make([]models.SecretListItem, 0, len(filtered))
 	for _, secret := range filtered {
 		responseType := detectType(secret, secretType, provider)
+		// Secret-list responses must never expose MaaS credentials, including
+		// generated subscription keys; RedactSecretData only permits the
+		// explicitly safe display keys.
 		redactedData := kubernetes.RedactSecretData(secret.Data, allowedSecretKeys)
 
+		generatedBy := ""
+		annotations := secret.Annotations
+		generated := annotations[maasGeneratedAnnotation] == maasGeneratedValue
+		if generated {
+			generatedBy = "autorag"
+		}
+		maasSubscription := ""
+		if generated {
+			maasSubscription = annotations[maasSubscriptionAnnotation]
+		}
 		result = append(result, models.SecretListItem{
 			UUID:              secret.UUID,
 			Name:              secret.Name,
@@ -141,6 +159,8 @@ func (r *K8sRepository) GetFilteredSecretsByProvider(
 			DatabaseProviders: matchingDatabaseProviders(secret),
 			DisplayName:       secret.DisplayName,
 			Description:       secret.Description,
+			GeneratedBy:       generatedBy,
+			MaaSSubscription:  maasSubscription,
 		})
 	}
 

@@ -12,7 +12,11 @@ import type { ExplorerFiles } from '@odh-dashboard/internal/concepts/fileExplore
 import type { ConnectionModalProps } from '@odh-dashboard/autox-core/ui/components/feature';
 import { UIErrorHandler } from '@odh-dashboard/autox-core/ui/components/primitive';
 import AutoragConfigure from '~/app/components/configure/AutoragConfigure';
-import { useMaaSModelsQuery } from '~/app/hooks/queries';
+import {
+  useMaaSModelsQuery,
+  useMaaSSubscriptionsQuery,
+  useSecretsQuery,
+} from '~/app/hooks/queries';
 import { createConfigureSchema, type ConfigureSchema } from '~/app/schemas/configure.schema';
 import {
   AUTORAG_UPLOAD_MAX_BYTES,
@@ -41,6 +45,7 @@ const mockS3MutateAsync = jest.fn().mockResolvedValue({ uploaded: true, key: 'up
 let mockConnectionModalProps: ConnectionModalProps | undefined;
 let mockS3FileExplorerProps:
   | {
+      bucket?: string;
       selectableExtensions?: string[];
       unselectableReason?: string;
       modalDescription?: React.ReactNode;
@@ -137,9 +142,16 @@ jest.mock('~/app/hooks/queries', () => ({
     isError: false,
     isSuccess: true,
   }),
+  useMaaSSubscriptionsQuery: jest.fn().mockReturnValue({
+    data: { subscriptions: [] },
+    isLoading: false,
+    isError: false,
+    isSuccess: true,
+  }),
   useSecretsQuery: jest.fn().mockReturnValue({
     data: [],
     isLoading: false,
+    refetch: jest.fn().mockResolvedValue({ data: [] }),
   }),
 }));
 
@@ -160,6 +172,7 @@ jest.mock('@odh-dashboard/autox-core/ui/components/feature', () => {
     },
     SecretSelector: ({
       onChange,
+      onResolvedSelection,
       value,
       dataTestId,
     }: {
@@ -174,6 +187,12 @@ jest.mock('@odh-dashboard/autox-core/ui/components/feature', () => {
             }
           | undefined,
       ) => void;
+      onResolvedSelection?: (secret: {
+        uuid: string;
+        name: string;
+        data: Record<string, string>;
+        type?: string;
+      }) => void;
       value?: string;
       dataTestId?: string;
     }) => (
@@ -220,6 +239,19 @@ jest.mock('@odh-dashboard/autox-core/ui/components/feature', () => {
         >
           Select Invalid Secret
         </button>
+        <button
+          data-testid={`${dataTestId}-resolve-invalid-secret`}
+          onClick={() =>
+            onResolvedSelection?.({
+              uuid: 'secret-1',
+              name: 'Test Secret 1',
+              data: {},
+              type: 's3',
+            })
+          }
+        >
+          Resolve Invalid Secret
+        </button>
         {value && (
           <div data-testid={`${dataTestId}-value`}>
             {MOCK_UUID_TO_DISPLAY_LABEL[value] ?? value}
@@ -237,6 +269,7 @@ jest.mock('@odh-dashboard/internal/concepts/fileExplorer/S3FileExplorer/S3FileEx
     isOpen,
     onSelectFiles,
     onClose,
+    bucket,
     selectableExtensions,
     unselectableReason,
     modalDescription,
@@ -244,11 +277,17 @@ jest.mock('@odh-dashboard/internal/concepts/fileExplorer/S3FileExplorer/S3FileEx
     isOpen: boolean;
     onSelectFiles: (files: ExplorerFiles) => void;
     onClose: () => void;
+    bucket?: string;
     selectableExtensions?: string[];
     unselectableReason?: string;
     modalDescription?: React.ReactNode;
   }) => {
-    mockS3FileExplorerProps = { selectableExtensions, unselectableReason, modalDescription };
+    mockS3FileExplorerProps = {
+      bucket,
+      selectableExtensions,
+      unselectableReason,
+      modalDescription,
+    };
     return isOpen ? (
       <div data-testid="file-explorer-modal">
         <div data-testid="file-explorer-modal-description">{modalDescription}</div>
@@ -284,6 +323,8 @@ jest.mock('@odh-dashboard/internal/concepts/fileExplorer/S3FileExplorer/S3FileEx
 const mockUseNavigate = jest.mocked(useNavigate);
 const mockUseParams = jest.mocked(useParams);
 const mockUseMaaSModelsQuery = jest.mocked(useMaaSModelsQuery);
+const mockUseMaaSSubscriptionsQuery = jest.mocked(useMaaSSubscriptionsQuery);
+const mockUseSecretsQuery = jest.mocked(useSecretsQuery);
 
 const configureSchema = createConfigureSchema();
 type TestConfigureValues = Partial<typeof configureSchema.defaults> & Record<string, unknown>;
@@ -455,6 +496,20 @@ describe('AutoragConfigure', () => {
       isError: false,
       isSuccess: true,
     } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+    mockUseMaaSSubscriptionsQuery.mockReturnValue({
+      data: { subscriptions: [] },
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      isSuccess: true,
+    } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+    mockUseSecretsQuery.mockReturnValue({
+      data: [],
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      refetch: jest.fn().mockResolvedValue({ data: [] }),
+    } as unknown as ReturnType<typeof useSecretsQuery>);
     // Reset the S3 upload mock to default resolved value
     mockS3MutateAsync.mockResolvedValue({ uploaded: true, key: 'uploaded-key.txt' });
   });
@@ -493,7 +548,7 @@ describe('AutoragConfigure', () => {
       });
       expect(mockNotificationWarning).toHaveBeenCalledWith(
         'Some previously selected models are unavailable',
-        'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.',
+        'One or more previously selected generation or embedding models are no longer available and have been removed from your selection.',
       );
     });
 
@@ -524,7 +579,7 @@ describe('AutoragConfigure', () => {
       expect(getLatestFormValues().embedding_models).toEqual(['available-embedding']);
       expect(mockNotificationWarning).toHaveBeenCalledWith(
         'Some previously selected models are unavailable',
-        'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.',
+        'One or more previously selected generation or embedding models are no longer available and have been removed from your selection.',
       );
     });
 
@@ -602,6 +657,282 @@ describe('AutoragConfigure', () => {
       expect(mockNotificationWarning).not.toHaveBeenCalled();
     });
 
+    it('should preserve a manual Secret when its name matches a subscription Secret name', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: {
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              secretName: 'maas-secret',
+            },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(getLatestFormValues().maas_secret_name).toBe('maas-secret');
+        expect(getLatestFormValues().maas_subscription).toBe('');
+      });
+    });
+
+    it('should restore a generated Secret to its available subscription', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: {
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              secretName: 'maas-secret',
+            },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [
+          {
+            uuid: 'maas-secret',
+            name: 'maas-secret',
+            type: 'maas',
+            generatedBy: 'autorag',
+            maasSubscription: 'enterprise',
+          },
+        ],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({ data: [] }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(getLatestFormValues().maas_subscription).toBe('enterprise');
+        expect(getLatestFormValues().maas_secret_name).toBe('');
+      });
+    });
+
+    it('should keep a generated Secret persisted until a background subscription refresh settles', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: {
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              secretName: 'maas-secret',
+            },
+          ],
+        },
+        isLoading: false,
+        isFetching: true,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [
+          {
+            uuid: 'maas-secret',
+            name: 'maas-secret',
+            type: 'maas',
+            generatedBy: 'autorag',
+            maasSubscription: 'enterprise',
+          },
+        ],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({ data: [] }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(getLatestFormValues().maas_subscription).toBe('');
+        expect(getLatestFormValues().maas_secret_name).toBe('maas-secret');
+      });
+      expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
+        subscription: 'enterprise',
+      });
+      expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
+        secretName: 'maas-secret',
+      });
+    });
+
+    it('should keep a generated Secret unresolved while the subscription lookup is stale', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: {
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              secretName: 'maas-secret',
+            },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        isFetched: true,
+        isSuccess: false,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [
+          {
+            uuid: 'maas-secret',
+            name: 'maas-secret',
+            type: 'maas',
+            generatedBy: 'autorag',
+            maasSubscription: 'enterprise',
+          },
+        ],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({ data: [] }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(getLatestFormValues().maas_subscription).toBe('');
+        expect(getLatestFormValues().maas_secret_name).toBe('maas-secret');
+      });
+      expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
+        subscription: 'enterprise',
+      });
+      expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
+        secretName: 'maas-secret',
+      });
+    });
+
+    it('should not restore a cached subscription before a reconfigure refresh settles', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: {
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+            },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isFetchedAfterMount: false,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({ data: [] }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_subscription: 'enterprise',
+          input_data_secret_name: 'storage-secret',
+          input_data_bucket_name: 'bucket',
+          input_data_keys: ['documents/input.pdf'],
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
+          subscription: 'enterprise',
+        });
+      });
+    });
+
+    it('should reconcile later form changes against the same loaded MaaS result', async () => {
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() =>
+        expect(getLatestFormValues().generation_models).toEqual(['available-generation']),
+      );
+
+      if (!latestForm) {
+        throw new Error('Form has not been rendered yet');
+      }
+      latestForm.setValue('generation_models', ['removed-generation'], {
+        shouldValidate: true,
+      });
+
+      await waitFor(() => expect(getLatestFormValues().generation_models).toEqual([]));
+    });
+
     it('should warn only once when reconciliation causes rerenders for the same MaaS result', async () => {
       renderWithInitialValues(restoredValues, undefined, true);
 
@@ -640,7 +971,7 @@ describe('AutoragConfigure', () => {
       expect(getLatestFormValues().embedding_models).toEqual([]);
       expect(mockNotificationWarning).toHaveBeenCalledWith(
         'Some previously selected models are unavailable',
-        'One or more previously selected foundation or embedding models are no longer available and have been removed from your selection.',
+        'One or more previously selected generation or embedding models are no longer available and have been removed from your selection.',
       );
     });
   });
@@ -1009,6 +1340,7 @@ describe('AutoragConfigure', () => {
       renderComponent();
       fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
 
+      expect(mockS3FileExplorerProps?.bucket).toBe('test-bucket-1');
       expect(mockS3FileExplorerProps?.selectableExtensions).toEqual([
         'pdf',
         'docx',
@@ -1133,32 +1465,34 @@ describe('AutoragConfigure', () => {
         screen.getByText('Provide connection details for the selected RAG template.'),
       ).toBeInTheDocument();
       expect(screen.getByText('Evaluation dataset')).toBeInTheDocument();
-      expect(screen.getByText('Model configuration')).toBeInTheDocument();
+      expect(screen.getByText('Candidate models')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Choose generation and embedding models for the optimization engine to consider.',
+        ),
+      ).toBeInTheDocument();
       expect(screen.getByText('Optimization metric')).toBeInTheDocument();
       expect(screen.getByText('Maximum RAG patterns')).toBeInTheDocument();
-      for (const label of ['database-connection', 'evaluation-dataset', 'model-configuration']) {
+      for (const label of ['database-connection', 'evaluation-dataset']) {
         expect(
           screen
             .getByTestId(`configure-form-group-label-${label}`)
             .querySelector('.pf-v6-c-form__label-required'),
         ).toBeInTheDocument();
       }
-      expect(screen.getByTestId('selected-models-warning')).toBeInTheDocument();
-      expect(screen.getByTestId('selected-models-warning')).toHaveClass('pf-v6-c-alert');
-      expect(screen.queryByRole('heading', { name: 'Selected models' })).not.toBeInTheDocument();
-      expect(screen.getByText('No models selected')).toHaveClass('pf-v6-c-alert__title');
       expect(
-        screen.getByText(
-          'To run the experiment, select a foundation model and an embedding model.',
-        ),
-      ).toBeInTheDocument();
-      expect(screen.queryByText('No foundation models selected')).not.toBeInTheDocument();
-      expect(screen.queryByText('No embedding models selected')).not.toBeInTheDocument();
+        screen
+          .getByTestId('configure-form-group-label-candidate-models')
+          .querySelector('.pf-v6-c-form__label-required'),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('select-models-button')).toHaveTextContent('Select models');
+      expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('selected-models-warning')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId('select-models-button'));
-      expect(screen.getByTestId('experiment-settings-modal')).toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
       fireEvent.click(screen.getByTestId('experiment-settings-cancel'));
-      expect(screen.getByTestId('selected-models-warning')).toBeInTheDocument();
+      expect(screen.getByTestId('select-models-button')).toHaveTextContent('Select models');
     });
   });
 
@@ -1581,8 +1915,102 @@ describe('AutoragConfigure', () => {
     });
   });
 
+  describe('Background access-list loading', () => {
+    it('should show independent toasts when subscriptions and connection Secrets fail', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        error: new Error('subscriptions unavailable'),
+        errorUpdatedAt: 1,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        error: new Error('connections unavailable'),
+        errorUpdatedAt: 2,
+        refetch: jest.fn().mockResolvedValue({ data: undefined }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderComponent();
+
+      await waitFor(() => {
+        expect(mockNotificationError).toHaveBeenCalledWith(
+          'Failed to load subscriptions',
+          'MaaS subscriptions could not be loaded. Try again or choose a MaaS connection.',
+        );
+        expect(mockNotificationError).toHaveBeenCalledWith(
+          'Failed to load MaaS connections',
+          'MaaS connections could not be loaded. Try again.',
+        );
+      });
+      expect(mockNotificationError).toHaveBeenCalledTimes(2);
+    });
+
+    it('should surface an unavailable persisted subscription when lookup settles after opening settings', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isFetching: true,
+        isError: false,
+        isSuccess: false,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+
+      renderWithInitialValues(
+        {
+          initialInputDataSecret: {
+            uuid: 'secret-1',
+            name: 'Test Secret 1',
+            data: { AWS_S3_BUCKET: 'test-bucket-1', AWS_DEFAULT_REGION: 'us-east-1' },
+            type: 's3',
+            invalid: false,
+          },
+          maas_subscription: 'enterprise',
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'Test Secret 1',
+          test_data_bucket_name: 'test-bucket-1',
+          test_data_key: 'eval.json',
+        },
+        undefined,
+        true,
+      );
+
+      fireEvent.click(screen.getByTestId('select-models-button'));
+      expect(screen.getByTestId('model-access-loading')).toBeInTheDocument();
+
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: { subscriptions: [] },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      fireEvent.click(screen.getByTestId('preset-radio-balanced'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+          'Model access unavailable',
+        );
+      });
+    });
+  });
+
   describe('Model error handling', () => {
-    it('should show error notification when model loading fails', async () => {
+    it('should show an inline model-load error instead of an error notification', async () => {
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
       mockUseMaaSModelsQuery.mockReturnValue({
         data: undefined,
         isLoading: false,
@@ -1607,19 +2035,21 @@ describe('AutoragConfigure', () => {
         test_data_key: 'eval.json',
       });
 
-      await waitFor(() => {
-        expect(screen.getByTestId('maas-models-error')).toHaveTextContent(
-          'Failed to load MaaS models',
-        );
-      });
-      expect(mockNotificationError).toHaveBeenCalledWith(
-        'Failed to load MaaS models',
-        'Check that the selected MaaS connection is valid and try again.',
+      expect(screen.queryByTestId('maas-models-error')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('select-models-button'));
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'Unable to load MaaS models',
       );
-      expect(mockNotificationError).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'MaaS models could not be loaded. Choose another access option or try again.',
+      );
+      expect(mockNotificationError).not.toHaveBeenCalledWith(
+        'Failed to load models',
+        expect.anything(),
+      );
     });
 
-    it('should keep retained model data usable during a background refetch error', async () => {
+    it('should show the inline model error after a background refetch error', async () => {
       const onMaaSModelsReady = jest.fn();
       const models = {
         models: [
@@ -1634,6 +2064,15 @@ describe('AutoragConfigure', () => {
         isError: false,
         isSuccess: true,
       } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
 
       renderWithInitialValues(
         {
@@ -1659,8 +2098,10 @@ describe('AutoragConfigure', () => {
         { onMaaSModelsReady },
       );
 
-      expect(screen.getByText('1 foundation models')).toBeInTheDocument();
-      expect(screen.getByText('1 embedding models')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByText('1 generation model')).toBeInTheDocument();
+        expect(screen.getByText('1 embedding models')).toBeInTheDocument();
+      });
 
       mockUseMaaSModelsQuery.mockReturnValue({
         data: models,
@@ -1673,20 +2114,113 @@ describe('AutoragConfigure', () => {
       fireEvent.click(screen.getByTestId('preset-radio-balanced'));
 
       await waitFor(() => {
-        expect(screen.getByText('1 foundation models')).toBeInTheDocument();
+        expect(screen.getByText('1 generation model')).toBeInTheDocument();
       });
-      expect(screen.queryByTestId('maas-models-error')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('selected-models-warning')).not.toBeInTheDocument();
+      expect(onMaaSModelsReady).toHaveBeenLastCalledWith(false);
       expect(mockNotificationError).not.toHaveBeenCalled();
-      expect(onMaaSModelsReady).toHaveBeenLastCalledWith(true);
 
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-      const generationRows = screen.getAllByTestId('model-row-generation-model');
-      expect(generationRows).toHaveLength(2);
-      expect(generationRows[0].querySelector('input')).toBeEnabled();
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent('Loading models');
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: models,
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        isSuccess: false,
+        error: new Error('settled background refetch failed'),
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      fireEvent.click(screen.getByTestId('preset-radio-speed'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+          'Unable to load MaaS models',
+        );
+      });
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: models,
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      fireEvent.click(screen.getByTestId('preset-radio-balanced'));
+
+      await waitFor(() => {
+        expect(onMaaSModelsReady).toHaveBeenLastCalledWith(true);
+        expect(screen.queryByTestId('model-selection-empty-state')).not.toBeInTheDocument();
+        expect(screen.getByTestId('experiment-settings-save')).toBeEnabled();
+      });
     });
 
-    it('should show the page-level error and disable model selection when no models are returned', () => {
+    it('should reconcile an open settings sheet when the current model result changes', async () => {
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: {
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+        },
+        isLoading: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues({
+        initialInputDataSecret: {
+          uuid: 'secret-1',
+          name: 'Test Secret 1',
+          data: { AWS_S3_BUCKET: 'test-bucket-1', AWS_DEFAULT_REGION: 'us-east-1' },
+          type: 's3',
+          invalid: false,
+        },
+        maas_secret_name: 'maas-secret',
+        input_data_secret_name: 'Test Secret 1',
+        input_data_bucket_name: 'test-bucket-1',
+        input_data_keys: ['input.txt'],
+        test_data_secret_name: 'Test Secret 1',
+        test_data_bucket_name: 'test-bucket-1',
+        test_data_key: 'eval.json',
+        generation_models: ['generation-model'],
+        embedding_models: ['embedding-model'],
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      expect(screen.getByTestId('experiment-settings-save')).toBeEnabled();
+
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: {
+          models: [
+            { id: 'generation-model', ready: false },
+            { id: 'embedding-model', ready: true },
+          ],
+        },
+        isLoading: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      fireEvent.click(screen.getByTestId('preset-radio-balanced'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
+      });
+      expect(getLatestFormValues().generation_models).toEqual(['generation-model']);
+      expect(getLatestFormValues().embedding_models).toEqual(['embedding-model']);
+    });
+
+    it('should show only the Select models button when no models are returned', () => {
       mockUseMaaSModelsQuery.mockReturnValue({
         data: { models: [] },
         isLoading: false,
@@ -1704,13 +2238,274 @@ describe('AutoragConfigure', () => {
         test_data_key: 'eval.json',
       });
 
-      expect(screen.getByTestId('maas-models-error')).toHaveTextContent(
-        'Failed to load MaaS models',
+      expect(screen.getByTestId('select-models-button')).toHaveTextContent('Select models');
+      expect(screen.getByTestId('select-models-button')).toBeEnabled();
+      expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
+    });
+
+    it('should show a skeleton while keeping model settings reachable during reconfigure loading', () => {
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isFetching: true,
+        isError: false,
+        isSuccess: false,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'Test Secret 1',
+          test_data_bucket_name: 'test-bucket-1',
+          test_data_key: 'eval.json',
+        },
+        undefined,
+        true,
       );
-      expect(screen.getByTestId('maas-models-error')).toHaveTextContent(
-        'Check that the selected MaaS connection is valid and try again.',
+
+      expect(screen.getByTestId('maas-models-loading')).toBeInTheDocument();
+      expect(screen.getByTestId('select-models-button')).toBeEnabled();
+      expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
+    });
+
+    it('should disable browsing until a restored S3 connection is verified', async () => {
+      const user = userEvent.setup();
+      mockUseSecretsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isFetching: true,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({ data: undefined }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          input_data_secret_name: 'restored-storage',
+          input_data_bucket_name: 'restored-bucket',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'restored-storage',
+          test_data_bucket_name: 'restored-bucket',
+          test_data_key: 'eval.json',
+        },
+        undefined,
+        true,
       );
-      expect(screen.getByTestId('select-models-button')).toBeDisabled();
+
+      expect(screen.getByTestId('browse-bucket-button')).toBeDisabled();
+      await user.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+      await waitFor(() => {
+        expect(screen.getByTestId('browse-bucket-button')).toBeEnabled();
+      });
+    });
+
+    it('should keep a resolved manual source available while subscriptions are loading', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isFetching: true,
+        isError: false,
+        isSuccess: false,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: {
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'Test Secret 1',
+          test_data_bucket_name: 'test-bucket-1',
+          test_data_key: 'eval.json',
+          generation_models: ['generation-model'],
+          embedding_models: ['embedding-model'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('1 generation model')).toBeInTheDocument();
+        expect(screen.getByText('1 embedding models')).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId('maas-models-loading')).not.toBeInTheDocument();
+    });
+
+    it('should keep a restored subscription source during a background subscription refetch', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: {
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+              secretName: 'maas-secret',
+            },
+          ],
+        },
+        isLoading: false,
+        isFetching: true,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: {
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_subscription: 'enterprise',
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'Test Secret 1',
+          test_data_bucket_name: 'test-bucket-1',
+          test_data_key: 'eval.json',
+          generation_models: ['generation-model'],
+          embedding_models: ['embedding-model'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
+          subscription: 'enterprise',
+        });
+        expect(screen.getByText('1 generation model')).toBeInTheDocument();
+      });
+      expect(screen.getByText('1 embedding models')).toBeInTheDocument();
+    });
+
+    it('should keep a restored manual source during a background connection refetch', async () => {
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: true,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: {
+          models: [
+            { id: 'generation-model', ready: true },
+            { id: 'embedding-model', ready: true },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isSuccess: true,
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'Test Secret 1',
+          test_data_bucket_name: 'test-bucket-1',
+          test_data_key: 'eval.json',
+          generation_models: ['generation-model'],
+          embedding_models: ['embedding-model'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(mockUseMaaSModelsQuery).toHaveBeenLastCalledWith('test-namespace', {
+          secretName: 'maas-secret',
+        });
+        expect(screen.getByText('1 generation model')).toBeInTheDocument();
+      });
+      expect(screen.getByText('1 embedding models')).toBeInTheDocument();
+    });
+
+    it('should show a reconfigure model error toast and button-only fallback after background failure', async () => {
+      mockUseMaaSModelsQuery.mockReturnValue({
+        data: undefined,
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        isSuccess: false,
+        error: new Error('MaaS request failed'),
+      } as unknown as ReturnType<typeof useMaaSModelsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_secret_name: 'maas-secret',
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+          input_data_keys: ['input.txt'],
+          test_data_secret_name: 'Test Secret 1',
+          test_data_bucket_name: 'test-bucket-1',
+          test_data_key: 'eval.json',
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(mockNotificationError).toHaveBeenCalledWith(
+          'Failed to load models',
+          'MaaS models could not be loaded. Choose another access option or try again.',
+        );
+      });
+      expect(screen.getByTestId('select-models-button')).toHaveTextContent('Select models');
+      expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
     });
   });
 
@@ -1988,7 +2783,7 @@ describe('AutoragConfigure', () => {
       expect(input).toHaveValue(9);
     });
 
-    it('should retain the previously selected foundation/embedding models instead of resetting to all models', () => {
+    it('should retain the previously selected generation/embedding models instead of resetting to all models', () => {
       // Query returns more models than were previously selected, so a reset-to-all
       // regression is distinguishable from correctly retaining the prior selection.
       mockUseMaaSModelsQuery.mockReturnValue({
@@ -2065,7 +2860,7 @@ describe('AutoragConfigure', () => {
       // Assert the exact retained model IDs (not just counts) so a regression that
       // swaps the selection for a same-sized set of different models (e.g.
       // llm-model-1 -> llm-model-2) is caught rather than passing on count alone.
-      expect(screen.getByText(/1 foundation models/)).toBeInTheDocument();
+      expect(screen.getByText(/1 generation model/)).toBeInTheDocument();
       expect(screen.getByText(/1 embedding models/)).toBeInTheDocument();
       expect(screen.queryByTestId('selected-models-warning')).not.toBeInTheDocument();
       expect(getLatestFormValues().generation_models).toEqual(['llm-model-1']);
@@ -2223,6 +3018,19 @@ describe('AutoragConfigure', () => {
       expect(browseButton).not.toBeInTheDocument();
     });
 
+    it('should disable file upload while a retained Secret is unresolved', () => {
+      renderWithInitialValues(
+        {
+          input_data_secret_name: 'Test Secret 1',
+          input_data_bucket_name: 'test-bucket-1',
+        },
+        undefined,
+        true,
+      );
+
+      expect(screen.getByRole('button', { name: 'Upload file' })).toBeDisabled();
+    });
+
     it('should display an empty state when an invalid secret is selected', () => {
       renderComponent();
 
@@ -2251,7 +3059,27 @@ describe('AutoragConfigure', () => {
       expect(browseButton).toBeEnabled();
     });
 
-    it('should disable the model selection action when model loading fails', async () => {
+    it('should clear a retained S3 form value when its resolved Secret is invalid', () => {
+      renderComponent();
+
+      fireEvent.click(screen.getByTestId('aws-secret-selector-select-secret-1'));
+      expect(getLatestFormValues().input_data_secret_name).toBe('Test Secret 1');
+
+      fireEvent.click(screen.getByTestId('aws-secret-selector-resolve-invalid-secret'));
+
+      expect(getLatestFormValues().input_data_secret_name).toBe('');
+    });
+
+    it('should allow opening the model selection error state when model loading fails', async () => {
+      mockUseSecretsQuery.mockReturnValue({
+        data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({
+          data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
+        }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
       mockUseMaaSModelsQuery.mockReturnValue({
         data: undefined,
         isLoading: false,
@@ -2276,10 +3104,12 @@ describe('AutoragConfigure', () => {
         test_data_key: 'eval.json',
       });
 
-      await waitFor(() => {
-        expect(screen.getByTestId('maas-models-error')).toBeInTheDocument();
-        expect(screen.getByTestId('select-models-button')).toBeDisabled();
-      });
+      expect(screen.getByTestId('select-models-button')).toBeEnabled();
+      fireEvent.click(screen.getByTestId('select-models-button'));
+      expect(screen.getByTestId('model-selection-empty-state')).toHaveTextContent(
+        'Unable to load MaaS models',
+      );
+      expect(screen.getByTestId('experiment-settings-save')).toBeDisabled();
     });
 
     it('should keep the model selection CTA visible when a file/folder is selected', () => {

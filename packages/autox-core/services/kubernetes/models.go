@@ -29,4 +29,7 @@ type SecretInfo struct {
 	DatabaseProviders []string          `json:"databaseProviders,omitempty"`
 	DisplayName       string            `json:"displayName,omitempty"`
 	Description       string            `json:"description,omitempty"`
+	// Annotations are retained for repository-level filtering but are never
+	// serialized as part of a Secret-list response.
+	Annotations map[string]string `json:"-"`
 }
