@@ -624,7 +624,7 @@ const ConfigurationStep: React.FC<ConfigurationStepProps> = (props) => {
         <CredentialField
           key={field.name}
           field={field}
-          value={credentials[field.name] ?? field.default_value ?? ''}
+          value={credentials[field.name] ?? ''}
           onChange={(value) => onCredentialChange(field.name, value)}
         />
       ))}
@@ -749,10 +749,7 @@ const ReviewStep: React.FC<ReviewStepProps> = ({
           <DescriptionListGroup key={field.name}>
             <DescriptionListTerm>{field.label}</DescriptionListTerm>
             <DescriptionListDescription data-testid={`review-credential-${field.name}`}>
-              <ReviewCredentialValue
-                field={field}
-                value={credentials[field.name] ?? field.default_value}
-              />
+              <ReviewCredentialValue field={field} value={credentials[field.name]} />
             </DescriptionListDescription>
           </DescriptionListGroup>
         ))}
@@ -1276,7 +1273,13 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = (props) =>
     [],
   );
   React.useEffect(() => {
-    if (isOpen && isOpenSessionReady && hasSelectedConnectionType && hasMissingCredentialDefaults) {
+    if (
+      isOpen &&
+      !isEditing &&
+      isOpenSessionReady &&
+      hasSelectedConnectionType &&
+      hasMissingCredentialDefaults
+    ) {
       const formDataWithDefaults = (current: CreateConnectionFormData) => ({
         ...current,
         credentials: {
@@ -1291,6 +1294,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = (props) =>
     defaultCredentials,
     hasMissingCredentialDefaults,
     hasSelectedConnectionType,
+    isEditing,
     isOpen,
     isOpenSessionReady,
   ]);

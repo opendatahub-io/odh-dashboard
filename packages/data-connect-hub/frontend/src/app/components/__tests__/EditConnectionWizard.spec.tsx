@@ -318,6 +318,65 @@ describe('EditConnectionWizard', () => {
     expect(onClose).toHaveBeenCalledWith('updated');
   });
 
+  it('does not write creation defaults for absent credentials when editing another credential', async () => {
+    const typeWithOptionalDefault = new ConnectionTypeInstance({
+      metadata: {
+        id: connectionTypeId,
+        created_at: '2026-09-08T16:00:00Z',
+        updated_at: '2026-09-08T16:00:00Z',
+      },
+      resource: {
+        name: 'PostgreSQL',
+        provider: 'postgresql',
+        credentials_fields: [
+          { name: 'URI', label: 'URI', required: true, type: 'string' },
+          {
+            name: 'SSL_MODE',
+            label: 'SSL mode',
+            required: false,
+            type: 'string',
+            default_value: 'require',
+          },
+        ],
+      },
+      status: { flight_ready: true },
+    });
+    mockUseConnectionTypes.mockReturnValue([[typeWithOptionalDefault], true, undefined]);
+    // The stored Secret has no SSL_MODE, so the injected default must not be written
+    // back when the user only rotates another credential.
+    mockUseConnectionCredentials.mockReturnValue([{ URI: 'postgres://db' }, true, undefined]);
+
+    const user = userEvent.setup();
+    const onUpdate = jest.fn(() => Promise.resolve(connection));
+    render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    fireEvent.change(await screen.findByTestId('credential-URI'), {
+      target: { value: 'postgres://new' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    const saveButton = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    await waitFor(() => expect(saveButton.disabled).toBe(false));
+    await user.click(saveButton);
+
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith(
+        { credentials: { URI: 'postgres://new' } },
+        'test-project',
+        connection.metadata.id,
+      ),
+    );
+  });
+
   it('sends null when the description is cleared', async () => {
     const onUpdate = jest.fn(() => Promise.resolve(connection));
     const user = userEvent.setup();
@@ -445,7 +504,7 @@ describe('EditConnectionWizard', () => {
     );
   });
 
-  it('keeps save disabled when defaults fill missing credential fields', async () => {
+  it('blocks edit when a required field with a default is missing from the secret', async () => {
     mockUseConnectionCredentials.mockReturnValue([{}, true, undefined]);
     mockUseConnectionTypes.mockReturnValue([
       [
@@ -485,14 +544,14 @@ describe('EditConnectionWizard', () => {
     );
 
     await user.click(await screen.findByRole('button', { name: 'Next' }));
-    await user.click(await screen.findByRole('button', { name: 'Next' }));
 
-    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    // Edit brings in the stored secret as-is (no default injection), so the
+    // missing required field keeps the configuration step from advancing.
+    expect(await screen.findByRole('heading', { name: 'Configuration' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
   });
-
-  it('does not send injected defaults on a metadata-only edit', async () => {
-    mockUseConnectionCredentials.mockReturnValue([{}, true, undefined]);
+  it('does not send credentials on a metadata-only edit', async () => {
+    mockUseConnectionCredentials.mockReturnValue([{ URI: 'postgres://db' }, true, undefined]);
     mockUseConnectionTypes.mockReturnValue([
       [
         new ConnectionTypeInstance({
@@ -613,7 +672,7 @@ describe('EditConnectionWizard', () => {
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('keeps save disabled when async defaults fill missing credential fields', async () => {
+  it('keeps a missing required field blocking edit after async types load', async () => {
     mockUseConnectionCredentials.mockReturnValue([{}, true, undefined]);
     mockUseConnectionTypes.mockReturnValue([[], false, undefined]);
     const user = userEvent.setup();
@@ -663,12 +722,12 @@ describe('EditConnectionWizard', () => {
     );
 
     await user.click(await screen.findByRole('button', { name: 'Next' }));
-    await user.click(await screen.findByRole('button', { name: 'Next' }));
 
-    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    // No defaults are injected on edit, so the missing required field keeps the
+    // configuration step from advancing even after the type loads.
+    expect(await screen.findByRole('heading', { name: 'Configuration' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
   });
-
   it('keeps save disabled when property key order changes after opening', async () => {
     const firstConnection: Connection = {
       ...connection,
