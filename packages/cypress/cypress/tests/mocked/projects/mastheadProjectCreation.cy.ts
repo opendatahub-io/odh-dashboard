@@ -32,7 +32,7 @@ describe('Masthead project creation', () => {
     appChrome.findMainContent().should('be.visible');
     cy.testA11y();
     appChrome.findWorkingProjectSelector().should('contain.text', 'No projects').click();
-    cy.findByRole('dialog', { name: 'Project selector' }).testA11y();
+    appChrome.findProjectSelectorDialog().testA11y();
     appChrome.findCreateProjectButton().click();
     createProjectModal.shouldBeOpen();
     createProjectModal.k8sNameDescription.findDisplayNameInput().type('Test Project');
@@ -47,6 +47,7 @@ describe('Masthead project creation', () => {
       .should('not.contain.text', 'Working project updated');
     toastNotifications.findToastNotification(0).should('contain.text', 'Project created');
     toastNotifications.findToastNotification(1).should('not.exist');
+    appChrome.findProjectSelectorDialog().should('not.exist');
     cy.location('pathname').should('eq', '/projects');
     cy.testA11y();
   });
