@@ -12,7 +12,7 @@ import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/
 import { mockLLMInferenceServiceConfigK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceConfigK8sResource';
 // eslint-disable-next-line import/no-extraneous-dependencies
 import { ConfigType, TopologyType } from '@odh-dashboard/llmd-serving/types';
-import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
+import { MODELS_AS_A_SERVICE_READY, isGeneratedSecretName } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
@@ -177,6 +177,23 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.EXISTING).click();
     modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
     modelServingWizard.findNextButton().click();
+    modelServingWizard.findModelDeploymentNameInput().type(MODEL_NAME);
+    modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
+  };
+
+  /** Configures a valid new URI location while opting out of saving a named connection. */
+  const setupWizardWithUnsavedUriConnection = () => {
+    const modelUri = 'https://unsaved-uri-model';
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.findDeployModelButton().click();
+
+    modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
+    modelServingWizard.findUrilocationInput().type(modelUri);
+    modelServingWizard.findSaveConnectionCheckbox().should('be.checked').click();
+
+    modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
+    modelServingWizard.findNextButton().click();
+
     modelServingWizard.findModelDeploymentNameInput().type(MODEL_NAME);
     modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
   };
@@ -826,6 +843,53 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
     modelServingWizard.findNextButton().click();
     modelServingWizard.findGatewaySelect().should('not.contain.text', 'other-gateway');
+  });
+
+  it('creates and references the form-generated hidden connection when submitting YAML', () => {
+    let realSecretName = '';
+    cy.interceptK8s('POST', { model: SecretModel, ns: 'test-project' }, (req) => {
+      req.reply({ statusCode: 200, body: req.body });
+    }).as('createSecret');
+    cy.intercept('GET', '**/namespaces/test-project/secrets/secret-*', (req) => {
+      const secretName = (req.url.split('/').pop() ?? '').split('?')[0];
+      req.reply(mockSecretK8sResource({ name: secretName }));
+    }).as('getGeneratedSecret');
+
+    setupWizardWithUnsavedUriConnection();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // Generic URI locations are stored in the hidden Secret; the model resource itself may keep
+    // an empty spec.model.uri and is populated by the serving controller from that Secret.
+    expectYamlResource(({ metadata }) => {
+      expect(metadata.annotations?.['opendatahub.io/connections']).to.equal('');
+    });
+
+    modelServingWizard.findDeployButton().click();
+
+    cy.wait('@createSecret').then(({ request }) => {
+      expect(request.url).to.include('?dryRun=All');
+      expect(isGeneratedSecretName(request.body.metadata.name)).to.equal(true);
+    });
+    cy.wait('@createSecret').then(({ request }) => {
+      realSecretName = request.body.metadata.name;
+      expect(request.url).to.not.include('?dryRun=All');
+      expect(isGeneratedSecretName(realSecretName)).to.equal(true);
+      expect(request.body.stringData.URI).to.equal('https://unsaved-uri-model');
+      expect(request.body.metadata.annotations['opendatahub.io/connection-hidden']).to.equal(
+        'true',
+      );
+    });
+
+    cy.wait('@createLLMInferenceService').then(({ request }) => {
+      expect(request.url).to.include('?dryRun=All');
+      expect(request.body.metadata.annotations).to.not.have.property('opendatahub.io/connections');
+    });
+    cy.wait('@createLLMInferenceService').then(({ request }) => {
+      expect(request.url).to.not.include('?dryRun=All');
+      expect(request.body.metadata.annotations?.['opendatahub.io/connections']).to.equal(
+        realSecretName,
+      );
+    });
   });
 
   it('deploys YAML without an explicit namespace using the current project', () => {

@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import type { SecretKind } from '@odh-dashboard/k8s-core';
 import { mockDeploymentWizardState } from '../../../../__tests__/mockUtils';
 import { useDeployMethod } from '../useDeployMethod';
 import { useWizardFieldApply } from '../../useWizardFieldApply';
@@ -22,6 +23,10 @@ jest.mock('../../../../shared/tracking/useModelDeployedTracking', () => ({
 
 type DeployExtension = NonNullable<ReturnType<typeof useDeployMethod>['deployMethod']>;
 type DeployFn = DeployExtension['properties']['deploy'];
+
+const mockHandleConnectionCreation = handleConnectionCreation as jest.MockedFunction<
+  typeof handleConnectionCreation
+>;
 
 const mockDeploy = jest.fn(
   async (...args: Parameters<DeployFn>): Promise<Awaited<ReturnType<DeployFn>>> => {
@@ -71,7 +76,7 @@ const createModelResource = (connectionSecretName?: string) => ({
     metadata: {
       name: 'test-model',
       namespace: 'test-project',
-      ...(connectionSecretName
+      ...(connectionSecretName !== undefined
         ? { annotations: { 'opendatahub.io/connections': connectionSecretName } }
         : {}),
     },
@@ -95,7 +100,7 @@ const renderSubmit = (
 
 describe('useModelDeploymentSubmit', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
     configureReadiness();
   });
 
@@ -150,6 +155,32 @@ describe('useModelDeploymentSubmit', () => {
     expect(realConnectionName).toBeUndefined();
     expect(dryRunResource?.metadata.annotations?.['opendatahub.io/connections']).toBeUndefined();
     expect(realResource?.metadata.annotations?.['opendatahub.io/connections']).toBeUndefined();
+  });
+
+  it('should create a hidden connection when YAML has an empty connection annotation', async () => {
+    jest.mocked(handleConnectionCreation).mockResolvedValue({
+      metadata: { name: 'secret-abc123', namespace: 'test-project' },
+    } as SecretKind);
+    const { result } = renderSubmit(createModelResource(''));
+
+    await act(async () => result.current.onSave());
+
+    expect(mockHandleConnectionCreation).toHaveBeenCalledTimes(2);
+    expect(mockHandleConnectionCreation.mock.calls[0][4]).toBe('');
+    expect(mockHandleConnectionCreation.mock.calls[1][4]).toBe('');
+
+    const [, , , , dryRunResource, , , dryRun, dryRunConnectionName] = mockDeploy.mock.calls[0];
+    const [, , , , realResource, , , realRun, realConnectionName] = mockDeploy.mock.calls[1];
+
+    expect(dryRun).toBe(true);
+    expect(dryRunConnectionName).toBeUndefined();
+    expect(dryRunResource?.metadata.annotations?.['opendatahub.io/connections']).toBeUndefined();
+
+    expect(realRun).toBe(false);
+    expect(realConnectionName).toBe('secret-abc123');
+    expect(realResource?.metadata.annotations?.['opendatahub.io/connections']).toBe(
+      'secret-abc123',
+    );
   });
 
   it('should keep a connection explicitly added to YAML', async () => {

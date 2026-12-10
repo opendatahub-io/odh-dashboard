@@ -120,11 +120,11 @@ export const useModelDeploymentSubmit = (
             ),
         );
 
-        // YAML edit is authoritative: only create a connection when the edited model explicitly
-        // references one. Otherwise a connectionless model would pick up a form-derived hidden
-        // connection even though the user never added the annotation in YAML.
+        // YAML edit is authoritative. A missing connection annotation means the user wants a
+        // connectionless deployment. An empty annotation, however, is the form-generated marker for
+        // an unnamed hidden connection; it must still create a Secret at submit time.
         const yamlConnectionSecret =
-          resources.model?.metadata.annotations?.[MetadataAnnotation.ConnectionName] || undefined;
+          resources.model?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
         const connectionSecretName =
           viewMode === 'yaml-edit' ? yamlConnectionSecret : getConnectionSecret(formState);
         const shouldCreateConnection =
