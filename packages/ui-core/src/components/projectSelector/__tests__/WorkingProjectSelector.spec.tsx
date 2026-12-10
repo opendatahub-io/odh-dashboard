@@ -523,6 +523,31 @@ describe('WorkingProjectSelector', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it('should disable Select when returning to a reviewed active project after selecting another', () => {
+    const otherProject = { name: 'project-y', displayName: 'Project Y' };
+    render(
+      <WorkingProjectProvider
+        projects={[project, otherProject]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectSelector
+          emptyListContent={<div>No projects</div>}
+          projectToReview={project.name}
+        />
+      </WorkingProjectProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId(`working-project-option-${otherProject.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
+  });
+
   it.each(['success', 'failure'])(
     'should use the direct selection path for a reviewed active project when a change handler is registered (%s)',
     async (outcome) => {
@@ -567,6 +592,8 @@ describe('WorkingProjectSelector', () => {
       );
 
       fireEvent.click(screen.getByTestId('working-project-selector'));
+      fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+      expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
 
       await act(async () => {
         fireEvent.click(screen.getByTestId('modal-submit-button'));

@@ -90,12 +90,15 @@ describe('Pipeline run forms with the unified project selector', () => {
     pipelineRunsGlobal.findWorkingProjectSubmitButton().should('be.disabled');
     toastNotifications
       .findToastNotificationList()
-      .should('not.contain.text', 'Working project updated');
+      .findByTestId('toast-notification-alert')
+      .should('not.exist');
 
     pipelineRunsGlobal.findWorkingProjectOption(secondProjectName).click();
     pipelineRunsGlobal.findWorkingProjectSubmitButton().click();
     verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}`);
-    toastNotifications.findToastNotification(0).should('contain.text', 'Working project updated');
+    toastNotifications
+      .findToastNotificationList()
+      .should('contain.text', 'Working project updated');
   });
 
   it('keeps the create run page on the same project when the change is cancelled', () => {

@@ -529,10 +529,12 @@ const WorkingProjectModal: React.FC<
   const [selectedName, setSelectedName] = React.useState(
     projectToReview ?? activeProject?.name ?? '',
   );
+  const [isReviewSelection, setIsReviewSelection] = React.useState(Boolean(projectToReview));
   React.useEffect(() => {
     if (projectToReview) {
       setSelectedName(projectToReview);
       setHasUserSelectedProject(true);
+      setIsReviewSelection(true);
     }
   }, [projectToReview]);
   const [search, setSearch] = React.useState('');
@@ -551,6 +553,9 @@ const WorkingProjectModal: React.FC<
     setSelectedName(name);
     setHasUserSelectedProject(true);
     setSelectionError(undefined);
+    if (name !== projectToReview) {
+      setIsReviewSelection(false);
+    }
   };
   const aiProjectCount = isAiProject ? projects.filter(({ name }) => isAiProject(name)).length : 0;
   const projectCount = filter === 'ai' ? aiProjectCount : projects.length;
@@ -640,8 +645,7 @@ const WorkingProjectModal: React.FC<
   const emptyProjectContent =
     typeof emptyListContent === 'function' ? emptyListContent(onClose) : emptyListContent;
 
-  const isActiveProjectSelected =
-    selectedName === activeProject?.name && selectedName !== projectToReview;
+  const isActiveProjectSelected = selectedName === activeProject?.name && !isReviewSelection;
 
   const submitSelection = async () => {
     if (
