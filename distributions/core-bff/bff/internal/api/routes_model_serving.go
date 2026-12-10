@@ -23,10 +23,6 @@ const (
 	PrometheusPVCPath        = APIPathPrefix + "/prometheus/pvc"
 	PrometheusBiasPath       = APIPathPrefix + "/prometheus/bias"
 	PrometheusServingPath    = APIPathPrefix + "/prometheus/serving"
-
-	// NIM (OpenShift-only)
-	NIMServingResourcePath = APIPathPrefix + "/nim-serving/:nimResource"
-	NIMIntegrationPath     = APIPathPrefix + "/integrations/nim"
 )
 
 func (app *App) registerModelServingProxy(mux *http.ServeMux) {
@@ -57,22 +53,4 @@ func (app *App) registerModelServingRoutes(r *httprouter.Router) {
 	r.POST(PrometheusPVCPath, app.requirePlatform(config.PlatformOpenShift, app.PrometheusQueryHandler))
 	r.POST(PrometheusBiasPath, app.requirePlatform(config.PlatformOpenShift, app.PrometheusQueryHandler))
 	r.POST(PrometheusServingPath, app.requirePlatform(config.PlatformOpenShift, app.PrometheusQueryHandler))
-
-	// NIM admin (OpenShift-only)
-	r.POST(NIMIntegrationPath, app.requirePlatform(config.PlatformOpenShift, app.secureAdminRoute(app.CreateNIMIntegrationHandler)))
-	r.DELETE(NIMIntegrationPath, app.requirePlatform(config.PlatformOpenShift, app.secureAdminRoute(app.DeleteNIMIntegrationHandler)))
-}
-
-func (app *App) registerPublicNIMRoutes(mux *http.ServeMux) {
-	r := httprouter.New()
-	r.GET(NIMServingResourcePath, app.GetNIMServingResourceHandler)
-	r.GET(NIMIntegrationPath, app.GetNIMIntegrationStatusHandler)
-
-	public := app.requirePlatformPublic(config.PlatformOpenShift, app.publicRoute(r))
-	publicPrefixed := app.requirePlatformPublic(config.PlatformOpenShift, app.publicRoute(http.StripPrefix(PathPrefix, r)))
-
-	mux.Handle("GET "+NIMIntegrationPath, public)
-	mux.Handle("GET "+APIPathPrefix+"/nim-serving/", public)
-	mux.Handle("GET "+PathPrefix+NIMIntegrationPath, publicPrefixed)
-	mux.Handle("GET "+PathPrefix+APIPathPrefix+"/nim-serving/", publicPrefixed)
 }

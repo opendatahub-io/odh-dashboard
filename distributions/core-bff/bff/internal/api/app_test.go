@@ -502,8 +502,6 @@ func TestRoutes_OpenShiftRoutesReturn404OnNonOpenShift(t *testing.T) {
 
 	openShiftOnlyPaths := []string{
 		"/api/status/test-ns/allowedUsers",
-		"/api/integrations/nim",
-		"/api/nim-serving/apiKeySecret",
 	}
 
 	for _, path := range openShiftOnlyPaths {

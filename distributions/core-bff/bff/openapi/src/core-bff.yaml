@@ -1293,38 +1293,6 @@ paths:
         '504':
           $ref: '#/components/responses/K8sTimeout'
 
-  /api/nim-serving/{nimResource}:
-    get:
-      tags:
-        - NIM Serving
-      operationId: getNIMServingResource
-      summary: Get a NIM-related K8s resource by cross-resource lookup (OpenShift-only)
-      security: []
-      description: >-
-        OpenShift-only. Returns 404 on non-OpenShift platforms.
-        Fetches the NIM Account CR, resolves the resource name from it using the
-        nimResource parameter, then fetches and returns the Secret or ConfigMap.
-        This is a public route -- no authentication required.
-      parameters:
-        - name: nimResource
-          in: path
-          required: true
-          schema:
-            type: string
-            enum: [apiKeySecret, nimPullSecret, nimConfig]
-          description: The NIM resource type to look up
-      responses:
-        '200':
-          description: Resolved NIM resource
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NIMServingResourceResponse'
-        '404':
-          $ref: '#/components/responses/BFFNotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
   /api/service/model-serving/api/v1/gateways:
     get:
       tags:
@@ -1666,110 +1634,6 @@ paths:
           $ref: '#/components/responses/NamespaceMutationResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/BFFForbidden'
-        '404':
-          $ref: '#/components/responses/BFFNotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-        '502':
-          $ref: '#/components/responses/BadGateway'
-        '503':
-          $ref: '#/components/responses/K8sUnavailable'
-        '504':
-          $ref: '#/components/responses/K8sTimeout'
-
-  # =============================================================================
-  # NIM INTEGRATION ENDPOINTS (OpenShift-only)
-  # =============================================================================
-
-  /api/integrations/nim:
-    get:
-      tags:
-        - NIM Integration
-      operationId: getNIMIntegrationStatus
-      summary: Get NIM integration status (OpenShift-only)
-      security: []
-      description: >-
-        OpenShift-only. Returns 404 on non-OpenShift platforms.
-        Returns the NIM integration status derived from the Account CR conditions.
-        Reports installation state, enablement, API key validation, and errors.
-        This is a public route -- no authentication required.
-      responses:
-        '200':
-          description: NIM integration status
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NIMIntegrationStatus'
-        '404':
-          $ref: '#/components/responses/BFFNotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    post:
-      tags:
-        - NIM Integration
-      operationId: createNIMIntegration
-      summary: Create or enable NIM integration (admin, OpenShift-only)
-      description: >-
-        OpenShift-only. Returns 404 on non-OpenShift platforms.
-        Creates or updates the NIM access secret and ensures the Account CR exists.
-        Returns the updated integration status.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties:
-                type: string
-              description: Key-value pairs for the NIM access secret stringData
-              example:
-                api_key: 'nvapi-xxxx'
-      responses:
-        '200':
-          description: Updated NIM integration status
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NIMIntegrationStatus'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/BFFForbidden'
-        '404':
-          $ref: '#/components/responses/BFFNotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-        '502':
-          $ref: '#/components/responses/BadGateway'
-        '503':
-          $ref: '#/components/responses/K8sUnavailable'
-        '504':
-          $ref: '#/components/responses/K8sTimeout'
-    delete:
-      tags:
-        - NIM Integration
-      operationId: deleteNIMIntegration
-      summary: Delete NIM integration (admin, OpenShift-only)
-      description: >-
-        OpenShift-only. Returns 404 on non-OpenShift platforms.
-        Deletes the NIM Account CR.
-      responses:
-        '200':
-          description: Deletion result
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NIMDeleteResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2283,69 +2147,6 @@ components:
         error:
           type: string
 
-    NIMServingResourceResponse:
-      type: object
-      required:
-        - body
-      properties:
-        body:
-          type: object
-          additionalProperties: true
-          description: >-
-            Full Kubernetes Secret or ConfigMap resource resolved from the NIM
-            Account CR. The shape follows the standard K8s resource structure
-            (apiVersion, kind, metadata, data/stringData). Consumers typically
-            read metadata.name and the data map. This matches the legacy backend
-            response contract.
-          properties:
-            apiVersion:
-              type: string
-              example: 'v1'
-            kind:
-              type: string
-              example: 'Secret'
-            metadata:
-              type: object
-              properties:
-                name:
-                  type: string
-                namespace:
-                  type: string
-            data:
-              type: object
-              additionalProperties:
-                type: string
-
-    NIMIntegrationStatus:
-      type: object
-      required:
-        - isInstalled
-        - isEnabled
-        - variablesValidationStatus
-        - variablesValidationTimestamp
-        - canInstall
-        - error
-      properties:
-        isInstalled:
-          type: boolean
-          example: true
-        isEnabled:
-          type: boolean
-          example: true
-        variablesValidationStatus:
-          type: string
-          example: 'True'
-          description: APIKeyValidation condition status (True, False, Unknown)
-        variablesValidationTimestamp:
-          type: string
-          example: '2024-01-01T00:00:00Z'
-        canInstall:
-          type: boolean
-          example: false
-        error:
-          type: string
-          example: ''
-
     GatewayOption:
       type: object
       additionalProperties: false
@@ -2393,17 +2194,6 @@ components:
         applied:
           type: boolean
           description: Whether the mutation was applied
-
-    NIMDeleteResponse:
-      type: object
-      required:
-        - success
-        - error
-      properties:
-        success:
-          type: boolean
-        error:
-          type: string
 
     PrometheusQueryRequest:
       type: object
