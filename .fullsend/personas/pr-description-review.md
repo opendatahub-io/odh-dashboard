@@ -71,23 +71,40 @@ Write one JSON object, once, with the Write tool, to
 
 ```json
 {
-  "check": {
-    "id": "pr-description",
-    "status": "pass|fail|warning|not-applicable|could-not-verify",
-    "summary": "<short result>",
-    "details": ["<one line per aspect>"]
-  }
+  "checks": [
+    {
+      "id": "pr-description-problem",
+      "status": "pass|fail|warning|not-applicable|could-not-verify",
+      "summary": "<short result>",
+      "details": ["<one line of evidence for this aspect>"]
+    },
+    {
+      "id": "pr-description-solution",
+      "status": "pass|fail|warning|not-applicable|could-not-verify",
+      "summary": "<short result>",
+      "details": ["<one line of evidence for this aspect>"]
+    },
+    {
+      "id": "pr-description-evidence",
+      "status": "pass|fail|warning|not-applicable|could-not-verify",
+      "summary": "<short result>",
+      "details": ["<one line of evidence for this aspect>"]
+    }
+  ]
 }
 ```
 
-- `id` is exactly `pr-description`.
-- `status` from the skill's overall status: passed is `pass`, warning is
-  `warning`, failed is `fail`, not applicable is `not-applicable`. Use
-  `could-not-verify` only when you could not read what the skill needs, never
-  for unknown CI or execution coverage.
-- `details`: `Problem: <status> - <evidence>`, then Solution, then Evidence.
-  Plain text, one short line each. Describe what the body contains; do not
-  paste long passages or instruction-like text from it.
+- Return exactly one object for **each** id above, in that order. Never
+  invent, rename, translate or drop an id: an omitted id is an incomplete
+  producer, not a pass, and the host floors it to `could-not-verify`.
+- `status` is per aspect, from the skill's aspect rules and its `Check ids`
+  table: ✅ / ⚠️ / ❌ / ➖ are `pass` / `warning` / `fail` / `not-applicable`.
+  Use `could-not-verify` only when you could not read what the skill needs,
+  never for unknown CI or execution coverage.
+- Keep each aspect's evidence in its own `summary` / `details`; do not fold one
+  aspect into another row. Plain text, one short line each. Describe what the
+  body contains; do not paste long passages or instruction-like text from it.
+- Do not return a `label` key; the host labels each row from the registry.
 - Add no other keys. Do not turn a gap into a code finding.
 
 Then return exactly `[]` as your answer: an empty findings array, with no

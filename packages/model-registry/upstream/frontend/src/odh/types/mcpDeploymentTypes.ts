@@ -55,6 +55,10 @@ export type MCPServerCR = {
       security?: {
         serviceAccountName?: string;
       };
+      resources?: {
+        requests?: Record<string, string>;
+        limits?: Record<string, string>;
+      };
     };
   };
 };
@@ -136,6 +140,13 @@ export type McpDeploymentCreateRequest = {
   registryVersion?: string;
   image: string;
   yaml?: string;
+  configMaps?: McpDeploymentConfigMap[];
+};
+
+/** Left as it is when the namespace already has a ConfigMap of that name. */
+export type McpDeploymentConfigMap = {
+  name: string;
+  data: Record<string, string>;
 };
 
 export type McpDeploymentUpdateRequest = {
@@ -182,4 +193,36 @@ export type McpServerDeployReadiness = {
   /** Set only when `deployable` is false. */
   reason?: McpDeployReadinessReason;
   message?: string;
+};
+
+export enum McpPrerequisiteState {
+  FOUND = 'found',
+  MISSING = 'missing',
+  /** The object could not be read, for example for lack of access. */
+  UNKNOWN = 'unknown',
+}
+
+export type McpPrerequisiteStatus = {
+  name: string;
+  state: McpPrerequisiteState;
+};
+
+export enum McpAccessState {
+  ALLOWED = 'allowed',
+  DENIED = 'denied',
+  /** The access was not checked, or the check got no answer. */
+  UNKNOWN = 'unknown',
+}
+
+export type McpPrerequisiteNames = {
+  serviceAccounts: string[];
+  configMaps: string[];
+  secrets: string[];
+};
+
+export type McpDeployPrerequisitesStatus = {
+  serviceAccounts: McpPrerequisiteStatus[];
+  configMaps: McpPrerequisiteStatus[];
+  secrets: McpPrerequisiteStatus[];
+  configMapCreateAccess: McpAccessState;
 };

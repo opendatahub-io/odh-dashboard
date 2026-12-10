@@ -6,6 +6,7 @@ import {
   Content,
   Form,
   FormGroup,
+  FormHelperText,
   Modal,
   ModalBody,
   ModalFooter,
@@ -15,7 +16,11 @@ import {
 } from '@patternfly/react-core';
 import { CodeEditor, Language } from '@patternfly/react-code-editor';
 import { APIOptions } from 'mod-arch-core';
-import { DashboardModalFooter, FieldGroupHelpLabelIcon } from 'mod-arch-shared';
+import {
+  DashboardModalFooter,
+  FieldGroupHelpLabelIcon,
+  useDebounceCallback,
+} from 'mod-arch-shared';
 import { useThemeContext } from '@odh-dashboard/internal/app/ThemeContext';
 import { isValidK8sName, translateDisplayNameForK8s } from '@odh-dashboard/k8s-core';
 import NamespaceSelectorFieldWrapper from '~/odh/components/NamespaceSelectorFieldWrapper';
@@ -25,11 +30,21 @@ import { MAX_K8S_NAME_LENGTH } from '~/concepts/k8s/K8sNameDescriptionField/util
 import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDeployment/service';
 import { mcpDeploymentsUrl } from '~/app/routes/mcpCatalog/mcpCatalog';
 import { McpDeployment, McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
+import type { McpPrerequisites } from '~/app/mcpServerCatalogTypes';
+import McpDeployPrerequisites from '~/odh/components/mcpDeployPrerequisites/McpDeployPrerequisites';
+import useMcpDeployPrerequisitesStatus from '~/odh/components/mcpDeployPrerequisites/useMcpDeployPrerequisitesStatus';
+import {
+  getConfigMapsToCreate,
+  getDefaultConfigMaps,
+  getPrerequisiteNames,
+} from '~/odh/components/mcpDeployPrerequisites/utils';
+import { getYamlEnvVars } from '~/odh/utils/mcpServerYaml';
 
 type McpDeployModalProps = {
   isOpen?: boolean;
   onClose: (saved?: boolean) => void;
   data?: McpDeployModalData;
+  prerequisites?: McpPrerequisites;
   isLoading?: boolean;
   loadError?: Error;
   /**
@@ -43,6 +58,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   isOpen = true,
   onClose,
   data,
+  prerequisites,
   isLoading,
   loadError,
   onDeployed,
@@ -102,6 +118,9 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const [selectedNamespace, setSelectedNamespace] = React.useState(data?.namespace ?? '');
   const queryParams = React.useMemo(() => ({ namespace: selectedNamespace }), [selectedNamespace]);
   const [yamlContent, setYamlContent] = React.useState(data?.yaml ?? '');
+  // The YAML is read for its variables once typing stops, so the labels don't flicker mid-edit.
+  const [checkedYaml, setCheckedYaml] = React.useState(data?.yaml ?? '');
+  const setCheckedYamlDebounced = useDebounceCallback(setCheckedYaml, 300);
   const [ociImageValue, setOciImageValue] = React.useState(data?.image ?? '');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<Error>();
@@ -121,6 +140,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   React.useEffect(() => {
     if (data?.yaml !== undefined) {
       setYamlContent(data.yaml);
+      setCheckedYaml(data.yaml);
     }
   }, [data?.yaml]);
 
@@ -135,8 +155,28 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     setSelectedNamespace(projectName);
   }, []);
 
+  const readinessNamespace = !isEdit && selectedNamespace ? selectedNamespace : undefined;
+  // Prerequisites come from the catalog entry, not the image.
+  const prerequisiteNames = getPrerequisiteNames(prerequisites);
+  const defaultConfigMaps = React.useMemo(
+    () => (isEdit ? [] : getDefaultConfigMaps(prerequisites)),
+    [isEdit, prerequisites],
+  );
+  const [prerequisitesData, prerequisitesLoaded, prerequisitesError, refreshPrerequisites] =
+    useMcpDeployPrerequisitesStatus(readinessNamespace, prerequisiteNames);
+  const prerequisitesStatus = prerequisitesData ?? undefined;
+  const canCheckPrerequisites =
+    !!readinessNamespace && Object.values(prerequisiteNames).some((names) => names.length > 0);
+  const isCheckingPrerequisites =
+    canCheckPrerequisites && !prerequisitesLoaded && !prerequisitesError;
+
   const handleDeploy = React.useCallback(async () => {
     if (!ociImageValue || !selectedNamespace || !effectiveK8sName) {
+      return;
+    }
+    // A placeholder typed just before the click, which the debounced check has not seen yet.
+    if (getYamlEnvVars(yamlContent)?.placeholders.length) {
+      setCheckedYaml(yamlContent);
       return;
     }
 
@@ -161,6 +201,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
         );
         onClose(true);
       } else {
+        const configMapsToCreate = getConfigMapsToCreate(defaultConfigMaps, prerequisitesStatus);
         const created = await createMcpDeployment('', {
           ...queryParams,
           namespace: selectedNamespace,
@@ -172,6 +213,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           registryVersion: data?.registryVersion,
           image: ociImageValue,
           yaml: yamlContent,
+          configMaps: configMapsToCreate.length > 0 ? configMapsToCreate : undefined,
         });
         // The CR is already created at this point. `onDeployed`'s contract requires
         // implementations to handle their own errors, but don't let a caller that breaks that
@@ -188,6 +230,8 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
       setSubmitError(
         e instanceof Error ? e : new Error(`Failed to ${isEdit ? 'update' : 'deploy'} MCP server`),
       );
+      // A failed deploy may have created a ConfigMap.
+      refreshPrerequisites();
     } finally {
       setIsSubmitting(false);
     }
@@ -197,12 +241,15 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     effectiveK8sName,
     displayNameValue,
     yamlContent,
+    defaultConfigMaps,
+    prerequisitesStatus,
     data,
     isEdit,
     queryParams,
     onClose,
     onDeployed,
     navigate,
+    refreshPrerequisites,
   ]);
 
   const hasValidName =
@@ -211,21 +258,28 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     isValidK8sName(effectiveK8sName) &&
     effectiveK8sName.length <= MAX_K8S_NAME_LENGTH;
 
+  const yamlEnvVars = React.useMemo(() => getYamlEnvVars(checkedYaml), [checkedYaml]);
+  const placeholderEnvVars = yamlEnvVars?.placeholders ?? [];
+  const submitVerb = isEdit ? 'save' : 'deploy';
+
   const isDeployDisabled =
     isLoading ||
     !!loadError ||
     !hasValidName ||
     !ociImageValue ||
     !selectedNamespace ||
+    placeholderEnvVars.length > 0 ||
     isSubmitting;
 
   const modalTitle = isEdit ? 'Edit MCP server deployment' : 'Deploy MCP server';
+  const isCreating = isSubmitting && !isEdit;
 
   return (
     <Modal
       isOpen={isOpen}
       variant="medium"
-      onClose={() => onClose()}
+      // The BFF finishes a create it has started, so closing now would only hide the result.
+      onClose={isCreating ? undefined : () => onClose()}
       data-testid="mcp-deploy-modal"
     >
       <ModalHeader title={modalTitle} data-testid="mcp-deploy-modal-title" />
@@ -245,6 +299,32 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           </Alert>
         ) : (
           <Form>
+            {!isEdit ? (
+              <McpDeployPrerequisites
+                prerequisites={prerequisites}
+                status={prerequisitesStatus}
+                isCheckingStatus={isCheckingPrerequisites}
+                isProjectSelected={!!readinessNamespace}
+                yamlEnvVars={yamlEnvVars}
+              />
+            ) : null}
+            <FormGroup
+              label="Project"
+              isRequired
+              fieldId="mcp-deploy-project"
+              labelHelp={
+                <FieldGroupHelpLabelIcon content="Select the project to deploy this MCP server to." />
+              }
+            >
+              <NamespaceSelectorFieldWrapper
+                selectedNamespace={selectedNamespace}
+                onSelect={handleNamespaceSelect}
+                isDisabled={isEdit || isRegistryPrefill}
+                selectorOnly
+                isFullWidth
+              />
+            </FormGroup>
+
             <K8sNameDescriptionField
               data={nameDescData}
               onDataChange={onNameDescChange}
@@ -278,23 +358,6 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
             </FormGroup>
 
             <FormGroup
-              label="Project"
-              isRequired
-              fieldId="mcp-deploy-project"
-              labelHelp={
-                <FieldGroupHelpLabelIcon content="Select the project to deploy this MCP server to." />
-              }
-            >
-              <NamespaceSelectorFieldWrapper
-                selectedNamespace={selectedNamespace}
-                onSelect={handleNamespaceSelect}
-                isDisabled={isEdit || isRegistryPrefill}
-                selectorOnly
-                isFullWidth
-              />
-            </FormGroup>
-
-            <FormGroup
               label="YAML configuration"
               fieldId="mcp-deploy-yaml"
               labelHelp={
@@ -307,13 +370,28 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
               </Content>
               <CodeEditor
                 code={yamlContent}
-                onCodeChange={setYamlContent}
+                onCodeChange={(value) => {
+                  setYamlContent(value);
+                  setCheckedYamlDebounced(value);
+                }}
                 language={Language.yaml}
                 isDarkTheme={theme === 'dark'}
                 height="300px"
                 isLanguageLabelVisible
                 data-testid="mcp-deploy-yaml-editor"
               />
+              {placeholderEnvVars.length > 0 ? (
+                <FormHelperText>
+                  <Alert
+                    variant="warning"
+                    isInline
+                    title={`Replace the placeholder values to ${submitVerb}`}
+                    data-testid="mcp-deploy-yaml-placeholders"
+                  >
+                    {`These variables still have a placeholder in the YAML: ${placeholderEnvVars.join(', ')}.`}
+                  </Alert>
+                </FormHelperText>
+              ) : null}
             </FormGroup>
           </Form>
         )}
@@ -323,6 +401,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           submitLabel={isEdit ? 'Save' : 'Deploy'}
           onSubmit={handleDeploy}
           onCancel={() => onClose()}
+          isCancelDisabled={isCreating}
           isSubmitDisabled={isDeployDisabled}
           isSubmitLoading={isSubmitting}
           error={submitError}

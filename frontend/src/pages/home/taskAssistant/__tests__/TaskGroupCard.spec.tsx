@@ -76,6 +76,12 @@ describe('TaskGroupCard', () => {
     expect(card).toHaveClass('odh-type-bordered-card');
   });
 
+  it('should opt into the PatternFly glass surface', () => {
+    renderCard();
+
+    expect(screen.getByTestId('task-group-card-ai-hub')).toHaveClass('pf-m-glass');
+  });
+
   it('should render an empty task list when no tasks provided', () => {
     renderCard(mockGroup, []);
 

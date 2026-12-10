@@ -162,6 +162,8 @@ export type BenchmarkState = {
 
 type BenchmarkTestResult = {
   primary_score?: number;
+  primary_score_metric?: string;
+  lower_is_better?: boolean;
   threshold?: number;
   pass?: boolean;
 };
@@ -645,6 +647,8 @@ export type CollectionsListResponse = {
   items: Collection[];
   total_count?: number;
   limit?: number;
+  /** Fetch-all mode only: true when the BFF aggregate hit its item cap. */
+  truncated?: boolean;
 };
 
 // ---------------------------------------------------------------------------

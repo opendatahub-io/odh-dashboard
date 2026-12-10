@@ -27,14 +27,14 @@ describe('Community plugins settings', () => {
     communityPlugins.findNavItem().should('exist');
   });
 
-  it('should keep content cards as wide as the warning alert, with related links beside them', () => {
+  it('should keep content cards as wide as the warning alert, with benefits beside them', () => {
     asProductAdminUser();
     initIntercepts();
     cy.viewport(1440, 900);
 
     communityPlugins.visit();
 
-    communityPlugins.findRelatedLinksCard().should('be.visible');
+    communityPlugins.findBenefitsCard().should('be.visible');
     communityPlugins.findUnsupportedAlert().then(($alert) => {
       const alertRect = $alert[0].getBoundingClientRect();
       [communityPlugins.findDescriptionCard(), communityPlugins.findSetupCard()].forEach((card) =>
@@ -44,8 +44,8 @@ describe('Community plugins settings', () => {
           expect(rect.width).to.be.closeTo(alertRect.width, 1);
         }),
       );
-      communityPlugins.findRelatedLinksCard().should(($links) => {
-        expect($links[0].getBoundingClientRect().left).to.be.greaterThan(alertRect.right);
+      communityPlugins.findBenefitsCard().should(($benefits) => {
+        expect($benefits[0].getBoundingClientRect().left).to.be.greaterThan(alertRect.right);
       });
     });
   });
