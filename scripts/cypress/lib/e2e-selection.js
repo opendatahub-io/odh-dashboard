@@ -765,6 +765,9 @@ const buildSpecInventory = ({
 const resolveSelectedTags = (selectedTags, inventory) => {
   const resolved = {};
   const errors = [];
+  const hasUnresolvedTagSpecs = Object.values(inventory).some(
+    (spec) => (spec.unresolvedTagTestCount ?? 0) > 0,
+  );
   for (const tag of selectedTags) {
     const specs = Object.values(inventory).filter((spec) => spec.executableTags.includes(tag));
     const testCount = specs.reduce(
@@ -773,7 +776,9 @@ const resolveSelectedTags = (selectedTags, inventory) => {
       0,
     );
     if (specs.length === 0 || testCount === 0) {
-      errors.push(`Selected tag ${tag} resolves to zero executable tests`);
+      if (!hasUnresolvedTagSpecs) {
+        errors.push(`Selected tag ${tag} resolves to zero executable tests`);
+      }
       continue;
     }
     resolved[tag] = {
@@ -786,10 +791,22 @@ const resolveSelectedTags = (selectedTags, inventory) => {
 
 const groupTagsForJobs = (selectedTags, autoTags = []) => {
   const autoTagSet = new Set(autoTags);
-  const nonAutoTags = selectedTags.filter((tag) => !autoTagSet.has(tag));
-  const detectedAutoTags = selectedTags.filter((tag) => autoTagSet.has(tag));
+  const maaSTagSet = new Set(['@MaaSCI', '@MaaSPortal']);
+  const maaSPortalTags = selectedTags.filter((tag) => maaSTagSet.has(tag));
+  const remainingNonAutoTags = selectedTags.filter(
+    (tag) => !autoTagSet.has(tag) && !maaSTagSet.has(tag),
+  );
+  const detectedAutoTags = selectedTags.filter(
+    (tag) => autoTagSet.has(tag) && !maaSTagSet.has(tag),
+  );
 
-  const groups = nonAutoTags.map((tag) => [tag]);
+  const groups = remainingNonAutoTags.map((tag) => [tag]);
+  if (maaSPortalTags.length > 0) {
+    // The Portal specs also carry @MaaSCI. Keep both selections in one Cypress
+    // job when both suites are requested so the shared-tenant OIDC journey only
+    // runs once in this workflow.
+    groups.push(maaSPortalTags);
+  }
   if (detectedAutoTags.length > MAX_AUTO_TAGS_PER_JOB) {
     const midpoint = Math.ceil(detectedAutoTags.length / 2);
     groups.push(detectedAutoTags.slice(0, midpoint));
@@ -822,25 +839,33 @@ const specsForTags = (tags, inventory) =>
     .map((entry) => entry.path)
     .toSorted();
 
-const buildTagJobs = (selectedTags, autoTags = [], inventory = {}) =>
-  groupTagsForJobs(selectedTags, autoTags).map((tags) => ({
-    tag: tags.join(' '),
-    [tagDirKey]: sanitizeTagDir(tags.join('__')),
-    specs: specsForTags(tags, inventory),
-    [runModeKey]: 'tag',
-    // Tag count does not bound cluster setup, training, or model-serving duration.
-    timeout: 360,
-  }));
+const buildTagJobs = (selectedTags, autoTags = [], inventory = {}, explicitlyRunSpecs = []) => {
+  const explicitSpecSet = new Set(explicitlyRunSpecs);
+  return groupTagsForJobs(selectedTags, autoTags)
+    .map((tags) => ({
+      tag: tags.join(' '),
+      [tagDirKey]: sanitizeTagDir(tags.join('__')),
+      specs: specsForTags(tags, inventory).filter((spec) => !explicitSpecSet.has(spec)),
+      [runModeKey]: 'tag',
+      // Tag count does not bound cluster setup, training, or model-serving duration.
+      timeout: 360,
+    }))
+    .filter((job) => job.specs.length > 0);
+};
 
-const buildNamedTagJobs = (tagGroups, prefix, inventory = {}) =>
-  tagGroups.map((tags, index) => ({
-    tag: tags.join(' '),
-    [tagDirKey]: `${sanitizeTagDir(prefix)}-${String(index + 1).padStart(2, '0')}`,
-    specs: specsForTags(tags, inventory),
-    [runModeKey]: 'tag',
-    // Tag count does not bound cluster setup, training, or model-serving duration.
-    timeout: 360,
-  }));
+const buildNamedTagJobs = (tagGroups, prefix, inventory = {}, explicitlyRunSpecs = []) => {
+  const explicitSpecSet = new Set(explicitlyRunSpecs);
+  return tagGroups
+    .map((tags, index) => ({
+      tag: tags.join(' '),
+      [tagDirKey]: `${sanitizeTagDir(prefix)}-${String(index + 1).padStart(2, '0')}`,
+      specs: specsForTags(tags, inventory).filter((spec) => !explicitSpecSet.has(spec)),
+      [runModeKey]: 'tag',
+      // Tag count does not bound cluster setup, training, or model-serving duration.
+      timeout: 360,
+    }))
+    .filter((job) => job.specs.length > 0);
+};
 
 const createSpecJobs = (specs, prefix) => {
   if (specs.length === 0) {
@@ -1187,6 +1212,7 @@ const buildSelectionPlan = ({
         groupTagsForJobs(fullCoverageTags, fullCoverageTags),
         'full-coverage',
         inventory,
+        explicitChangedSpecs,
       );
       if (explicitImpactSpecs.length > 0) {
         details.push(
@@ -1215,6 +1241,7 @@ const buildSelectionPlan = ({
           groupTagsForJobs(fullCoverageTags, fullCoverageTags),
           'full-coverage',
           inventory,
+          explicitChangedSpecs,
         );
         if (explicitImpactSpecs.length > 0) {
           details.push(
@@ -1228,6 +1255,7 @@ const buildSelectionPlan = ({
         groupTagsForJobs(impactTags.tags, impactTags.tags),
         'impacted-tag',
         inventory,
+        explicitChangedSpecs,
       );
       explicitImpactSpecs = impactTags.uncoveredSpecs;
     }
@@ -1250,20 +1278,24 @@ const buildSelectionPlan = ({
       );
     }
     const tags = job.tag.split(' ');
-    return Object.values(inventory).reduce(
-      (jobTotal, entry) =>
+    const jobSpecs = new Set(job.specs);
+    return Object.values(inventory).reduce((jobTotal, entry) => {
+      if (!jobSpecs.has(entry.path)) {
+        return jobTotal;
+      }
+      return (
         jobTotal +
         (entry.executableTestTags ?? []).filter((testTags) =>
           testTags.some((tag) => tags.includes(tag)),
-        ).length,
-      0,
-    );
+        ).length
+      );
+    }, 0);
   };
 
   const plannedTestCountKey = 'planned_test_count';
 
   const matrix = [
-    ...buildTagJobs(effectiveSelectedTags, effectiveAutoTags, inventory),
+    ...buildTagJobs(effectiveSelectedTags, effectiveAutoTags, inventory, explicitChangedSpecs),
     ...createSpecJobs(explicitChangedSpecs, 'ChangedSpec'),
     ...impactedTagJobs,
     ...createSpecJobs(explicitImpactSpecs, 'ImpactedSpec'),
@@ -1274,6 +1306,16 @@ const buildSelectionPlan = ({
   }));
 
   const selectedSpecs = new Set([...changedSpecs, ...impactedSpecs]);
+  const hasRequestedTagJobs =
+    groupTagsForJobs(effectiveSelectedTags, effectiveAutoTags).length > 0 ||
+    impactedTagJobs.length > 0;
+  if (hasRequestedTagJobs) {
+    for (const entry of Object.values(inventory)) {
+      if ((entry.unresolvedTagTestCount ?? 0) > 0) {
+        selectedSpecs.add(entry.path);
+      }
+    }
+  }
   for (const job of matrix) {
     for (const entry of Object.values(inventory)) {
       if (
@@ -1295,7 +1337,7 @@ const buildSelectionPlan = ({
     }
   }
 
-  if (matrix.length === 0) {
+  if (matrix.length === 0 && errors.length === 0) {
     errors.push('No Cypress E2E jobs were selected');
   }
 

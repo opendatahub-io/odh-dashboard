@@ -27,6 +27,29 @@
       "selectionMode": "reverse-impact"
     },
     {
+      "id": "maas-package-and-module",
+      "description": "MaaS package and module changes select the MaaS and Portal suites.",
+      "pathPatterns": ["packages/maas/**", "manifests/modules/maas/**"],
+      "selectionMode": "tag",
+      "cypressTags": ["@MaaSCI", "@MaaSPortal"]
+    },
+    {
+      "id": "maas-portal-implementation",
+      "description": "MaaS Portal distribution, manifests, and operator lifecycle changes run the Portal CI journeys.",
+      "pathPatterns": [
+        "distributions/maas-portal/**",
+        "manifests/distributions/maas-portal/**",
+        "dashboard-operator/internal/controller/maas_portal*.go",
+        "dashboard-operator/internal/controller/lifecycle_rhoai.go",
+        "dashboard-operator/internal/controller/dashboard_controller.go",
+        "dashboard-operator/api/v1alpha1/dashboard_types.go",
+        "dashboard-operator/config/crd/bases/components.platform.opendatahub.io_dashboards.yaml",
+        "dashboard-operator/charts/dashboard/crds/components.platform.opendatahub.io_dashboards.yaml"
+      ],
+      "selectionMode": "tag",
+      "cypressTags": ["@MaaSPortal"]
+    },
+    {
       "id": "dashboard-network-policy",
       "description": "Dashboard egress-policy changes run the proven Pipelines, Workbenches, and Feature Store impact suites.",
       "pathPatterns": ["manifests/base/networkpolicy.yaml", "manifests/rhoai/networkpolicy.yaml"],

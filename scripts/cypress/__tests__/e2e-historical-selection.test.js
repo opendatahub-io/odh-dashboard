@@ -73,7 +73,10 @@ it('replays #9766 manifest-only impact with all three affected pipeline specs se
 it('replays #9923 MaaS source changes with API-key and subscription coverage', () => {
   const result = replay(9923);
   assert.equal(result.valid, true, result.errors.join('\n'));
-  assert.deepEqual(result.summary.selectedTags.toSorted(), [DEFAULT_TAG, '@MaaSCI'].toSorted());
+  assert.deepEqual(
+    result.summary.selectedTags.toSorted(),
+    [DEFAULT_TAG, '@MaaSCI', '@MaaSPortal'].toSorted(),
+  );
   for (const name of ['testApiKeys.cy.ts', 'testMaaSSubscriptions.cy.ts']) {
     assert.ok(selected(result, `${e2e}maas/${name}`));
   }

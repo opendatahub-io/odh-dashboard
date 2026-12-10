@@ -148,17 +148,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
 
   it(
     'validates role access, API-key creation and revocation, and revoked-key authorization',
-    {
-      tags: [
-        '@Smoke',
-        '@Dashboard',
-        '@MaaS',
-        '@MaaSPortal',
-        '@MaaSAccess',
-        '@Maintain',
-        '@NonConcurrent',
-      ],
-    },
+    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@MaaSAccess', '@MaaSCI'] },
     () => {
       if (!portalDetails) {
         throw new Error('MaaS Portal setup did not complete');
