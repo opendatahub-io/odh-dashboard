@@ -227,7 +227,7 @@ const SectionHeader: React.FC<SectionHeaderProps> = ({
   </Flex>
 );
 
-type GroupsProps = {
+type GroupChipsProps = {
   modelId: string;
   entryIndex: number;
   entryType: 'subscription' | 'policy';
@@ -237,7 +237,7 @@ type GroupsProps = {
   onGroupSelect: (group: string) => void;
 };
 
-const GroupsChips: React.FC<GroupsProps> = ({
+const GroupChips: React.FC<GroupChipsProps> = ({
   modelId,
   entryIndex,
   entryType,
@@ -581,7 +581,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                       <DescriptionListDescription
                         id={`variation-v3-groups-value-${modelId}-subscription-${index}`}
                       >
-                        <GroupsChips
+                        <GroupChips
                           modelId={modelId}
                           entryIndex={index}
                           entryType="subscription"
@@ -783,7 +783,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                       <DescriptionListDescription
                         id={`variation-v3-groups-value-${modelId}-policy-${index}`}
                       >
-                        <GroupsChips
+                        <GroupChips
                           modelId={modelId}
                           entryIndex={index}
                           entryType="policy"
@@ -836,7 +836,10 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
   const [deletePolicy, setDeletePolicy] = React.useState<DeleteTarget<ModelOverviewPolicy>>();
   const nextDeleteToken = React.useRef(0);
 
-  const scopeId = modelNamespace ? `${modelId}-${modelNamespace}` : modelId;
+  // Use __ to separate model and namespace: neither K8s names nor model IDs
+  // use underscores, so this avoids the '-' collision where e.g. model
+  // "a-b" in ns "c" and model "a" in ns "b-c" would both produce "a-b-c".
+  const scopeId = modelNamespace ? `${modelId}__${modelNamespace}` : modelId;
 
   const toggleSub = React.useCallback(
     (name: string) => setExpandedSubs((prev) => toggleExpandedItem(prev, name)),

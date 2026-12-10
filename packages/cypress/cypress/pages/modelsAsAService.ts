@@ -1860,7 +1860,7 @@ class OverviewTabPage {
   }
 
   findModelRowRoot(modelId: string, namespace: string): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId(`overview-model-row-${modelId}-${namespace}`);
+    return cy.findByTestId(`overview-model-row-${modelId}__${namespace}`);
   }
 
   findColumnSortButton(label: string): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1924,7 +1924,8 @@ class OverviewTabPage {
     namespace: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findModelRowRoot(modelId, namespace)
-      .find('[id^="variation-v3-item-"].pf-m-expanded')
+      .find('[data-testid^="variation-v3-item-"]')
+      .filter(':has([aria-expanded="true"])')
       .find(`[data-testid="odh-governance-group-chip-${group}"]`)
       .first();
   }
@@ -1935,7 +1936,8 @@ class OverviewTabPage {
     namespace: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findModelRowRoot(modelId, namespace)
-      .find('[id^="variation-v3-item-"].pf-m-expanded')
+      .find('[data-testid^="variation-v3-item-"]')
+      .filter(':has([aria-expanded="true"])')
       .find(`[data-testid="odh-governance-group-chip-${group}"]`);
   }
 
@@ -2029,7 +2031,7 @@ class OverviewTabPage {
     modelId: string,
     namespace: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
-    const scopeId = `${modelId}-${namespace}`;
+    const scopeId = `${modelId}__${namespace}`;
     return this.findModelRowRoot(modelId, namespace).findByTestId(
       `variation-v3-subscriptions-expand-toggle-${scopeId}`,
     );
@@ -2039,7 +2041,7 @@ class OverviewTabPage {
     modelId: string,
     namespace: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
-    const scopeId = `${modelId}-${namespace}`;
+    const scopeId = `${modelId}__${namespace}`;
     return this.findModelRowRoot(modelId, namespace).findByTestId(
       `variation-v3-policies-expand-toggle-${scopeId}`,
     );
