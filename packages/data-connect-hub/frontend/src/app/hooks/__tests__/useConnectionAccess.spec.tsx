@@ -31,17 +31,14 @@ describe('useConnectionAccess', () => {
     const { result } = renderHookWithAccess(checkAccess, 'create');
 
     await waitFor(() => expect(result.current).toEqual({ isAllowed: true, loaded: true }));
-    expect(checkAccess).toHaveBeenCalledWith(
-      {
-        group: 'dataconnecthub.opendatahub.io',
-        resource: 'data-connections',
-        verb: 'create',
-        name: '',
-        namespace: 'test-project',
-        subresource: '',
-      },
-      { failureMode: 'reject' },
-    );
+    expect(checkAccess).toHaveBeenCalledWith({
+      group: 'dataconnecthub.opendatahub.io',
+      resource: 'data-connections',
+      verb: 'create',
+      name: '',
+      namespace: 'test-project',
+      subresource: '',
+    });
   });
 
   it('checks delete access for data connections in the namespace', async () => {
@@ -51,7 +48,6 @@ describe('useConnectionAccess', () => {
     await waitFor(() => expect(result.current).toEqual({ isAllowed: false, loaded: true }));
     expect(checkAccess).toHaveBeenCalledWith(
       expect.objectContaining({ resource: 'data-connections', verb: 'delete' }),
-      { failureMode: 'reject' },
     );
   });
 
@@ -62,7 +58,6 @@ describe('useConnectionAccess', () => {
     await waitFor(() => expect(result.current).toEqual({ isAllowed: true, loaded: true }));
     expect(checkAccess).toHaveBeenCalledWith(
       expect.objectContaining({ resource: 'data-connection-types', verb: 'get' }),
-      { failureMode: 'reject' },
     );
   });
 
