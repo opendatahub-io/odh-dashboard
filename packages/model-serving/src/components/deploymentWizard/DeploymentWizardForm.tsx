@@ -135,7 +135,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     yamlToFormErrors,
     hasImmutableIdentityError,
   } = useFormYamlResources({
-    existingDeployment: isAutoFallback ? existingDeployment : undefined,
+    existingDeployment,
     defaultNamespace: currentProjectName,
   });
 

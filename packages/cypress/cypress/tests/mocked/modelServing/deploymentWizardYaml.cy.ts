@@ -24,6 +24,7 @@ import {
   modelServingWizard,
   modelServingWizardEdit,
 } from '../../../pages/modelServing';
+import type { DeploymentWizardYaml } from '../../../pages/modelServing/DeploymentWizardYaml';
 import { hardwareProfileSection } from '../../../pages/components/HardwareProfileSection';
 import { initMockGatewayIntercepts } from '../../../utils/modelServingUtils';
 import {
@@ -187,8 +188,12 @@ describe('Deployment wizard YAML view', () => {
    * `expectedText` must appear in the rewritten YAML; waiting for it confirms the app has applied
    * the edit before the test switches views (the editor is fed by an uploaded file, asynchronously).
    */
-  const editYaml = (mutate: (yaml: string) => string, expectedText: string) => {
-    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+  const editYaml = (
+    mutate: (yaml: string) => string,
+    expectedText: string,
+    yamlView: DeploymentWizardYaml = modelServingWizard.yaml,
+  ) => {
+    const editor = yamlView.findYAMLCodeEditor();
     editor.getValue().then((current) => {
       const updated = mutate(current);
       // Guards against a no-op edit silently passing the test
@@ -230,15 +235,20 @@ describe('Deployment wizard YAML view', () => {
   const editYamlResource = (
     update: (resource: WizardYamlResource) => WizardYamlResource,
     expectedText: string,
+    yamlView: DeploymentWizardYaml = modelServingWizard.yaml,
   ) =>
     editYaml(
       (current) => YAML.dump(update(YAML.load(current) as WizardYamlResource), { lineWidth: -1 }),
       expectedText,
+      yamlView,
     );
 
   /** Asserts on the editor YAML as a parsed resource. */
-  const expectYamlResource = (assert: (resource: WizardYamlResource) => void) =>
-    modelServingWizard.yaml
+  const expectYamlResource = (
+    assert: (resource: WizardYamlResource) => void,
+    yamlView: DeploymentWizardYaml = modelServingWizard.yaml,
+  ) =>
+    yamlView
       .findYAMLCodeEditor()
       .getValue()
       .then((current) => assert(YAML.load(current) as WizardYamlResource));
@@ -620,7 +630,7 @@ describe('Deployment wizard YAML view', () => {
         }),
       ]),
     );
-    cy.intercept('PUT', '**/llminferenceservices/test-llm-inference-service*', (req) => {
+    cy.intercept('PUT', '**/llminferenceservices/**', (req) => {
       req.reply({ statusCode: 200, body: req.body });
     }).as('updateLLMInferenceService');
 
@@ -916,9 +926,14 @@ spec: {}
     modelServingGlobal.visit('test-project');
     modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
     modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
-    modelServingWizardEdit.yaml
-      .findYAMLCodeEditor()
-      .replaceInEditor('name: test-llm-inference-service', 'name: test-llm-inference-service-1');
+    editYamlResource(
+      (resource) => ({
+        ...resource,
+        metadata: { ...resource.metadata, name: 'test-llm-inference-service-1' },
+      }),
+      'name: test-llm-inference-service-1',
+      modelServingWizardEdit.yaml,
+    );
     modelServingWizardEdit.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizardEdit.yaml.findYamlErrorsModal().should('exist');
     modelServingWizardEdit.yaml
@@ -940,18 +955,29 @@ spec: {}
         }),
       ]),
     );
+    cy.intercept('PUT', '**/llminferenceservices/**', (req) => {
+      req.reply({ statusCode: 200, body: req.body });
+    }).as('updateLLMInferenceService');
 
     modelServingGlobal.visit('test-project');
     modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
     modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
-    modelServingWizardEdit.yaml
-      .findYAMLCodeEditor()
-      .replaceInEditor('name: test-llm-inference-service', 'name: test-llm-inference-service-1');
+    editYamlResource(
+      (resource) => ({
+        ...resource,
+        metadata: { ...resource.metadata, name: 'test-llm-inference-service-1' },
+      }),
+      'name: test-llm-inference-service-1',
+      modelServingWizardEdit.yaml,
+    );
 
     modelServingWizardEdit.findDeployButton().should('be.enabled').click();
-    cy.contains('YAML cannot change metadata.name when editing an existing deployment.').should(
-      'exist',
-    );
+    modelServingWizardEdit
+      .findErrorMessageAlert()
+      .should(
+        'contain.text',
+        'YAML cannot change metadata.name when editing an existing deployment.',
+      );
   });
 
   it('disables the Form toggle in YAML edit mode when the GA feature flag is off', () => {

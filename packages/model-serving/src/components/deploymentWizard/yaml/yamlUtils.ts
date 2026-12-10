@@ -2,6 +2,7 @@ import { isEqual } from 'lodash-es';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { removeManagedFields } from './removeManagedFields';
+import { type Deployment } from '../../../../extension-points';
 import {
   DeploymentAssemblyResources,
   UncheckedAssemblyResources,
@@ -133,22 +134,15 @@ export const convertYamlToResources = (
 
 export const getImmutableIdentityError = (
   original: ImmutableYamlIdentity | undefined,
-  editedModel: unknown,
+  editedModel: Deployment['model'],
   expectedNamespace?: string,
 ): Error | undefined => {
-  const candidate = typeof editedModel === 'object' && editedModel !== null ? editedModel : null;
-  const apiVersion = Reflect.get(candidate ?? {}, 'apiVersion');
-  const kind = Reflect.get(candidate ?? {}, 'kind');
-  const metadata = Reflect.get(candidate ?? {}, 'metadata');
-  const metadataName =
-    typeof metadata === 'object' && metadata !== null ? Reflect.get(metadata, 'name') : undefined;
-  const metadataNamespace =
-    typeof metadata === 'object' && metadata !== null
-      ? Reflect.get(metadata, 'namespace')
-      : undefined;
+  const apiVersion = Reflect.get(editedModel, 'apiVersion');
+  const kind = Reflect.get(editedModel, 'kind');
+  const metadataName = Reflect.get(editedModel.metadata, 'name');
+  const metadataNamespace = Reflect.get(editedModel.metadata, 'namespace');
 
   if (
-    !candidate ||
     typeof apiVersion !== 'string' ||
     typeof kind !== 'string' ||
     typeof metadataName !== 'string' ||
