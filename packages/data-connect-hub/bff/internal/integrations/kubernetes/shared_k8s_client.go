@@ -67,6 +67,10 @@ func secretDataToStrings(data map[string][]byte) (map[string]string, error) {
 
 // UpdateSecretData replaces the data of an existing secret. The secret's
 // metadata is preserved so that ownership references and labels stay intact.
+// It returns the written resourceVersion and the data this write replaced. When
+// the write is only reconciled after a lost response, the replaced-data snapshot
+// is nil because data equality cannot prove this request owned the write, so the
+// reconciled result must not be used for rollback.
 func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, name string, data map[string]string) (string, map[string]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -108,7 +112,13 @@ func (kc *SharedClientLogic) UpdateSecretData(ctx context.Context, namespace, na
 	// Reconciling here would let a later rollback erase valid credentials.
 	if updateAttempted {
 		if reconciledVersion, ok := kc.reconcileSecretWrite(ctx, namespace, name, data); ok {
-			return reconciledVersion, previous, nil
+			// Data equality only proves the secret now holds the requested values;
+			// it does not prove this request wrote them. A concurrent request may
+			// have stored the same data and own reconciledVersion. Return success so
+			// the caller proceeds, but expose no replaced-data snapshot: a later
+			// rollback would otherwise overwrite that other request's write. Only a
+			// confirmed Update response returns a rollback-capable snapshot.
+			return reconciledVersion, nil, nil
 		}
 	}
 	return "", previous, err

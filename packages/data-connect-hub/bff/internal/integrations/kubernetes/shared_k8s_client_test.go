@@ -115,7 +115,53 @@ func TestUpdateSecretDataReconcilesCommittedWriteAfterResponseError(t *testing.T
 
 	require.NoError(t, err)
 	require.Equal(t, "v1", version)
-	require.Equal(t, map[string]string{"URI": "postgres://old"}, previous)
+	// A reconciled write cannot prove this request owned it, so it must not
+	// expose a rollback snapshot.
+	require.Nil(t, previous, "reconciled writes must not be rollback-capable")
+	secret, getErr := client.CoreV1().Secrets("test-project").Get(context.Background(), "warehouse", metav1.GetOptions{})
+	require.NoError(t, getErr)
+	require.Equal(t, map[string][]byte{"URI": []byte("postgres://new")}, secret.Data)
+}
+
+func TestUpdateSecretDataDoesNotOfferRollbackForAnotherWritersWrite(t *testing.T) {
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "warehouse",
+			Namespace:       "test-project",
+			ResourceVersion: "v1",
+		},
+		Data: map[string][]byte{"URI": []byte("postgres://old")},
+	})
+	// This request's own update fails without committing, while a concurrent
+	// request stores the same requested credentials. Reconciliation matches on
+	// data equality, but the resulting version belongs to the other writer.
+	client.PrependReactor("update", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
+		require.NoError(t, client.Tracker().Update(
+			schema.GroupVersionResource{Version: "v1", Resource: "secrets"},
+			&corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:            "warehouse",
+					Namespace:       "test-project",
+					ResourceVersion: "v2",
+				},
+				Data: map[string][]byte{"URI": []byte("postgres://new")},
+			},
+			"test-project",
+		))
+		return true, nil, errors.New("this request's write did not commit")
+	})
+	logic := &SharedClientLogic{Client: client, Logger: slog.Default()}
+
+	version, previous, err := logic.UpdateSecretData(
+		context.Background(),
+		"test-project",
+		"warehouse",
+		map[string]string{"URI": "postgres://new"},
+	)
+
+	require.NoError(t, err)
+	require.Equal(t, "v2", version)
+	require.Nil(t, previous, "must not offer a rollback snapshot for another writer's version")
 	secret, getErr := client.CoreV1().Secrets("test-project").Get(context.Background(), "warehouse", metav1.GetOptions{})
 	require.NoError(t, getErr)
 	require.Equal(t, map[string][]byte{"URI": []byte("postgres://new")}, secret.Data)
