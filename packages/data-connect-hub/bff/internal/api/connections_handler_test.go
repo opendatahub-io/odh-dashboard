@@ -23,14 +23,26 @@ import (
 )
 
 type authorizationTestClient struct {
-	allowed      bool
-	err          error
-	token        string
-	secretExists bool
-	secretErr    error
-	verb         string
-	group        string
-	resource     string
+	allowed             bool
+	err                 error
+	token               string
+	secretExists        bool
+	secretErr           error
+	secretData          map[string]string
+	secretDataErr       error
+	secretNamespace     string
+	secretName          string
+	updatedSecret       map[string]string
+	updatedSecrets      []map[string]string
+	secretVersion       string
+	updateErr           error
+	restoredSecrets     []map[string]string
+	restoreVersions     []string
+	restoreErr          error
+	disallowedResources map[string]bool
+	verb                string
+	group               string
+	resource            string
 }
 
 func (c *authorizationTestClient) GetNamespaces(context.Context, *k8s.RequestIdentity) ([]corev1.Namespace, error) {
@@ -41,6 +53,9 @@ func (c *authorizationTestClient) CanAccessResource(_ context.Context, _ *k8s.Re
 	c.verb = verb
 	c.group = group
 	c.resource = resource
+	if c.disallowedResources[resource] {
+		return false, c.err
+	}
 	return c.allowed, c.err
 }
 
@@ -54,6 +69,34 @@ func (c *authorizationTestClient) BearerToken() (string, error) { return c.token
 
 func (c *authorizationTestClient) SecretExists(_ context.Context, _ string, _ string) (bool, error) {
 	return c.secretExists, c.secretErr
+}
+
+func (c *authorizationTestClient) GetSecretData(_ context.Context, namespace, name string) (map[string]string, error) {
+	c.secretNamespace = namespace
+	c.secretName = name
+	return c.secretData, c.secretDataErr
+}
+
+func (c *authorizationTestClient) UpdateSecretData(_ context.Context, _ string, _ string, data map[string]string) (string, map[string]string, error) {
+	c.updatedSecret = data
+	if c.updateErr != nil {
+		return "", nil, c.updateErr
+	}
+	c.updatedSecrets = append(c.updatedSecrets, data)
+	version := c.secretVersion
+	if version == "" {
+		version = "version-1"
+	}
+	return version, c.secretData, nil
+}
+
+func (c *authorizationTestClient) RestoreSecretData(_ context.Context, _ string, _ string, expectedVersion string, data map[string]string) error {
+	c.restoreVersions = append(c.restoreVersions, expectedVersion)
+	if c.restoreErr != nil {
+		return c.restoreErr
+	}
+	c.restoredSecrets = append(c.restoredSecrets, data)
+	return nil
 }
 
 type authorizationTestFactory struct{ client k8s.KubernetesClientInterface }

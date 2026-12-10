@@ -198,7 +198,7 @@ describe('ConnectionTypeDetails', () => {
   });
 
   it('should render the loading state', () => {
-    mockUseConnectionType.mockReturnValue([undefined, false, undefined]);
+    mockUseConnectionType.mockReturnValue([null, false, undefined]);
 
     renderDetails();
 
@@ -209,7 +209,7 @@ describe('ConnectionTypeDetails', () => {
   });
 
   it('should render the load error', () => {
-    mockUseConnectionType.mockReturnValue([undefined, false, new Error('request failed')]);
+    mockUseConnectionType.mockReturnValue([null, false, new Error('request failed')]);
 
     renderDetails();
 
@@ -220,7 +220,7 @@ describe('ConnectionTypeDetails', () => {
   });
 
   it('should render the not-found state for an empty successful response', () => {
-    mockUseConnectionType.mockReturnValue([undefined, true, undefined]);
+    mockUseConnectionType.mockReturnValue([null, true, undefined]);
 
     renderDetails('/connection-types/missing?project=test-project');
 
