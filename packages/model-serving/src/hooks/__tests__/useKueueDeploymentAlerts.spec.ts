@@ -1,7 +1,9 @@
-import { waitFor } from '@testing-library/react';
+import React from 'react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { useNavigate } from 'react-router-dom';
 import { testHook } from '@odh-dashboard/jest-config/hooks';
-import { useNotification } from '@odh-dashboard/ui-core';
+import { ProjectsContext, useNotification } from '@odh-dashboard/ui-core';
+import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   KueueWorkloadStatus,
@@ -12,7 +14,7 @@ import { ModelDeploymentState } from '../../shared';
 import { mockInferenceServiceK8sResource } from '../../__mocks__/mockInferenceServiceK8sResource';
 import { clearAlertedKueueEvents, useKueueDeploymentAlerts } from '../useKueueDeploymentAlerts';
 
-jest.mock('react-router-dom', () => ({ useNavigate: jest.fn(), useParams: () => ({}) }));
+jest.mock('react-router-dom', () => ({ useNavigate: jest.fn() }));
 jest.mock('@odh-dashboard/ui-core', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core'),
   useNotification: jest.fn(),
@@ -35,6 +37,8 @@ describe('useKueueDeploymentAlerts', () => {
   const error = jest.fn();
   const navigate = jest.fn();
   let model: Deployment;
+
+  afterEach(() => jest.restoreAllMocks());
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -71,6 +75,9 @@ describe('useKueueDeploymentAlerts', () => {
   ] as const)(
     'should announce %s once with copy and actions',
     async (status, title, body, actions) => {
+      const formatDate = jest
+        .spyOn(Date.prototype, 'toLocaleString')
+        .mockReturnValue('07 Jan 2019, 23:33 UTC');
       const hook = testHook(useKueueDeploymentAlerts)([model], true);
       const changed = withStatus(model, {
         status,
@@ -82,6 +89,12 @@ describe('useKueueDeploymentAlerts', () => {
       const notify = status === KueueWorkloadStatus.Failed ? error : warning;
       await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
       expect(notify.mock.calls[0].slice(0, 2)).toEqual([title, body]);
+      if (status === KueueWorkloadStatus.Preempted) {
+        expect(formatDate).toHaveBeenCalledWith(
+          undefined,
+          expect.objectContaining({ timeZone: 'UTC' }),
+        );
+      }
       actions.forEach((action, index) => {
         notify.mock.calls[0][2][index].onClick();
         expect(navigate).toHaveBeenLastCalledWith(expect.stringContaining(`modelAction=${action}`));
@@ -98,6 +111,32 @@ describe('useKueueDeploymentAlerts', () => {
     expect(warning).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    'should alert for the first deployment only in a managed project: %s',
+    (enableKueue) => {
+      const projects = [
+        mockProjectK8sResource({
+          k8sName: model.model.metadata.namespace,
+          enableKueue,
+        }),
+      ];
+      const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) =>
+        React.createElement(
+          ProjectsContext.Provider,
+          {
+            value: { ...React.useContext(ProjectsContext), projects },
+          },
+          children,
+        );
+      const { rerender } = renderHook(
+        ({ deployments }) => useKueueDeploymentAlerts(deployments, true),
+        { initialProps: { deployments: [] as Deployment[] }, wrapper: Wrapper },
+      );
+      rerender({ deployments: [withStatus(model, { status: KueueWorkloadStatus.Failed })] });
+      expect(error).toHaveBeenCalledTimes(enableKueue ? 1 : 0);
+    },
+  );
 
   it('should notify a new failure after a workload disappears', () => {
     const hook = testHook(useKueueDeploymentAlerts)([model], true);

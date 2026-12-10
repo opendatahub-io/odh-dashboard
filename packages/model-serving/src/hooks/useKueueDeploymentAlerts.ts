@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useNavigate, useParams, type NavigateFunction } from 'react-router-dom';
+import { useNavigate, type NavigateFunction } from 'react-router-dom';
 import {
   KnownLabels,
   getDisplayNameFromK8sResource,
@@ -59,7 +59,7 @@ const getModelPreemptionToastBody = (name: string, timestamp?: string): string =
   const date = timestamp ? new Date(timestamp) : undefined;
   const time =
     date && !Number.isNaN(date.getTime())
-      ? ` at ${date.toLocaleString('en-GB', {
+      ? ` at ${date.toLocaleString(undefined, {
           timeZone: 'UTC',
           day: '2-digit',
           month: 'short',
@@ -89,10 +89,8 @@ export const notifyKueueDeploymentStatus = (
 ): void => {
   if (!info || !isK8sDSGResource(model)) return;
 
-  const eventKey =
-    info.timestamp || info.status === KueueWorkloadStatus.Failed
-      ? getEventKey(model, info)
-      : undefined;
+  const shouldTrack = Boolean(info.timestamp) || info.status === KueueWorkloadStatus.Failed;
+  const eventKey = shouldTrack ? getEventKey(model, info) : undefined;
   if (eventKey && alertedKueueEvents.has(eventKey)) return;
 
   const { namespace = '', uid = '' } = model.metadata;
@@ -123,7 +121,6 @@ export const useKueueDeploymentAlerts = (
 ): void => {
   const notification = useNotification();
   const navigate = useNavigate();
-  const { namespace: routeNamespace } = useParams<{ namespace?: string }>();
   const { projects } = React.useContext(ProjectsContext);
   const isKueueEnabled = useIsAreaAvailable(SupportedArea.KUEUE).status;
 
@@ -134,11 +131,13 @@ export const useKueueDeploymentAlerts = (
 
   const managedNamespaces = React.useMemo(
     () =>
-      new Set(
-        projects
-          .filter((p) => p.metadata.labels?.[KnownLabels.KUEUE_MANAGED] === 'true')
-          .map((p) => p.metadata.name),
-      ),
+      projects.length > 0
+        ? new Set(
+            projects
+              .filter((p) => p.metadata.labels?.[KnownLabels.KUEUE_MANAGED] === 'true')
+              .map((p) => p.metadata.name),
+          )
+        : undefined,
     [projects],
   );
 
@@ -158,17 +157,11 @@ export const useKueueDeploymentAlerts = (
     }
 
     const nextEventKeys = new Map<string, string>();
-    const activeNamespaces = new Set<string>();
-
-    if (routeNamespace) {
-      activeNamespaces.add(routeNamespace);
-    } else {
-      managedNamespaces.forEach((ns) => activeNamespaces.add(ns));
-    }
+    const activeNamespaces = new Set(managedNamespaces);
 
     for (const deployment of deployments) {
       const { namespace } = deployment.model.metadata;
-      if (projects.length > 0 && !managedNamespaces.has(namespace)) {
+      if (managedNamespaces && !managedNamespaces.has(namespace)) {
         continue;
       }
       activeNamespaces.add(namespace);
@@ -202,5 +195,5 @@ export const useKueueDeploymentAlerts = (
 
     previousEventKeys.current = nextEventKeys;
     activeNamespaces.forEach((ns) => initializedNamespaces.current.add(ns));
-  }, [deployments, loaded, isKueueEnabled, projects.length, managedNamespaces, routeNamespace]);
+  }, [deployments, loaded, isKueueEnabled, managedNamespaces]);
 };
