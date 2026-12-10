@@ -116,13 +116,18 @@ jobs:
                 echo "  ignoring report with unusable COUNT"
                 continue
               fi
+              total_lines=$(tail -n +3 "$report" | wc -l | tr -d ' ')
               advisories=$(tail -n +3 "$report" | head -n 50 | sanitize)
               {
                 printf '**%s** new production %s in `%s` not present on the base branch:\n' \
                   "$count_v" "$([ "$count_v" = "1" ] && echo advisory || echo advisories)" "$dir_v"
                 # Literal text: audit output can contain markdown, and a link in
                 # a bot's security notice reads as repository-endorsed.
-                printf '\n```text\n%s\n```\n\n' "$advisories"
+                printf '\n```text\n%s\n```\n' "$advisories"
+                if [ "$total_lines" -gt 50 ]; then
+                  printf '\n_%s more advisory line(s) not shown._\n' "$((total_lines - 50))"
+                fi
+                printf '\n'
               } >> "$body"
               added=$((added + 1))
             done < <(find "$dir" -name 'report.txt' -type f -print0 2>/dev/null || true)
@@ -141,12 +146,15 @@ jobs:
           # that still has a live audit-bypass artifact. Returns 1 when there is
           # none and 2 when the API call failed.
           find_run() {
-            local pr="$1" head_sha="$2" id live ids
+            local pr="$1" head_sha="$2" head_repo="$3" id live ids
+            # Runs for fork PRs carry an empty pull_requests array, so bind by
+            # head repository plus head SHA and only use the PR number to reject
+            # a same-repo run from another PR that shares the SHA.
             # Newest first; a labelled-only run reports success without a
             # bypass artifact, so walk until one has a live report.
             if ! ids=$(gh api --method GET --paginate "repos/$REPO/actions/runs" \
               -f head_sha="$head_sha" -f status=success -f per_page=100 \
-              --jq ".workflow_runs[] | select(.path == \".github/workflows/dependency-validation.yml\") | select(any(.pull_requests[]?; .number == $pr)) | .id"); then
+              --jq ".workflow_runs[] | select(.path == \".github/workflows/dependency-validation.yml\") | select(.head_repository.full_name == \"$head_repo\") | select((.pull_requests | length) == 0 or any(.pull_requests[]?; .number == $pr)) | .id"); then
               return 2
             fi
             while IFS= read -r id; do
@@ -167,7 +175,7 @@ jobs:
           # a failure; the caller counts failures and keeps going so one bad PR
           # cannot strand every PR behind it in the sweep.
           handle_pr() {
-            local pr="$1" comments pr_state head_sha merged run_id rc out body
+            local pr="$1" comments pr_state head_sha head_repo merged has_label run_id rc out body
             if ! comments=$(gh api "repos/$REPO/issues/$pr/comments" --paginate \
               --jq ".[] | select(.user.login == \"$BOT\") | .body"); then
               echo "::error::PR #$pr: failed to read comments"
@@ -182,14 +190,18 @@ jobs:
             esac
 
             if ! pr_state=$(gh api "repos/$REPO/pulls/$pr" \
-              --jq '[(.head.sha // ""), ((.merged // false) | tostring)] | @tsv'); then
+              --jq '[
+                (.head.sha // ""),
+                ((.merged // false) | tostring),
+                ((any(.labels[]?; .name == "ok-to-skip-audit")) | tostring),
+                (.head.repo.full_name // "")
+              ] | @tsv'); then
               echo "::error::PR #$pr: failed to read the pull request"
               return 1
             fi
-            head_sha=${pr_state%%$'\t'*}
-            merged=${pr_state#*$'\t'}
-            if [ -z "$head_sha" ]; then
-              echo "PR #$pr: no head SHA, skipping"
+            IFS=$'\t' read -r head_sha merged has_label head_repo <<< "$pr_state"
+            if [ -z "$head_sha" ] || [ -z "$head_repo" ]; then
+              echo "PR #$pr: no head SHA or head repository, skipping"
               skipped=$((skipped + 1))
               return 0
             fi
@@ -197,6 +209,14 @@ jobs:
             # open or closed-unmerged PR would otherwise claim it merged.
             if [ "$merged" != "true" ]; then
               echo "PR #$pr: not merged, skipping"
+              skipped=$((skipped + 1))
+              return 0
+            fi
+            # The search path filters on this label; the single-PR path must
+            # too, or a dispatch can post a notice claiming an acceptance that
+            # never happened.
+            if [ "$has_label" != "true" ]; then
+              echo "PR #$pr: no ok-to-skip-audit label, skipping"
               skipped=$((skipped + 1))
               return 0
             fi
@@ -208,7 +228,7 @@ jobs:
             # `if ! cmd; then rc=$?` would read the negated status, so keep the
             # real exit code: 2 means the API failed and must not look like a
             # deliberate skip.
-            run_id=$(find_run "$pr" "$head_sha") && rc=0 || rc=$?
+            run_id=$(find_run "$pr" "$head_sha" "$head_repo") && rc=0 || rc=$?
             if [ "$rc" -ne 0 ]; then
               if [ "$rc" -eq 2 ]; then
                 echo "::error::PR #$pr: failed to query workflow runs or artifacts"
