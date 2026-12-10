@@ -81,7 +81,7 @@ describe('Standard KServe deployment Events', () => {
           serving.findDeploymentEventRows().should('have.length', 1);
           serving.findDeploymentEventSeverity().click();
           serving.findDeploymentEventSeverityOption('Warning').click();
-          serving.findDeploymentEventRows().should('not.exist');
+          serving.findDeploymentEventList().should('not.exist');
           serving.findDeploymentEventSearch().clear();
           expectQuotaWarning(`${source.kind}/${source.name}`, reason);
           serving.findDeploymentEventSeverity().click();
