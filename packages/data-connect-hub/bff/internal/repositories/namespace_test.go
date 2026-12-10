@@ -49,6 +49,18 @@ func (f *fakeNamespaceAccessClient) SecretExists(context.Context, string, string
 	return false, nil
 }
 
+func (f *fakeNamespaceAccessClient) GetSecretData(context.Context, string, string) (map[string]string, error) {
+	return nil, nil
+}
+
+func (f *fakeNamespaceAccessClient) UpdateSecretData(context.Context, string, string, map[string]string) (string, map[string]string, error) {
+	return "", nil, nil
+}
+
+func (f *fakeNamespaceAccessClient) RestoreSecretData(context.Context, string, string, string, map[string]string) error {
+	return nil
+}
+
 func (f *fakeNamespaceAccessClient) calls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

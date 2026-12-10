@@ -4,20 +4,6 @@
     min-width: 8rem;
   }
 
-  thead th {
-    vertical-align: top;
-
-    .pf-v6-c-table__button {
-      align-items: flex-start;
-    }
-
-    .pf-v6-c-table__text {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-  }
-
   &__optimized-indicator {
     font-weight: normal;
     font-size: var(--pf-t--global--font--size--xs);

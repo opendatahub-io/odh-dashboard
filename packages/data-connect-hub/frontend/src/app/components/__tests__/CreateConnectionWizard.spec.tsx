@@ -10,7 +10,10 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import CreateConnectionWizard, { getPropertyErrors } from '~/app/components/CreateConnectionWizard';
+import CreateConnectionWizard, {
+  arePropertyRowsEqual,
+  getPropertyErrors,
+} from '~/app/components/CreateConnectionWizard';
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType.tsx';
 import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
@@ -109,6 +112,36 @@ describe('CreateConnectionWizard', () => {
         { id: 3, key: '   ', value: 'three' },
       ]),
     ).toEqual({ 1: 'Key must be unique.', 2: 'Key must be unique.', 3: 'Key is required.' });
+  });
+
+  it('compares property rows without depending on order', () => {
+    expect(
+      arePropertyRowsEqual(
+        [
+          { id: 2, key: 'b', value: '2' },
+          { id: 1, key: 'a', value: '1' },
+        ],
+        [
+          { id: 1, key: 'a', value: '1' },
+          { id: 2, key: 'b', value: '2' },
+        ],
+      ),
+    ).toBe(true);
+    expect(
+      arePropertyRowsEqual(
+        [{ id: 1, key: 'a', value: 'changed' }],
+        [{ id: 1, key: 'a', value: '1' }],
+      ),
+    ).toBe(false);
+  });
+
+  it('ignores surrounding whitespace in property keys when comparing rows', () => {
+    expect(
+      arePropertyRowsEqual(
+        [{ id: 1, key: 'region ', value: 'us-east-1' }],
+        [{ id: 1, key: 'region', value: 'us-east-1' }],
+      ),
+    ).toBe(true);
   });
 
   it('loads connection types only when the wizard is open', () => {
@@ -637,7 +670,7 @@ describe('CreateConnectionWizard', () => {
     expect(screen.queryByText('Checking name availability…')).toBeNull();
     expect(
       screen.getByText(
-        'A connection or secret with this name already exists in this project. Choose a different name.',
+        'A connection and a secret with this name already exist in this project. Choose a different name.',
       ),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true);

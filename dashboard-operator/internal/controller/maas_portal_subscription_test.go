@@ -207,8 +207,8 @@ func TestDeleteMaaSPortalOperatorSubscriptionRBACResources_AcrossNamespaces(t *t
 	cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(objects...).Build()
 	r := &DashboardReconciler{Client: cli, Namespace: "new-operators"}
 	ctx := context.Background()
-	require.NoError(t, r.deleteLabeledMaaSPortalOperatorSubscriptionRBACResources(ctx))
-	require.NoError(t, r.deleteLabeledMaaSPortalOperatorSubscriptionRBACResources(ctx), "cleanup must be idempotent")
+	require.NoError(t, cleanupPortalSubscriptionRBACForTest(ctx, r))
+	require.NoError(t, cleanupPortalSubscriptionRBACForTest(ctx, r), "cleanup must be idempotent")
 	for i, tt := range tests {
 		for _, resource := range objects[2*i : 2*i+2] {
 			err := cli.Get(ctx, client.ObjectKeyFromObject(resource), resource)
@@ -247,7 +247,7 @@ func TestDeleteMaaSPortalOperatorSubscriptionRBACResources_ContinuesAfterDeleteE
 	r := &DashboardReconciler{Client: cli, Namespace: "new-operators"}
 	ctx := context.Background()
 
-	require.ErrorIs(t, r.deleteLabeledMaaSPortalOperatorSubscriptionRBACResources(ctx), injectedErr)
+	require.ErrorIs(t, cleanupPortalSubscriptionRBACForTest(ctx, r), injectedErr)
 	require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(failedRole), failedRole))
 	for _, resource := range objects[1:] {
 		assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(resource), resource)),
@@ -271,7 +271,7 @@ func TestDeleteMaaSPortalOperatorSubscriptionRBACResources_PropagatesListErrors(
 		Build()
 	r := &DashboardReconciler{Client: cli}
 
-	err := r.deleteLabeledMaaSPortalOperatorSubscriptionRBACResources(context.Background())
+	err := cleanupPortalSubscriptionRBACForTest(context.Background(), r)
 
 	assert.ErrorIs(t, err, roleErr)
 	assert.ErrorIs(t, err, bindingErr)
@@ -366,7 +366,7 @@ func TestMaaSPortalSubscriptionRBAC_AdditionalNamespaces(t *testing.T) {
 				require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Name: name, Namespace: namespace}, &rbacv1.RoleBinding{}))
 			}
 			require.Len(t, r.mapMaaSPortalOperatorNamespaceToDashboard(context.Background(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}), 1)
-			require.NoError(t, r.deleteLabeledMaaSPortalOperatorSubscriptionRBACResources(context.Background()))
+			require.NoError(t, cleanupPortalSubscriptionRBACForTest(context.Background(), r))
 			roles := &rbacv1.RoleList{}
 			require.NoError(t, cli.List(context.Background(), roles, client.InNamespace(namespace)))
 			assert.Empty(t, roles.Items)
@@ -390,4 +390,10 @@ func TestMaaSPortalSubscriptionRBAC_ScopedAndDeduplicated(t *testing.T) {
 		assert.True(t, seen[namespace])
 		assert.True(t, seen["openshift-operators"])
 	}
+}
+
+func cleanupPortalSubscriptionRBACForTest(ctx context.Context, r *DashboardReconciler) error {
+	var cleanup maasPortalCleanup
+	r.cleanupMaaSPortalSubscriptionRBAC(ctx, &cleanup)
+	return errors.Join(cleanup.errs...)
 }

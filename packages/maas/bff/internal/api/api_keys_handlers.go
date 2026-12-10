@@ -147,7 +147,11 @@ func CreateAPIKeyHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 	if err != nil {
 		var upstreamErr *maas.MaasUpstreamError
 		if errors.As(err, &upstreamErr) {
-			app.badRequestResponse(w, r, upstreamErr)
+			if upstreamErr.StatusCode == 0 || upstreamErr.StatusCode >= http.StatusInternalServerError {
+				app.serverErrorResponse(w, r, upstreamErr)
+			} else {
+				app.badRequestResponse(w, r, upstreamErr)
+			}
 		} else {
 			app.serverErrorResponse(w, r, err)
 		}

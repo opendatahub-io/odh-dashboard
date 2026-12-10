@@ -54,12 +54,13 @@ type ResponsesParams struct {
 
 // ResponsesRepository handles RAG query execution for the responses endpoint.
 type ResponsesRepository struct {
-	logger          *slog.Logger
-	k8sService      kubernetes.Service
-	urlForwarder    URLForwarder
-	newMaaSClient   maas.ClientFactory
-	gatewayResolver maas.GatewayHostResolver
-	newVectorDB     func(context.Context, map[string][]byte, func(context.Context, string) (string, error)) (vectordb.VectorDB, error)
+	logger                *slog.Logger
+	k8sService            kubernetes.Service
+	urlForwarder          URLForwarder
+	newMaaSClient         maas.ClientFactory
+	gatewayResolver       maas.GatewayHostResolver
+	maasConnectionService MaaSConnectionService
+	newVectorDB           func(context.Context, map[string][]byte, func(context.Context, string) (string, error)) (vectordb.VectorDB, error)
 }
 
 // URLForwarder rewrites a URL to a locally forwarded endpoint when applicable.
@@ -89,13 +90,13 @@ func normalizeMilvusForwardURI(raw string) (string, error) {
 }
 
 func NewResponsesRepository(logger *slog.Logger, k8sService kubernetes.Service, forwarders ...URLForwarder) *ResponsesRepository {
-	return newResponsesRepository(logger, k8sService, nil, nil, forwarders...)
+	return newResponsesRepository(logger, k8sService, nil, nil, nil, forwarders...)
 }
 
 // NewResponsesRepositoryWithMaaSClientFactory injects the configured MaaS
 // client factory used by the application for per-secret Responses requests.
 func NewResponsesRepositoryWithMaaSClientFactory(logger *slog.Logger, k8sService kubernetes.Service, newMaaSClient maas.ClientFactory, forwarders ...URLForwarder) *ResponsesRepository {
-	return newResponsesRepository(logger, k8sService, newMaaSClient, nil, forwarders...)
+	return newResponsesRepository(logger, k8sService, newMaaSClient, nil, nil, forwarders...)
 }
 
 // NewResponsesRepositoryWithMaaSClientFactoryAndGatewayResolver injects the
@@ -108,7 +109,28 @@ func NewResponsesRepositoryWithMaaSClientFactoryAndGatewayResolver(
 	gatewayResolver maas.GatewayHostResolver,
 	forwarders ...URLForwarder,
 ) *ResponsesRepository {
-	return newResponsesRepository(logger, k8sService, newMaaSClient, gatewayResolver, forwarders...)
+	return newResponsesRepository(logger, k8sService, newMaaSClient, gatewayResolver, nil, forwarders...)
+}
+
+// NewResponsesRepositoryWithMaaSConnectionService injects the subscription
+// credential preparation service so generated Secrets are refreshed at each
+// Responses request boundary while ordinary manual Secrets remain unchanged.
+func NewResponsesRepositoryWithMaaSConnectionService(
+	logger *slog.Logger,
+	k8sService kubernetes.Service,
+	newMaaSClient maas.ClientFactory,
+	gatewayResolver maas.GatewayHostResolver,
+	maasConnectionService MaaSConnectionService,
+	forwarders ...URLForwarder,
+) *ResponsesRepository {
+	return newResponsesRepository(
+		logger,
+		k8sService,
+		newMaaSClient,
+		gatewayResolver,
+		maasConnectionService,
+		forwarders...,
+	)
 }
 
 func newResponsesRepository(
@@ -116,6 +138,7 @@ func newResponsesRepository(
 	k8sService kubernetes.Service,
 	newMaaSClient maas.ClientFactory,
 	gatewayResolver maas.GatewayHostResolver,
+	maasConnectionService MaaSConnectionService,
 	forwarders ...URLForwarder,
 ) *ResponsesRepository {
 	var urlForwarder URLForwarder
@@ -123,12 +146,13 @@ func newResponsesRepository(
 		urlForwarder = forwarders[0]
 	}
 	return &ResponsesRepository{
-		logger:          logger,
-		k8sService:      k8sService,
-		urlForwarder:    urlForwarder,
-		newMaaSClient:   newMaaSClient,
-		gatewayResolver: gatewayResolver,
-		newVectorDB:     vectordb.NewFromSecretDataWithForwarder,
+		logger:                logger,
+		k8sService:            k8sService,
+		urlForwarder:          urlForwarder,
+		newMaaSClient:         newMaaSClient,
+		gatewayResolver:       gatewayResolver,
+		maasConnectionService: maasConnectionService,
+		newVectorDB:           vectordb.NewFromSecretDataWithForwarder,
 	}
 }
 
@@ -186,6 +210,16 @@ func (r *ResponsesRepository) resolveMaasClient(ctx context.Context, namespace, 
 	secret, err := r.k8sService.GetSecret(ctx, namespace, secretName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get MaaS secret %q: %w", secretName, err)
+	}
+	if r.maasConnectionService != nil &&
+		secret.Annotations[maasGeneratedAnnotation] == maasGeneratedValue {
+		if err := r.maasConnectionService.PrepareSecretForRetry(ctx, namespace, secretName); err != nil {
+			return nil, fmt.Errorf("failed to prepare generated MaaS Secret %q: %w", secretName, err)
+		}
+		secret, err = r.k8sService.GetSecret(ctx, namespace, secretName)
+		if err != nil {
+			return nil, fmt.Errorf("failed to reread prepared MaaS secret %q: %w", secretName, err)
+		}
 	}
 	baseURL := strings.TrimSpace(string(secret.Data["MAAS_BASE_URL"]))
 	apiKey := strings.TrimSpace(string(secret.Data["MAAS_API_KEY"]))

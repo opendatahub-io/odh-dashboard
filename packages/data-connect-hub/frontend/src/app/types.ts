@@ -77,6 +77,17 @@ export type TestCredentialsRequest = {
   credentials: Record<string, string>;
 };
 
+export type UpdateConnectionRequest = {
+  name?: string;
+  description?: string | null;
+  properties?: Record<string, string>;
+  credentials?: Record<string, string>;
+};
+
+export type ConnectionCredentials = {
+  credentials: Record<string, string>;
+};
+
 export type CreateConnectionRequest = {
   name: string;
   description?: string | null;

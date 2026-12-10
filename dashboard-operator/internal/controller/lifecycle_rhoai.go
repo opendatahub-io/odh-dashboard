@@ -128,15 +128,22 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 }
 
 func (l rhoaiDashboardLifecycle) Finalize(ctx context.Context, dashboard *v1alpha1.Dashboard) (ctrl.Result, error) {
-	cleanup, err := l.reconciler.deleteMaaSPortalResources(ctx)
+	r := l.reconciler
+	cleanup, portalErr := r.deleteMaaSPortalResources(ctx)
+	// Shared observability may still serve the portal while its removal is
+	// pending or has failed. Gateway RBAC cleanup can proceed independently.
+	err := r.cleanupCrossNamespaceResources(ctx, dashboard, cleanup.Pending || portalErr != nil)
+	if portalErr != nil {
+		portalErr = fmt.Errorf("failed to cleanup MaaS Portal resources: %w", portalErr)
+	}
 	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to cleanup MaaS Portal resources: %w", err)
+		err = fmt.Errorf("failed to cleanup RHOAI cross-namespace resources: %w", err)
+	}
+	if err := errors.Join(portalErr, err); err != nil {
+		return ctrl.Result{}, err
 	}
 	if cleanup.Pending {
 		return ctrl.Result{RequeueAfter: maasPortalRetryInterval}, nil
-	}
-	if err := l.reconciler.cleanupCrossNamespaceResources(ctx, dashboard, false); err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to cleanup RHOAI cross-namespace resources: %w", err)
 	}
 	return ctrl.Result{}, nil
 }

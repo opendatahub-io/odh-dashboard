@@ -56,7 +56,7 @@ import {
 
 const configureSchema = createConfigureSchema();
 type ConfigureInitialValues = Partial<ConfigureSchema> & Record<string, unknown>;
-const createFields = ['display_name', 'description', 'maas_secret_name'] as const satisfies Array<
+const createFields = ['display_name', 'description'] as const satisfies Array<
   FieldPath<ConfigureSchema>
 >;
 
@@ -74,21 +74,34 @@ type AutoragConfigurePageProps = {
   initialValues?: ConfigureInitialValues;
   /** Pre-resolved S3 connection secret for reconfigure flows. */
   initialInputDataSecret?: SecretSelection;
-  initialMaaSSecret?: SecretSelection;
   initialDatabaseSecret?: SecretSelection;
   preserveInitialDatabaseSecret?: boolean;
+  /** Keeps reconfigure submission disabled while deferred connection lists are unresolved. */
+  deferredSecretsReady?: boolean;
+  /** Per-resource readiness for restored connection values during reconfigure. */
+  deferredSecretReadiness?: DeferredSecretReadiness;
+  /** Starts deferred reconfigure connection lookups when the configure step is entered. */
+  onConfigureStepChange?: (isConfigureStep: boolean) => void;
   /** When reconfiguring, the run ID of the source run (used for cancel navigation). */
   sourceRunId?: string;
   /** When reconfiguring, the display name of the source run (used in the page title and breadcrumb). */
   sourceRunName?: string;
 };
 
+export type DeferredSecretReadiness = {
+  storage: boolean;
+  maas: boolean;
+  database: boolean;
+};
+
 function AutoragConfigurePage({
   initialValues,
   initialInputDataSecret,
-  initialMaaSSecret,
   initialDatabaseSecret,
   preserveInitialDatabaseSecret,
+  deferredSecretsReady,
+  deferredSecretReadiness,
+  onConfigureStepChange,
   sourceRunId,
   sourceRunName,
 }: AutoragConfigurePageProps): React.JSX.Element {
@@ -154,9 +167,13 @@ function AutoragConfigurePage({
     }
   }, [form, initialFormValues, initialValues, sourceRunId]);
 
-  const [displayName, description, maasSecretName] = useWatch({
+  const [displayName, description] = useWatch({
     control: form.control,
     name: createFields,
+  });
+  const [inputDataSecretName, maasSecretName, maasSubscription, databaseSecretName] = useWatch({
+    control: form.control,
+    name: ['input_data_secret_name', 'maas_secret_name', 'maas_subscription', 'db_secret_name'],
   });
 
   const [step, setStep] = useState<'create' | 'configure'>('create');
@@ -164,6 +181,36 @@ function AutoragConfigurePage({
   const [databaseSecret, setDatabaseSecret] = useState<SecretSelection | undefined>(
     initialDatabaseSecret,
   );
+  const readiness = deferredSecretReadiness ?? {
+    storage: deferredSecretsReady !== false,
+    maas: deferredSecretsReady !== false,
+    database: deferredSecretsReady !== false,
+  };
+  const storageSelectionChanged = inputDataSecretName !== initialFormValues.input_data_secret_name;
+  const maasSelectionChanged =
+    maasSecretName !== initialFormValues.maas_secret_name ||
+    maasSubscription !== initialFormValues.maas_subscription;
+  const databaseSelectionChanged = databaseSecretName !== initialFormValues.db_secret_name;
+  const deferredSecretsBlocked =
+    Boolean(sourceRunId) &&
+    ((!readiness.storage && !storageSelectionChanged) ||
+      (!readiness.maas && !maasSelectionChanged) ||
+      (!readiness.database && !databaseSelectionChanged));
+  useEffect(() => {
+    if (!sourceRunId || !initialDatabaseSecret) {
+      return;
+    }
+    setDatabaseSecret((current) => {
+      if (
+        !current ||
+        (current.name === initialDatabaseSecret.name &&
+          (current.uuid.startsWith('unavailable-') || initialDatabaseSecret.invalid))
+      ) {
+        return initialDatabaseSecret;
+      }
+      return current;
+    });
+  }, [initialDatabaseSecret, sourceRunId]);
   // Populated by the Knowledge/Evaluation/Vector-store selectors via RunTriggeredTrackingContext
   // when the user actually (re)selects a source/provider in this session — see the context's
   // doc comment for why this can't be safely derived from form data alone. Read at submit time
@@ -349,8 +396,9 @@ function AutoragConfigurePage({
 
   const handleBackToCreate = useCallback(() => {
     setMaaSModelsReady(false);
+    onConfigureStepChange?.(false);
     setStep('create');
-  }, []);
+  }, [onConfigureStepChange]);
 
   const createActions = (
     <>
@@ -361,8 +409,7 @@ function AutoragConfigurePage({
           variant="primary"
           isDisabled={
             !configureSchema.base.shape.display_name.safeParse(displayName).success ||
-            !configureSchema.base.shape.description.safeParse(description).success ||
-            !configureSchema.base.shape.maas_secret_name.safeParse(maasSecretName).success
+            !configureSchema.base.shape.description.safeParse(description).success
           }
         >
           Next
@@ -383,7 +430,13 @@ function AutoragConfigurePage({
           data-testid="autorag-create-run-button"
           type="submit"
           variant="primary"
-          isDisabled={!form.formState.isValid || form.formState.isSubmitting || !maasModelsReady}
+          isDisabled={
+            !form.formState.isValid ||
+            form.formState.isSubmitting ||
+            !maasModelsReady ||
+            Boolean(databaseSecret?.invalid) ||
+            deferredSecretsBlocked
+          }
           isLoading={form.formState.isSubmitting}
           spinnerAriaValueText="Submitting"
         >
@@ -502,6 +555,7 @@ function AutoragConfigurePage({
                   hasDescription: !!description,
                   success: true,
                 });
+                onConfigureStepChange?.(true);
                 setStep('configure');
                 return;
               }
@@ -603,7 +657,7 @@ function AutoragConfigurePage({
                 hasBodyWrapper={false}
               >
                 {step === 'create' ? (
-                  <AutoragCreate initialMaaSSecret={initialMaaSSecret} />
+                  <AutoragCreate />
                 ) : (
                   <AutoragConfigure
                     initialValues={initialValues}

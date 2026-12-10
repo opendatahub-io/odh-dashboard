@@ -3,7 +3,6 @@ import { autoragConfigurePage } from '~/__tests__/cypress/cypress/pages/evaluati
 // my-project is the only fake namespace with a DSPA and secrets
 // (packages/autorag/bff/internal/fake/k8s.go)
 const NAMESPACE = 'my-project';
-const MAAS_SECRET = 'maas';
 const STORAGE_SECRET = 'data-connection';
 const IMAGE_NAME = 'ocr-scan.tiff';
 
@@ -21,10 +20,6 @@ describe('AutoRAG knowledge document image upload', () => {
     cy.testA11y();
     autoragConfigurePage.findNameInput().type('Test Image Upload');
 
-    autoragConfigurePage.findMaaSSecretSelector({ timeout: 60000 }).should('not.be.disabled');
-    autoragConfigurePage.findMaaSSecretSelector().click();
-    autoragConfigurePage.findMaaSSecretInput().type(MAAS_SECRET);
-    autoragConfigurePage.findSecretOption(MAAS_SECRET).should('be.visible').click();
     autoragConfigurePage.findNextButton().should('be.enabled').click();
     autoragConfigurePage.findConfigureStepSubtitle().should('be.visible');
 

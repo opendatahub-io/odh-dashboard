@@ -10,7 +10,10 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/yaml"
+
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/render/kustomize"
 )
 
 func TestDashboardChartCRDInSync(t *testing.T) {
@@ -408,6 +411,106 @@ func TestDashboardChartXKSCertificateRBACIsNamespaceAndNameScoped(t *testing.T) 
 	if strings.Contains(defaultOutput, "xks-certificate") || strings.Contains(defaultOutput, "rhaii-dashboard-access") {
 		t.Fatal("default chart must not render XKS-only RBAC")
 	}
+}
+
+func TestDashboardChartXKSClusterRBACMatchesRenderedRHAIIBundle(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+
+	chartDir := filepath.Join("..", "charts", "dashboard")
+	output, err := renderChartTemplate(chartDir, "--set", "xks.enabled=true")
+	if err != nil {
+		t.Fatalf("render XKS chart: %v", err)
+	}
+	xksRules, err := findChartClusterRoleRules(output)
+	if err != nil {
+		t.Fatalf("render XKS ClusterRole: %v", err)
+	}
+	defaultOutput, err := renderChartTemplate(chartDir)
+	if err != nil {
+		t.Fatalf("render default chart: %v", err)
+	}
+	defaultRules, err := findChartClusterRoleRules(defaultOutput)
+	if err != nil {
+		t.Fatalf("render default ClusterRole: %v", err)
+	}
+
+	expected := map[string]sets.Set[string]{"clusterroles": sets.New[string](), "clusterrolebindings": sets.New[string]()}
+	kindToResource := map[string]string{"ClusterRole": "clusterroles", "ClusterRoleBinding": "clusterrolebindings"}
+	rendered, err := kustomize.NewEngine().Render(filepath.Join("..", "..", "manifests", "distributions", "rhaii"), kustomize.WithNamespace("dashboard-test"))
+	if err != nil {
+		t.Fatalf("render RHAII bundle: %v", err)
+	}
+	for _, obj := range rendered {
+		if resource, ok := kindToResource[obj.GetKind()]; ok && obj.GetAPIVersion() == rbacv1.SchemeGroupVersion.String() {
+			expected[resource].Insert(obj.GetName())
+		}
+	}
+
+	defaultGrants := clusterRBACMutationGrants(t, defaultRules)
+	xksGrants := clusterRBACMutationGrants(t, xksRules)
+	for resource := range expected {
+		verbs := sets.New[string]()
+		for verb := range defaultGrants[resource] {
+			verbs.Insert(verb)
+		}
+		for verb := range xksGrants[resource] {
+			verbs.Insert(verb)
+		}
+		for verb := range verbs {
+			want := sets.New[string]()
+			if verb == "create" || verb == "patch" || verb == "delete" {
+				want = expected[resource]
+			}
+			got := xksGrants[resource][verb].Difference(defaultGrants[resource][verb])
+			if !want.Equal(got) {
+				t.Errorf("unexpected XKS-only %s %q grants: want %v, got %v", resource, verb, want, got)
+			}
+		}
+	}
+}
+
+func clusterRBACMutationGrants(t *testing.T, rules []rbacv1.PolicyRule) map[string]map[string]sets.Set[string] {
+	t.Helper()
+	grants := map[string]map[string]sets.Set[string]{
+		"clusterroles":        {},
+		"clusterrolebindings": {},
+	}
+	for _, rule := range rules {
+		if !stringSliceContains(rule.APIGroups, rbacv1.GroupName) && !stringSliceContains(rule.APIGroups, "*") {
+			continue
+		}
+		for resource, verbs := range grants {
+			if !stringSliceContains(rule.Resources, resource) {
+				if !stringSliceContains(rule.Resources, "*") {
+					continue
+				}
+				t.Errorf("Cluster RBAC mutation rule must not use wildcard resources: %#v", rule)
+			}
+			if stringSliceContains(rule.APIGroups, "*") {
+				t.Errorf("Cluster RBAC mutation rule must not use wildcard API groups: %#v", rule)
+			}
+			for _, verb := range rule.Verbs {
+				if verb == "get" || verb == "list" || verb == "watch" {
+					continue
+				}
+				if verb == "*" {
+					t.Errorf("Cluster RBAC mutation rule must not use wildcard verbs: %#v", rule)
+					continue
+				}
+				if len(rule.ResourceNames) == 0 {
+					t.Errorf("Cluster RBAC mutation rule must be name-scoped: %#v", rule)
+					continue
+				}
+				if verbs[verb] == nil {
+					verbs[verb] = sets.New[string]()
+				}
+				verbs[verb].Insert(rule.ResourceNames...)
+			}
+		}
+	}
+	return grants
 }
 
 func findXKSCertificateRBAC(t *testing.T, rendered string) (rbacv1.Role, rbacv1.RoleBinding) {
