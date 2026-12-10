@@ -6,33 +6,125 @@ import {
   McpConditionType,
   McpConditionStatus,
   McpAcceptedReason,
-  McpReadyReason,
+  McpAvailableReason,
+  McpVerifiedReason,
   MCPServerCR,
+  McpDeployPrerequisitesStatus,
+  McpPrerequisiteState,
+  McpAccessState,
 } from '../odh/types/mcpDeploymentTypes';
 
-export const mockMcpCondition = (
+export const mockMcpAcceptedCondition = (
   overrides?: Partial<McpDeploymentCondition>,
 ): McpDeploymentCondition => ({
-  type: McpConditionType.READY,
+  type: McpConditionType.ACCEPTED,
   status: McpConditionStatus.TRUE,
   lastTransitionTime: '2026-03-10T14:31:00Z',
-  reason: McpReadyReason.AVAILABLE,
-  message: 'The MCP server is ready and serving requests.',
+  reason: McpAcceptedReason.VALID,
+  message: 'Configuration is valid',
   ...overrides,
 });
 
+export const mockMcpAvailableCondition = (
+  overrides?: Partial<McpDeploymentCondition>,
+): McpDeploymentCondition => ({
+  type: McpConditionType.AVAILABLE,
+  status: McpConditionStatus.TRUE,
+  lastTransitionTime: '2026-03-10T14:31:00Z',
+  reason: McpAvailableReason.AVAILABLE,
+  ...overrides,
+});
+
+export const mockMcpUnavailableCondition = (
+  overrides?: Partial<McpDeploymentCondition>,
+): McpDeploymentCondition =>
+  mockMcpAvailableCondition({
+    status: McpConditionStatus.FALSE,
+    reason: McpAvailableReason.WORKLOAD_UNAVAILABLE,
+    ...overrides,
+  });
+
+export const mockMcpVerifiedCondition = (
+  overrides?: Partial<McpDeploymentCondition>,
+): McpDeploymentCondition => ({
+  type: McpConditionType.VERIFIED,
+  status: McpConditionStatus.TRUE,
+  lastTransitionTime: '2026-03-10T14:31:00Z',
+  reason: 'Verified',
+  ...overrides,
+});
+
+export const mockMcpNotVerifiedCondition = (): McpDeploymentCondition =>
+  mockMcpVerifiedCondition({
+    status: McpConditionStatus.UNKNOWN,
+    reason: 'NotVerified',
+    message: 'Handshake has not been attempted',
+  });
+
 export const mockReadyConditions = (): McpDeploymentCondition[] => [
-  mockMcpCondition({
-    type: McpConditionType.ACCEPTED,
-    status: McpConditionStatus.TRUE,
-    reason: McpAcceptedReason.VALID,
-    message: 'Configuration is valid.',
+  mockMcpAcceptedCondition(),
+  mockMcpAvailableCondition({ message: 'MCP server is ready (1 of 1 instances healthy)' }),
+  mockMcpVerifiedCondition(),
+];
+
+export const mockStartingConditions = (): McpDeploymentCondition[] => [
+  mockMcpAcceptedCondition(),
+  mockMcpUnavailableCondition({ message: 'Waiting for instances to become healthy' }),
+  mockMcpNotVerifiedCondition(),
+];
+
+export const mockCrashLoopingConditions = (): McpDeploymentCondition[] => [
+  mockMcpAcceptedCondition(),
+  mockMcpUnavailableCondition({
+    message: 'Container crashing: exit code 1, restarts: 65 (pod: slack-mcp-7c9d8b6f5-x2x4q)',
   }),
-  mockMcpCondition({
-    type: McpConditionType.READY,
-    status: McpConditionStatus.TRUE,
-    reason: McpReadyReason.AVAILABLE,
-    message: 'The MCP server is ready and serving requests.',
+  mockMcpNotVerifiedCondition(),
+];
+
+export const mockConfigInvalidConditions = (message?: string): McpDeploymentCondition[] => [
+  mockMcpAcceptedCondition({
+    status: McpConditionStatus.FALSE,
+    reason: McpAcceptedReason.INVALID,
+    message,
+  }),
+  mockMcpUnavailableCondition({ reason: McpAvailableReason.CONFIGURATION_INVALID }),
+  mockMcpNotVerifiedCondition(),
+];
+
+export const mockScaledToZeroConditions = (message?: string): McpDeploymentCondition[] => [
+  mockMcpAcceptedCondition(),
+  mockMcpAvailableCondition({ reason: McpAvailableReason.SCALED_TO_ZERO, message }),
+  mockMcpNotVerifiedCondition(),
+];
+
+export const mockGatewayNotRegisteredConditions = (
+  verified = mockMcpVerifiedCondition(),
+  message = 'MCPGatewayExtension "mcp-gateway-extension" not found in namespace "test-project"',
+): McpDeploymentCondition[] => [
+  mockMcpAcceptedCondition(),
+  mockMcpUnavailableCondition({ reason: McpAvailableReason.GATEWAY_NOT_REGISTERED, message }),
+  verified,
+];
+
+export const mockGatewayStartingConditions = (): McpDeploymentCondition[] =>
+  mockGatewayNotRegisteredConditions(
+    mockMcpNotVerifiedCondition(),
+    'Waiting for gateway integration controller to register binding; if this persists, verify that a controller for provider "kuadrant" is running',
+  );
+
+export const mockAuthRequiredConditions = (message?: string): McpDeploymentCondition[] => [
+  mockMcpAcceptedCondition(),
+  mockMcpAvailableCondition(),
+  mockMcpVerifiedCondition({ reason: McpVerifiedReason.AUTH_SKIPPED, message }),
+];
+
+export const mockHandshakeFailedConditions = (message?: string): McpDeploymentCondition[] => [
+  mockMcpAcceptedCondition(),
+  mockMcpAvailableCondition(),
+  mockMcpVerifiedCondition({
+    status: McpConditionStatus.FALSE,
+    reason: 'EndpointUnavailable',
+    message,
   }),
 ];
 
@@ -52,12 +144,12 @@ export const mockMcpDeployment = (overrides?: Partial<McpDeployment>): McpDeploy
 });
 
 export const mockMcpServerCR = (overrides?: Partial<MCPServerCR>): MCPServerCR => ({
-  apiVersion: 'mcpservers.ai.openshift.io/v1alpha1',
+  apiVersion: 'mcp.x-k8s.io/v1',
   kind: 'MCPServer',
   metadata: { name: 'kubernetes-mcp' },
   spec: {
     source: {
-      type: 'containerImage',
+      type: 'ContainerImage',
       containerImage: { ref: 'ghcr.io/kubernetes/mcp-server:latest' },
     },
     config: { port: 8080, path: '/sse' },
@@ -70,3 +162,48 @@ export const mockMcpDeploymentList = (partial?: Partial<McpDeploymentList>): Mcp
   size: 1,
   ...partial,
 });
+
+export const mockMcpDeployPrerequisitesStatus = (
+  overrides?: Partial<McpDeployPrerequisitesStatus>,
+): McpDeployPrerequisitesStatus => ({
+  serviceAccounts: [{ name: 'mcp-viewer', state: McpPrerequisiteState.MISSING }],
+  configMaps: [{ name: 'openshift-mcp-server-config', state: McpPrerequisiteState.MISSING }],
+  secrets: [],
+  configMapCreateAccess: McpAccessState.ALLOWED,
+  ...overrides,
+});
+
+export const mockMcpPrerequisiteConfigMap = {
+  name: 'server-config',
+  description: 'Settings',
+  keys: [{ key: 'config.toml', description: 'Config', defaultContent: 'port = "8080"\n' }],
+};
+
+export const mockMcpPrerequisiteSecret = {
+  name: 'db-credentials',
+  description: 'kubectl create secret generic db-credentials --from-literal=user=<USER>',
+  keys: [{ key: 'user', description: 'User', required: true }],
+};
+
+const mockMcpPrerequisiteVariable = (name: string, required = false) => ({
+  name,
+  description: `About ${name}`,
+  required,
+});
+
+export const mockMariadbMcpPrerequisites = {
+  secrets: [
+    {
+      name: 'mariadb-credentials',
+      description:
+        'kubectl create secret generic mariadb-credentials --from-literal=db-user=<DB_USER> --from-literal=db-host=db.example.com',
+      keys: [{ key: 'db-user', description: 'User', required: true }],
+    },
+  ],
+  environmentVariables: [
+    mockMcpPrerequisiteVariable('DB_NAME'),
+    mockMcpPrerequisiteVariable('DB_HOST', true),
+    mockMcpPrerequisiteVariable('DB_PORT'),
+    mockMcpPrerequisiteVariable('ALLOWED_HOSTS', true),
+  ],
+};

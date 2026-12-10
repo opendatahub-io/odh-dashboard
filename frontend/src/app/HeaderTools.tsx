@@ -21,6 +21,7 @@ import {
   DropdownList,
 } from '@patternfly/react-core';
 /* eslint-enable no-restricted-imports */
+import { useAppearanceSwitcherFocus } from '@odh-dashboard/ui-core/hooks';
 import { QuestionCircleIcon, MoonIcon, SunIcon } from '@patternfly/react-icons';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import LightBulbIcon from '#~/images/icons/LightBulbIcon';
@@ -63,6 +64,7 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
   const [helpMenuOpen, setHelpMenuOpen] = React.useState(false);
   const [aboutShown, setAboutShown] = React.useState(false);
   const [themeSwitcherOpen, setThemeSwitcherOpen] = React.useState(false);
+  const { themeSwitcherId, focusFirstSetting, selectKeyboardProps } = useAppearanceSwitcherFocus();
   const notifications: AppNotification[] = useAppSelector((state) => state.notifications);
   const userName: string = useAppSelector((state) => state.user || '');
   const isImpersonating: boolean = useAppSelector((state) => state.isImpersonating || false);
@@ -223,7 +225,7 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
                     aria-label="Help items"
                     id="help-icon-toggle"
                     ref={toggleRef}
-                    onClick={() => setHelpMenuOpen(!helpMenuOpen)}
+                    onClick={() => setHelpMenuOpen((open) => !open)}
                     isExpanded={helpMenuOpen}
                   >
                     <QuestionCircleIcon />
@@ -237,6 +239,9 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
           </ToolbarItem>
           <ToolbarItem>
             <Select
+              id={themeSwitcherId}
+              aria-label="Appearance settings"
+              {...selectKeyboardProps}
               isOpen={themeSwitcherOpen}
               onOpenChange={(isOpen) => setThemeSwitcherOpen(isOpen)}
               toggle={(toggleRef) => (
@@ -244,8 +249,9 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
                   <MenuToggle
                     variant="plain"
                     ref={toggleRef}
-                    onClick={() => setThemeSwitcherOpen(!themeSwitcherOpen)}
+                    onClick={() => setThemeSwitcherOpen((open) => !open)}
                     isExpanded={themeSwitcherOpen}
+                    aria-controls={themeSwitcherOpen ? themeSwitcherId : undefined}
                     aria-label={`Theme selection, current: ${colorScheme}`}
                     data-testid="appearance-settings-button"
                   >
@@ -259,8 +265,6 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
                   </MenuToggle>
                 </Tooltip>
               )}
-              shouldFocusToggleOnSelect
-              onOpenChangeKeys={['Escape']}
               popperProps={{ position: 'right', enableFlip: true, preventOverflow: true }}
             >
               <SelectGroup
@@ -270,7 +274,7 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
                   </div>
                 }
               >
-                <MenuSearch>
+                <MenuSearch ref={focusFirstSetting}>
                   <MenuSearchInput>
                     <ToggleGroup aria-labelledby="theme-selector-color-scheme-title">
                       <ToggleGroupItem

@@ -7,7 +7,7 @@ info:
 
     This is the BFF's own contract, covering:
 
-    - **BFF-native endpoints** (`/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`) — served
+    - **BFF-native endpoints** (`/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`, `/api/v1/registry-access`) — served
       directly by the BFF from Kubernetes.
     - **Data Registry proxy routes** (everything else under `/api/v1/*`) — the BFF is a pure
       pass-through ("dumb") reverse proxy to the upstream Data Registry API. It performs no
@@ -17,12 +17,13 @@ info:
       [RHAI-366](https://redhat.atlassian.net/browse/RHAI-366).
 
     The proxy paths below mirror the vendored upstream contract,
-    [`data-registry-api.yaml`](./data-registry-api.yaml) (fetched from the
-    [data-registry-production](https://gitlab.cee.redhat.com/data-strategy/data-registry-production/-/blob/main/api-contract/data-registry-api.yaml)
-    repo), 1:1 under the `/api/v1` prefix instead of the upstream's `/v1` root — only the
-    literal `/api` segment is stripped before forwarding. Because responses are relayed
-    verbatim, request/response schemas for these routes are referenced directly from
-    `data-registry-api.yaml` rather than redefined here. See
+    [`data-registry-api.yaml`](./data-registry-api.yaml) (from
+    [opendatahub-io/data-registry](https://github.com/opendatahub-io/data-registry)
+    `api-contract/data-registry-api.yaml`, version 0.9.1), 1:1 under the `/api/v1` prefix
+    instead of the upstream's `/v1` root — only the literal `/api` segment is stripped
+    before forwarding. Because responses are relayed verbatim, request/response schemas
+    for these routes are referenced directly from `data-registry-api.yaml` rather than
+    redefined here. See
     [bff/README.md#data-registry-api-proxy](../../README.md#data-registry-api-proxy) for the
     full routing/auth/error-relay behavior.
   license:
@@ -47,6 +48,8 @@ tags:
     description: Volume (unstructured storage) registration and management (proxied)
   - name: generic-tables
     description: Multi-format table registration, RHOAI extension (proxied)
+  - name: connections
+    description: Asset lookup by connection reference, RHOAI extension (proxied)
   - name: search
     description: Full-text search with relevance scoring, RHOAI extension (proxied)
   - name: labels
@@ -109,6 +112,38 @@ paths:
       operationId: getNamespaces
       summary: Get Available Namespaces
       description: Returns available Kubernetes namespaces (dev/mock mode only).
+  /api/v1/registry-access:
+    get:
+      tags:
+        - K8SOperation
+      operationId: getRegistryAccess
+      summary: Check Data Registry write permissions for a project
+      description: |
+        Runs three SelfSubjectAccessReview requests with the caller's token for API group
+        `dataregistry.opendatahub.io`, resource `registries`, and the selected project
+        namespace. Resource name and subresource are empty. `create`, `patch`, and `delete`
+        match registering an asset, editing an asset, and deleting an asset. A denied verb
+        is `false`. A failed lookup returns an error so the client can retry. This response
+        is advisory: the Data Registry service still enforces each write.
+      parameters:
+        - name: namespace
+          in: query
+          required: true
+          description: Selected RHOAI project namespace.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 63
+            pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+      responses:
+        "200":
+          $ref: "#/components/responses/RegistryAccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 
   # ===========================================================================
   # Data Registry proxy routes — discovery
@@ -119,15 +154,17 @@ paths:
       operationId: getConnections
       summary: List project connections for asset registration and display
       description: |
-        Calls the DCH BFF connections and connection-types endpoints using the current
-        user's token. Resolves connector type IDs to provider labels. Returns DCH connections
-        only on success, including an empty list. Falls back to RHOAI Secrets when DCH is
-        unconfigured, unreachable, times out, returns an upstream 5xx, returns 403, or returns 404
-        from either collection endpoint. A DCH 403 can also indicate that the DCH API and its RBAC
-        resources are not installed; the fallback Secret lookup performs its own authorization
-        using the current user's token. Other 4xx responses and invalid response contracts do not
-        trigger fallback. Unresolved type IDs omit the affected connections and produce an
-        UNRESOLVED_CONNECTION_TYPE warning. When a configured DCH lookup
+        Calls GET /api/v1/connections once with namespace and resolve_connection_types=true query
+        parameters, using the current user's token. Resolves connector type IDs to provider labels
+        from resource.data_connection_type.resource.provider. Returns DCH connections only on
+        success, including an empty list. Falls back to RHOAI Secrets when DCH is unconfigured,
+        unreachable, times out, returns an upstream 5xx other than UPSTREAM_INVALID_RESPONSE,
+        returns 403, or returns 404 from the connections endpoint. A DCH 403 can indicate that the
+        DCH API or its RBAC resources are not installed, or that the caller cannot read connection
+        types; the fallback Secret lookup performs its own authorization using the current user's
+        token. Other 4xx responses, invalid response contracts, and UPSTREAM_INVALID_RESPONSE do
+        not trigger fallback. Connections without a resolved type omit the affected connections
+        and produce an UNRESOLVED_CONNECTION_TYPE warning. When a configured DCH lookup
         fails and the RHOAI fallback succeeds, metadata.warnings includes DCH_FALLBACK.
         When DCH lookup succeeds, metadata.rhaiConnections includes current RHOAI
         connection details for resolving saved RHOAI asset references; those entries
@@ -161,11 +198,22 @@ paths:
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
-          description: DCH returned an invalid contract or rejected the integration request.
+          description: >-
+            Data Registry returns HTTP 502 when the integration request is rejected or the
+            response contract is invalid. When DCH responds with a 5xx status and the error code
+            UPSTREAM_INVALID_RESPONSE (for example HTTP 500), Data Registry preserves that code and
+            does not fall back to RHOAI Secrets.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/BffErrorEnvelope"
+              examples:
+                upstreamInvalidResponse:
+                  summary: DCH returned an invalid connection response
+                  value:
+                    error:
+                      code: "UPSTREAM_INVALID_RESPONSE"
+                      message: Data Connect Hub returned an invalid response.
 
   /api/v1/config:
     get:
@@ -189,16 +237,16 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/DataRegistryConfig"
               example:
-                defaults:
-                  warehouse: my-project
-                overrides: {}
+                defaults: {}
+                overrides:
+                  prefix: my-project
                 endpoints:
                   - "GET /v1/{prefix}/namespaces"
                   - "GET /v1/{prefix}/namespaces/{namespace}"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/{project}/config:
@@ -218,9 +266,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/DataRegistryConfig"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
@@ -248,9 +296,9 @@ paths:
               example:
                 namespaces: [[sales], [marketing]]
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
@@ -277,9 +325,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/NamespaceResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
@@ -305,9 +353,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/NamespaceResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -328,9 +376,9 @@ paths:
         "204":
           description: Collection exists
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -351,9 +399,9 @@ paths:
         "204":
           description: Collection deleted
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -391,6 +439,40 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/UpdateNamespacePropertiesResponse"
         "400":
+          $ref: "#/components/responses/ProxyBadRequest"
+        "401":
+          $ref: "#/components/responses/ProxyUnauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "data-registry-api.yaml#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/{project}/namespaces/{collection}/rename:
+    post:
+      tags: [namespaces]
+      operationId: proxyRenameNamespace
+      summary: Rename a collection (proxied)
+      description: |
+        Pass-through proxy for `POST /v1/{project}/namespaces/{collection}/rename` on the
+        upstream Data Registry API. Renames the collection and its catalog-managed assets.
+      parameters:
+        - $ref: "data-registry-api.yaml#/components/parameters/project"
+        - $ref: "data-registry-api.yaml#/components/parameters/collection"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "data-registry-api.yaml#/components/schemas/RenameNamespaceRequest"
+      responses:
+        "200":
+          description: Collection renamed
+          content:
+            application/json:
+              schema:
+                $ref: "data-registry-api.yaml#/components/schemas/NamespaceResponse"
+        "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -398,6 +480,45 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "data-registry-api.yaml#/components/responses/NotFound"
+        "409":
+          $ref: "data-registry-api.yaml#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/{project}/namespaces/{collection}/assets/{asset}/move:
+    post:
+      tags: [assets]
+      operationId: proxyMoveAsset
+      summary: Move an asset to another collection (proxied)
+      description: |
+        Pass-through proxy for `POST /v1/{project}/namespaces/{collection}/assets/{asset}/move`
+        on the upstream Data Registry API.
+      parameters:
+        - $ref: "data-registry-api.yaml#/components/parameters/project"
+        - $ref: "data-registry-api.yaml#/components/parameters/collection"
+        - $ref: "data-registry-api.yaml#/components/parameters/asset"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "data-registry-api.yaml#/components/schemas/MoveAssetRequest"
+      responses:
+        "200":
+          description: Asset moved
+          content:
+            application/json:
+              schema:
+                $ref: "data-registry-api.yaml#/components/schemas/MovedAssetResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "data-registry-api.yaml#/components/responses/NotFound"
+        "409":
+          $ref: "data-registry-api.yaml#/components/responses/Conflict"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
@@ -428,9 +549,9 @@ paths:
                   - namespace: [sales]
                     name: sales_2024
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
@@ -441,31 +562,34 @@ paths:
       summary: Register Iceberg table (proxied)
       description: |
         Pass-through proxy for `POST /v1/{project}/namespaces/{collection}/tables` on the
-        upstream Data Registry API.
+        upstream Data Registry API. Upstream returns `501 Not Implemented`. Catalog
+        registration of iceberg-format rows uses `POST …/generic-tables`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
         - $ref: "data-registry-api.yaml#/components/parameters/collection"
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
               $ref: "data-registry-api.yaml#/components/schemas/CreateTableRequest"
       responses:
-        "200":
-          description: Table registered
+        "400":
+          $ref: "#/components/responses/ProxyBadRequest"
+        "401":
+          $ref: "#/components/responses/ProxyUnauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "501":
+          description: Iceberg warehouse create is not implemented
           content:
             application/json:
               schema:
-                $ref: "data-registry-api.yaml#/components/schemas/LoadTableResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "409":
-          $ref: "data-registry-api.yaml#/components/responses/Conflict"
+                $ref: "data-registry-api.yaml#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/{project}/namespaces/{collection}/tables/{table}:
@@ -475,8 +599,10 @@ paths:
       summary: Load table (Iceberg metadata, proxied)
       description: |
         Pass-through proxy for `GET /v1/{project}/namespaces/{collection}/tables/{table}` on
-        the upstream Data Registry API. Only returns tables with format "iceberg";
-        non-iceberg tables return 404 (use the generic-tables proxy routes instead).
+        the upstream Data Registry API. Upstream returns synthetic catalog metadata
+        (`config` is always `{}`); it does not read `metadata.json` from object storage.
+        Only tables with format "iceberg" succeed; non-iceberg tables return 404 (use the
+        generic-tables proxy routes instead).
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
         - $ref: "data-registry-api.yaml#/components/parameters/collection"
@@ -489,9 +615,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/LoadTableResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -513,9 +639,9 @@ paths:
         "204":
           description: Table exists
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -528,35 +654,31 @@ paths:
       summary: Update table properties (proxied)
       description: |
         Pass-through proxy for `POST /v1/{project}/namespaces/{collection}/tables/{table}` on
-        the upstream Data Registry API. Supports `set-properties` and `remove-properties`
-        actions only; other Iceberg update actions return `501 Not Implemented`.
+        the upstream Data Registry API. Upstream returns `501 Not Implemented` for every
+        request body, including `set-properties` and `remove-properties`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
         - $ref: "data-registry-api.yaml#/components/parameters/collection"
         - $ref: "data-registry-api.yaml#/components/parameters/table"
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
               $ref: "data-registry-api.yaml#/components/schemas/UpdateTableRequest"
       responses:
-        "200":
-          description: Table updated
-          content:
-            application/json:
-              schema:
-                $ref: "data-registry-api.yaml#/components/schemas/LoadTableResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "data-registry-api.yaml#/components/responses/NotFound"
         "501":
-          description: Unsupported update action
+          description: Iceberg warehouse update is not implemented
           content:
             application/json:
               schema:
@@ -569,22 +691,26 @@ paths:
       summary: Drop table (proxied)
       description: |
         Pass-through proxy for `DELETE /v1/{project}/namespaces/{collection}/tables/{table}`
-        on the upstream Data Registry API.
+        on the upstream Data Registry API. Upstream returns `501 Not Implemented`.
+        Deleting a catalog row uses `DELETE …/generic-tables/{table}` or
+        `DELETE …/volumes/{volume}`.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
         - $ref: "data-registry-api.yaml#/components/parameters/collection"
         - $ref: "data-registry-api.yaml#/components/parameters/table"
       responses:
-        "204":
-          description: Table deleted
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "data-registry-api.yaml#/components/responses/NotFound"
+        "501":
+          description: Iceberg warehouse drop is not implemented
+          content:
+            application/json:
+              schema:
+                $ref: "data-registry-api.yaml#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/{project}/tables/rename:
@@ -594,28 +720,32 @@ paths:
       summary: Rename / move table across collections (proxied)
       description: |
         Pass-through proxy for `POST /v1/{project}/tables/rename` on the upstream Data
-        Registry API.
+        Registry API. Upstream returns `501 Not Implemented`.
+
+        The request body is optional and ignored. Feast always returns 501,
+        including when the body is omitted.
       parameters:
         - $ref: "data-registry-api.yaml#/components/parameters/project"
       requestBody:
-        required: true
+        required: false
+        description: Ignored. This operation always returns 501.
         content:
           application/json:
             schema:
               $ref: "data-registry-api.yaml#/components/schemas/RenameTableRequest"
       responses:
-        "204":
-          description: Table renamed
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "data-registry-api.yaml#/components/responses/NotFound"
-        "409":
-          $ref: "data-registry-api.yaml#/components/responses/Conflict"
+        "501":
+          description: Iceberg warehouse rename is not implemented
+          content:
+            application/json:
+              schema:
+                $ref: "data-registry-api.yaml#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
@@ -641,9 +771,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/ListVolumesResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
@@ -672,9 +802,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/UnstructuredAssetResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
@@ -701,9 +831,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/UnstructuredAssetResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -725,9 +855,9 @@ paths:
         "204":
           description: Volume exists
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -760,9 +890,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/UnstructuredAssetResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -784,9 +914,9 @@ paths:
         "204":
           description: Volume deleted
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -820,7 +950,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "data-registry-api.yaml#/components/schemas/ListGenericTablesResponse"
+                $ref: "data-registry-api.yaml#/components/schemas/AssetListResponse"
               example:
                 assets:
                   - name: sales_2024
@@ -833,9 +963,9 @@ paths:
                     created_at: "2026-07-15T10:30:00Z"
                     updated_at: "2026-07-15T10:30:00Z"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
@@ -865,9 +995,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/StructuredAssetResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
@@ -895,9 +1025,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/StructuredAssetResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -920,9 +1050,9 @@ paths:
         "204":
           description: Asset deleted
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -956,13 +1086,74 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/StructuredAssetResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "data-registry-api.yaml#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  # ===========================================================================
+  # Data Registry proxy routes — assets by connection (RHOAI extension)
+  # ===========================================================================
+  /api/v1/{project}/connections/{source}/{connection_id}/assets:
+    get:
+      tags: [connections]
+      operationId: proxyListConnectionAssets
+      summary: List assets associated with a connection (proxied)
+      description: |
+        Pass-through proxy for `GET /v1/{project}/connections/{source}/{connection_id}/assets`
+        on the upstream Data Registry API. It returns compact summaries of matching table and
+        volume assets across collections in the project. The BFF forwards the authenticated
+        request; authorization is enforced upstream against `{project}`.
+      parameters:
+        - $ref: "data-registry-api.yaml#/components/parameters/project"
+        - name: source
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [dch]
+          description: Stored connection reference source/type.
+        - name: connection_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID of the DCH DataConnection.
+      responses:
+        "200":
+          description: Matching asset summaries; an empty list means no assets match.
+          content:
+            application/json:
+              schema:
+                $ref: "data-registry-api.yaml#/components/schemas/ListConnectionAssetsResponse"
+              example:
+                assets:
+                  - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa7"
+                    name: source-documents
+                    description: Source documents for the RAG pipeline.
+                    owner: data-team
+                    asset_type: volume
+                    format: documents
+                    collection: archive
+                  - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                    name: claims
+                    description: Claims data for underwriting.
+                    owner: data-team
+                    asset_type: table
+                    format: parquet
+                    collection: underwriting
+        "400":
+          $ref: "#/components/responses/ProxyBadRequest"
+        "401":
+          $ref: "#/components/responses/ProxyUnauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
@@ -1076,9 +1267,9 @@ paths:
                   page: 1
                   limit: 50
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
@@ -1108,9 +1299,9 @@ paths:
               example:
                 labels: [pii, quarterly, verified]
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
@@ -1139,9 +1330,9 @@ paths:
               schema:
                 $ref: "data-registry-api.yaml#/components/schemas/LabelResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
@@ -1169,9 +1360,9 @@ paths:
         "204":
           description: Label deleted
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/ProxyBadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ProxyUnauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -1326,16 +1517,17 @@ components:
     BffError:
       description: >-
         BFF-native error shape, returned for errors the BFF itself generates (missing
-        auth, unconfigured upstream, routing errors). Distinct from the upstream Iceberg
-        REST `ErrorResponse` shape in data-registry-api.yaml, which is relayed verbatim by
-        the proxy for errors originating upstream.
+        auth, unconfigured upstream, routing errors), and normalized errors from native
+        integrations such as Data Connect Hub. Distinct from the upstream Iceberg REST
+        `ErrorResponse` shape in data-registry-api.yaml, which is relayed verbatim by the
+        proxy for errors originating upstream.
       required:
         - code
         - message
       type: object
       properties:
         code:
-          description: HTTP status code, as a string
+          description: HTTP status code or stable machine-readable error code, as a string
           type: string
           example: "401"
         message:
@@ -1349,6 +1541,26 @@ components:
       properties:
         error:
           $ref: "#/components/schemas/BffError"
+    RegistryAccess:
+      type: object
+      required:
+        - create
+        - patch
+        - delete
+      properties:
+        create:
+          type: boolean
+          description: Caller can create Data Registry resources in the project.
+        patch:
+          type: boolean
+          description: Caller can patch Data Registry resources in the project.
+        delete:
+          type: boolean
+          description: Caller can delete Data Registry resources in the project.
+      example:
+        create: true
+        patch: false
+        delete: false
   responses:
     ConnectionsResponse:
       description: Connections from the active source, with optional partial-result warnings.
@@ -1388,6 +1600,22 @@ components:
                 items:
                   $ref: "#/components/schemas/NamespaceModel"
       description: A response containing the list of available namespaces.
+    RegistryAccessResponse:
+      description: The caller's create, patch, and delete decisions for the selected project.
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                $ref: "#/components/schemas/RegistryAccess"
+          example:
+            data:
+              create: true
+              patch: false
+              delete: false
     BadRequest:
       description: Bad request (e.g. missing request identity)
       content:
@@ -1400,6 +1628,54 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/BffErrorEnvelope"
+    ProxyBadRequest:
+      description: >-
+        Invalid request. The BFF may generate a BFF error envelope; upstream validation errors
+        use the Iceberg REST ErrorResponse and are relayed unchanged.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "data-registry-api.yaml#/components/schemas/ErrorResponse"
+              - $ref: "#/components/schemas/BffErrorEnvelope"
+          examples:
+            upstreamValidationError:
+              summary: Upstream Data Registry validation error
+              value:
+                error:
+                  message: Invalid connection ID
+                  type: BadRequestException
+                  code: 400
+            bffValidationError:
+              summary: BFF request validation error
+              value:
+                error:
+                  code: "400"
+                  message: Invalid request
+    ProxyUnauthorized:
+      description: >-
+        Authentication failed. The BFF may generate a BFF error envelope; upstream
+        authentication errors use the Iceberg REST ErrorResponse and are relayed unchanged.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "data-registry-api.yaml#/components/schemas/ErrorResponse"
+              - $ref: "#/components/schemas/BffErrorEnvelope"
+          examples:
+            upstreamAuthenticationError:
+              summary: Upstream Data Registry authentication error
+              value:
+                error:
+                  message: Invalid authentication token
+                  type: UnauthorizedException
+                  code: 401
+            bffAuthenticationError:
+              summary: BFF authentication error
+              value:
+                error:
+                  code: "401"
+                  message: authentication required
     Forbidden:
       description: >-
         The upstream Data Registry server's kube-rbac-proxy sidecar denied the request

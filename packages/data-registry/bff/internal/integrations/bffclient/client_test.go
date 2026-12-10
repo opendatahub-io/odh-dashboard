@@ -127,6 +127,93 @@ func TestHTTPBFFClient_Call_ErrorCodes(t *testing.T) {
 	}
 }
 
+func TestHTTPBFFClient_Call_EmptyDCHListIsSuccess(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer server.Close()
+
+	client := NewHTTPBFFClient(server.URL, BFFTargetDCH, "", false, nil)
+	var result struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	err := client.Call(context.Background(), http.MethodGet, "/connections", nil, &result)
+
+	require.NoError(t, err)
+	assert.NotNil(t, result.Data) // empty list, not null/absent
+	assert.Empty(t, result.Data)
+}
+
+func TestHTTPBFFClient_Call_UpstreamInvalidResponse(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		target   BFFTarget // defaults to DCH
+		status   int
+		body     string
+		wantCode string
+	}{
+		{
+			name:     "other targets keep generic mapping",
+			target:   BFFTargetMaaS,
+			status:   http.StatusInternalServerError,
+			body:     `{"error":{"code":"UPSTREAM_INVALID_RESPONSE","message":"invalid payload"}}`,
+			wantCode: ErrCodeServerUnavailable,
+		},
+		{
+			name:     "nested error code is preserved",
+			status:   http.StatusInternalServerError,
+			body:     `{"error":{"code":"UPSTREAM_INVALID_RESPONSE","message":"invalid payload"}}`,
+			wantCode: ErrCodeUpstreamInvalidResponse,
+		},
+		{
+			name:     "plain 500 stays server unavailable",
+			status:   http.StatusInternalServerError,
+			body:     `{"error":{"code":"500","message":"boom"}}`,
+			wantCode: ErrCodeServerUnavailable,
+		},
+		{
+			name:     "403 with the code stays forbidden",
+			status:   http.StatusForbidden,
+			body:     `{"error":{"code":"UPSTREAM_INVALID_RESPONSE","message":"invalid payload"}}`,
+			wantCode: ErrCodeForbidden,
+		},
+		{
+			name:     "404 with the code stays not found",
+			status:   http.StatusNotFound,
+			body:     `{"error":{"code":"UPSTREAM_INVALID_RESPONSE","message":"invalid payload"}}`,
+			wantCode: ErrCodeNotFound,
+		},
+		{
+			name:     "flat shape is not treated as invalid response",
+			status:   http.StatusInternalServerError,
+			body:     `{"code":"UPSTREAM_INVALID_RESPONSE","message":"invalid payload"}`,
+			wantCode: ErrCodeServerUnavailable,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+
+			target := tt.target
+			if target == "" {
+				target = BFFTargetDCH
+			}
+			client := NewHTTPBFFClient(server.URL, target, "", false, nil)
+			err := client.Call(context.Background(), http.MethodGet, "/connections", nil, nil)
+
+			require.Error(t, err)
+			var bffErr *BFFClientError
+			require.ErrorAs(t, err, &bffErr)
+			assert.Equal(t, tt.wantCode, bffErr.Code)
+			assert.Equal(t, target, bffErr.Target)
+		})
+	}
+}
+
 func TestHTTPBFFClient_Call_ConnectionError(t *testing.T) {
 	// Use a server that is immediately closed
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))

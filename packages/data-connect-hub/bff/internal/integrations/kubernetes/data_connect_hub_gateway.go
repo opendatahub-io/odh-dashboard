@@ -67,7 +67,7 @@ func gatewayURLFromResource(gateway *unstructured.Unstructured, namespace, name 
 
 	addresses, found, err := unstructured.NestedSlice(gateway.Object, "status", "addresses")
 	if err != nil || !found {
-		return "", fmt.Errorf("Gateway %s/%s has no status.addresses", namespace, name)
+		return "", fmt.Errorf("gateway %s/%s has no status.addresses", namespace, name)
 	}
 	for _, rawAddress := range addresses {
 		address, ok := rawAddress.(map[string]interface{})
@@ -81,7 +81,7 @@ func gatewayURLFromResource(gateway *unstructured.Unstructured, namespace, name 
 		logger.Info("resolved Data Connect Hub API URL from Gateway status", "gateway", namespace+"/"+name)
 		return httpsURLForAddress(value), nil
 	}
-	return "", fmt.Errorf("Gateway %s/%s has no usable status address", namespace, name)
+	return "", fmt.Errorf("gateway %s/%s has no usable status address", namespace, name)
 }
 
 func httpsURLForAddress(address string) string {

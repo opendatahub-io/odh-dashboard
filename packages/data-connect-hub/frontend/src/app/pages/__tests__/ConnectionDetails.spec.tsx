@@ -1,11 +1,18 @@
 import React from 'react';
 import { jest } from '@jest/globals';
-import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render as rtlRender,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import * as ReactRouterDom from 'react-router-dom';
 import { Language } from '@patternfly/react-code-editor';
-import { deleteConnection, verifyConnection } from '~/app/api/dch';
+import { deleteConnection, getConnection, verifyConnection } from '~/app/api/dch';
 import { mockConnectionType } from '~/__mocks__/mockConnectionType';
 import ConnectionDetails from '~/app/pages/ConnectionDetails';
 import { useConnection } from '~/app/hooks/useConnection';
@@ -34,6 +41,7 @@ jest.mock('@patternfly/react-code-editor', () => ({
 }));
 jest.mock('~/app/api/dch', () => ({
   deleteConnection: jest.fn(),
+  getConnection: jest.fn(),
   verifyConnection: jest.fn(),
 }));
 jest.mock('@odh-dashboard/ui-core', () => ({
@@ -66,8 +74,12 @@ const mockUseConnection = jest.mocked(useConnection);
 const mockUseConnectionType = jest.mocked(useConnectionType);
 const mockUseNamespaces = jest.mocked(useNamespaces);
 const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
+const mockGetConnection = jest.mocked(getConnection);
 const mockVerifyConnection = jest.mocked(verifyConnection);
 const mockDeleteConnection = jest.mocked(deleteConnection);
+const { useConnection: useActualConnection } = jest.requireActual<
+  typeof import('~/app/hooks/useConnection')
+>('~/app/hooks/useConnection');
 const mockTrackEvent = jest.fn();
 const TrackingWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
   <TrackingProvider trackEvent={mockTrackEvent}>{children}</TrackingProvider>
@@ -83,6 +95,7 @@ const connection: Connection = {
   },
   resource: {
     name: 'warehouse',
+    description: 'Sales data warehouse',
     data_connection_type_id: '550e8400-e29b-41d4-a716-446655440003',
     format: 'tabular',
     credentials_ref: { secret: 'warehouse' },
@@ -190,6 +203,10 @@ describe('ConnectionDetails', () => {
       'Connection details',
     );
     expect(screen.getByText('Name')).toBeTruthy();
+    const description = within(screen.getByTestId('connection-details-card')).getByText(
+      'Sales data warehouse',
+    );
+    expect((description.closest('dd') as HTMLElement).style.whiteSpace).toBe('pre-wrap');
     expect(screen.getByText('Type')).toBeTruthy();
     expect(screen.getByText('PostgreSQL')).toBeTruthy();
     expect(screen.getByText('Created')).toBeTruthy();
@@ -201,6 +218,21 @@ describe('ConnectionDetails', () => {
     expect(screen.getByText('us-east-1')).toBeTruthy();
     expect(screen.getByText('bucket')).toBeTruthy();
     expect(screen.getByText('warehouse-data')).toBeTruthy();
+  });
+
+  it('should not render a description item when the connection has no description', () => {
+    mockUseConnection.mockReturnValue([
+      { ...connection, resource: { ...connection.resource, description: undefined } },
+      true,
+      undefined,
+      refresh,
+    ]);
+
+    renderDetails();
+
+    const card = within(screen.getByTestId('connection-details-card'));
+    expect(card.queryByText('Description')).toBeNull();
+    expect(card.queryByText('Sales data warehouse')).toBeNull();
   });
 
   it.each([true, false])(
@@ -643,100 +675,52 @@ describe('ConnectionDetails', () => {
 
   it('keeps verification pending until the refreshed connection arrives', async () => {
     const user = userEvent.setup();
-    let connectionRequests = 0;
-    let readinessRequestStarted = false;
-    const fetchMock = jest
-      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
-      .mockImplementation((input, init) => {
-        if (init?.method === 'POST') {
-          readinessRequestStarted = true;
-          return Promise.resolve({
-            status: 204,
-            ok: true,
-            text: () => Promise.resolve(''),
-          } as Response);
-        }
+    let resolveRefresh: (value: Connection) => void = () => undefined;
+    const pendingRefresh = new Promise<Connection>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    const getConnectionRequest = jest
+      .fn<ReturnType<typeof getConnection>>()
+      .mockResolvedValueOnce(connection)
+      .mockReturnValue(pendingRefresh);
+    const verifyRequest = jest
+      .fn<ReturnType<typeof verifyConnection>>()
+      .mockResolvedValue(undefined);
+    mockGetConnection.mockReturnValue(getConnectionRequest);
+    mockVerifyConnection.mockReturnValue(verifyRequest);
+    mockUseConnection.mockImplementation(useActualConnection);
 
-        connectionRequests += 1;
-        if (connectionRequests === 1) {
-          return Promise.resolve({
-            status: 200,
-            ok: true,
-            text: () =>
-              Promise.resolve(
-                JSON.stringify({
-                  data: {
-                    ...connection,
-                    resource: {
-                      ...connection.resource,
-                      credentials_ref: { secret: connection.resource.credentials_ref.secret },
-                    },
-                  },
-                }),
-              ),
-          } as Response);
-        }
-        return new Promise<Response>(() => undefined);
-      });
-    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
-
-    jest.resetModules();
-    jest.doMock('react', () => React);
-    jest.doMock('react-router-dom', () => ReactRouterDom);
-    jest.doMock('~/app/hooks/useConnection', () => jest.requireActual('~/app/hooks/useConnection'));
-    jest.doMock('~/app/hooks/useConnectionType', () => ({
-      useConnectionType: () => [mockConnectionType(), true, undefined],
-    }));
-    jest.doMock('~/app/hooks/useConnectionAccess', () => ({
-      useConnectionAccess: () => ({ isAllowed: true, loaded: true }),
-    }));
-    jest.doMock('~/app/api/dch', () => ({
-      ...jest.requireActual<typeof import('~/app/api/dch')>('~/app/api/dch'),
-      deleteConnection: jest.fn(),
-    }));
-    jest.doMock('~/app/hooks/useNamespaces', () => ({
-      useNamespaces: () => [[{ name: 'test-project', displayName: 'Test Project' }]],
-    }));
-
-    const ActualConnectionDetails = require('~/app/pages/ConnectionDetails')
-      .default as React.ComponentType;
-    const ActualTrackingProvider = jest.requireActual<
-      typeof import('~/__tests__/unit/testUtils/TrackingProvider')
-    >('~/__tests__/unit/testUtils/TrackingProvider').default;
-    const renderResult = rtlRender(
-      <MemoryRouter
-        initialEntries={[
-          '/ai-hub/connections/connections/550e8400-e29b-41d4-a716-446655440001?project=test-project',
-        ]}
-      >
-        <Routes>
-          <Route
-            path="/ai-hub/connections/connections/:connectionId"
-            element={<ActualConnectionDetails />}
-          />
-        </Routes>
-      </MemoryRouter>,
-      {
-        wrapper: ({ children }) => (
-          <ActualTrackingProvider trackEvent={mockTrackEvent}>{children}</ActualTrackingProvider>
-        ),
-      },
-    );
+    renderDetails();
 
     await user.click(await screen.findByTestId('connection-verify-button'));
     await waitFor(() => {
-      expect(connectionRequests).toBe(2);
+      expect(getConnectionRequest).toHaveBeenCalledTimes(2);
     });
-    expect(readinessRequestStarted).toBe(true);
-    await Promise.resolve();
-
+    expect(verifyRequest).toHaveBeenCalledWith({}, 'test-project', connection.metadata.id);
+    expect(screen.getByTestId('connection-status-label').textContent).toBe('Verifying');
     expect(screen.getByTestId('connection-verify-button').getAttribute('aria-disabled')).toBe(
       'true',
     );
-    expect(connectionRequests).toBe(2);
+    await user.click(screen.getByTestId('connection-verify-button'));
+    expect(verifyRequest).toHaveBeenCalledTimes(1);
+    expect(getConnectionRequest).toHaveBeenCalledTimes(2);
 
-    renderResult?.unmount();
-    delete (globalThis as { fetch?: typeof fetch }).fetch;
+    await act(async () => {
+      resolveRefresh({
+        ...connection,
+        status: {
+          state: 'not_ready',
+          message: 'Unable to reach the data source',
+          updated_at: '2026-09-10T16:00:00Z',
+        },
+      });
+      await pendingRefresh;
+    });
+
+    expect(screen.getByTestId('connection-status-label').textContent).toBe('Failed');
+    expect(screen.getByTestId('connection-verify-button').getAttribute('aria-disabled')).toBeNull();
+    expect(verifyRequest).toHaveBeenCalledTimes(1);
+    expect(getConnectionRequest).toHaveBeenCalledTimes(2);
   });
 
   it('renders the load error state', () => {

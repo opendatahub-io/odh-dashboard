@@ -4,6 +4,11 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom';
 
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useWorkingProject,
+  WorkingProjectProvider,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest';
 import { mockEvaluationJob } from '~/__tests__/unit/testUtils/mockEvaluationData';
 import { createEvaluationJob } from '~/app/api/k8s';
@@ -24,6 +29,16 @@ const mockMlflowSelectorMounted = jest.fn();
 const mockMlflowSelectorUnmounted = jest.fn();
 const mockUseHardwareProfiles = jest.fn();
 const mockUseKueueAvailability = jest.fn();
+let workingProject: ReturnType<typeof useWorkingProject>;
+const ProjectObserver: React.FC = () => {
+  workingProject = useWorkingProject();
+  return null;
+};
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
+  useIsAreaAvailable: jest.fn(),
+}));
 
 jest.mock('@odh-dashboard/internal/concepts/mlflow', () => {
   const actualReact = jest.requireActual<typeof import('react')>('react');
@@ -158,6 +173,7 @@ const renderModal = (
     defaultSourceMode?: SourceMode;
     omitCollection?: boolean;
     prerequisite?: string;
+    hasUnsavedParentChanges?: boolean;
   } = {},
 ) => {
   const onClose = jest.fn();
@@ -165,19 +181,27 @@ const renderModal = (
 
   render(
     <MemoryRouter>
-      <StartEvaluationRunModal
-        isOpen
-        onClose={onClose}
-        namespace="test-namespace"
-        collection={modalCollection}
-        isCollectionFlow
-        defaultEvaluationName="Copied suite"
-        defaultSourceMode={options.defaultSourceMode}
-        trackingSource="copy_suite"
-        resolveCollection={resolveCollection}
-        onClonePendingChange={onClonePendingChange}
-        prerequisite={options.prerequisite}
-      />
+      <WorkingProjectProvider
+        projects={[{ name: 'test-namespace' }, { name: 'other-project' }]}
+        activeProject={{ name: 'test-namespace' }}
+        onProjectChange={jest.fn()}
+      >
+        <ProjectObserver />
+        <StartEvaluationRunModal
+          isOpen
+          hasUnsavedParentChanges={options.hasUnsavedParentChanges}
+          onClose={onClose}
+          namespace="test-namespace"
+          collection={modalCollection}
+          isCollectionFlow
+          defaultEvaluationName="Copied suite"
+          defaultSourceMode={options.defaultSourceMode}
+          trackingSource="copy_suite"
+          resolveCollection={resolveCollection}
+          onClonePendingChange={onClonePendingChange}
+          prerequisite={options.prerequisite}
+        />
+      </WorkingProjectProvider>
     </MemoryRouter>,
   );
 
@@ -203,6 +227,9 @@ const selectClusterModel = async () => {
 describe('StartEvaluationRunModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest
+      .mocked(useIsAreaAvailable)
+      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
     mockUseHardwareProfiles.mockReturnValue({
       profiles: [],
       loaded: true,
@@ -214,6 +241,48 @@ describe('StartEvaluationRunModal', () => {
       error: undefined,
     });
     mockCreateEvaluationJob.mockReturnValue(() => Promise.resolve(mockEvaluationJob()));
+  });
+
+  it('should leave a pristine standalone run modal unprotected', () => {
+    renderModal();
+    expect(workingProject.hasProjectChangeHandler).toBe(false);
+  });
+
+  it('should protect unsaved editor changes even when the run modal is pristine', async () => {
+    const { onClose } = renderModal(undefined, undefined, { hasUnsavedParentChanges: true });
+    expect(workingProject.hasProjectChangeHandler).toBe(true);
+    act(() => {
+      void workingProject.requestProjectChange?.({ name: 'other-project' });
+    });
+    await act(async () => {
+      await workingProject.confirmProjectChange?.();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('should preserve modal input on cancellation and discard it on confirmation', async () => {
+    const { onClose } = renderModal();
+    fireEvent.change(screen.getByTestId('evaluation-name-input'), {
+      target: { value: 'Unsaved run' },
+    });
+    act(() => {
+      void workingProject.requestProjectChange?.({ name: 'other-project' });
+    });
+    act(() => workingProject.cancelProjectChange?.());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('evaluation-name-input')).toHaveValue('Unsaved run');
+
+    act(() => {
+      void workingProject.requestProjectChange?.({ name: 'other-project' });
+    });
+    await act(async () => {
+      await workingProject.confirmProjectChange?.();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenLastCalledWith('/evaluation/other-project', {
+      replace: true,
+      state: null,
+    });
   });
 
   it('should track job create opened when the modal opens', () => {
@@ -320,7 +389,7 @@ describe('StartEvaluationRunModal', () => {
     expect(screen.getByTestId('model-picker-toggle')).toBeInTheDocument();
   });
 
-  it('should not render benchmark parameters in any modal view', () => {
+  it('should not render benchmark parameters for a collection run', () => {
     renderModal();
 
     expect(screen.queryByTestId('show-additional-args')).not.toBeInTheDocument();

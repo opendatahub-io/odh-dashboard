@@ -1,4 +1,5 @@
 import type { Interception } from 'cypress/types/net-stubbing';
+import YAML from 'js-yaml';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
 import { mockSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
@@ -14,13 +15,16 @@ import { ConfigType, TopologyType } from '@odh-dashboard/llmd-serving/types';
 import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
+import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
 import { asProductAdminUser } from '../../../utils/mockUsers';
 import { ModelLocationSelectOption, ModelTypeLabel } from '../../../utils/modelServingConstants';
+import { shouldUseBundledMonaco } from '../../../utils/monacoUtils';
 import {
   modelServingGlobal,
   modelServingWizard,
   modelServingWizardEdit,
 } from '../../../pages/modelServing';
+import { hardwareProfileSection } from '../../../pages/components/HardwareProfileSection';
 import { initMockGatewayIntercepts } from '../../../utils/modelServingUtils';
 import {
   HardwareProfileModel,
@@ -28,11 +32,71 @@ import {
   LLMInferenceServiceConfigModel,
   LLMInferenceServiceModel,
   ProjectModel,
+  SelfSubjectAccessReviewModel,
   ServingRuntimeModel,
   TemplateModel,
 } from '../../../utils/models';
 
 const MODEL_NAME = 'test-yaml-model';
+
+/** The parts of the LLMInferenceService YAML that wizard fields read and write */
+type WizardYamlResource = {
+  metadata: {
+    namespace?: string;
+    annotations?: Record<string, string>;
+    labels?: Record<string, string>;
+  };
+  spec: {
+    replicas?: unknown;
+    router?: { gateway?: { refs?: { name: string; namespace: string }[] } };
+    template?: { containers?: { name: string; env?: { name: string; value?: string }[] }[] };
+  };
+};
+
+type EnvVar = { name: string; value?: string };
+
+const withAnnotations = (
+  resource: WizardYamlResource,
+  annotations: Record<string, string>,
+): WizardYamlResource => ({
+  ...resource,
+  metadata: {
+    ...resource.metadata,
+    annotations: { ...resource.metadata.annotations, ...annotations },
+  },
+});
+
+const withLabels = (
+  resource: WizardYamlResource,
+  labels: Record<string, string>,
+): WizardYamlResource => ({
+  ...resource,
+  metadata: { ...resource.metadata, labels: { ...resource.metadata.labels, ...labels } },
+});
+
+const withSpec = (
+  resource: WizardYamlResource,
+  spec: Partial<WizardYamlResource['spec']>,
+): WizardYamlResource => ({ ...resource, spec: { ...resource.spec, ...spec } });
+
+/** The form reads environment variables and runtime arguments from the `main` container */
+const getMainContainerEnv = (resource: WizardYamlResource): EnvVar[] =>
+  resource.spec.template?.containers?.find((container) => container.name === 'main')?.env ?? [];
+
+const withMainContainerEnv = (resource: WizardYamlResource, env: EnvVar[]): WizardYamlResource => {
+  const containers = resource.spec.template?.containers ?? [];
+  const hasMain = containers.some((container) => container.name === 'main');
+  return withSpec(resource, {
+    template: {
+      ...resource.spec.template,
+      containers: hasMain
+        ? containers.map((container) =>
+            container.name === 'main' ? { ...container, env } : container,
+          )
+        : [...containers, { name: 'main', env }],
+    },
+  });
+};
 
 describe('Deployment wizard YAML view', () => {
   const initIntercepts = () => {
@@ -134,6 +198,51 @@ describe('Deployment wizard YAML view', () => {
     });
   };
 
+  const interceptConfigWithoutMaaS = () =>
+    cy.interceptOdh(
+      'GET /api/config',
+      mockDashboardConfig({
+        disableKServe: false,
+        disableLLMd: false,
+        deploymentWizardYAMLViewer: true,
+        bidirectionalYamlWizardGa: true,
+        modelAsService: false,
+      }),
+    );
+
+  /**
+   * Token authentication is editable when MaaS is off (MaaS manages authentication) and the user
+   * can create role bindings; it then starts checked for llm-d.
+   */
+  const enableTokenAuthenticationField = () => {
+    interceptConfigWithoutMaaS();
+    // Product admins can't create role bindings in projects; allow only that review here and let
+    // every other review fall through to the product admin mock
+    cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+      const { resourceAttributes } = req.body.spec;
+      if (resourceAttributes.resource === 'rolebindings') {
+        req.reply(mockSelfSubjectAccessReview({ ...resourceAttributes, allowed: true }));
+      }
+    });
+  };
+
+  /** Edits the editor YAML as a parsed resource, so the editor's formatting does not matter. */
+  const editYamlResource = (
+    update: (resource: WizardYamlResource) => WizardYamlResource,
+    expectedText: string,
+  ) =>
+    editYaml(
+      (current) => YAML.dump(update(YAML.load(current) as WizardYamlResource), { lineWidth: -1 }),
+      expectedText,
+    );
+
+  /** Asserts on the editor YAML as a parsed resource. */
+  const expectYamlResource = (assert: (resource: WizardYamlResource) => void) =>
+    modelServingWizard.yaml
+      .findYAMLCodeEditor()
+      .getValue()
+      .then((current) => assert(YAML.load(current) as WizardYamlResource));
+
   const setDisplayName = (name: string) =>
     editYaml(
       (yaml) =>
@@ -145,8 +254,8 @@ describe('Deployment wizard YAML view', () => {
     );
 
   /**
-   * The gateway field is an extension-backed (reducer) field, so it is what `reInitForm`
-   * repopulates when the form is re-initialized from YAML.
+   * The gateway field is an extension-backed (reducer) field, while replicas and the display name
+   * are core field hooks. Re-initializing the form from YAML must repopulate both kinds.
    */
   const setGatewayRefOnYaml = (yaml: string, name: string, namespace: string) =>
     yaml.replace(
@@ -156,6 +265,9 @@ describe('Deployment wizard YAML view', () => {
 
   const setGatewayRef = (name: string, namespace: string) =>
     editYaml((yaml) => setGatewayRefOnYaml(yaml, name, namespace), name);
+
+  const setReplicasOnYaml = (yaml: string, replicas: string) =>
+    yaml.replace(/^(\s*)replicas: .*$/m, `$1replicas: ${replicas}`);
 
   /** Removing the connections annotation makes form extraction fail while the rest stays readable. */
   const removeConnectionAnnotation = (yaml: string) =>
@@ -193,6 +305,296 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizard.findNextButton().should('be.enabled').click();
     modelServingWizard.findGatewaySelect().should('contain.text', 'other-gateway | other-ns');
+  });
+
+  it('applies a YAML edit made from the review step and stays on the review step', () => {
+    setupWizardWithFormData();
+    modelServingWizard.findNextButton().click();
+    modelServingWizard.findNextButton().click();
+    modelServingWizard.findReviewStepModelDeploymentSection().should('contain.text', MODEL_NAME);
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    setDisplayName('edited-on-review');
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+
+    modelServingWizard
+      .findReviewStepModelDeploymentSection()
+      .should('contain.text', 'edited-on-review');
+  });
+
+  it('applies YAML edits to each model details and deployment field and keeps them', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYamlResource(
+      (resource) =>
+        withSpec(
+          withAnnotations(resource, {
+            'openshift.io/display-name': 'renamed-in-yaml',
+            'openshift.io/description': 'described in yaml',
+            'opendatahub.io/connections': 'other-s3-secret',
+            'opendatahub.io/hardware-profile-name': 'large-profile',
+          }),
+          { replicas: 3 },
+        ),
+      'renamed-in-yaml',
+    );
+    // A second connection for the YAML to point at; the re-initialized form fetches it
+    cy.interceptK8sList(
+      { model: SecretModel, ns: 'test-project' },
+      mockK8sResourceList([
+        mockSecretK8sResource({ name: 'test-s3-secret', displayName: 'test-s3-secret' }),
+        mockSecretK8sResource({ name: 'other-s3-secret', displayName: 'other-s3-secret' }),
+      ]),
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+
+    // Model deployment step (the current step)
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', 'renamed-in-yaml');
+    modelServingWizard
+      .findModelDeploymentDescriptionInput()
+      .should('have.value', 'described in yaml');
+    modelServingWizard.findNumReplicasInputField().should('have.value', '3');
+    hardwareProfileSection.findSelect().should('contain.text', 'Large Profile');
+
+    // Model details step
+    modelServingWizard.findBackButton().click();
+    modelServingWizard.findExistingConnectionValue().should('have.value', 'other-s3-secret');
+
+    // The form must not write its old values back into the YAML
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    expectYamlResource((resource) => {
+      expect(resource.spec.replicas).to.equal(3);
+      expect(resource.metadata.annotations).to.containSubset({
+        'openshift.io/display-name': 'renamed-in-yaml',
+        'openshift.io/description': 'described in yaml',
+        'opendatahub.io/connections': 'other-s3-secret',
+        'opendatahub.io/hardware-profile-name': 'large-profile',
+      });
+    });
+  });
+
+  it('applies a YAML edit to the topology type and keeps it', () => {
+    // The topology type field needs llm-d templates
+    cy.interceptOdh(
+      'GET /api/config',
+      mockDashboardConfig({
+        disableKServe: false,
+        disableLLMd: false,
+        deploymentWizardYAMLViewer: true,
+        bidirectionalYamlWizardGa: true,
+        llmdTemplates: true,
+      }),
+    );
+    cy.interceptK8sList(
+      { model: LLMInferenceServiceConfigModel, ns: 'opendatahub' },
+      mockK8sResourceList([]),
+    );
+    setupWizardWithFormData();
+    modelServingWizard.findTopologyTypeSelect().should('contain.text', 'Single node');
+
+    // The form writes its topology type into the YAML
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    modelServingWizard.yaml
+      .findYAMLCodeEditor()
+      .shouldContainTextInModel(`opendatahub.io/topology-type: ${TopologyType.SINGLE_NODE}`);
+
+    editYamlResource(
+      (resource) =>
+        withAnnotations(resource, { 'opendatahub.io/topology-type': TopologyType.MULTI_NODE }),
+      TopologyType.MULTI_NODE,
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.findTopologyTypeSelect().should('contain.text', 'Multi-node');
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    expectYamlResource((resource) => {
+      expect(resource.metadata.annotations).to.containSubset({
+        'opendatahub.io/topology-type': TopologyType.MULTI_NODE,
+      });
+    });
+  });
+
+  it('applies YAML edits to each advanced settings field and keeps them', () => {
+    enableTokenAuthenticationField();
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYamlResource(
+      (resource) =>
+        withMainContainerEnv(
+          withSpec(
+            withLabels(
+              withAnnotations(resource, {
+                'security.opendatahub.io/enable-auth': 'false',
+                'opendatahub.io/genai-use-case': 'chat-from-yaml',
+              }),
+              { 'opendatahub.io/genai-asset': 'true' },
+            ),
+            {
+              router: {
+                ...resource.spec.router,
+                gateway: { refs: [{ name: 'other-gateway', namespace: 'other-ns' }] },
+              },
+            },
+          ),
+          [
+            { name: 'FROM_YAML', value: 'yaml-value' },
+            { name: 'VLLM_ADDITIONAL_ARGS', value: '--max-model-len=4096' },
+          ],
+        ),
+      'chat-from-yaml',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.findNextButton().should('be.enabled').click();
+
+    modelServingWizard.findTokenAuthenticationCheckbox().should('not.be.checked');
+    // The text area keeps a trailing newline for the next argument
+    modelServingWizard
+      .findRuntimeArgsTextBox()
+      .invoke('val')
+      .should((value) => expect(String(value).trim()).to.equal('--max-model-len=4096'));
+    modelServingWizard.findEnvVariablesCheckbox().should('be.checked');
+    modelServingWizard.findEnvVariableName('0').should('have.value', 'FROM_YAML');
+    modelServingWizard.findEnvVariableValue('0').should('have.value', 'yaml-value');
+    modelServingWizard.findSaveAiAssetCheckbox().should('be.checked');
+    modelServingWizard.findUseCaseInput().should('have.value', 'chat-from-yaml');
+    modelServingWizard.findGatewaySelect().should('contain.text', 'other-gateway | other-ns');
+
+    // The form must not write its old values back into the YAML
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    expectYamlResource((resource) => {
+      expect(resource.metadata.annotations).to.containSubset({
+        'security.opendatahub.io/enable-auth': 'false',
+        'opendatahub.io/genai-use-case': 'chat-from-yaml',
+      });
+      expect(resource.metadata.labels).to.containSubset({ 'opendatahub.io/genai-asset': 'true' });
+      expect(resource.spec.router?.gateway?.refs).to.deep.equal([
+        { name: 'other-gateway', namespace: 'other-ns' },
+      ]);
+      expect(getMainContainerEnv(resource)).to.deep.equal([
+        { name: 'FROM_YAML', value: 'yaml-value' },
+        { name: 'VLLM_ADDITIONAL_ARGS', value: '--max-model-len=4096' },
+      ]);
+    });
+  });
+
+  it('writes each form field into the YAML', () => {
+    enableTokenAuthenticationField();
+    setupWizardWithFormData();
+
+    // Model deployment step
+    modelServingWizard.findModelDeploymentDescriptionInput().type('described in form');
+    modelServingWizard.findNumReplicasPlusButton().click();
+    modelServingWizard.findNumReplicasInputField().should('have.value', '2');
+    modelServingWizard.selectProfileContaining('Large Profile');
+    modelServingWizard.findNextButton().should('be.enabled').click();
+
+    // Advanced settings step
+    modelServingWizard.findTokenAuthenticationCheckbox().should('be.checked').click();
+    modelServingWizard.findTokenAuthenticationCheckbox().should('not.be.checked');
+    modelServingWizard.findRuntimeArgsTextBox().type('--max-model-len=2048');
+    modelServingWizard.findEnvVariablesCheckbox().click();
+    modelServingWizard.findAddVariableButton().click();
+    modelServingWizard.findEnvVariableName('0').clear().type('FROM_FORM');
+    modelServingWizard.findEnvVariableValue('0').type('form-value');
+    modelServingWizard.findSaveAiAssetCheckbox().should('be.checked');
+    modelServingWizard.findUseCaseInput().type('chat-from-form');
+    modelServingWizard.findGatewaySelectOption('other-gateway | other-ns').click();
+    modelServingWizard.findGatewaySelect().closeSelectMenu();
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    modelServingWizard.yaml.findYAMLCodeEditor().shouldContainTextInModel('chat-from-form');
+    expectYamlResource((resource) => {
+      expect(resource.spec.replicas).to.equal(2);
+      expect(resource.metadata.annotations).to.containSubset({
+        'openshift.io/display-name': MODEL_NAME,
+        'openshift.io/description': 'described in form',
+        'opendatahub.io/hardware-profile-name': 'large-profile',
+        'security.opendatahub.io/enable-auth': 'false',
+        'opendatahub.io/genai-use-case': 'chat-from-form',
+      });
+      expect(resource.metadata.labels).to.containSubset({ 'opendatahub.io/genai-asset': 'true' });
+      expect(resource.spec.router?.gateway?.refs).to.deep.include({
+        name: 'other-gateway',
+        namespace: 'other-ns',
+      });
+      expect(getMainContainerEnv(resource)).to.deep.equal([
+        { name: 'FROM_FORM', value: 'form-value' },
+        { name: 'VLLM_ADDITIONAL_ARGS', value: '--max-model-len=2048' },
+      ]);
+    });
+  });
+
+  it('drops a form field with the wrong type when forcing continue to the form', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYaml((yaml) => setReplicasOnYaml(yaml, '"abc"'), 'replicas: "abc"');
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should('contain.text', 'spec.replicas will be dropped: Expected number, received string');
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    // The dropped replicas fall back to the form default
+    modelServingWizard.findNumReplicasInputField().should('have.value', '1');
+    modelServingWizard.findNextButton().should('be.enabled');
+  });
+
+  it('does not deploy YAML with a field of the wrong type, and says what is wrong with it', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYaml((yaml) => setReplicasOnYaml(yaml, '"abc"'), 'replicas: "abc"');
+
+    modelServingWizard.findDeployButton().click();
+    // Nothing is dropped on submit: the YAML is refused as written
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'spec.replicas: Expected number, received string')
+      .and('not.contain.text', 'will be dropped');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
+  });
+
+  it('keeps the schema-aware YAML editor mounted for typed YAML edits', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    shouldUseBundledMonaco();
+
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.waitForReady();
+    editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1alpha2');
+
+    editYamlResource((resource) => withSpec(resource, { replicas: 'abc' }), 'replicas: abc');
+    editor.shouldContainTextInModel('replicas: abc');
+  });
+
+  it('updates the YAML model when switching between deployment kinds', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.waitForReady();
+
+    editYaml(
+      (yaml) =>
+        yaml
+          .replace(
+            'apiVersion: serving.kserve.io/v1alpha2',
+            'apiVersion: serving.kserve.io/v1beta1',
+          )
+          .replace('kind: LLMInferenceService', 'kind: InferenceService')
+          .replace(/^spec:[\s\S]*$/m, 'spec:\n  predictor: {}'),
+      'kind: InferenceService',
+    );
+
+    editor.shouldContainTextInModel('apiVersion: serving.kserve.io/v1beta1');
+    editor.shouldContainTextInModel('kind: InferenceService');
   });
 
   it('preserves annotations added in YAML through form edits and submit', () => {
@@ -274,7 +676,7 @@ describe('Deployment wizard YAML view', () => {
     });
   });
 
-  it('uses the accelerator picked in the form after a YAML round-trip', () => {
+  it('uses the accelerator and resource name picked in the form after a YAML round-trip', () => {
     // Enable the accelerator field (needs vLLM-on-MaaS) without the MaaS side effects
     cy.interceptOdh(
       'GET /api/config',
@@ -317,6 +719,7 @@ describe('Deployment wizard YAML view', () => {
       },
     ).as('createLLMInferenceServiceConfig');
 
+    const RENAMED = 'renamed-after-yaml';
     setupWizardWithFormData();
 
     // Pick accelerator A
@@ -335,6 +738,10 @@ describe('Deployment wizard YAML view', () => {
     );
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
 
+    // The YAML edit remounted the form from the YAML; the new deployment's name stays editable
+    modelServingWizard.findResourceNameButton().click();
+    modelServingWizard.findResourceNameInput().should('be.enabled').clear().type(RENAMED);
+
     // Switch accelerator A -> B
     modelServingWizard.findServingRuntimeTemplateSearchSelector().click();
     modelServingWizard.selectGlobalScopedTemplateOption('vLLM CUDA');
@@ -346,10 +753,14 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.findNextButton().should('be.enabled').click();
     modelServingWizard.findSubmitButton().should('be.enabled').click();
 
-    const rocmRef = `${MODEL_NAME}-vllm-rocm`;
-    const cudaRef = `${MODEL_NAME}-vllm-cuda`;
+    // Config copies are named after the resource, so they follow the rename
+    const rocmRef = `${RENAMED}-vllm-rocm`;
+    const cudaRef = `${RENAMED}-vllm-cuda`;
 
     cy.wait('@createLLMInferenceService').then((interception) => {
+      expect(interception.request.body.metadata.name).to.equal(RENAMED);
+      // The served model name followed the resource name, so it follows the rename too
+      expect(interception.request.body.spec.model.name).to.equal(RENAMED);
       expect(interception.request.body.metadata.annotations).to.containSubset({
         'opendatahub.io/accelerator-config-ref': cudaRef,
       });
@@ -361,6 +772,7 @@ describe('Deployment wizard YAML view', () => {
       const names = interceptions.map((i) => i.request.body.metadata.name);
       expect(names).to.include(cudaRef);
       expect(names).not.to.include(rocmRef);
+      expect(names).not.to.include(`${MODEL_NAME}-vllm-cuda`);
     });
   });
 
@@ -387,17 +799,15 @@ describe('Deployment wizard YAML view', () => {
 
     // Valid YAML and K8s resource, but the form cannot resolve the model location:
     // dropping the connections annotation fails extraction while the rest stays readable
-    editYaml(
-      (yaml) => setGatewayRefOnYaml(removeConnectionAnnotation(yaml), 'other-gateway', 'other-ns'),
-      'other-gateway',
-    );
+    editYaml((yaml) => setReplicasOnYaml(removeConnectionAnnotation(yaml), '2'), 'replicas: 2');
 
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizard.yaml.findYamlErrorsModal().should('exist');
     modelServingWizard.yaml.findForceContinueToFormButton().click();
     // The readable values from YAML were applied to the form
-    modelServingWizard.findNextButton().click();
-    modelServingWizard.findGatewaySelect().should('contain.text', 'other-gateway | other-ns');
+    modelServingWizard.findNumReplicasInputField().should('have.value', '2');
+    // The unreadable model location is not silently kept from before the YAML edit
+    modelServingWizard.findNextButton().should('be.disabled');
   });
 
   it('use saved form inputs keeps the form values from before the YAML edits', () => {
@@ -416,6 +826,65 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
     modelServingWizard.findNextButton().click();
     modelServingWizard.findGatewaySelect().should('not.contain.text', 'other-gateway');
+  });
+
+  it('deploys YAML without an explicit namespace using the current project', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYamlResource((resource) => {
+      const metadata = { ...resource.metadata };
+      delete metadata.namespace;
+      return { ...resource, metadata };
+    }, `name: ${MODEL_NAME}`);
+
+    modelServingWizard.findDeployButton().click();
+    cy.wait('@createLLMInferenceService').then((interception) => {
+      expect(interception.request.body.metadata.namespace).to.equal('test-project');
+    });
+    modelServingWizard.findErrorMessageAlert().should('not.exist');
+  });
+
+  it('shows a deployment error when YAML uses a namespace outside the current project', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYamlResource(
+      (resource) => ({
+        ...resource,
+        metadata: { ...resource.metadata, namespace: 'test-project2' },
+      }),
+      'namespace: test-project2',
+    );
+
+    modelServingWizard.findDeployButton().click();
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'metadata.namespace must be test-project');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
+  });
+
+  it('shows a deployment error when no project is selected and YAML has no namespace', () => {
+    modelServingWizard.visit();
+    modelServingWizard.findPreconfigureStep().should('exist');
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.findStartFromScratchButton().click();
+    editor.waitForReady();
+    editor.setValue(`apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceService
+metadata:
+  name: ${MODEL_NAME}
+spec: {}
+`);
+    editor.shouldContainTextInModel(`name: ${MODEL_NAME}`);
+
+    modelServingWizard.findDeployButton().click();
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'metadata.namespace: Required when no project is selected');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
   });
 
   it('submits the YAML-edited values when the last change was in the YAML editor', () => {
@@ -478,6 +947,55 @@ spec: {}
     modelServingWizard.findModelDeploymentNameInput().should('exist');
   });
 
+  it('lists what an invalid shape drops and continues to the form without it', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // Valid YAML, but refs must be a list: form fields would crash reading or applying it
+    editYaml(
+      (yaml) => yaml.replace(/\n(\s*)gateway: \{\}/, '\n$1gateway:\n$1  refs: invalid'),
+      'refs: invalid',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'spec.router.gateway.refs will be dropped: Expected array, received string',
+      );
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
+  });
+
+  it('drops an annotation that is not a string and keeps the rest of the metadata', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // An unquoted number: YAML doesn't read it as the string an annotation has to be
+    editYaml(
+      (yaml) =>
+        yaml.replace(/^(\s*)(.*openshift\.io\/display-name.*)$/m, '$1$2\n$1example.com/retries: 3'),
+      'example.com/retries: 3',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'metadata.annotations.example.com/retries will be dropped: Expected string, received number',
+      );
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    expectYamlResource(({ metadata }) => {
+      expect(metadata.annotations).to.not.have.property('example.com/retries');
+      expect(metadata.annotations).to.have.property('openshift.io/display-name', MODEL_NAME);
+    });
+  });
+
   it('falls back to YAML edit mode when an existing deployment cannot be displayed in the form', () => {
     // Default mock has an hf:// uri and no connections annotation -> extraction fails validation
     cy.interceptK8sList(
@@ -494,5 +1012,66 @@ spec: {}
     editor.containsText('kind: LLMInferenceService');
     // Auto-fallback lands directly in editable YAML (upload is only enabled in yaml-edit mode)
     editor.upload().should('exist');
+  });
+
+  it('turns opted-out settings back on from a YAML edit', () => {
+    enableTokenAuthenticationField();
+    setupWizardWithFormData();
+    modelServingWizard.findNextButton().should('be.enabled').click();
+
+    // Both start on; opt out in the form
+    modelServingWizard.findTokenAuthenticationCheckbox().should('be.checked').click();
+    modelServingWizard.findSaveAiAssetCheckbox().should('be.checked').click();
+    modelServingWizard.findTokenAuthenticationCheckbox().should('not.be.checked');
+    modelServingWizard.findSaveAiAssetCheckbox().should('not.be.checked');
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    expectYamlResource((resource) => {
+      expect(resource.metadata.annotations).to.containSubset({
+        'security.opendatahub.io/enable-auth': 'false',
+      });
+      expect(resource.metadata.labels).not.to.have.property('opendatahub.io/genai-asset');
+    });
+    editYamlResource((resource) => {
+      const annotations: Record<string, string> = { ...resource.metadata.annotations };
+      delete annotations['security.opendatahub.io/enable-auth'];
+      return withLabels(
+        { ...resource, metadata: { ...resource.metadata, annotations } },
+        { 'opendatahub.io/genai-asset': 'true' },
+      );
+    }, 'opendatahub.io/genai-asset');
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.findTokenAuthenticationCheckbox().should('be.checked');
+    modelServingWizard.findSaveAiAssetCheckbox().should('be.checked');
+  });
+
+  it('keeps the selected deployment method through a YAML edit', () => {
+    // The simple vLLM method is offered with vLLM-on-MaaS
+    cy.interceptOdh(
+      'GET /api/config',
+      mockDashboardConfig({
+        disableKServe: false,
+        disableLLMd: false,
+        deploymentWizardYAMLViewer: true,
+        bidirectionalYamlWizardGa: true,
+        modelAsService: false,
+        vLLMDeploymentOnMaaS: true,
+      }),
+    );
+    setupWizardWithFormData();
+    modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-simple-vllm');
+    modelServingWizard
+      .findDeploymentMethodRadio('llm-inference-service-simple-vllm')
+      .should('be.checked');
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    editYamlResource((resource) => withSpec(resource, { replicas: 2 }), 'replicas: 2');
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+
+    modelServingWizard.findNumReplicasInputField().should('have.value', '2');
+    modelServingWizard
+      .findDeploymentMethodRadio('llm-inference-service-simple-vllm')
+      .should('be.checked');
   });
 });

@@ -10,6 +10,8 @@ import { Bullseye, Flex, FlexItem, PageSection, Spinner } from '@patternfly/reac
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { LazyCodeRefComponent } from '@odh-dashboard/plugin-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
 // eslint-disable-next-line @odh-dashboard/no-restricted-imports
 import PipelineCoreProjectSelector from '@odh-dashboard/internal/pages/pipelines/global/PipelineCoreProjectSelector';
@@ -32,6 +34,7 @@ import MLflowUnavailable from '../shared/MLflowUnavailable';
 import MLflowNotConfigured from '../shared/MLflowNotConfigured';
 import MlflowBreadcrumbs, { BreadcrumbEntry } from '../shared/MlflowBreadcrumbs';
 import LaunchMlflowButton from '../shared/LaunchMlflowButton';
+import { useTrackWorkingProjectChange } from '../shared/useTrackWorkingProjectChange';
 
 export type UnsupportedTabInfo = {
   experimentId?: string;
@@ -71,13 +74,31 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
   const trackEvent = useTrackEvent();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const workspace = searchParams.get(WORKSPACE_QUERY_PARAM) ?? '';
+  const routeWorkspace = searchParams.get(WORKSPACE_QUERY_PARAM) ?? '';
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const { activeProject } = useWorkingProject();
+  const workspace = isUnifiedProjectSelectorEnabled ? activeProject?.name ?? '' : routeWorkspace;
+  const getProjectSwitchProperties = React.useCallback(
+    (projectName: string) => ({ projectName }),
+    [],
+  );
   const [breadcrumbs, setBreadcrumbs] = React.useState<BreadcrumbEntry[]>([]);
   const {
     available: mlflowAvailable,
     loaded: mlflowLoaded,
     error: mlflowStatusError,
   } = useIsMlflowCRAvailable();
+
+  useTrackWorkingProjectChange({
+    projectName: activeProject?.name,
+    routeProjectName: routeWorkspace || undefined,
+    enabled: isUnifiedProjectSelectorEnabled,
+    trackEvent,
+    eventName: MlflowTrackingEvents.PROJECT_SWITCHED,
+    getEventProperties: getProjectSwitchProperties,
+  });
 
   const loadWrapper = useMemo(
     () => () =>
@@ -140,31 +161,42 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
         ) : undefined
       }
       headerContent={
-        <Flex
-          alignItems={{ default: 'alignItemsCenter' }}
-          justifyContent={{ default: 'justifyContentSpaceBetween' }}
-        >
-          <FlexItem>
-            <PipelineCoreProjectSelector
-              getRedirectPath={getRedirectPath}
-              queryParamNamespace={WORKSPACE_QUERY_PARAM}
-              onProjectChange={(projectName) =>
-                trackEvent(MlflowTrackingEvents.PROJECT_SWITCHED, {
-                  projectName,
-                })
-              }
-            />
-          </FlexItem>
-          {mlflowAvailable && (
+        !isUnifiedProjectSelectorEnabled ? (
+          <Flex
+            alignItems={{ default: 'alignItemsCenter' }}
+            justifyContent={{ default: 'justifyContentSpaceBetween' }}
+          >
             <FlexItem>
-              <LaunchMlflowButton
-                testId="mlflow-embedded-jump-link"
-                section={launchSection}
-                workspace={workspace}
+              <PipelineCoreProjectSelector
+                getRedirectPath={getRedirectPath}
+                queryParamNamespace={WORKSPACE_QUERY_PARAM}
+                onProjectChange={(projectName) =>
+                  trackEvent(MlflowTrackingEvents.PROJECT_SWITCHED, {
+                    projectName,
+                  })
+                }
               />
             </FlexItem>
-          )}
-        </Flex>
+            {mlflowAvailable && (
+              <FlexItem>
+                <LaunchMlflowButton
+                  testId="mlflow-embedded-jump-link"
+                  section={launchSection}
+                  workspace={workspace}
+                />
+              </FlexItem>
+            )}
+          </Flex>
+        ) : undefined
+      }
+      headerAction={
+        isUnifiedProjectSelectorEnabled && mlflowAvailable ? (
+          <LaunchMlflowButton
+            testId="mlflow-embedded-jump-link"
+            section={launchSection}
+            workspace={workspace}
+          />
+        ) : undefined
       }
       keepBodyWrapper={false}
     >

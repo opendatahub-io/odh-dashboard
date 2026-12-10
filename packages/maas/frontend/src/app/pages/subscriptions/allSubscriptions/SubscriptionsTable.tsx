@@ -10,6 +10,7 @@ type SubscriptionTableProps = {
   onClearFilters: () => void;
   setDeleteSubscription: (subscription: MaaSSubscription) => void;
   returnTo?: string;
+  tokenLimitsLabel?: string;
   /** Read-only viewers omit the Status column. Defaults to true. */
   showStatus?: boolean;
   /** Read-only viewers omit the kebab (row actions) column. Defaults to true. */
@@ -24,6 +25,7 @@ export const SubscriptionsTable: React.FC<SubscriptionTableProps> = ({
   onClearFilters,
   setDeleteSubscription,
   returnTo,
+  tokenLimitsLabel,
   showStatus = true,
   showActions = true,
   getSubscriptionDetailUrl,
@@ -42,6 +44,7 @@ export const SubscriptionsTable: React.FC<SubscriptionTableProps> = ({
         rowIndex={rowIndex}
         setDeleteSubscription={setDeleteSubscription}
         returnTo={returnTo}
+        tokenLimitsLabel={tokenLimitsLabel}
         showStatus={showStatus}
         showActions={showActions}
         getSubscriptionDetailUrl={getSubscriptionDetailUrl}

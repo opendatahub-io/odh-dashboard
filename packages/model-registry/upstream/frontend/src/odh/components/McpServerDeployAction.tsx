@@ -23,7 +23,8 @@ const McpServerDeployAction: React.FC<{
 }> = ({ server }) => {
   const { serverId = '' } = useParams<{ serverId: string }>();
   const { available, loaded } = useMcpServerDeployAvailable();
-  const [crData, crLoaded, crError] = useMcpServerConverter(serverId);
+  const [conversion, crLoaded, crError] = useMcpServerConverter(serverId);
+  const crData = conversion?.mcpServer;
   // Without MCP Lifecycle nothing can be deployed, so there is nothing to check (or poll).
   const [readiness, readinessLoaded, readinessError] = useMcpServerDeployReadiness(
     loaded && available ? serverId : '',
@@ -41,6 +42,15 @@ const McpServerDeployAction: React.FC<{
           }
         : undefined,
     [crData],
+  );
+
+  // The BFF's variable list, which the prefilled YAML was built from, replaces the catalog's.
+  const prerequisites = React.useMemo(
+    () => ({
+      ...server.data?.runtimeMetadata?.prerequisites,
+      environmentVariables: conversion?.environmentVariables,
+    }),
+    [server.data?.runtimeMetadata?.prerequisites, conversion?.environmentVariables],
   );
 
   const buttonState = React.useMemo<DeployButtonState>(() => {
@@ -79,6 +89,7 @@ const McpServerDeployAction: React.FC<{
       {openModal && (
         <McpDeployModal
           data={prefillData}
+          prerequisites={prerequisites}
           isLoading={!crLoaded && !crError}
           loadError={crError}
           onClose={() => setOpenModal(false)}

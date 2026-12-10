@@ -49,6 +49,29 @@ export type DeploymentStatus = {
   kueueStatus?: KueueWorkloadStatusWithMessage | null;
 };
 
+export type EventsResourceDescriptor = {
+  apiGroup: string;
+  apiVersion: string;
+  kind: string;
+  plural: string;
+  scope: 'model' | 'namespace';
+};
+
+export type ModelServingEventsDiscovery = Extension<
+  'model-serving.platform/events-discovery',
+  {
+    platform: string;
+    modelNameLabel: string;
+    additionalLabels?: Record<string, string>;
+    resources: readonly EventsResourceDescriptor[];
+  }
+>;
+
+export const isModelServingEventsDiscovery = (
+  extension: Extension,
+): extension is ModelServingEventsDiscovery =>
+  extension.type === 'model-serving.platform/events-discovery';
+
 export type DeploymentEndpoint = {
   type: 'internal' | 'external';
   name?: string;
@@ -95,6 +118,8 @@ export type Deployment<
   /** Model-scoped Pods and watch state, independent of the subset used for status. */
   podDiscovery?: {
     pods: readonly PodKind[];
+    /** Optional platform-provided role descriptions for the Pod selector, keyed by UID. */
+    rolesByUid?: Readonly<Record<string, string | undefined>>;
     loaded: boolean;
     error?: Error;
   };

@@ -1,18 +1,24 @@
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
-import type { ConnectionAccessVerb } from '~/app/utilities/connectionAccess';
+import type {
+  ConnectionAccessResource,
+  ConnectionAccessResult,
+  ConnectionAccessVerb,
+} from '~/app/utilities/connectionAccess';
 
 export const useConnectionAccess = (
   namespace: string,
   verb: ConnectionAccessVerb,
-): { isAllowed: boolean; loaded: boolean } => {
+  resource: ConnectionAccessResource = 'data-connections',
+  enabled = true,
+): ConnectionAccessResult => {
   const [isAllowed, loaded] = useAccessReview(
     {
       group: 'dataconnecthub.opendatahub.io',
-      resource: 'data-connections',
+      resource,
       verb,
       namespace,
     },
-    !!namespace,
+    !!namespace && enabled,
   );
 
   return { isAllowed, loaded };

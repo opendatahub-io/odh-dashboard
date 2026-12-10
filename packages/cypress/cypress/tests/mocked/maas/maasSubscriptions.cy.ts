@@ -2,6 +2,8 @@ import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashb
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
+import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
+import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
 import { asProductAdminUser } from '../../../utils/mockUsers';
 import {
   createSubscriptionPage,
@@ -21,13 +23,15 @@ import {
   mockSubscriptionInfoMissingModelSummaries,
   interceptMaasGovernanceData,
   mockCreateSubscriptionResponse,
-  mockUpdateSubscriptionResponse,
   mockModelRefSummaries,
   mockSubscriptionFormData,
 } from '../../../utils/maasUtils';
 import type { CapturedDownload } from '../../../utils/downloadUtils';
 import { getDownloadedContent, stubDownload } from '../../../utils/downloadUtils';
 import { getClipboardContent, stubClipboard } from '../../../utils/clipboardUtils';
+import { shouldUseBundledMonaco } from '../../../utils/monacoUtils';
+import { ProjectModel } from '../../../utils/models';
+import { projectListPage } from '../../../pages/projects';
 
 const setupCommonIntercepts = () => {
   asProductAdminUser();
@@ -154,8 +158,17 @@ describe('Subscriptions Page', () => {
     const pendingRow = subscriptionsPage.getRow('pending-sub');
     pendingRow.findPhase().should('contain.text', 'Pending');
 
-    subscriptionsPage.findFilterInput().should('exist').type('Premium Team');
+    // A subscription fragment matches only subscription fields; both the
+    // Premium subscription's display name and description contain "premium"
+    subscriptionsPage.filterByTypeahead('subscription', 'premium');
     subscriptionsPage.findRows().should('have.length', 1);
+    subscriptionsPage.getRow('Premium Team Subscription').findName().should('exist');
+    subscriptionsPage.findFilterResetButton().should('exist').click();
+    subscriptionsPage.findRows().should('have.length', 8);
+
+    // The premium-users group matches through the separate group category
+    subscriptionsPage.filterByTypeahead('group', 'premium-users', 'premium-users');
+    subscriptionsPage.findRows().should('have.length', 2);
     subscriptionsPage.findFilterResetButton().should('exist').click();
     subscriptionsPage.findRows().should('have.length', 8);
 
@@ -165,6 +178,26 @@ describe('Subscriptions Page', () => {
   });
 
   it('should expand and collapse inline rows in the subscriptions tab', () => {
+    const subscriptions = mockSubscriptions().map((subscription) => {
+      if (subscription.name !== 'premium-team-sub') {
+        return subscription;
+      }
+
+      return {
+        ...subscription,
+        modelRefs: subscription.modelRefs.map((model) => {
+          if (model.name !== 'flan-t5-small') {
+            return model;
+          }
+
+          const { name, namespace, displayName, description } = model;
+          return { name, namespace, displayName, description, unlimited: true };
+        }),
+      };
+    });
+    cy.intercept('GET', '/maas/api/v1/all-subscriptions', {
+      body: { data: subscriptions },
+    });
     maasGovernancePage.visit('subscriptions');
 
     const premiumRow = subscriptionsPage.getRow('Premium Team Subscription');
@@ -195,7 +228,20 @@ describe('Subscriptions Page', () => {
       .eq(0)
       .should('contain.text', 'granite-3-8b-instruct');
     premiumRow.findExpandedModelTokenLimits().should('have.length', 2);
-    premiumRow.findExpandedModelTokenLimits().eq(0).should('contain.text', '100,000 / 24 hours');
+    premiumRow
+      .findModelsExpandedPanel()
+      .findByRole('columnheader', { name: 'Token rate limit' })
+      .should('be.visible');
+    premiumRow
+      .findModelsExpandedPanel()
+      .findByRole('row', { name: /Granite 3 8B Instruct/ })
+      .findByRole('cell', { name: '100,000 / 24 hours' })
+      .should('be.visible');
+    premiumRow
+      .findModelsExpandedPanel()
+      .findByRole('row', { name: /Flan T5 Small/ })
+      .findByRole('cell', { name: 'Unlimited' })
+      .should('be.visible');
     premiumRow.findExpandedGroupName().should('not.be.visible');
 
     // Clicking models again collapses it
@@ -204,18 +250,27 @@ describe('Subscriptions Page', () => {
     premiumRow.findExpandedGroupName().should('not.be.visible');
   });
 
-  it('should filter subscriptions by display name and description', () => {
-    subscriptionsPage.findFilterInput().type('Team Subscription');
+  it('should filter subscriptions by typeahead selections and partial text fragments', () => {
+    subscriptionsPage.filterByTypeahead('subscription', 'Team Subscription');
     subscriptionsPage.findRows().should('have.length', 2);
     subscriptionsPage.findFilterResetButton().click();
     subscriptionsPage.findRows().should('have.length', 8);
 
-    subscriptionsPage.findFilterInput().type('enterprise');
+    subscriptionsPage.filterByTypeahead('subscription', 'enterprise');
+    // The fragment matches the Enterprise subscription's display name and the
+    // Premium subscription's description
     subscriptionsPage.findRows().should('have.length', 2);
+    subscriptionsPage.getRow('Premium Team Subscription').findName().should('exist');
+    subscriptionsPage.getRow('Enterprise Multi-Group Llama Access').findName().should('exist');
     subscriptionsPage.findFilterResetButton().click();
     subscriptionsPage.findRows().should('have.length', 8);
 
-    subscriptionsPage.findFilterInput().type('general users');
+    subscriptionsPage.filterByTypeahead('model', 'Flan');
+    subscriptionsPage.findRows().should('have.length', 4);
+    subscriptionsPage.findFilterResetButton().click();
+    subscriptionsPage.findRows().should('have.length', 8);
+
+    subscriptionsPage.filterByTypeahead('group', 'interns', 'interns');
     subscriptionsPage.findRows().should('have.length', 1);
     subscriptionsPage.findFilterResetButton().click();
     subscriptionsPage.findRows().should('have.length', 8);
@@ -277,6 +332,22 @@ describe('View Subscription Page', () => {
   });
 
   it('should display the page content with title, breadcrumb, details, groups, and models', () => {
+    const info = mockSubscriptionInfo(subscriptionName);
+    cy.intercept('GET', `/maas/api/v1/subscription-info/${subscriptionName}`, {
+      body: {
+        data: {
+          ...info,
+          subscription: {
+            ...info.subscription,
+            modelRefs: info.subscription.modelRefs.map((ref) =>
+              ref.name === 'flan-t5-small'
+                ? { name: ref.name, namespace: ref.namespace, unlimited: true }
+                : ref,
+            ),
+          },
+        },
+      },
+    });
     cy.interceptOdh('GET /maas/api/v1/all-subscriptions', { data: mockSubscriptions() });
     subscriptionsPage.visit();
     subscriptionsPage.getRow('Premium Team Subscription').findKebabAction('View details').click();
@@ -301,8 +372,21 @@ describe('View Subscription Page', () => {
       .findModelsTable()
       .should('contain.text', 'granite-3-8b-instruct Display')
       .and('contain.text', 'granite-3-8b-instruct')
-      .and('contain.text', 'maas-models')
-      .and('contain.text', '100,000');
+      .and('contain.text', 'maas-models');
+    viewSubscriptionPage
+      .findModelsTable()
+      .findByRole('columnheader', { name: 'Token rate limit' })
+      .should('be.visible');
+    viewSubscriptionPage
+      .findModelsTable()
+      .findByRole('row', { name: /granite-3-8b-instruct Display/ })
+      .findByRole('cell', { name: '100,000 / 24 hours' })
+      .should('be.visible');
+    viewSubscriptionPage
+      .findModelsTable()
+      .findByRole('row', { name: /flan-t5-small Display/ })
+      .findByRole('cell', { name: 'Unlimited' })
+      .should('be.visible');
 
     viewSubscriptionPage.findBreadcrumbSubscriptionsLink().click();
     cy.url().should('include', '/maas/maas-governance/subscriptions');
@@ -346,7 +430,8 @@ describe('View Subscription Page', () => {
     subscriptionsPage.findRows().should('have.length', 8);
     subscriptionsPage.findCreateSubscriptionButton().should('exist');
 
-    subscriptionsPage.findFilterInput().type('Premium Team');
+    subscriptionsPage.filterByTypeahead('subscription', 'premium');
+    // The fragment matches only the Premium subscription's own details
     subscriptionsPage.findRows().should('have.length', 1);
     subscriptionsPage.findFilterResetButton().click();
     subscriptionsPage.findRows().should('have.length', 8);
@@ -373,6 +458,24 @@ describe('View Subscription Page', () => {
       expect(downloads[0].content).to.include('apiVersion: maas.opendatahub.io/v1alpha1');
       expect(downloads[0].content).to.include('kind: MaaSSubscription');
     });
+  });
+
+  it('should render the YAML editor with the bundled Monaco and still open Projects (RHAI-20772)', () => {
+    cy.interceptOdh('GET /maas/api/v1/yaml', {
+      content:
+        'apiVersion: maas.opendatahub.io/v1alpha1\nkind: MaaSSubscription\nmetadata:\n  name: premium-team-sub\n',
+    });
+    cy.interceptK8sList(ProjectModel, mockK8sResourceList([mockProjectK8sResource({})]));
+
+    // The MaaS YAML tab is the first code editor on the page, so nothing else configured Monaco.
+    viewSubscriptionPage.visit(subscriptionName);
+    viewSubscriptionPage.findYamlTab().click();
+    viewSubscriptionPage.findYamlContent().should('contain.text', 'MaaSSubscription');
+    shouldUseBundledMonaco();
+
+    projectListPage.navigate();
+    projectListPage.findProjectLink('Test Project').should('exist');
+    shouldUseBundledMonaco();
   });
 
   it('should display inference priority status in the details section', () => {
@@ -454,15 +557,31 @@ describe('View Subscription Page', () => {
 describe('Subscription Create Page', () => {
   beforeEach(() => {
     setupCommonIntercepts();
-    cy.interceptOdh('POST /maas/api/v1/new-subscription', {
-      data: mockCreateSubscriptionResponse(),
-    }).as('createSubscription');
     cy.interceptOdh('GET /maas/api/v1/all-subscriptions', {
       data: mockSubscriptions(),
     });
   });
 
   it('should create a subscription with all fields', () => {
+    const modelRefs = [
+      {
+        name: 'granite-3-8b-instruct',
+        namespace: 'maas-models',
+        tokenRateLimits: [{ limit: 5000, window: '1h' }],
+      },
+      { name: 'llama-3-70b-instruct', namespace: 'maas-models', unlimited: true },
+    ];
+    const { subscription, authPolicy } = mockCreateSubscriptionResponse();
+    const policyModelRefs = modelRefs.map(({ name, namespace }) => ({ name, namespace }));
+    cy.intercept('POST', '/maas/api/v1/new-subscription', {
+      body: {
+        data: {
+          subscription: { ...subscription, modelRefs },
+          authPolicy: { ...authPolicy, modelRefs: policyModelRefs },
+        },
+      },
+    }).as('createSubscription');
+
     createSubscriptionPage.visit();
     createSubscriptionPage.findTitle().should('contain.text', 'Create subscription');
 
@@ -477,18 +596,26 @@ describe('Subscription Create Page', () => {
     createSubscriptionPage.selectGroup('premium-users');
     createSubscriptionPage.typeCustomGroup('my-custom-group');
 
-    // Add a model to the subscription
+    // Add two models to the subscription
     createSubscriptionPage.findAddModelsButton().click();
     addModelsToSubscriptionModal.shouldBeOpen();
     addModelsToSubscriptionModal.findTable().should('exist');
     addModelsToSubscriptionModal
       .findToggleModelButton('granite-3-8b-instruct', 'maas-models')
       .click();
+    addModelsToSubscriptionModal
+      .findToggleModelButton('llama-3-70b-instruct', 'maas-models')
+      .click();
     addModelsToSubscriptionModal.findConfirmButton().click();
 
-    // Verify the model appears in the subscription models table
-    createSubscriptionPage.findModelsTable().should('exist');
-    createSubscriptionPage.findModelsTable().should('contain.text', 'Granite 3 8B Instruct');
+    createSubscriptionPage
+      .findModelsTable()
+      .findByRole('columnheader', { name: 'Token rate limit' })
+      .should('be.visible');
+    createSubscriptionPage
+      .findModelsTable()
+      .findAllByRole('button', { name: 'Unlimited' })
+      .should('have.length', 2);
 
     // Inference priority appears after an LLMInferenceService model is added
     createSubscriptionPage.findPriorityInput().clear();
@@ -510,9 +637,15 @@ describe('Subscription Create Page', () => {
     createSubscriptionPage.findPriorityInput().clear();
     createSubscriptionPage.findPriorityInput().type('5');
 
-    // Edit token rate limits for the added model
-    createSubscriptionPage.findModelsTable().findByTestId('add-token-limit-0').click();
+    // Edit token rate limits for the added model from its actions menu
+    createSubscriptionPage
+      .findModelActionsMenu(0)
+      .findDropdownItem('Manage token rate limit')
+      .click();
     editRateLimitsModal.shouldBeOpen();
+    editRateLimitsModal.findCustomModeRadio().check();
+    editRateLimitsModal.findSaveButton().should('be.disabled');
+    editRateLimitsModal.findUnitDropdown(0).should('contain.text', 'minute');
     editRateLimitsModal.findCountInput(0).clear();
     editRateLimitsModal.findCountInput(0).type('1000000001'); // exceeds max value
     editRateLimitsModal.findSaveButton().should('be.disabled');
@@ -529,7 +662,19 @@ describe('Subscription Create Page', () => {
       .should('contain.text', 'Time value exceeds maximum allowed value');
     editRateLimitsModal.findTimeInput(0).clear();
     editRateLimitsModal.findTimeInput(0).type('1');
+    editRateLimitsModal.selectUnit(0, 'hour');
     editRateLimitsModal.findSaveButton().click();
+
+    createSubscriptionPage
+      .findModelsTable()
+      .findByRole('row', { name: /Granite 3 8B Instruct/ })
+      .findByRole('button', { name: '5,000 / 1 hour' })
+      .should('be.visible');
+    createSubscriptionPage
+      .findModelsTable()
+      .findByRole('row', { name: /Llama 3 70B Instruct/ })
+      .findByRole('button', { name: 'Unlimited' })
+      .should('be.visible');
 
     // Verify the auth policy checkbox is checked by default
     createSubscriptionPage.findAuthPolicyCheckbox().should('be.checked');
@@ -538,7 +683,9 @@ describe('Subscription Create Page', () => {
     createSubscriptionPage.findCreateButton().should('be.enabled');
     createSubscriptionPage.findCreateButton().click();
 
-    cy.wait('@createSubscription');
+    cy.wait('@createSubscription')
+      .its('request.body.data.modelRefs')
+      .should('deep.equal', modelRefs);
     cy.get('@createSubscription')
       .its('response.body.data')
       .should('containSubset', {
@@ -550,17 +697,11 @@ describe('Subscription Create Page', () => {
           owner: {
             groups: [{ name: 'premium-users' }, { name: 'my-custom-group' }],
           },
-          modelRefs: [
-            {
-              name: 'granite-3-8b-instruct',
-              namespace: 'maas-models',
-              tokenRateLimits: [{ limit: 5000, window: '1h' }],
-            },
-          ],
+          modelRefs,
         },
         authPolicy: {
           name: 'test-subscription-policy',
-          modelRefs: [{ name: 'granite-3-8b-instruct', namespace: 'maas-models' }],
+          modelRefs: policyModelRefs,
           subjects: { groups: [{ name: 'premium-users' }, { name: 'my-custom-group' }] },
         },
       });
@@ -574,7 +715,7 @@ describe('Subscription Create Page', () => {
     createSubscriptionPage.findSystemAuthenticatedWarning().should('exist');
   });
 
-  it('should not show the inference priority input when no internal models are added', () => {
+  it('should remove only the selected model through the model actions menu', () => {
     interceptMaasGovernanceData(
       mockSubscriptionFormData({
         modelRefs: mockModelRefSummaries().map((modelRef) => ({
@@ -586,16 +727,45 @@ describe('Subscription Create Page', () => {
 
     createSubscriptionPage.visit();
     createSubscriptionPage.findPriorityField().should('not.exist');
+    createSubscriptionPage.findDisplayNameInput().type('Test external model subscription');
+    createSubscriptionPage.selectGroup('premium-users');
 
     createSubscriptionPage.findAddModelsButton().click();
     addModelsToSubscriptionModal.shouldBeOpen();
     addModelsToSubscriptionModal
       .findToggleModelButton('granite-3-8b-instruct', 'maas-models')
       .click();
+    addModelsToSubscriptionModal
+      .findToggleModelButton('llama-3-70b-instruct', 'maas-models')
+      .click();
     addModelsToSubscriptionModal.findConfirmButton().click();
 
     createSubscriptionPage.findModelsTable().should('contain.text', 'Granite 3 8B Instruct');
     createSubscriptionPage.findPriorityField().should('not.exist');
+    createSubscriptionPage.findCreateButton().should('be.enabled');
+
+    createSubscriptionPage
+      .findModelActionsMenu(0)
+      .findDropdownItem('Manage token rate limit')
+      .then(($manageRateLimit) => {
+        const menuTextColor = $manageRateLimit.css('color');
+        cy.findByRole('menuitem', { name: 'Remove model' }).should(
+          'have.css',
+          'color',
+          menuTextColor,
+        );
+        cy.findByRole('menu').findByRole('separator').should('not.exist');
+      });
+    createSubscriptionPage.findModelActionsMenu(0).findDropdownItem('Remove model').click();
+    createSubscriptionPage
+      .findModelsTable()
+      .should('not.contain.text', 'Granite 3 8B Instruct')
+      .and('contain.text', 'Llama 3 70B Instruct');
+    createSubscriptionPage.findCreateButton().should('be.enabled');
+
+    createSubscriptionPage.findModelActionsMenu(0).findDropdownItem('Remove model').click();
+    createSubscriptionPage.findModelsTable().should('not.exist');
+    createSubscriptionPage.findCreateButton().should('be.disabled');
   });
 
   it('should not display inference priority when the inference priority field is disabled', () => {
@@ -645,10 +815,11 @@ describe('Subscription Create Page', () => {
 
     createSubscriptionPage.findPriorityInput().should('have.value', '');
 
-    createSubscriptionPage.findModelsTable().findByTestId('add-token-limit-0').click();
+    createSubscriptionPage.addTokenRateLimit(0);
     editRateLimitsModal.shouldBeOpen();
     editRateLimitsModal.findCountInput(0).clear().type('5000');
     editRateLimitsModal.findTimeInput(0).clear().type('1');
+    editRateLimitsModal.selectUnit(0, 'hour');
     editRateLimitsModal.findSaveButton().click();
 
     cy.interceptOdh('GET /maas/api/v1/all-subscriptions', {
@@ -701,23 +872,72 @@ describe('Edit Subscription Page', () => {
     editSubscriptionPage.findPriorityInput().should('have.value', '0');
     editSubscriptionPage.findGroupsSelect().should('contain.text', 'system:authenticated');
     editSubscriptionPage.findModelsTable().should('contain.text', 'flan-t5-small');
+    editSubscriptionPage
+      .findModelsTable()
+      .findByRole('columnheader', { name: 'Token rate limit' })
+      .should('be.visible');
+    editSubscriptionPage
+      .findModelsTable()
+      .findByRole('button', { name: '10,000 / 24 hours' })
+      .should('be.visible');
   });
 
-  it('should save an updated subscription', () => {
+  it('should save an updated subscription with both custom and Unlimited rates', () => {
+    const info = mockSubscriptionInfo(subscriptionName);
+    const unchangedModel = {
+      name: 'flan-t5-small',
+      namespace: 'maas-models',
+      tokenRateLimits: [{ limit: 10000, window: '24 hours' }],
+    };
+    const switchedModel = { name: 'llama-3-70b-instruct', namespace: 'maas-models' };
+    const updatedModelRefs = [unchangedModel, { ...switchedModel, unlimited: true }];
     cy.interceptOdh(
-      'PUT /maas/api/v1/update-subscription/:name',
+      'GET /maas/api/v1/subscription-info/:name',
       { path: { name: subscriptionName } },
-      { data: mockUpdateSubscriptionResponse(subscriptionName) },
-    ).as('updateSubscription');
+      {
+        data: {
+          ...info,
+          modelRefs: mockModelRefSummaries().filter(({ name }) =>
+            [unchangedModel.name, switchedModel.name].includes(name),
+          ),
+          subscription: {
+            ...info.subscription,
+            modelRefs: [
+              unchangedModel,
+              { ...switchedModel, tokenRateLimits: [{ limit: 2000, window: '1h' }] },
+            ],
+          },
+        },
+      },
+    );
+    cy.intercept('PUT', `/maas/api/v1/update-subscription/${subscriptionName}`, {
+      body: {
+        data: {
+          subscription: {
+            ...info.subscription,
+            displayName: 'Updated Subscription',
+            description: 'Updated description',
+            modelRefs: updatedModelRefs,
+          },
+        },
+      },
+    }).as('updateSubscription');
 
     editSubscriptionPage.visit(subscriptionName);
-
     editSubscriptionPage.findNameInput().clear().type('Updated Subscription');
     editSubscriptionPage.findDescriptionInput().clear().type('Updated description');
+    editSubscriptionPage
+      .findModelsTable()
+      .findByRole('row', { name: /Llama 3 70B Instruct/ })
+      .findByRole('button', { name: '2,000 / 1 hour' })
+      .click();
+    editRateLimitsModal.find().findByRole('radio', { name: 'Unlimited' }).check();
+    editRateLimitsModal.findSaveButton().click();
 
     editSubscriptionPage.findSaveButton().click();
-
-    cy.wait('@updateSubscription');
+    cy.wait('@updateSubscription')
+      .its('request.body.data.modelRefs')
+      .should('deep.equal', updatedModelRefs);
     cy.url().should('include', '/maas/maas-governance/subscriptions');
   });
 

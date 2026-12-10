@@ -12,15 +12,25 @@ import {
 } from '@patternfly/react-core';
 import { useForm, FormProvider } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import type {
+  ConnectionWizardAvailability,
+  DchConnection,
+} from '@odh-dashboard/data-connect-hub/types';
 import {
   createVolume,
   createGenericTable,
   createLabel,
+  is403Error,
   isConflictError,
 } from '~/app/api/dataRegistry';
-import { CreateVolumeRequest, CreateGenericTableRequest, ConnectionRef } from '~/app/types';
+import {
+  CreateVolumeRequest,
+  CreateGenericTableRequest,
+  ConnectionModel,
+  ConnectionRef,
+} from '~/app/types';
 import { useConnections } from '~/app/hooks/useConnections';
-import { confirmConnection } from '~/app/utilities/connectionUtils';
+import { confirmConnection, getConnectionKey } from '~/app/utilities/connectionUtils';
 import { isStructuredFormat, isUnstructuredFormat } from '~/app/utilities/formatUtils';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
 import { DATA_REGISTRY_EVENT_NAMES, getRegistrationErrorCategory } from '~/app/utilities/tracking';
@@ -29,7 +39,15 @@ import {
   registerDataDefaults,
   RegisterDataFormData,
 } from '~/app/schemas/registerData.schema';
+import {
+  registryAccessBlockReason,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
+import RegistrySubmitNotice from '~/app/components/RegistrySubmitNotice';
 import DataLocationSection from './register-data/DataLocationSection';
+import DchConnectionCreator from './register-data/DchConnectionCreator';
 import PropertiesSection from './register-data/PropertiesSection';
 import SchemaSection from './register-data/SchemaSection';
 import {
@@ -44,6 +62,7 @@ type RegisterDataModalProps = {
   onClose: () => void;
   project: string;
   collections: string[];
+  access: RegistryAccess;
   onCreated: () => void;
   onManageCollections: () => void;
   onManageLabels?: () => void;
@@ -53,9 +72,34 @@ type RegisterDataModalProps = {
 
 type SharedCreateAssetRequest = Omit<CreateVolumeRequest, 'format'> & { format: string };
 
+type CreatedDchConnection = {
+  namespace: string;
+  connection: ConnectionModel;
+};
+
+type ConnectionWizardUnavailableReason = Extract<
+  ConnectionWizardAvailability,
+  { status: 'unavailable' }
+>['reason'];
+
 const getValidLabels = (labels: string[]): string[] => [
   ...new Set(labels.map((label) => label.trim()).filter(Boolean)),
 ];
+
+const includeCreatedConnection = (
+  connections: ConnectionModel[],
+  createdConnection?: ConnectionModel,
+): ConnectionModel[] => {
+  if (
+    !createdConnection ||
+    connections.some(
+      (connection) => getConnectionKey(connection) === getConnectionKey(createdConnection),
+    )
+  ) {
+    return connections;
+  }
+  return [...connections, createdConnection];
+};
 
 const buildSharedAssetRequest = (
   data: RegisterDataFormData,
@@ -141,6 +185,7 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
   onClose,
   project,
   collections,
+  access,
   onCreated,
   onManageCollections,
   onManageLabels,
@@ -155,10 +200,32 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
     connectionWarnings,
     fetchedConnectionDisplayData,
   ] = useConnections(project, isOpen);
-  const connectionDisplayData = fetchedConnectionDisplayData ?? connections;
+  const [isDchConnectionWizardOpen, setIsDchConnectionWizardOpen] = React.useState(false);
+  const [isDchConnectionWizardUnavailable, setIsDchConnectionWizardUnavailable] =
+    React.useState(false);
+  const [dchConnectionWizardUnavailableReason, setDchConnectionWizardUnavailableReason] =
+    React.useState<ConnectionWizardUnavailableReason>();
+  const dchConnectionWizardSequenceRef = React.useRef(0);
+  const activeDchConnectionWizardRef = React.useRef<number>();
+  const [dchConnectionWizardInstance, setDchConnectionWizardInstance] = React.useState(0);
+  const isDchFallback = connectionWarnings.some((warning) => warning.code === 'DCH_FALLBACK');
+  const [createdDchConnection, setCreatedDchConnection] = React.useState<CreatedDchConnection>();
+  const currentCreatedDchConnection =
+    createdDchConnection?.namespace === project ? createdDchConnection.connection : undefined;
+  const selectableConnections = includeCreatedConnection(connections, currentCreatedDchConnection);
+  const connectionDisplayData = includeCreatedConnection(
+    fetchedConnectionDisplayData ?? connections,
+    currentCreatedDchConnection,
+  );
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [createdLabelNames, setCreatedLabelNames] = React.useState<string[]>([]);
   const trackEvent = useDataRegistryTrackEvent();
+  const registerReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('register', 'this data asset'),
+  );
 
   const form = useForm<RegisterDataFormData>({
     resolver: zodResolver(registerDataSchema),
@@ -168,10 +235,67 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
 
   const resetAndClose = React.useCallback(() => {
     form.reset(registerDataDefaults);
+    activeDchConnectionWizardRef.current = undefined;
+    setIsDchConnectionWizardOpen(false);
+    setIsDchConnectionWizardUnavailable(false);
+    setDchConnectionWizardUnavailableReason(undefined);
+    setCreatedDchConnection(undefined);
     setIsSubmitting(false);
     setError('');
     onClose();
   }, [form, onClose]);
+
+  const handleOpenDchConnectionWizard = React.useCallback(() => {
+    const instance = ++dchConnectionWizardSequenceRef.current;
+    activeDchConnectionWizardRef.current = instance;
+    setDchConnectionWizardInstance(instance);
+    setIsDchConnectionWizardUnavailable(false);
+    setDchConnectionWizardUnavailableReason(undefined);
+    setIsDchConnectionWizardOpen(true);
+  }, []);
+
+  const handleCloseDchConnectionWizard = React.useCallback((instance: number) => {
+    if (activeDchConnectionWizardRef.current !== instance) {
+      return;
+    }
+    activeDchConnectionWizardRef.current = undefined;
+    setIsDchConnectionWizardOpen(false);
+  }, []);
+
+  const handleDchConnectionWizardAvailabilityChange = React.useCallback(
+    (instance: number, availability: ConnectionWizardAvailability) => {
+      if (activeDchConnectionWizardRef.current !== instance) {
+        return;
+      }
+      if (availability.status === 'unavailable') {
+        activeDchConnectionWizardRef.current = undefined;
+        setIsDchConnectionWizardOpen(false);
+        setIsDchConnectionWizardUnavailable(true);
+        setDchConnectionWizardUnavailableReason(availability.reason);
+      }
+    },
+    [],
+  );
+
+  const handleDchConnectionCreated = React.useCallback(
+    (instance: number, connection: DchConnection, namespace: string) => {
+      if (activeDchConnectionWizardRef.current !== instance || namespace !== project) {
+        return;
+      }
+      const createdConnection: ConnectionModel = {
+        type: 'dch',
+        id: connection.metadata.id,
+        name: connection.resource.name,
+      };
+      setCreatedDchConnection({ namespace, connection: createdConnection });
+      form.setValue('connection', getConnectionKey(createdConnection), {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      void refreshConnections().catch(() => undefined);
+    },
+    [form, project, refreshConnections],
+  );
 
   const handleClose = React.useCallback(() => {
     if (isSubmitting) {
@@ -197,16 +321,26 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
 
   const handleSubmit = React.useCallback(
     async (data: RegisterDataFormData) => {
+      if (registerReason) {
+        return;
+      }
       setIsSubmitting(true);
       setError('');
       const labels = getValidLabels(data.labels);
+      const labelsToCreate = [
+        ...new Set(
+          createdLabelNames.map((label) => label.trim()).filter((label) => labels.includes(label)),
+        ),
+      ];
+      let failedStep: 'connection' | 'label' | 'asset' = 'connection';
       try {
         const connectionRef = data.connection
           ? await confirmConnection(data.connection, refreshConnections)
           : undefined;
-        if (labels.length > 0) {
+        failedStep = 'label';
+        if (labelsToCreate.length > 0) {
           await Promise.all(
-            labels.map((label) =>
+            labelsToCreate.map((label) =>
               createLabel(project, { name: label }).catch((err) => {
                 if (isConflictError(err)) {
                   return;
@@ -216,6 +350,7 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
             ),
           );
         }
+        failedStep = 'asset';
         if (data.assetType === 'unstructured') {
           await createVolume(project, data.collection, buildVolumeRequest(data, connectionRef));
         } else {
@@ -239,7 +374,15 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
             error: getRegistrationErrorCategory(err),
           },
         });
-        setError(err instanceof Error ? err.message : 'Failed to register data asset');
+        if (is403Error(err) && failedStep === 'label') {
+          setError(registryPermissionDeniedMessage('create', 'a label'));
+          access.refresh();
+        } else if (is403Error(err) && failedStep === 'asset') {
+          setError(registryPermissionDeniedMessage('register', 'this data asset'));
+          access.refresh();
+        } else {
+          setError(err instanceof Error ? err.message : 'Failed to register data asset');
+        }
         setIsSubmitting(false);
         return;
       }
@@ -258,13 +401,28 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
       });
       try {
         form.reset(registerDataDefaults);
+        activeDchConnectionWizardRef.current = undefined;
+        setIsDchConnectionWizardOpen(false);
+        setIsDchConnectionWizardUnavailable(false);
+        setDchConnectionWizardUnavailableReason(undefined);
+        setCreatedDchConnection(undefined);
         onCreated();
         onClose();
       } finally {
         setIsSubmitting(false);
       }
     },
-    [project, form, onCreated, onClose, refreshConnections, trackEvent],
+    [
+      access,
+      createdLabelNames,
+      project,
+      form,
+      onCreated,
+      onClose,
+      refreshConnections,
+      registerReason,
+      trackEvent,
+    ],
   );
 
   const assetType = form.watch('assetType');
@@ -272,7 +430,7 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={isSubmitting ? undefined : handleClose}
+      onClose={isSubmitting || isDchConnectionWizardOpen ? undefined : handleClose}
       variant="medium"
       data-testid="register-data-modal"
     >
@@ -292,8 +450,31 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
             <RegistrationIdentitySection />
             <DataLocationSection
               project={project}
-              connections={connections}
+              connections={selectableConnections}
               connectionDisplayData={connectionDisplayData}
+              connectionAction={
+                <DchConnectionCreator
+                  key={dchConnectionWizardInstance}
+                  namespace={project}
+                  isOpen={isDchConnectionWizardOpen}
+                  isDisabled={isSubmitting}
+                  isUnavailable={isDchConnectionWizardUnavailable || isDchFallback}
+                  isFallback={isDchFallback}
+                  unavailableReason={dchConnectionWizardUnavailableReason}
+                  onOpen={handleOpenDchConnectionWizard}
+                  onRetry={handleOpenDchConnectionWizard}
+                  onClose={() => handleCloseDchConnectionWizard(dchConnectionWizardInstance)}
+                  onCreated={(connection, namespace) =>
+                    handleDchConnectionCreated(dchConnectionWizardInstance, connection, namespace)
+                  }
+                  onAvailabilityChange={(availability) =>
+                    handleDchConnectionWizardAvailabilityChange(
+                      dchConnectionWizardInstance,
+                      availability,
+                    )
+                  }
+                />
+              }
               connectionsLoaded={connectionsLoaded}
               connectionsError={connectionsError}
               connectionWarnings={connectionWarnings}
@@ -306,19 +487,22 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
             <RegistrationOrganizationSection
               project={project}
               collections={collections}
+              access={access}
+              onCreatedLabelsChange={setCreatedLabelNames}
               onManageCollections={onManageCollections}
               onManageLabels={onManageLabels}
             />
             <PropertiesSection />
           </Form>
         </FormProvider>
+        <RegistrySubmitNotice access={access} reason={isSubmitting ? undefined : registerReason} />
       </ModalBody>
       <ModalFooter>
         <DashboardModalFooter
           submitLabel="Register"
           onSubmit={form.handleSubmit(handleSubmit)}
           onCancel={handleCancel}
-          isSubmitDisabled={isSubmitting}
+          isSubmitDisabled={isSubmitting || Boolean(registerReason)}
           isSubmitLoading={isSubmitting}
           isCancelDisabled={isSubmitting}
           submitButtonTestId="register-data-submit"

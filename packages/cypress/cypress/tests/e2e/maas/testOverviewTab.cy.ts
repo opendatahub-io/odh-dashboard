@@ -123,7 +123,7 @@ describe('MaaS Governance Overview tab', () => {
       cy.step('Filter to the test model and validate the overview row');
       overviewTabPage.findFilterDropdownButton().click();
       overviewTabPage.findFilterDropdownItem('modelName').click();
-      overviewTabPage.findFilterInput('model').type(modelName);
+      overviewTabPage.filterByTypeahead('model', modelName, modelName);
 
       const overviewRow = overviewTabPage.getRow(modelName, projectName);
       overviewRow.findModelName().should('contain.text', modelName);
@@ -162,6 +162,12 @@ describe('MaaS Governance Overview tab', () => {
       addModelsToSubscriptionModal.findToggleModelButton(modelName, projectName).click();
       addModelsToSubscriptionModal.findConfirmButton().click();
       createSubscriptionPage.addTokenRateLimit(0);
+      editRateLimitsModal
+        .findCountInput(0)
+        .clear()
+        .type(testData.tokenRateLimit.limit.replace(/,/g, ''));
+      editRateLimitsModal.findTimeInput(0).clear().type(testData.tokenRateLimit.window);
+      editRateLimitsModal.selectUnit(0, testData.tokenRateLimit.unit);
       editRateLimitsModal.findSaveButton().click();
       // uncheck create auth policy checkbox
       createSubscriptionPage.findAuthPolicyCheckbox().click();
@@ -205,7 +211,9 @@ describe('MaaS Governance Overview tab', () => {
         phase: PhaseStatus.ACTIVE,
       });
 
-      cy.step('Verify the Model is Ready Status after creating the subscription and policy');
+      cy.step('Reopen Overview and verify the model is Ready after reconciliation');
+      maasGovernancePage.visit('overview');
+      overviewTabPage.filterByTypeahead('model', modelName, modelName);
       overviewRow.findModelPhase().should('contain.text', PhaseStatus.READY);
 
       cy.step('Expand the model row and verify the subscription details');
@@ -277,16 +285,16 @@ describe('MaaS Governance Overview tab', () => {
       cy.step('Verify the filter dropdown is displayed');
       overviewTabPage.findFilterDropdownButton().click();
       overviewTabPage.findFilterDropdownItem('project').click();
-      overviewTabPage.findFilterInput('project').type(projectName);
+      overviewTabPage.filterByTypeahead('project', projectName, projectName);
       overviewTabPage.findFilterDropdownButton().click();
       overviewTabPage.findFilterDropdownItem('groupName').click();
-      overviewTabPage.findFilterInput('group').type(subscriptionGroups[0]);
+      overviewTabPage.filterByTypeahead('group', subscriptionGroups[0], subscriptionGroups[0]);
       overviewTabPage.findFilterDropdownButton().click();
       overviewTabPage.findFilterDropdownItem('subscriptionName').click();
-      overviewTabPage.findFilterInput('subscription').type(subscriptionName);
+      overviewTabPage.filterByTypeahead('subscription', subscriptionName, subscriptionName);
       overviewTabPage.findFilterDropdownButton().click();
       overviewTabPage.findFilterDropdownItem('authPolicyName').click();
-      overviewTabPage.findFilterInput('policy').type(policyName);
+      overviewTabPage.filterByTypeahead('policy', policyName, policyName);
       overviewTabPage.findModelRows().should('have.length', 1);
 
       cy.step('Verify the link on policy name navigates to the policy details page');

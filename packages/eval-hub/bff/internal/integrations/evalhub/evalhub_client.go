@@ -28,10 +28,12 @@ type ListEvaluationJobsParams struct {
 }
 
 // ListCollectionsParams holds optional query parameters for the list collections endpoint.
+// Limit and Offset are kept as raw strings so an explicitly supplied value (even "0")
+// stays distinguishable from an omitted one, which selects fetch-all mode.
 type ListCollectionsParams struct {
 	Namespace         string
-	Limit             int
-	Offset            int
+	Limit             string
+	Offset            string
 	Name              string
 	Category          string
 	Tags              string
@@ -82,6 +84,9 @@ type EvalHubClientInterface interface {
 	CancelEvaluationJob(ctx context.Context, id string, namespace string, hardDelete bool) error
 	ListCollections(ctx context.Context, params ListCollectionsParams) (CollectionsResponse, error)
 	CreateCollection(ctx context.Context, namespace string, req CreateCollectionRequest) (*Collection, error)
+	CreateCollectionGeneration(ctx context.Context, namespace string, req CreateCollectionGenerationRequest) (*CollectionGenerationResource, error)
+	GetCollectionGeneration(ctx context.Context, id string, namespace string) (*CollectionGenerationResource, error)
+	DeleteCollectionGeneration(ctx context.Context, id string, namespace string) error
 	GetCollection(ctx context.Context, id string, namespace string) (*Collection, json.RawMessage, error)
 	PatchCollection(ctx context.Context, id string, namespace string, operations []CollectionPatchOperation) (*Collection, error)
 	DeleteCollection(ctx context.Context, id string, namespace string) error
@@ -219,9 +224,11 @@ type ResultTest struct {
 }
 
 type BenchmarkResultTest struct {
-	PrimaryScore *float64 `json:"primary_score,omitempty"`
-	Threshold    *float64 `json:"threshold,omitempty"`
-	Pass         *bool    `json:"pass,omitempty"`
+	PrimaryScore       *float64 `json:"primary_score,omitempty"`
+	PrimaryScoreMetric string   `json:"primary_score_metric,omitempty"`
+	LowerIsBetter      *bool    `json:"lower_is_better,omitempty"`
+	Threshold          *float64 `json:"threshold,omitempty"`
+	Pass               *bool    `json:"pass,omitempty"`
 }
 
 type BenchmarkResult struct {
@@ -244,6 +251,54 @@ type JobModel struct {
 
 type ModelAuth struct {
 	SecretRef string `json:"secret_ref,omitempty"`
+}
+
+// CreateCollectionGenerationRequest asks EvalHub to generate a dry-run benchmark collection proposal.
+type CreateCollectionGenerationRequest struct {
+	EvaluationGoal   string   `json:"evaluation_goal"`
+	Model            JobModel `json:"model"`
+	ProviderFilter   string   `json:"provider_filter,omitempty"`
+	MaxBenchmarks    *int     `json:"max_benchmarks,omitempty"`
+	Strictness       string   `json:"strictness,omitempty"`
+	GenerationEffort string   `json:"generation_effort,omitempty"`
+}
+
+// CollectionGenerationResourceMetadata identifies the durable generation resource.
+type CollectionGenerationResourceMetadata struct {
+	ID        string `json:"id"`
+	Tenant    string `json:"tenant"`
+	Owner     string `json:"owner"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// CollectionGenerationRequestSummary is the normalized request stored with a generation resource.
+type CollectionGenerationRequestSummary struct {
+	EvaluationGoal   string   `json:"evaluation_goal"`
+	Model            JobModel `json:"model"`
+	ProviderFilter   string   `json:"provider_filter,omitempty"`
+	MaxBenchmarks    int      `json:"max_benchmarks"`
+	Strictness       string   `json:"strictness"`
+	GenerationEffort string   `json:"generation_effort"`
+}
+
+// CollectionGenerationStatus describes the generation lifecycle. Progress and error payloads
+// remain raw JSON so the BFF can preserve their exact upstream structure.
+type CollectionGenerationStatus struct {
+	State       string          `json:"state"`
+	StartedAt   string          `json:"started_at,omitempty"`
+	CompletedAt string          `json:"completed_at,omitempty"`
+	Progress    json.RawMessage `json:"progress,omitempty"`
+	Error       json.RawMessage `json:"error,omitempty"`
+}
+
+// CollectionGenerationResource is a durable dry-run collection proposal. Result is absent until
+// the generation reaches completed and remains raw JSON to preserve proposal fields.
+type CollectionGenerationResource struct {
+	Resource CollectionGenerationResourceMetadata `json:"resource"`
+	Request  CollectionGenerationRequestSummary   `json:"request"`
+	Status   CollectionGenerationStatus           `json:"status"`
+	Result   json.RawMessage                      `json:"result,omitempty"`
 }
 
 type JobPrimaryScore struct {
@@ -324,11 +379,13 @@ type JobBenchmark struct {
 	HardwareConfig *HardwareConfig  `json:"hardware_config,omitempty"`
 }
 
-// CollectionsResponse is the paginated response from the EvalHub API.
+// CollectionsResponse is the paginated response from the EvalHub API. In fetch-all mode
+// the BFF aggregates upstream pages; Truncated reports whether that aggregate hit its cap.
 type CollectionsResponse struct {
 	TotalCount int          `json:"total_count"`
 	Limit      int          `json:"limit"`
 	Items      []Collection `json:"items"`
+	Truncated  bool         `json:"truncated,omitempty"`
 }
 
 // ProvidersResponse is the paginated response for the providers endpoint.
@@ -525,10 +582,12 @@ type CollectionStatus struct {
 
 // CollectionBenchmark represents a BenchmarkConfig entry within a collection.
 type CollectionBenchmark struct {
-	ID           string                  `json:"id"`
-	URL          string                  `json:"url,omitempty"`
-	ProviderID   string                  `json:"provider_id,omitempty"`
-	Weight       float64                 `json:"weight,omitempty"`
+	ID         string `json:"id"`
+	URL        string `json:"url,omitempty"`
+	ProviderID string `json:"provider_id,omitempty"`
+	// Pointer weight distinguishes an omitted weight (server applies its
+	// default) from an explicit zero (benchmark excluded from aggregation).
+	Weight       *float64                `json:"weight,omitempty"`
 	PrimaryScore *CollectionPrimaryScore `json:"primary_score,omitempty"`
 	PassCriteria *CollectionPassCriteria `json:"pass_criteria,omitempty"`
 	Parameters   map[string]any          `json:"parameters,omitempty"`
@@ -894,7 +953,16 @@ func (c *EvalHubClient) CreateEvaluationJob(ctx context.Context, namespace strin
 	return resp, nil
 }
 
+const collectionsPageSize = 100
+
+// collectionsMaxItems caps how many collections the fetch-all mode aggregates, bounding
+// request latency for tenants with very large collection counts.
+const collectionsMaxItems = 1000
+
 // ListCollections retrieves benchmark collections from EvalHub with optional filtering and pagination.
+// When no pagination is requested, all upstream pages are fetched because the UI sorts, filters,
+// and paginates locally; the aggregate is capped at collectionsMaxItems. Explicit limit/offset
+// requests retain upstream pagination semantics.
 // Namespace is sent as the X-Tenant header; all other params are forwarded as query strings.
 func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollectionsParams) (CollectionsResponse, error) {
 	headers, err := tenantHeaders(params.Namespace)
@@ -902,12 +970,104 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 		return CollectionsResponse{Items: []Collection{}}, err
 	}
 
-	query := url.Values{}
-	if params.Limit > 0 {
-		query.Set("limit", fmt.Sprintf("%d", params.Limit))
+	fetchAllPages := params.Limit == "" && params.Offset == ""
+	pageParams := params
+	if fetchAllPages {
+		pageParams.Limit = strconv.Itoa(collectionsPageSize)
+		pageParams.Offset = "0"
 	}
-	if params.Offset > 0 {
-		query.Set("offset", fmt.Sprintf("%d", params.Offset))
+
+	collections := []Collection{}
+	// Offset-based pagination can re-serve a collection on a later page when collections are
+	// created or deleted concurrently; deduplicate by ID to keep the aggregate exact.
+	seen := make(map[string]struct{})
+	for {
+		resp, err := c.listCollectionsPage(ctx, pageParams, headers)
+		if err != nil {
+			return CollectionsResponse{Items: []Collection{}}, wrapClientError(err, "ListCollections")
+		}
+		if !fetchAllPages {
+			return *resp, nil
+		}
+
+		pageItemCount := len(resp.Items)
+		for _, collection := range resp.Items {
+			if _, duplicate := seen[collection.Resource.ID]; duplicate {
+				continue
+			}
+			seen[collection.Resource.ID] = struct{}{}
+			collections = append(collections, collection)
+		}
+		resp.Items = collections
+		// The upstream may clamp the requested page size; its echoed limit is the effective
+		// page size for the short-page stop and the offset advance below.
+		pageSize := resp.Limit
+		if pageSize <= 0 {
+			pageSize = pageItemCount
+		}
+		// The collections response has no next-page link, so the loop stops on an empty or
+		// short page, or once the aggregate covers the upstream total count.
+		if pageSize <= 0 || pageItemCount == 0 || pageItemCount < pageSize ||
+			(resp.TotalCount > 0 && len(collections) >= resp.TotalCount) {
+			// An effective page size that does not divide the cap can complete the
+			// aggregate past collectionsMaxItems before the loop-level cap check
+			// below runs, so enforce the cap here too.
+			if len(collections) > collectionsMaxItems {
+				slog.Warn("collections list truncated",
+					"max_items", collectionsMaxItems,
+					"total_count", resp.TotalCount,
+				)
+				resp.Items = collections[:collectionsMaxItems]
+				resp.Truncated = true
+			}
+			// limit describes the aggregate returned, not the last upstream page.
+			resp.Limit = len(resp.Items)
+			return *resp, nil
+		}
+
+		if len(collections) >= collectionsMaxItems {
+			slog.Warn("collections list truncated",
+				"max_items", collectionsMaxItems,
+				"total_count", resp.TotalCount,
+			)
+			resp.Items = collections[:collectionsMaxItems]
+			resp.Truncated = true
+			resp.Limit = len(resp.Items)
+			return *resp, nil
+		}
+		offset, err := strconv.Atoi(pageParams.Offset)
+		if err != nil {
+			return CollectionsResponse{Items: []Collection{}}, fmt.Errorf("invalid collections offset %q: %w", pageParams.Offset, err)
+		}
+		nextOffset := offset + pageSize
+		// In a well-behaved flow the item cap above returns before the offset reaches the cap;
+		// paging past it means the upstream is re-serving duplicates or short pages, so stop
+		// and flag the result truncated.
+		if nextOffset >= collectionsMaxItems {
+			slog.Warn("collections page budget exhausted",
+				"max_items", collectionsMaxItems,
+				"next_offset", nextOffset,
+				"total_count", resp.TotalCount,
+			)
+			resp.Truncated = true
+			resp.Limit = len(resp.Items)
+			return *resp, nil
+		}
+		pageParams.Offset = strconv.Itoa(nextOffset)
+	}
+}
+
+func (c *EvalHubClient) listCollectionsPage(
+	ctx context.Context,
+	params ListCollectionsParams,
+	headers map[string]string,
+) (*CollectionsResponse, error) {
+	query := url.Values{}
+	if params.Limit != "" {
+		query.Set("limit", params.Limit)
+	}
+	if params.Offset != "" {
+		query.Set("offset", params.Offset)
 	}
 	if params.Name != "" {
 		query.Set("name", params.Name)
@@ -941,12 +1101,12 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 
 	resp, err := get[CollectionsResponse](c, ctx, path, headers)
 	if err != nil {
-		return CollectionsResponse{Items: []Collection{}}, wrapClientError(err, "ListCollections")
+		return nil, err
 	}
 	if resp.Items == nil {
 		resp.Items = []Collection{}
 	}
-	return *resp, nil
+	return resp, nil
 }
 
 // CreateCollection creates a tenant-scoped collection in EvalHub.
@@ -964,6 +1124,52 @@ func (c *EvalHubClient) CreateCollection(ctx context.Context, namespace string, 
 		return nil, wrapClientError(err, "CreateCollection")
 	}
 	return resp, nil
+}
+
+// CreateCollectionGeneration starts a tenant-scoped dry-run collection generation.
+// The namespace is sent as X-Tenant rather than as an upstream query parameter.
+func (c *EvalHubClient) CreateCollectionGeneration(ctx context.Context, namespace string, req CreateCollectionGenerationRequest) (*CollectionGenerationResource, error) {
+	headers, err := tenantHeaders(namespace)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := post[CollectionGenerationResource](c, ctx, "/evaluations/collections/generation", req, headers)
+	if err != nil {
+		return nil, wrapClientError(err, "CreateCollectionGeneration")
+	}
+	return resp, nil
+}
+
+// GetCollectionGeneration retrieves a tenant-scoped collection generation resource by ID.
+func (c *EvalHubClient) GetCollectionGeneration(ctx context.Context, id string, namespace string) (*CollectionGenerationResource, error) {
+	path := fmt.Sprintf("/evaluations/collections/generation/%s", url.PathEscape(id))
+
+	headers, err := tenantHeaders(namespace)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := get[CollectionGenerationResource](c, ctx, path, headers)
+	if err != nil {
+		return nil, wrapClientError(err, "GetCollectionGeneration")
+	}
+	return resp, nil
+}
+
+// DeleteCollectionGeneration cancels an active tenant-scoped generation and removes its retained resource.
+func (c *EvalHubClient) DeleteCollectionGeneration(ctx context.Context, id string, namespace string) error {
+	path := fmt.Sprintf("/evaluations/collections/generation/%s", url.PathEscape(id))
+
+	headers, err := tenantHeaders(namespace)
+	if err != nil {
+		return err
+	}
+
+	if err := doRequest(c, ctx, http.MethodDelete, path, headers); err != nil {
+		return wrapClientError(err, "DeleteCollectionGeneration")
+	}
+	return nil
 }
 
 // GetCollection retrieves a single benchmark collection by ID, returning both

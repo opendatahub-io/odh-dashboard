@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execFileSync } from 'child_process';
 import type { SharedModuleMetadata } from '../shared-modules-meta.ts';
 import type { RuntimeOdhPackages, WorkspacePackageInfo } from '../getRuntimeOdhPackages.ts';
 
@@ -423,6 +424,31 @@ describe('OdhFederationPlugin share policy', () => {
     expect(lastConfig?.shared['@patternfly/react-table'].import).toBeUndefined();
   });
 
+  it.each([true, false])('shares the watch provider and hook (isHost: %s)', (isHost) => {
+    const uiCorePackage = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, '../../../../ui-core/package.json'), 'utf8'),
+    ) as WorkspacePackageInfo;
+    const workspacePackages = [
+      { name: 'odh-dashboard-frontend', dependencies: { [uiCorePackage.name]: '*' } },
+      uiCorePackage,
+    ];
+    jest.mocked(execFileSync).mockReturnValueOnce(JSON.stringify(workspacePackages));
+
+    new CapturePlugin({ name: isHost ? 'host' : 'modelServing', isHost }).apply({
+      options: { context: root },
+    });
+
+    const expected = {
+      singleton: true,
+      requiredVersion: '*',
+      ...(!isHost && { import: false }),
+    };
+    expect(lastConfig?.shared['@odh-dashboard/ui-core/hooks/useK8sWatchResourceList']).toEqual(
+      expected,
+    );
+    expect(lastConfig?.shared['@odh-dashboard/ui-core/watch']).toEqual(expected);
+  });
+
   it('plugin-computed shared entries take precedence over additionalShared', () => {
     new CapturePlugin({
       name: 'maas',
@@ -439,6 +465,77 @@ describe('OdhFederationPlugin share policy', () => {
     expect(lastConfig?.shared['custom-lib']).toEqual({
       singleton: true,
       requiredVersion: '^1.0.0',
+    });
+  });
+
+  // RHAI-20772: the MF runtime resolves a same-version singleton tie to the provider with the
+  // greatest container name (`maas` beats the host `app`) unless exactly one copy is eager. A remote
+  // copy of the CodeEditor brings its own @monaco-editor/react loader that the host never
+  // configures, so it loads Monaco from the CDN AMD loader and breaks every later UMD module.
+  describe('Monaco code editor sharing (RHAI-20772)', () => {
+    const CODE_EDITOR_MODULES = ['@patternfly/react-code-editor', '@monaco-editor/react'];
+
+    beforeEach(() => {
+      fs.writeFileSync(
+        path.join(root, 'package.json'),
+        JSON.stringify({
+          dependencies: {
+            '@monaco-editor/react': '^4.7.0',
+            '@patternfly/react-code-editor': '~6.6.1',
+          },
+        }),
+      );
+    });
+
+    it('should eager-share the code editor and its Monaco loader from the host', () => {
+      new CapturePlugin({ name: 'host', isHost: true }).apply({ options: { context: root } });
+
+      CODE_EDITOR_MODULES.forEach((moduleName) => {
+        expect(lastConfig?.shared[moduleName]).toEqual(
+          expect.objectContaining({ singleton: true, eager: true }),
+        );
+        expect(lastConfig?.shared[moduleName].import).toBeUndefined();
+      });
+    });
+
+    it('should share both modules from a remote without eager and with a fallback', () => {
+      new CapturePlugin({
+        name: 'maas',
+        isHost: false,
+        exposes: { './extensions': './src/odh/extensions' },
+      }).apply({ options: { context: root } });
+
+      CODE_EDITOR_MODULES.forEach((moduleName) => {
+        expect(lastConfig?.shared[moduleName]).toEqual(
+          expect.objectContaining({ singleton: true }),
+        );
+        expect(lastConfig?.shared[moduleName].eager).toBeUndefined();
+        expect(lastConfig?.shared[moduleName].import).toBeUndefined();
+      });
+    });
+
+    it('should declare @monaco-editor/react in every first-party MF package that uses the code editor', () => {
+      // OdhFederationPlugin only shares modules listed in the build context's dependencies. A
+      // package that depends on the CodeEditor but not on @monaco-editor/react ships a private,
+      // unconfigured Monaco loader inside its CodeEditor copy.
+      const repoRoot = path.resolve(__dirname, '../../../../..');
+      const mfBuildContexts = [
+        'frontend',
+        ...fs
+          .readdirSync(path.join(repoRoot, 'packages'))
+          .map((pkg) => path.join('packages', pkg, 'frontend'))
+          .filter((dir) =>
+            fs.existsSync(path.join(repoRoot, dir, 'config', 'moduleFederation.js')),
+          ),
+      ];
+
+      const missing = mfBuildContexts.filter((dir) => {
+        const deps = collectDependenciesFromContext(path.join(repoRoot, dir));
+        return '@patternfly/react-code-editor' in deps && !('@monaco-editor/react' in deps);
+      });
+
+      expect(mfBuildContexts.length).toBeGreaterThan(1);
+      expect(missing).toEqual([]);
     });
   });
 

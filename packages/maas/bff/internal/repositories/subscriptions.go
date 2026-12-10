@@ -386,8 +386,10 @@ func convertUnstructuredToSubscription(obj *unstructured.Unstructured) (*models.
 	modelRefs, _, _ := unstructured.NestedSlice(content, "spec", "modelRefs")
 	for _, mr := range modelRefs {
 		if mrMap, ok := mr.(map[string]interface{}); ok {
-			ref := models.ModelSubscriptionRef{
-				TokenRateLimits: make([]models.TokenRateLimit, 0),
+			unlimited, _ := mrMap["unlimited"].(bool)
+			ref := models.ModelSubscriptionRef{Unlimited: unlimited}
+			if !ref.Unlimited {
+				ref.TokenRateLimits = []models.TokenRateLimit{}
 			}
 			if name, ok := mrMap["name"].(string); ok {
 				ref.Name = name
@@ -395,7 +397,7 @@ func convertUnstructuredToSubscription(obj *unstructured.Unstructured) (*models.
 			if ns, ok := mrMap["namespace"].(string); ok {
 				ref.Namespace = ns
 			}
-			if trl, ok := mrMap["tokenRateLimits"].([]interface{}); ok {
+			if trl, ok := mrMap["tokenRateLimits"].([]interface{}); ok && !ref.Unlimited {
 				for _, t := range trl {
 					if tMap, ok := t.(map[string]interface{}); ok {
 						limit := models.TokenRateLimit{}
@@ -672,19 +674,7 @@ func mergeModelSubscriptionRefs(existing []interface{}, refs []models.ModelSubsc
 				"namespace": ref.Namespace,
 			}
 		}
-		// only tokenRateLimits is owned by the UI; everything else (e.g. billingRate) is left untouched.
-		if len(ref.TokenRateLimits) > 0 {
-			tokenLimits := make([]interface{}, 0, len(ref.TokenRateLimits))
-			for _, limit := range ref.TokenRateLimits {
-				tokenLimits = append(tokenLimits, map[string]interface{}{
-					"limit":  limit.Limit,
-					"window": limit.Window,
-				})
-			}
-			refMap["tokenRateLimits"] = tokenLimits
-		} else {
-			delete(refMap, "tokenRateLimits")
-		}
+		setModelRefRateLimits(refMap, ref)
 		result[i] = refMap
 	}
 	return result
@@ -697,16 +687,7 @@ func buildModelSubscriptionRefs(refs []models.ModelSubscriptionRef) []interface{
 			"name":      ref.Name,
 			"namespace": ref.Namespace,
 		}
-		if len(ref.TokenRateLimits) > 0 {
-			trls := make([]interface{}, len(ref.TokenRateLimits))
-			for j, trl := range ref.TokenRateLimits {
-				trls[j] = map[string]interface{}{
-					"limit":  trl.Limit,
-					"window": trl.Window,
-				}
-			}
-			mr["tokenRateLimits"] = trls
-		}
+		setModelRefRateLimits(mr, ref)
 		if ref.BillingRate != nil {
 			mr["billingRate"] = map[string]interface{}{
 				"perToken": ref.BillingRate.PerToken,
@@ -715,6 +696,29 @@ func buildModelSubscriptionRefs(refs []models.ModelSubscriptionRef) []interface{
 		result[i] = mr
 	}
 	return result
+}
+
+func setModelRefRateLimits(refMap map[string]interface{}, ref models.ModelSubscriptionRef) {
+	if ref.Unlimited {
+		refMap["unlimited"] = true
+		delete(refMap, "tokenRateLimits")
+		return
+	}
+
+	delete(refMap, "unlimited")
+	if len(ref.TokenRateLimits) == 0 {
+		delete(refMap, "tokenRateLimits")
+		return
+	}
+
+	limits := make([]interface{}, len(ref.TokenRateLimits))
+	for i, limit := range ref.TokenRateLimits {
+		limits[i] = map[string]interface{}{
+			"limit":  limit.Limit,
+			"window": limit.Window,
+		}
+	}
+	refMap["tokenRateLimits"] = limits
 }
 
 func buildTokenMetadata(tm *models.TokenMetadata) map[string]interface{} {

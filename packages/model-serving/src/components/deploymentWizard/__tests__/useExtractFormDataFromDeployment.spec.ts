@@ -69,9 +69,10 @@ describe('useExtractFormDataFromDeployment', () => {
     } as unknown as ReturnType<typeof useDeploymentAuthTokens>);
     mockUseWizardFieldExtractors.mockReturnValue({
       extractedFieldData: {},
+      fieldExtractionErrors: [],
       extractorsLoaded: true,
       extractorErrors: [],
-    } as unknown as ReturnType<typeof useWizardFieldExtractors>);
+    });
   });
 
   it('should report loaded with no errors when there is no deployment', () => {
@@ -118,4 +119,63 @@ describe('useExtractFormDataFromDeployment', () => {
     expect(renderResult.result.current.errors).toStrictEqual([]);
     expect(renderResult.result.current.formData).toBeDefined();
   });
+
+  it('should report a failed wizard field extractor without form data, so it cannot be applied', () => {
+    mockUseWizardFieldExtractors.mockReturnValue({
+      extractedFieldData: { 'other/field': 'value' },
+      fieldExtractionErrors: ['Could not read the "maas/field" field'],
+      extractorsLoaded: true,
+      extractorErrors: [],
+    });
+
+    const renderResult = testHook(useExtractFormDataFromDeployment)(mockDeployment);
+    expect(renderResult).hookToStrictEqual({
+      formData: undefined,
+      loaded: true,
+      errors: [new Error('Could not read the "maas/field" field')],
+    } satisfies UseExtractFormDataFromDeploymentReturn);
+  });
+
+  it('should leave the Hugging Face key requirement unset when the deployment has no key', () => {
+    // No key on the deployment does not mean the model is not gated, so callers keep their value
+    const renderResult = testHook(useExtractFormDataFromDeployment)(mockDeployment);
+    expect(renderResult.result.current.formData).not.toHaveProperty('requiresHuggingFaceApiKey');
+  });
+
+  it.each([
+    { token: '', configuredSecretName: 'test-model-hf-secret' },
+    // The deployment's Hugging Face service account exists but its secret is missing
+    { token: '' },
+  ])('should require a Hugging Face key when the deployment has one: %j', (huggingFaceApiKey) => {
+    mockUseFetch.mockReturnValue({
+      data: huggingFaceApiKey,
+      loaded: true,
+      error: undefined,
+    } as unknown as ReturnType<typeof useFetch<never>>);
+
+    const renderResult = testHook(useExtractFormDataFromDeployment)(mockDeployment);
+    expect(renderResult.result.current.formData).toMatchObject({
+      huggingFaceApiKey,
+      requiresHuggingFaceApiKey: true,
+    });
+  });
+
+  it.each([
+    { resourceVersion: undefined, immutable: false, isEditing: false },
+    { resourceVersion: '1', immutable: true, isEditing: true },
+  ])(
+    'should only lock the resource name of a resource that exists: %j',
+    ({ resourceVersion, immutable, isEditing }) => {
+      // A deployment without a resource version comes from YAML for a resource not created yet
+      const deployment = structuredClone(mockDeployment);
+      deployment.model.metadata.resourceVersion = resourceVersion;
+
+      const renderResult = testHook(useExtractFormDataFromDeployment)(deployment);
+      expect(renderResult.result.current.formData?.k8sNameDesc?.k8sName).toMatchObject({
+        value: 'test-model',
+        state: { immutable },
+      });
+      expect(renderResult.result.current.formData?.isEditing).toBe(isEditing);
+    },
+  );
 });

@@ -1,0 +1,8 @@
+# The API server invokes the webhook from the host network, which cannot be
+# selected as a NetworkPolicy peer. Keep the rule port-scoped.
+- op: add
+  path: /spec/ingress/-
+  value:
+    ports:
+      - port: 9443
+        protocol: TCP

@@ -31,13 +31,13 @@ import { EllipsisVIcon, FilterIcon, InProgressIcon, SearchIcon } from '@patternf
 import { t_global_icon_color_status_info_default as InfoIconColor } from '@patternfly/react-tokens';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { Link, useLocation } from 'react-router-dom';
+import TruncatedText from '@odh-dashboard/ui-core/components/TruncatedText';
 import UnauthorizedError from '@odh-dashboard/ui-core/components/UnauthorizedError';
 import { createConnection, isConnectionAccessForbidden, verifyConnection } from '~/app/api/dch';
 import ConnectionDeleteModal from '~/app/components/ConnectionDeleteModal';
 import CreateConnectionButton from '~/app/components/CreateConnectionButton';
 import CreateConnectionWizard from '~/app/components/CreateConnectionWizard';
 import { ConnectionTypeLabel } from '~/app/components/ConnectionType';
-import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
 import { useConnections } from '~/app/hooks/useConnections';
 import type { Connection } from '~/app/types';
 import {
@@ -72,17 +72,19 @@ export const synchronizeTypeSelection = (
 const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = true }) => {
   const trackEvent = useTrackEvent();
   const { search } = useLocation();
-  const { isAllowed: canVerifyConnection, loaded: verifyAccessLoaded } = useConnectionAccess(
-    namespace,
-    'create',
-  );
+  const createAccess = useConnectionAccess(namespace, 'create');
+  const { isAllowed: canVerifyConnection, loaded: verifyAccessLoaded } = createAccess;
   const { isAllowed: canDeleteConnection, loaded: deleteAccessLoaded } = useConnectionAccess(
     namespace,
     'delete',
   );
+  const connectionTypesAccess = useConnectionAccess(namespace, 'get', 'data-connection-types');
+  const { isAllowed: canReadTypes, loaded: typesAccessLoaded } = connectionTypesAccess;
   const isVerifyAccessDisabled = !canVerifyConnection || !verifyAccessLoaded;
-  const [connections, loaded, error, refresh] = useConnections(namespace, isActive);
-  const [connectionTypes, typesLoaded, typesError] = useConnectionTypes(namespace, isActive);
+  const [connections, loaded, error, refresh] = useConnections(namespace, isActive, {
+    resolveConnectionTypes: typesAccessLoaded && canReadTypes,
+    enabled: typesAccessLoaded,
+  });
   const [nameFilter, setNameFilter] = React.useState('');
   const [selectedTypes, setSelectedTypes] = React.useState<string[] | null>(null);
   const [typeOpen, setTypeOpen] = React.useState(false);
@@ -116,7 +118,14 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
     },
     [],
   );
-  const connectionTypesMap = new Map(connectionTypes.map((type) => [type.metadata.id, type]));
+  const connectionTypesMap = new Map(
+    connections.flatMap((connection) => {
+      const connectionType = connection.resource.data_connection_type;
+      return connectionType
+        ? [[connection.resource.data_connection_type_id, connectionType] as const]
+        : [];
+    }),
+  );
   const typeIds = React.useMemo(
     () =>
       Array.from(
@@ -158,8 +167,8 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
   if (!namespace) {
     return null;
   }
-  if (error || typesError) {
-    if (isConnectionAccessForbidden(error) || isConnectionAccessForbidden(typesError)) {
+  if (error) {
+    if (isConnectionAccessForbidden(error)) {
       return <UnauthorizedError accessDomain="connections" />;
     }
     return (
@@ -169,12 +178,12 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
           titleText="Unable to load data connections"
           variant={EmptyStateVariant.lg}
         >
-          <EmptyStateBody>{(error ?? typesError)?.message}</EmptyStateBody>
+          <EmptyStateBody>{error.message}</EmptyStateBody>
         </EmptyState>
       </PageSection>
     );
   }
-  if (!loaded || !typesLoaded) {
+  if (!typesAccessLoaded || !loaded) {
     return (
       <PageSection isFilled hasBodyWrapper={false}>
         <EmptyState
@@ -392,6 +401,9 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
               <CreateConnectionButton
                 namespace={namespace}
                 onCreate={() => handleCreateConnection('connections_tab')}
+                testId="connections-toolbar-create-button"
+                createAccess={createAccess}
+                connectionTypesAccess={connectionTypesAccess}
               />
             </ToolbarItem>
           ) : null}
@@ -415,6 +427,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
           headingLevel="h3"
           icon={() => <img src={emptyStateImage} alt="" width={320} height={320} />}
           titleText="Get started with data connections"
+          data-testid="connections-empty-state"
         >
           <EmptyStateBody>
             Create a connection in this project to link storage credentials to catalog assets and
@@ -425,6 +438,9 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
               <CreateConnectionButton
                 namespace={namespace}
                 onCreate={() => handleCreateConnection('empty_state')}
+                testId="connections-empty-state-create-button"
+                createAccess={createAccess}
+                connectionTypesAccess={connectionTypesAccess}
               />
             </EmptyStateActions>
           </EmptyStateFooter>
@@ -487,6 +503,29 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                       >
                         {connection.resource.name}
                       </Link>
+                      {connection.resource.description ? (
+                        <div
+                          className="pf-v6-u-font-size-sm pf-v6-u-text-color-subtle"
+                          data-testid="connection-name-description"
+                        >
+                          <TruncatedText
+                            maxLines={2}
+                            content={
+                              <span
+                                style={{
+                                  whiteSpace: 'pre-wrap',
+                                  overflowWrap: 'anywhere',
+                                }}
+                              >
+                                {connection.resource.description}
+                              </span>
+                            }
+                            style={{ whiteSpace: 'pre-wrap' }}
+                            tabIndex={0}
+                            data-testid="connection-name-description-text"
+                          />
+                        </div>
+                      ) : null}
                     </Td>
                     <Td dataLabel="Type">
                       {connectionType?.resource.name ?? connectionTypeId}
@@ -595,13 +634,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                                 properties: {
                                   project: namespace,
                                   connectionTypeProvider:
-                                    getConnectionTypeProvider(
-                                      connectionTypes.find(
-                                        (type) =>
-                                          type.metadata.id ===
-                                          connection.resource.data_connection_type_id,
-                                      ),
-                                    ) ?? 'unknown',
+                                    getConnectionTypeProvider(connectionType) ?? 'unknown',
                                 },
                               });
                               setDeleteTarget(connection);

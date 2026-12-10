@@ -455,13 +455,16 @@ func (app *App) CollectionsHandler(w http.ResponseWriter, r *http.Request, _ htt
 		EvaluationTargets: query.Get("evaluation_targets"),
 	}
 
+	// Limit and offset are stored as the raw validated strings so an explicitly
+	// supplied offset=0 stays distinguishable from an omitted offset, which alone
+	// selects fetch-all aggregation in the client.
 	if limitStr := query.Get("limit"); limitStr != "" {
 		limit, err := strconv.Atoi(limitStr)
 		if err != nil || limit <= 0 {
 			app.badRequestResponse(w, r, fmt.Errorf("invalid limit parameter: must be a positive integer"))
 			return
 		}
-		params.Limit = limit
+		params.Limit = limitStr
 	}
 
 	if offsetStr := query.Get("offset"); offsetStr != "" {
@@ -470,7 +473,7 @@ func (app *App) CollectionsHandler(w http.ResponseWriter, r *http.Request, _ htt
 			app.badRequestResponse(w, r, fmt.Errorf("invalid offset parameter: must be a non-negative integer"))
 			return
 		}
-		params.Offset = offset
+		params.Offset = offsetStr
 	}
 
 	result, err := client.ListCollections(ctx, params)
@@ -515,7 +518,7 @@ func (app *App) CreateCollectionHandler(w http.ResponseWriter, r *http.Request, 
 			app.badRequestResponse(w, r, fmt.Errorf("benchmark id is required"))
 			return
 		}
-		if benchmark.Weight < 0 {
+		if benchmark.Weight != nil && *benchmark.Weight < 0 {
 			app.badRequestResponse(w, r, fmt.Errorf("benchmark weight must be non-negative"))
 			return
 		}
@@ -593,7 +596,7 @@ func (app *App) CloneCollectionHandler(w http.ResponseWriter, r *http.Request, p
 			app.badRequestResponse(w, r, fmt.Errorf("benchmark id is required"))
 			return
 		}
-		if benchmark.Weight < 0 {
+		if benchmark.Weight != nil && *benchmark.Weight < 0 {
 			app.badRequestResponse(w, r, fmt.Errorf("benchmark weight must be non-negative"))
 			return
 		}

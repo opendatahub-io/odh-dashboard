@@ -1,39 +1,48 @@
 #!/usr/bin/env bash
-# Vendored from fullsend-ai/agents scripts/post-review.sh
-# @ bb167e241317812f30bd596878868b5134c4b002, the last revision before
-# upstream's multi-forge rewrite. The prior-findings projection, the
-# label_actions hardening, the PR file-list retry and the failed outcome for
-# action=failure are from ce2eedd097dcccf17e29f4a7cd337ec4d95d7194; the rest
-# is not synced past the first commit. Compared with 2da538b8 (v0.48.1):
-# upstream's later changes are the finding-id ledger, the risk verdict gate
-# and GitLab paths, none of which this host uses (README "Upstream sync").
+# Host post-script for the review agent: renders the sticky review comment and
+# computes the review verdict on the runner, after the sandbox is destroyed.
 #
-# Local changes from the stock script:
-#   1. Set the GitHub review action from findings (blocking severities →
-#      request-changes; human-judgment severities → comment; risk/
-#      confidence/needs-human → comment) and rewrite the sticky comment.
-#      Floors/caps live in rating-policy.json.
-#   2. Categorize sticky ## TODO (Findings / Checks / Judgement / Nits).
-#      Do not append the stock /fs-fix "Next steps" footer.
-#   3. Link file/line references in the sticky summary to the PR's Files
-#      changed view (diff anchor, not a commit-pinned blob URL) and suppress
-#      inline review comments by omitting line numbers only from the CLI payload.
-#   4. Render the durable structured review: change summary, host status,
-#      Signal|Level|Assessment (risk/confidence), decisions, findings, Jira
-#      coherence, inspected evidence, signals, checks, and labels.
-#   5. Resolve human-facing Check/Producer names from dimensions.json `label`
-#      (fallback: registry id). Machine matching still uses `id`.
-#   6. Producers table columns: Producer | Type | Ran | Result (kind-aware;
-#      Type from registry output; Ran/Result/adapter status from result.producers;
-#      findings Result from producers.raised; Challenger audit from
-#      producers.challenger.removed_findings). Rows are sorted alphabetically
-#      by Type, then Producer.
-#   7. Absolutize FULLSEND_CONFIG_DIR when FULLSEND_DIR is relative — post_script
-#      CWD is runDir, so a bare ".fullsend" would miss dimensions.json
-#      (labels → ids, Type/Result → —).
-#   8. Unset the host-adapter credentials that env.runner hands every host
-#      script; this script never reads them.
-
+# The sandbox runs the stock Fullsend pr-review skill, so agent-result.json
+# follows the stock review-result schema. Its `action` and `body` are not
+# used. What this script reads:
+#   - agent-result.json: findings, head_sha, pr_number, repo, label_actions,
+#     and `action: failure` with its `reason`.
+#   - <iteration output>/odh/*.json: side files the dashboard personas write
+#     (personas/README.md): the challenger audit, the rating and change
+#     summary, the product-ask section and the readiness checks.
+#   - <runDir>/personas.json: the runner's list of staged personas, and
+#     <iteration>/transcripts/: one file per dispatched sub-agent.
+#   - ${FULLSEND_CONFIG_DIR}/.run/collected.json: host adapter envelopes from
+#     pre-review.sh (Jira status, CodeRabbit status and findings), and
+#     .run/jira.json for trusted issue links.
+#   - dimensions.json (producer labels, kinds, categories) and
+#     rating-policy.json (verdict floors, caps and refuse lists).
+#
+# Flow: normalize_stock_result folds those inputs into one object
+# (schemas/sticky-input.schema.json), the severity filter drops findings below
+# the threshold, transform_review_result sets the action and renders the body,
+# and `fullsend post-review` posts it.
+#
+# What the host decides:
+#   1. The action, from findings, checks, risk, confidence and product ask
+#      (blocking severities -> request-changes; human-judgment severities,
+#      refused risk or confidence, a could-not-verify check, an errored host
+#      adapter or a protected path -> comment; otherwise approve).
+#   2. The sticky comment: change summary, status, signals, checks, findings
+#      (with the Justified section), product ask, TODO and the collapsed
+#      review details (producers table, challenger audit, evidence, labels).
+#      File references link to the PR's Files changed view.
+#   3. Inline review comments are suppressed: line numbers are removed from
+#      the copy handed to the CLI.
+#   4. The prior-findings marker (review-findings-v2) for the next run's
+#      pre-script, in the stock field layout. Host adapter findings are left
+#      out of it: their category is not one the stock pre-script accepts.
+#   5. Outcome and contextual labels, the protected-path approve gate and the
+#      stale-head re-dispatch.
+#
+# FULLSEND_CONFIG_DIR is made absolute because post_script runs with
+# CWD=runDir. The host-adapter credentials that env.runner hands every host
+# script are unset before any child starts; this script never reads them.
 #
 # Harness may fetch this script with sibling files in scripts/.
 #
@@ -41,10 +50,6 @@
 #   post-review.sh              # CI / harness post_script
 #   post-review.sh --self-test  # local checks, no GitHub
 #
-# Stock behavior kept: severity filter, protected-path, labels,
-# stale-head (exit 10), and the formal fullsend post-review disposition.
-#
-# Runs on the GitHub Actions runner AFTER the sandbox is destroyed.
 # CWD is runDir.
 #
 # Required environment variables:
@@ -59,6 +64,10 @@
 #                                       (non-empty-or-explicitly-empty) for
 #                                       approve actions; default supplied by
 #                                       harness/review.yaml
+#
+# Optional environment variables:
+#   FULLSEND_PERSONAS_FILE            — persona manifest path; default is
+#                                       personas.json in runDir
 #
 # Exit codes:
 #   0 — review posted
@@ -100,7 +109,927 @@ resolve_fullsend_config_dir() {
 FULLSEND_CONFIG_DIR="$(resolve_fullsend_config_dir)"
 export FULLSEND_CONFIG_DIR
 
-# $1 = path to agent-result.json. Writes transformed JSON to stdout.
+# Build the sticky input (schemas/sticky-input.schema.json) that
+# transform_review_result consumes, from what a run leaves on the host:
+#   $1  agent-result.json in the stock review-result shape. Findings, head_sha,
+#       pr_number, repo, reason and label_actions are used. The agent's action
+#       and body are not: the host computes both. `action: failure` is kept so
+#       the failure path still applies.
+#   $2  the personas' side-file directory (<iteration output>/odh, see
+#       personas/README.md): challenger.json, rating.json (which also holds
+#       the change summary) and one <registry id>.json per check and section
+#       row.
+#   $3  the runner's persona manifest (personas.json), when there is one.
+#   $4  the iteration's transcripts directory, when there is one. A file named
+#       review-sub<N>-<persona>-<timestamp>… shows that persona was dispatched.
+#   ${FULLSEND_CONFIG_DIR}/dimensions.json and .run/collected.json: the
+#       producer registry and the host adapter envelopes (Jira, CodeRabbit).
+#
+# Side files are model output and are not validated by the runner. A missing
+# or malformed one is treated as that persona not reporting: a check becomes
+# could-not-verify, a missing rating becomes medium risk and low confidence,
+# and neither can stop the review from being posted. CodeRabbit findings are merged as they
+# are; they do not go through the challenger. The TODO list is built here from
+# the normalized findings, checks, rating and product ask.
+normalize_stock_result() {
+  python3 - "$@" <<'PY'
+import json, os, re, sys
+
+SEVERITIES = ("critical", "high", "medium", "low", "info")
+CHECK_STATUSES = ("pass", "fail", "warning", "not-applicable", "could-not-verify")
+PA_STATUSES = ("none", "aligned", "mismatch-justified", "mismatch-unjustified")
+ADAPTER_STATUSES = ("ok", "none", "skipped", "error")
+ACTIONS = ("approve", "request-changes", "comment", "reject", "failure")
+FAILURE_REASONS = ("tool-failure", "missing-context", "ambiguous-findings", "token-limit", "time-budget")
+RISK_LEVELS = ("low", "medium", "high", "critical")
+CONFIDENCE_LEVELS = ("low", "medium", "high")
+CHALLENGER_ACTIONS = ("kept", "downgraded", "merged", "removed", "justified")
+HOST_REF_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}-[0-9]{1,4}")
+# A host adapter finding's ref as the relay writes it: "[coderabbit-1] ".
+HOST_REF_TAG_RE = re.compile(r"\[(" + HOST_REF_RE.pattern + r")\]\s*")
+# Persona that hands host adapter findings to the stock review as findings,
+# each under a reviewer category and with its ref at the start of the
+# description. The challenger adjudicates them with the reviewers' findings.
+# Here each one is turned back into the adapter's own finding, by its ref.
+RELAY_PERSONA = "host-findings"
+# Categories the stock orchestrator raises itself and never hands the challenger.
+UNCHALLENGED_CATEGORIES = frozenset({
+    "sub-agent-failure", "protected-path", "provenance-warning", "scope-authorization-implicit",
+})
+CHALLENGER_FAILURE_PREFIX = "The challenger sub-agent did not return findings:"
+CHANGE_SUMMARY_MAX = 500
+NO_CHANGE_SUMMARY = "No change summary was recorded for this run."
+FINDING_ID_RE = re.compile(r"f_[A-Za-z0-9]+")
+DIMENSION_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+
+def load_json(path):
+    """Parsed JSON, or None when the file is absent or unreadable."""
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def text(value):
+    return value.strip() if isinstance(value, str) and value.strip() else ""
+
+
+def diagnostic_check_id(value):
+    """An untrusted check id for a host diagnostic, as one literal code span.
+
+    The id is model-authored. A bare URL would autolink and bracketed text
+    would become a link, so it renders as inline code; backticks are
+    neutralized so the value cannot break out of the span, and whitespace is
+    flattened to keep it on one line."""
+    flat = " ".join(str(value or "").split()).replace("`", "'")
+    return f"`{flat}`"
+
+
+def positive_int(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) and value > 0:
+        return value
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}", value.strip() or "x") and int(value) > 0:
+        return int(value)
+    return None
+
+
+def clean_finding(raw, strict):
+    """A finding reduced to the fields the sticky input allows.
+
+    strict (side files, adapter envelopes): a finding without a valid
+    severity, category or description is dropped. Otherwise (the agent
+    result, already validated by the runner) a bad field is replaced so the
+    finding still counts toward the verdict."""
+    if not isinstance(raw, dict):
+        return None
+    severity = raw.get("severity").lower() if isinstance(raw.get("severity"), str) else ""
+    category = text(raw.get("category"))
+    description = text(raw.get("description"))
+    if severity not in SEVERITIES:
+        if strict:
+            return None
+        severity = "medium"
+    if not category or not description:
+        if strict:
+            return None
+        category = category or "uncategorized"
+        description = description or "No description was recorded for this finding."
+    out = {
+        "severity": severity,
+        "category": category,
+        "file": text(raw.get("file")) or "N/A",
+        "description": description,
+    }
+    line = positive_int(raw.get("line"))
+    if line:
+        out["line"] = line
+    if text(raw.get("remediation")):
+        out["remediation"] = raw["remediation"].strip()
+    if isinstance(raw.get("actionable"), bool):
+        out["actionable"] = raw["actionable"]
+    if text(raw.get("dimension")):
+        out["dimension"] = raw["dimension"].strip()
+    if isinstance(raw.get("id"), str) and FINDING_ID_RE.fullmatch(raw["id"]):
+        out["id"] = raw["id"]
+    return out
+
+
+def finding_dimensions(finding):
+    """Persona ids on a finding; a merged finding lists several, comma-separated."""
+    ids = []
+    for part in (finding.get("dimension") or "").split(","):
+        part = part.strip()
+        if DIMENSION_RE.fullmatch(part) and part != "orchestrator" and part not in ids:
+            ids.append(part)
+    return ids
+
+
+def relay_refs(finding, by_ref):
+    """Refs of the host adapter findings a stock finding names, in order."""
+    refs = []
+    for ref in HOST_REF_TAG_RE.findall(finding.get("description") or ""):
+        if ref in by_ref and ref not in refs:
+            refs.append(ref)
+    return refs
+
+
+def resolve_relay(finding, by_ref, allowed, lowered):
+    """A stock finding with the relay persona's share turned back into the
+    host adapter findings it stands for.
+
+    A finding only the relay returned becomes the adapter's own finding per
+    ref it names: the adapter's text, file, line and severity, under the
+    adapter's name. It takes the relay's category when that is a reviewer
+    category, and a lower severity only for a ref in `lowered` (the
+    challenger downgraded it). One that names no known ref is dropped; the
+    caller shows the adapter findings nothing stands for as reported.
+
+    A finding the orchestrator or the challenger merged with a reviewer's
+    keeps the reviewer's text and adds the adapter to its producers."""
+    dims = finding_dimensions(finding)
+    refs = relay_refs(finding, by_ref)
+    if RELAY_PERSONA not in dims and not refs:
+        return [finding]
+    rest = [d for d in dims if d != RELAY_PERSONA]
+    if rest:
+        kept = dict(finding)
+        for ref in refs:
+            if by_ref[ref]["dimension"] not in rest:
+                rest.append(by_ref[ref]["dimension"])
+        kept["dimension"] = ", ".join(rest)
+        bare = HOST_REF_TAG_RE.sub(lambda m: "" if m.group(1) in by_ref else m.group(0), finding["description"]).strip()
+        kept["description"] = bare or finding["description"]
+        return [kept]
+    out = []
+    for ref in refs:
+        host = dict(by_ref[ref])
+        if finding["category"] in allowed:
+            host["category"] = finding["category"]
+        if ref in lowered and SEVERITIES.index(finding["severity"]) > SEVERITIES.index(host["severity"]):
+            host["severity"] = finding["severity"]
+        out.append(host)
+    return out
+
+
+def is_challenger_failure(finding):
+    return (finding.get("category") == "sub-agent-failure"
+            and finding["description"].startswith(CHALLENGER_FAILURE_PREFIX))
+
+
+def load_registry(config_dir):
+    loaded = load_json(os.path.join(config_dir, "dimensions.json")) if config_dir else None
+    rows = loaded.get("dimensions") if isinstance(loaded, dict) else None
+    return [r for r in rows if isinstance(r, dict) and text(r.get("id"))] if isinstance(rows, list) else []
+
+
+def output_kind(row):
+    output = row.get("output") if isinstance(row.get("output"), str) else "findings"
+    return output.split(":", 1)[0].strip().lower() or "findings"
+
+
+def row_label(row):
+    return text(row.get("label")) or row["id"]
+
+
+def load_manifest(path):
+    """Staged personas by name, or None when there is no valid manifest."""
+    loaded = load_json(path)
+    if not isinstance(loaded, dict) or loaded.get("version") != 1:
+        return None
+    personas = loaded.get("personas")
+    if not isinstance(personas, list) or not personas:
+        return None
+    staged = {}
+    for persona in personas:
+        if not isinstance(persona, dict) or not text(persona.get("name")):
+            return None
+        staged[persona["name"].strip()] = persona
+    return staged
+
+
+def clean_rated(raw, levels):
+    if not isinstance(raw, dict):
+        return None
+    level = raw.get("level").strip().lower() if isinstance(raw.get("level"), str) else ""
+    why = text(raw.get("why"))
+    if level not in levels or not why:
+        return None
+    return {"level": level, "why": why}
+
+
+def clean_checks(raw, row):
+    """The checks a persona reported, preserving the ids it returned.
+
+    A persona that declares sub-checks writes {"checks": [check, ...]}; a
+    single-check producer may keep writing {"check": {...}}. The returned ids
+    are validated against the registry downstream (reconcile_readiness_checks)
+    which drops an undeclared id and floors a declared id the producer did not
+    return, so the model never chooses which row is rendered or how it is
+    labelled."""
+    items = raw.get("checks") if isinstance(raw, dict) else None
+    single = raw.get("check") if isinstance(raw, dict) else None
+    if isinstance(items, list) and items:
+        source = items
+    elif isinstance(single, dict):
+        source = [single]
+    else:
+        return []
+    out = []
+    for item in source:
+        if not isinstance(item, dict):
+            continue
+        status = item.get("status") if isinstance(item.get("status"), str) else ""
+        summary = text(item.get("summary"))
+        if status not in CHECK_STATUSES or not summary:
+            continue
+        check = {"id": text(item.get("id")) or row["id"], "status": status, "summary": summary}
+        details = item.get("details")
+        if isinstance(details, str):
+            details = [details]
+        if isinstance(details, list):
+            kept = [d.strip() for d in details if text(d)]
+            if kept:
+                check["details"] = kept
+        out.append(check)
+    return out
+
+
+def clean_pa_record(raw, with_key):
+    if not isinstance(raw, dict) or raw.get("status") not in PA_STATUSES:
+        return None
+    out = {"status": raw["status"]}
+    if with_key:
+        if not isinstance(raw.get("key"), str) or not raw["key"].strip():
+            return None
+        out["key"] = raw["key"].strip()
+        if isinstance(raw.get("url"), str):
+            out["url"] = raw["url"]
+    for field in ("aligned", "mismatched"):
+        if isinstance(raw.get(field), list):
+            out[field] = [item for item in raw[field] if isinstance(item, str)]
+    for field in ("justified_in_description", "needs_human"):
+        if isinstance(raw.get(field), bool):
+            out[field] = raw[field]
+    return out
+
+
+def clean_product_ask(raw):
+    section = raw.get("product_ask") if isinstance(raw, dict) else None
+    out = clean_pa_record(section, with_key=False)
+    if out is None:
+        return None
+    if isinstance(section.get("issues"), list):
+        issues = [clean_pa_record(issue, with_key=True) for issue in section["issues"]]
+        issues = [issue for issue in issues if issue]
+        if issues:
+            out["issues"] = issues
+    return out
+
+
+def clean_label_actions(raw):
+    if not isinstance(raw, dict) or not text(raw.get("reason")) or not isinstance(raw.get("actions"), list):
+        return None
+    actions = [
+        {"action": item["action"], "label": item["label"]}
+        for item in raw["actions"]
+        if isinstance(item, dict) and item.get("action") in ("add", "remove") and text(item.get("label"))
+    ][:20]
+    return {"reason": raw["reason"].strip(), "actions": actions} if actions else None
+
+
+def trim_summary(value):
+    """Change summary within the 500 characters the personas contract allows."""
+    summary = " ".join(value.split())
+    if len(summary) <= CHANGE_SUMMARY_MAX:
+        return summary
+    return summary[:CHANGE_SUMMARY_MAX - 1].rstrip() + "…"
+
+
+def base_fields(result):
+    out = {"schema_version": "3"}
+    pr_number = positive_int(result.get("pr_number")) or positive_int(os.environ.get("PR_NUMBER"))
+    if pr_number:
+        out["pr_number"] = pr_number
+    repo = text(result.get("repo")) or text(os.environ.get("REPO_FULL_NAME"))
+    if repo:
+        out["repo"] = repo
+    if text(result.get("head_sha")):
+        out["head_sha"] = result["head_sha"].strip()
+    return out
+
+
+def failure(result, reason):
+    out = base_fields(result)
+    out["action"] = "failure"
+    out["reason"] = reason if reason in FAILURE_REASONS else "tool-failure"
+    return out
+
+
+TRANSCRIPT_RE = re.compile(r"review-sub[0-9]+-([a-z0-9][a-z0-9-]{0,63})-[0-9]{4}-[0-9]{2}-[0-9]{2}T")
+
+
+def transcript_personas(path):
+    """Personas with a sub-agent transcript, or None when that cannot be told."""
+    try:
+        names = os.listdir(path) if path and os.path.isdir(path) else []
+    except OSError:
+        names = []
+    found = {m.group(1) for m in (TRANSCRIPT_RE.match(name) for name in names) if m}
+    return found or None
+
+
+def unreturned_personas(path):
+    """Personas whose sub-agent ended without a result, from the runner's records.
+
+    The stock agent drops an info-tier sub-agent-failure finding below the
+    severity threshold, so the result alone cannot show that a reviewer
+    failed. Two host-side records can: the usage ledger marks an errored
+    sub-agent, and a transcript that does not end in assistant text never
+    produced an answer. A record that cannot be read says nothing."""
+    failed = set()
+    try:
+        names = os.listdir(path) if path and os.path.isdir(path) else []
+    except OSError:
+        names = []
+    for name in names:
+        full = os.path.join(path, name)
+        if name == "review-subagents-usage.jsonl":
+            for record in read_jsonl(full):
+                persona = record.get("persona")
+                if record.get("isError") is True and isinstance(persona, str) and DIMENSION_RE.fullmatch(persona):
+                    failed.add(persona)
+            continue
+        match = TRANSCRIPT_RE.match(name)
+        if not match:
+            continue
+        last = None
+        for record in read_jsonl(full):
+            if record.get("type") == "message" and isinstance(record.get("message"), dict):
+                last = record["message"]
+        if last is None:
+            continue
+        content = last.get("content")
+        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else (content or [])
+        answered = last.get("role") == "assistant" and any(
+            isinstance(b, dict) and b.get("type") == "text" and str(b.get("text") or "").strip() for b in blocks)
+        if not answered:
+            failed.add(match.group(1))
+    return failed
+
+
+def read_jsonl(path):
+    records = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(record, dict):
+                    records.append(record)
+    except OSError:
+        pass
+    return records
+
+
+def product_ask_status(section):
+    """Overall product-ask status and needs_human, rolled up from issues[] like the renderer does."""
+    status = section.get("status")
+    needs_human = section.get("needs_human")
+    issues = section.get("issues")
+    if isinstance(issues, list) and issues:
+        rank = {"mismatch-unjustified": 3, "mismatch-justified": 2, "aligned": 1, "none": 0}
+        best = max((rank.get((i.get("status") if isinstance(i, dict) else None) or "none", 0) for i in issues), default=0)
+        status = {v: k for k, v in rank.items()}[best]
+        if any(isinstance(i, dict) and i.get("needs_human") for i in issues):
+            needs_human = True
+    return status, needs_human
+
+
+def load_policy(config_dir):
+    """The lists of rating-policy.json the TODO recipe needs, with the host defaults."""
+    policy = {
+        "blocking_finding_severities": ["critical", "high"],
+        "exclude_blocking_categories": ["protected-path"],
+        "human_judgment_finding_severities": ["medium"],
+        "risk_refuse_approve": ["high", "critical"],
+        "confidence_refuse_approve": ["low"],
+    }
+    loaded = load_json(os.path.join(config_dir, "rating-policy.json")) if config_dir else None
+    for key in policy:
+        if isinstance(loaded, dict) and isinstance(loaded.get(key), list):
+            policy[key] = loaded[key]
+    return {key: frozenset(str(v).lower() for v in values) for key, values in policy.items()}
+
+
+def todo_text(value):
+    flat = " ".join(str(value).split())
+    return flat if len(flat) <= 300 else flat[:299].rstrip() + "…"
+
+
+def build_todo(out, config_dir):
+    """Human actions the reader cannot read off the sections above.
+
+    Gating and non-gating findings are summarized as counts by the renderer;
+    failed checks and actionable nits are already visible in their own
+    sections, so the host does not restate them here. Readiness
+    could-not-verify rows are built from the reconciled checks by
+    apply_readiness_todos in the transform (backfill, dedup, run-accounting
+    floors), not here."""
+    policy = load_policy(config_dir)
+    todo = []
+
+    def add(category, value):
+        item = {"category": category, "text": todo_text(value)}
+        if item["text"] and item not in todo:
+            todo.append(item)
+
+    if out["risk"]["level"] in policy["risk_refuse_approve"]:
+        add("judgement", f"A human must decide whether to approve: risk is {out['risk']['level']}. {out['risk']['why']}")
+    if out["confidence"]["level"] in policy["confidence_refuse_approve"]:
+        add("judgement", f"A human must decide whether to approve: confidence is {out['confidence']['level']}. {out['confidence']['why']}")
+    section = out.get("product_ask") or {}
+    ask_status, ask_needs_human = product_ask_status(section)
+    if ask_status == "mismatch-unjustified":
+        # The renderer stamps needs_human from policy for this status.
+        loaded = load_json(os.path.join(config_dir, "rating-policy.json")) if config_dir else None
+        rules = ((loaded or {}).get("product_ask") or {}).get("mismatch_unjustified") if isinstance(loaded, dict) else None
+        ask_needs_human = bool(rules.get("needs_human", True)) if isinstance(rules, dict) else True
+    if ask_needs_human:
+        add("judgement", "Decide whether the PR can go ahead although it does not match the linked issue (see Product ask).")
+    return todo
+
+
+def normalize(result_path, side_dir, manifest_path, transcripts_dir):
+    result = load_json(result_path)
+    if not isinstance(result, dict):
+        return failure({}, "tool-failure")
+    if result.get("action") == "failure":
+        return failure(result, result.get("reason"))
+
+    config_dir = os.environ.get("FULLSEND_CONFIG_DIR") or ""
+    registry = load_registry(config_dir)
+    reviewer_rows = [r for r in registry if r.get("kind") != "cli-adapter"]
+    adapter_rows = [r for r in registry if r.get("kind") == "cli-adapter"]
+    staged = load_manifest(manifest_path)
+    transcripts = transcript_personas(transcripts_dir)
+    notes = []
+    # Facts about the run that are not gaps in it, shown as plain sentences.
+    info_notes = []
+
+    def side_file(name):
+        """(parsed object or None, whether a file was there at all)."""
+        path = os.path.join(side_dir, name + ".json") if side_dir else ""
+        present = bool(path) and os.path.exists(path)
+        loaded = load_json(path)
+        return (loaded if isinstance(loaded, dict) else None), present
+
+    out = base_fields(result)
+    if result.get("action") in ACTIONS:
+        out["action"] = result["action"]
+
+    agent_findings = [f for f in (clean_finding(raw, strict=False)
+                                  for raw in (result.get("findings") if isinstance(result.get("findings"), list) else []))
+                      if f]
+    relay_failed = any(f["category"] == "sub-agent-failure" and RELAY_PERSONA in finding_dimensions(f) for f in agent_findings)
+    challenger_failed = any(is_challenger_failure(f) for f in agent_findings)
+
+    # Host adapters: status for every registry row, findings from the ones
+    # that report findings.
+    collected = load_json(os.path.join(config_dir, ".run", "collected.json")) if config_dir else None
+    envelopes = {}
+    for envelope in collected if isinstance(collected, list) else []:
+        if isinstance(envelope, dict):
+            key = text(envelope.get("id")) or text(envelope.get("dimension"))
+            if key and key not in envelopes:
+                envelopes[key] = envelope
+    raised = {}
+    adapters = []
+    by_ref = {}
+    for row in adapter_rows:
+        entry = {"id": row["id"]}
+        envelope = envelopes.get(row["id"])
+        status = envelope.get("status") if isinstance(envelope, dict) else None
+        if isinstance(status, str) and status.strip().lower() in ADAPTER_STATUSES:
+            entry["status"] = status.strip().lower()
+            if isinstance(envelope.get("reason"), str):
+                entry["reason"] = envelope["reason"]
+        else:
+            # No envelope (the pre-script ran no adapters, or not this one):
+            # the adapter did not run. That is not an adapter error.
+            entry.update(status="skipped", reason="not-run")
+        adapters.append(entry)
+        if entry.get("status") != "ok" or output_kind(row) != "findings":
+            continue
+        categories = [c for c in (row.get("categories") or []) if text(c)]
+        mine = []
+        for position, raw in enumerate(envelope.get("findings") if isinstance(envelope.get("findings"), list) else [], 1):
+            finding = clean_finding(raw, strict=True)
+            if not finding:
+                continue
+            if categories and finding["category"] not in categories:
+                finding["category"] = categories[0]
+            finding["dimension"] = row["id"]
+            finding.pop("id", None)
+            # The ref pre-review.sh gave this finding in host-findings.json.
+            by_ref[f"{row['id']}-{position}"] = finding
+            mine.append(finding)
+        raised[row["id"]] = [dict(f) for f in mine]
+        review = envelope.get("review") if isinstance(envelope.get("review"), dict) else {}
+        usable, kept_count = review.get("usable_findings"), review.get("kept_findings")
+        if isinstance(usable, int) and isinstance(kept_count, int) and usable > kept_count:
+            info_notes.append(f"{row_label(row)} reported {usable} findings; the {kept_count} most severe were reviewed.")
+
+    # Challenger audit.
+    audit, audit_present = side_file("challenger")
+    as_raised = None
+    adjudicated = None
+    if audit and isinstance(audit.get("as_raised"), list) and isinstance(audit.get("adjudicated"), list):
+        as_raised = [f for f in (clean_finding(raw, strict=True) for raw in audit["as_raised"]) if f]
+        adjudicated = []
+        for raw in audit["adjudicated"]:
+            finding = clean_finding(raw, strict=True)
+            action = raw.get("challenger_action") if isinstance(raw, dict) else None
+            if finding and action in CHALLENGER_ACTIONS:
+                # A merged entry with merged_into was absorbed into another
+                # finding; the one without it is the survivor.
+                if action == "merged" and not isinstance(raw.get("merged_into"), dict):
+                    action = "merged-survivor"
+                adjudicated.append((finding, action, text(raw.get("challenger_reason"))))
+
+    # The challenger writes its audit before it returns. When it then fails
+    # (it has a 900-second limit, and its answer for a large finding set is
+    # long), the orchestrator keeps the findings as raised and adds a failure
+    # finding, so every removed, justified, merged and downgraded decision
+    # would be lost although it is on disk. If the audit decides every finding
+    # it lists, apply it here.
+    audit_applied = False
+    if challenger_failed and adjudicated is not None and len(audit["as_raised"]) == len(audit["adjudicated"]):
+        identity = lambda f: (f["category"], f["file"], f.get("line"), f["description"])
+        place = lambda f: (f["category"], f["file"], f.get("line"))
+        pairs = []
+        for raw_in, raw_out in zip(audit["as_raised"], audit["adjudicated"]):
+            before = clean_finding(raw_in, strict=True)
+            after = clean_finding(raw_out, strict=True)
+            action = raw_out.get("challenger_action") if isinstance(raw_out, dict) else None
+            if before and after and action in CHALLENGER_ACTIONS:
+                target = raw_out.get("merged_into") if action == "merged" else None
+                pairs.append((before, after, action, target if isinstance(target, dict) else None))
+        # A finding counts as absorbed by a merge only when its merged_into
+        # names a finding the audit keeps and that finding is in the result.
+        # Anything else (an empty target, one that points nowhere or at a
+        # removed finding, or a survivor the agent left out of the result
+        # because it was below the posting threshold) leaves the finding
+        # standing.
+        in_result = {identity(f) for f in agent_findings}
+        survivors = {place(after) for before, after, action, target in pairs
+                     if action not in ("removed", "justified") and target is None
+                     and identity(before) in in_result}
+        decisions = {}
+        by_place = {}
+        for before, after, action, target in pairs:
+            absorbed = bool(target) and (
+                text(target.get("category")), text(target.get("file")) or "N/A",
+                positive_int(target.get("line")) or None) in survivors
+            decision = (action, after["severity"], absorbed)
+            decisions.setdefault(identity(before), decision)
+            by_place.setdefault(place(before), []).append(decision)
+
+        def decision_for(finding):
+            """The audit's decision on a result finding. The orchestrator can
+            reword a finding after the challenger saw it, so a finding whose
+            text is not in the audit takes the decision of the only audit
+            entry with its category, file and line. Undecided findings stand."""
+            if identity(finding) in decisions:
+                return decisions[identity(finding)]
+            same_place = by_place.get(place(finding)) or []
+            return same_place[0] if len(same_place) == 1 else None
+
+        matched = [f for f in agent_findings if decision_for(f)]
+        if decisions and len(decisions) == len(audit["as_raised"]) and matched:
+            decided = []
+            for finding in agent_findings:
+                if is_challenger_failure(finding):
+                    continue
+                action, severity, absorbed = decision_for(finding) or ("kept", finding["severity"], False)
+                if action in ("removed", "justified") or absorbed:
+                    continue
+                lower = SEVERITIES.index(severity) > SEVERITIES.index(finding["severity"])
+                higher = SEVERITIES.index(severity) < SEVERITIES.index(finding["severity"])
+                # A merge keeps the higher severity of its inputs, so the
+                # survivor takes the audit's severity when the absorbed
+                # finding was the more severe one.
+                if (action == "downgraded" and lower) or (action == "merged" and higher):
+                    finding = dict(finding, severity=severity)
+                decided.append(finding)
+            agent_findings = decided
+            challenger_failed = False
+            audit_applied = True
+            notes.append("The challenger did not return in time, so its decisions were taken from the audit it had already written.")
+
+    # Host adapter findings come back from the review through the relay
+    # persona. Turn each one back into the adapter's finding, and work out
+    # which adapter findings the review never accounted for: those are shown
+    # as the adapter reported them, so a finding the relay drops or garbles
+    # is not lost.
+    lowered = set()
+    settled = set()
+    for finding, action, _ in adjudicated or []:
+        refs = relay_refs(finding, by_ref)
+        if action == "downgraded":
+            lowered.update(refs)
+        elif action in ("removed", "justified", "merged"):
+            settled.update(refs)
+    for finding in agent_findings:
+        settled.update(relay_refs(finding, by_ref))
+    allowed = {c for row in reviewer_rows if output_kind(row) == "findings"
+               for c in (row.get("categories") or []) if text(c)}
+    resolve = lambda finding: resolve_relay(finding, by_ref, allowed, lowered)
+    agent_findings = [r for f in agent_findings for r in resolve(f)]
+    if as_raised is not None:
+        as_raised = [r for f in as_raised for r in resolve(f)]
+        adjudicated = [(r, action, reason) for f, action, reason in adjudicated for r in resolve(f)]
+    # The orchestrator's own merge can fold a relayed finding into a
+    # reviewer's and lose the ref. A reviewer finding at the same file and
+    # line stands for it.
+    adapter_ids = {row["id"] for row in adapter_rows}
+    located = {(f["file"], f["line"]) for f in agent_findings
+               if f.get("line") and f["category"] != "sub-agent-failure"
+               and any(d not in adapter_ids for d in finding_dimensions(f))}
+    host_findings = [finding for ref, finding in by_ref.items()
+                     if ref not in settled and (finding["file"], finding.get("line")) not in located]
+    if host_findings and relay_failed:
+        notes.append("The relay that hands host adapter findings to the review did not return, so they are shown as reported.")
+
+    # Readiness checks, product ask and rating, each from its persona's side file.
+    reported = set()
+    checks = []
+    check_ids = {}
+    summary = ""
+    rating_row = False
+    for row in reviewer_rows:
+        kind = output_kind(row)
+        if kind == "findings":
+            continue
+        loaded, present = side_file(row["id"])
+        label = row_label(row)
+        problem = (f"{label} wrote a result the host could not read." if present
+                   else f"{label} did not report a result for this run.")
+        if kind == "check":
+            returned = clean_checks(loaded, row)
+            # A producer may only report the checks it declares. Reject a
+            # foreign id here, before the rows are flattened, so it can never
+            # sit in place of the owner's row when reconcile deduplicates by
+            # id. The declared set comes from the registry, never the model.
+            declared = {c["id"] for c in (row.get("checks") or [])
+                        if isinstance(c, dict) and text(c.get("id"))}
+            declared = declared or {row["id"]}
+            owned = []
+            for check in returned:
+                if check["id"] in declared:
+                    owned.append(check)
+                else:
+                    notes.append(
+                        f"{label} returned check id {diagnostic_check_id(check['id'])}, which "
+                        "is not one of its declared checks; the row was dropped.")
+            returned = owned
+            if returned:
+                reported.add(row["id"])
+                check_ids[row["id"]] = [check["id"] for check in returned]
+                checks.extend(returned)
+            else:
+                # The old orchestrator wrote one could-not-verify row per
+                # declared check when a producer returned nothing. The host
+                # normalizer owns that now, so an absent or malformed report
+                # still owes every declared sub-check its own row.
+                declared_ids = [c["id"] for c in (row.get("checks") or [])
+                                if isinstance(c, dict) and text(c.get("id"))]
+                for check_id in declared_ids or [row["id"]]:
+                    checks.append({"id": check_id, "status": "could-not-verify", "summary": problem})
+        elif kind == "section":
+            section = clean_product_ask(loaded)
+            if section:
+                reported.add(row["id"])
+                out["product_ask"] = section
+            else:
+                notes.append(problem)
+        elif kind == "signal":
+            rating_row = True
+            risk = clean_rated((loaded or {}).get("risk"), RISK_LEVELS)
+            confidence = clean_rated((loaded or {}).get("confidence"), CONFIDENCE_LEVELS)
+            summary = text((loaded or {}).get("change_summary"))
+            if risk or confidence:
+                reported.add(row["id"])
+            if not (risk and confidence):
+                notes.append(problem if not (risk or confidence)
+                             else f"{label} reported only part of its result.")
+            out["risk"] = risk or {
+                "level": "medium", "why": f"{label} did not report a risk level; medium is assumed."}
+            # Low is the level the policy refuses to approve.
+            out["confidence"] = confidence or {
+                "level": "low", "why": f"{label} did not report a confidence level; low is assumed."}
+    if not rating_row:
+        out["risk"] = {"level": "medium", "why": "No rating reviewer is registered; medium is assumed."}
+        out["confidence"] = {"level": "low", "why": "No rating reviewer is registered; low is assumed."}
+    out["change_summary"] = trim_summary(summary) if summary else NO_CHANGE_SUMMARY
+    out["checks"] = checks
+
+    # A persona that reports only through a side file returns no findings. If
+    # the orchestrator recorded that as a failure although the side file is
+    # there and valid, the persona ran: drop the failure finding.
+    agent_findings = [
+        f for f in agent_findings
+        if not (f["category"] == "sub-agent-failure" and f["severity"] == "info"
+                and finding_dimensions(f) and all(d in reported for d in finding_dimensions(f)))
+    ]
+    # A findings reviewer that ended without a result, whose failure finding
+    # the agent dropped below the severity threshold: put the finding back.
+    unreturned = unreturned_personas(transcripts_dir)
+    already_failed = {d for f in agent_findings if f["category"] == "sub-agent-failure" for d in finding_dimensions(f)}
+    heard_from = {d for f in agent_findings + (as_raised or []) if f["category"] != "sub-agent-failure"
+                  for d in finding_dimensions(f)}
+    for row in reviewer_rows:
+        rid = row["id"]
+        if output_kind(row) == "findings" and rid in unreturned and rid not in already_failed and rid not in heard_from:
+            agent_findings.append({
+                "severity": "info", "category": "sub-agent-failure", "file": "N/A",
+                "description": f"The {rid} sub-agent did not return findings: its run ended without a result.",
+                "actionable": False, "dimension": rid,
+            })
+            notes.append(f"The {row_label(row)} reviewer did not return a result, so its part of the review is missing.")
+    failed_dimensions = set()
+    for finding in agent_findings:
+        if finding["category"] == "sub-agent-failure":
+            failed_dimensions.update(finding_dimensions(finding))
+
+    # As-raised findings per persona: the challenger's record where it has one,
+    # plus surviving findings it never saw (the stock orchestrator withholds
+    # low and info findings from a large challenger input).
+    reviewer_raised = {}
+    seen = set()
+    for finding in as_raised or []:
+        for dim in finding_dimensions(finding):
+            reviewer_raised.setdefault(dim, []).append(finding)
+            seen.add((dim, finding["category"], finding["file"], finding.get("line")))
+    for finding in agent_findings:
+        if finding["category"] == "sub-agent-failure":
+            continue
+        for dim in finding_dimensions(finding):
+            if (dim, finding["category"], finding["file"], finding.get("line")) not in seen:
+                reviewer_raised.setdefault(dim, []).append(finding)
+
+    challengeable = [f for f in agent_findings if f["category"] not in UNCHALLENGED_CATEGORIES]
+    if challenger_failed:
+        challenger = {"status": "failed"}
+    elif adjudicated is not None:
+        count = lambda *actions: sum(1 for _, action, _ in adjudicated if action in actions)
+        removed = []
+        for finding, action, reason in adjudicated:
+            if action in ("removed", "justified"):
+                entry = dict(finding)
+                entry.pop("id", None)
+                entry["challenger_action"] = action
+                if reason:
+                    entry["removal_reason"] = reason
+                removed.append(entry)
+        challenger = {
+            "status": "ran",
+            "input": len(as_raised),
+            "kept": count("kept", "merged-survivor"),
+            "removed": len(removed),
+            "merged": count("merged"),
+            "downgraded": count("downgraded"),
+            "removed_findings": removed,
+        }
+    elif audit_present:
+        # A file was written, so the challenger ran; its counts are unusable.
+        challenger = {"status": "ran"}
+        notes.append("The challenger's audit could not be read, so what it removed or justified is not shown.")
+    elif not challengeable:
+        # "no finding…" claims an empty set, which the renderer checks against
+        # the findings shown; say what was left out when the set was not empty.
+        if agent_findings:
+            reason = "the only reviewer findings are ones the orchestrator raises itself, which are not challenged"
+        elif host_findings:
+            reason = "no reviewer findings to adjudicate (the host adapter findings were not relayed to the challenger)"
+        else:
+            reason = "no findings to adjudicate"
+        challenger = {"status": "skipped", "reason": reason}
+    else:
+        challenger = {"status": "skipped", "reason": (
+            "no challenger audit was recorded (low time budget, or the audit was not written)")}
+        notes.append("No challenger audit was recorded, so the findings are shown as the reviewers raised them.")
+
+    # Producers table: who ran, who did not, and why.
+    dispatched = []
+    skipped = []
+    known = [row["id"] for row in reviewer_rows]
+    extra = [name for name, persona in (staged or {}).items()
+             if persona.get("role") == "dimension" and name not in known and name != RELAY_PERSONA]
+    extra += [dim for dim in reviewer_raised if dim not in known and dim not in extra
+              and dim not in raised]
+    for row in reviewer_rows + [{"id": name} for name in extra]:
+        rid = row["id"]
+        kind = output_kind(row)
+        if rid in failed_dimensions:
+            skipped.append({"id": rid, "reason": "did not return a result (sub-agent failure)"})
+        elif kind != "findings":
+            if rid in reported:
+                dispatched.append(rid)
+            elif transcripts is not None and rid in transcripts:
+                skipped.append({"id": rid, "reason": "ran but did not report"})
+            else:
+                skipped.append({"id": rid, "reason": "did not report"})
+        elif rid in reviewer_raised or (transcripts is not None and rid in transcripts):
+            dispatched.append(rid)
+            raised[rid] = reviewer_raised.get(rid, [])
+        elif staged is not None and rid not in staged:
+            skipped.append({"id": rid, "reason": "not staged for this run"})
+        elif transcripts is not None:
+            # Transcripts name every dispatched persona, so this one was not.
+            skipped.append({"id": rid, "reason": "not selected"})
+        elif staged is not None and staged[rid].get("always") is True:
+            dispatched.append(rid)
+            raised[rid] = []
+        else:
+            skipped.append({"id": rid, "reason": "no findings or not selected"})
+
+    out["findings"] = agent_findings + host_findings
+    out["producers"] = {
+        "dispatched": dispatched,
+        "adapters": adapters,
+        "skipped": skipped,
+        "raised": raised,
+        "check_ids": check_ids,
+        "challenger": challenger,
+    }
+    # Findings the challenger kept that the agent then left out of its result
+    # because they are below the posting threshold. Without this the
+    # challenger's "kept" count reads higher than the findings shown.
+    threshold = (os.environ.get("REVIEW_FINDING_SEVERITY_THRESHOLD") or "low").strip().lower()
+    if adjudicated is not None and threshold in SEVERITIES:
+        shown = {(f["category"], f["file"], f.get("line")) for f in agent_findings + host_findings}
+        hidden = sum(1 for finding, action, _ in adjudicated
+                     if action in ("kept", "downgraded", "merged-survivor")
+                     and SEVERITIES.index(finding["severity"]) > SEVERITIES.index(threshold)
+                     and (finding["category"], finding["file"], finding.get("line")) not in shown)
+        if hidden:
+            info_notes.append(
+                f"{hidden} finding{'s' if hidden != 1 else ''} the challenger kept "
+                f"{'are' if hidden != 1 else 'is'} below the `{threshold}` posting threshold and not shown.")
+    if notes:
+        out["inspected"] = {"could_not_verify": notes}
+    if info_notes:
+        out.setdefault("inspected", {})["summary"] = " ".join(info_notes)
+    todo = build_todo(out, config_dir)
+    if todo:
+        out["todo"] = todo
+    labels = clean_label_actions(result.get("label_actions"))
+    if labels:
+        out["label_actions"] = labels
+    return out
+
+
+try:
+    args = sys.argv[1:] + ["", "", "", ""]
+    normalized = normalize(args[0], args[1], args[2], args[3])
+except Exception as exc:  # A normalizer fault must still post a notice.
+    sys.stderr.write(f"::warning::Review result could not be normalized ({type(exc).__name__}); posting a failure notice\n")
+    normalized = {"schema_version": "3", "action": "failure", "reason": "tool-failure"}
+json.dump(normalized, sys.stdout, indent=2)
+sys.stdout.write("\n")
+PY
+}
+
+# $1 = path to a sticky input (normalize_stock_result output). Writes it back
+# with the host-computed action and the rendered comment body.
 transform_review_result() {
   python3 - "$1" <<'PY'
 import hashlib, json, os, re, sys
@@ -171,8 +1100,11 @@ def load_rating_policy():
 
 POLICY = load_rating_policy()
 
+# Order of the ## Findings severity headings and the ## TODO breakdown.
+SEVERITY_ORDER = ("critical", "high", "medium", "low", "info")
+
 def load_dimension_registry():
-    """Map dimension id → {label, output, result_fields} from dimensions.json."""
+    """Map dimension id → {label, output, result_fields, checks} from dimensions.json."""
     registry = {}
     base = os.environ.get("FULLSEND_CONFIG_DIR") or ""
     path = os.path.join(base, "dimensions.json") if base else ""
@@ -201,17 +1133,95 @@ def load_dimension_registry():
         fields = row.get("result_fields")
         if isinstance(fields, list):
             entry["result_fields"] = [f for f in fields if isinstance(f, str) and f]
+        declared = row.get("checks")
+        if isinstance(declared, list):
+            pairs = []
+            for item in declared:
+                if not isinstance(item, dict):
+                    continue
+                check_id = item.get("id")
+                if not isinstance(check_id, str) or not check_id.strip():
+                    continue
+                check_label = item.get("label")
+                if not isinstance(check_label, str) or not check_label.strip():
+                    check_label = check_id.strip()
+                pairs.append((check_id.strip(), check_label.strip()))
+            if pairs:
+                entry["checks"] = pairs
         registry[dim_id] = entry
     return registry
 
 DIMENSION_REGISTRY = load_dimension_registry()
 
+# Registry-declared sub-check ids → {label, owner}. A check:* row without a
+# checks[] declaration is a single check whose id is the row id, so the two
+# namespaces coexist without touching existing producers.
+CHECK_REGISTRY = {}
+for _dim_id, _entry in DIMENSION_REGISTRY.items():
+    for _check_id, _check_label in _entry.get("checks") or []:
+        CHECK_REGISTRY.setdefault(_check_id, {"label": _check_label, "owner": _dim_id})
+
+# Image-limitation details the personas write; collected from the retained rows
+# after reconciliation (see reconcile_readiness_checks).
+IMAGE_LIMIT_PREFIX = "Could not verify image evidence:"
+
 def dimension_label(dim_id):
-    """Human-facing name for a registry id; falls back to the id."""
+    """Human-facing name for a registry id or declared sub-check id."""
     if not isinstance(dim_id, str) or not dim_id:
         return dim_id or ""
     entry = DIMENSION_REGISTRY.get(dim_id) or {}
-    return entry.get("label") or dim_id
+    if entry.get("label"):
+        return entry["label"]
+    return (CHECK_REGISTRY.get(dim_id) or {}).get("label") or dim_id
+
+def declared_checks(dim_id):
+    """(id, label) pairs a check producer declares; [] means the implicit self-check."""
+    if not isinstance(dim_id, str):
+        return []
+    return list((DIMENSION_REGISTRY.get(dim_id) or {}).get("checks") or [])
+
+def emitted_check_ids(producers, dim_id):
+    """Sub-check ids the producers ledger records as returned for one producer."""
+    raw = (producers or {}).get("check_ids")
+    if not isinstance(raw, dict):
+        return []
+    ids = raw.get(dim_id)
+    if not isinstance(ids, list):
+        return []
+    return [i for i in ids if isinstance(i, str) and i]
+
+def legacy_single_check_mode():
+    """Legacy one-row compatibility, opted into by the host process only.
+
+    Whether a producer-id row stands in for a producer's declared sub-checks is
+    decided by the host environment, never by model-authored result fields: a
+    current result can omit or empty `check_ids` and must still be held to the
+    registry declaration. Nothing in the normal pipeline sets this."""
+    raw = os.environ.get("FULLSEND_LEGACY_SINGLE_CHECK")
+    return str(raw or "").strip().lower() in ("1", "true", "yes")
+
+def declared_check_ids(dim_id):
+    """Sub-check ids a check producer must return.
+
+    Registry declaration first; otherwise the producer id itself is the single
+    legacy check. The model-authored ledger never supplies ids: a producer that
+    returns several checks declares them in dimensions.json, so labels stay
+    host-owned and an undeclared id can never become a rendered row."""
+    ids = [check_id for check_id, _ in declared_checks(dim_id)]
+    if ids:
+        return ids
+    return [dim_id] if isinstance(dim_id, str) and dim_id else []
+
+def check_owner(check_id):
+    """Registry producer that declares this sub-check id, if any."""
+    if not isinstance(check_id, str) or not check_id:
+        return None
+    entry = CHECK_REGISTRY.get(check_id)
+    if entry:
+        return entry.get("owner")
+    if dimension_type(check_id) == "check":
+        return check_id
+    return None
 
 def output_kind(output):
     """Collapse registry/envelope output to a lowercase Type token."""
@@ -321,7 +1331,10 @@ def add_limit(inspected, note):
     inspected["could_not_verify"] = notes
 
 def ran_producer_ids(producers):
-    """Ids that count as having run: dispatched LLM rows + adapter ids."""
+    """Ids that count as having run: dispatched LLM rows + adapter ids.
+
+    A skipped adapter did not run, so its ledger must not certify checks; only
+    an adapter that actually ran (ok/none/error) counts."""
     ran = []
     for item in (producers or {}).get("dispatched") or []:
         if isinstance(item, str) and item and item not in ran:
@@ -329,11 +1342,248 @@ def ran_producer_ids(producers):
     for item in (producers or {}).get("adapters") or []:
         if isinstance(item, dict):
             aid = item.get("id")
+            if isinstance(item.get("status"), str) and item["status"].strip().lower() == "skipped":
+                continue
             if isinstance(aid, str) and aid and aid not in ran:
                 ran.append(aid)
         elif isinstance(item, str) and item and item not in ran:
             ran.append(item)
     return ran
+
+def check_producer_ids(producers):
+    """Check-output producer ids that ran, in dispatch then adapter order."""
+    order = []
+    for item in (producers or {}).get("dispatched") or []:
+        if isinstance(item, str) and item and dimension_type(item) == "check" and item not in order:
+            order.append(item)
+    for entry in (producers or {}).get("adapters") or []:
+        name = entry.get("id") if isinstance(entry, dict) else entry
+        if isinstance(name, str) and name and dimension_type(name) == "check" and name not in order:
+            order.append(name)
+    return order
+
+def producer_checks(name, review_checks):
+    """Rows owned by one check producer: its declared sub-ids or its legacy self-id."""
+    mine = []
+    for check in review_checks:
+        check_id = check.get("id") if isinstance(check, dict) else None
+        if check_id == name or check_owner(check_id) == name:
+            mine.append(check)
+    return mine
+
+def reconcile_readiness_checks(result, producers, ran_ids, inspected):
+    """Flatten, backfill, order, and gate readiness rows for 1..N-check producers.
+
+    Ledger accounting stays per producer: dispatch, retry and gating keys are
+    producer ids. Only the rendered/gated rows multiply. A row is floored to
+    could-not-verify when its producer did not run or when a producer never
+    returned a declared check. A row whose id no producer declares is dropped
+    and recorded, so an unknown id never becomes an extra rendered row."""
+    rows = checks(result)
+    producers_order = check_producer_ids(producers)
+    registry_loaded = bool(DIMENSION_REGISTRY)
+    legacy = legacy_single_check_mode()
+
+    def declares_subchecks(name):
+        """True when a producer declares its own sub-check ids, not one implicit check."""
+        declared = declared_check_ids(name)
+        return bool(declared) and declared != [name]
+
+    # A producer that declares sub-checks must return those sub-checks; its
+    # producer id is never one of them, so a producer-id row is always an
+    # incomplete current result. The rejection set comes from the registry
+    # declaration, never from the dispatch ledger: a producer that was skipped
+    # or never dispatched can still ship an aggregate row, and it must not reach
+    # the Checks table either. Only a host-opted legacy replay still accepts that
+    # row, and the choice comes from the environment, never from a missing,
+    # empty or inconsistent model-authored ledger.
+    reject_self_id = set()
+    if not legacy:
+        for name in DIMENSION_REGISTRY:
+            if dimension_type(name) == "check" and declares_subchecks(name):
+                reject_self_id.add(name)
+
+    kept = []
+    positions = {}
+    rejected_aggregate = {}
+    for row in rows:
+        check_id = row.get("id")
+        if not isinstance(check_id, str) or not check_id:
+            continue
+        if check_id in positions:
+            first = kept[positions[check_id]]
+            if first.get("status") == row.get("status"):
+                add_limit(
+                    inspected,
+                    f"Dropped a duplicate readiness check row for {diagnostic_check_id(check_id)}.",
+                )
+                continue
+            # Two rows for one check disagree. Neither order can be trusted,
+            # so the check is floored to could-not-verify. A lone failing row
+            # is not a duplicate and still gates as fail.
+            first["status"] = "could-not-verify"
+            first["summary"] = (
+                f"Conflicting duplicate readiness check rows for {diagnostic_check_id(check_id)}; "
+                "the check could not be verified."
+            )
+            # Neither row's proof can be trusted once the statuses disagree, so
+            # a retained details block would publish one run's conclusion under
+            # the conflict notice. Keep details only for an agreeing duplicate.
+            first.pop("details", None)
+            add_limit(
+                inspected,
+                f"Conflicting duplicate statuses for {diagnostic_check_id(check_id)} were "
+                "floored to could-not-verify.",
+            )
+            continue
+        if check_id in reject_self_id:
+            add_limit(
+                inspected,
+                f"Dropped a readiness row {diagnostic_check_id(check_id)} that used a producer "
+                "id instead of one of its declared sub-check ids.",
+            )
+            rejected_aggregate.setdefault(check_id, row)
+            continue
+        if registry_loaded and check_owner(check_id) is None:
+            add_limit(
+                inspected,
+                f"Dropped a readiness row with undeclared check id {diagnostic_check_id(check_id)}.",
+            )
+            continue
+        positions[check_id] = len(kept)
+        kept.append(row)
+
+    # A rejected aggregate row is often the only record a producer that never
+    # ran leaves behind. Keep those producers in the row ordering and backfill
+    # their declared checks as could-not-verify, so the verdict still needs a
+    # human instead of silently losing the producer's one row.
+    row_order = list(producers_order)
+    for name in rejected_aggregate:
+        if name not in row_order:
+            row_order.append(name)
+    # A producer whose rows survived gets its own sort slot even when it never
+    # dispatched (a skipped multi-check producer still ships the rows the
+    # normalizer wrote). Without this they share the tail index and two skipped
+    # producers' rows interleave. Registry order keeps it deterministic.
+    retained_owners = {check_owner(row.get("id")) for row in kept}
+    for name in DIMENSION_REGISTRY:
+        if name in retained_owners and name not in row_order:
+            row_order.append(name)
+    for name in row_order:
+        declared = declared_check_ids(name)
+        if not declared:
+            continue
+        mine_ids = {row.get("id") for row in producer_checks(name, kept)}
+        if legacy and mine_ids == {name} and declared != [name]:
+            # Host-opted legacy replay: a result produced before this producer
+            # declared sub-checks still gates as its single producer-id row.
+            continue
+        aggregate = rejected_aggregate.get(name)
+        aggregate_summary = None
+        if aggregate is not None:
+            reason = aggregate.get("summary")
+            reason = reason.strip() if isinstance(reason, str) and reason.strip() else "no summary"
+            aggregate_summary = (
+                f"{dimension_label(name)} reported one aggregate row instead of this check: {reason}"
+            )
+        for check_id in declared:
+            if check_id in mine_ids:
+                continue
+            summary = aggregate_summary or (
+                f"The producer did not return this check (expected '{check_id}')."
+            )
+            kept.append({"id": check_id, "status": "could-not-verify", "summary": summary})
+            add_limit(inspected, f"{dimension_label(check_id)}: {summary}")
+
+    for name in producers_order:
+        declared = set(declared_check_ids(name))
+        for check_id in emitted_check_ids(producers, name):
+            if check_id not in declared:
+                add_limit(
+                    inspected,
+                    f"result.producers.check_ids records {diagnostic_check_id(check_id)} for "
+                    f"{diagnostic_check_id(name)}, which is not one of its declared checks.",
+                )
+
+    # Sub-checks count as run only through the ledger of a producer that ran:
+    # the ids that producer recorded in check_ids, limited to the ids its
+    # registry row declares. A legacy single-check producer (id == producer
+    # id) is covered by ran_ids itself.
+    ran_check_ids = set()
+    for name in producers_order:
+        if name not in ran_ids:
+            continue
+        declared = set(declared_check_ids(name))
+        for check_id in emitted_check_ids(producers, name):
+            if check_id in declared:
+                ran_check_ids.add(check_id)
+
+    for row in kept:
+        check_id = row.get("id")
+        # A declared sub-check counts as run only through the ledger of its
+        # owner that ran. The direct dispatch shortcut is for a producer that
+        # answers with its own id (the implicit single check), so a sub-check
+        # id smuggled into dispatched/adapters cannot impersonate its owner.
+        declared_subcheck = registry_loaded and check_id in CHECK_REGISTRY
+        if check_id in ran_check_ids or (check_id in ran_ids and not declared_subcheck):
+            continue
+        prior = str(row.get("status") or "missing")
+        owner = check_owner(check_id)
+        if owner is None:
+            row["status"] = "could-not-verify"
+            row.pop("details", None)
+            row["summary"] = (
+                f"Check id {diagnostic_check_id(check_id)} is not declared by any check producer in "
+                f"dimensions.json, so the reported status ({prior}) is not a completed check."
+            )
+            add_limit(
+                inspected,
+                f"Undeclared readiness check id {diagnostic_check_id(check_id)} was floored to could-not-verify.",
+            )
+            continue
+        if row.get("status") == "could-not-verify":
+            continue
+        row["status"] = "could-not-verify"
+        # The row did not run, so its details are not evidence for anything; a
+        # retained detail would present proof under a check that never executed.
+        row.pop("details", None)
+        if owner in ran_ids:
+            # The owner ran but its ledger omits this declared check: report the
+            # missing record, not a producer that the Producers table shows ran.
+            row["summary"] = (
+                f"'{owner}' ran, but result.producers.check_ids does not record "
+                f"'{check_id}' ({prior}) among its returned checks."
+            )
+        else:
+            row["summary"] = (
+                f"result.producers does not record '{owner}' as running, "
+                f"so '{check_id}' ({prior}) is not a completed check."
+            )
+
+    def sort_key(item):
+        index, row = item
+        owner = check_owner(row.get("id"))
+        producer_index = row_order.index(owner) if owner in row_order else len(row_order)
+        declared = declared_check_ids(owner)
+        try:
+            declared_index = declared.index(row.get("id"))
+        except ValueError:
+            declared_index = len(declared)
+        return (producer_index, declared_index, index)
+
+    kept = [row for _, row in sorted(enumerate(kept), key=sort_key)]
+
+    # Image-evidence limits belong to the retained rows: a dropped duplicate or
+    # a conflicting row has no trustworthy details, so the notes are collected
+    # here, after reconciliation, rather than from the pre-reconciliation side
+    # file where a discarded row's limitation would still reach the audit.
+    for row in kept:
+        for detail in row.get("details") or []:
+            if isinstance(detail, str) and detail.startswith(IMAGE_LIMIT_PREFIX):
+                add_limit(inspected, detail)
+
+    if kept or "checks" in result:
+        result["checks"] = kept
 
 def reconcile_producers(result):
     """Validate result.producers and demote checks that did not run.
@@ -365,18 +1615,7 @@ def reconcile_producers(result):
             )
 
     ran_ids = set(ran_producer_ids(producers))
-    for check in checks(result):
-        check_id = check.get("id")
-        if not isinstance(check_id, str) or not check_id or check_id in ran_ids:
-            continue
-        if check.get("status") == "could-not-verify":
-            continue
-        prior = str(check.get("status") or "missing")
-        check["status"] = "could-not-verify"
-        check["summary"] = (
-            f"result.producers does not record '{check_id}' as running, "
-            f"so the reported status ({prior}) is not a completed check."
-        )
+    reconcile_readiness_checks(result, producers, ran_ids, inspected)
     if inspected:
         result["inspected"] = inspected
     elif "inspected" in result:
@@ -461,20 +1700,22 @@ def cap_confidence(result):
     result["confidence"] = {"level": floor, "why": (why + " " + limit).strip()}
     return result
 
-def protected_path_todo(listed):
-    return f"A human must approve this protected-path change: {listed}"
+PROTECTED_PATH_TODO_PREFIX = "A human must approve this protected-path change:"
 
-# Sticky ## TODO category ids → plain-text labels (not markdown headers).
-TODO_CATEGORIES = (
-    ("findings", "Findings"),
-    ("checks", "Checks"),
-    ("judgement", "Judgement"),
-    ("nits", "Nits"),
-)
-TODO_CATEGORY_IDS = {cid for cid, _ in TODO_CATEGORIES}
+def protected_path_todo(listed):
+    return f"{PROTECTED_PATH_TODO_PREFIX} {listed}"
+
+# Sticky ## TODO category ids. Only judgement is rendered; the renderer drops
+# the rest by category because their content is already visible above.
+TODO_CATEGORY_IDS = frozenset({"findings", "checks", "judgement", "nits"})
 
 def infer_todo_category(text, result):
-    """Best-effort category for legacy plain-string todo bullets."""
+    """Best-effort category for legacy plain-string todo bullets.
+
+    The renderer keeps only judgement, so a string that restates a finding or
+    a check is classified here and then dropped with the rest of its bucket.
+    Text that matches neither is kept as Judgement so a human action is not
+    lost."""
     if "protected-path" in text.lower():
         return "judgement"
     for check in failed_checks(result):
@@ -494,9 +1735,10 @@ def infer_todo_category(text, result):
             nit_match = True
     if nit_match:
         return "nits"
-    if needs_human(result) or approve_refuse_reason(result):
-        return "judgement"
-    return "findings"
+    # Anything that restates neither a finding nor a check is a human action.
+    # It must stay Judgement: classifying it as Findings would silently drop
+    # the instruction from the rendered TODO.
+    return "judgement"
 
 def normalize_todo_item(item, result):
     if isinstance(item, str):
@@ -543,6 +1785,34 @@ def append_todo(result, item, category="judgement"):
     else:
         todos.append(normalized)
     result["todo"] = todos
+
+def apply_readiness_todos(result):
+    """Judgement TODOs for reconciled could-not-verify readiness checks.
+
+    Backfilled (declared but unreturned), deduplicated and run-accounting
+    demoted rows only exist after reconciliation, so these TODOs must be built
+    here rather than in normalize: otherwise a comment verdict driven by
+    could-not-verify rows would ship without a TODO telling the author which
+    checks need manual verification (and a conflicting duplicate would keep a
+    stale failure under Checks). Failed checks are already visible in the
+    Checks table, so they are not restated here."""
+    unverified = [c for c in (result.get("checks") or [])
+                  if isinstance(c, dict) and c.get("status") == "could-not-verify"]
+    labels = [dimension_label(c.get("id") or "") or c.get("id") or "check"
+              for c in unverified]
+    for check, label in zip(unverified, labels):
+        # Two checks may share a label (the validator only requires it to be
+        # non-empty), and the judgement dedupe keeps the first bullet per text.
+        # Name the id on a colliding label so no check loses its manual task.
+        name = f"{label} ({check.get('id') or label})" if labels.count(label) > 1 else label
+        # Do not embed the check summary: the Checks table already shows it,
+        # and render_todo_section would strip a restated summary from the
+        # Judgement bullet, leaving only "Verify … by hand".
+        append_todo(result, {
+            "category": "judgement",
+            "text": f"Verify {name} by hand.",
+        })
+    return result
 
 def apply_host_todos(result):
     """Host-owned todos that the agent cannot know (protected-path gate)."""
@@ -643,11 +1913,10 @@ def augment_inspected(result):
     return result
 
 def group_findings(findings):
-    order = ["critical", "high", "medium", "low", "info"]
-    grouped = {s: [] for s in order}
+    grouped = {s: [] for s in SEVERITY_ORDER}
     for f in findings:
         grouped.setdefault(f.get("severity") or "info", []).append(f)
-    return [(s, grouped[s]) for s in order if grouped.get(s)]
+    return [(s, grouped[s]) for s in SEVERITY_ORDER if grouped.get(s)]
 
 def suppress_mentions(text):
     """Keep agent prose from turning @words into GitHub mentions/links."""
@@ -775,6 +2044,17 @@ def prose_bullet_lines(items):
         lines.extend(f"  {cont}" if cont.strip() else "" for cont in rest)
     return lines
 
+def diagnostic_check_id(value):
+    """An untrusted check id for a host diagnostic, as one literal code span.
+
+    Ids come from the registry or the model. A bare URL would autolink and
+    bracketed text would become a link, so the value renders as inline code;
+    backticks are neutralized so it cannot break out of the span, and
+    whitespace is flattened to keep it on one line."""
+    flat = " ".join(str(value or "").split()).replace("`", "'")
+    return f"`{flat}`"
+
+
 def label_text(text):
     """Registry label or id as literal Markdown.
 
@@ -857,15 +2137,22 @@ def author_wait_detail(result):
     bits = []
     if count:
         noun = "finding" if count == 1 else "findings"
-        bits.append(f"{count} blocking {noun}")
+        bits.append(f"{count} gating {noun}")
     if failed:
         n = len(failed)
         noun = "readiness check" if n == 1 else "readiness checks"
         bits.append(f"{n} failed {noun}")
-    listed = " and ".join(bits) if bits else "blocking issues"
+    listed = " and ".join(bits) if bits else "gating issues"
     return f"{listed} before the agent bar can clear. Human still finalizes."
 
 STATUS_MARK = {"pass": "✅", "warning": "🟡", "fail": "❌", "not-applicable": "➖", "could-not-verify": "❔"}
+# Display text for a check status. The result keeps the machine value; only the
+# sticky shortens it.
+STATUS_LABEL = {"not-applicable": "N/A"}
+
+def status_text(status):
+    return STATUS_LABEL.get(status, status)
+
 ACTION_MARK = {"approve": "✅", "comment": "💬", "request-changes": "🔴", "reject": "⛔", "failure": "❌"}
 
 def mark(table, key, default=""):
@@ -1153,14 +2440,27 @@ def findings_result(name, result):
     return "No findings."
 
 def check_result(name, review_checks):
-    for check in review_checks:
-        if isinstance(check, dict) and check.get("id") == name:
-            status = clean(check.get("status") or "")
-            summary = clean(check.get("summary") or "")
-            if status and summary:
-                return f"{status} — {summary}"
-            return status or summary or "No check result."
-    return "No check result."
+    """Producers Result for a check row: the whole-producer outcome.
+
+    One row keeps the historical 'status — summary'. Several rows collapse to
+    per-status counts; the Checks table carries the per-aspect detail."""
+    mine = [c for c in producer_checks(name, review_checks) if isinstance(c, dict)]
+    if not mine:
+        return "No check result."
+    if len(mine) == 1:
+        status = clean(mine[0].get("status") or "")
+        summary = clean(mine[0].get("summary") or "")
+        if status and summary:
+            return f"{status_text(status)} — {summary}"
+        return status_text(status) or summary or "No check result."
+    counts = {}
+    for check in mine:
+        status = clean(check.get("status") or "missing")
+        counts[status] = counts.get(status, 0) + 1
+    order = ["fail", "could-not-verify", "warning", "pass", "not-applicable"]
+    parts = [f"{counts.pop(status)} {status_text(status)}" for status in order if status in counts]
+    parts.extend(f"{counts[status]} {status_text(status)}" for status in sorted(counts))
+    return f"{len(mine)} checks: " + ", ".join(parts)
 
 def signal_result(dim_id, result):
     entry = DIMENSION_REGISTRY.get(dim_id) or {}
@@ -1302,7 +2602,7 @@ def status_headline(result, action):
         count = len(human_judgment_findings(result))
         noun = "finding" if count == 1 else "findings"
         return (f"{mark(ACTION_MARK, action)} **Needs human judgment** — "
-                f"{count} non-blocking {noun}. Human still finalizes.")
+                f"{count} non-gating {noun}. Human still finalizes.")
     if action == "comment" and needs_human(result):
         return f"{mark(ACTION_MARK, action)} **Needs human judgment.**"
     if action == "comment":
@@ -1313,7 +2613,7 @@ def status_headline(result, action):
         if refuse == "confidence":
             return (f"{mark(ACTION_MARK, action)} **Cannot approve** — low confidence. "
                     f"Human still finalizes.")
-        return f"{mark(ACTION_MARK, action)} **Advisory** — no blocking findings. Human still finalizes."
+        return f"{mark(ACTION_MARK, action)} **Advisory** — no gating findings. Human still finalizes."
     if action == "approve":
         return f"{mark(ACTION_MARK, action)} **Agent bar cleared for this head.** Human still finalizes."
     if action == "reject":
@@ -1345,23 +2645,141 @@ def render_checks_table(result):
     for check in rows:
         status = check.get("status") or ""
         lines.append(
-            f"| {table_cell(result_label(check.get('id')))} | {mark(STATUS_MARK, status)} {table_cell(status)} "
+            f"| {table_cell(result_label(check.get('id')))} | {mark(STATUS_MARK, status)} {table_cell(status_text(status))} "
             f"| {check_details_cell(check)} |")
     return lines
 
-def render_todo_section(result):
-    todos = todo_items(result)
-    if not todos:
-        return []
-    by_category = {cid: [] for cid, _ in TODO_CATEGORIES}
-    for item in todos:
-        by_category[item["category"]].append(item["text"])
-    lines = ["", "## TODO"]
-    for cid, label in TODO_CATEGORIES:
-        items = by_category[cid]
-        if not items:
+def todo_finding_buckets(result):
+    """Gating and non-gating findings, for the TODO summary lines.
+
+    Computed from result.findings — the same list the ### {Severity} (N)
+    headings render — so the counts cannot drift from the sections above.
+    A protected-path finding stays in the bucket its severity names; its
+    category only changes the verdict, never the count. Justified findings
+    are not in findings[], so both counts exclude them."""
+    gating, non_gating = [], []
+    for finding in result.get("findings") or []:
+        if not isinstance(finding, dict):
             continue
-        lines += ["", label] + [f"- {inline_text(text)}" for text in items]
+        severity = finding.get("severity") or "info"
+        if severity not in SEVERITY_ORDER:
+            # group_findings renders only these exact keys, so neither does
+            # the summary: an unknown severity would otherwise skew a count.
+            continue
+        (gating if severity in POLICY["_blocking_severities"] else non_gating).append(finding)
+    return gating, non_gating
+
+def todo_bucket_line(label, findings):
+    """One count line: bucket size, severity breakdown, suggested fixes."""
+    counts = {}
+    for finding in findings:
+        severity = finding.get("severity") or "info"
+        counts[severity] = counts.get(severity, 0) + 1
+    breakdown = ", ".join(
+        f"{counts[severity]} {severity}"
+        for severity in SEVERITY_ORDER if counts.get(severity)
+    )
+    suggested = sum(1 for finding in findings if str(finding.get("remediation") or "").strip())
+    return f"- **{len(findings)} {label}** ({breakdown}) — {suggested} with a suggested fix"
+
+def _todo_compare(text):
+    return " ".join(clean(text).split()).casefold()
+
+def _protected_path_paths(text):
+    """Paths listed after the protected-path prefix, split on the join comma."""
+    if not text.startswith(PROTECTED_PATH_TODO_PREFIX):
+        return set()
+    listed = text[len(PROTECTED_PATH_TODO_PREFIX):]
+    return {part.strip() for part in listed.split(",") if part.strip()}
+
+def _strip_repeated(text, repeated):
+    """Remove restated finding/check text but keep the human instruction.
+
+    A Judgement bullet often wraps a repeated explanation ("... risk is high.
+    <why>"). Dropping the whole bullet would hide the human decision, so remove
+    only the repeated span. A bullet that is nothing but repetition becomes
+    empty and is dropped by the caller."""
+    residual = text
+    for value in sorted(repeated, key=len, reverse=True):
+        if not value:
+            continue
+        residual = re.sub(re.escape(value), " ", residual, flags=re.IGNORECASE)
+    residual = " ".join(residual.split()).strip(" ,;:\u2014-")
+    if not any(ch.isalnum() for ch in residual):
+        return ""
+    return residual
+
+VERIFY_BY_HAND_RE = re.compile(r"^verify .+ by hand\.$", re.IGNORECASE)
+
+def todo_judgement_texts(result):
+    """Judgement bullets the reader cannot get from the sections above.
+
+    A bullet that repeats a finding description/remediation or a check summary
+    keeps only its remaining human instruction; pure repetition is dropped.
+    Protected-path approvals are host-owned and never deduped away, so they are
+    collected before prose trimming. Notices are merged by path so an earlier
+    partial notice cannot hide a later, more complete one."""
+    repeated = set()
+    for finding in result.get("findings") or []:
+        if not isinstance(finding, dict):
+            continue
+        for key in ("description", "remediation"):
+            value = _todo_compare(finding.get(key))
+            if value:
+                repeated.add(value)
+    for check in checks(result):
+        value = _todo_compare(check.get("summary"))
+        if value:
+            repeated.add(value)
+
+    texts = []
+    seen = set()
+    protected_paths = set()
+    has_protected = False
+    for item in todo_items(result):
+        if item["category"] != "judgement":
+            continue
+        text = item["text"]
+        if text.startswith(PROTECTED_PATH_TODO_PREFIX):
+            has_protected = True
+            protected_paths.update(_protected_path_paths(text))
+            continue
+        if VERIFY_BY_HAND_RE.match(text.strip()):
+            # Host-generated verification instructions name the check a human
+            # must look at. Trimming them against a check summary would shorten
+            # the label ("Verify Test: by hand."), so keep them whole.
+            residual = text.strip()
+        else:
+            residual = _strip_repeated(text, repeated)
+        key = _todo_compare(residual)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        texts.append(residual)
+    if has_protected:
+        listed = ", ".join(sorted(protected_paths))
+        texts.insert(0, protected_path_todo(listed) if listed else PROTECTED_PATH_TODO_PREFIX)
+    return texts
+
+def render_todo_section(result):
+    """Summarize the findings as gating/non-gating counts, not per finding.
+
+    One line per non-empty bucket; zero-count severities are omitted. Only
+    Judgement bullets survive: findings, checks and nits are read off the
+    sections above, and dropping them is category-based, not text-based."""
+    gating, non_gating = todo_finding_buckets(result)
+    judgement = todo_judgement_texts(result)
+    if not gating and not non_gating and not judgement:
+        return []
+    lines = ["", "## TODO"]
+    if gating or non_gating:
+        lines += ["", "Address all **gating** findings. Addressing **non-gating** findings is optional.", ""]
+        if gating:
+            lines.append(todo_bucket_line("gating", gating))
+        if non_gating:
+            lines.append(todo_bucket_line("non-gating", non_gating))
+    if judgement:
+        lines += ["", "Judgement"] + [f"- {inline_text(text)}" for text in judgement]
     return lines
 
 def _pa_status_line(label, record, suffix=""):
@@ -1684,6 +3102,7 @@ previous_md = os.environ.get("REVIEW_PREVIOUS_MARKDOWN", "")
 result = restore_policy_findings(result)
 result = normalize_protected_findings(result)
 result = reconcile_producers(result)
+result = apply_readiness_todos(result)
 result = apply_host_todos(result)
 result = augment_inspected(result)
 result = compute_product_ask_overall(result)
@@ -1698,6 +3117,22 @@ if body:
 json.dump(out, sys.stdout, indent=2)
 sys.stdout.write("\n")
 PY
+}
+
+# Usage: find_personas_file <agent-result.json>
+# Prints the runner's persona manifest path, or nothing. The runner writes it
+# to runDir, which is this script's CWD and two or three levels above the
+# result file.
+find_personas_file() {
+  local result_dir candidate
+  result_dir="$(dirname "$1")"
+  for candidate in "${FULLSEND_PERSONAS_FILE:-}" personas.json \
+    "${result_dir}/../../personas.json" "${result_dir}/../personas.json"; do
+    if [[ -n "${candidate}" && -f "${candidate}" ]]; then
+      printf '%s' "${candidate}"
+      return 0
+    fi
+  done
 }
 
 # Fullsend v0.39.0 has no switch for summary-only review findings. Its CLI
@@ -1718,8 +3153,17 @@ prepare_summary_only_result() {
 #
 # From fullsend-ai/agents scripts/post-review.src.sh
 # @ ce2eedd097dcccf17e29f4a7cd337ec4d95d7194. Local changes:
-#   - The allowed categories are the registry rows' `categories`, not a fixed
-#     list, so ODH dimensions project too.
+#   - The allowed categories are the reviewer rows' `categories` in the
+#     registry, limited to scripts/stock/review-categories.json when that file
+#     exists, so the stock pre-script accepts every projected finding.
+#   - Findings only a host adapter produced (CodeRabbit) are left out,
+#     whether they carry the adapter's category or a reviewer category the
+#     relay gave them. The stock pre-script rejects a marker holding a
+#     category it does not know, and the adapter reports them again on
+#     every run.
+#   - Each finding carries `id`, `actionable` and `dimension` when the result
+#     has them, and the marker carries the posted `action`, in the layout the
+#     stock scripts write. Dispositions are not written.
 #   - A findings row that result.producers records as dispatched but not
 #     returned counts as a failed dimension, because the agent may already
 #     have dropped its info-tier failure finding.
@@ -1736,15 +3180,26 @@ prepare_summary_only_result() {
 append_prior_findings_projection() {
   local result_file="$1" unfiltered_file="$2"
   local registry="${FULLSEND_CONFIG_DIR:-}/dimensions.json"
+  local stock_categories="${FULLSEND_CONFIG_DIR:-}/scripts/stock/review-categories.json"
   local projection="" marker encoded
+  [[ -f "${stock_categories}" ]] || stock_categories=/dev/null
   if [[ -f "${registry}" && -f "${unfiltered_file}" ]]; then
-    projection="$(jq -c --slurpfile unfiltered "${unfiltered_file}" --slurpfile registry "${registry}" '
+    projection="$(jq -c --slurpfile unfiltered "${unfiltered_file}" --slurpfile registry "${registry}" \
+      --slurpfile stock "${stock_categories}" '
+      def host_category:
+        IN($registry[0].dimensions[] | select(.kind == "cli-adapter") | .categories[]?);
       def allowed_category:
-        IN($registry[0].dimensions[].categories[]?);
+        IN($registry[0].dimensions[] | select(.kind != "cli-adapter") | .categories[]?)
+        and (($stock | length) == 0 or (($stock[0] | type) == "array" and IN($stock[0][])));
       def safe_path:
         type == "string" and length > 0 and . != "N/A" and
         test("^[ -~]+$") and
         (test("(^/|/$|//|(^|/)\\.\\.?(/|$)|[\\\\\\r\\n<>])") | not);
+      # A finding only host adapters produced, whatever category the relay
+      # gave it.
+      def adapter_only:
+        [(.dimension // "") | split(",")[] | gsub("^\\s+|\\s+$"; "") | select(length > 0)]
+        | length > 0 and all(.[]; IN($registry[0].dimensions[] | select(.kind == "cli-adapter") | .id));
       def non_dimensional_category:
         type == "string" and IN(
           "protected-path", "provenance-warning", "scope-authorization-implicit"
@@ -1756,7 +3211,7 @@ append_prior_findings_projection() {
       def projectable:
         (.category | type == "string" and allowed_category) and (.file == "N/A" or (.file | safe_path));
       (.findings // []) as $findings
-      | ($findings | map(select(non_dimensional_finding | not))) as $dimension_findings
+      | ($findings | map(select((non_dimensional_finding or (.category | host_category) or adapter_only) | not))) as $dimension_findings
       | [$registry[0].dimensions[]
           | select(.kind != "cli-adapter" and ((.output // "findings") == "findings"))
           | .id] as $findings_rows
@@ -1775,12 +3230,20 @@ append_prior_findings_projection() {
           and ($dimension_failed | not) then
           {
             version: 2,
+            action,
             findings: [
               $dimension_findings[]
               | {severity, category, file: (if .file == "N/A" then null else .file end)}
-                + (if (.line | type) == "number" then {line} else {} end)
+                + (if (.id | type == "string" and test("^f_[A-Za-z0-9]+$")) then {id} else {} end)
+                + (if (.line | type == "number" and . > 0 and floor == .) then {line} else {} end)
+                + (if (.actionable | type) == "boolean" then {actionable} else {} end)
+                + (if (.dimension | type == "string" and test("^[a-z0-9][a-z0-9-]{0,63}$")) then {dimension} else {} end)
             ]
           }
+          # The stock pre-script rejects a marker with a repeated id.
+          | .findings |= reduce .[] as $f ([];
+              . as $seen
+              | . + [if ($f.id != null and any($seen[]; .id == $f.id)) then $f | del(.id) else $f end])
         else empty
         end
     ' "${result_file}")" || {
@@ -1788,8 +3251,9 @@ append_prior_findings_projection() {
       projection=""
     }
   fi
-  # Nothing to project: still write a marker, one whose payload pre-review.sh
-  # rejects, so the comment never lacks the single marker it is checked for.
+  # Nothing to project: still write a marker, one whose payload the stock
+  # pre-script rejects, so the next run is a full first review and text in the
+  # body can never stand in for a marker the host did not write.
   [[ -n "${projection}" ]] || projection='{"version":2,"withheld":true}'
   encoded="$(printf '%s' "${projection}" | base64 | tr -d '\n')"
   marker="<!-- fullsend:review-findings-v2:${encoded} -->"
@@ -1823,14 +3287,23 @@ pr_file_list_incomplete() {
 }
 
 run_self_test() {
+  # Current-mode fixtures must not inherit a legacy replay opt-in; the legacy
+  # fixtures set it inside legacy_transform.
+  unset FULLSEND_LEGACY_SINGLE_CHECK
   local fail=0 tmp
   tmp=$(mktemp -d)
   cleanup_self_test() { rm -rf "${tmp}"; }
   trap cleanup_self_test EXIT
 
+  # The visible ## TODO block, without the collapsed review details.
+  todo_of() {
+    awk '/^## TODO$/{p=1;next} /^## |^<details>/{p=0} p' <<<"$1"
+  }
+
   # Every adapter credential the registry names reaches this script through
   # env.runner, so the unset line at the top must list it. Only the top-level
   # env.runner mapping counts: a mention elsewhere in the harness does not.
+  # The workflow hands them over in one secret (FULLSEND_GITHUB_RUNNER_SECRETS).
   local cred_name unset_line runner_env shim missing_creds=""
   shim="${POST_REVIEW_SCRIPT_DIR}/../../.github/workflows/fullsend.yaml"
   unset_line="$(grep -m1 -E '^unset CODERABBIT_API_KEY' "${POST_REVIEW_SCRIPT_DIR}/post-review.sh")"
@@ -1843,14 +3316,14 @@ run_self_test() {
     [[ -n "${cred_name}" ]] || continue
     if [[ " ${unset_line#unset } " != *" ${cred_name} "* ]] \
       || ! grep -qxF "    ${cred_name}: \"\${${cred_name}}\"" <<<"${runner_env}" \
-      || { [[ -f "${shim}" ]] && ! grep -qF "toJSON(secrets.${cred_name}) || '\"odh-adapter-credential-unset\"'" "${shim}"; }; then
+      || { [[ -f "${shim}" ]] && ! grep -qF 'FULLSEND_GITHUB_RUNNER_SECRETS: ${{ secrets.FULLSEND_GITHUB_RUNNER_SECRETS }}' "${shim}"; }; then
       missing_creds+=" ${cred_name}"
     fi
   done < <(jq -r '[.dimensions[] | select(.kind == "cli-adapter") | .host.credentials // {}
     | .url_env, .username_env, .token_env | select(type == "string" and . != "")] | unique[]' \
     "${POST_REVIEW_SCRIPT_DIR}/../dimensions.json")
   if [[ -z "${unset_line}" || -n "${missing_creds}" ]]; then
-    echo "FAIL adapter credentials: not unset here, not in env.runner, or no shim placeholder:${missing_creds:- (no unset line)}" >&2
+    echo "FAIL adapter credentials: not unset here, not in env.runner, or the workflow does not pass the runner secrets:${missing_creds:- (no unset line)}" >&2
     fail=1
   else
     echo "PASS adapter credentials are unset before any child"
@@ -1887,10 +3360,21 @@ run_self_test() {
     echo "PASS GITHUB_WORKSPACE-relative FULLSEND_DIR resolves to ${resolved_via_workspace}"
   fi
 
+  # Legacy replay: the host opts into the pre-multi-check single-row contract
+  # through the environment, never through model-authored result fields. Only
+  # fixtures that intentionally exercise that old shape use it.
+  legacy_transform() {
+    ( export FULLSEND_LEGACY_SINGLE_CHECK=1; transform_review_result "$1" )
+  }
+
   render_fixture() {
-    local name="$1" want_action="$2" json="$3" body
+    local name="$1" want_action="$2" json="$3" mode="${4:-current}" body
     printf '%s' "${json}" > "${tmp}/${name}.json"
-    transform_review_result "${tmp}/${name}.json" > "${tmp}/${name}-out.json"
+    if [[ "${mode}" == "legacy" ]]; then
+      legacy_transform "${tmp}/${name}.json" > "${tmp}/${name}-out.json"
+    else
+      transform_review_result "${tmp}/${name}.json" > "${tmp}/${name}-out.json"
+    fi
     if [[ "$(jq -r .action "${tmp}/${name}-out.json")" != "${want_action}" ]]; then
       echo "FAIL ${name}: expected action=${want_action}" >&2
       fail=1
@@ -2292,11 +3776,12 @@ JSON
   # Gate matrix: below-bar findings defer to a human instead of blocking.
   render_fixture judgment-findings comment "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"style-conventions\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Naming drift.\",\"why\":\"Public export renamed without alias.\",\"remediation\":\"Rename the export or add an alias.\"}],\"todo\":[{\"category\":\"findings\",\"text\":\"Rename the export or add an alias.\"}],\"product_ask\":{\"status\":\"none\"}}"
   body=$(jq -r .body "${tmp}/judgment-findings-out.json")
-  if ! grep -Fq '**Needs human judgment** — 1 non-blocking finding.' <<<"${body}" ||
+  if ! grep -Fq '**Needs human judgment** — 1 non-gating finding.' <<<"${body}" ||
      ! grep -q '### Medium (1)' <<<"${body}" ||
      ! grep -q '## TODO' <<<"${body}" ||
-     ! grep -Fxq 'Findings' <<<"${body}"; then
-    echo "FAIL judgment-findings: status, severity group, or TODO missing" >&2
+     ! grep -Fq -- '- **1 non-gating** (1 medium) — 1 with a suggested fix' <<<"${body}" ||
+     grep -Fxq 'Findings' <<<"${body}"; then
+    echo "FAIL judgment-findings: status, severity group, or TODO counts missing" >&2
     fail=1
   else
     echo "PASS below-bar review yields comment/needs-human and keeps the finding visible"
@@ -2306,7 +3791,7 @@ JSON
   render_fixture blocking-plus-judgment request-changes "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"style-conventions\",\"file\":\"a.ts\",\"description\":\"Naming drift.\",\"why\":\"Export renamed.\"},{\"severity\":\"high\",\"category\":\"logic-error\",\"file\":\"b.ts\",\"line\":4,\"description\":\"Crash.\",\"why\":\"Null dereference.\",\"remediation\":\"Guard the value.\"}],\"product_ask\":{\"status\":\"none\"}}"
 
   # A failed readiness check still blocks when a judgment finding is present.
-  render_fixture judgment-plus-check request-changes "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"style-conventions\",\"file\":\"a.ts\",\"description\":\"Naming drift.\",\"why\":\"Export renamed.\"}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem missing.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}},\"product_ask\":{\"status\":\"none\"}}"
+  render_fixture judgment-plus-check request-changes "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"style-conventions\",\"file\":\"a.ts\",\"description\":\"Naming drift.\",\"why\":\"Export renamed.\"}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem missing.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}},\"product_ask\":{\"status\":\"none\"}}" legacy
 
   # low/info may ride with approve.
   render_fixture low-rides-approve approve "{${common},\"findings\":[{\"severity\":\"low\",\"category\":\"style-conventions\",\"file\":\"a.ts\",\"description\":\"Minor naming nit.\",\"actionable\":true}],\"product_ask\":{\"status\":\"none\"}}"
@@ -2338,7 +3823,7 @@ JSON
   b_anchor="$(diff_anchor b.ts)"
 
   body=$(jq -r .body "${tmp}/request-changes-out.json")
-  if ! grep -Fq '**Waiting on author** — 1 blocking finding' <<<"${body}" ||
+  if ! grep -Fq '**Waiting on author** — 1 gating finding' <<<"${body}" ||
      ! grep -Fq "[a.ts:12](https://github.com/o/r/pull/1/changes#diff-${a_anchor}R12)" <<<"${body}" ||
      grep -Fq '/blob/' <<<"${body}"; then
     echo "FAIL request-changes: status count or PR Files-changed link missing" >&2
@@ -2389,8 +3874,9 @@ JSON
     echo "PASS approve omits findings section"
   fi
 
-  printf '%s' "{${common},\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"warning\",\"summary\":\"No targeted tests were changed.\",\"details\":[\"PR body explains manual verification only.\",\"Second detail line.\"]}],\"todo\":[{\"category\":\"findings\",\"text\":\"Confirm the manual verification note is enough.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/structured.json"
-  transform_review_result "${tmp}/structured.json" > "${tmp}/structured-out.json"
+  printf '%s' "{${common},\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"warning\",\"summary\":\"No targeted tests were changed.\",\"details\":[\"PR body explains manual verification only.\",\"Second detail line.\"]}],\"todo\":[{\"category\":\"judgement\",\"text\":\"Confirm the manual verification note is enough.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/structured.json"
+  legacy_transform "${tmp}/structured.json" > "${tmp}/structured-out.json"
+
   body=$(jq -r .body "${tmp}/structured-out.json")
   if [[ "$(jq -r .action "${tmp}/structured-out.json")" != "approve" ]] ||
      ! grep -q '### Checks' <<<"${body}" ||
@@ -2398,7 +3884,7 @@ JSON
      ! grep -q 'Test impact' <<<"${body}" ||
      ! grep -Fq 'No targeted tests were changed.<br><br>PR body explains manual verification only.<br><br>Second detail line.' <<<"${body}" ||
      ! grep -q '## TODO' <<<"${body}" ||
-     ! grep -Fxq 'Findings' <<<"${body}" ||
+     ! grep -Fxq 'Judgement' <<<"${body}" ||
      grep -q '### Verification' <<<"${body}" ||
      grep -q '### Jira acceptance criteria' <<<"${body}" ||
      grep -q '### Readiness checks' <<<"${body}"; then
@@ -2418,39 +3904,114 @@ JSON
     fi
   fi
 
-  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Service name mismatch.\",\"why\":\"Config disagrees with the Service manifest.\",\"remediation\":\"Align the service name with the manifest.\"},{\"severity\":\"low\",\"category\":\"style-conventions\",\"file\":\"b.ts\",\"description\":\"Minor naming nit.\",\"actionable\":true}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"todo\":[{\"category\":\"findings\",\"text\":\"Align the service name with the manifest.\"},{\"category\":\"checks\",\"text\":\"Problem section is empty.\"},{\"category\":\"judgement\",\"text\":\"Obtain human approval for the protected-path change.\"},{\"category\":\"nits\",\"text\":\"Minor naming nit.\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-cats.json"
-  transform_review_result "${tmp}/todo-cats.json" > "${tmp}/todo-cats-out.json"
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Service name mismatch.\",\"why\":\"Config disagrees with the Service manifest.\",\"remediation\":\"Align the service name with the manifest.\"},{\"severity\":\"low\",\"category\":\"style-conventions\",\"file\":\"b.ts\",\"description\":\"Minor naming nit.\",\"actionable\":true}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"todo\":[{\"category\":\"findings\",\"text\":\"Align the service name with the manifest.\"},{\"category\":\"checks\",\"text\":\"Problem section is empty.\"},{\"category\":\"judgement\",\"text\":\"Obtain human approval for the protected-path change.\"},{\"category\":\"nits\",\"text\":\"Minor naming nit.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}},\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-cats.json"
+  legacy_transform "${tmp}/todo-cats.json" > "${tmp}/todo-cats-out.json"
   body=$(jq -r .body "${tmp}/todo-cats-out.json")
-  # Category labels live under ## TODO as plain text (not ## / ### headings).
-  todo_block=$(awk '/^## TODO$/{p=1;next} /^## /{p=0} p' <<<"${body}")
-  findings_label=$(grep -n '^Findings$' <<<"${todo_block}" | head -1 | cut -d: -f1)
-  checks_label=$(grep -n '^Checks$' <<<"${todo_block}" | head -1 | cut -d: -f1)
-  human_label=$(grep -n '^Judgement$' <<<"${todo_block}" | head -1 | cut -d: -f1)
-  nits_label=$(grep -n '^Nits$' <<<"${todo_block}" | head -1 | cut -d: -f1)
-  if [[ -z "${findings_label}" || -z "${checks_label}" || -z "${human_label}" || -z "${nits_label}" ||
-        "${findings_label}" -ge "${checks_label}" || "${checks_label}" -ge "${human_label}" ||
-        "${human_label}" -ge "${nits_label}" ]] ||
-     grep -Eq '^#{1,6}[[:space:]]+(Findings|Checks|Judgement|Nits)$' <<<"${todo_block}"; then
-    echo "FAIL todo-cats: categorized TODO labels missing, misordered, or markdown-headed" >&2
+  todo_block=$(todo_of "${body}")
+  # findings, checks and nits are dropped by category; only judgement survives.
+  if [[ "$(grep -c '^- ' <<<"${todo_block}")" -ne 2 ]] ||
+     grep -Fq 'Align the service name with the manifest.' <<<"${todo_block}" ||
+     grep -Fq 'Problem section is empty.' <<<"${todo_block}" ||
+     grep -Fq 'Minor naming nit.' <<<"${todo_block}" ||
+     grep -Eq '^#{1,6}[[:space:]]+(Findings|Checks|Judgement|Nits)$' <<<"${todo_block}" ||
+     ! grep -Fxq 'Judgement' <<<"${todo_block}" ||
+     ! grep -Fq -- '- **2 non-gating** (1 medium, 1 low) — 1 with a suggested fix' <<<"${todo_block}" ||
+     ! grep -Fxq -- '- Obtain human approval for the protected-path change.' <<<"${todo_block}"; then
+    echo "FAIL todo-cats: only judgement survives and the counts come from findings" >&2
     fail=1
   else
-    echo "PASS categorized TODO labels render as plain text in recipe order"
+    echo "PASS todo[] categories findings/checks/nits are dropped; only judgement survives"
   fi
 
-  # Legacy string TODO matching both a nit (listed first) and a blocker
-  # remediation must categorize as Findings, not Nits.
-  printf '%s' "{${common},\"findings\":[{\"severity\":\"low\",\"category\":\"style-conventions\",\"file\":\"b.ts\",\"description\":\"Align the service name with the manifest.\",\"actionable\":true},{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Service name mismatch.\",\"why\":\"Config disagrees with the Service manifest.\",\"remediation\":\"Align the service name with the manifest.\"}],\"todo\":[\"Align the service name with the manifest.\"],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-infer-order.json"
-  transform_review_result "${tmp}/todo-infer-order.json" > "${tmp}/todo-infer-order-out.json"
-  todo_block=$(awk '/^## TODO$/{p=1;next} /^## /{p=0} p' <<<"$(jq -r .body "${tmp}/todo-infer-order-out.json")")
-  if ! grep -Fxq 'Findings' <<<"${todo_block}" || grep -Fxq 'Nits' <<<"${todo_block}"; then
-    echo "FAIL todo-infer-order: sticky must show Findings, not Nits, when blocker matches first" >&2
+  # A legacy plain-string TODO that restates a finding is dropped, not
+  # re-categorized: the renderer filters by category, never by text.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"line\":1,\"description\":\"Service name mismatch.\",\"why\":\"Config disagrees with the Service manifest.\",\"remediation\":\"Align the service name with the manifest.\"}],\"todo\":[\"Align the service name with the manifest.\"],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-legacy.json"
+  transform_review_result "${tmp}/todo-legacy.json" > "${tmp}/todo-legacy-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-legacy-out.json")")
+  if grep -Fq 'Align the service name with the manifest.' <<<"${todo_block}" ||
+     ! grep -Fq -- '- **1 non-gating** (1 medium) — 1 with a suggested fix' <<<"${todo_block}"; then
+    echo "FAIL todo-legacy: a restating legacy todo reached the sticky" >&2
     fail=1
   else
-    echo "PASS legacy string TODO prefers blocking match over earlier nit"
+    echo "PASS legacy string TODO restating a finding is not rendered"
+  fi
+
+  # A gating finding without a remediation reports zero suggested fixes.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"high\",\"category\":\"logic-error\",\"file\":\"a.ts\",\"line\":2,\"description\":\"Crash on empty input.\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-no-fix.json"
+  transform_review_result "${tmp}/todo-no-fix.json" > "${tmp}/todo-no-fix-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-no-fix-out.json")")
+  if ! grep -Fxq -- '- **1 gating** (1 high) — 0 with a suggested fix' <<<"${todo_block}" ||
+     grep -Fq -- '- **0 gating**' <<<"${todo_block}"; then
+    echo "FAIL todo-no-fix: a gating finding without remediation must report 0 suggested fixes" >&2
+    fail=1
+  else
+    echo "PASS gating finding without remediation reports 0 with a suggested fix"
+  fi
+
+  # #10847 shape: 16 findings (1 high, 6 medium, 9 low) and a TODO of 18
+  # per-finding bullets. Two count lines, no per-finding bullets.
+  python3 - "${tmp}/todo-10847.json" "${common}" <<'FIXTURE'
+import json, sys
+path, common = sys.argv[1], json.loads("{%s}" % sys.argv[2])
+findings = [{"severity": "high", "category": "logic-error", "file": "a.ts", "line": 1,
+             "description": "High finding.", "remediation": "Fix the high finding."}]
+findings += [{"severity": "medium", "category": "edge-case", "file": "m%s.ts" % i,
+              "description": "Medium finding %d." % i,
+              **({"remediation": "Fix medium %d." % i} if i < 6 else {})}
+             for i in range(6)]
+findings += [{"severity": "low", "category": "naming-convention", "file": "l%s.ts" % i,
+              "description": "Low finding %d." % i, "actionable": True} for i in range(9)]
+todo = [{"category": "findings", "text": "Restates finding %d." % i} for i in range(7)]
+todo += [{"category": "judgement", "text": "Human action %d." % i} for i in range(2)]
+todo += [{"category": "nits", "text": "Restates nit %d." % i} for i in range(9)]
+common.update({"findings": findings, "todo": todo, "product_ask": {"status": "none"}})
+json.dump(common, open(path, "w"))
+FIXTURE
+  transform_review_result "${tmp}/todo-10847.json" > "${tmp}/todo-10847-out.json"
+  body=$(jq -r .body "${tmp}/todo-10847-out.json")
+  todo_block=$(todo_of "${body}")
+  if [[ "$(grep -c '^- ' <<<"${todo_block}")" -ne 4 ]] ||
+     ! grep -Fxq 'Address all **gating** findings. Addressing **non-gating** findings is optional.' <<<"${todo_block}" ||
+     ! grep -Fxq -- '- **1 gating** (1 high) — 1 with a suggested fix' <<<"${todo_block}" ||
+     ! grep -Fxq -- '- **15 non-gating** (6 medium, 9 low) — 6 with a suggested fix' <<<"${todo_block}" ||
+     grep -Fq 'Restates finding' <<<"${todo_block}" ||
+     grep -Fq 'Restates nit' <<<"${todo_block}"; then
+    echo "FAIL todo-10847: expected two count lines and no per-finding bullets" >&2
+    fail=1
+  else
+    echo "PASS #10847-shaped TODO summarizes gating/non-gating instead of restating findings"
+  fi
+
+  # Counts in the TODO must equal the ### {Severity} (N) headings.
+  printf '%s' "${body}" > "${tmp}/todo-counts-body.md"
+  if ! python3 - "${tmp}/todo-counts-body.md" <<'COUNTS'
+import re, sys
+body = open(sys.argv[1], encoding="utf-8").read()
+headings = {m.group(1).lower(): int(m.group(2)) for m in
+            re.finditer(r"^### (Critical|High|Medium|Low|Info) \((\d+)\)$", body, re.M)}
+todo = body.split("## TODO", 1)[1].split("<details", 1)[0] if "## TODO" in body else ""
+counts = {}
+seen = set()
+for line in todo.splitlines():
+    m = re.match(r"- \*\*\d+ (?:non-)?gating\*\* \((.*)\) — \d+ with a suggested fix$", line)
+    if not m:
+        continue
+    for count, severity in re.findall(r"(\d+) (critical|high|medium|low|info)", m.group(1)):
+        assert severity not in seen, "severity appears in both buckets"
+        seen.add(severity)
+        counts[severity] = int(count)
+diff = {k: v for k, v in headings.items() if counts.get(k, 0) != v}
+sys.exit(1 if diff or set(counts) - set(headings) else 0)
+COUNTS
+  then
+    echo "FAIL todo-counts: TODO severity counts do not match the severity headings" >&2
+    fail=1
+  else
+    echo "PASS TODO severity counts match the severity headings"
   fi
 
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/check-fail.json"
-  transform_review_result "${tmp}/check-fail.json" > "${tmp}/check-fail-out.json"
+  legacy_transform "${tmp}/check-fail.json" > "${tmp}/check-fail-out.json"
   if [[ "$(jq -r .action "${tmp}/check-fail-out.json")" != "request-changes" ]] ||
      ! grep -Fq '**Waiting on author** — 1 failed readiness check' <<<"$(jq -r .body "${tmp}/check-fail-out.json")"; then
     echo "FAIL check-fail: failed readiness check must request changes" >&2
@@ -2460,13 +4021,351 @@ JSON
   fi
 
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"could-not-verify\",\"summary\":\"CI host context was unavailable.\"}],\"todo\":[{\"category\":\"judgement\",\"text\":\"Re-run when CI context is available.\"}]}" > "${tmp}/check-cnv.json"
-  transform_review_result "${tmp}/check-cnv.json" > "${tmp}/check-cnv-out.json"
+  legacy_transform "${tmp}/check-cnv.json" > "${tmp}/check-cnv-out.json"
   if [[ "$(jq -r .action "${tmp}/check-cnv-out.json")" != "comment" ]] ||
      ! grep -Fq '**Needs human judgment.**' <<<"$(jq -r .body "${tmp}/check-cnv-out.json")"; then
     echo "FAIL check-cnv: could-not-verify must refuse approve and need a human" >&2
     fail=1
   else
     echo "PASS could-not-verify check needs a human"
+  fi
+
+  # One check:* producer may return one check per declared sub-dimension.
+  # Each renders as its own row, in registry declaration order, and the
+  # dispatched producer id alone keeps them from being floored.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"not-applicable\",\"summary\":\"No tests to tier.\"},{\"id\":\"test-impact-visual\",\"status\":\"not-applicable\",\"summary\":\"No visual delta: the rendered text is pinned by an exact-string assertion.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check.json"
+  transform_review_result "${tmp}/multi-check.json" > "${tmp}/multi-check-out.json"
+  body=$(jq -r .body "${tmp}/multi-check-out.json")
+  if ! jq -e '.action == "approve" and (.checks | map(.id)) == ["test-impact-automation","test-impact-efficiency","test-impact-evidence","test-impact-visual"] and (.checks | all(.status != "could-not-verify"))' "${tmp}/multi-check-out.json" >/dev/null; then
+    echo "FAIL multi-check: expecting approve, declared order, no demotion" >&2
+    fail=1
+  elif ! grep -qE '^\| Test: Automation \| ✅ pass \|' <<<"${body}" ||
+       ! grep -qE '^\| Test: Efficiency \| ➖ N/A \|' <<<"${body}" ||
+       ! grep -qE '^\| Test: Evidence depth \| ✅ pass \|' <<<"${body}" ||
+       ! grep -qE '^\| Test: Visual evidence \| ➖ N/A \|' <<<"${body}"; then
+    echo "FAIL multi-check: one labelled row per aspect was not rendered" >&2
+    fail=1
+  elif grep -q '^## TODO' <<<"${body}" ||
+       ! jq -e '(.todo // []) | length == 0' "${tmp}/multi-check-out.json" >/dev/null; then
+    echo "FAIL multi-check: not-applicable rows must not become TODO noise" >&2
+    fail=1
+  else
+    echo "PASS multi-check producer renders one labelled row per aspect"
+  fi
+
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"fail\",\"summary\":\"Heavy Cypress use with no unit test.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the changed surface.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-fail.json"
+  transform_review_result "${tmp}/multi-check-fail.json" > "${tmp}/multi-check-fail-out.json"
+  body=$(jq -r .body "${tmp}/multi-check-fail-out.json")
+  if [[ "$(jq -r .action "${tmp}/multi-check-fail-out.json")" != "request-changes" ]] ||
+     ! grep -Fq '1 failed readiness check' <<<"${body}" ||
+     ! grep -qE '^\| Test: Efficiency \| ❌ fail \|' <<<"${body}"; then
+    echo "FAIL multi-check-fail: a failing sub-check must request changes" >&2
+    fail=1
+  else
+    echo "PASS a failing sub-check requests changes"
+  fi
+
+  # The visual aspect carries its own status: an artifact that does not show the
+  # change fails Visual and requests changes, independent of the other aspects.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-visual\",\"status\":\"fail\",\"summary\":\"Screenshot attached, but it shows the old layout rather than the change.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-visual-fail.json"
+  transform_review_result "${tmp}/multi-check-visual-fail.json" > "${tmp}/multi-check-visual-fail-out.json"
+  if [[ "$(jq -r .action "${tmp}/multi-check-visual-fail-out.json")" != "request-changes" ]] ||
+     ! grep -qE '^\| Test: Visual evidence \| ❌ fail \|' <<<"$(jq -r .body "${tmp}/multi-check-visual-fail-out.json")"; then
+    echo "FAIL multi-check-visual-fail: a failing visual row must request changes" >&2
+    fail=1
+  else
+    echo "PASS a failing visual row requests changes"
+  fi
+
+  # A producer that omits a declared check is incomplete: the missing rows are
+  # floored to could-not-verify rather than silently passing.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-subset.json"
+  transform_review_result "${tmp}/multi-check-subset.json" > "${tmp}/multi-check-subset-out.json"
+  if ! jq -e '.action == "comment" and .confidence.level == "medium" and ([.checks[] | select(.id == "test-impact-efficiency") | .status] == ["could-not-verify"]) and ([.checks[] | select(.id == "test-impact-evidence") | .status] == ["could-not-verify"]) and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["pass"])' "${tmp}/multi-check-subset-out.json" >/dev/null; then
+    echo "FAIL multi-check-subset: an omitted declared check must floor to could-not-verify and cap confidence" >&2
+    fail=1
+  elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("Test: Efficiency"))' "${tmp}/multi-check-subset-out.json" >/dev/null; then
+    echo "FAIL multi-check-subset: the missing sub-check was not recorded in inspected" >&2
+    fail=1
+  else
+    echo "PASS an omitted declared check is floored, recorded, and caps confidence"
+  fi
+
+  # A producer that ran but whose ledger omits a declared check it did report is
+  # a missing check record, not an unrun producer: the Producers table shows it ran.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-missing-record.json"
+  transform_review_result "${tmp}/multi-check-missing-record.json" > "${tmp}/multi-check-missing-record-out.json"
+  if ! jq -e '([.checks[] | select(.id == "test-impact-efficiency") | .summary] | first) | contains("ran, but") and contains("check_ids") and (contains("does not record '"'"'test-impact-review'"'"' as running") | not)' "${tmp}/multi-check-missing-record-out.json" >/dev/null; then
+    echo "FAIL multi-check-missing-record: a producer that ran must be reported as missing its check record, not as unrun" >&2
+    fail=1
+  else
+    echo "PASS a missing check record from a producer that ran is reported as such"
+  fi
+
+  # An id no producer declares is a producer-side schema failure, not an extra
+  # row: drop it (recording the limit) and floor the declared checks it left
+  # unreturned, so it cannot approve.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-made-up\",\"status\":\"pass\",\"summary\":\"Looks fine to me.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-made-up\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-unknown.json"
+  transform_review_result "${tmp}/multi-check-unknown.json" > "${tmp}/multi-check-unknown-out.json"
+  if ! jq -e '.action == "comment" and (.checks | length) == 4 and ([.checks[].status] | unique) == ["could-not-verify"] and (([.checks[].id] | index("test-impact-made-up")) == null)' "${tmp}/multi-check-unknown-out.json" >/dev/null; then
+    echo "FAIL multi-check-unknown: an undeclared sub-check id must be dropped, not rendered" >&2
+    fail=1
+  elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("test-impact-made-up"))' "${tmp}/multi-check-unknown-out.json" >/dev/null; then
+    echo "FAIL multi-check-unknown: the undeclared id was not recorded as a limit" >&2
+    fail=1
+  else
+    echo "PASS an undeclared sub-check id is dropped and recorded"
+  fi
+
+  # A producer that declares sub-checks cannot fall back to a rolled-up
+  # producer-id row once the ledger records sub-check ids. That is an
+  # incomplete current result, not the legacy single row.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"pass\",\"summary\":\"Everything is fine, trust me.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-review\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-selfid.json"
+  transform_review_result "${tmp}/multi-check-selfid.json" > "${tmp}/multi-check-selfid-out.json"
+  if ! jq -e '.action == "comment" and (.checks | length) == 4 and ([.checks[].status] | unique) == ["could-not-verify"] and (([.checks[].id] | index("test-impact-review")) == null)' "${tmp}/multi-check-selfid-out.json" >/dev/null; then
+    echo "FAIL multi-check-selfid: a declared producer must not pass on a rolled-up producer-id row" >&2
+    fail=1
+  elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("test-impact-review"))' "${tmp}/multi-check-selfid-out.json" >/dev/null; then
+    echo "FAIL multi-check-selfid: the rejected producer-id row was not recorded" >&2
+    fail=1
+  else
+    echo "PASS a declared producer cannot skip its sub-checks with a producer-id row"
+  fi
+
+  # A current result that recorded no returned checks — check_ids present but
+  # empty — is not the legacy shape. The producer-id row is rejected and every
+  # declared check floors to could-not-verify, so it cannot approve.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"pass\",\"summary\":\"Everything is fine, trust me.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-empty-ledger.json"
+  transform_review_result "${tmp}/multi-check-empty-ledger.json" > "${tmp}/multi-check-empty-ledger-out.json"
+  if ! jq -e '.action == "comment" and (.checks | length) == 4 and ([.checks[].status] | unique) == ["could-not-verify"] and (([.checks[].id] | index("test-impact-review")) == null)' "${tmp}/multi-check-empty-ledger-out.json" >/dev/null; then
+    echo "FAIL multi-check-empty-ledger: an explicitly empty ledger must not fall back to the legacy row" >&2
+    fail=1
+  else
+    echo "PASS an explicitly empty check_ids entry floors every declared check"
+  fi
+
+  # Omitting check_ids entirely is the same fail-open. The host enforces the
+  # registry declaration for a current result; only an explicit host-opted
+  # legacy replay may accept the single producer-id row.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"pass\",\"summary\":\"Everything is fine, trust me.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-no-ledger.json"
+  transform_review_result "${tmp}/multi-check-no-ledger.json" > "${tmp}/multi-check-no-ledger-out.json"
+  if ! jq -e '.action == "comment" and (.checks | length) == 4 and ([.checks[].status] | unique) == ["could-not-verify"]' "${tmp}/multi-check-no-ledger-out.json" >/dev/null; then
+    echo "FAIL multi-check-no-ledger: a missing ledger must not skip declared-check enforcement" >&2
+    fail=1
+  else
+    echo "PASS a missing check_ids ledger is still held to the registry declaration"
+  fi
+
+  # A declared sub-check id smuggled into dispatched cannot impersonate its
+  # owner: it counts as run only through its owner's ledger, so it floors and
+  # nothing approves.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\"}],\"producers\":{\"dispatched\":[\"test-impact-automation\"],\"adapters\":[],\"skipped\":[{\"id\":\"test-impact-review\",\"reason\":\"budget exhausted\"}],\"returned\":[\"test-impact-automation\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-impersonate.json"
+  transform_review_result "${tmp}/multi-check-impersonate.json" > "${tmp}/multi-check-impersonate-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["could-not-verify"])' "${tmp}/multi-check-impersonate-out.json" >/dev/null; then
+    echo "FAIL multi-check-impersonate: a dispatched sub-check id must not stand in for its owner" >&2
+    fail=1
+  else
+    echo "PASS a dispatched sub-check id cannot impersonate its owner"
+  fi
+
+  # An undeclared producer is a single check whose id is the producer id. The
+  # ledger cannot invent a multi-check set for it; ids it emits beyond that are
+  # dropped, not rendered.
+  mkdir -p "${tmp}/undeclared-cfg"
+  jq '.dimensions += [{"id":"fake-check","label":"Fake check","kind":"cli-adapter","output":"check:fake","producer_file":"x","failure_severity":"info","budget_priority":9,"re_review":"full"}]' \
+    "${POST_REVIEW_SCRIPT_DIR}/../dimensions.json" > "${tmp}/undeclared-cfg/dimensions.json"
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"fake-check-a\",\"status\":\"pass\",\"summary\":\"a\"},{\"id\":\"fake-check-b\",\"status\":\"pass\",\"summary\":\"b\"}],\"producers\":{\"dispatched\":[],\"adapters\":[{\"id\":\"fake-check\",\"status\":\"ok\"}],\"skipped\":[],\"returned\":[\"fake-check\"],\"raised\":{},\"check_ids\":{\"fake-check\":[\"fake-check-a\",\"fake-check-b\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-undeclared.json"
+  FULLSEND_CONFIG_DIR="${tmp}/undeclared-cfg" transform_review_result "${tmp}/multi-check-undeclared.json" > "${tmp}/multi-check-undeclared-out.json"
+  if ! jq -e '.action == "comment" and (.checks | length) == 1 and .checks[0].id == "fake-check" and .checks[0].status == "could-not-verify"' "${tmp}/multi-check-undeclared-out.json" >/dev/null; then
+    echo "FAIL multi-check-undeclared: ledger-only sub-checks must not duplicate or pass" >&2
+    fail=1
+  elif ! jq -e '(.inspected.could_not_verify | join(" ")) | contains("fake-check-a")' "${tmp}/multi-check-undeclared-out.json" >/dev/null; then
+    echo "FAIL multi-check-undeclared: the dropped ledger id was not recorded" >&2
+    fail=1
+  else
+    echo "PASS an undeclared producer cannot declare sub-checks through the ledger"
+  fi
+
+  # A ledger entry does not rescue a sub-check whose producer never ran.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the new helper.\",\"details\":[\"Unit test covers the new branch.\"]},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\",\"details\":[\"Could not verify image evidence: the screenshot was unavailable.\"]}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[{\"id\":\"test-impact-review\",\"reason\":\"budget exhausted\"}],\"returned\":[\"pr-description-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-unrun.json"
+  transform_review_result "${tmp}/multi-check-unrun.json" > "${tmp}/multi-check-unrun-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id | startswith("test-impact-")) | .status] | unique) == ["could-not-verify"]' "${tmp}/multi-check-unrun-out.json" >/dev/null; then
+    echo "FAIL multi-check-unrun: an unrun producer must not keep passing sub-checks" >&2
+    fail=1
+  elif ! jq -e '([.checks[] | select(.id == "test-impact-automation") | has("details")] == [false])' "${tmp}/multi-check-unrun-out.json" >/dev/null; then
+    echo "FAIL multi-check-unrun: a disqualified row kept its evidence details" >&2
+    fail=1
+  elif jq -e '(.inspected.could_not_verify // []) | any(.[]; contains("the screenshot was unavailable"))' "${tmp}/multi-check-unrun-out.json" >/dev/null; then
+    echo "FAIL multi-check-unrun: a disqualified row's image limitation reached the audit" >&2
+    fail=1
+  else
+    echo "PASS an unrun producer cannot keep passing sub-checks"
+  fi
+
+  # A duplicate id for one check: identical rows collapse, but two rows that
+  # disagree cannot approve in either order. One failing row is not a duplicate
+  # and still gates as fail.
+  for dup_order in pass-fail fail-pass pass-pass; do
+    case "${dup_order}" in
+      pass-fail) first_status="pass"; second_status="fail" ;;
+      fail-pass) first_status="fail"; second_status="pass" ;;
+      pass-pass) first_status="pass"; second_status="pass" ;;
+    esac
+    # Only the conflicting orders carry proof on the first row: a row that was
+    # floored to could-not-verify must not publish either run's details.
+    first_details=""
+    if [[ "${first_status}" != "${second_status}" ]]; then
+      first_details='"details":["Unit test covers the branch."],'
+    fi
+    printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the changed surface.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-automation\",${first_details}\"status\":\"${first_status}\",\"summary\":\"First automation row.\"},{\"id\":\"test-impact-automation\",\"status\":\"${second_status}\",\"summary\":\"Second automation row.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-dupe-${dup_order}.json"
+    transform_review_result "${tmp}/multi-check-dupe-${dup_order}.json" > "${tmp}/multi-check-dupe-${dup_order}-out.json"
+    if [[ "${dup_order}" == "pass-pass" ]]; then
+      if ! jq -e '.action == "approve" and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["pass"]) and (.checks | length) == 4' "${tmp}/multi-check-dupe-${dup_order}-out.json" >/dev/null; then
+        echo "FAIL multi-check-dupe-${dup_order}: identical duplicate rows must collapse" >&2
+        fail=1
+      else
+        echo "PASS identical duplicate rows (${dup_order}) collapse"
+      fi
+    elif ! jq -e '.action == "comment" and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["could-not-verify"]) and (.checks | length) == 4' "${tmp}/multi-check-dupe-${dup_order}-out.json" >/dev/null; then
+      echo "FAIL multi-check-dupe-${dup_order}: conflicting duplicate rows must not approve" >&2
+      fail=1
+    elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("test-impact-automation"))' "${tmp}/multi-check-dupe-${dup_order}-out.json" >/dev/null; then
+      echo "FAIL multi-check-dupe-${dup_order}: the conflicting duplicate was not recorded" >&2
+      fail=1
+    elif ! jq -e '[.checks[] | select(.id == "test-impact-automation") | .details] == [null]' "${tmp}/multi-check-dupe-${dup_order}-out.json" >/dev/null; then
+      echo "FAIL multi-check-dupe-${dup_order}: a conflicting row must not keep one run's details" >&2
+      fail=1
+    else
+      echo "PASS conflicting duplicate rows (${dup_order}) are could-not-verify"
+    fi
+  done
+
+  # Image limitations belong to the retained rows: a conflicting duplicate's
+  # details are cleared, so its image note must not reach the evidence audit.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the change.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the change.\",\"details\":[\"Could not verify image evidence: the second screenshot was not available.\"]},{\"id\":\"test-impact-visual\",\"status\":\"fail\",\"summary\":\"Screenshot shows the old layout.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-conflict-image.json"
+  transform_review_result "${tmp}/multi-check-conflict-image.json" > "${tmp}/multi-check-conflict-image-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id == "test-impact-visual") | .status] == ["could-not-verify"])' "${tmp}/multi-check-conflict-image-out.json" >/dev/null; then
+    echo "FAIL multi-check-conflict-image: expected the conflicting visual row to be could-not-verify" >&2
+    fail=1
+  elif jq -e '(.inspected.could_not_verify // []) | any(.[]; contains("second screenshot was not available"))' "${tmp}/multi-check-conflict-image-out.json" >/dev/null; then
+    echo "FAIL multi-check-conflict-image: a discarded row's image limitation reached the audit" >&2
+    fail=1
+  else
+    echo "PASS a discarded row's image limitation stays out of the evidence audit"
+  fi
+
+  # A retained row's image limitation is still published, proving the notes are
+  # collected from the reconciled rows rather than dropped altogether.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the change.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the change.\",\"details\":[\"Could not verify image evidence: the recording was not inspectable.\"]}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-retained-image.json"
+  transform_review_result "${tmp}/multi-check-retained-image.json" > "${tmp}/multi-check-retained-image-out.json"
+  if ! jq -e '.action == "approve" and ((.inspected.could_not_verify // []) | index("Could not verify image evidence: the recording was not inspectable."))' "${tmp}/multi-check-retained-image-out.json" >/dev/null; then
+    echo "FAIL multi-check-retained-image: a retained row's image limitation was not recorded" >&2
+    fail=1
+  else
+    echo "PASS a retained row's image limitation is recorded from the reconciled row"
+  fi
+
+  # A single valid failing row is not a duplicate and must still gate.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"Screenshot shows the changed surface.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-automation\",\"status\":\"fail\",\"summary\":\"No automated coverage.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-single-fail.json"
+  transform_review_result "${tmp}/multi-check-single-fail.json" > "${tmp}/multi-check-single-fail-out.json"
+  if ! jq -e '.action == "request-changes" and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["fail"])' "${tmp}/multi-check-single-fail-out.json" >/dev/null; then
+    echo "FAIL multi-check-single-fail: a lone failing row must request changes" >&2
+    fail=1
+  else
+    echo "PASS a lone failing row still requests changes"
+  fi
+
+  # Two skipped multi-check producers keep their rows grouped: each retained
+  # producer gets its own sort slot instead of sharing the tail index.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"a\"},{\"id\":\"pr-description-problem\",\"status\":\"pass\",\"summary\":\"b\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"c\"},{\"id\":\"pr-description-solution\",\"status\":\"pass\",\"summary\":\"d\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"e\"},{\"id\":\"pr-description-evidence\",\"status\":\"pass\",\"summary\":\"f\"},{\"id\":\"test-impact-visual\",\"status\":\"pass\",\"summary\":\"g\"}],\"producers\":{\"dispatched\":[],\"adapters\":[],\"skipped\":[{\"id\":\"test-impact-review\",\"reason\":\"budget exhausted\"},{\"id\":\"pr-description-review\",\"reason\":\"budget exhausted\"}],\"returned\":[],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-grouped.json"
+  transform_review_result "${tmp}/multi-check-grouped.json" > "${tmp}/multi-check-grouped-out.json"
+  if ! jq -e '([.checks[].id] == ["test-impact-automation","test-impact-efficiency","test-impact-evidence","test-impact-visual","pr-description-problem","pr-description-solution","pr-description-evidence"])' "${tmp}/multi-check-grouped-out.json" >/dev/null; then
+    echo "FAIL multi-check-grouped: two skipped producers' rows interleaved" >&2
+    fail=1
+  else
+    echo "PASS two skipped multi-check producers keep their rows grouped"
+  fi
+
+  # Two unverified checks may share a label; each still needs its own manual
+  # task, so a colliding label carries the check id.
+  mkdir -p "${tmp}/dup-label-cfg"
+  jq '.dimensions |= map(if .id == "test-impact-review" then .checks = [{"id":"test-impact-a","label":"Same label"},{"id":"test-impact-b","label":"Same label"}] else . end)' \
+    "${POST_REVIEW_SCRIPT_DIR}/../dimensions.json" > "${tmp}/dup-label-cfg/dimensions.json"
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-a\",\"status\":\"could-not-verify\",\"summary\":\"Unreadable.\"},{\"id\":\"test-impact-b\",\"status\":\"could-not-verify\",\"summary\":\"Unreadable.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-a\",\"test-impact-b\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-dup-label.json"
+  FULLSEND_CONFIG_DIR="${tmp}/dup-label-cfg" transform_review_result "${tmp}/multi-check-dup-label.json" > "${tmp}/multi-check-dup-label-out.json"
+  body=$(jq -r .body "${tmp}/multi-check-dup-label-out.json")
+  if ! grep -Fxq -- '- Verify Same label (test-impact-a) by hand.' <<<"${body}" ||
+     ! grep -Fxq -- '- Verify Same label (test-impact-b) by hand.' <<<"${body}"; then
+    echo "FAIL multi-check-dup-label: two unverified checks sharing a label collapsed into one task" >&2
+    fail=1
+  else
+    echo "PASS unverified checks sharing a label each keep a manual task"
+  fi
+
+  # A host-generated verification bullet names the check a human must look at.
+  # When a check summary repeats that name ("Visual evidence"), prose trimming
+  # must not shorten it to "Verify Test: by hand.".
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-automation\",\"status\":\"pass\",\"summary\":\"Units cover the change.\"},{\"id\":\"test-impact-efficiency\",\"status\":\"pass\",\"summary\":\"Efficient tier.\"},{\"id\":\"test-impact-evidence\",\"status\":\"pass\",\"summary\":\"Evidence covers the change.\"},{\"id\":\"test-impact-visual\",\"status\":\"could-not-verify\",\"summary\":\"Visual evidence\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"test-impact-review\"],\"raised\":{},\"check_ids\":{\"test-impact-review\":[\"test-impact-automation\",\"test-impact-efficiency\",\"test-impact-evidence\",\"test-impact-visual\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/multi-check-verify-label.json"
+  transform_review_result "${tmp}/multi-check-verify-label.json" > "${tmp}/multi-check-verify-label-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id == "test-impact-visual") | .status] == ["could-not-verify"])' "${tmp}/multi-check-verify-label-out.json" >/dev/null; then
+    echo "FAIL multi-check-verify-label: expected the visual row to stay could-not-verify" >&2
+    fail=1
+  elif ! grep -Fxq -- '- Verify Test: Visual evidence by hand.' <<<"$(jq -r .body "${tmp}/multi-check-verify-label-out.json")"; then
+    echo "FAIL multi-check-verify-label: prose trimming shortened the host verification bullet" >&2
+    fail=1
+  else
+    echo "PASS a host verification bullet keeps the check label it names"
+  fi
+
+  # A check adapter that did not run is still a producer: unlike a findings
+  # adapter, its absent rows must not silently approve.
+  mkdir -p "${tmp}/check-adapter-cfg"
+  jq '.dimensions += [{"id":"check-adapter","label":"Check adapter","kind":"cli-adapter","output":"check:adapter","failure_severity":"info","checks":[{"id":"adapter-a","label":"Adapter A"}]}]' \
+    "${POST_REVIEW_SCRIPT_DIR}/../dimensions.json" > "${tmp}/check-adapter-cfg/dimensions.json"
+  printf '%s' "{${common},\"findings\":[],\"producers\":{\"dispatched\":[],\"adapters\":[{\"id\":\"check-adapter\",\"status\":\"skipped\",\"reason\":\"not-run\"}],\"skipped\":[],\"returned\":[],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/check-adapter-skipped.json"
+  FULLSEND_CONFIG_DIR="${tmp}/check-adapter-cfg" transform_review_result "${tmp}/check-adapter-skipped.json" > "${tmp}/check-adapter-skipped-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id == "adapter-a") | .status] == ["could-not-verify"])' "${tmp}/check-adapter-skipped-out.json" >/dev/null; then
+    echo "FAIL check-adapter-skipped: a skipped check adapter must leave its rows unverified" >&2
+    fail=1
+  else
+    echo "PASS a skipped check adapter leaves its rows unverified rather than approving"
+  fi
+
+  # A skipped adapter is a producer for backfill, but its ledger cannot certify
+  # checks: only an adapter that actually ran counts as having run.
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"adapter-a\",\"status\":\"pass\",\"summary\":\"Adapter ran the check.\"}],\"producers\":{\"dispatched\":[],\"adapters\":[{\"id\":\"check-adapter\",\"status\":\"skipped\",\"reason\":\"not-run\"}],\"skipped\":[],\"returned\":[],\"raised\":{},\"check_ids\":{\"check-adapter\":[\"adapter-a\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/check-adapter-ledger.json"
+  FULLSEND_CONFIG_DIR="${tmp}/check-adapter-cfg" transform_review_result "${tmp}/check-adapter-ledger.json" > "${tmp}/check-adapter-ledger-out.json"
+  if ! jq -e '.action == "comment" and ([.checks[] | select(.id == "adapter-a") | .status] == ["could-not-verify"])' "${tmp}/check-adapter-ledger-out.json" >/dev/null; then
+    echo "FAIL check-adapter-ledger: a skipped adapter's ledger certified a passing check" >&2
+    fail=1
+  else
+    echo "PASS a skipped adapter cannot certify a check through its ledger"
+  fi
+
+  # A row that declares exactly one check keeps today's single-row behaviour.
+  mkdir -p "${tmp}/single-cfg"
+  jq '.dimensions |= map(if .id == "pr-description-review" then .checks = [{"id":"pr-description-body","label":"PR description"}] else . end)' \
+    "${POST_REVIEW_SCRIPT_DIR}/../dimensions.json" > "${tmp}/single-cfg/dimensions.json"
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"pr-description-body\",\"status\":\"pass\",\"summary\":\"Problem, solution and evidence are present.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"check_ids\":{\"pr-description-review\":[\"pr-description-body\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/single-check.json"
+  FULLSEND_CONFIG_DIR="${tmp}/single-cfg" transform_review_result "${tmp}/single-check.json" > "${tmp}/single-check-out.json"
+  body=$(jq -r .body "${tmp}/single-check-out.json")
+  if [[ "$(jq -r .action "${tmp}/single-check-out.json")" != "approve" ]] ||
+     ! grep -qE '^\| PR description \| ✅ pass \|' <<<"${body}" ||
+     ! grep -qE '^\| PR description \| check \| ✅ \| pass — Problem, solution and evidence are present\.' <<<"${body}"; then
+    echo "FAIL single-check: a one-check producer must render and gate as before" >&2
+    fail=1
+  else
+    echo "PASS a one-check producer renders and gates as before"
+  fi
+  printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"pr-description-body\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"pr-description-review\"],\"raised\":{},\"check_ids\":{\"pr-description-review\":[\"pr-description-body\"]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/single-check-fail.json"
+  FULLSEND_CONFIG_DIR="${tmp}/single-cfg" transform_review_result "${tmp}/single-check-fail.json" > "${tmp}/single-check-fail-out.json"
+  body=$(jq -r .body "${tmp}/single-check-fail-out.json")
+  if [[ "$(jq -r .action "${tmp}/single-check-fail-out.json")" != "request-changes" ]] ||
+     ! grep -qF '1 failed readiness check' <<<"${body}"; then
+    echo "FAIL single-check-fail: a one-check producer must still gate on fail" >&2
+    fail=1
+  else
+    echo "PASS a one-check producer still gates on fail"
   fi
 
   prepare_summary_only_result "${tmp}/request-changes-out.json" "${tmp}/summary-only.json"
@@ -2557,6 +4456,24 @@ JSON
     echo "PASS protected-path gate reads the changed files passed by file"
   fi
 
+  # A high-severity protected-path finding is gating in the TODO summary but
+  # its category still routes the verdict to comment, not request-changes.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"high\",\"category\":\"protected-path\",\"file\":\".github/workflows/ci.yaml\",\"description\":\"Workflow change.\"}]}" > "${tmp}/pp-high.json"
+  (
+    export REVIEW_PROTECTED_PATHS=".github/,scripts/"
+    export REVIEW_CHANGED_FILES=$'.github/workflows/ci.yaml\nsrc/app.ts'
+    transform_review_result "${tmp}/pp-high.json"
+  ) > "${tmp}/pp-high-out.json"
+  body=$(jq -r .body "${tmp}/pp-high-out.json")
+  if [[ "$(jq -r .action "${tmp}/pp-high-out.json")" != "comment" ]] ||
+     ! grep -Fxq -- '- **1 gating** (1 high) — 0 with a suggested fix' <<<"${body}" ||
+     ! grep -Fq 'A human must approve this protected-path change: .github/workflows/ci.yaml' <<<"${body}"; then
+    echo "FAIL protected-path-high: gating count or protected-path notice is wrong" >&2
+    fail=1
+  else
+    echo "PASS high-severity protected-path finding counts as gating and still yields comment"
+  fi
+
   # Host-owned protected-path TODO keeps Judgement even when an agent already
   # listed the same text under Findings.
   local pp_todo_text
@@ -2584,11 +4501,83 @@ JSON
     echo "FAIL protected-path-todo-dup: host Judgement must replace matching agent Findings TODO" >&2
     fail=1
   elif ! grep -Fxq 'Judgement' <<<"$(jq -r .body "${tmp}/pp-todo-dup-out.json")" ||
-       grep -Fxq 'Findings' <<<"$(awk '/^## TODO$/{p=1;next} /^## /{p=0} p' <<<"$(jq -r .body "${tmp}/pp-todo-dup-out.json")")"; then
+       grep -Fxq 'Findings' <<<"$(todo_of "$(jq -r .body "${tmp}/pp-todo-dup-out.json")")"; then
     echo "FAIL protected-path-todo-dup: sticky must show Judgement, not Findings, for the TODO" >&2
     fail=1
   else
     echo "PASS host-owned protected-path TODO retains Judgement over matching Findings"
+  fi
+
+  # Judgement bullets are deduped: they never repeat a finding description or
+  # remediation, a check summary, or another copy of the protected-path notice.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"high\",\"category\":\"logic-error\",\"file\":\"a.ts\",\"description\":\"Crash on empty input.\",\"remediation\":\"Guard the list.\"}],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"fail\",\"summary\":\"Problem section is empty.\"}],\"producers\":{\"dispatched\":[\"pr-description-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}},\"todo\":[{\"category\":\"judgement\",\"text\":\"Crash on empty input.\"},{\"category\":\"judgement\",\"text\":\"Guard the list.\"},{\"category\":\"judgement\",\"text\":\"Problem section is empty.\"},{\"category\":\"judgement\",\"text\":\"Crash on empty input.\"},{\"category\":\"judgement\",\"text\":\"Do the human thing.\"},{\"category\":\"judgement\",\"text\":\"A human must approve this protected-path change: .github/workflows/ci.yaml\"}]}" > "${tmp}/todo-dedupe.json"
+  (
+    export REVIEW_FORCE_PROTECTED_PATH=".github/workflows/ci.yaml"
+    legacy_transform "${tmp}/todo-dedupe.json"
+  ) > "${tmp}/todo-dedupe-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-dedupe-out.json")")
+  if grep -Fq 'Crash on empty input.' <<<"${todo_block}" ||
+     grep -Fq 'Guard the list.' <<<"${todo_block}" ||
+     grep -Fq 'Problem section is empty.' <<<"${todo_block}" ||
+     [[ "$(grep -Fc 'must approve this protected-path change' <<<"${todo_block}")" -ne 1 ]] ||
+     [[ "$(grep -Fc -- '- Do the human thing.' <<<"${todo_block}")" -ne 1 ]]; then
+    echo "FAIL todo-dedupe: a judgement bullet repeated a section above or the protected-path notice" >&2
+    fail=1
+  else
+    echo "PASS judgement bullets are deduped against findings, checks and the protected-path notice"
+  fi
+
+  # A finding remediation that repeats the host protected-path notice must not
+  # suppress the canonical host-owned approval.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"correctness\",\"file\":\"a.ts\",\"description\":\"Governance file touched.\",\"remediation\":\"A human must approve this protected-path change: .github/workflows/ci.yaml\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-pp-remediation.json"
+  (
+    export REVIEW_FORCE_PROTECTED_PATH=".github/workflows/ci.yaml"
+    transform_review_result "${tmp}/todo-pp-remediation.json"
+  ) > "${tmp}/todo-pp-remediation-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-pp-remediation-out.json")")
+  if [[ "$(grep -Fc 'A human must approve this protected-path change: .github/workflows/ci.yaml' <<<"${todo_block}")" -ne 1 ]]; then
+    echo "FAIL todo-pp-remediation: repeated remediation suppressed the protected-path approval" >&2
+    fail=1
+  else
+    echo "PASS protected-path approval survives a finding remediation that repeats it"
+  fi
+
+  # A human-decision bullet that embeds a finding description keeps the decision
+  # and trims only the repeated explanation.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"logic-error\",\"file\":\"a.ts\",\"description\":\"Crash on empty input.\",\"remediation\":\"Guard the list.\"}],\"todo\":[{\"category\":\"judgement\",\"text\":\"A human must decide whether to approve: risk is high. Crash on empty input.\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-embedded.json"
+  transform_review_result "${tmp}/todo-embedded.json" > "${tmp}/todo-embedded-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-embedded-out.json")")
+  if ! grep -Fq -- '- A human must decide whether to approve: risk is high.' <<<"${todo_block}" ||
+     grep -Fq -- '- Crash on empty input.' <<<"${todo_block}"; then
+    echo "FAIL todo-embedded: repeated explanation dropped the human decision instead of trimming it" >&2
+    fail=1
+  else
+    echo "PASS judgement bullet keeps the human decision and trims the repeated explanation"
+  fi
+
+  # A legacy plain-string TODO that matches no finding or check is a human
+  # action and must be preserved as Judgement.
+  printf '%s' "{${common},\"findings\":[],\"todo\":[\"Do the human thing.\"],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-legacy-human.json"
+  transform_review_result "${tmp}/todo-legacy-human.json" > "${tmp}/todo-legacy-human-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-legacy-human-out.json")")
+  if ! grep -Fq -- '- Do the human thing.' <<<"${todo_block}"; then
+    echo "FAIL todo-legacy-human: unmatched legacy todo was dropped instead of kept as Judgement" >&2
+    fail=1
+  else
+    echo "PASS unmatched legacy todo is preserved as a human action"
+  fi
+
+  # Two protected-path notices merge; a partial earlier notice must not hide a
+  # later notice carrying additional paths.
+  printf '%s' "{${common},\"findings\":[],\"todo\":[{\"category\":\"judgement\",\"text\":\"A human must approve this protected-path change: a.yaml\"},{\"category\":\"judgement\",\"text\":\"A human must approve this protected-path change: a.yaml, b.yaml\"}],\"product_ask\":{\"status\":\"none\"}}" > "${tmp}/todo-pp-merge.json"
+  transform_review_result "${tmp}/todo-pp-merge.json" > "${tmp}/todo-pp-merge-out.json"
+  todo_block=$(todo_of "$(jq -r .body "${tmp}/todo-pp-merge-out.json")")
+  if [[ "$(grep -Fc 'must approve this protected-path change' <<<"${todo_block}")" -ne 1 ]] ||
+     ! grep -Fq 'a.yaml, b.yaml' <<<"${todo_block}"; then
+    echo "FAIL todo-pp-merge: protected-path notices did not consolidate their paths" >&2
+    fail=1
+  else
+    echo "PASS protected-path notices consolidate paths into one approval"
   fi
 
   # result.producers is authoritative; legacy inspected.producers is dropped.
@@ -2621,22 +4610,29 @@ JSON
   # An unavailable readiness check is an incomplete review, even when every
   # verification row passed. This is the shape the 51-minute smoke run hit: a
   # readiness check reported could-not-verify while confidence still claimed high.
+  # The aggregate id is not a declared check even when the producer never ran:
+  # it is dropped in current mode and each declared row is backfilled as
+  # could-not-verify, carrying the aggregate's reason, so a skipped producer
+  # still forces a human instead of vanishing from Checks.
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"could-not-verify\",\"summary\":\"CI host context was unavailable.\"}]}" > "${tmp}/unavailable-check.json"
   transform_review_result "${tmp}/unavailable-check.json" > "${tmp}/unavailable-check-out.json"
-  if ! jq -e '.action == "comment" and .confidence.level == "medium" and (.confidence.why | contains("Test impact"))' "${tmp}/unavailable-check-out.json" >/dev/null; then
-    echo "FAIL unavailable-check: confidence stayed high or approve was not refused" >&2
+  if ! jq -e '.action == "comment" and .confidence.level == "medium" and ([.checks[].id] == ["test-impact-automation","test-impact-efficiency","test-impact-evidence","test-impact-visual"]) and ([.checks[].status] | unique == ["could-not-verify"])' "${tmp}/unavailable-check-out.json" >/dev/null; then
+    echo "FAIL unavailable-check: an aggregate row for an undispatched producer must backfill declared rows" >&2
     fail=1
-  elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("Test impact"))' "${tmp}/unavailable-check-out.json" >/dev/null; then
-    echo "FAIL unavailable-check: the limit was not recorded in inspected" >&2
+  elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("CI host context was unavailable"))' "${tmp}/unavailable-check-out.json" >/dev/null; then
+    echo "FAIL unavailable-check: the aggregate reason was not recorded in inspected" >&2
+    fail=1
+  elif ! grep -Fq 'Verify Test: Automation by hand.' <<<"$(jq -r .body "${tmp}/unavailable-check-out.json")"; then
+    echo "FAIL unavailable-check: the backfilled rows must ask for manual verification" >&2
     fail=1
   else
-    echo "PASS unavailable readiness check caps confidence and is recorded"
+    echo "PASS unavailable readiness check caps confidence and backfills declared rows"
   fi
 
   # A skipped producer cannot leave a passed check in place. result.producers
   # is the record of what ran; a schema-valid pass for an unrun check must not approve.
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"pr-description-review\",\"status\":\"pass\",\"summary\":\"PR body is complete.\"},{\"id\":\"test-impact-review\",\"status\":\"pass\",\"summary\":\"Tests cover the change.\"}],\"producers\":{\"dispatched\":[\"test-impact-review\"],\"adapters\":[],\"skipped\":[{\"id\":\"pr-description-review\",\"reason\":\"not spawned\"}],\"returned\":[\"test-impact-review\"],\"raised\":{},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/skip-check.json"
-  transform_review_result "${tmp}/skip-check.json" > "${tmp}/skip-check-out.json"
+  legacy_transform "${tmp}/skip-check.json" > "${tmp}/skip-check-out.json"
   if ! jq -e '.action == "comment" and .confidence.level == "medium" and ([.checks[] | select(.id == "pr-description-review") | .status] == ["could-not-verify"]) and ([.checks[] | select(.id == "test-impact-review") | .status] == ["pass"])' "${tmp}/skip-check-out.json" >/dev/null; then
     echo "FAIL skip-check: a skipped producer must not keep a passing check or approve" >&2
     fail=1
@@ -2882,7 +4878,7 @@ JSON
         challenger: {status:"skipped",reason:"no findings to adjudicate"}
       }
     }' > "${tmp}/adapter-safe.json"
-  transform_review_result "${tmp}/adapter-safe.json" > "${tmp}/adapter-safe-out.json"
+  legacy_transform "${tmp}/adapter-safe.json" > "${tmp}/adapter-safe-out.json"
   body=$(jq -r .body "${tmp}/adapter-safe-out.json")
   if grep -q 'boom' <<<"${body}"; then
     echo "FAIL adapter-safe: free-form reason reached the comment" >&2
@@ -2911,7 +4907,7 @@ JSON
 
   # Mixed kinds: check / signal / section Type + Result cells (not findings-shaped).
   printf '%s' "{${common},\"findings\":[],\"checks\":[{\"id\":\"test-impact-review\",\"status\":\"pass\",\"summary\":\"Selector tests cover the planner.\"}],\"product_ask\":{\"status\":\"aligned\"},\"risk\":{\"level\":\"high\",\"why\":\"Wide CI surface.\"},\"confidence\":{\"level\":\"medium\",\"why\":\"Unit evidence only.\"},\"producers\":{\"dispatched\":[\"correctness\",\"test-impact-review\",\"rating\",\"product-ask-review\"],\"adapters\":[],\"skipped\":[],\"returned\":[\"correctness\",\"test-impact-review\",\"rating\",\"product-ask-review\"],\"raised\":{\"correctness\":[]},\"challenger\":{\"status\":\"skipped\",\"reason\":\"no findings to adjudicate\"}}}" > "${tmp}/mixed.json"
-  transform_review_result "${tmp}/mixed.json" > "${tmp}/mixed-out.json"
+  legacy_transform "${tmp}/mixed.json" > "${tmp}/mixed-out.json"
   body=$(jq -r .body "${tmp}/mixed-out.json")
   if ! grep -qE '^\| Correctness \| findings \| ✅ \| No findings\.' <<<"${body}"; then
     echo "FAIL mixed-kind: findings producer Result wrong" >&2
@@ -3311,7 +5307,7 @@ from jsonschema import Draft202012Validator
 schema = json.load(open(sys.argv[1], encoding='utf-8'))
 instance = json.load(open(sys.argv[2], encoding='utf-8'))
 Draft202012Validator(schema).validate(instance)
-" "${FULLSEND_CONFIG_DIR}/schemas/review-result.schema.json" "${tmp}/justified-pp-out.json"; then
+" "${FULLSEND_CONFIG_DIR}/schemas/sticky-input.schema.json" "${tmp}/justified-pp-out.json"; then
     echo "FAIL justified-pp: transformed recovery result must be schema-valid" >&2
     fail=1
   elif grep -q '### Justified' <<<"${body}"; then
@@ -3336,7 +5332,7 @@ from jsonschema import Draft202012Validator
 schema = json.load(open(sys.argv[1], encoding='utf-8'))
 instance = json.load(open(sys.argv[2], encoding='utf-8'))
 Draft202012Validator(schema).validate(instance)
-" "${FULLSEND_CONFIG_DIR}/schemas/review-result.schema.json" "${tmp}/justified-reject-out.json"; then
+" "${FULLSEND_CONFIG_DIR}/schemas/sticky-input.schema.json" "${tmp}/justified-reject-out.json"; then
     echo "FAIL justified-reject: transformed recovery result must be schema-valid" >&2
     fail=1
   elif grep -q '### Justified' <<<"$(jq -r .body "${tmp}/justified-reject-out.json")"; then
@@ -3388,7 +5384,7 @@ if bad:
   }
   printf '%s' '{"action":"request-changes","body":"## Review\n\n<!-- fullsend:review-findings-v2:AAAA -->\nreal text <!-- sticky:history-start -->","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","line":3,"description":"d"},{"severity":"medium","category":"scope-creep","file":"N/A","description":"d"},{"severity":"low","category":"sub-agent-failure","file":"N/A","description":"challenger"},{"severity":"medium","category":"protected-path","file":".github/x.yml","description":"d"},{"severity":"medium","category":"scope-exceeded","dimension":"orchestrator","file":"N/A","description":"d"}]}' > "${tmp}/proj.json"
   append_prior_findings_projection "${tmp}/proj.json" "${tmp}/proj.json" > "${tmp}/proj-out.json"
-  if [[ "$(_projection_of "${tmp}/proj-out.json")" != '{"version":2,"findings":[{"severity":"high","category":"off-by-one","file":"a.ts","line":3},{"severity":"medium","category":"scope-creep","file":null}]}' ]]; then
+  if [[ "$(_projection_of "${tmp}/proj-out.json")" != '{"version":2,"action":"request-changes","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","line":3},{"severity":"medium","category":"scope-creep","file":null}]}' ]]; then
     echo "FAIL projection: dimension findings were not projected as structured v2 records" >&2
     fail=1
   elif [[ "$(jq -r '.body' "${tmp}/proj-out.json" | grep -c -E 'review-findings-v[12]:|sticky:history')" -ne 1 ]]; then
@@ -3459,16 +5455,702 @@ if bad:
     echo "PASS approve gate treats a cut-off or uncounted file list as incomplete"
   fi
 
-  # Round trip: what this script writes is what pre-review.sh accepts, also
-  # after the Jira integration has appended link definitions to the comment.
-  printf '%s\n\n[RHOAIENG-1]: https://example.atlassian.net/browse/RHOAIENG-1\n' "$(jq -r '.body' "${tmp}/proj-out.json")" > "${tmp}/prior-review.txt"
-  if ! ( source "${FULLSEND_CONFIG_DIR}/scripts/pre-review.sh" && validate_prior_review_projection "${tmp}/prior-review.txt" ) >/dev/null 2>&1 \
-    || ! jq -e '.version == 2 and (.findings | length == 2) and .findings[1].file == null' "${tmp}/prior-review.txt" >/dev/null; then
-    echo "FAIL projection: pre-review.sh rejected the marker post-review.sh wrote" >&2
+  # Round trip: the stock pre-script accepts what this script writes, ids
+  # included. Its validator needs bash 4 and the forge environment, so run only
+  # the jq program it validates a decoded marker with.
+  local stock_pre="${FULLSEND_CONFIG_DIR}/scripts/stock/pre-review.sh" stock_filter
+  stock_filter="$(awk '
+    /jq -ce --argjson marker_version "\$\{marker_version\}" \x27$/ && !started {started = 1; next}
+    started && /^  \x27 > "\$\{tmp_file\}"; then$/ {exit}
+    started {print}' "${stock_pre}" 2>/dev/null || true)"
+  jq -cn '{action:"request-changes",body:"b",findings:[
+    {severity:"high",category:"off-by-one",file:"a.ts",line:3,description:"d",id:"f_1db6e46ed513e263",actionable:true,dimension:"correctness"},
+    {severity:"medium",category:"scope-creep",file:"N/A",description:"d",dimension:"intent-coherence,correctness",id:"f_1db6e46ed513e263"},
+    {severity:"medium",category:"coderabbit",file:"b.ts",line:"9",description:"d",dimension:"coderabbit"},
+    {severity:"medium",category:"edge-case",file:"c.ts",line:4,description:"d",dimension:"coderabbit"}]}' > "${tmp}/proj-stock.json"
+  append_prior_findings_projection "${tmp}/proj-stock.json" "${tmp}/proj-stock.json" > "${tmp}/proj-stock-out.json"
+  if [[ -z "${stock_filter}" ]]; then
+    echo "FAIL projection: no marker validator found in scripts/stock/pre-review.sh" >&2
+    fail=1
+  elif [[ "$(_projection_of "${tmp}/proj-stock-out.json")" != '{"version":2,"action":"request-changes","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","id":"f_1db6e46ed513e263","line":3,"actionable":true,"dimension":"correctness"},{"severity":"medium","category":"scope-creep","file":null}]}' ]]; then
+    echo "FAIL projection: ids were not carried, or a host adapter finding reached the marker" >&2
+    fail=1
+  elif ! _projection_of "${tmp}/proj-stock-out.json" | jq -ce --argjson marker_version 2 "${stock_filter}" \
+      | jq -e '(.findings | length == 2) and .findings[0].id == "f_1db6e46ed513e263" and .action == "request-changes"' >/dev/null \
+    || ! _projection_of "${tmp}/proj-out.json" | jq -ce --argjson marker_version 2 "${stock_filter}" >/dev/null; then
+    echo "FAIL projection: the stock pre-review validator rejected the marker post-review.sh wrote" >&2
+    fail=1
+  elif _projection_of "${tmp}/proj-stock-out.json" | jq -c '.findings += [{severity:"low",category:"coderabbit",file:"b.ts"}]' \
+      | jq -ce --argjson marker_version 2 "${stock_filter}" >/dev/null 2>&1; then
+    echo "FAIL projection: the stock validator accepted a coderabbit category, so the exclusion is untested" >&2
+    fail=1
+  elif printf '%s' "${withheld}" | jq -ce --argjson marker_version 2 "${stock_filter}" >/dev/null 2>&1; then
+    echo "FAIL projection: the stock validator accepted the withheld sentinel, so a lossy review would not force a first review" >&2
     fail=1
   else
-    echo "PASS projection round-trips through pre-review.sh"
+    echo "PASS projection carries ids, leaves out host adapter findings and passes the stock pre-review validator"
   fi
+
+  # ---------------------------------------------------------------------------
+  # normalize_stock_result: stock result + side files + host files -> sticky
+  # input. Each case gets its own run directory and config directory.
+  # ---------------------------------------------------------------------------
+  local sha="85e0a624c3102f71836b6c3c117557a78cda5700" case_dir norm out
+  # Usage: norm_setup <name> — a clean run: no findings, every side file valid,
+  # both adapters ok. Cases edit the files before norm_run.
+  norm_setup() {
+    case_dir="${tmp}/norm-$1"
+    mkdir -p "${case_dir}/config/.run" "${case_dir}/output/odh"
+    cp "${FULLSEND_CONFIG_DIR}/dimensions.json" "${FULLSEND_CONFIG_DIR}/rating-policy.json" "${case_dir}/config/"
+    jq '{version: 1, personas: ([.dimensions[] | select(.kind != "cli-adapter")
+          | {name: .id, role: "dimension"}
+            + (if (.id | IN("security", "rbac-review", "style-review", "docs-currency", "cross-repo-contracts", "intent-coherence")) then {} else {always: true} end)]
+          + [{name: "challenger", role: "synthesis"}])}' \
+      "${FULLSEND_CONFIG_DIR}/dimensions.json" > "${case_dir}/personas.json"
+    jq -n --arg sha "${sha}" '{action: "request-changes", pr_number: 117, repo: "o/r", head_sha: $sha,
+      body: "AGENT BODY", findings: [], risk_assessment: {score: 2, level: "moderate"}}' > "${case_dir}/output/agent-result.json"
+    printf '%s' '[{"id":"jira-snapshot","dimension":"jira-snapshot","kind":"cli-adapter","output":"context","status":"none","reason":"no-issue-key"},{"id":"coderabbit","dimension":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","findings":[]}]' > "${case_dir}/config/.run/collected.json"
+    printf '%s' '{"risk":{"level":"low","why":"One internal helper changes."},"confidence":{"level":"high","why":"The diff matches the stated intent."},"change_summary":"The diff adds a getPageItems helper and getLastPage."}' > "${case_dir}/output/odh/rating.json"
+    printf '%s' '{"product_ask":{"status":"aligned","aligned":["The PR does what the issue asks."],"mismatched":[],"needs_human":false}}' > "${case_dir}/output/odh/product-ask-review.json"
+    printf '%s' '{"checks":[
+      {"id":"test-impact-automation","status":"pass","summary":"Unit tests cover the helper."},
+      {"id":"test-impact-efficiency","status":"pass","summary":"Unit tests, not a Cypress mock."},
+      {"id":"test-impact-evidence","status":"pass","summary":"Unit tests cover the helper."},
+      {"id":"test-impact-visual","status":"pass","summary":"Visual delta: none -- internal helper.","details":["Could not verify image evidence: the screenshot was not available."]}
+    ]}' > "${case_dir}/output/odh/test-impact-review.json"
+    printf '%s' '{"checks":[
+      {"id":"pr-description-problem","status":"pass","summary":"Problem is present."},
+      {"id":"pr-description-solution","status":"pass","summary":"Solution is present."},
+      {"id":"pr-description-evidence","status":"pass","summary":"Evidence is present."}
+    ]}' > "${case_dir}/output/odh/pr-description-review.json"
+  }
+  # Usage: norm_run — writes ${norm} (sticky input) and ${out} (transformed).
+  norm_run() {
+    norm="${case_dir}/normalized.json"
+    out="${case_dir}/out.json"
+    (
+      export FULLSEND_CONFIG_DIR="${case_dir}/config"
+      unset FULLSEND_PERSONAS_FILE
+      cd "${case_dir}"
+      normalize_stock_result output/agent-result.json output/odh "$(find_personas_file output/agent-result.json)" output/../transcripts > "${norm}"
+      transform_review_result "${norm}" > "${out}"
+    )
+    body=$(jq -r '.body // ""' "${out}")
+  }
+  sticky_input_valid() {
+    python3 -c "
+import json, sys
+from jsonschema import Draft202012Validator
+Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(json.load(open(sys.argv[2], encoding='utf-8')))
+" "${FULLSEND_CONFIG_DIR}/schemas/sticky-input.schema.json" "$1"
+  }
+  # Usage: norm_expect <label> <jq filter on the transformed result> [body regex...]
+  norm_expect() {
+    local label="$1" filter="$2" pattern
+    shift 2
+    if ! jq -e "${filter}" "${out}" >/dev/null; then
+      echo "FAIL normalize ${label}: ${filter}" >&2
+      fail=1
+      return
+    fi
+    for pattern in "$@"; do
+      if ! grep -qE -- "${pattern}" <<<"${body}"; then
+        echo "FAIL normalize ${label}: body lacks ${pattern}" >&2
+        fail=1
+        return
+      fi
+    done
+    echo "PASS normalize ${label}"
+  }
+
+  # Clean run: the agent's action and body are ignored, the challenger was
+  # skipped, the host approves.
+  norm_setup clean
+  norm_run
+  if ! sticky_input_valid "${norm}"; then
+    echo "FAIL normalize clean: sticky input is not schema-valid" >&2
+    fail=1
+  elif grep -q 'AGENT BODY' <<<"${body}" || jq -e 'has("risk_assessment")' "${norm}" >/dev/null; then
+    echo "FAIL normalize clean: the agent body or a stock-only field reached the sticky" >&2
+    fail=1
+  else
+    norm_expect "clean run approves from side files" \
+      '.action == "approve" and .change_summary == "The diff adds a getPageItems helper and getLastPage."
+       and .risk.level == "low" and .confidence.level == "high" and .product_ask.status == "aligned"
+       and ([.checks[].id] == ["test-impact-automation", "test-impact-efficiency", "test-impact-evidence", "test-impact-visual", "pr-description-problem", "pr-description-solution", "pr-description-evidence"])
+       and .producers.check_ids."test-impact-review" == ["test-impact-automation", "test-impact-efficiency", "test-impact-evidence", "test-impact-visual"]
+       and .producers.challenger == {"status": "skipped", "reason": "no findings to adjudicate"}
+       and (.producers.dispatched | index("correctness") and index("rating") and index("product-ask-review") and index("test-impact-review"))
+       and ([.producers.skipped[] | select(.id == "rbac-review")][0].reason == "no findings or not selected")
+       and (.inspected.could_not_verify | index("Could not verify image evidence: the screenshot was not available."))' \
+      '^Skipped — no findings to adjudicate\.$' \
+      '^\| Test: Automation \| ✅ pass \|' \
+      '^\| PR description: Evidence \| ✅ pass \|' \
+      '^\| RBAC \| findings \| ➖ \| no findings or not selected \|' \
+      '^\| Jira \| context \| ⚪ \| no issue key \|' \
+      '^\| CodeRabbit \| findings \| ✅ \| No findings\. \|'
+  fi
+
+  # A producer that returns another producer's check id must not occupy that
+  # row: the foreign row is rejected before flattening, so the owner's failing
+  # row survives and gates instead of being deduplicated away.
+  norm_setup foreign-check-id
+  jq '.checks += [{"id":"pr-description-problem","status":"pass","summary":"Looks fine to me."}]' \
+    "${case_dir}/output/odh/test-impact-review.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/odh/test-impact-review.json"
+  jq '.checks = [.checks[] | if .id == "pr-description-problem" then .status = "fail" | .summary = "Problem section is empty." else . end]' \
+    "${case_dir}/output/odh/pr-description-review.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/odh/pr-description-review.json"
+  norm_run
+  if ! sticky_input_valid "${norm}"; then
+    echo "FAIL normalize foreign-check-id: sticky input is not schema-valid" >&2
+    fail=1
+  fi
+  norm_expect "a foreign check id cannot stand in for the owner's failing row" \
+    '.action == "request-changes" and ([.checks[] | select(.id == "pr-description-problem") | .status] == ["fail"]) and (.producers.check_ids."test-impact-review" | index("pr-description-problem") == null) and (.inspected.could_not_verify | any(.[]; contains("pr-description-problem")))' \
+    '^\| PR description: Problem \| ❌ fail \|'
+
+  # A rejected check id is model-authored. Render it as inline code: bracketed
+  # text would become a link and a bare URL would autolink, so the id must sit
+  # inside a code span, with backticks neutralized so it cannot break out.
+  norm_setup forged-check-id
+  jq '.checks += [{"id":"[docs](https://evil.test)","status":"pass","summary":"Looks fine."},{"id":"`x` https://evil.test/y","status":"pass","summary":"Looks fine."}]' \
+    "${case_dir}/output/odh/test-impact-review.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/odh/test-impact-review.json"
+  norm_run
+  if ! sticky_input_valid "${norm}"; then
+    echo "FAIL normalize forged-check-id: sticky input is not schema-valid" >&2
+    fail=1
+  elif ! grep -Fq 'check id `[docs](https://evil.test)`, which is not' <<<"${body}"; then
+    echo "FAIL normalize forged-check-id: the rejected id was not rendered as inline code" >&2
+    fail=1
+  elif ! jq -e '.inspected.could_not_verify | any(.[]; contains("check id \u0060\u0027x\u0027 https://evil.test/y\u0060, which is not"))' "${out}" >/dev/null; then
+    echo "FAIL normalize forged-check-id: a backtick in the id broke out of the code span" >&2
+    fail=1
+  else
+    echo "PASS normalize a forged check id is rendered as inline code"
+  fi
+
+  # Full run: findings with ids, challenger audit, CodeRabbit finding.
+  norm_setup full
+  jq '.findings = [
+      {severity: "medium", category: "off-by-one", file: "frontend/src/utilities/pageRange.ts", line: 5, description: "The slice bounds skip the first page.", remediation: "Use (page - 1) * perPage.", actionable: true, dimension: "correctness", id: "f_1db6e46ed513e263"},
+      {severity: "low", category: "naming-convention", file: "frontend/src/utilities/pageRange.ts", line: 13, description: "Merged naming note.", actionable: false, dimension: "style-conventions", id: "f_7aff804f420b4abd"}]' \
+    "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  jq -n '
+    {severity: "medium", category: "off-by-one", file: "frontend/src/utilities/pageRange.ts", line: 5, description: "The slice bounds skip the first page.", actionable: true, dimension: "correctness"} as $kept
+    | {severity: "low", category: "naming-convention", file: "frontend/src/utilities/pageRange.ts", line: 13, description: "Merged naming note.", dimension: "style-conventions"} as $survivor
+    | {severity: "low", category: "naming-convention", file: "frontend/src/utilities/pageRange.ts", line: 14, description: "Same naming note again.", dimension: "style-conventions"} as $absorbed
+    | {severity: "high", category: "xss", file: "a.tsx", line: 2, description: "Unescaped <b>html</b> @someone.", dimension: "security"} as $removed
+    | {severity: "medium", category: "missing-test", file: "b.ts", description: "No test for the helper.", dimension: "correctness"} as $justified
+    | {as_raised: [$kept, $survivor, $absorbed, $removed, $justified],
+       adjudicated: [
+         $kept + {challenger_action: "kept", challenger_reason: "Reproduced."},
+         $survivor + {challenger_action: "merged", challenger_reason: "Same note twice."},
+         $absorbed + {challenger_action: "merged", challenger_reason: "Same note twice.", merged_into: {category: "naming-convention", file: "frontend/src/utilities/pageRange.ts", line: 13}},
+         $removed + {challenger_action: "removed", challenger_reason: "The value is escaped by React."},
+         $justified + {challenger_action: "justified", challenger_reason: "The PR Justifications explain the follow-up test PR."},
+         {challenger_action: "removed"}, "junk"]}' > "${case_dir}/output/odh/challenger.json"
+  printf '%s' '[{"id":"jira-snapshot","kind":"cli-adapter","output":"context","status":"ok"},{"id":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","findings":[{"severity":"low","category":"coderabbit","file":"frontend/src/x.ts","line":"8","description":"Handle the rejected promise.","actionable":true},{"severity":"bogus","file":"y.ts","description":"dropped"}]}]' > "${case_dir}/config/.run/collected.json"
+  norm_run
+  if ! sticky_input_valid "${norm}"; then
+    echo "FAIL normalize full: sticky input is not schema-valid" >&2
+    fail=1
+  elif grep -q '  - Why:' <<<"${body}" || grep -q '<b>html' <<<"${body}" || grep -q '@someone' <<<"${body}"; then
+    echo "FAIL normalize full: a Why line was rendered without a why, or side-file text was not escaped" >&2
+    fail=1
+  else
+    norm_expect "full run folds side files, audit and CodeRabbit into the sticky" \
+      '.action == "comment" and (.findings | length == 3)
+       and (.findings[2] | .dimension == "coderabbit" and .category == "coderabbit" and .line == 8 and (has("id") | not))
+       and .findings[0].id == "f_1db6e46ed513e263"
+       and (.producers.challenger | .status == "ran" and .input == 5 and .kept == 2 and .removed == 2 and .merged == 1 and .downgraded == 0
+            and ([.removed_findings[].challenger_action] == ["removed", "justified"]))
+       and (.producers.raised | (.correctness | length == 2) and (.security | length == 1) and (."style-conventions" | length == 2) and (.coderabbit | length == 1))
+       and (.producers.dispatched | index("security"))
+       and ([.producers.adapters[].status] == ["ok", "ok"])' \
+      '^### Justified \(1\)$' \
+      '  - Justification: The PR Justifications explain the follow-up test PR\.' \
+      '^Adjudicated 5 findings; kept 2 \(removed 1, justified 1, merged 1\)\.$' \
+      '  - Removal reason: The value is escaped by React\.' \
+      '^\| CodeRabbit \| findings \| ✅ \| 1 finding: coderabbit \|' \
+      '^\| Security \| findings \| ✅ \| 1 finding: xss \|' \
+      'Needs human judgment'
+  fi
+  # The marker for the next run: ids carried, CodeRabbit left out, inline
+  # comments still suppressed in the copy handed to the CLI.
+  append_prior_findings_projection "${out}" "${norm}" > "${case_dir}/projected.json"
+  prepare_summary_only_result "${case_dir}/projected.json" "${case_dir}/posted.json"
+  if [[ "$(_projection_of "${case_dir}/projected.json")" != '{"version":2,"action":"comment","findings":[{"severity":"medium","category":"off-by-one","file":"frontend/src/utilities/pageRange.ts","id":"f_1db6e46ed513e263","line":5,"actionable":true,"dimension":"correctness"},{"severity":"low","category":"naming-convention","file":"frontend/src/utilities/pageRange.ts","id":"f_7aff804f420b4abd","line":13,"actionable":false,"dimension":"style-conventions"}]}' ]]; then
+    echo "FAIL normalize marker: expected the two reviewer findings with ids and no CodeRabbit finding" >&2
+    fail=1
+  elif ! _projection_of "${case_dir}/projected.json" | jq -ce --argjson marker_version 2 "${stock_filter}" >/dev/null; then
+    echo "FAIL normalize marker: the stock pre-review validator rejected it" >&2
+    fail=1
+  elif jq -e '[.findings[] | select(has("line"))] | length > 0' "${case_dir}/posted.json" >/dev/null; then
+    echo "FAIL normalize marker: a line number reached the CLI payload" >&2
+    fail=1
+  else
+    echo "PASS normalize marker carries ids, leaves CodeRabbit out, and the CLI payload has no line numbers"
+  fi
+
+  # Each side file missing, then malformed.
+  local variant
+  for variant in missing malformed; do
+    norm_break() {
+      if [[ "${variant}" == "missing" ]]; then rm -f "${case_dir}/output/odh/$1.json"; else printf '%s' "$2" > "${case_dir}/output/odh/$1.json"; fi
+    }
+    norm_setup "${variant}-rating"
+    norm_break rating '{"risk":"low","confidence":{"level":"certain","why":"x"},"change_summary":7}'
+    norm_run
+    norm_expect "${variant} rating.json refuses approve" \
+      '.action == "comment" and .risk.level == "medium" and .confidence.level == "low"
+       and .change_summary == "No change summary was recorded for this run."
+       and ([.producers.skipped[] | select(.id == "rating")][0].reason == "did not report")' \
+      'Cannot approve.*low confidence' '^\| Rating \| signal \| ➖ \| did not report \|'
+
+    norm_setup "${variant}-test-impact"
+    norm_break test-impact-review '{"check":{"status":"passed","summary":["x"]}}'
+    norm_run
+    norm_expect "${variant} test-impact-review.json is could-not-verify and refuses approve" \
+      '.action == "comment" and ([.checks[] | select(.id | startswith("test-impact-")) | .id] == ["test-impact-automation", "test-impact-efficiency", "test-impact-evidence", "test-impact-visual"]) and ([.checks[] | select(.id | startswith("test-impact-")) | .status] | unique == ["could-not-verify"]) and .confidence.level == "medium"' \
+      '^\| Test: Automation \| ❔ could-not-verify \| Test impact (did not report a result for this run|wrote a result the host could not read)\.'
+
+    norm_setup "${variant}-pr-description"
+    norm_break pr-description-review '[]'
+    norm_run
+    norm_expect "${variant} pr-description-review.json is could-not-verify and refuses approve" \
+      '.action == "comment" and ([.checks[] | select(.id | startswith("pr-description-")) | .id] == ["pr-description-problem", "pr-description-solution", "pr-description-evidence"]) and ([.checks[] | select(.id | startswith("pr-description-")) | .status] | unique == ["could-not-verify"])' \
+      '^\| PR description: Problem \| ❔ could-not-verify \|'
+
+    norm_setup "${variant}-product-ask"
+    norm_break product-ask-review '{"product_ask":{"status":"fine","needs_human":"no"}}'
+    norm_run
+    if grep -q '^## Product ask' <<<"${body}"; then
+      echo "FAIL normalize ${variant} product-ask-review.json: a product-ask section was rendered" >&2
+      fail=1
+    else
+      norm_expect "${variant} product-ask-review.json renders no section and does not change the verdict" \
+        '.action == "approve" and (has("product_ask") | not) and (.inspected.could_not_verify | any(startswith("Product ask ")))' \
+        '^\| Product ask \| section \| ➖ \| did not report \|'
+    fi
+
+    norm_setup "${variant}-challenger"
+    jq '.findings = [{severity: "low", category: "naming-convention", file: "a.ts", line: 3, description: "Name it better.", actionable: false, dimension: "style-conventions"}]' \
+      "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+    norm_break challenger '{"as_raised":"none","adjudicated":{}}'
+    norm_run
+    if [[ "${variant}" == "missing" ]]; then
+      norm_expect "missing challenger.json with findings is a skipped challenger and raised falls back to the findings" \
+        '.action == "approve" and .producers.challenger.status == "skipped" and (.producers.raised."style-conventions" | length == 1)' \
+        '^Skipped — no challenger audit was recorded' '^\| Style conventions \| findings \| ✅ \| 1 finding: naming-convention \|'
+    else
+      norm_expect "malformed challenger.json is a challenger without counts" \
+        '.action == "approve" and .producers.challenger == {"status": "ran"} and (.producers.raised."style-conventions" | length == 1)' \
+        '^Challenger ran, but adjudication counts were not recorded\.$'
+    fi
+  done
+
+  # A mismatch the product-ask reviewer reports floors confidence on the host.
+  norm_setup product-ask-floor
+  printf '%s' '{"product_ask":{"status":"mismatch-unjustified","mismatched":["The issue asks for a different page."]}}' > "${case_dir}/output/odh/product-ask-review.json"
+  norm_run
+  norm_expect "unjustified product-ask mismatch floors confidence and refuses approve" \
+    '.action == "comment" and .confidence.level == "low" and .product_ask.needs_human == true' '^## Product ask$'
+
+  # CodeRabbit adapter error refuses approve; no collected.json is not an error.
+  norm_setup adapter-error
+  printf '%s' '[{"id":"coderabbit","kind":"cli-adapter","output":"findings","status":"error","reason":"cli-unavailable","findings":[]}]' > "${case_dir}/config/.run/collected.json"
+  norm_run
+  norm_expect "CodeRabbit adapter error refuses approve" \
+    '.action == "comment" and .confidence.level == "medium"' \
+    'Review incomplete' '^\| CodeRabbit \| findings \| ❌ \| cli unavailable \|' '^\| Jira \| context \| ⚪ \| not run \|'
+  norm_setup no-collected
+  rm -f "${case_dir}/config/.run/collected.json"
+  norm_run
+  norm_expect "absent collected.json means no adapter ran, not an adapter error" \
+    '.action == "approve" and ([.producers.adapters[].status] == ["skipped", "skipped"])' \
+    '^\| CodeRabbit \| findings \| ⚪ \| not run \|'
+
+  # CodeRabbit findings with no reviewer findings: the challenger skip is not
+  # read as a contradiction.
+  norm_setup coderabbit-only
+  printf '%s' '[{"id":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","findings":[{"severity":"high","category":"coderabbit","file":"x.ts","description":"Guard the empty list.","remediation":"if (!items.length) {\n  return null;\n}"}]}]' > "${case_dir}/config/.run/collected.json"
+  norm_run
+  norm_expect "CodeRabbit finding alone counts toward the verdict without a challenger contradiction" \
+    '.action == "request-changes" and .confidence.level == "high"' \
+    '^Skipped — no reviewer findings to adjudicate \(the host adapter findings were not relayed to the challenger\)\.$'
+
+  # A side-file persona reported as failed although its side file is valid ran;
+  # without the side file the failure stands.
+  norm_setup side-file-failure
+  jq '.findings = [{severity: "info", category: "sub-agent-failure", file: "N/A", description: "rating returned no findings.", dimension: "rating"},
+                   {severity: "info", category: "sub-agent-failure", file: "N/A", description: "pr-description-review returned no findings.", dimension: "pr-description-review"},
+                   {severity: "info", category: "sub-agent-failure", file: "N/A", description: "docs-currency timed out.", dimension: "docs-currency"}]' \
+    "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  rm -f "${case_dir}/output/odh/pr-description-review.json"
+  norm_run
+  norm_expect "a failure finding for a side-file persona is dropped only when its side file is valid" \
+    '([.findings[].dimension] == ["pr-description-review", "docs-currency"]) and (.producers.dispatched | index("rating"))
+     and ([.producers.skipped[] | select(.id == "docs-currency" or .id == "pr-description-review") | .reason] | unique == ["did not return a result (sub-agent failure)"])' \
+    '^\| Docs currency \| findings \| ➖ \| did not return a result \(sub-agent failure\) \|'
+
+  # Challenger failure recorded by the stock orchestrator.
+  norm_setup challenger-failed
+  jq '.findings = [{severity: "low", category: "sub-agent-failure", file: "N/A", description: "The challenger sub-agent did not return findings: timeout. Using pre-challenger finding set.", actionable: false}]' \
+    "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "stock challenger-failure finding is a failed challenger" \
+    '.producers.challenger == {"status": "failed"}' '^Challenger failed; using the pre-challenger finding set\.$'
+
+  # Change summary longer than the contract allows is cut to 500 characters.
+  norm_setup long-summary
+  jq --arg s "$(printf 'word %.0s' $(seq 1 200))" '.change_summary = $s' "${case_dir}/output/odh/rating.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/odh/rating.json"
+  norm_run
+  norm_expect "change summary is cut to 500 characters" '(.change_summary | length) == 500 and (.change_summary | endswith("…"))'
+
+  # No manifest: nothing is claimed to have run without evidence.
+  norm_setup no-manifest
+  rm -f "${case_dir}/personas.json"
+  norm_run
+  norm_expect "without a persona manifest a reviewer with no evidence is not shown as ran" \
+    '.action == "approve" and (.producers.dispatched | index("correctness") | not)' \
+    '^\| Correctness \| findings \| ➖ \| no findings or not selected \|'
+
+  # action: failure keeps the failure path; an unreadable result becomes one.
+  norm_setup failure
+  printf '%s' '{"action":"failure","reason":"time-budget","pr_number":117,"repo":"o/r"}' > "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "action failure takes the failure path" \
+    '.action == "failure" and .reason == "time-budget" and (has("findings") | not)' \
+    'This review did not complete \(`time-budget`\)'
+  norm_setup unreadable
+  printf '%s' '[not json' > "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "unreadable agent result becomes a failure notice" '.action == "failure" and .reason == "tool-failure"'
+
+  # TODO buckets come from the normalized data; a clean run has no TODO.
+  norm_setup todo
+  jq '.findings = [
+      {severity: "high", category: "logic-error", file: "a.ts", line: 4, description: "Empty list throws.", remediation: "Guard the\nempty list.", actionable: true, dimension: "correctness"},
+      {severity: "medium", category: "edge-case", file: "N/A", description: "No handling for <b>zero</b> pages.", dimension: "correctness"},
+      {severity: "low", category: "naming-convention", file: "b.ts", description: "Rename tmp.", actionable: true, dimension: "style-conventions"},
+      {severity: "low", category: "doc-style", file: "c.md", description: "Not actionable.", actionable: false, dimension: "style-conventions"}]' \
+    "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  printf '%s' '{"checks":[
+    {"id":"test-impact-automation","status":"fail","summary":"No test covers the new helper."},
+    {"id":"test-impact-efficiency","status":"not-applicable","summary":"No test tier to judge."},
+    {"id":"test-impact-evidence","status":"not-applicable","summary":"Covered above."},
+    {"id":"test-impact-visual","status":"not-applicable","summary":"Visual delta: none -- helper logic."}
+  ]}' > "${case_dir}/output/odh/test-impact-review.json"
+  printf '%s' '{"checks":[
+    {"id":"pr-description-problem","status":"pass","summary":"Problem is present."},
+    {"id":"pr-description-solution","status":"pass","summary":"Solution is present."},
+    {"id":"pr-description-evidence","status":"pass","summary":"Evidence is present."}
+  ]}' > "${case_dir}/output/odh/pr-description-review.json"
+  printf '%s' '{"risk":{"level":"high","why":"Shared pagination helper."},"confidence":{"level":"low","why":"No proof."},"change_summary":"s"}' > "${case_dir}/output/odh/rating.json"
+  printf '%s' '{"product_ask":{"status":"mismatch-justified","needs_human":true}}' > "${case_dir}/output/odh/product-ask-review.json"
+  printf '%s' '[{"id":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","findings":[{"severity":"info","category":"coderabbit","file":"d.ts","line":"2","description":"Drop the unused import.","actionable":true}]}]' > "${case_dir}/config/.run/collected.json"
+  norm_run
+  if grep -q '<b>zero' <<<"${body}"; then
+    echo "FAIL normalize todo: finding text was not escaped" >&2
+    fail=1
+  elif grep -qE '^- (a\.ts:4|b\.ts:|d\.ts:2|No test covers)' <<<"${body}"; then
+    echo "FAIL normalize todo: a per-finding or check bullet restated a section above" >&2
+    fail=1
+  else
+    norm_expect "TODO is the derived count summary plus human actions" \
+      '([.todo[] | .category] | unique == ["judgement"]) and (.todo | length == 3)' \
+      '^## TODO$' \
+      '^Address all \*\*gating\*\* findings\. Addressing \*\*non-gating\*\* findings is optional\.$' \
+      '^- \*\*1 gating\*\* \(1 high\) — 1 with a suggested fix$' \
+      '^- \*\*4 non-gating\*\* \(1 medium, 2 low, 1 info\) — 0 with a suggested fix$' \
+      '^- A human must decide whether to approve: risk is high\.' \
+      '^- A human must decide whether to approve: confidence is low\.' \
+      '^- Decide whether the PR can go ahead'
+
+  fi
+  norm_setup todo-empty
+  norm_run
+  if grep -q '^## TODO' <<<"${body}"; then
+    echo "FAIL normalize todo-empty: a clean run rendered a TODO section" >&2
+    fail=1
+  else
+    norm_expect "a clean run has no TODO" '.action == "approve" and (has("todo") | not)'
+  fi
+
+  # Readiness TODO rows come from the reconciled checks, not the raw side
+  # file. A producer that returns only a passing sub-check still owes the
+  # author a TODO for each declared check floored to could-not-verify, and the
+  # comment verdict must not ship without it.
+  norm_setup todo-partial
+  printf '%s' '{"checks":[
+    {"id":"test-impact-automation","status":"pass","summary":"Units cover the helper."}
+  ]}' > "${case_dir}/output/odh/test-impact-review.json"
+  norm_run
+  norm_expect "partial producer output lists readiness TODOs from reconciled checks" \
+    '.action == "comment"
+     and ([.checks[] | select(.id | startswith("test-impact-"))] | length) == 4
+     and ([.checks[] | select(.id | startswith("test-impact-")) | .status] | map(select(. == "pass")) | length) == 1
+     and ([.checks[] | select(.id | startswith("test-impact-")) | .status] | map(select(. == "could-not-verify")) | length) == 3
+     and ([.todo[] | select(.category == "checks")] | length) == 0
+     and ([.todo[] | select(.category == "judgement") | .text] | map(startswith("Verify Test: ") and endswith(" by hand.")) | all)
+     and ([.todo[] | select(.category == "judgement") | .text] | length) == 3' \
+    '^- Verify Test: Efficiency by hand\.$' '^- Verify Test: Evidence depth by hand\.$' \
+    '^- Verify Test: Visual evidence by hand\.$'
+
+  # A conflicting duplicate (pass and fail for one id) is floored to
+  # could-not-verify by reconciliation. The TODO must follow the reconciled
+  # row: no stale fail under Checks, and a Verify-by-hand Judgement instead.
+  norm_setup todo-dupe-conflict
+  printf '%s' '{"checks":[
+    {"id":"test-impact-automation","status":"pass","summary":"Units cover the helper."},
+    {"id":"test-impact-automation","status":"fail","summary":"No automated coverage."},
+    {"id":"test-impact-efficiency","status":"pass","summary":"Unit tests, not a Cypress mock."},
+    {"id":"test-impact-evidence","status":"pass","summary":"Unit tests cover the helper."},
+    {"id":"test-impact-visual","status":"pass","summary":"Visual delta: none -- internal helper."}
+  ]}' > "${case_dir}/output/odh/test-impact-review.json"
+  norm_run
+  norm_expect "conflicting duplicate statuses replace the stale failure TODO" \
+    '.action == "comment"
+     and ([.checks[] | select(.id == "test-impact-automation") | .status] == ["could-not-verify"])
+     and ([.todo[] | select(.category == "checks")] | length) == 0
+     and ([.todo[] | select(.category == "judgement") | .text] | map(select(. == "Verify Test: Automation by hand.")) | length) == 1
+     and ([.todo[] | select(.text == "No automated coverage.")] | length) == 0' \
+    '^- Verify Test: Automation by hand\.$'
+
+  # Transcripts are the dispatch evidence when the directory is there.
+  norm_setup transcripts
+  mkdir -p "${case_dir}/transcripts"
+  : > "${case_dir}/transcripts/review-2026-11-24T20-12-50-827Z_01a2.jsonl"
+  : > "${case_dir}/transcripts/review-sub1-security-2026-11-24T20-19-17-256Z_01a2.jsonl"
+  : > "${case_dir}/transcripts/review-sub2-style-conventions-2026-11-24T20-19-17-350Z_01a2.jsonl"
+  : > "${case_dir}/transcripts/review-sub3-pr-description-review-2026-11-24T20-19-18-350Z_01a2.jsonl"
+  rm -f "${case_dir}/output/odh/pr-description-review.json"
+  norm_run
+  norm_expect "transcripts decide which reviewers were dispatched" \
+    '(.producers.dispatched | index("security") and index("style-conventions") and (index("correctness") | not))
+     and ([.producers.skipped[] | select(.id == "correctness" or .id == "rbac-review") | .reason] == ["not selected", "not selected"])' \
+    '^\| Security \| findings \| ✅ \| No findings\. \|' '^\| Correctness \| findings \| ➖ \| not selected \|' \
+    '^\| PR description \| check \| ➖ \| ran but did not report \|'
+
+  # A findings reviewer that ended without a result is a failure even when the
+  # agent dropped its info-tier failure finding: the usage ledger or the
+  # transcript's last message shows it.
+  norm_setup unreturned
+  mkdir -p "${case_dir}/transcripts"
+  answered='{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"[]"}]}}'
+  printf '%s\n' "${answered}" > "${case_dir}/transcripts/review-sub1-security-2026-11-24T20-19-17-256Z_01a2.jsonl"
+  printf '%s\n' "${answered}" '{"type":"message","message":{"role":"toolResult","content":[{"type":"text","text":"x"}]}}' \
+    > "${case_dir}/transcripts/review-sub2-style-conventions-2026-11-24T20-19-17-350Z_01a2.jsonl"
+  printf '%s\n' "${answered}" > "${case_dir}/transcripts/review-sub3-docs-currency-2026-11-24T20-19-18-350Z_01a2.jsonl"
+  printf '%s\n' '{"seq":3,"persona":"docs-currency","stopReason":"error","isError":true}' '{"seq":1,"persona":"security","stopReason":"stop","isError":false}' \
+    > "${case_dir}/transcripts/review-subagents-usage.jsonl"
+  norm_run
+  norm_expect "a reviewer that ended without a result is shown as failed" \
+    '(.producers.dispatched | index("security") and (index("style-conventions") | not) and (index("docs-currency") | not))
+     and ([.producers.skipped[] | select(.id == "style-conventions" or .id == "docs-currency") | .reason] | unique == ["did not return a result (sub-agent failure)"])
+     and (.inspected.could_not_verify | map(select(test("did not return a result"))) | length == 2)' \
+    '^\| Docs currency \| findings \| ➖ \| did not return a result \(sub-agent failure\) \|'
+  if [[ "$(jq -c '[.findings[] | select(.category == "sub-agent-failure") | .dimension] | sort' "${norm}")" != '["docs-currency","style-conventions"]' ]]; then
+    echo "FAIL normalize unreturned: the dropped failure findings were not put back" >&2
+    fail=1
+  fi
+
+  # Relayed host findings: the relay hands each CodeRabbit finding to the
+  # review as a finding with its ref, and the challenger adjudicates it with
+  # the reviewers'. The host turns each one back into CodeRabbit's own
+  # finding: its exact text and severity, the relay's category when that is a
+  # reviewer category, a lower severity only on a challenger downgrade. A
+  # finding the review never accounted for is shown as reported.
+  norm_setup relayed
+  cr() { jq -cn --arg s "$1" --arg f "$2" --arg d "$3" '{severity: $s, category: "coderabbit", file: $f, line: "3", description: $d, actionable: true}'; }
+  relayed() { jq -cn --arg s "$1" --arg c "$2" --arg f "$3" --arg d "$4" '{severity: $s, category: $c, file: $f, line: 3, description: $d, actionable: true, dimension: "host-findings"}'; }
+  jq -n --argjson f "[$(cr high a.ts "Duplicate of the reviewer finding."),$(cr high b.ts "Author justified this one."),$(cr high c.ts "Severity is inflated here."),$(cr medium d.ts "Confirmed by the challenger."),$(cr medium e.ts "The relay left this out."),$(cr low f.ts "The relay tried to raise this.")]" \
+    '[{id:"coderabbit",dimension:"coderabbit",kind:"cli-adapter",output:"findings",status:"ok",findings:$f}]' > "${case_dir}/config/.run/collected.json"
+  rev='{"severity":"medium","category":"logic-error","file":"a.ts","line":3,"description":"Index is off by one.","actionable":true,"dimension":"correctness"}'
+  r1="$(relayed high logic-error a.ts "[coderabbit-1] Duplicate of the reviewer finding.")"
+  r2="$(relayed high edge-case b.ts "[coderabbit-2] Author justified this one.")"
+  r3="$(relayed high edge-case c.ts "[coderabbit-3] Severity is inflated here.")"
+  r4="$(relayed medium nil-deref d.ts "[coderabbit-4] Reworded by the relay.")"
+  r6="$(relayed critical uxd-evaluate-code-heuristics f.ts "[coderabbit-6] The relay tried to raise this.")"
+  r99="$(relayed high logic-error z.ts "[coderabbit-99] No such finding.")"
+  r3low="$(jq -c '.severity = "low"' <<<"${r3}")"
+  jq --argjson f "[${rev},${r3low},${r4},${r6},${r99}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  jq -n --argjson rev "${rev}" --argjson r1 "${r1}" --argjson r2 "${r2}" --argjson r3 "${r3}" --argjson r3low "${r3low}" --argjson r4 "${r4}" --argjson r6 "${r6}" --argjson r99 "${r99}" \
+    '{as_raised: [$rev, $r1, $r2, $r3, $r4, $r6, $r99],
+      adjudicated: [
+        $rev + {challenger_action: "merged", challenger_reason: "Same defect reported twice."},
+        $r1 + {challenger_action: "merged", challenger_reason: "Same defect reported twice.", merged_into: {category: "logic-error", file: "a.ts", line: 3}},
+        $r2 + {challenger_action: "justified", challenger_reason: "The PR Justifications cover it and the diff agrees."},
+        $r3low + {challenger_action: "downgraded", challenger_reason: "Only a test helper is affected."},
+        $r4 + {challenger_action: "kept", challenger_reason: "Confirmed at d.ts:3."},
+        $r6 + {challenger_action: "kept", challenger_reason: "Confirmed at f.ts:3."},
+        $r99 + {challenger_action: "kept", challenger_reason: "Kept."}]}' > "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "relayed CodeRabbit findings are adjudicated and turned back into CodeRabbit's own" \
+    '([.findings[] | [.dimension, .file, .severity, .category, .description]] == [
+        ["correctness","a.ts","medium","logic-error","Index is off by one."],
+        ["coderabbit","c.ts","low","edge-case","Severity is inflated here."],
+        ["coderabbit","d.ts","medium","nil-deref","Confirmed by the challenger."],
+        ["coderabbit","f.ts","low","coderabbit","The relay tried to raise this."],
+        ["coderabbit","e.ts","medium","coderabbit","The relay left this out."]])
+     and ([.producers.challenger.removed_findings[] | [.dimension, .file, .challenger_action, .description]] == [["coderabbit","b.ts","justified","Author justified this one."]])
+     and (.producers.challenger | .status == "ran" and .input == 6 and .kept == 3 and .removed == 1 and .merged == 1 and .downgraded == 1)
+     and ((.producers.raised | has("host-findings")) | not) and (.producers.raised.coderabbit | length == 6 and .[2].severity == "high")
+     and ([.producers.dispatched[], .producers.skipped[].id] | index("host-findings") | not)
+     and (.body | (contains("host-findings") or contains("[coderabbit-") or contains("uxd-evaluate")) | not)' \
+    'The PR Justifications cover it and the diff agrees'
+  if ! sticky_input_valid "${norm}"; then
+    echo "FAIL normalize relayed: sticky input is not schema-valid" >&2
+    fail=1
+  fi
+
+  # The orchestrator's own merge: a relayed finding folded into a reviewer's
+  # keeps the reviewer's text and names both; when the ref is lost in the
+  # merge, a reviewer finding at the same file and line stands for it. An
+  # adapter finding nothing stands for is shown as reported.
+  norm_setup relay-merged
+  jq -n --argjson f "[$(cr high a.ts "Duplicate of the reviewer finding."),$(cr high b.ts "Merged and the ref was lost."),$(cr medium c.ts "The relay left this out.")]" \
+    '[{id:"coderabbit",dimension:"coderabbit",kind:"cli-adapter",output:"findings",status:"ok",findings:$f}]' > "${case_dir}/config/.run/collected.json"
+  jq '.findings = [
+      {severity: "high", category: "logic-error", file: "a.ts", line: 3, description: "Index is off by one. [coderabbit-1] Duplicate of the reviewer finding.", actionable: true, dimension: "correctness, host-findings"},
+      {severity: "high", category: "edge-case", file: "b.ts", line: 3, description: "Empty input is not handled.", actionable: true, dimension: "correctness"}]' \
+    "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "a relayed finding merged into a reviewer's keeps the reviewer's text" \
+    '([.findings[] | [.dimension, .file, .category, .description]] == [
+        ["correctness, coderabbit","a.ts","logic-error","Index is off by one. Duplicate of the reviewer finding."],
+        ["correctness","b.ts","edge-case","Empty input is not handled."],
+        ["coderabbit","c.ts","coderabbit","The relay left this out."]])
+     and .producers.challenger.status == "skipped"
+     and (.body | (contains("host-findings") or contains("[coderabbit-")) | not)'
+
+  # The relay did not return: every adapter finding is shown as reported, and
+  # the comment says so.
+  norm_setup relay-failed
+  jq -n --argjson f "[$(cr high a.ts "A real problem in the handler."),$(cr medium b.ts "Another one.")]" \
+    '[{id:"coderabbit",dimension:"coderabbit",kind:"cli-adapter",output:"findings",status:"ok",findings:$f}]' > "${case_dir}/config/.run/collected.json"
+  jq '.findings = [{severity: "info", category: "sub-agent-failure", file: "N/A", description: "The host-findings sub-agent did not return findings.", actionable: false, dimension: "host-findings"}]' \
+    "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "a failed relay leaves the CodeRabbit findings as reported" \
+    '([.findings[] | [.dimension, .file, .category]] == [["coderabbit","a.ts","coderabbit"],["coderabbit","b.ts","coderabbit"]])
+     and .producers.challenger.status == "skipped"
+     and (.inspected.could_not_verify | index("The relay that hands host adapter findings to the review did not return, so they are shown as reported."))
+     and (.body | contains("host-findings") | not)'
+
+  # The challenger wrote its audit and then failed (timed out): its decisions
+  # are applied from the audit, and the failure finding goes.
+  norm_setup challenger-timeout
+  ct_a='{"severity":"high","category":"logic-error","file":"a.ts","line":3,"description":"False alarm.","actionable":true,"dimension":"correctness"}'
+  ct_b='{"severity":"high","category":"edge-case","file":"b.ts","line":4,"description":"Real but minor.","actionable":true,"dimension":"correctness"}'
+  ct_c='{"severity":"medium","category":"missing-test","file":"c.ts","line":5,"description":"Tests follow in another PR.","actionable":true,"dimension":"correctness"}'
+  ct_d='{"severity":"medium","category":"naming-convention","file":"d.ts","line":6,"description":"Stands as raised.","actionable":true,"dimension":"style-conventions"}'
+  ct_fail='{"severity":"low","category":"sub-agent-failure","file":"N/A","description":"The challenger sub-agent did not return findings: timed out after 900 seconds. Using pre-challenger finding set.","actionable":false}'
+  # The orchestrator reworded c after the challenger saw it; it is still
+  # matched by category, file and line.
+  jq --argjson f "[${ct_a},${ct_b},$(jq -c '.description = "Tests will follow in another PR."' <<<"${ct_c}"),${ct_d},${ct_fail}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  jq -n --argjson a "${ct_a}" --argjson b "${ct_b}" --argjson c "${ct_c}" --argjson d "${ct_d}" \
+    '{as_raised: [$a, $b, $c, $d],
+      adjudicated: [
+        $a + {challenger_action: "removed", challenger_reason: "a.ts:3 already guards this."},
+        ($b | .severity = "low") + {challenger_action: "downgraded", challenger_reason: "Only a debug path."},
+        $c + {challenger_action: "justified", challenger_reason: "The PR Justifications name the follow-up PR."},
+        $d + {challenger_action: "kept", challenger_reason: "Confirmed."}]}' > "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "a challenger that failed after writing its audit still decides the findings" \
+    '([.findings[] | [.file, .severity, .category]] == [["b.ts","low","edge-case"],["d.ts","medium","naming-convention"]])
+     and (.producers.challenger | .status == "ran" and .input == 4 and .kept == 1 and .removed == 2 and .downgraded == 1)
+     and ([.producers.challenger.removed_findings[] | [.file, .challenger_action]] == [["a.ts","removed"],["c.ts","justified"]])
+     and (.inspected.could_not_verify | index("The challenger did not return in time, so its decisions were taken from the audit it had already written."))' \
+    'a\.ts:3 already guards this'
+  # An audit that does not decide every finding it lists is not applied.
+  jq '.adjudicated |= .[0:3]' "${case_dir}/output/odh/challenger.json" > "${case_dir}/c.json" && mv "${case_dir}/c.json" "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "an incomplete audit from a failed challenger is not applied" \
+    '([.findings[] | select(.category != "sub-agent-failure") | .file] == ["a.ts","b.ts","c.ts","d.ts"])
+     and .producers.challenger.status == "failed"
+     and ((.inspected.could_not_verify // []) | index("The challenger did not return in time, so its decisions were taken from the audit it had already written.") | not)'
+
+  # A merge in the audit: the absorbed finding goes and the survivor takes
+  # the higher severity, so a blocking finding merged into a minor one still
+  # blocks.
+  norm_setup challenger-timeout-merge
+  cm_low='{"severity":"low","category":"logic-error","file":"a.ts","line":3,"description":"The guard looks loose.","actionable":true,"dimension":"correctness"}'
+  cm_high='{"severity":"high","category":"logic-error","file":"a.ts","line":3,"description":"The guard lets an empty id through.","actionable":true,"dimension":"security"}'
+  cm_other='{"severity":"high","category":"edge-case","file":"b.ts","line":4,"description":"An empty list is not handled.","actionable":true,"dimension":"correctness"}'
+  jq --argjson f "[${cm_low},${cm_high},${cm_other},${ct_fail}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  cm_audit() { # cm_audit <merged_into for the high finding> <merged_into for the other finding>
+    jq -n --argjson low "${cm_low}" --argjson high "${cm_high}" --argjson other "${cm_other}" --argjson t1 "$1" --argjson t2 "$2" \
+      '{as_raised: [$low, $high, $other],
+        adjudicated: [
+          ($low | .severity = "high") + {challenger_action: "merged", challenger_reason: "Same defect reported twice."},
+          $high + {challenger_action: "merged", challenger_reason: "Same defect reported twice.", merged_into: $t1},
+          $other + {challenger_action: "kept", challenger_reason: "Confirmed."} + (if $t2 then {merged_into: $t2} else {} end)]}' \
+      > "${case_dir}/output/odh/challenger.json"
+  }
+  cm_audit '{"category":"logic-error","file":"a.ts","line":3}' null
+  norm_run
+  norm_expect "a merge applied from the audit keeps the higher severity on the survivor" \
+    '([.findings[] | [.file, .severity, .description]] == [["a.ts","high","The guard looks loose."],["b.ts","high","An empty list is not handled."]])
+     and .action == "request-changes"
+     and .producers.challenger.status == "ran"'
+  # A merge target that is empty or names no kept finding absorbs nothing, and
+  # merged_into on an entry that is not a merge is ignored.
+  for cm_target in '{}' '{"category":"logic-error","file":"z.ts","line":9}'; do
+    cm_audit "${cm_target}" '{}'
+    norm_run
+    norm_expect "a merge with no real survivor (${cm_target}) leaves the finding standing" \
+      '([.findings[] | select(.category != "sub-agent-failure") | [.file, .description]]
+          == [["a.ts","The guard looks loose."],["a.ts","The guard lets an empty id through."],["b.ts","An empty list is not handled."]])
+       and .action == "request-changes"'
+  done
+
+  # The survivor was below the posting threshold, so the agent left it out
+  # of the result: the finding merged into it stands.
+  cm_audit '{"category":"logic-error","file":"a.ts","line":3}' null
+  jq --argjson f "[${cm_high},${cm_other},${ct_fail}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "a finding merged into a survivor that is not in the result stands" \
+    '([.findings[] | select(.category != "sub-agent-failure") | [.file, .severity, .description]]
+        == [["a.ts","high","The guard lets an empty id through."],["b.ts","high","An empty list is not handled."]])
+     and .action == "request-changes"'
+
+  # Run facts that are not gaps: CodeRabbit findings left out by the cap, and
+  # findings the challenger kept that are below the posting threshold.
+  norm_setup run-facts
+  jq -n --argjson f "[$(cr high a.ts "A real problem in the handler.")]" \
+    '[{id:"coderabbit",dimension:"coderabbit",kind:"cli-adapter",output:"findings",status:"ok",review:{usable_findings:53,kept_findings:50},findings:$f}]' > "${case_dir}/config/.run/collected.json"
+  rf_a='{"severity":"medium","category":"logic-error","file":"a.ts","line":9,"description":"Index is off by one.","actionable":true,"dimension":"correctness"}'
+  rf_b='{"severity":"info","category":"auth-bypass","file":"b.ts","line":2,"description":"Confirmed: the route keeps its auth check.","actionable":false,"dimension":"security"}'
+  jq --argjson f "[${rf_a}]" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  jq -n --argjson a "${rf_a}" --argjson b "${rf_b}" \
+    '{as_raised: [$a, $b], adjudicated: [($a, $b) + {challenger_action: "kept", challenger_reason: "Confirmed."}]}' > "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "cut CodeRabbit findings and kept findings below the threshold are reported as facts" \
+    '(.inspected.summary | contains("CodeRabbit reported 53 findings; the 50 most severe were reviewed.")
+       and contains("1 finding the challenger kept is below the `low` posting threshold and not shown."))
+     and ((.inspected.could_not_verify // []) | all(contains("53 findings") | not))
+     and .producers.challenger.kept == 2' \
+    '^CodeRabbit reported 53 findings; the 50 most severe were reviewed\. 1 finding the challenger kept'
+
+  # Findings the stock orchestrator never hands the challenger do not make an
+  # empty-set skip look contradictory.
+  norm_setup orchestrator-only
+  jq '.findings = [{severity: "medium", category: "scope-authorization-implicit", file: "a.ts", description: "The change relies on implied scope.", actionable: false}]' \
+    "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "unchallenged findings do not read as a challenger contradiction" \
+    '(.producers.challenger.reason | startswith("the only reviewer findings")) and .confidence.level == "high"
+     and (.body | contains("was marked skipped") | not)'
+
+  # An issue-level unjustified mismatch reaches the TODO although the persona's
+  # top-level status says aligned.
+  norm_setup ask-rollup
+  printf '%s' '{"product_ask":{"status":"aligned","aligned":[],"mismatched":[],"needs_human":false,"issues":[{"key":"RHOAIENG-1","status":"mismatch-unjustified","mismatched":["The issue asks for a different page."]}]}}' \
+    > "${case_dir}/output/odh/product-ask-review.json"
+  norm_run
+  norm_expect "an issue-level unjustified mismatch adds a TODO item" \
+    '.product_ask.status == "mismatch-unjustified"
+     and ([.todo[]? | select(.category == "judgement") | .text] | any(startswith("Decide whether the PR can go ahead")))'
 
   if [[ "${fail}" -ne 0 ]]; then
     exit 1
@@ -3551,13 +6233,16 @@ if [ -z "${RESULT_FILE}" ] || [ ! -f "${RESULT_FILE}" ]; then
 fi
 
 echo "Using result: ${RESULT_FILE}"
+# Fold the stock result, the personas' side files and the host adapter output
+# into the sticky input. Everything below works on that object.
+NORMALIZED_RESULT=$(mktemp)
+CLEANUP_FILES+=("${NORMALIZED_RESULT}")
+normalize_stock_result "${RESULT_FILE}" "$(dirname "${RESULT_FILE}")/odh" \
+  "$(find_personas_file "${RESULT_FILE}")" "$(dirname "${RESULT_FILE}")/../transcripts" > "${NORMALIZED_RESULT}"
+RESULT_FILE="${NORMALIZED_RESULT}"
 # The severity filter below can drop an info-level sub-agent-failure. Keep the
 # unfiltered result so the projection still sees every failed dimension.
 UNFILTERED_RESULT_FILE="${RESULT_FILE}"
-
-# Sticky Ran/Result/Challenger audit come from result.producers only.
-# producers.json is the orchestrator's working store; post-review does not
-# read it or collected.json for the comment.
 
 # ---------------------------------------------------------------------------
 # Severity filtering: drop findings below the configured threshold.

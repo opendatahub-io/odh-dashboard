@@ -2,6 +2,14 @@ kind: ClusterRoleBinding
 apiVersion: rbac.authorization.k8s.io/v1
 metadata:
   name: odh-dashboard-autorag
+  annotations:
+    # get on secrets/router-ca is limited by resourceNames and feeds the AutoRAG
+    # router trust bundle. It is cluster-scoped only because the public router CA
+    # lives in openshift-ingress-operator. RHAI-18194 tracks replacing this with
+    # namespace-scoped Roles.
+    ignore-check.kube-linter.io/access-to-secrets: >-
+      Read-only router-ca access for the AutoRAG trust bundle; replace with the
+      namespace-scoped design tracked by RHAI-18194.
 subjects:
   - kind: ServiceAccount
     name: odh-dashboard-autorag

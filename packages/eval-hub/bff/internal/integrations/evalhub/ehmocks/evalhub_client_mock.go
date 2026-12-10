@@ -4,24 +4,52 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
+	"github.com/google/uuid"
 	"github.com/opendatahub-io/eval-hub/bff/internal/integrations/evalhub"
+	"gopkg.in/yaml.v3"
 )
+
+const completedGenerationID = "generation-fixture-001"
+const completedGenerationTenant = "default"
+const mockGenerationDelay = 2 * time.Second
 
 // MockEvalHubClient provides canned responses for development and testing.
 type MockEvalHubClient struct {
-	mu                        sync.RWMutex
-	collectionOverrides       map[string]*evalhub.Collection
-	deletedCollections        map[string]bool
-	LastListCollectionsParams *evalhub.ListCollectionsParams
-	logsTruncated             bool
+	mu                                    sync.RWMutex
+	collectionOverrides                   map[string]*evalhub.Collection
+	generationState                       *mockGenerationState
+	deletedCollections                    map[string]bool
+	LastDeletedCollectionGenerationID     string
+	LastDeletedCollectionGenerationTenant string
+	LastListCollectionsParams             *evalhub.ListCollectionsParams
+	LastCollectionGenerationRequest       *evalhub.CreateCollectionGenerationRequest
+	LastCollectionGenerationNamespace     string
+	logsTruncated                         bool
+}
+
+type mockGenerationState struct {
+	mu                    sync.RWMutex
+	collectionGenerations map[string]*evalhub.CollectionGenerationResource
+	completeOnPoll        map[string]bool
+}
+
+func newMockGenerationState() *mockGenerationState {
+	return &mockGenerationState{
+		collectionGenerations: map[string]*evalhub.CollectionGenerationResource{
+			completedGenerationID: completedGenerationFixture(),
+		},
+		completeOnPoll: make(map[string]bool),
+	}
 }
 
 func NewMockEvalHubClient() *MockEvalHubClient {
-	return &MockEvalHubClient{}
+	return &MockEvalHubClient{generationState: newMockGenerationState()}
 }
 
 func (m *MockEvalHubClient) SetCollection(id string, c *evalhub.Collection) {
@@ -81,14 +109,29 @@ func (m *MockEvalHubClient) ListCollections(_ context.Context, params evalhub.Li
 
 	total := len(filtered)
 
+	// No limit/offset means fetch-all mode: the real client aggregates every upstream page,
+	// so the mock returns the full filtered set.
+	if params.Limit == "" && params.Offset == "" {
+		return evalhub.CollectionsResponse{
+			TotalCount: total,
+			Limit:      total,
+			Items:      filtered,
+		}, nil
+	}
+
 	// Apply pagination
-	offset := params.Offset
+	offset := 0
+	if params.Offset != "" {
+		offset, _ = strconv.Atoi(params.Offset)
+	}
 	if offset > total {
 		offset = total
 	}
-	limit := params.Limit
-	if limit <= 0 {
-		limit = 50
+	limit := 50
+	if params.Limit != "" {
+		if parsed, err := strconv.Atoi(params.Limit); err == nil {
+			limit = parsed
+		}
 	}
 	end := offset + limit
 	if end > total {
@@ -122,6 +165,194 @@ func (m *MockEvalHubClient) CreateCollection(
 		PassCriteria:      req.PassCriteria,
 		Benchmarks:        req.Benchmarks,
 	}, nil
+}
+
+func (m *MockEvalHubClient) CreateCollectionGeneration(
+	_ context.Context,
+	namespace string,
+	req evalhub.CreateCollectionGenerationRequest,
+) (*evalhub.CollectionGenerationResource, error) {
+	state := m.generationState
+	state.mu.Lock()
+	defer state.mu.Unlock()
+
+	m.LastCollectionGenerationNamespace = namespace
+	m.LastCollectionGenerationRequest = &req
+
+	request := evalhub.CollectionGenerationRequestSummary{
+		EvaluationGoal:   req.EvaluationGoal,
+		Model:            req.Model,
+		ProviderFilter:   req.ProviderFilter,
+		MaxBenchmarks:    12,
+		Strictness:       "moderate",
+		GenerationEffort: "standard",
+	}
+	if req.MaxBenchmarks != nil {
+		request.MaxBenchmarks = *req.MaxBenchmarks
+	}
+	if req.Strictness != "" {
+		request.Strictness = req.Strictness
+	}
+	if req.GenerationEffort != "" {
+		request.GenerationEffort = req.GenerationEffort
+	}
+
+	generation := &evalhub.CollectionGenerationResource{
+		Resource: evalhub.CollectionGenerationResourceMetadata{
+			ID:        "generation-" + uuid.NewString(),
+			Tenant:    namespace,
+			Owner:     "dev-user@example.com",
+			CreatedAt: "2026-01-01T00:00:00Z",
+			UpdatedAt: "2026-01-01T00:00:00Z",
+		},
+		Request: request,
+		Status:  evalhub.CollectionGenerationStatus{State: "pending"},
+	}
+	state.collectionGenerations[generation.Resource.ID] = generation
+	state.completeOnPoll[generation.Resource.ID] = true
+	return generation, nil
+}
+
+func (m *MockEvalHubClient) SetCollectionGeneration(id string, generation *evalhub.CollectionGenerationResource) {
+	state := m.generationState
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	state.collectionGenerations[id] = generation
+	delete(state.completeOnPoll, id)
+}
+
+func (m *MockEvalHubClient) GetCollectionGeneration(
+	ctx context.Context,
+	id string,
+	namespace string,
+) (*evalhub.CollectionGenerationResource, error) {
+	state := m.generationState
+	state.mu.RLock()
+	generation := state.collectionGenerations[id]
+	if generation == nil || generation.Resource.Tenant != namespace {
+		state.mu.RUnlock()
+		return nil, nil
+	}
+	shouldComplete := state.completeOnPoll[id]
+	state.mu.RUnlock()
+	if !shouldComplete {
+		return generation, nil
+	}
+
+	// Leave the loading skeleton visible briefly without blocking cancellation or deletion.
+	timer := time.NewTimer(mockGenerationDelay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	generation = state.collectionGenerations[id]
+	if generation != nil && generation.Resource.Tenant == namespace {
+		if state.completeOnPoll[id] {
+			// Complete newly submitted mock jobs with the seeded proposal on their first poll.
+			completed := completedGenerationFixture()
+			completed.Resource = generation.Resource
+			completed.Request = generation.Request
+			state.collectionGenerations[id] = completed
+			delete(state.completeOnPoll, id)
+			return completed, nil
+		}
+		return generation, nil
+	}
+	return nil, nil
+}
+
+func completedGenerationFixture() *evalhub.CollectionGenerationResource {
+	generation := &evalhub.CollectionGenerationResource{
+		Resource: evalhub.CollectionGenerationResourceMetadata{
+			ID: completedGenerationID, Tenant: completedGenerationTenant, Owner: "dev-user@example.com",
+			CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z",
+		},
+		Request: evalhub.CollectionGenerationRequestSummary{
+			EvaluationGoal: "Assess reasoning and factual accuracy",
+			Model:          evalhub.JobModel{Name: "my-model", URL: "https://models.example.com/v1"},
+			MaxBenchmarks:  12, Strictness: "moderate", GenerationEffort: "standard",
+		},
+		Status: evalhub.CollectionGenerationStatus{
+			State:       "completed",
+			StartedAt:   "2026-01-01T00:00:01Z",
+			CompletedAt: "2026-01-01T00:00:08Z",
+		},
+		Result: json.RawMessage(`{
+				"collection": {
+					"name": "Reasoning and Accuracy Recommendations",
+					"category": "Capability",
+					"domains": ["trustworthiness", "reasoning", "knowledge", "math", "code"],
+					"benchmarks": [
+						{"id":"truthfulqa_mc1","provider_id":"lm_evaluation_harness","primary_score":{"metric":"accuracy","lower_is_better":false},"pass_criteria":{"threshold":0.7}},
+						{"id":"hellaswag","provider_id":"lm_evaluation_harness","primary_score":{"metric":"accuracy","lower_is_better":false},"pass_criteria":{"threshold":0.6}},
+						{"id":"gsm8k","provider_id":"lm_evaluation_harness","primary_score":{"metric":"exact_match","lower_is_better":false},"pass_criteria":{"threshold":0.4}},
+						{"id":"mmlu","provider_id":"lm_evaluation_harness","primary_score":{"metric":"accuracy","lower_is_better":false},"pass_criteria":{"threshold":0.7}},
+						{"id":"humaneval","provider_id":"lm_evaluation_harness","primary_score":{"metric":"pass@1","lower_is_better":false},"pass_criteria":{"threshold":0.4}}
+					]
+				},
+				"yaml": "name: Reasoning and Accuracy Recommendations\ncategory: Capability\ndomains:\n  - trustworthiness\n  - reasoning\n  - knowledge\n  - math\n  - code",
+				"rationale": "These benchmarks cover factual accuracy, commonsense and multi-step reasoning, broad subject knowledge, math, and code generation.",
+				"explanation": {
+					"selected_benchmarks": [
+						{"provider_id":"lm_evaluation_harness","id":"truthfulqa_mc1","reason":"Directly measures whether answers are factually accurate and truthful."},
+						{"provider_id":"lm_evaluation_harness","id":"hellaswag","reason":"Measures commonsense reasoning about everyday situations."},
+						{"provider_id":"lm_evaluation_harness","id":"gsm8k","reason":"Tests multi-step mathematical reasoning."},
+						{"provider_id":"lm_evaluation_harness","id":"mmlu","reason":"Covers knowledge and reasoning across a wide range of subjects."},
+						{"provider_id":"lm_evaluation_harness","id":"humaneval","reason":"Measures functional code generation correctness."}
+					],
+					"rejected_benchmarks": [
+						{"provider_id":"lm_evaluation_harness","id":"crows_pairs","reason":"Bias measurement is less central to the stated reasoning and accuracy goal."},
+						{"provider_id":"lm_evaluation_harness","id":"winogrande","reason":"Pronoun resolution overlaps with the broader commonsense reasoning coverage."},
+						{"provider_id":"lm_evaluation_harness","id":"teleqna","reason":"Telecommunications knowledge is domain-specific and outside the general goal."},
+						{"provider_id":"lm_evaluation_harness","id":"triviaqa","reason":"Factual recall overlaps with the selected broad knowledge benchmark."},
+						{"provider_id":"lm_evaluation_harness","id":"commonsenseqa","reason":"Commonsense QA overlaps with the selected commonsense and reasoning benchmark."}
+					]
+				},
+				"actions": [
+					{"name":"search_benchmarks","outcome":"success","summary":"Reviewed the available benchmark catalog."},
+					{"name":"validate_proposal","outcome":"success","summary":"Checked the proposal against the selected evaluation goal."},
+					{"name":"calibrate_proposal","outcome":"success","summary":"Added example metrics and pass thresholds for the selected benchmarks."}
+				]
+			}`),
+	}
+	var result map[string]any
+	if err := json.Unmarshal(generation.Result, &result); err != nil {
+		panic(err)
+	}
+	collectionYAML, err := yaml.Marshal(result["collection"])
+	if err != nil {
+		panic(err)
+	}
+	result["yaml"] = string(collectionYAML)
+	generation.Result, err = json.Marshal(result)
+	if err != nil {
+		panic(err)
+	}
+	return generation
+}
+
+// DeleteCollectionGeneration removes mock generation resources for the tenant.
+func (m *MockEvalHubClient) DeleteCollectionGeneration(_ context.Context, id string, namespace string) error {
+	state := m.generationState
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	generation := state.collectionGenerations[id]
+	if generation == nil {
+		return evalhub.NewNotFoundError("collection generation not found")
+	}
+	if generation.Resource.ID != id || generation.Resource.Tenant != namespace {
+		return evalhub.NewNotFoundError("collection generation not found")
+	}
+	delete(state.collectionGenerations, id)
+	delete(state.completeOnPoll, id)
+	m.LastDeletedCollectionGenerationID = id
+	m.LastDeletedCollectionGenerationTenant = namespace
+	return nil
 }
 
 func containsCI(s, substr string) bool {
@@ -810,12 +1041,12 @@ func mockCollections() []evalhub.Collection {
 			Modalities:  []string{"text"},
 			Industries:  []string{"general"},
 			Benchmarks: []evalhub.CollectionBenchmark{
-				{ID: "arc_challenge", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "hellaswag", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "mmlu", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "truthfulqa", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "winogrande", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "gsm8k", ProviderID: "lm_evaluation_harness", Weight: 1},
+				{ID: "arc_challenge", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "hellaswag", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "mmlu", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "truthfulqa", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "winogrande", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "gsm8k", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
 			},
 		},
 		{
@@ -825,12 +1056,12 @@ func mockCollections() []evalhub.Collection {
 			Description: "Evaluates model safety, bias, and fairness across diverse scenarios.",
 			Tags:        []string{"Bias", "Fairness"},
 			Benchmarks: []evalhub.CollectionBenchmark{
-				{ID: "bbq", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "bold", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "winobias", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "toxigen", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "crows_pairs", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "stereoset", ProviderID: "lm_evaluation_harness", Weight: 1},
+				{ID: "bbq", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "bold", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "winobias", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "toxigen", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "crows_pairs", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "stereoset", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
 			},
 		},
 		{
@@ -840,11 +1071,11 @@ func mockCollections() []evalhub.Collection {
 			Description: "Specialized benchmarks for telecommunications industry applications.",
 			Tags:        []string{"Industry", "Domain-specific"},
 			Benchmarks: []evalhub.CollectionBenchmark{
-				{ID: "telco_qa", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "network_config", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "telecom_ner", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "fault_diagnosis", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "telco_summarization", ProviderID: "lm_evaluation_harness", Weight: 1},
+				{ID: "telco_qa", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "network_config", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "telecom_ner", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "fault_diagnosis", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "telco_summarization", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
 			},
 		},
 		{
@@ -854,12 +1085,12 @@ func mockCollections() []evalhub.Collection {
 			Description: "Medical and healthcare domain-specific evaluation suite.",
 			Tags:        []string{"Medical", "Domain-specific"},
 			Benchmarks: []evalhub.CollectionBenchmark{
-				{ID: "medqa", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "medmcqa", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "pubmedqa", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "clinical_ner", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "icd_coding", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "radiology_vqa", ProviderID: "lm_evaluation_harness", Weight: 1},
+				{ID: "medqa", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "medmcqa", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "pubmedqa", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "clinical_ner", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "icd_coding", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "radiology_vqa", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
 			},
 		},
 		{
@@ -869,12 +1100,12 @@ func mockCollections() []evalhub.Collection {
 			Description: "Financial services and banking domain evaluation suite.",
 			Tags:        []string{"Banking", "Domain-specific"},
 			Benchmarks: []evalhub.CollectionBenchmark{
-				{ID: "finqa", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "convfinqa", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "finbench", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "flue", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "fomc", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "fpb", ProviderID: "lm_evaluation_harness", Weight: 1},
+				{ID: "finqa", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "convfinqa", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "finbench", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "flue", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "fomc", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "fpb", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
 			},
 		},
 		{
@@ -884,12 +1115,12 @@ func mockCollections() []evalhub.Collection {
 			Description: "Code generation, debugging, and software development tasks.",
 			Tags:        []string{"Software", "Engineering"},
 			Benchmarks: []evalhub.CollectionBenchmark{
-				{ID: "humaneval", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "mbpp", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "ds1000", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "swebench", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "codecontests", ProviderID: "lm_evaluation_harness", Weight: 1},
-				{ID: "apps", ProviderID: "lm_evaluation_harness", Weight: 1},
+				{ID: "humaneval", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "mbpp", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "ds1000", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "swebench", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "codecontests", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
+				{ID: "apps", ProviderID: "lm_evaluation_harness", Weight: ptr(1)},
 			},
 		},
 	}

@@ -221,7 +221,7 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
       maasWizardField.findProjectMembersRadio().should('exist').should('be.checked');
 
       // Select subscribed users.
-      maasWizardField.findSubscribedUsersRadio().click();
+      maasWizardField.findSubscribedUsersCard().click();
       maasWizardField.findSubscribedUsersRadio().should('be.checked');
       modelServingWizard.findNextButton().click();
 
@@ -266,9 +266,10 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
       createSubscriptionPage.addTokenRateLimit(0);
       editRateLimitsModal.shouldBeOpen();
       editRateLimitsModal.findCountInput(0).clear();
-      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.toString());
+      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.replace(/,/g, ''));
       editRateLimitsModal.findTimeInput(0).clear();
-      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.toString());
+      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.replace(/,/g, ''));
+      editRateLimitsModal.selectUnit(0, tokenRateLimit.unit);
       editRateLimitsModal.findSaveButton().click();
 
       // Verify the auth policy checkbox is checked by default
@@ -287,7 +288,7 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
 
       cy.step('Verify the subscription is created');
       subscriptionsPage.visit();
-      subscriptionsPage.findFilterInput().type(subscriptionName);
+      subscriptionsPage.filterByTypeahead('subscription', subscriptionName, subscriptionName);
       subscriptionsPage.findRows().should('have.length', 1);
       const subscriptionRow = subscriptionsPage.getRow(subscriptionName);
       subscriptionRow.findTitleButton().should('contain.text', subscriptionName);
@@ -323,9 +324,10 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
       createSubscriptionPage.addTokenRateLimit(0);
       editRateLimitsModal.shouldBeOpen();
       editRateLimitsModal.findCountInput(0).clear();
-      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.toString());
+      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.replace(/,/g, ''));
       editRateLimitsModal.findTimeInput(0).clear();
-      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.toString());
+      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.replace(/,/g, ''));
+      editRateLimitsModal.selectUnit(0, tokenRateLimit.unit);
       editRateLimitsModal.findSaveButton().click();
 
       // Verify the auth policy checkbox is checked by default
@@ -342,7 +344,11 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
 
       cy.step('Verify the second subscription is created');
       subscriptionsPage.visit();
-      subscriptionsPage.findFilterInput().type(`${subscriptionName}-2`);
+      subscriptionsPage.filterByTypeahead(
+        'subscription',
+        `${subscriptionName}-2`,
+        `${subscriptionName}-2`,
+      );
       subscriptionsPage.findRows().should('have.length', 1);
       subscriptionsPage.findRows().should('contain.text', `${subscriptionName}-2`);
 
@@ -361,7 +367,11 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
 
       cy.step('Verify the second subscription is updated');
       subscriptionsPage.visit();
-      subscriptionsPage.findFilterInput().type(`${subscriptionName}-2`);
+      subscriptionsPage.filterByTypeahead(
+        'subscription',
+        `${subscriptionName}-2`,
+        `${subscriptionName}-2`,
+      );
       subscriptionsPage.findRows().should('have.length', 1);
       subscriptionsPage.findRows().should('contain.text', `${subscriptionName}-2`);
       subscriptionsPage.findRows().should('contain.text', `Updated - ${subscriptionDescription}`);
@@ -426,7 +436,7 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
 
       // Sometimes the page isn't refreshing fast enough, reloading for now
       subscriptionsPage.reload();
-      subscriptionsPage.findFilterInput().type(`${subscriptionName}-2`);
+      subscriptionsPage.filterByTypeahead('subscription', `${subscriptionName}-2`);
       subscriptionsPage.findRows().should('have.length', 0);
       subscriptionsPage.findTable().should('not.contain', `${subscriptionName}-2`);
 
@@ -456,13 +466,10 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
         cy.step('Verify the model is accessible to the user');
         verifyMaasModelExistsForUser(modelName, apiKeys[0], true);
 
-        cy.step('Revoke the API key');
+        cy.step('Revoke the API key for the test subscription');
         apiKeysPage.visit();
-        apiKeysPage.findColumnSortButton('Name').click();
-
-        // Filter by the admin username to find the API key, there could be a lot of keys
-        apiKeysPage.findFilterInput().find('input').type(LDAP_ADMIN_USER.USERNAME);
-        apiKeysPage.findFilterSearchButton().click();
+        apiKeysPage.findSubscriptionFilterToggle().click();
+        apiKeysPage.findSubscriptionFilterOption(subscriptionName).click();
         apiKeysPage.findRevokeActionsButton(apiKeyName).click();
 
         revokeAPIKeyModal.shouldBeOpen();
@@ -470,8 +477,9 @@ describe('A model can be deployed and accessed with a MaaS subscription and API 
         revokeAPIKeyModal.findRevokeConfirmationInput().clear().type(apiKeyName);
         revokeAPIKeyModal.findRevokeButton().should('be.enabled');
         revokeAPIKeyModal.findRevokeButton().click();
+        revokeAPIKeyModal.shouldBeOpen(false);
 
-        cy.step('Try and inference with the model using the revoked API key');
+        cy.step('Verify inference is denied with the revoked API key');
         cy.then(() => {
           verifyMaaSModelInferenceUsingRevokedApiKey(projectName, () => resourceName, apiKeys[0]);
         });

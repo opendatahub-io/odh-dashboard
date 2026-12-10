@@ -60,20 +60,26 @@ export type MCPServerCR = {
 };
 export declare enum McpConditionType {
     ACCEPTED = "Accepted",
-    READY = "Ready"
+    AVAILABLE = "Available",
+    VERIFIED = "Verified"
 }
 export declare enum McpConditionStatus {
     TRUE = "True",
-    FALSE = "False"
+    FALSE = "False",
+    UNKNOWN = "Unknown"
+}
+export declare enum McpVerifiedReason {
+    AUTH_SKIPPED = "AuthSkipped"
 }
 export declare enum McpAcceptedReason {
     VALID = "Valid",
     INVALID = "Invalid"
 }
-export declare enum McpReadyReason {
+export declare enum McpAvailableReason {
     AVAILABLE = "Available",
     CONFIGURATION_INVALID = "ConfigurationInvalid",
-    DEPLOYMENT_UNAVAILABLE = "DeploymentUnavailable",
+    WORKLOAD_UNAVAILABLE = "WorkloadUnavailable",
+    GATEWAY_NOT_REGISTERED = "GatewayNotRegistered",
     SCALED_TO_ZERO = "ScaledToZero",
     INITIALIZING = "Initializing"
 }
@@ -147,4 +153,19 @@ export type McpDeployModalData = {
     registryVersion?: string;
     image: string;
     yaml?: string;
+};
+/** Why a catalog MCP server cannot be deployed (from the BFF deploy readiness endpoint). */
+export declare enum McpDeployReadinessReason {
+    OPERATOR_NOT_READY = "OPERATOR_NOT_READY",
+    GATEWAY_STATUS_UNAVAILABLE = "GATEWAY_STATUS_UNAVAILABLE",
+    NO_GATEWAY_AVAILABLE = "NO_GATEWAY_AVAILABLE"
+}
+export type McpServerDeployReadiness = {
+    /** True when the server can only be deployed with an MCP gateway. */
+    gatewayRequired: boolean;
+    /** False when a deploy prerequisite is missing. */
+    deployable: boolean;
+    /** Set only when `deployable` is false. */
+    reason?: McpDeployReadinessReason;
+    message?: string;
 };

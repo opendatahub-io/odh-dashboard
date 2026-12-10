@@ -24,6 +24,7 @@ type MlflowExperimentSelectorProps = {
   filter?: string;
   selection?: string;
   isDisabled?: boolean;
+  appendTo?: 'inline' | HTMLElement | (() => HTMLElement);
   onSelect: (experiment: MlflowExperiment) => void;
   onStatusChange?: (status: MlflowSelectorStatus) => void;
 };
@@ -33,6 +34,7 @@ const MlflowExperimentSelector: React.FC<MlflowExperimentSelectorProps> = ({
   filter,
   selection,
   isDisabled = false,
+  appendTo,
   onSelect,
   onStatusChange,
 }) => {
@@ -80,6 +82,7 @@ const MlflowExperimentSelector: React.FC<MlflowExperimentSelectorProps> = ({
       isOpen={isOpen}
       toggleRef={toggleRef}
       menuRef={menuRef}
+      popperProps={{ appendTo }}
       onOpenChange={(open) => {
         setIsOpen(open);
         if (!open) {

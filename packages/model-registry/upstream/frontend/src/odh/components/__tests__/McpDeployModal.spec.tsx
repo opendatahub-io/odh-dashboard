@@ -1,16 +1,35 @@
 import * as React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import McpDeployModal from '~/odh/components/McpDeployModal';
 import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDeployment/service';
-import { McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
-import { mockMcpDeployment } from '~/__mocks__/mockMcpDeployment';
+import useMcpDeployPrerequisitesStatus from '~/odh/components/mcpDeployPrerequisites/useMcpDeployPrerequisitesStatus';
+import {
+  McpAccessState,
+  McpDeployModalData,
+  McpDeployPrerequisitesStatus,
+  McpDeploymentCreateRequest,
+  McpPrerequisiteState,
+} from '~/odh/types/mcpDeploymentTypes';
+import {
+  mockMariadbMcpPrerequisites,
+  mockMcpDeployment,
+  mockMcpDeployPrerequisitesStatus,
+  mockMcpPrerequisiteConfigMap,
+  mockMcpPrerequisiteSecret,
+} from '~/__mocks__/mockMcpDeployment';
+import type { McpPrerequisites } from '~/app/mcpServerCatalogTypes';
 
 jest.mock('~/odh/api/mcpCatalogDeployment/service', () => ({
   createMcpDeployment: jest.fn(),
   updateMcpDeployment: jest.fn(),
+}));
+
+jest.mock('~/odh/components/mcpDeployPrerequisites/useMcpDeployPrerequisitesStatus', () => ({
+  __esModule: true,
+  default: jest.fn(),
 }));
 
 jest.mock('@odh-dashboard/internal/app/ThemeContext', () => ({
@@ -68,6 +87,16 @@ jest.mock('~/odh/components/NamespaceSelectorFieldWrapper', () => {
 
 const mockCreateMcpDeployment = jest.mocked(createMcpDeployment);
 const mockUpdateMcpDeployment = jest.mocked(updateMcpDeployment);
+const mockUseMcpDeployPrerequisitesStatus = jest.mocked(useMcpDeployPrerequisitesStatus);
+const mockRefreshPrerequisites = jest.fn();
+/** No status and no error is a check that has not answered; an error is a check that failed. */
+const setPrerequisitesStatus = (status?: McpDeployPrerequisitesStatus, error?: Error) =>
+  mockUseMcpDeployPrerequisitesStatus.mockReturnValue([
+    status ?? null,
+    !!status,
+    error,
+    mockRefreshPrerequisites,
+  ]);
 
 const mockDeployment = () =>
   mockMcpDeployment({
@@ -86,9 +115,29 @@ const renderModal = (data?: McpDeployModalData, onDeployed?: jest.Mock, onClose 
     </MemoryRouter>,
   );
 
+const modalWithPrerequisites = (
+  data: McpDeployModalData,
+  prerequisites: McpPrerequisites,
+  onClose = jest.fn(),
+): React.ReactElement => (
+  <MemoryRouter>
+    <McpDeployModal data={data} prerequisites={prerequisites} onClose={onClose} />
+  </MemoryRouter>
+);
+
+const renderModalWithPrerequisites = (
+  data: McpDeployModalData,
+  prerequisites: McpPrerequisites,
+  onClose?: jest.Mock,
+): ReturnType<typeof render> => render(modalWithPrerequisites(data, prerequisites, onClose));
+
+const OPENSHIFT_MCP_IMAGE =
+  'registry.redhat.io/openshift-mcp-tech-preview/openshift-mcp-server-rhel9:0.4';
+
 describe('McpDeployModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    setPrerequisitesStatus(undefined);
   });
 
   it('should disable the OCI image field for catalog deployments', () => {
@@ -114,6 +163,100 @@ describe('McpDeployModal', () => {
     await userEvent.clear(imageInput);
     await userEvent.type(imageInput, 'quay.io/mcp/weather:2.0.0');
     expect(imageInput).toHaveValue('quay.io/mcp/weather:2.0.0');
+  });
+
+  describe('placeholder values left in the YAML', () => {
+    const withPlaceholders = (yaml: string): McpDeployModalData => ({
+      image: 'quay.io/mcp/weather:1.2.0',
+      displayName: 'Weather MCP',
+      registryServer: 'io.github.example/weather-server',
+      namespace: 'test-project',
+      yaml,
+    });
+
+    it('should block Deploy and name the variables that still hold a placeholder', () => {
+      renderModal(
+        withPlaceholders(
+          'config:\n  port: 8080\n  env:\n    - name: HOST\n      value: <HOST>\n    - name: MODE\n      value: <MODE>\n    - name: LEVEL\n      value: info\n',
+        ),
+      );
+
+      expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
+      expect(screen.getByTestId('mcp-deploy-yaml-placeholders')).toHaveTextContent(
+        'These variables still have a placeholder in the YAML: HOST, MODE.',
+      );
+    });
+
+    it('should allow Deploy once the placeholder is replaced and typing has stopped', async () => {
+      renderModal(
+        withPlaceholders('config:\n  port: 8080\n  env:\n    - name: HOST\n      value: <HOST>\n'),
+      );
+
+      expect(screen.getByTestId('mcp-deploy-yaml-placeholders')).toHaveTextContent(
+        'Replace the placeholder values to deploy',
+      );
+
+      fireEvent.change(screen.getByTestId('mcp-deploy-yaml-editor'), {
+        target: {
+          value: 'config:\n  port: 8080\n  env:\n    - name: HOST\n      value: 0.0.0.0\n',
+        },
+      });
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('mcp-deploy-yaml-placeholders')).not.toBeInTheDocument(),
+      );
+      expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+    });
+
+    it('should not deploy a placeholder typed just before the click', async () => {
+      renderModal(withPlaceholders('config:\n  port: 8080\n'));
+      expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+
+      fireEvent.change(screen.getByTestId('mcp-deploy-yaml-editor'), {
+        target: { value: 'config:\n  env:\n    - name: HOST\n      value: <HOST>\n' },
+      });
+      fireEvent.click(screen.getByTestId('modal-submit-button'));
+
+      expect(mockCreateMcpDeployment).not.toHaveBeenCalled();
+      expect(screen.getByTestId('mcp-deploy-yaml-placeholders')).toHaveTextContent('HOST');
+    });
+
+    it('should block Deploy for a placeholder in YAML that arrives after the modal has mounted', async () => {
+      const onClose = jest.fn();
+      const { rerender } = render(
+        <MemoryRouter>
+          <McpDeployModal data={undefined} onClose={onClose} isLoading />
+        </MemoryRouter>,
+      );
+
+      rerender(
+        <MemoryRouter>
+          <McpDeployModal
+            data={{
+              image: 'quay.io/mcp/weather:1.2.0',
+              yaml: 'config:\n  env:\n    - name: HOST\n      value: <HOST>\n',
+              serverName: 'weather',
+            }}
+            onClose={onClose}
+            isLoading={false}
+          />
+        </MemoryRouter>,
+      );
+      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+      await userEvent.type(screen.getByTestId('mcp-deploy-name'), 'Weather MCP');
+
+      expect(screen.getByTestId('mcp-deploy-yaml-placeholders')).toHaveTextContent(
+        'These variables still have a placeholder in the YAML: HOST.',
+      );
+      expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
+    });
+
+    it('should not block Deploy while the YAML cannot be read', () => {
+      renderModal(withPlaceholders('config:\n  env: [\n'));
+
+      expect(screen.queryByTestId('mcp-deploy-yaml-placeholders')).not.toBeInTheDocument();
+      expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+    });
   });
 
   it('should render a normal, editable YAML editor whether or not configuration was prefilled', async () => {
@@ -392,6 +535,282 @@ describe('McpDeployModal', () => {
     expect(nsButton).toHaveTextContent('test-project');
   });
 
+  it('should list the catalog prerequisites above the fields', () => {
+    renderModalWithPrerequisites(
+      { image: OPENSHIFT_MCP_IMAGE, serverName: 'openshift' },
+      {
+        serviceAccount: { required: true, suggestedName: 'mcp-viewer', hint: 'Needs view' },
+        configMaps: [
+          {
+            name: 'openshift-mcp-server-config',
+            description: 'Optional configuration',
+            keys: [{ key: 'config.toml', description: 'Config', required: false }],
+          },
+        ],
+      },
+    );
+
+    const panel = screen.getByTestId('mcp-deploy-prerequisites');
+    expect(panel).toHaveTextContent('Prerequisites');
+    expect(
+      panel.compareDocumentPosition(screen.getByTestId('mcp-deploy-namespace-select')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  describe('prerequisite status in the selected project', () => {
+    const openShiftPrerequisites: McpPrerequisites = {
+      serviceAccount: { required: true, suggestedName: 'mcp-viewer', hint: 'Needs view' },
+      configMaps: [
+        {
+          name: 'openshift-mcp-server-config',
+          description: 'Optional configuration',
+          keys: [{ key: 'config.toml', description: 'Config', defaultContent: 'port = "8080"\n' }],
+        },
+      ],
+    };
+
+    it('should check the named prerequisites in the selected project', async () => {
+      renderModalWithPrerequisites(
+        { image: OPENSHIFT_MCP_IMAGE, serverName: 'openshift' },
+        openShiftPrerequisites,
+      );
+      expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith(undefined, {
+        serviceAccounts: ['mcp-viewer'],
+        configMaps: ['openshift-mcp-server-config'],
+        secrets: [],
+      });
+
+      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+      expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith('test-project', {
+        serviceAccounts: ['mcp-viewer'],
+        configMaps: ['openshift-mcp-server-config'],
+        secrets: [],
+      });
+    });
+
+    describe('while and after the selected project is asked', () => {
+      const SERVICE_ACCOUNT = 'mcp-deploy-prerequisite-service-account';
+      const CONFIG_MAP = 'mcp-deploy-prerequisite-configmap-openshift-mcp-server-config';
+      const data = { image: OPENSHIFT_MCP_IMAGE, serverName: 'openshift' };
+      const dataWithProject = { ...data, namespace: 'test-project' };
+      const answer = mockMcpDeployPrerequisitesStatus();
+      const expectNoAnswer = () => {
+        expect(screen.queryByTestId(`${SERVICE_ACCOUNT}-checking`)).not.toBeInTheDocument();
+        expect(screen.queryByTestId(`${CONFIG_MAP}-checking`)).not.toBeInTheDocument();
+        expect(screen.queryByTestId(`${SERVICE_ACCOUNT}-state`)).not.toBeInTheDocument();
+        expect(screen.queryByTestId(`${CONFIG_MAP}-state`)).not.toBeInTheDocument();
+      };
+      const expectNoStatus = () => {
+        expect(screen.queryByTestId(`${SERVICE_ACCOUNT}-checking`)).not.toBeInTheDocument();
+        expect(screen.queryByTestId(`${CONFIG_MAP}-checking`)).not.toBeInTheDocument();
+        expect(screen.queryByTestId(`${SERVICE_ACCOUNT}-state`)).not.toBeInTheDocument();
+        expect(screen.getByTestId(`${CONFIG_MAP}-state`)).toHaveTextContent('Created if missing');
+      };
+      const expectAnswer = () => {
+        expect(screen.queryByTestId(`${SERVICE_ACCOUNT}-checking`)).not.toBeInTheDocument();
+        expect(screen.queryByTestId(`${CONFIG_MAP}-checking`)).not.toBeInTheDocument();
+        expect(screen.getByTestId(`${SERVICE_ACCOUNT}-state`)).toHaveTextContent('Missing');
+        expect(screen.getByTestId(`${CONFIG_MAP}-state`)).toHaveTextContent('Will be created');
+      };
+
+      it('should say it is checking until the selected project has answered', () => {
+        renderModalWithPrerequisites(dataWithProject, openShiftPrerequisites);
+
+        expect(screen.getByTestId(`${SERVICE_ACCOUNT}-checking`)).toHaveTextContent('Checking');
+        expect(screen.getByTestId(`${CONFIG_MAP}-checking`)).toHaveTextContent('Checking');
+      });
+
+      it('should not say it is checking for a name the answer says nothing about', () => {
+        setPrerequisitesStatus({
+          serviceAccounts: [{ name: 'mcp-viewer', state: McpPrerequisiteState.UNKNOWN }],
+          configMaps: [],
+          secrets: [],
+          configMapCreateAccess: McpAccessState.ALLOWED,
+        });
+        renderModalWithPrerequisites(dataWithProject, openShiftPrerequisites);
+
+        expectNoStatus();
+      });
+
+      it('should not say it is checking before a project is selected', () => {
+        renderModalWithPrerequisites(data, openShiftPrerequisites);
+
+        expectNoStatus();
+      });
+
+      it('should stop saying it is checking after a check that failed, and show no status', () => {
+        setPrerequisitesStatus(undefined, new Error('unavailable'));
+        renderModalWithPrerequisites(dataWithProject, openShiftPrerequisites);
+
+        expectNoAnswer();
+        expect(screen.getByTestId('mcp-deploy-prerequisites')).not.toHaveTextContent('unavailable');
+      });
+
+      it('should keep showing the last answer after a later check that failed', () => {
+        setPrerequisitesStatus(answer);
+        const { rerender } = renderModalWithPrerequisites(dataWithProject, openShiftPrerequisites);
+        expectAnswer();
+
+        setPrerequisitesStatus(answer, new Error('unavailable'));
+        rerender(modalWithPrerequisites(dataWithProject, openShiftPrerequisites));
+
+        expectAnswer();
+      });
+    });
+  });
+
+  describe('Escape with a popover of the panel open', () => {
+    const data = { image: 'quay.io/mcp/example:1.0', serverName: 'example' };
+    const prerequisites: McpPrerequisites = {
+      secrets: [mockMcpPrerequisiteSecret],
+      configMaps: [mockMcpPrerequisiteConfigMap],
+    };
+    const statusWithConfigMap = (state: McpPrerequisiteState): McpDeployPrerequisitesStatus => ({
+      serviceAccounts: [],
+      configMaps: [{ name: 'server-config', state }],
+      secrets: [{ name: 'db-credentials', state: McpPrerequisiteState.MISSING }],
+      configMapCreateAccess: McpAccessState.ALLOWED,
+    });
+    const CONTENT = 'mcp-deploy-prerequisite-configmap-server-config';
+    const COMMAND = 'mcp-deploy-prerequisite-secret-db-credentials';
+
+    it.each([
+      ['View content', `${CONTENT}-view-content`, `${CONTENT}-content-popover`],
+      ['View create command', `${COMMAND}-view-command`, `${COMMAND}-popover`],
+    ])(
+      'should close only the "%s" popover and put focus back on its link',
+      async (_name, link, popover) => {
+        setPrerequisitesStatus(statusWithConfigMap(McpPrerequisiteState.MISSING));
+        const onClose = jest.fn();
+        renderModalWithPrerequisites(data, prerequisites, onClose);
+        await userEvent.click(screen.getByTestId(link));
+        await screen.findByTestId(popover);
+
+        await userEvent.keyboard('{Escape}');
+        await waitFor(() => expect(screen.queryByTestId(popover)).not.toBeInTheDocument());
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.getByTestId(link)).toHaveFocus();
+
+        await userEvent.keyboard('{Escape}');
+        expect(onClose).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
+
+  describe('grouped prerequisites', () => {
+    const mariadb: McpPrerequisites = mockMariadbMcpPrerequisites;
+    const data = { image: 'quay.io/mcp/mariadb:1.0', serverName: 'mariadb' };
+
+    it('should say which variables the YAML sets, and follow the YAML as it is edited', async () => {
+      renderModalWithPrerequisites(
+        {
+          ...data,
+          yaml: 'config:\n  env:\n    - name: DB_HOST\n      value: <DB_HOST>\n    - name: DB_PORT\n      value: "3306"\n',
+        },
+        mariadb,
+      );
+      const state = (name: string) =>
+        screen.getByTestId(`mcp-deploy-prerequisite-env-${name}-state`);
+
+      // A placeholder and a variable left out both count as missing.
+      expect(state('DB_HOST')).toHaveTextContent('Missing');
+      expect(state('ALLOWED_HOSTS')).toHaveTextContent('Missing');
+      expect(state('DB_NAME')).toHaveTextContent('Missing');
+      expect(state('DB_NAME')).toHaveClass('pf-m-outline');
+      expect(state('DB_PORT')).toHaveTextContent('Set');
+
+      fireEvent.change(screen.getByTestId('mcp-deploy-yaml-editor'), {
+        target: {
+          value: 'config:\n  env:\n    - name: DB_HOST\n      value: db.example.com\n',
+        },
+      });
+
+      await waitFor(() => expect(state('DB_HOST')).toHaveTextContent('Set'));
+      expect(state('DB_PORT')).toHaveTextContent('Missing');
+    });
+  });
+
+  describe('default ConfigMaps in the deploy request', () => {
+    const data = { image: 'quay.io/mcp/weather:1.2.0', displayName: 'Weather', serverName: 'w' };
+    const twoDefaults: McpPrerequisites = {
+      configMaps: ['first-config', 'second-config'].map((name) => ({
+        name,
+        description: `Settings in ${name}`,
+        keys: [{ key: 'config.toml', description: 'Config', defaultContent: `name = "${name}"` }],
+      })),
+    };
+    const [firstConfigMap, secondConfigMap] = ['first-config', 'second-config'].map((name) => ({
+      name,
+      data: { 'config.toml': `name = "${name}"` },
+    }));
+    const statusOf = (
+      first: McpPrerequisiteState,
+      second: McpPrerequisiteState,
+      configMapCreateAccess = McpAccessState.ALLOWED,
+    ) => ({
+      serviceAccounts: [],
+      configMaps: [
+        { name: 'first-config', state: first },
+        { name: 'second-config', state: second },
+      ],
+      secrets: [],
+      configMapCreateAccess,
+    });
+    const deployAndGetRequest = async (): Promise<McpDeploymentCreateRequest> => {
+      mockCreateMcpDeployment.mockReturnValue(jest.fn().mockResolvedValue(mockDeployment()));
+      renderModalWithPrerequisites(data, twoDefaults);
+      await userEvent.click(screen.getByTestId('mcp-deploy-namespace-select'));
+      await userEvent.click(screen.getByTestId('modal-submit-button'));
+      await waitFor(() => expect(mockCreateMcpDeployment).toHaveBeenCalled());
+      const createCall = mockCreateMcpDeployment.mock.results[0].value as jest.Mock;
+      return createCall.mock.calls[0][1];
+    };
+
+    it.each([
+      [
+        'only the ConfigMaps the project does not have',
+        statusOf(McpPrerequisiteState.FOUND, McpPrerequisiteState.MISSING),
+        [secondConfigMap],
+      ],
+      [
+        'the missing ConfigMap of a user who may not create ConfigMaps',
+        statusOf(McpPrerequisiteState.FOUND, McpPrerequisiteState.MISSING, McpAccessState.DENIED),
+        [secondConfigMap],
+      ],
+      [
+        'no ConfigMaps when the project has them all',
+        statusOf(McpPrerequisiteState.FOUND, McpPrerequisiteState.FOUND),
+        undefined,
+      ],
+      [
+        'every default ConfigMap when the project has not answered',
+        undefined,
+        [firstConfigMap, secondConfigMap],
+      ],
+    ])('should send %s with the deploy request', async (_name, status, configMaps) => {
+      setPrerequisitesStatus(status);
+
+      // The request is only sent when the Deploy button can be clicked.
+      const request = await deployAndGetRequest();
+
+      expect(request.configMaps).toEqual(configMaps);
+    });
+  });
+
+  it('should not show the prerequisites panel, or check the project, when editing a deployment', () => {
+    renderModalWithPrerequisites(
+      { name: 'my-server', image: OPENSHIFT_MCP_IMAGE, namespace: 'test-project' },
+      { serviceAccount: { required: true, suggestedName: 'mcp-viewer' } },
+    );
+    expect(screen.queryByTestId('mcp-deploy-prerequisites')).not.toBeInTheDocument();
+    expect(mockUseMcpDeployPrerequisitesStatus).toHaveBeenLastCalledWith(undefined, {
+      serviceAccounts: ['mcp-viewer'],
+      configMaps: [],
+      secrets: [],
+    });
+  });
+
   it('should call updateMcpDeployment and close without navigating when saving an existing deployment', async () => {
     mockUpdateMcpDeployment.mockReturnValue(jest.fn().mockResolvedValue(mockDeployment()));
     const onClose = jest.fn();
@@ -453,6 +872,102 @@ describe('McpDeployModal', () => {
       expect(screen.getByTestId('error-message-alert')).toHaveTextContent(message),
     );
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('should check the prerequisites again after a deploy that failed', async () => {
+    mockCreateMcpDeployment.mockReturnValue(
+      jest.fn().mockRejectedValue(new Error('deploy failed')),
+    );
+    renderModal({
+      image: 'quay.io/mcp/weather:1.2.0',
+      displayName: 'Weather MCP',
+      namespace: 'test-project',
+    });
+    expect(mockRefreshPrerequisites).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByTestId('modal-submit-button'));
+
+    await waitFor(() => expect(screen.getByText('deploy failed')).toBeInTheDocument());
+    expect(mockRefreshPrerequisites).toHaveBeenCalledTimes(1);
+  });
+
+  describe('closing while a request is out', () => {
+    const pendingRequest = () => {
+      let resolve: (deployment: ReturnType<typeof mockDeployment>) => void = () => undefined;
+      let reject: (error: Error) => void = () => undefined;
+      const call = jest.fn(
+        () =>
+          new Promise<ReturnType<typeof mockDeployment>>((res, rej) => {
+            resolve = res;
+            reject = rej;
+          }),
+      );
+      return {
+        call,
+        resolve: (deployment: ReturnType<typeof mockDeployment>) =>
+          act(async () => resolve(deployment)),
+        reject: (error: Error) => act(async () => reject(error)),
+      };
+    };
+    const newDeployment = {
+      image: 'quay.io/mcp/weather:1.2.0',
+      displayName: 'Weather MCP',
+      namespace: 'test-project',
+    };
+
+    it('should offer no way to close the modal while a new deployment is being created', async () => {
+      const request = pendingRequest();
+      mockCreateMcpDeployment.mockReturnValue(request.call);
+      const onClose = jest.fn();
+      renderModal(newDeployment, undefined, onClose);
+      expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+      expect(screen.getByTestId('modal-cancel-button')).toBeEnabled();
+
+      await userEvent.click(screen.getByTestId('modal-submit-button'));
+      await waitFor(() => expect(request.call).toHaveBeenCalled());
+
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('modal-cancel-button')).toBeDisabled();
+      await userEvent.keyboard('{Escape}');
+      expect(onClose).not.toHaveBeenCalled();
+
+      await request.resolve(mockDeployment());
+      await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('should let the modal be closed again after a create that failed', async () => {
+      const request = pendingRequest();
+      mockCreateMcpDeployment.mockReturnValue(request.call);
+      const onClose = jest.fn();
+      renderModal(newDeployment, undefined, onClose);
+      await userEvent.click(screen.getByTestId('modal-submit-button'));
+      await waitFor(() => expect(request.call).toHaveBeenCalled());
+
+      await request.reject(new Error('deploy failed'));
+      await waitFor(() => expect(screen.getByText('deploy failed')).toBeInTheDocument());
+
+      expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+      expect(screen.getByTestId('modal-cancel-button')).toBeEnabled();
+      await userEvent.keyboard('{Escape}');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledWith();
+    });
+
+    it('should still let the modal be closed while an edit is being saved', async () => {
+      const request = pendingRequest();
+      mockUpdateMcpDeployment.mockReturnValue(request.call);
+      const onClose = jest.fn();
+      renderModal({ ...newDeployment, name: 'my-server' }, undefined, onClose);
+      await userEvent.click(screen.getByTestId('modal-submit-button'));
+      await waitFor(() => expect(request.call).toHaveBeenCalled());
+
+      expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+      expect(screen.getByTestId('modal-cancel-button')).toBeEnabled();
+      await userEvent.click(screen.getByTestId('modal-cancel-button'));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledWith();
+    });
   });
 
   it('should call onClose when the Cancel button is clicked', async () => {

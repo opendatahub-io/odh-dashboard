@@ -20,6 +20,7 @@ WORKDIR /usr/src/workspace
 COPY --chown=default:root prefetch/pnpm/package.json prefetch/pnpm/package-lock.json ./prefetch/pnpm/
 COPY --chown=default:root package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY --chown=default:root .npmrc ./
+COPY --chown=default:root patches ./patches
 
 # Copy workspace packages required by the RHAII distribution
 COPY --chown=default:root frontend/package.json ./frontend/
@@ -75,7 +76,7 @@ RUN pnpm run build
 WORKDIR /usr/src/workspace/packages/model-serving/frontend
 ENV DEPLOYMENT_MODE=federated
 ENV PUBLIC_PATH=/_mf/modelServing/
-RUN pnpm run build:prod
+RUN node /usr/src/workspace/distributions/rhaii/scripts/model-serving-profile.js build:prod
 
 # ── Stage 2: BFF Builder ─────────────────────────────────────────────────────
 FROM ${GOLANG_BASE_IMAGE} AS bff-builder

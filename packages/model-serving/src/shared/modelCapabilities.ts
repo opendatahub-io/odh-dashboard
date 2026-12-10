@@ -1,14 +1,13 @@
 /**
  * Annotation key for Model Capabilities on InferenceService / LLMInferenceService.
- * Value is a JSON-encoded string array, e.g. `["Vision","Transcription"]`.
+ * Value is a JSON-encoded string array, e.g. `["vision","audio-transcription"]`.
  */
 export const MODEL_CAPABILITIES_ANNOTATION = 'opendatahub.io/model-capabilities';
 
 /**
- * Hardcoded well-known Model Capability values offered by the dashboard UI.
- * New values can be added here without BFF/CRD changes.
+ * Canonical capability values offered by the deployment wizard.
  */
-export const WELL_KNOWN_MODEL_CAPABILITIES = ['Vision', 'Transcription'] as const;
+export const WELL_KNOWN_MODEL_CAPABILITIES = ['vision', 'audio-transcription'] as const;
 
 export type WellKnownModelCapability = (typeof WELL_KNOWN_MODEL_CAPABILITIES)[number];
 
@@ -18,16 +17,14 @@ export type ModelCapability = string;
 export type ModelCapabilityLabelColor = 'blue' | 'orange' | 'grey';
 
 const WELL_KNOWN_CAPABILITY_COLORS: Record<WellKnownModelCapability, ModelCapabilityLabelColor> = {
-  Vision: 'blue',
-  Transcription: 'orange',
+  vision: 'blue',
+  'audio-transcription': 'orange',
 };
 
 export const resolveWellKnownModelCapability = (
   capability: string,
 ): WellKnownModelCapability | undefined =>
-  WELL_KNOWN_MODEL_CAPABILITIES.find(
-    (wellKnown) => wellKnown.toLowerCase() === capability.toLowerCase(),
-  );
+  WELL_KNOWN_MODEL_CAPABILITIES.find((wellKnown) => wellKnown === capability);
 
 export const getModelCapabilityLabelColor = (capability: string): ModelCapabilityLabelColor => {
   const wellKnown = resolveWellKnownModelCapability(capability);
@@ -58,11 +55,3 @@ export const parseModelCapabilities = (
   }
   return undefined;
 };
-export const isSameModelCapability = (a: string, b: string): boolean =>
-  a.toLowerCase() === b.toLowerCase();
-
-export const includesModelCapability = (capabilities: string[], capability: string): boolean =>
-  capabilities.some((existing) => isSameModelCapability(existing, capability));
-
-export const normalizeModelCapability = (capability: string): string =>
-  resolveWellKnownModelCapability(capability) ?? capability;

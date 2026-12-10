@@ -134,6 +134,9 @@ const (
 
 	// Deploy readiness for an MCP server image (downstream-only implementation)
 	McpDeployReadinessPath = ApiPathPrefix + "/mcp_deploy_readiness"
+
+	// Whether an MCP server's prerequisites exist in a namespace (downstream-only implementation)
+	McpDeployPrerequisitesPath = ApiPathPrefix + "/mcp_deploy_prerequisites"
 )
 
 const (
@@ -164,6 +167,9 @@ const (
 	// MCP server deploy readiness handler - downstream-only
 	handlerMcpServerDeployReadinessGetID HandlerID = "mcpServer:deployReadiness:get"
 	handlerMcpDeployReadinessGetID       HandlerID = "mcpDeployment:readiness:get"
+
+	// MCP server deploy prerequisites status handler - downstream-only
+	handlerMcpDeployPrerequisitesGetID HandlerID = "mcpDeployment:prerequisites:get"
 )
 
 type App struct {
@@ -292,6 +298,9 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		rootCAs:                 rootCAs,
 	}
 	app.repositories.ModelRegistry.OCIBaseImageConfigNamespace = strings.TrimSpace(cfg.OCIBaseImageConfigNamespace)
+	if cfg.MockK8Client && app.repositories.ModelRegistry.OCIBaseImageConfigNamespace == "" {
+		app.repositories.ModelRegistry.OCIBaseImageConfigNamespace = k8mocks.OCIBaseImageConfigNamespace
+	}
 	return app, nil
 }
 
@@ -487,6 +496,12 @@ func (app *App) Routes() http.Handler {
 			McpDeployReadinessPath,
 			app.handlerWithOverride(handlerMcpDeployReadinessGetID, func() httprouter.Handle {
 				return app.AttachNamespace(app.EndpointNotImplementedHandler("MCP deploy readiness"))
+			}),
+		)
+		apiRouter.GET(
+			McpDeployPrerequisitesPath,
+			app.handlerWithOverride(handlerMcpDeployPrerequisitesGetID, func() httprouter.Handle {
+				return app.AttachNamespace(app.EndpointNotImplementedHandler("MCP deploy prerequisites"))
 			}),
 		)
 

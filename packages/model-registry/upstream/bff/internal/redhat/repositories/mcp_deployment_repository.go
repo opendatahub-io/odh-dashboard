@@ -19,7 +19,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/metadata"
 )
 
 var (
@@ -30,28 +32,52 @@ var (
 
 var k8sNameRegexp = regexp.MustCompile(`^[a-z0-9]([a-z0-9\-]*[a-z0-9])?$`)
 
+const maxMcpDeploymentConfigMaps = 10
+
 var mcpServerGVR = schema.GroupVersionResource{
 	Group:    "mcp.x-k8s.io",
-	Version:  "v1alpha1",
+	Version:  "v1",
 	Resource: "mcpservers",
 }
 
 const (
-	mcpServerAPIVersion          = "mcp.x-k8s.io/v1alpha1"
+	mcpServerAPIVersion          = "mcp.x-k8s.io/v1"
 	mcpServerKind                = "MCPServer"
 	mcpDisplayNameAnnotation     = "mcp.opendatahub.io/display-name"
 	mcpCatalogServerAnnotation   = "mcp.opendatahub.io/catalog-server"
 	mcpRegistryServerAnnotation  = "mcp.opendatahub.io/registry-server"
 	mcpRegistryVersionAnnotation = "mcp.opendatahub.io/registry-version"
 	defaultMcpPort               = int32(8080)
+	maxK8sNameLength             = 253
 )
 
 type McpDeploymentRepository struct {
 	logger *slog.Logger
+	// Overridable in tests.
+	dynamicClientFor  func(client k8s.KubernetesClientInterface) (dynamic.Interface, error)
+	metadataClientFor func(client k8s.KubernetesClientInterface) (metadata.Interface, error)
 }
 
 func NewMcpDeploymentRepository(logger *slog.Logger) *McpDeploymentRepository {
-	return &McpDeploymentRepository{logger: logger}
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	r := &McpDeploymentRepository{logger: logger}
+	r.dynamicClientFor = r.buildDynamicClient
+	r.metadataClientFor = buildMetadataClient
+	return r
+}
+
+func buildMetadataClient(client k8s.KubernetesClientInterface) (metadata.Interface, error) {
+	cfg, err := prerequisiteLookupConfig(client)
+	if err != nil {
+		return nil, err
+	}
+	meta, err := metadata.NewForConfig(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create metadata Kubernetes client: %w", err)
+	}
+	return meta, nil
 }
 
 func (r *McpDeploymentRepository) buildDynamicClient(client k8s.KubernetesClientInterface) (dynamic.Interface, error) {
@@ -75,7 +101,7 @@ func (r *McpDeploymentRepository) List(
 		return models.McpDeploymentList{}, errors.New("namespace is required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeploymentList{}, err
 	}
@@ -111,7 +137,7 @@ func (r *McpDeploymentRepository) Get(
 		return models.McpDeployment{}, errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -141,7 +167,7 @@ func (r *McpDeploymentRepository) Create(
 		return models.McpDeployment{}, err
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -149,6 +175,15 @@ func (r *McpDeploymentRepository) Create(
 	server, err := buildMcpServerFromCreateRequest(namespace, req)
 	if err != nil {
 		return models.McpDeployment{}, err
+	}
+
+	configMaps := make([]*unstructured.Unstructured, 0, len(req.ConfigMaps))
+	for _, cm := range req.ConfigMaps {
+		configMap, err := newMcpDeployConfigMap(namespace, cm.Name, cm.Data)
+		if err != nil {
+			return models.McpDeployment{}, err
+		}
+		configMaps = append(configMaps, configMap)
 	}
 
 	obj, err := convertMcpServerToUnstructured(server)
@@ -162,6 +197,13 @@ func (r *McpDeploymentRepository) Create(
 			return models.McpDeployment{}, fmt.Errorf("%w: %q in namespace %q", ErrMcpDeploymentConflict, server.Metadata.Name, namespace)
 		}
 		return models.McpDeployment{}, fmt.Errorf("failed to create MCPServer: %w", err)
+	}
+
+	options := mcpDeployConfigMapOptions{kind: McpPrerequisiteConfigMapKind, mayExist: true, shared: true}
+	for _, configMap := range configMaps {
+		if err := createMcpDeployConfigMap(ctx, dyn, r.logger, created, configMap, options); err != nil {
+			return models.McpDeployment{}, err
+		}
 	}
 
 	return convertUnstructuredToMcpDeployment(*created)
@@ -178,7 +220,7 @@ func (r *McpDeploymentRepository) Update(
 		return models.McpDeployment{}, errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return models.McpDeployment{}, err
 	}
@@ -216,7 +258,7 @@ func (r *McpDeploymentRepository) Delete(
 		return errors.New("namespace and name are required")
 	}
 
-	dyn, err := r.buildDynamicClient(client)
+	dyn, err := r.dynamicClientFor(client)
 	if err != nil {
 		return err
 	}
@@ -231,6 +273,11 @@ func (r *McpDeploymentRepository) Delete(
 	return nil
 }
 
+// ValidateMcpDeploymentCreateRequest lets a handler reject a malformed request before any cluster check.
+func ValidateMcpDeploymentCreateRequest(req models.McpDeploymentCreateRequest) error {
+	return validateCreateRequest(req)
+}
+
 func validateCreateRequest(req models.McpDeploymentCreateRequest) error {
 	if strings.TrimSpace(req.Image) == "" {
 		return fmt.Errorf("%w: image is required", ErrMcpDeploymentValidation)
@@ -240,12 +287,33 @@ func validateCreateRequest(req models.McpDeploymentCreateRequest) error {
 			return fmt.Errorf("%w: invalid name: %v", ErrMcpDeploymentValidation, err)
 		}
 	}
+	return validateCreateConfigMaps(req.ConfigMaps)
+}
+
+func validateCreateConfigMaps(configMaps []models.McpDeploymentConfigMap) error {
+	if len(configMaps) > maxMcpDeploymentConfigMaps {
+		return fmt.Errorf("%w: at most %d configMaps are allowed", ErrMcpDeploymentValidation, maxMcpDeploymentConfigMaps)
+	}
+	for _, cm := range configMaps {
+		// The names Kubernetes accepts for a ConfigMap, which may contain dots.
+		if errs := validation.IsDNS1123Subdomain(cm.Name); len(errs) > 0 {
+			return fmt.Errorf("%w: invalid configMaps name %q: %s", ErrMcpDeploymentValidation, cm.Name, strings.Join(errs, "; "))
+		}
+		if len(cm.Data) == 0 {
+			return fmt.Errorf("%w: configMaps %q needs data", ErrMcpDeploymentValidation, cm.Name)
+		}
+		for key := range cm.Data {
+			if errs := validation.IsConfigMapKey(key); len(errs) > 0 {
+				return fmt.Errorf("%w: configMaps %q has an invalid key %q: %s", ErrMcpDeploymentValidation, cm.Name, key, strings.Join(errs, "; "))
+			}
+		}
+	}
 	return nil
 }
 
 func validateMcpDeploymentName(name string) error {
-	if len(name) > 253 {
-		return fmt.Errorf("name must be no more than 253 characters")
+	if len(name) > maxK8sNameLength {
+		return fmt.Errorf("name must be no more than %d characters", maxK8sNameLength)
 	}
 	if !k8sNameRegexp.MatchString(name) {
 		return fmt.Errorf("name must consist of lowercase alphanumeric characters or '-', and must start and end with an alphanumeric character")
