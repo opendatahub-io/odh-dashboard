@@ -12,9 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/metadata/labels"
@@ -72,18 +75,19 @@ spec:
 	reconcile(t, r)
 
 	key := types.NamespacedName{Name: rhoaiDashboardName, Namespace: integrationNamespace}
-	getDeployment := func() *appsv1.Deployment {
+	getDeployment := func(t *testing.T) *appsv1.Deployment {
+		t.Helper()
 		deployment := &appsv1.Deployment{}
 		require.NoError(t, k8sClient.Get(ctx, key, deployment))
 		return deployment
 	}
-	deployment := getDeployment()
+	deployment := getDeployment(t)
 	require.NotContains(t, deployment.Spec.Template.Spec.Containers[0].Resources.Limits, corev1.ResourceCPU)
 	patch := client.RawPatch(types.StrategicMergePatchType, []byte(`{"spec":{"template":{"spec":{"containers":[{"name":"dashboard","resources":{"limits":{"cpu":"1001m"}}}]}}}}`))
 	require.NoError(t, k8sClient.Patch(ctx, deployment, patch, client.FieldOwner(ssaDriftExternalManager)))
 
 	setManaged := func(value string) {
-		live := getDeployment()
+		live := getDeployment(t)
 		before := live.DeepCopy()
 		if live.Annotations == nil {
 			live.Annotations = make(map[string]string)
@@ -96,14 +100,14 @@ spec:
 			setManaged(mode)
 		}
 		reconcile(t, r)
-		deployment = getDeployment()
+		deployment = getDeployment(t)
 		require.Equal(t, resource.MustParse("1001m"), *deployment.Spec.Template.Spec.Containers[0].Resources.Limits.Cpu(),
 			"CPU override should survive reconciliation with managed=%q", mode)
 	}
 
 	setManaged("true")
 	reconcile(t, r)
-	deployment = getDeployment()
+	deployment = getDeployment(t)
 	container := deployment.Spec.Template.Spec.Containers[0]
 	require.NotContains(t, container.Resources.Limits, corev1.ResourceCPU,
 		"managed reconciliation should remove the CPU limit omitted from the manifest")
@@ -112,7 +116,34 @@ spec:
 	assert.Equal(t, "registry.example.com/dashboard:latest", container.Image)
 
 	reconcile(t, r)
-	assert.Equal(t, deployment.Generation, getDeployment().Generation, "a settled reconcile should not change the Deployment spec")
+	assert.Equal(t, deployment.Generation, getDeployment(t).Generation, "a settled reconcile should not change the Deployment spec")
+
+	t.Run("concurrent opt-out preserves override", func(t *testing.T) {
+		require.NoError(t, k8sClient.Patch(ctx, getDeployment(t), patch, client.FieldOwner(ssaDriftExternalManager)))
+		watchClient, err := client.NewWithWatch(restCfg, client.Options{Scheme: k8sClient.Scheme()})
+		require.NoError(t, err)
+		concurrentReconciler := *r
+		concurrentReconciler.Client = interceptor.NewClient(watchClient, interceptor.Funcs{
+			Patch: func(ctx context.Context, delegate client.WithWatch, obj client.Object, repair client.Patch, opts ...client.PatchOption) error {
+				if client.ObjectKeyFromObject(obj) == key && repair.Type() == types.StrategicMergePatchType {
+					// Write the opt-out and new CPU limit after the controller reads managed=true.
+					optOut := client.RawPatch(types.StrategicMergePatchType, []byte(`{"metadata":{"annotations":{"opendatahub.io/managed":"false"}},"spec":{"template":{"spec":{"containers":[{"name":"dashboard","resources":{"limits":{"cpu":"1500m"}}}]}}}}`))
+					if err := k8sClient.Patch(ctx, getDeployment(t), optOut, client.FieldOwner(ssaDriftExternalManager)); err != nil {
+						return err
+					}
+				}
+				return delegate.Patch(ctx, obj, repair, opts...)
+			},
+		})
+		_, err = concurrentReconciler.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
+		require.True(t, k8serrors.IsConflict(err), "expected stale repair patch to conflict, got %v", err)
+		assert.Equal(t, "DeploymentDriftRepairFailed", conditionReason(getDashboard(t), "ProvisioningSucceeded"))
+
+		reconcile(t, r)
+		live := getDeployment(t)
+		assert.Equal(t, "false", live.Annotations["opendatahub.io/managed"])
+		assert.Equal(t, int64(1500), live.Spec.Template.Spec.Containers[0].Resources.Limits.Cpu().MilliValue())
+	})
 }
 
 // TestIntegration_DeploysResources verifies that a Managed Dashboard renders and

@@ -9,6 +9,7 @@ import (
 
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/json"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -76,7 +77,7 @@ func (r *DashboardReconciler) reconcileOpenShiftCore(ctx context.Context, dashbo
 		return nil, fmt.Errorf("failed to repair Service port drift: %w", err)
 	}
 	if err := r.revertCoreDeploymentDrift(ctx, allResources); err != nil {
-		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithReason("DeploymentDriftRepairFailed"), conditions.WithError(err))
+		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithError(err), conditions.WithReason("DeploymentDriftRepairFailed"))
 		return nil, fmt.Errorf("failed to repair Dashboard Deployment drift: %w", err)
 	}
 
@@ -99,8 +100,8 @@ func (r *DashboardReconciler) reconcileOpenShiftCore(ctx context.Context, dashbo
 	return &deferredCoreApplyResources{modelRegistryUploadConfigResources: uploadConfigResources}, nil
 }
 
-// Reclaim fields omitted from the manifest when an administrator explicitly
-// restores management. Applying the manifest alone leaves external fields in place.
+// revertCoreDeploymentDrift reclaims fields omitted from the manifest when an
+// administrator explicitly restores management.
 func (r *DashboardReconciler) revertCoreDeploymentDrift(ctx context.Context, rendered []unstructured.Unstructured) error {
 	for i := range rendered {
 		desired := &rendered[i]
@@ -121,11 +122,34 @@ func (r *DashboardReconciler) revertCoreDeploymentDrift(ctx context.Context, ren
 		if live.GetAnnotations()[managedAnnotation] != "true" || !live.GetDeletionTimestamp().IsZero() {
 			continue
 		}
-		if err := deploy.RevertDeploymentDrift(ctx, r.Client, desired, live); err != nil {
+		if err := deploy.RevertDeploymentDrift(ctx, deploymentDriftClient{Client: r.Client}, desired, live); err != nil {
 			return fmt.Errorf("reverting drift on Deployment %s: %w", key, err)
 		}
 	}
 	return nil
+}
+
+// deploymentDriftClient adds an optimistic lock to the shared helper's repair
+// patch so a concurrent opt-out or edit is reconciled from a fresh read.
+type deploymentDriftClient struct{ client.Client }
+
+func (c deploymentDriftClient) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+	data, err := patch.Data(obj)
+	if err != nil {
+		return err
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return fmt.Errorf("decoding Deployment drift patch: %w", err)
+	}
+	if err := unstructured.SetNestedField(fields, obj.GetResourceVersion(), "metadata", "resourceVersion"); err != nil {
+		return fmt.Errorf("setting Deployment drift patch resource version: %w", err)
+	}
+	data, err = json.Marshal(fields)
+	if err != nil {
+		return fmt.Errorf("encoding Deployment drift patch: %w", err)
+	}
+	return c.Client.Patch(ctx, obj, client.RawPatch(patch.Type(), data), opts...)
 }
 
 type openShiftFeatureState struct {
