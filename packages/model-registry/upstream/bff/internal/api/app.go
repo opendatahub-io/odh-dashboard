@@ -112,8 +112,6 @@ const (
 	McpServersToolListPath        = McpServerPath + "/tools"
 	McpServerLogoPath             = McpServerPath + "/logo"
 	MCPServerConverterPath        = McpServerPath + "/mcpserver"
-	// Downstream-only: deploy prerequisites for a catalog MCP server.
-	McpServerDeployReadinessPath = McpServerPath + "/deploy_readiness"
 
 	// Swagger UI (interactive API docs)
 	SwaggerPath    = ApiPathPrefix + "/swagger"
@@ -131,9 +129,14 @@ const (
 	McpDeploymentName     = "mcp_deployment_name"
 	McpDeploymentListPath = ApiPathPrefix + "/mcp_deployments"
 	McpDeploymentPath     = McpDeploymentListPath + "/:" + McpDeploymentName
+	// Startup progress of a deployed MCP server (downstream-only implementation)
+	McpDeploymentProgressPath = McpDeploymentPath + "/progress"
 
 	// Deploy readiness for an MCP server image (downstream-only implementation)
 	McpDeployReadinessPath = ApiPathPrefix + "/mcp_deploy_readiness"
+
+	// Whether an MCP server's prerequisites exist in a namespace (downstream-only implementation)
+	McpDeployPrerequisitesPath = ApiPathPrefix + "/mcp_deploy_prerequisites"
 )
 
 const (
@@ -161,9 +164,14 @@ const (
 	handlerMcpDeploymentDeleteID   HandlerID = "mcpDeployment:delete"
 	handlerMCPServerConverterGetID HandlerID = "mcpServer:converter:get"
 
+	// MCP deployment startup progress handler - downstream-only
+	handlerMcpDeploymentProgressGetID HandlerID = "mcpDeployment:progress:get"
+
 	// MCP server deploy readiness handler - downstream-only
-	handlerMcpServerDeployReadinessGetID HandlerID = "mcpServer:deployReadiness:get"
-	handlerMcpDeployReadinessGetID       HandlerID = "mcpDeployment:readiness:get"
+	handlerMcpDeployReadinessGetID HandlerID = "mcpDeployment:readiness:get"
+
+	// MCP server deploy prerequisites status handler - downstream-only
+	handlerMcpDeployPrerequisitesGetID HandlerID = "mcpDeployment:prerequisites:get"
 )
 
 type App struct {
@@ -454,6 +462,12 @@ func (app *App) Routes() http.Handler {
 				return app.AttachNamespace(app.EndpointNotImplementedHandler("MCP deployment get"))
 			}),
 		)
+		apiRouter.GET(
+			McpDeploymentProgressPath,
+			app.handlerWithOverride(handlerMcpDeploymentProgressGetID, func() httprouter.Handle {
+				return app.AttachNamespace(app.EndpointNotImplementedHandler("MCP deployment progress"))
+			}),
+		)
 		apiRouter.POST(
 			McpDeploymentListPath,
 			app.handlerWithOverride(handlerMcpDeploymentCreateID, func() httprouter.Handle {
@@ -480,16 +494,15 @@ func (app *App) Routes() http.Handler {
 			}),
 		)
 		apiRouter.GET(
-			McpServerDeployReadinessPath,
-			app.handlerWithOverride(handlerMcpServerDeployReadinessGetID, func() httprouter.Handle {
-				return app.AttachNamespace(app.RequireListServiceAccessInNamespace(app.AttachModelCatalogRESTClient(
-					app.EndpointNotImplementedHandler("MCP server deploy readiness"))))
-			}),
-		)
-		apiRouter.GET(
 			McpDeployReadinessPath,
 			app.handlerWithOverride(handlerMcpDeployReadinessGetID, func() httprouter.Handle {
 				return app.AttachNamespace(app.EndpointNotImplementedHandler("MCP deploy readiness"))
+			}),
+		)
+		apiRouter.GET(
+			McpDeployPrerequisitesPath,
+			app.handlerWithOverride(handlerMcpDeployPrerequisitesGetID, func() httprouter.Handle {
+				return app.AttachNamespace(app.EndpointNotImplementedHandler("MCP deploy prerequisites"))
 			}),
 		)
 

@@ -11,6 +11,8 @@ import {
 
 type CodeBlockComponentProps = {
   children: string;
+  /** What to show for the code. The copy button still copies the text itself. */
+  renderCode?: (code: string) => React.ReactNode;
   /** Called after clipboard write succeeds. */
   onCopy?: () => void;
   /** When set, wraps only the code in a scrollable panel; copy actions stay fixed above it. */
@@ -22,6 +24,7 @@ type CodeBlockComponentProps = {
 
 const CodeBlockComponent: React.FC<CodeBlockComponentProps> = ({
   children,
+  renderCode,
   onCopy,
   maxHeight,
   scrollTestId,
@@ -57,7 +60,7 @@ const CodeBlockComponent: React.FC<CodeBlockComponentProps> = ({
     </CodeBlockAction>
   );
 
-  const code = <CodeBlockCode>{children}</CodeBlockCode>;
+  const code = <CodeBlockCode>{renderCode ? renderCode(children) : children}</CodeBlockCode>;
 
   return (
     <CodeBlock actions={actions}>

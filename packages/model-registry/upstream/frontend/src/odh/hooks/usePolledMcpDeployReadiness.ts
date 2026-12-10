@@ -7,24 +7,20 @@ import {
   NotReadyError,
   POLL_INTERVAL,
 } from 'mod-arch-core';
-import { McpServerDeployReadiness } from '~/odh/types/mcpDeploymentTypes';
+import { McpDeployReadinessAnswer } from '~/odh/types/mcpDeploymentTypes';
+import { isMcpDeployForbidden } from '~/odh/utils/mcpDeployErrors';
 
 /**
- * Fetches MCP deploy readiness and, while the server is not deployable (or the check fails),
- * re-checks on an interval, so Deploy becomes available without a page reload once an
- * administrator sets up the missing prerequisite. Deployable results are not polled.
+ * Fetches MCP deploy readiness and re-checks it on an interval while the answer can change.
  *
  * Pass a memoized `fetchReadiness`, or `undefined` while its inputs are not ready.
- *
- * @deprecated RHOAI 3.6 stopgap: the BFF hardcodes which server needs an MCP gateway.
- * Replace with catalog metadata that declares deploy prerequisites.
  */
 const usePolledMcpDeployReadiness = (
-  fetchReadiness: ((opts: APIOptions) => Promise<McpServerDeployReadiness>) | undefined,
-): FetchState<McpServerDeployReadiness | null> => {
+  fetchReadiness: ((opts: APIOptions) => Promise<McpDeployReadinessAnswer>) | undefined,
+): FetchState<McpDeployReadinessAnswer | null> => {
   const [shouldPoll, setShouldPoll] = React.useState(false);
 
-  const callback = React.useCallback<FetchStateCallbackPromise<McpServerDeployReadiness>>(
+  const callback = React.useCallback<FetchStateCallbackPromise<McpDeployReadinessAnswer>>(
     (opts: APIOptions) => {
       if (!fetchReadiness) {
         return Promise.reject(new NotReadyError('Deploy readiness inputs are not ready'));
@@ -33,7 +29,9 @@ const usePolledMcpDeployReadiness = (
       return fetchReadiness(opts).then(
         (readiness) => {
           if (!opts.signal?.aborted) {
-            setShouldPoll(!readiness.deployable);
+            setShouldPoll(
+              isMcpDeployForbidden(readiness) || readiness.gatewayRequired || !readiness.deployable,
+            );
           }
           return readiness;
         },
@@ -48,10 +46,21 @@ const usePolledMcpDeployReadiness = (
     [fetchReadiness],
   );
 
-  return useFetchState<McpServerDeployReadiness | null>(callback, null, {
+  const state = useFetchState<McpDeployReadinessAnswer | null>(callback, null, {
     initialPromisePurity: true,
-    refreshRate: shouldPoll ? POLL_INTERVAL : undefined,
   });
+  const refresh = state[3];
+
+  // Not useFetchState's refreshRate: switching that on or off fetches again at once.
+  React.useEffect(() => {
+    if (!shouldPoll || !fetchReadiness) {
+      return undefined;
+    }
+    const interval = setInterval(refresh, POLL_INTERVAL);
+    return () => clearInterval(interval);
+  }, [shouldPoll, fetchReadiness, refresh]);
+
+  return state;
 };
 
 export default usePolledMcpDeployReadiness;

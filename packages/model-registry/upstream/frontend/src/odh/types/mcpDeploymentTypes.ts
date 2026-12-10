@@ -55,6 +55,10 @@ export type MCPServerCR = {
       security?: {
         serviceAccountName?: string;
       };
+      resources?: {
+        requests?: Record<string, string>;
+        limits?: Record<string, string>;
+      };
     };
   };
 };
@@ -63,6 +67,7 @@ export enum McpConditionType {
   ACCEPTED = 'Accepted',
   AVAILABLE = 'Available',
   VERIFIED = 'Verified',
+  GATEWAY_REGISTERED = 'GatewayRegistered',
 }
 
 export enum McpConditionStatus {
@@ -128,6 +133,13 @@ export type McpDeploymentList = {
   size: number;
 };
 
+/** The MCP gateway and listener chosen for a new deployment. */
+export type McpDeploymentGatewayRef = {
+  extensionName: string;
+  extensionNamespace: string;
+  listener: string;
+};
+
 export type McpDeploymentCreateRequest = {
   name?: string;
   displayName?: string;
@@ -136,6 +148,14 @@ export type McpDeploymentCreateRequest = {
   registryVersion?: string;
   image: string;
   yaml?: string;
+  gatewayRef?: McpDeploymentGatewayRef;
+  configMaps?: McpDeploymentConfigMap[];
+};
+
+/** Left as it is when the namespace already has a ConfigMap of that name. */
+export type McpDeploymentConfigMap = {
+  name: string;
+  data: Record<string, string>;
 };
 
 export type McpDeploymentUpdateRequest = {
@@ -145,6 +165,22 @@ export type McpDeploymentUpdateRequest = {
   registryVersion?: string;
   image?: string;
   yaml?: string;
+};
+
+export type McpDeploymentEvent = {
+  type: string;
+  reason: string;
+  message?: string;
+  timestamp?: string;
+  firstTimestamp?: string;
+  kind: string;
+  name: string;
+};
+
+export type McpDeploymentProgress = {
+  hasGateway: boolean;
+  eventsReadable: boolean;
+  events: McpDeploymentEvent[];
 };
 
 export type McpDeployModalData = {
@@ -163,16 +199,40 @@ export type McpDeployModalData = {
    */
   registryServer?: string;
   registryVersion?: string;
+  catalogVersion?: string;
   image: string;
   yaml?: string;
 };
 
-/** Why a catalog MCP server cannot be deployed (from the BFF deploy readiness endpoint). */
+/** Why an MCP server cannot be deployed (from the BFF deploy readiness endpoint). */
 export enum McpDeployReadinessReason {
   OPERATOR_NOT_READY = 'OPERATOR_NOT_READY',
   GATEWAY_STATUS_UNAVAILABLE = 'GATEWAY_STATUS_UNAVAILABLE',
   NO_GATEWAY_AVAILABLE = 'NO_GATEWAY_AVAILABLE',
+  /** There are ready gateways, but none has a wildcard listener. */
+  NO_WILDCARD_LISTENER = 'NO_WILDCARD_LISTENER',
 }
+
+export type McpMissingPermission = {
+  verb: string;
+  resource: string;
+};
+
+export type McpGatewayListener = {
+  name: string;
+  hostname: string;
+};
+
+/** A ready MCPGatewayExtension, with its Gateway and that Gateway's wildcard listeners. */
+export type McpAvailableGateway = {
+  extensionName: string;
+  extensionNamespace: string;
+  gateway: {
+    name: string;
+    namespace: string;
+    listeners: McpGatewayListener[];
+  };
+};
 
 export type McpServerDeployReadiness = {
   /** True when the server can only be deployed with an MCP gateway. */
@@ -182,4 +242,47 @@ export type McpServerDeployReadiness = {
   /** Set only when `deployable` is false. */
   reason?: McpDeployReadinessReason;
   message?: string;
+  /** Usable gateways, set only when a gateway is required and at least one is usable. */
+  gateways?: McpAvailableGateway[];
+};
+
+/** The BFF's 403 to a deploy readiness check. It answers the check, so it is not an error. */
+export type McpDeployForbidden = {
+  forbidden: true;
+  message?: string;
+  missingPermission?: McpMissingPermission;
+};
+
+export type McpDeployReadinessAnswer = McpServerDeployReadiness | McpDeployForbidden;
+
+export enum McpPrerequisiteState {
+  FOUND = 'found',
+  MISSING = 'missing',
+  /** The object could not be read, for example for lack of access. */
+  UNKNOWN = 'unknown',
+}
+
+export type McpPrerequisiteStatus = {
+  name: string;
+  state: McpPrerequisiteState;
+};
+
+export enum McpAccessState {
+  ALLOWED = 'allowed',
+  DENIED = 'denied',
+  /** The access was not checked, or the check got no answer. */
+  UNKNOWN = 'unknown',
+}
+
+export type McpPrerequisiteNames = {
+  serviceAccounts: string[];
+  configMaps: string[];
+  secrets: string[];
+};
+
+export type McpDeployPrerequisitesStatus = {
+  serviceAccounts: McpPrerequisiteStatus[];
+  configMaps: McpPrerequisiteStatus[];
+  secrets: McpPrerequisiteStatus[];
+  configMapCreateAccess: McpAccessState;
 };
