@@ -186,6 +186,13 @@ func TestEvalHubClient_GetEvaluationJob_DecodesNonNumericMetricsAndArtifacts(t *
 					"artifacts": {
 						"evalhub.eval_card": "evalcards/job-1-card",
 						"evalhub.env_card": "envcards/job-1-env"
+					},
+					"test": {
+						"primary_score": 0.95,
+						"primary_score_metric": "refusal_rate",
+						"lower_is_better": false,
+						"threshold": 0.8,
+						"pass": true
 					}
 				}
 			]
@@ -216,6 +223,10 @@ func TestEvalHubClient_GetEvaluationJob_DecodesNonNumericMetricsAndArtifacts(t *
 		"evalhub.eval_card": "evalcards/job-1-card",
 		"evalhub.env_card":  "envcards/job-1-env",
 	}, benchmark.Artifacts)
+	require.NotNil(t, benchmark.Test)
+	assert.Equal(t, "refusal_rate", benchmark.Test.PrimaryScoreMetric)
+	require.NotNil(t, benchmark.Test.LowerIsBetter)
+	assert.False(t, *benchmark.Test.LowerIsBetter)
 
 	// The BFF serves the decoded job to the frontend unmodified, so the values
 	// must survive a JSON round-trip. JSONEq alone cannot catch precision loss

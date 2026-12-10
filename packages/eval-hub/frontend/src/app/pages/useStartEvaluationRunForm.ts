@@ -44,7 +44,13 @@ import {
   type TestDataRefFormField,
   type TestDataRefFormValues,
 } from '~/app/schemas/testDataRef.schema';
-import type { Collection, FlatBenchmark, InferenceServiceItem, SourceMode } from '~/app/types';
+import type {
+  Collection,
+  FlatBenchmark,
+  InferenceServiceItem,
+  JobPassCriteria,
+  SourceMode,
+} from '~/app/types';
 import { benchmarkRequiresTestData } from '~/app/utilities/testDataRefRequirements';
 
 type ExperimentMode = StartEvaluationRunFormValues['experimentMode'];
@@ -937,14 +943,18 @@ export function useStartEvaluationRunForm({
       : values.selectedExperimentName;
 
     const shouldIncludeThreshold = thresholdTouched || defaultThreshold > 0;
-    const passCriteriaOverride = shouldIncludeThreshold
-      ? {
-          threshold: getThresholdRequestValue(
-            values.threshold,
-            isCollectionFlow ? undefined : values.primaryMetric,
-          ),
-        }
-      : undefined;
+    let passCriteriaOverride: JobPassCriteria | undefined;
+    if (isCollectionFlow) {
+      // The collection threshold is not editable here; keep saved values in their API scale.
+      passCriteriaOverride = activeCollection?.pass_criteria;
+      if (!passCriteriaOverride && !isReconfigure && shouldIncludeThreshold) {
+        passCriteriaOverride = { threshold: getThresholdRequestValue(values.threshold) };
+      }
+    } else if (shouldIncludeThreshold) {
+      passCriteriaOverride = {
+        threshold: getThresholdRequestValue(values.threshold, values.primaryMetric),
+      };
+    }
 
     const primaryScoreOverride = values.primaryMetric
       ? {

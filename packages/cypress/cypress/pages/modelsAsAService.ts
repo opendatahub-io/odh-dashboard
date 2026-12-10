@@ -486,7 +486,7 @@ class CreateApiKeyModal extends Modal {
     return this.find()
       .findByTestId('subscription-models-table')
       .contains('tr', modelName)
-      .find('[data-label="Token limits"]');
+      .find('[data-label="Token rate limit"]');
   }
 
   findNoSubscriptionsAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -2639,7 +2639,9 @@ class AddProviderReferenceWizard extends ProviderReferenceModalBase {
     this.find().findByTestId('external-provider-endpoint-input').type(options.endpoint);
     this.selectCreateNewSecret();
     this.find().findByTestId('credential-secret-name-input').type(options.newSecret.name);
-    this.find().findByTestId('credential-secret-value-input').type(options.newSecret.apiKey);
+    this.find()
+      .findByTestId('credential-secret-value-input')
+      .type(options.newSecret.apiKey, { log: false, parseSpecialCharSequences: false });
     this.selectAuthentication('apikey');
   }
 
