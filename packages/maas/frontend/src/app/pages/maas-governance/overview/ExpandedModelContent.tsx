@@ -436,12 +436,13 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
               <DataListItem
                 key={sub.name}
                 id={`variation-v3-item-${modelId}-subscription-${index}`}
+                data-testid={`variation-v3-item-${modelId}-subscription-${index}`}
                 isExpanded={isExpanded}
                 aria-labelledby={headingId}
                 style={{ backgroundColor: 'transparent' }}
               >
                 <DataListItemRow
-                  id={`variation-v3-item-row-${modelId}-subscription-${index}`}
+                  id={`variation-v3-row-${modelId}-subscription-${index}`}
                   style={{ backgroundColor: 'transparent' }}
                 >
                   <DataListToggle
@@ -682,12 +683,13 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
               <DataListItem
                 key={policy.name}
                 id={`variation-v3-item-${modelId}-policy-${index}`}
+                data-testid={`variation-v3-item-${modelId}-policy-${index}`}
                 isExpanded={isExpanded}
                 aria-labelledby={headingId}
                 style={{ backgroundColor: 'transparent' }}
               >
                 <DataListItemRow
-                  id={`variation-v3-item-row-${modelId}-policy-${index}`}
+                  id={`variation-v3-row-${modelId}-policy-${index}`}
                   style={{ backgroundColor: 'transparent' }}
                 >
                   <DataListToggle
