@@ -91,6 +91,13 @@ When the Gateway API mapping is available, it also removes the HTTPRoute. A
 lifecycle can retain dependencies it still owns, such as resources shared with
 a managed optional operand.
 
+When a Dashboard CR is deleted, finalization attempts independent cleanup steps
+and resources even if a list or delete fails. It reports the combined errors and
+retains the finalizer so the controller can retry. Perses ingress protection
+remains while related Services cannot be confirmed deleted. On RHOAI, shared
+observability resources remain until both current and legacy MaaS Portal cleanup
+complete.
+
 ## HTTPS Listener TLS Policy
 
 At startup, the manager resolves the OpenShift cluster-wide TLS security
