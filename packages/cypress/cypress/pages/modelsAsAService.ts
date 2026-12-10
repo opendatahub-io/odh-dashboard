@@ -2482,7 +2482,9 @@ class AddProviderReferenceWizard extends ProviderReferenceModalBase {
     this.find().findByTestId('external-provider-endpoint-input').type(options.endpoint);
     this.selectCreateNewSecret();
     this.find().findByTestId('credential-secret-name-input').type(options.newSecret.name);
-    this.find().findByTestId('credential-secret-value-input').type(options.newSecret.apiKey);
+    this.find()
+      .findByTestId('credential-secret-value-input')
+      .type(options.newSecret.apiKey, { log: false, parseSpecialCharSequences: false });
     this.selectAuthentication('apikey');
   }
 

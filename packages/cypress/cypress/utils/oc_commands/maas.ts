@@ -1,3 +1,4 @@
+import { load } from 'js-yaml';
 import { getClusterAppsDomain } from './baseCommands';
 import type { CommandLineResult } from '../../types';
 import { Path } from '../../types';
@@ -442,8 +443,40 @@ export const createExternalProviderSecret = (
   projectName: string,
   resourceName: string,
   fixturePath = 'resources/maas/ExternalProviderSecret.yaml',
-): Cypress.Chainable<CommandLineResult> =>
-  applyExternalModelsFixture('Secret', projectName, resourceName, fixturePath);
+  apiKey?: string,
+): Cypress.Chainable<CommandLineResult> => {
+  if (apiKey === undefined) {
+    return applyExternalModelsFixture('Secret', projectName, resourceName, fixturePath);
+  }
+
+  const project = assertValidK8sNamespace(projectName);
+  const name = assertValidK8sLabel(resourceName, 'secret name');
+  return cy.fixture(fixturePath, 'utf8').then((template: string) => {
+    const rendered = replacePlaceholdersInYaml(template, {
+      PROJECT_NAME: project,
+      RESOURCE_NAME: name,
+    });
+    const secret = load(rendered) as { stringData?: Record<string, string> };
+    secret.stringData = { ...secret.stringData, 'api-key': apiKey };
+    // The release branch's OCI task writes private JSON files and tracks them for cleanup.
+    return cy.task<string>('createOCISecretFile', secret, { log: false }).then((filePath) => {
+      const quotedPath = `'${filePath.replace(/'/g, `'\\''`)}'`;
+      return cy
+        .exec(`oc apply -f ${quotedPath} >/dev/null 2>&1`, {
+          failOnNonZeroExit: false,
+          log: false,
+        })
+        .then((result) =>
+          cy.task('deleteOCISecretFile', filePath, { log: false }).then(() => {
+            if (result.exitCode !== 0) {
+              throw new Error(`Unable to apply external provider Secret ${name} in ${project}.`);
+            }
+            return result;
+          }),
+        );
+    });
+  });
+};
 
 export function checkSecretExists(
   projectName: string,
@@ -1387,6 +1420,13 @@ export type VerifyMaaSModelInferencingOptions = {
    * Use {@link Path.MESSAGES} (`/v1/messages`) for Anthropic Messages format.
    */
   apiPath?: string;
+  /**
+   * Retry the POST on 200 as well, until `maxAttempts` is reached.
+   * Used by the revoked-key verifier: a revocation (auth policy group removal or API key
+   * revocation) can take ~60s to propagate to the gateway, so a 200 right after revoking
+   * does not mean the key is still authorized — keep polling for the expected 403.
+   */
+  retryOnOk?: boolean;
 };
 
 /**
@@ -1420,6 +1460,7 @@ export const verifyMaaSModelInferencing = (
   const maxAttempts = options.maxAttempts ?? MAAS_COMPLETIONS_DEFAULT_MAX_ATTEMPTS;
   const retryIntervalMs = options.retryIntervalMs ?? MAAS_COMPLETIONS_DEFAULT_RETRY_INTERVAL_MS;
   const apiPath = options.apiPath ?? Path.OPENAI_CHAT;
+  const retryOnOk = options.retryOnOk ?? false;
   const approximateRetryWindowSec = (maxAttempts * retryIntervalMs) / 1000;
 
   return getGatewayHostForMaaS().then((gatewayHost) => {
@@ -1467,18 +1508,25 @@ export const verifyMaaSModelInferencing = (
         cy.log(`Response status: ${response.status}`);
         cy.log(`Response body: ${JSON.stringify(response.body)}`);
 
-        if (response.status === 200) {
+        if (response.status === 200 && !retryOnOk) {
           return cy.wrap({ url, response });
         }
 
         if (
-          (response.status === 503 || response.status === 502 || response.status === 400) &&
+          (response.status === 503 ||
+            response.status === 502 ||
+            response.status === 400 ||
+            (retryOnOk && response.status === 200)) &&
           attemptNumber < maxAttempts
         ) {
           cy.log(
-            `Transient inference response (${response.status}), retrying in ${
-              retryIntervalMs / 1000
-            } seconds...`,
+            response.status === 200
+              ? `Revocation not yet propagated (200), retrying in ${
+                  retryIntervalMs / 1000
+                } seconds...`
+              : `Transient inference response (${response.status}), retrying in ${
+                  retryIntervalMs / 1000
+                } seconds...`,
           );
           // eslint-disable-next-line cypress/no-unnecessary-waiting -- backoff between inference POST retries
           return cy.wait(retryIntervalMs).then(() => makeRequest(attemptNumber + 1));

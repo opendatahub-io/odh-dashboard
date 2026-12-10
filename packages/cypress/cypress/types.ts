@@ -334,6 +334,8 @@ export type TestConfig = {
   OCI_SECRET_VALUE: string;
   OCI_MODEL_URI: string;
   MAAS_URL?: string;
+  MAAS_EXTERNAL_PROVIDER_ENDPOINT?: string;
+  MAAS_EXTERNAL_PROVIDER_API_KEY?: string;
   MAAS_API_KEY?: string;
   HF_API_KEY?: string;
   MAAS_GENERATION_MODEL_ID?: string;
@@ -1080,7 +1082,6 @@ export type ExternalModelTestData = {
   externalModelName: string;
   externalModelDescription: string;
   providerType: string;
-  providerEndpoint: string;
   providerAuthType: string;
   providerPhase: string;
   providerConfigPair: {
@@ -1088,12 +1089,13 @@ export type ExternalModelTestData = {
     value: string;
   };
   targetModel: string;
+  targetPath: string;
+  overrideTargetModel: string;
   weight: number;
   weightPercentage: number;
   providerRef: {
     displayName: string;
     providerType: string;
-    endpoint: string;
     newSecret: {
       name: string;
       apiKey: string;

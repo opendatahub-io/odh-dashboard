@@ -45,6 +45,11 @@ GEMINI_API_KEY: ''
 OCI_SECRET_VALUE: cmhvYWlfZGFzaGJvYXJkK3Job
 OCI_MODEL_URI: quay.io/my_user/my_oci_model:latest
 MAAS_URL: https://maas.apps.your-cluster.com
+# testExternalModels.cy.ts uses GEMINI_API_KEY by default. Set both overrides to use
+# an OpenAI fixture serving my-openai-provider at /v1/chat/completions. Use a hostname
+# without a scheme or path.
+# MAAS_EXTERNAL_PROVIDER_ENDPOINT: openai-fixture.apps.your-cluster.com
+# MAAS_EXTERNAL_PROVIDER_API_KEY: your-test-provider-key
 MAAS_API_KEY: your-api-key-here
 MAAS_GENERATION_MODEL_ID: your-generation-model-id
 MAAS_EMBEDDING_MODEL_ID: your-embedding-model-id
