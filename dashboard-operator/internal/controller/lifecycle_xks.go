@@ -70,8 +70,8 @@ func (l xksDashboardLifecycle) reconcileRHAIIDashboard(
 	certManagerConfig, err := readCertManagerConfig(ctx, r.apiReader(), r.Namespace)
 	if err != nil {
 		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded),
-			conditions.WithReason("CertManagerConfigUnavailable"),
-			conditions.WithError(err))
+			conditions.WithError(err),
+			conditions.WithReason("CertManagerConfigUnavailable"))
 		return ctrl.Result{}, fmt.Errorf("reading xKS cert-manager configuration: %w", err)
 	}
 	if err := applyKustomizeParamsWithOverrides(dashboard, manifests, r.Platform, map[string]string{

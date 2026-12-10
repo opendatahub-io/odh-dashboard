@@ -96,7 +96,7 @@ func TestReconcileDegradedCondition(t *testing.T) {
 			}
 
 			reconciler := &DashboardReconciler{}
-			reconciler.reconcileDegradedCondition(cm, map[string]v1alpha1.ModuleStatus{"modelRegistry": {Phase: tt.modulePhase}})
+			reconciler.reconcileDegradedCondition(cm, map[string]v1alpha1.ModuleStatus{"modelRegistry": {Phase: tt.modulePhase}}, nil)
 
 			degraded := cm.GetCondition(string(common.ConditionTypeDegraded))
 			require.NotNil(t, degraded)

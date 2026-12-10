@@ -35,11 +35,13 @@ func (l odhDashboardLifecycle) Reconcile(ctx context.Context, dashboard *v1alpha
 	}
 	uploadConfigErr := r.reconcileModelRegistryUploadConfig(ctx, dashboard, deferredResources.modelRegistryUploadConfigResources, cm)
 	features, err := r.reconcileOpenShiftFeatures(ctx, dashboard, cm, observabilityConfigResolved, observabilityManifest)
+	outcome := dashboardReconcileResult{ModuleHealthRefreshed: features.statuses != nil}
 	if err != nil {
-		return dashboardReconcileResult{}, errors.Join(err, uploadConfigErr)
+		return outcome, errors.Join(err, uploadConfigErr)
 	}
-	result, err := r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, 0, l.availabilityTarget())
-	return dashboardReconcileResult{Result: result, CanAcknowledgeGeneration: err == nil}, err
+	outcome.Result, err = r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, 0, l.availabilityTarget())
+	outcome.CanAcknowledgeGeneration = err == nil
+	return outcome, err
 }
 
 func (l odhDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1.Dashboard, previousStatus *v1alpha1.DashboardStatus, cm *conditions.Manager) (dashboardRemovalResult, error) {
