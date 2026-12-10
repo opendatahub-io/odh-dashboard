@@ -330,6 +330,9 @@ Gating stays per row: one `fail` sub-check requests changes and one
 rows pass. `not-applicable` rows never add TODO noise. The host labels every
 row from the registry; a persona never names a row. Single-check producers
 need no change: a row without `checks[]` is one check whose id is the row id.
+Both producers keep a pass to a short summary and reserve details for the gap
+and remedy of a `warning` or `fail`; the budget is in
+[`personas/README.md`](personas/README.md).
 
 A check producer that did not run leaves its declared rows unverified. A
 `check:*` adapter is a producer by output kind, not by adapter status: even a
