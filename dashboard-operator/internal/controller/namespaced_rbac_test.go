@@ -101,6 +101,22 @@ func listRoleBindings(t *testing.T, cli client.Client) []rbacv1.RoleBinding {
 	return list.Items
 }
 
+func roleNames(roles []rbacv1.Role) []string {
+	names := make([]string, 0, len(roles))
+	for _, role := range roles {
+		names = append(names, role.Name)
+	}
+	return names
+}
+
+func roleBindingNames(bindings []rbacv1.RoleBinding) []string {
+	names := make([]string, 0, len(bindings))
+	for _, binding := range bindings {
+		names = append(names, binding.Name)
+	}
+	return names
+}
+
 func getRole(t *testing.T, cli client.Client, ns, name string) *rbacv1.Role {
 	t.Helper()
 	role := &rbacv1.Role{}
@@ -224,8 +240,10 @@ func TestReconcileNamespacedRBAC_NoNamespaces(t *testing.T) {
 	assert.Empty(t, listRoleBindings(t, cli))
 }
 
+const consoleNS = "openshift-console"
+
 func consoleNamespace() *corev1.Namespace {
-	return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "openshift-console"}}
+	return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: consoleNS}}
 }
 
 func TestReconcileNamespacedRBAC_ConsoleConfig(t *testing.T) {
@@ -240,7 +258,7 @@ func TestReconcileNamespacedRBAC_ConsoleConfig(t *testing.T) {
 			r, cli := newReconciler(t, tc.platform, consoleNamespace())
 			require.NoError(t, r.ReconcileNamespacedRBAC(context.Background(), newRBACDashboard("", "")))
 
-			role := getRole(t, cli, "openshift-console", "dashboard-console-config-role")
+			role := getRole(t, cli, consoleNS, "dashboard-console-config-role")
 			require.Equal(t, []rbacv1.PolicyRule{{
 				APIGroups:     []string{""},
 				Resources:     []string{"configmaps"},
@@ -248,7 +266,7 @@ func TestReconcileNamespacedRBAC_ConsoleConfig(t *testing.T) {
 				Verbs:         []string{"get"},
 			}}, role.Rules)
 
-			rb := getRoleBinding(t, cli, "openshift-console", "dashboard-console-config-rolebinding")
+			rb := getRoleBinding(t, cli, consoleNS, "dashboard-console-config-rolebinding")
 			require.Equal(t, []rbacv1.Subject{{
 				Kind:      rbacv1.ServiceAccountKind,
 				Name:      tc.saName,
@@ -263,10 +281,8 @@ func TestReconcileNamespacedRBAC_XKSSkipsConsoleConfig(t *testing.T) {
 	r, cli := newReconciler(t, cluster.XKS, consoleNamespace())
 	require.NoError(t, r.ReconcileNamespacedRBAC(context.Background(), newRBACDashboard(testNotebooksNS, "")))
 
-	roles := listRoles(t, cli)
-	require.Len(t, roles, 1)
-	assert.Equal(t, "dashboard-notebooks-role", roles[0].Name)
-	assert.Len(t, listRoleBindings(t, cli), 1)
+	assert.ElementsMatch(t, []string{"dashboard-notebooks-role"}, roleNames(listRoles(t, cli)))
+	assert.ElementsMatch(t, []string{"dashboard-notebooks-rolebinding"}, roleBindingNames(listRoleBindings(t, cli)))
 }
 
 func TestReconcileNamespacedRBAC_ConsoleNameConflict(t *testing.T) {
@@ -274,7 +290,7 @@ func TestReconcileNamespacedRBAC_ConsoleNameConflict(t *testing.T) {
 	dashboard := newRBACDashboard(testNotebooksNS, "")
 	t.Run("unmanaged role", func(t *testing.T) {
 		role := &rbacv1.Role{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-console", Name: "dashboard-console-config-role"},
+			ObjectMeta: metav1.ObjectMeta{Namespace: consoleNS, Name: "dashboard-console-config-role"},
 			Rules:      []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"services"}, Verbs: []string{"get"}}},
 		}
 		r, cli := newReconciler(t, cluster.OpenDataHub, consoleNamespace(), role)
@@ -286,7 +302,7 @@ func TestReconcileNamespacedRBAC_ConsoleNameConflict(t *testing.T) {
 	})
 	t.Run("unmanaged binding", func(t *testing.T) {
 		binding := &rbacv1.RoleBinding{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-console", Name: "dashboard-console-config-rolebinding"},
+			ObjectMeta: metav1.ObjectMeta{Namespace: consoleNS, Name: "dashboard-console-config-rolebinding"},
 			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "dashboard-console-config-role"},
 			Subjects:   []rbacv1.Subject{{Kind: rbacv1.UserKind, Name: "existing-user"}},
 		}
@@ -296,7 +312,7 @@ func TestReconcileNamespacedRBAC_ConsoleNameConflict(t *testing.T) {
 		assert.Equal(t, binding.Subjects, got.Subjects)
 		assert.Empty(t, got.Labels)
 		getRoleBinding(t, cli, testNotebooksNS, "dashboard-notebooks-rolebinding")
-		assert.Len(t, listRoles(t, cli), 1)
+		assert.ElementsMatch(t, []string{"dashboard-notebooks-role"}, roleNames(listRoles(t, cli)))
 	})
 }
 
@@ -1002,7 +1018,7 @@ func TestCleanupNamespacedRBAC(t *testing.T) {
 func TestCleanupNamespacedRBAC_RemovesConsoleConfig(t *testing.T) {
 	r, cli := newReconciler(t, cluster.OpenDataHub, consoleNamespace())
 	require.NoError(t, r.ReconcileNamespacedRBAC(context.Background(), newRBACDashboard(testNotebooksNS, "")))
-	getRole(t, cli, "openshift-console", "dashboard-console-config-role")
+	getRole(t, cli, consoleNS, "dashboard-console-config-role")
 
 	require.NoError(t, r.CleanupNamespacedRBAC(context.Background()))
 
@@ -1013,7 +1029,7 @@ func TestCleanupNamespacedRBAC_RemovesConsoleConfig(t *testing.T) {
 func TestCleanupNamespacedRBAC_PreservesUnmanagedConsoleObjects(t *testing.T) {
 	for _, platform := range []cluster.Platform{cluster.OpenDataHub, cluster.XKS} {
 		t.Run(string(platform), func(t *testing.T) {
-			role := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-console", Name: "dashboard-console-config-role"}}
+			role := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: consoleNS, Name: "dashboard-console-config-role"}}
 			binding := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: role.Namespace, Name: "dashboard-console-config-rolebinding"}}
 			r, cli := newReconciler(t, platform, consoleNamespace(), role, binding)
 

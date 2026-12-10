@@ -55,6 +55,7 @@ func (r *DashboardReconciler) reconcileConsoleConfigRBAC(ctx context.Context) er
 	}
 	err := r.apiReader().Get(ctx, client.ObjectKey{Name: consoleNamespace}, &corev1.Namespace{})
 	if k8serrors.IsNotFound(err) {
+		log.FromContext(ctx).Info("Skipping console config RBAC: namespace not found", "namespace", consoleNamespace)
 		return nil
 	}
 	if err != nil {
@@ -70,10 +71,11 @@ func (r *DashboardReconciler) cleanupConsoleConfigRBAC(ctx context.Context) erro
 	if r.Platform == cluster.XKS {
 		return nil
 	}
+	roleName, rbName := namespacedRBACNames(consoleConfigSuffix)
 	var errs []error
 	for _, obj := range []client.Object{
-		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: consoleNamespace, Name: fmt.Sprintf("dashboard-%s-rolebinding", consoleConfigSuffix)}},
-		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: consoleNamespace, Name: fmt.Sprintf("dashboard-%s-role", consoleConfigSuffix)}},
+		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: consoleNamespace, Name: rbName}},
+		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: consoleNamespace, Name: roleName}},
 	} {
 		if err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
 			if client.IgnoreNotFound(err) != nil {
@@ -683,6 +685,10 @@ func roleBindingUsesManagedRole(rb *rbacv1.RoleBinding, suffix string) bool {
 		rb.RoleRef.Name == fmt.Sprintf("dashboard-%s-role", suffix)
 }
 
+func namespacedRBACNames(suffix string) (string, string) {
+	return fmt.Sprintf("dashboard-%s-role", suffix), fmt.Sprintf("dashboard-%s-rolebinding", suffix)
+}
+
 // roleNameSuffix extracts the component suffix from "dashboard-<suffix>-role".
 // Returns the full name unchanged for resources not following that convention.
 func roleNameSuffix(name string) string {
@@ -706,8 +712,7 @@ func (r *DashboardReconciler) applyNamespacedRBAC(
 	rules []rbacv1.PolicyRule,
 	requireOwnership bool,
 ) error {
-	roleName := fmt.Sprintf("dashboard-%s-role", suffix)
-	rbName := fmt.Sprintf("dashboard-%s-rolebinding", suffix)
+	roleName, rbName := namespacedRBACNames(suffix)
 
 	roleLabels := map[string]string{
 		namespacedRBACManagedLabel: "true",

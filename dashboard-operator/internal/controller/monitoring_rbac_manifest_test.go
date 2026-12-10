@@ -11,17 +11,17 @@ import (
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/render/kustomize"
 )
 
-func TestDashboardManifestsDoNotDependOnClusterMonitoringView(t *testing.T) {
-	tests := []struct {
-		name            string
-		overlay         string
-		clusterRoleName string
-	}{
-		{name: "ODH", overlay: "odh", clusterRoleName: "odh-dashboard"},
-		{name: "RHOAI", overlay: "rhoai", clusterRoleName: "rhods-dashboard"},
-	}
+var dashboardOverlays = []struct {
+	name            string
+	overlay         string
+	clusterRoleName string
+}{
+	{name: "ODH", overlay: "odh", clusterRoleName: "odh-dashboard"},
+	{name: "RHOAI", overlay: "rhoai", clusterRoleName: "rhods-dashboard"},
+}
 
-	for _, tt := range tests {
+func TestDashboardManifestsDoNotDependOnClusterMonitoringView(t *testing.T) {
+	for _, tt := range dashboardOverlays {
 		t.Run(tt.name, func(t *testing.T) {
 			source := filepath.Join("..", "..", "..", "manifests", tt.overlay)
 			resources, err := kustomize.NewEngine().Render(source, kustomize.WithNamespace("dashboard-test"))
@@ -49,30 +49,29 @@ func TestDashboardManifestsDoNotDependOnClusterMonitoringView(t *testing.T) {
 }
 
 func TestDashboardClusterRoleDoesNotGrantConfigMapAccess(t *testing.T) {
-	for _, tt := range []struct {
-		overlay  string
-		roleName string
-	}{
-		{"odh", "odh-dashboard"},
-		{"rhoai", "rhods-dashboard"},
-	} {
-		t.Run(tt.overlay, func(t *testing.T) {
-			resources, err := kustomize.NewEngine().Render(filepath.Join("..", "..", "..", "manifests", tt.overlay), kustomize.WithNamespace("dashboard-test"))
+	for _, tt := range dashboardOverlays {
+		t.Run(tt.name, func(t *testing.T) {
+			source := filepath.Join("..", "..", "..", "manifests", tt.overlay)
+			resources, err := kustomize.NewEngine().Render(source, kustomize.WithNamespace("dashboard-test"))
 			require.NoError(t, err)
 			for i := range resources {
 				resource := &resources[i]
-				if resource.GetKind() != "ClusterRole" || resource.GetName() != tt.roleName {
+				if resource.GetKind() != "ClusterRole" || resource.GetName() != tt.clusterRoleName {
 					continue
 				}
-				rules, found, err := unstructured.NestedSlice(resource.Object, "rules")
-				require.NoError(t, err)
+				rules, found, nestedErr := unstructured.NestedSlice(resource.Object, "rules")
+				require.NoError(t, nestedErr)
 				require.True(t, found)
 				for _, rawRule := range rules {
 					rule, ok := rawRule.(map[string]interface{})
 					require.True(t, ok)
-					resources, _, err := unstructured.NestedStringSlice(rule, "resources")
-					require.NoError(t, err)
-					assert.NotContains(t, resources, "configmaps")
+					apiGroups, _, nestedErr := unstructured.NestedStringSlice(rule, "apiGroups")
+					require.NoError(t, nestedErr)
+					ruleResources, _, nestedErr := unstructured.NestedStringSlice(rule, "resources")
+					require.NoError(t, nestedErr)
+					coreGroup := containsString(apiGroups, "") || containsString(apiGroups, "*")
+					configMaps := containsString(ruleResources, "configmaps") || containsString(ruleResources, "*")
+					assert.False(t, coreGroup && configMaps, "rule grants ConfigMap access: %v", rule)
 				}
 				return
 			}
