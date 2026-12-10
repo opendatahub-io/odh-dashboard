@@ -18,7 +18,7 @@ const createProjectResource: AccessReviewResourceAttributes = {
 
 const MastheadProjectSelector: React.FC = () => {
   const { projects } = React.useContext(ProjectsContext);
-  const { projects: workingProjects } = useWorkingProject();
+  const { projects: workingProjects, activeProject } = useWorkingProject();
   const notification = useNotification();
   const [allowCreate, permissionsLoaded] = useAccessReview(createProjectResource);
   const [creation, setCreation] = React.useState<'empty' | 'create' | null>(null);
@@ -40,6 +40,9 @@ const MastheadProjectSelector: React.FC = () => {
     );
     if (createdProject) {
       setPendingNotificationProjectName(null);
+      if (createdProject.name === activeProject?.name) {
+        setPendingProjectName(null);
+      }
       notification.success(
         'Project created',
         <>
@@ -48,7 +51,7 @@ const MastheadProjectSelector: React.FC = () => {
         </>,
       );
     }
-  }, [pendingNotificationProjectName, workingProjects, notification]);
+  }, [pendingNotificationProjectName, workingProjects, activeProject?.name, notification]);
 
   return (
     <>
@@ -75,11 +78,16 @@ const MastheadProjectSelector: React.FC = () => {
             }}
           />
         )}
-        projectToReview={pendingProjectName ?? undefined}
+        projectToReview={
+          pendingProjectName !== activeProject?.name ? pendingProjectName ?? undefined : undefined
+        }
         onProjectReviewClosed={() => setPendingProjectName(null)}
         onProjectSelected={(project) => {
           setPendingNotificationProjectName(null);
           setPendingProjectName(null);
+          if (project.name === activeProject?.name) {
+            return;
+          }
           notification.info(
             'Working project updated',
             <>

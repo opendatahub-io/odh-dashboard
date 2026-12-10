@@ -28,7 +28,13 @@ jest.mock('@odh-dashboard/ui-core/components/projectSelector/WorkingProjectSelec
       <div data-testid="project-to-review">{projectToReview ?? ''}</div>
       <button
         type="button"
-        onClick={() => onProjectSelected({ name: 'project-x', displayName: 'Project X' })}
+        onClick={() =>
+          onProjectSelected(
+            projectToReview
+              ? { name: projectToReview, displayName: 'New Project' }
+              : { name: 'project-x', displayName: 'Project X' },
+          )
+        }
       >
         Select project
       </button>
@@ -69,11 +75,14 @@ describe('MastheadProjectSelector', () => {
   const success = jest.fn();
   const selectProject = jest.fn();
 
-  const setWorkingProjects = (projects: ProjectIdentity[]) => {
+  const setWorkingProjects = (
+    projects: ProjectIdentity[],
+    activeProject: ProjectIdentity | null = null,
+  ) => {
     jest.mocked(useWorkingProject).mockReturnValue({
       status: projects.length ? 'listed' : 'empty-list',
       projects,
-      activeProject: null,
+      activeProject,
       selectProject,
     });
   };
@@ -104,8 +113,10 @@ describe('MastheadProjectSelector', () => {
     expect(screen.getByText(/You're now working in/)).toBeInTheDocument();
   });
 
-  it('should review a created project, notify once, and wait for confirmation', () => {
+  it('should review an inactive created project and notify once after explicit selection', () => {
     jest.mocked(useAccessReview).mockReturnValue([true, true]);
+    const activeProject = { name: 'existing-project' };
+    setWorkingProjects([activeProject], activeProject);
     const { rerender } = render(<MastheadProjectSelector />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
@@ -114,7 +125,10 @@ describe('MastheadProjectSelector', () => {
     expect(selectProject).not.toHaveBeenCalled();
     expect(info).not.toHaveBeenCalled();
 
-    setWorkingProjects([{ name: 'new-project', displayName: 'New Project' }]);
+    setWorkingProjects(
+      [activeProject, { name: 'new-project', displayName: 'New Project' }],
+      activeProject,
+    );
     expect(screen.getByTestId('project-to-review')).toHaveTextContent('new-project');
     rerender(<MastheadProjectSelector />);
     expect(success).toHaveBeenCalledTimes(1);
@@ -128,7 +142,60 @@ describe('MastheadProjectSelector', () => {
     expect(success).toHaveBeenCalledTimes(1);
     expect(selectProject).not.toHaveBeenCalled();
     expect(info).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select project' }));
+
+    expect(screen.getByTestId('project-to-review')).toBeEmptyDOMElement();
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledWith('Working project updated', expect.anything());
+    const message = info.mock.calls[0][1] as React.ReactNode;
+    render(<>{message}</>);
+    expect(screen.getByText('New Project')).toBeInTheDocument();
+
+    const project = { name: 'new-project', displayName: 'New Project' };
+    setWorkingProjects([activeProject, project], project);
+    rerender(<MastheadProjectSelector />);
+    expect(screen.getByTestId('project-to-review')).toBeEmptyDOMElement();
+    expect(success).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledTimes(1);
   });
+
+  it('should close the create dialog without reopening the selector when the new project is already active', () => {
+    jest.mocked(useAccessReview).mockReturnValue([true, true]);
+    const { rerender } = render(<MastheadProjectSelector />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+
+    const project = { name: 'new-project', displayName: 'New Project' };
+    setWorkingProjects([project], project);
+    rerender(<MastheadProjectSelector />);
+    fireEvent.click(screen.getByRole('button', { name: 'Finish creating project' }));
+
+    expect(
+      screen.queryByRole('button', { name: 'Finish creating project' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('project-to-review')).toBeEmptyDOMElement();
+    expect(success).toHaveBeenCalledTimes(1);
+    expect(success).toHaveBeenCalledWith('Project created', expect.anything());
+    expect(info).not.toHaveBeenCalled();
+    expect(selectProject).not.toHaveBeenCalled();
+
+    // A later working-project change must not reopen the completed creation review.
+    setWorkingProjects([project], null);
+    rerender(<MastheadProjectSelector />);
+    expect(screen.getByTestId('project-to-review')).toBeEmptyDOMElement();
+    expect(success).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not notify when selecting the current working project', () => {
+    const project = { name: 'project-x', displayName: 'Project X' };
+    setWorkingProjects([project], project);
+    render(<MastheadProjectSelector />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select project' }));
+
+    expect(info).not.toHaveBeenCalled();
+  });
+
   it('should not select or notify when project creation is cancelled', () => {
     jest.mocked(useAccessReview).mockReturnValue([true, true]);
     const { rerender } = render(<MastheadProjectSelector />);
