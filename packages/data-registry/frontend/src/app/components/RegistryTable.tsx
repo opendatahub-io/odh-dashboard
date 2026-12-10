@@ -1117,7 +1117,8 @@ const RegistryTable: React.FC<RegistryTableProps> = ({
         <MoveAssetModal
           isOpen
           project={project}
-          assetName={moveAssetTarget.name}
+          assetDisplayName={moveAssetTarget.name}
+          assetResourceName={moveAssetTarget.resourceName}
           sourceCollection={moveAssetTarget.collection}
           collections={collections}
           onClose={() => setMoveAssetTarget(null)}

@@ -507,6 +507,50 @@ describe('RegisterDataModal', () => {
     expect(screen.getByTestId('data-name-input')).toHaveValue('asset-under-construction');
   });
 
+  it('should preserve the custom resource-name editor across collection management', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<RegisterDataModal {...defaultProps} />);
+
+    const displayNameInput = screen.getByTestId('data-name-input');
+    await user.type(displayNameInput, 'Customer orders');
+    await user.click(screen.getByTestId('data-edit-resource-name'));
+    await user.clear(screen.getByTestId('data-resource-name-input'));
+    await user.type(screen.getByTestId('data-resource-name-input'), 'orders-custom');
+
+    await user.click(screen.getByRole('button', { name: 'Manage collections' }));
+    rerender(<RegisterDataModal {...defaultProps} isOpen={false} />);
+    rerender(<RegisterDataModal {...defaultProps} isOpen />);
+
+    expect(screen.getByTestId('data-resource-name-input')).toHaveValue('orders-custom');
+    await user.clear(displayNameInput);
+    await user.type(displayNameInput, 'Final orders name');
+    expect(screen.getByTestId('data-resource-name-input')).toHaveValue('orders-custom');
+  });
+
+  it('should reveal an invalid hidden resource name when registration is attempted', async () => {
+    const user = userEvent.setup();
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.type(screen.getByTestId('data-name-input'), 'Customer orders');
+    await user.click(screen.getByTestId('data-edit-resource-name'));
+    await user.clear(screen.getByTestId('data-resource-name-input'));
+    await user.type(screen.getByTestId('data-resource-name-input'), 'INVALID_NAME');
+    await user.click(screen.getByRole('button', { name: 'Hide resource name' }));
+    expect(screen.queryByTestId('data-resource-name-input')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('data-collection-toggle'));
+    await user.click(screen.getByText('collection-1'));
+    await user.click(screen.getByTestId('register-data-submit'));
+
+    expect(await screen.findByTestId('data-resource-name-input')).toHaveValue('INVALID_NAME');
+    expect(
+      screen.getAllByText(
+        'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).',
+      ),
+    ).toHaveLength(2);
+    expect(mockCreateGenericTable).not.toHaveBeenCalled();
+  });
+
   it('should keep added labels as editable rows with remove controls', async () => {
     const user = userEvent.setup();
     render(<RegisterDataModal {...defaultProps} />);

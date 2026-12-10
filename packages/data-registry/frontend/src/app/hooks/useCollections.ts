@@ -50,7 +50,7 @@ export const useCollections = (
             description: parseCollectionDescription(detail.properties, project, name),
             assetNames: collectionAssets.map((asset) => asset.name),
             assets: collectionAssets.map((asset) => ({
-              name: asset.name,
+              resourceName: asset.resourceName,
               assetType: asset.assetType,
             })),
             tableCount: collectionAssets.filter((asset) => asset.assetType === 'table').length,

@@ -153,7 +153,8 @@ const AssetRow: React.FC<AssetRowProps> = ({
           <MoveAssetModal
             isOpen={isMoveOpen}
             project={project}
-            assetName={asset.name}
+            assetDisplayName={asset.name}
+            assetResourceName={asset.resourceName}
             sourceCollection={collectionName}
             collections={collections}
             onClose={() => setIsMoveOpen(false)}

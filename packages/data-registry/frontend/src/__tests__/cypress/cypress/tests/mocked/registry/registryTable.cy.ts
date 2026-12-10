@@ -435,6 +435,39 @@ describe('Register Volume', () => {
     ).should('exist');
   });
 
+  it('should preserve a custom resource name after managing collections', () => {
+    visitWithData();
+    cy.findByTestId('register-data-button').click();
+    cy.findByTestId('data-name-input').type('Claims Déjà Vu');
+    cy.findByTestId('data-edit-resource-name').click();
+    cy.findByTestId('data-resource-name-input').clear();
+    cy.findByTestId('data-resource-name-input').type('custom-claims');
+
+    cy.findByRole('button', { name: 'Manage collections' }).click();
+    cy.findByTestId('manage-collections-close-button').click();
+
+    cy.findByTestId('data-resource-name-input').should('have.value', 'custom-claims');
+  });
+
+  it('should reveal a hidden invalid resource name when registration is attempted', () => {
+    visitWithData();
+    cy.findByTestId('register-data-button').click();
+    cy.findByTestId('data-name-input').type('Claims Déjà Vu');
+    cy.findByTestId('data-edit-resource-name').click();
+    cy.findByTestId('data-resource-name-input').clear();
+    cy.findByTestId('data-resource-name-input').type('invalid_name');
+    cy.findByRole('button', { name: 'Hide resource name' }).click();
+
+    cy.findByRole('button', { name: 'Manage collections' }).click();
+    cy.findByTestId('manage-collections-close-button').click();
+    cy.findByTestId('register-data-submit').click();
+
+    cy.findByTestId('data-resource-name-input').should('have.value', 'invalid_name');
+    cy.contains(
+      'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).',
+    ).should('exist');
+  });
+
   it('should show validation errors when submitting without required fields', () => {
     visitWithData();
     cy.findByTestId('register-data-button').click();

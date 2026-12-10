@@ -33,7 +33,7 @@ describe('DeleteCollectionModal', () => {
     tableCount: 0,
     volumeCount: 0,
   };
-  const populatedAssets: CollectionAssetRef[] = [{ name: 'asset-1', assetType: 'table' }];
+  const populatedAssets: CollectionAssetRef[] = [{ resourceName: 'asset-1', assetType: 'table' }];
   const populatedCollection: CollectionInfo = {
     ...emptyCollection,
     name: 'analytics',
@@ -107,8 +107,8 @@ describe('DeleteCollectionModal', () => {
   it('retries only remaining confirmed assets after a partial failure', async () => {
     const user = userEvent.setup();
     const assets: CollectionAssetRef[] = [
-      { name: 'asset-a', assetType: 'table' },
-      { name: 'asset-b', assetType: 'volume' },
+      { resourceName: 'asset-a', assetType: 'table' },
+      { resourceName: 'asset-b', assetType: 'volume' },
     ];
     mockListCollectionAssetRefs
       .mockResolvedValueOnce(assets)
@@ -143,7 +143,7 @@ describe('DeleteCollectionModal', () => {
     await user.click(screen.getByTestId('confirm-delete-button'));
     await waitFor(() => {
       expect(mockDeleteCollectionWithAssets).toHaveBeenLastCalledWith('test-project', 'analytics', [
-        { name: 'asset-b', assetType: 'volume' },
+        { resourceName: 'asset-b', assetType: 'volume' },
       ]);
     });
   });
@@ -177,8 +177,8 @@ describe('DeleteCollectionModal', () => {
   it('does not delete when a new asset appears after confirmation', async () => {
     const user = userEvent.setup();
     mockListCollectionAssetRefs.mockResolvedValue([
-      { name: 'asset-1', assetType: 'table' },
-      { name: 'asset-2', assetType: 'table' },
+      { resourceName: 'asset-1', assetType: 'table' },
+      { resourceName: 'asset-2', assetType: 'table' },
     ]);
 
     render(<DeleteCollectionModal {...defaultProps} collection={populatedCollection} />);

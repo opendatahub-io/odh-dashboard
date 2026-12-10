@@ -353,7 +353,8 @@ const TableDetailPage: React.FC = () => {
         <MoveAssetModal
           isOpen={isMoveModalOpen}
           project={project}
-          assetName={name}
+          assetDisplayName={displayName}
+          assetResourceName={name}
           sourceCollection={collection}
           collections={collectionNames}
           onClose={() => setIsMoveModalOpen(false)}

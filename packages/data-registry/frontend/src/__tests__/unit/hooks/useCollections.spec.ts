@@ -9,7 +9,7 @@ const mockFetchCollectionDetails = jest.mocked(api.fetchCollectionDetails);
 
 const mockAssets: RegistryAsset[] = [
   {
-    name: 'table1',
+    name: 'Table one',
     resourceName: 'table1',
     description: '',
     format: 'parquet',
@@ -83,7 +83,11 @@ describe('useCollections', () => {
     expect(collections[0].description).toBe('Analytics data');
     expect(collections[0].tableCount).toBe(1);
     expect(collections[0].volumeCount).toBe(1);
-    expect(collections[0].assetNames).toEqual(['table1', 'volume1']);
+    expect(collections[0].assetNames).toEqual(['Table one', 'volume1']);
+    expect(collections[0].assets).toEqual([
+      { resourceName: 'table1', assetType: 'table' },
+      { resourceName: 'volume1', assetType: 'volume' },
+    ]);
 
     expect(collections[1].name).toBe('default');
     expect(collections[1].tableCount).toBe(1);

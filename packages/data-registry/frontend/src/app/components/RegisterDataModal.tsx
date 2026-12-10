@@ -221,6 +221,7 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
   const [createdLabelNames, setCreatedLabelNames] = React.useState<string[]>([]);
+  const [isEditingResourceName, setIsEditingResourceName] = React.useState(false);
   const trackEvent = useDataRegistryTrackEvent();
   const registerReason = registryAccessBlockReason(
     access,
@@ -241,6 +242,7 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
     setIsDchConnectionWizardUnavailable(false);
     setDchConnectionWizardUnavailableReason(undefined);
     setCreatedDchConnection(undefined);
+    setIsEditingResourceName(false);
     setIsSubmitting(false);
     setError('');
     onClose();
@@ -407,6 +409,7 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
         setIsDchConnectionWizardUnavailable(false);
         setDchConnectionWizardUnavailableReason(undefined);
         setCreatedDchConnection(undefined);
+        setIsEditingResourceName(false);
         onCreated();
         onClose();
       } finally {
@@ -448,7 +451,11 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
         ) : null}
         <FormProvider {...form}>
           <Form className={styles.registrationForm}>
-            <RegistrationIdentitySection project={project} />
+            <RegistrationIdentitySection
+              project={project}
+              isEditingResourceName={isEditingResourceName}
+              onEditingResourceNameChange={setIsEditingResourceName}
+            />
             <DataLocationSection
               project={project}
               connections={selectableConnections}
@@ -501,7 +508,11 @@ const RegisterDataModal: React.FC<RegisterDataModalProps> = ({
       <ModalFooter>
         <DashboardModalFooter
           submitLabel="Register"
-          onSubmit={form.handleSubmit(handleSubmit)}
+          onSubmit={form.handleSubmit(handleSubmit, (errors) => {
+            if (errors.name) {
+              setIsEditingResourceName(true);
+            }
+          })}
           onCancel={handleCancel}
           isSubmitDisabled={isSubmitting || Boolean(registerReason)}
           isSubmitLoading={isSubmitting}

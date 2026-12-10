@@ -19,7 +19,8 @@ import { isConflictError, isMissingRouteError, moveAsset } from '~/app/api/dataR
 type MoveAssetModalProps = {
   isOpen: boolean;
   project: string;
-  assetName: string;
+  assetDisplayName: string;
+  assetResourceName: string;
   sourceCollection: string;
   collections: string[];
   onClose: () => void;
@@ -29,7 +30,8 @@ type MoveAssetModalProps = {
 const MoveAssetModal: React.FC<MoveAssetModalProps> = ({
   isOpen,
   project,
-  assetName,
+  assetDisplayName,
+  assetResourceName,
   sourceCollection,
   collections,
   onClose,
@@ -50,7 +52,7 @@ const MoveAssetModal: React.FC<MoveAssetModalProps> = ({
       setError('');
       setIsSubmitting(false);
     }
-  }, [isOpen, assetName, sourceCollection]);
+  }, [isOpen, assetDisplayName, assetResourceName, sourceCollection]);
 
   const handleClose = () => {
     if (!isSubmitting) {
@@ -65,12 +67,12 @@ const MoveAssetModal: React.FC<MoveAssetModalProps> = ({
     setIsSubmitting(true);
     setError('');
     try {
-      await moveAsset(project, sourceCollection, assetName, destination);
+      await moveAsset(project, sourceCollection, assetResourceName, destination);
       onMoved(destination);
     } catch (err) {
       if (isConflictError(err)) {
         setError(
-          `An asset named "${assetName}" already exists in "${destination}". The asset was not moved.`,
+          `An asset named "${assetDisplayName}" already exists in "${destination}". The asset was not moved.`,
         );
       } else if (isMissingRouteError(err)) {
         setError('This registry does not support moving assets yet. Nothing was changed.');
@@ -84,7 +86,7 @@ const MoveAssetModal: React.FC<MoveAssetModalProps> = ({
   return (
     <Modal isOpen={isOpen} onClose={handleClose} variant="small" data-testid="move-asset-modal">
       <ModalHeader
-        title={`Move ${assetName}`}
+        title={`Move ${assetDisplayName}`}
         description={`Moving this asset removes it from ${sourceCollection} and adds it to the destination collection. Its properties, connection, schema, and history are preserved.`}
       />
       <ModalBody>

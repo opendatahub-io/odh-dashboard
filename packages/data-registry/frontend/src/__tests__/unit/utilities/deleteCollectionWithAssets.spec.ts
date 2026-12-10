@@ -38,8 +38,8 @@ describe('deleteCollectionWithAssets', () => {
 
   it('deletes every asset before the collection', async () => {
     await deleteCollectionWithAssets('project', 'analytics', [
-      { name: 'claims', assetType: 'table' },
-      { name: 'docs', assetType: 'volume' },
+      { resourceName: 'claims', assetType: 'table' },
+      { resourceName: 'docs', assetType: 'volume' },
     ]);
 
     expect(mockDeleteGenericTable).toHaveBeenCalledWith('project', 'analytics', 'claims');
@@ -58,8 +58,8 @@ describe('deleteCollectionWithAssets', () => {
 
     await expect(
       deleteCollectionWithAssets('project', 'analytics', [
-        { name: 'claims', assetType: 'table' },
-        { name: 'docs', assetType: 'volume' },
+        { resourceName: 'claims', assetType: 'table' },
+        { resourceName: 'docs', assetType: 'volume' },
       ]),
     ).rejects.toThrow(/Stopped at "docs".*collection was not deleted/);
 
@@ -68,7 +68,10 @@ describe('deleteCollectionWithAssets', () => {
   });
 
   it('rejects an unknown asset type and leaves the collection in place', async () => {
-    const asset = { name: 'mystery', assetType: 'blob' } as unknown as CollectionAssetRef;
+    const asset = {
+      resourceName: 'mystery',
+      assetType: 'blob',
+    } as unknown as CollectionAssetRef;
 
     await expect(deleteCollectionWithAssets('project', 'analytics', [asset])).rejects.toThrow(
       'Asset "mystery" has an unknown type.',
@@ -83,7 +86,9 @@ describe('deleteCollectionWithAssets', () => {
     mockDeleteCollection.mockRejectedValue(new Error('still not empty'));
 
     await expect(
-      deleteCollectionWithAssets('project', 'analytics', [{ name: 'claims', assetType: 'table' }]),
+      deleteCollectionWithAssets('project', 'analytics', [
+        { resourceName: 'claims', assetType: 'table' },
+      ]),
     ).rejects.toThrow(/collection could not be removed/);
 
     expect(mockDeleteGenericTable).toHaveBeenCalledTimes(1);
@@ -93,8 +98,8 @@ describe('deleteCollectionWithAssets', () => {
     mockDeleteGenericTable.mockRejectedValue(new Error('status code 404: Not Found'));
 
     await deleteCollectionWithAssets('project', 'analytics', [
-      { name: 'claims', assetType: 'table' },
-      { name: 'docs', assetType: 'volume' },
+      { resourceName: 'claims', assetType: 'table' },
+      { resourceName: 'docs', assetType: 'volume' },
     ]);
 
     expect(mockDeleteGenericTable).toHaveBeenCalledTimes(1);
@@ -112,8 +117,8 @@ describe('listCollectionAssetRefs', () => {
 
   it('lists live tables and volumes for a collection', async () => {
     await expect(listCollectionAssetRefs('project', 'analytics')).resolves.toEqual([
-      { name: 'claims', assetType: 'table' },
-      { name: 'docs', assetType: 'volume' },
+      { resourceName: 'claims', assetType: 'table' },
+      { resourceName: 'docs', assetType: 'volume' },
     ]);
     expect(mockFetchAssets).toHaveBeenCalledWith('project', 'analytics');
     expect(mockFetchVolumes).toHaveBeenCalledWith('project', 'analytics');

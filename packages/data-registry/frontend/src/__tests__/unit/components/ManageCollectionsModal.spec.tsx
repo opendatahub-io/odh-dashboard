@@ -59,7 +59,7 @@ describe('ManageCollectionsModal', () => {
           name: 'with-assets',
           description: '',
           assetNames: ['asset-1'],
-          assets: [{ name: 'asset-1', assetType: 'table' }],
+          assets: [{ resourceName: 'asset-1', assetType: 'table' }],
           tableCount: 1,
           volumeCount: 0,
         },

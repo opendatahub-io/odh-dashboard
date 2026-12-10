@@ -50,6 +50,11 @@ type EditModeProps = {
   project?: string;
 };
 
+type RegistrationIdentitySectionProps = EditModeProps & {
+  isEditingResourceName?: boolean;
+  onEditingResourceNameChange?: (isEditing: boolean) => void;
+};
+
 export const toResourceName = (value: string): string => {
   if (!value.trim()) {
     return '';
@@ -65,13 +70,14 @@ export const toResourceName = (value: string): string => {
   return generated || 'data-asset';
 };
 
-export const RegistrationIdentitySection: React.FC<EditModeProps> = ({
+export const RegistrationIdentitySection: React.FC<RegistrationIdentitySectionProps> = ({
   isEditMode = false,
   project,
+  isEditingResourceName = false,
+  onEditingResourceNameChange,
 }) => {
   const form = useFormContext<AssetFormData>();
-  const [isEditingResourceName, setIsEditingResourceName] = React.useState(false);
-  const [isResourceNameCustomized, setIsResourceNameCustomized] = React.useState(false);
+  const isResourceNameCustomized = !!form.formState.dirtyFields.name;
 
   return (
     <FormSection title="Data asset details" titleElement="h2">
@@ -141,10 +147,7 @@ export const RegistrationIdentitySection: React.FC<EditModeProps> = ({
                   isRequired
                   validated={form.formState.errors.name ? 'error' : 'default'}
                   data-testid="data-resource-name-input"
-                  onChange={(_event, value) => {
-                    field.onChange(value);
-                    setIsResourceNameCustomized(true);
-                  }}
+                  onChange={(_event, value) => field.onChange(value)}
                 />
                 <HelperText>
                   <HelperTextItem>Cannot exceed 30 characters.</HelperTextItem>
@@ -161,9 +164,7 @@ export const RegistrationIdentitySection: React.FC<EditModeProps> = ({
                     <Button
                       variant="link"
                       isInline
-                      onClick={() => {
-                        setIsEditingResourceName(false);
-                      }}
+                      onClick={() => onEditingResourceNameChange?.(false)}
                     >
                       Hide resource name
                     </Button>
@@ -181,7 +182,7 @@ export const RegistrationIdentitySection: React.FC<EditModeProps> = ({
               <Button
                 variant="link"
                 isInline
-                onClick={() => setIsEditingResourceName(true)}
+                onClick={() => onEditingResourceNameChange?.(true)}
                 data-testid="data-edit-resource-name"
               >
                 Edit resource name
