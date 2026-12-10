@@ -524,28 +524,26 @@ const InfrastructurePage: React.FC = () => {
         className="pf-v6-u-pt-0"
         id="infrastructure-hub-content"
       >
-        {showTabNavigation ? (
-          visibleTabs.map((tabInfo) => (
-            <TabContent
-              className={
-                tabInfo.layout === 'viewport'
-                  ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--viewport'
-                  : tabInfo.id === 'workloads'
-                  ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--workloads'
-                  : 'pf-v6-u-px-lg gpuaas-infrastructure-tab--page'
-              }
-              key={tabInfo.id}
-              id={getTabPanelId(tabInfo.id)}
-              eventKey={tabInfo.id}
-              ref={tabContentRefs[tabInfo.id]}
-              hidden={activeTabKey !== tabInfo.id}
-            >
-              {activeTabKey === tabInfo.id ? renderTabPanel(tabInfo.id) : null}
-            </TabContent>
-          ))
-        ) : (
-          <div className="pf-v6-u-px-lg">{renderTabPanel('workloads')}</div>
-        )}
+        {showTabNavigation
+          ? visibleTabs.map((tabInfo) => (
+              <TabContent
+                className={
+                  tabInfo.layout === 'viewport'
+                    ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--viewport'
+                    : tabInfo.id === 'workloads'
+                    ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--workloads'
+                    : 'pf-v6-u-px-lg gpuaas-infrastructure-tab--page'
+                }
+                key={tabInfo.id}
+                id={getTabPanelId(tabInfo.id)}
+                eventKey={tabInfo.id}
+                ref={tabContentRefs[tabInfo.id]}
+                hidden={activeTabKey !== tabInfo.id}
+              >
+                {activeTabKey === tabInfo.id ? renderTabPanel(tabInfo.id) : null}
+              </TabContent>
+            ))
+          : renderTabPanel('workloads')}
       </PageSection>
     </ApplicationsPage>
   );
