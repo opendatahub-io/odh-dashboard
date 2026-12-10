@@ -24,6 +24,24 @@ const testConfig: TestConfig | undefined = env.CY_TEST_CONFIG
   ? YAML.parse(fs.readFileSync(env.CY_TEST_CONFIG).toString())
   : undefined;
 
+// Debug: print the full config with credential-like values masked
+const SENSITIVE_KEY = /pass|secret|token|key|auth|credential|cert/i;
+const maskSensitive = (value: unknown, key = ''): unknown => {
+  if (Array.isArray(value)) {
+    return value.map((v) => maskSensitive(v, key));
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, maskSensitive(v, k)]),
+    );
+  }
+  return SENSITIVE_KEY.test(key) && value ? '****' : value;
+};
+console.log(
+  'CY_TEST_CONFIG content (masked):',
+  testConfig ? JSON.stringify(maskSensitive(testConfig), null, 2) : 'not loaded',
+);
+
 export const BASE_URL = env.CYPRESS_E2E_PROXY
   ? `http://localhost:${env.PROXY_PORT || '4040'}`
   : testConfig?.ODH_DASHBOARD_URL || env.BASE_URL || '';
