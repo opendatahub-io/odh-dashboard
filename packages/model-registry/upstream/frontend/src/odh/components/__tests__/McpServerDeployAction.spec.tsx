@@ -3,13 +3,15 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import type { McpServer } from '~/app/mcpServerCatalogTypes';
+import type { McpEnvVarMetadata, McpPrerequisites, McpServer } from '~/app/mcpServerCatalogTypes';
 import McpServerDeployAction from '~/odh/components/McpServerDeployAction';
+import McpDeployModal from '~/odh/components/McpDeployModal';
 import useMcpServerDeployAvailable from '~/odh/hooks/useMcpServerDeployAvailable';
 import useMcpServerConverter from '~/odh/hooks/useMcpServerConverter';
 import useMcpServerDeployReadiness from '~/odh/hooks/useMcpServerDeployReadiness';
 import { McpDeployReadinessReason, McpServerDeployReadiness } from '~/odh/types/mcpDeploymentTypes';
 import { MCP_GATEWAY_SETUP_DOCS_URL } from '~/odh/const';
+import { mockMcpServerCR } from '~/__mocks__/mockMcpDeployment';
 
 jest.mock('~/odh/hooks/useMcpServerDeployAvailable', () => ({
   __esModule: true,
@@ -28,18 +30,21 @@ jest.mock('~/odh/hooks/useMcpServerDeployReadiness', () => ({
 
 jest.mock('~/odh/components/McpDeployModal', () => ({
   __esModule: true,
-  default: () => <div data-testid="mcp-deploy-modal-stub" />,
+  default: jest.fn(() => <div data-testid="mcp-deploy-modal-stub" />),
 }));
 
 const mockUseMcpServerDeployAvailable = jest.mocked(useMcpServerDeployAvailable);
 const mockUseMcpServerConverter = jest.mocked(useMcpServerConverter);
 const mockUseMcpServerDeployReadiness = jest.mocked(useMcpServerDeployReadiness);
+const mockMcpDeployModal = jest.mocked(McpDeployModal);
 
 const server = {
   id: '4',
   name: 'com.redhat/openshift-mcp-server',
   artifacts: [{ uri: 'oci://registry.redhat.io/openshift-mcp/openshift-mcp-server-rhel9:1.0' }],
 } as unknown as McpServer;
+
+const mcpServer = mockMcpServerCR();
 
 const setReadiness = (
   data: McpServerDeployReadiness | null,
@@ -122,6 +127,58 @@ describe('McpServerDeployAction', () => {
     await userEvent.click(getButton());
     expect(screen.getByTestId('mcp-deploy-modal-stub')).toBeInTheDocument();
   });
+
+  const serviceAccount = { required: true, suggestedName: 'mcp-viewer' };
+  const secrets = [{ name: 'db-credentials', description: 'Credentials' }];
+  const timeout = [{ name: 'FEAST_MCP_TIMEOUT', description: 'Timeout', required: false }];
+  const url = [{ name: 'FEAST_URL', description: 'Address', required: true }];
+  const dbUser = [{ name: 'DB_USER', description: 'From the entry', required: true }];
+
+  it.each<
+    [string, McpPrerequisites | undefined, McpEnvVarMetadata[] | undefined, McpPrerequisites]
+  >([
+    [
+      'the variables the BFF merged, with the prerequisites',
+      {
+        serviceAccount,
+        environmentVariables: [{ name: 'ONLY_IN_THE_ENTRY', description: 'Replaced' }],
+      },
+      timeout,
+      { serviceAccount, environmentVariables: timeout },
+    ],
+    [
+      'the variables of a server that has no prerequisites',
+      undefined,
+      url,
+      { environmentVariables: url },
+    ],
+    [
+      'no variables when a Secret or ConfigMap supplies them all',
+      { secrets, environmentVariables: dbUser },
+      [],
+      { secrets, environmentVariables: [] },
+    ],
+    [
+      "no variables, not the entry's, when the BFF gave no valid list",
+      { secrets, environmentVariables: dbUser },
+      undefined,
+      { secrets, environmentVariables: undefined },
+    ],
+  ])(
+    'should pass the deploy modal %s',
+    async (_name, prerequisites, environmentVariables, expected) => {
+      mockUseMcpServerConverter.mockReturnValue([
+        { mcpServer, environmentVariables },
+        true,
+        undefined,
+      ]);
+      renderAction(prerequisites ? { ...server, runtimeMetadata: { prerequisites } } : server);
+
+      await userEvent.click(getButton());
+      const props = mockMcpDeployModal.mock.calls[mockMcpDeployModal.mock.calls.length - 1][0];
+      expect(props.prerequisites).toEqual(expected);
+    },
+  );
 
   it('should keep the MCP Lifecycle check first', async () => {
     mockUseMcpServerDeployAvailable.mockReturnValue({ available: false, loaded: true });

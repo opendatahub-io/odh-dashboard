@@ -3015,6 +3015,11 @@ func GetMcpServerMocks() []models.McpServer {
 			OptionalEnvironmentVariables: []models.McpEnvVarMetadata{
 				{Name: "LOG_LEVEL", Description: "Logging level", DefaultValue: stringToPointer("info")},
 			},
+			RecommendedResources: &models.McpResourceRecommendation{
+				Minimal:     &models.McpResourceTier{CPU: stringToPointer("100m"), Memory: stringToPointer("256Mi")},
+				Recommended: &models.McpResourceTier{CPU: stringToPointer("250m"), Memory: stringToPointer("512Mi")},
+				High:        &models.McpResourceTier{CPU: stringToPointer("1"), Memory: stringToPointer("2Gi")},
+			},
 			Prerequisites: &models.McpPrerequisites{
 				ServiceAccount: &models.McpServiceAccountRequirement{
 					Required:      &trueVal,
@@ -3024,7 +3029,7 @@ func GetMcpServerMocks() []models.McpServer {
 				Secrets: []models.McpSecretRequirement{
 					{
 						Name:        "prometheus-credentials",
-						Description: "Prometheus auth credentials",
+						Description: "kubectl create secret generic prometheus-credentials --from-literal=token=<PROM_TOKEN>",
 						Keys: []models.McpSecretKey{
 							{Key: "token", Description: "Bearer token for Prometheus API", EnvVarName: stringToPointer("PROM_TOKEN"), Required: &trueVal},
 						},

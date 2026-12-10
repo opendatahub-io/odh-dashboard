@@ -26,3 +26,44 @@ type McpServerDeployReadiness struct {
 	Reason  McpDeployReadinessReason `json:"reason,omitempty"`
 	Message string                   `json:"message,omitempty"`
 }
+
+// McpPrerequisiteState says whether a prerequisite exists in the namespace.
+type McpPrerequisiteState string
+
+const (
+	McpPrerequisiteFound   McpPrerequisiteState = "found"
+	McpPrerequisiteMissing McpPrerequisiteState = "missing"
+	// McpPrerequisiteUnknown is reported when the object could not be read.
+	McpPrerequisiteUnknown McpPrerequisiteState = "unknown"
+)
+
+type McpPrerequisiteStatus struct {
+	Name  string               `json:"name"`
+	State McpPrerequisiteState `json:"state"`
+}
+
+// McpAccessState says whether the caller may do something in the namespace.
+type McpAccessState string
+
+const (
+	McpAccessAllowed McpAccessState = "allowed"
+	McpAccessDenied  McpAccessState = "denied"
+	// McpAccessUnknown is reported when the access was not checked or the check got no answer.
+	McpAccessUnknown McpAccessState = "unknown"
+)
+
+// McpPrerequisiteNames are the objects an MCP server needs in a namespace, by kind.
+type McpPrerequisiteNames struct {
+	ServiceAccounts []string
+	ConfigMaps      []string
+	Secrets         []string
+}
+
+// McpDeployPrerequisitesStatus says which of an MCP server's prerequisites exist in a namespace.
+type McpDeployPrerequisitesStatus struct {
+	ServiceAccounts []McpPrerequisiteStatus `json:"serviceAccounts"`
+	ConfigMaps      []McpPrerequisiteStatus `json:"configMaps"`
+	Secrets         []McpPrerequisiteStatus `json:"secrets"`
+	// ConfigMapCreateAccess is checked only when the request names a ConfigMap.
+	ConfigMapCreateAccess McpAccessState `json:"configMapCreateAccess"`
+}

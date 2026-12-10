@@ -74,17 +74,8 @@ func newMcpDeployGateTestApp(t *testing.T, reader redhatrepos.MCPLifecycleOperat
 
 func newMcpDeployGateTestAppWithClient(t *testing.T, reader redhatrepos.MCPLifecycleOperatorReader, client *mcpServersAccessKubeClient) (http.Handler, *mcpServersAccessKubeClient) {
 	t.Helper()
-	original := newMcpLifecycleOperatorReader
-	newMcpLifecycleOperatorReader = func(*api.App) redhatrepos.MCPLifecycleOperatorReader { return reader }
-	t.Cleanup(func() { newMcpLifecycleOperatorReader = original })
-
-	app := api.NewTestApp(
-		config.EnvConfig{AuthMethod: config.AuthMethodUser, DeploymentMode: config.DeploymentModeFederated},
-		noopLogger(),
-		&mcpServersAccessKubeFactory{client: client},
-		nil,
-	)
-	return app.Routes(), client
+	handler := newMcpDeployGateTestAppWithAccess(t, config.AuthMethodUser, reader, client, &fakeConfigMapsAccessChecker{allowed: true})
+	return handler, client
 }
 
 func operatorWithoutGateways(t *testing.T) *unstructured.Unstructured {
@@ -346,7 +337,7 @@ func TestMcpDeploymentCreateGatewayGateAccessCheckError(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
-	assert.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+	assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
 	assert.Zero(t, creates.Load(), "nothing must be created")
 	assert.Zero(t, reader.calls.Load(), "the gateway status must not be read")
 }
