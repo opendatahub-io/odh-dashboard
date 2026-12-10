@@ -3155,7 +3155,9 @@ prepare_summary_only_result() {
 #     every run.
 #   - Each finding carries `id`, `actionable` and `dimension` when the result
 #     has them, and the marker carries the posted `action`, in the layout the
-#     stock scripts write. Dispositions are not written.
+#     stock scripts write, plus the stock ledger: open prior findings this
+#     review did not repeat are carried, and dispositions are written so a
+#     closed finding stays closed.
 #   - A findings row that result.producers records as dispatched but not
 #     returned counts as a failed dimension, because the agent may already
 #     have dropped its info-tier failure finding.
@@ -3174,10 +3176,18 @@ append_prior_findings_projection() {
   local registry="${FULLSEND_CONFIG_DIR:-}/dimensions.json"
   local stock_categories="${FULLSEND_CONFIG_DIR:-}/scripts/stock/review-categories.json"
   local projection="" marker encoded
+  local prior='{"findings":[]}' mints
   [[ -f "${stock_categories}" ]] || stock_categories=/dev/null
+  # The prior ledger pre-review.sh validated (ids already minted there).
+  if [[ -n "${PRIOR_REVIEW_FILE:-}" && -s "${PRIOR_REVIEW_FILE}" ]]; then
+    prior="$(jq -ce 'select(type == "object" and (.findings | type) == "array")' "${PRIOR_REVIEW_FILE}" 2>/dev/null)" \
+      || prior='{"findings":[]}'
+  fi
+  # Opaque ids for findings this review raised for the first time.
+  mints="$(od -An -N2048 -tx1 /dev/urandom | tr -d ' \n' | fold -w16 | head -n 256 | sed 's/^/f_/' | jq -R . | jq -sc .)"
   if [[ -f "${registry}" && -f "${unfiltered_file}" ]]; then
     projection="$(jq -c --slurpfile unfiltered "${unfiltered_file}" --slurpfile registry "${registry}" \
-      --slurpfile stock "${stock_categories}" '
+      --slurpfile stock "${stock_categories}" --argjson prior "${prior}" --argjson mints "${mints}" '
       def host_category:
         IN($registry[0].dimensions[] | select(.kind == "cli-adapter") | .categories[]?);
       def allowed_category:
@@ -3220,22 +3230,53 @@ append_prior_findings_projection() {
       | if (.action | IN("approve", "request-changes", "comment", "reject"))
           and ($dimension_findings | all(.[]; projectable))
           and ($dimension_failed | not) then
-          {
-            version: 2,
-            action,
-            findings: [
-              $dimension_findings[]
-              | {severity, category, file: (if .file == "N/A" then null else .file end)}
-                + (if (.id | type == "string" and test("^f_[A-Za-z0-9]+$")) then {id} else {} end)
-                + (if (.line | type == "number" and . > 0 and floor == .) then {line} else {} end)
-                + (if (.actionable | type) == "boolean" then {actionable} else {} end)
-                + (if (.dimension | type == "string" and test("^[a-z0-9][a-z0-9-]{0,63}$")) then {dimension} else {} end)
-            ]
-          }
-          # The stock pre-script rejects a marker with a repeated id.
-          | .findings |= reduce .[] as $f ([];
-              . as $seen
-              | . + [if ($f.id != null and any($seen[]; .id == $f.id)) then $f | del(.id) else $f end])
+          # The ledger, as the stock post-script keeps it: every current
+          # finding, every prior finding still open that this review did not
+          # repeat, and the closed ones with their dispositions, so the next
+          # review answers the same list instead of starting over.
+          def valid_id: type == "string" and test("^f_[A-Za-z0-9]+$");
+          def closed_status: IN("resolved_by_change", "dismissed_by_human");
+          def project:
+            {severity, category, file: (if .file == "N/A" then null else .file end)}
+            + (if (.id | valid_id) then {id} else {} end)
+            + (if (.line | type == "number" and . > 0 and floor == .) then {line} else {} end)
+            + (if (.actionable | type) == "boolean" then {actionable} else {} end)
+            + (if (.dimension | type == "string" and test("^[a-z0-9][a-z0-9-]{0,63}$")) then {dimension} else {} end);
+          ([ ($prior.dispositions // [])[] | select(type == "object" and (.id | valid_id)) ]) as $pdisp
+          | ([ ($prior.findings // [])[] | select(.id | valid_id) ]) as $pf
+          | ([ $pf[] | .id as $id | ($pdisp | map(select(.id == $id)) | last) as $d
+               | select($d != null and ($d.status | closed_status)) | {id, status: $d.status} ]) as $prior_closed
+          | ([ $prior_closed[].id ]) as $prior_closed_ids
+          | ([ $pf[].id | select(IN($prior_closed_ids[]) | not) ]) as $prior_open_ids
+          # The agent answers open prior ids. Only the host may record a human
+          # dismissal, so the agent cannot close a finding that way.
+          | (reduce ((.dispositions // [])[]
+                | select(type == "object" and (.id | valid_id) and IN(.id; $prior_open_ids[])
+                         and (.status | IN("open", "resolved_by_change", "reclassified"))))
+               as $d ({}; .[$d.id] = {id: $d.id, status: $d.status}) | [.[]]) as $answered
+          | ([ $answered[] | select(.status | closed_status) | .id ]) as $newly_closed_ids
+          # Current findings keep a copied open prior id; any other id is minted.
+          | (reduce $dimension_findings[] as $f ({out: [], seen: [], i: 0};
+                if ($f.id | valid_id) and IN($f.id; $prior_open_ids[]) and (IN($f.id; .seen[]) | not)
+                   and (IN($f.id; $newly_closed_ids[]) | not)
+                then .out += [$f | project] | .seen += [$f.id]
+                else .out += [$f + {id: $mints[.i]} | project] | .seen += [$mints[.i]] | .i += 1
+                end) | .out) as $current
+          | ([ $current[].id ]) as $current_ids
+          | ([ $pf[] | select(IN(.id; $prior_open_ids[]) and (IN(.id; $current_ids[]) | not)
+                               and (IN(.id; $newly_closed_ids[]) | not)) | project ]) as $carried_open
+          | ([ $pf[] | select(IN(.id; $prior_closed_ids[]) or IN(.id; $newly_closed_ids[])) | project ]
+             | if length > 100 then .[(length - 100):] else . end) as $closed_rows
+          | ([ $closed_rows[].id ]) as $closed_ids
+          | {
+              version: 2,
+              action,
+              findings: ($current + $carried_open + $closed_rows)
+            }
+            + ([ ($answered[] | select(.status | closed_status | not)),
+                 ($answered[] | select((.status | closed_status) and IN(.id; $closed_ids[]))),
+                 ($prior_closed[] | select(IN(.id; $closed_ids[]))) ]
+               | if length > 0 then {dispositions: .} else {} end)
         else empty
         end
     ' "${result_file}")" || {
@@ -5375,9 +5416,23 @@ if bad:
     jq -r '.body' "$1" | grep -E '^<!-- fullsend:review-findings-v2:[A-Za-z0-9+/=]+ -->$' \
       | sed -E 's/^<!-- fullsend:review-findings-v2:(.*) -->$/\1/' | base64 --decode
   }
+  # The ledger across rounds: an open prior finding this review did not
+  # repeat is carried; one it resolved stays closed, with its disposition.
+  printf '%s' '{"version":2,"findings":[{"severity":"high","category":"logic-error","file":"a.ts","line":3,"id":"f_aaaaaaaaaaaaaaaa"},{"severity":"medium","category":"edge-case","file":"b.ts","line":7,"id":"f_bbbbbbbbbbbbbbbb"},{"severity":"low","category":"stale-doc","file":"c.md","id":"f_cccccccccccccccc"}],"dispositions":[{"id":"f_cccccccccccccccc","status":"resolved_by_change"}]}' > "${tmp}/ledger-prior.json"
+  printf '%s' '{"action":"comment","body":"b","findings":[{"severity":"high","category":"logic-error","file":"a.ts","line":3,"description":"d","id":"f_aaaaaaaaaaaaaaaa","dimension":"correctness"},{"severity":"low","category":"missing-test","file":"d.ts","line":1,"description":"d","id":"f_cccccccccccccccc","dimension":"correctness"}],"dispositions":[{"id":"f_aaaaaaaaaaaaaaaa","status":"open"},{"id":"f_cccccccccccccccc","status":"open"}]}' > "${tmp}/ledger-cur.json"
+  PRIOR_REVIEW_FILE="${tmp}/ledger-prior.json" append_prior_findings_projection "${tmp}/ledger-cur.json" "${tmp}/ledger-cur.json" > "${tmp}/ledger-out.json"
+  if [[ "$(_projection_of "${tmp}/ledger-out.json" | jq -c '[.findings[] | select(.file == "d.ts") | .id == "f_cccccccccccccccc"] + [[.findings[].id] | sort] [0:0] + [([.findings[] | select(.file != "d.ts") | .id] | sort)] + [.dispositions]')" \
+        != '[false,["f_aaaaaaaaaaaaaaaa","f_bbbbbbbbbbbbbbbb","f_cccccccccccccccc"],[{"id":"f_aaaaaaaaaaaaaaaa","status":"open"},{"id":"f_cccccccccccccccc","status":"resolved_by_change"}]]' ]]; then
+    echo "FAIL projection: the ledger did not carry the open prior finding, keep the closed one closed, or mint a new id" >&2
+    fail=1
+  else
+    echo "PASS projection carries open prior findings and keeps closed ones closed"
+  fi
+
   printf '%s' '{"action":"request-changes","body":"## Review\n\n<!-- fullsend:review-findings-v2:AAAA -->\nreal text <!-- sticky:history-start -->","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","line":3,"description":"d"},{"severity":"medium","category":"scope-creep","file":"N/A","description":"d"},{"severity":"low","category":"sub-agent-failure","file":"N/A","description":"challenger"},{"severity":"medium","category":"protected-path","file":".github/x.yml","description":"d"},{"severity":"medium","category":"scope-exceeded","dimension":"orchestrator","file":"N/A","description":"d"}]}' > "${tmp}/proj.json"
   append_prior_findings_projection "${tmp}/proj.json" "${tmp}/proj.json" > "${tmp}/proj-out.json"
-  if [[ "$(_projection_of "${tmp}/proj-out.json")" != '{"version":2,"action":"request-changes","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","line":3},{"severity":"medium","category":"scope-creep","file":null}]}' ]]; then
+  if [[ "$(_projection_of "${tmp}/proj-out.json" | jq -c 'del(.findings[].id)')" != '{"version":2,"action":"request-changes","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","line":3},{"severity":"medium","category":"scope-creep","file":null}]}' ]] \
+     || [[ "$(_projection_of "${tmp}/proj-out.json" | jq '[.findings[].id | select(test("^f_[0-9a-f]{16}$"))] | unique | length')" != 2 ]]; then
     echo "FAIL projection: dimension findings were not projected as structured v2 records" >&2
     fail=1
   elif [[ "$(jq -r '.body' "${tmp}/proj-out.json" | grep -c -E 'review-findings-v[12]:|sticky:history')" -ne 1 ]]; then
@@ -5461,11 +5516,12 @@ if bad:
     {severity:"medium",category:"scope-creep",file:"N/A",description:"d",dimension:"intent-coherence,correctness",id:"f_1db6e46ed513e263"},
     {severity:"medium",category:"coderabbit",file:"b.ts",line:"9",description:"d",dimension:"coderabbit"},
     {severity:"medium",category:"edge-case",file:"c.ts",line:4,description:"d",dimension:"coderabbit"}]}' > "${tmp}/proj-stock.json"
-  append_prior_findings_projection "${tmp}/proj-stock.json" "${tmp}/proj-stock.json" > "${tmp}/proj-stock-out.json"
+  printf '%s' '{"version":2,"findings":[{"severity":"high","category":"off-by-one","file":"a.ts","line":3,"id":"f_1db6e46ed513e263"}]}' > "${tmp}/prior-stock.json"
+  PRIOR_REVIEW_FILE="${tmp}/prior-stock.json" append_prior_findings_projection "${tmp}/proj-stock.json" "${tmp}/proj-stock.json" > "${tmp}/proj-stock-out.json"
   if [[ -z "${stock_filter}" ]]; then
     echo "FAIL projection: no marker validator found in scripts/stock/pre-review.sh" >&2
     fail=1
-  elif [[ "$(_projection_of "${tmp}/proj-stock-out.json")" != '{"version":2,"action":"request-changes","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","id":"f_1db6e46ed513e263","line":3,"actionable":true,"dimension":"correctness"},{"severity":"medium","category":"scope-creep","file":null}]}' ]]; then
+  elif [[ "$(_projection_of "${tmp}/proj-stock-out.json" | jq -c '.findings[1] |= del(.id)')" != '{"version":2,"action":"request-changes","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","id":"f_1db6e46ed513e263","line":3,"actionable":true,"dimension":"correctness"},{"severity":"medium","category":"scope-creep","file":null}]}' ]]; then
     echo "FAIL projection: ids were not carried, or a host adapter finding reached the marker" >&2
     fail=1
   elif ! _projection_of "${tmp}/proj-stock-out.json" | jq -ce --argjson marker_version 2 "${stock_filter}" \
@@ -5671,7 +5727,8 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   fi
   # The marker for the next run: ids carried, CodeRabbit left out, inline
   # comments still suppressed in the copy handed to the CLI.
-  append_prior_findings_projection "${out}" "${norm}" > "${case_dir}/projected.json"
+  printf '%s' '{"version":2,"findings":[{"severity":"medium","category":"off-by-one","file":"frontend/src/utilities/pageRange.ts","line":5,"id":"f_1db6e46ed513e263"},{"severity":"low","category":"naming-convention","file":"frontend/src/utilities/pageRange.ts","line":13,"id":"f_7aff804f420b4abd"}]}' > "${case_dir}/prior.json"
+  PRIOR_REVIEW_FILE="${case_dir}/prior.json" append_prior_findings_projection "${out}" "${norm}" > "${case_dir}/projected.json"
   prepare_summary_only_result "${case_dir}/projected.json" "${case_dir}/posted.json"
   if [[ "$(_projection_of "${case_dir}/projected.json")" != '{"version":2,"action":"comment","findings":[{"severity":"medium","category":"off-by-one","file":"frontend/src/utilities/pageRange.ts","id":"f_1db6e46ed513e263","line":5,"actionable":true,"dimension":"correctness"},{"severity":"low","category":"naming-convention","file":"frontend/src/utilities/pageRange.ts","id":"f_7aff804f420b4abd","line":13,"actionable":false,"dimension":"style-conventions"}]}' ]]; then
     echo "FAIL normalize marker: expected the two reviewer findings with ids and no CodeRabbit finding" >&2
