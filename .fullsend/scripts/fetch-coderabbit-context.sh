@@ -200,7 +200,9 @@ run_producer() {
   local raw err exit_code api_key coderabbit_bin repo_slug base_ref head_sha
   raw="$(mktemp)"
   err="$(mktemp)"
-  trap 'rm -f "${raw}" "${err}"' RETURN
+  # ":-": bash keeps a RETURN trap after the function returns, and these
+  # locals are gone by then.
+  trap 'rm -f "${raw:-}" "${err:-}"' RETURN
 
   api_key="${FULLSEND_ADAPTER_TOKEN:-${CODERABBIT_API_KEY:-}}"
   coderabbit_bin="${FULLSEND_ADAPTER_BIN:-${CODERABBIT_BIN:-}}"
@@ -226,6 +228,16 @@ run_producer() {
   fi
   if [[ ! "${head_sha}" =~ ^[0-9a-f]{40}$ ]]; then
     write_envelope "error" "head-revision-invalid"
+    return 0
+  fi
+
+  # Re-review of the head the previous review already covered: its CodeRabbit
+  # findings are reused (coderabbit-memory.sh), so the CLI is not run again
+  # to sample the same code differently.
+  if [[ "${FULLSEND_ADAPTER_PRIOR_SHA:-}" == "${head_sha}" ]]; then
+    jq -n '{id: "coderabbit", dimension: "coderabbit", kind: "cli-adapter", output: "findings",
+            status: "ok", review: {outcome: "reused-prior-review"}, findings: []}' > "${_OUT}"
+    echo "CodeRabbit: head ${head_sha} was reviewed before; reusing that review's findings"
     return 0
   fi
 
@@ -268,7 +280,7 @@ run_producer() {
 run_self_test() {
   local temp_dir
   temp_dir="$(mktemp -d)"
-  trap 'rm -rf "${temp_dir}"' RETURN
+  trap 'rm -rf "${temp_dir:-}"' RETURN
   _RUN_DIR="${temp_dir}"
   _OUT="${_RUN_DIR}/coderabbit.json"
   printf '%s\n' \
@@ -408,6 +420,17 @@ run_self_test() {
   tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -qx -- '--agent'
   tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -qx -- '--deep'
   tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -qx -- '--remote'
+  # The head the previous review covered is not reviewed again.
+  rm -f "${temp_dir}/recording-coderabbit.argv"
+  FULLSEND_ADAPTER_TOKEN='test-token' \
+  FULLSEND_ADAPTER_BIN="${temp_dir}/recording-coderabbit" \
+  FULLSEND_ADAPTER_REPO='opendatahub-io/odh-dashboard' \
+  FULLSEND_ADAPTER_BASE_REF='main' \
+  FULLSEND_ADAPTER_HEAD_SHA="$(printf '0%.0s' {1..40})" \
+  FULLSEND_ADAPTER_PRIOR_SHA="$(printf '0%.0s' {1..40})" \
+    run_producer >/dev/null
+  jq -e '.status == "ok" and .review.outcome == "reused-prior-review"' "${_OUT}" >/dev/null
+  [[ ! -e "${temp_dir}/recording-coderabbit.argv" ]]
 
   # A PR whose files are all path-filtered is a skip, whether the CLI names the
   # cause in its error event, on stderr only, or on stderr with no stream at

@@ -68,6 +68,7 @@ flowchart TD
 | [`scripts/pre-review.sh`](scripts/pre-review.sh) | A harness has one `pre_script` and an overlay's replaces the base's, so the wrapper runs the stock script itself and then the adapters. |
 | [`scripts/stock/`](scripts/stock/README.md) | Byte-identical copy of the stock pre-script and the stock finding category enum, pinned by `SHA256SUMS`. The wrapper refuses to run when a file does not match. |
 | `scripts/fetch-jira-context.sh`, `scripts/fetch-coderabbit-context.sh`, `scripts/setup-coderabbit-cli.sh`, `scripts/fetch-pr-images.sh`, `scripts/fetch_pr_images.py` | Host adapters. They use credentials that must not reach the sandbox. |
+| [`scripts/coderabbit-memory.sh`](scripts/coderabbit-memory.sh) | Keeps CodeRabbit's earlier findings on unchanged code across re-reviews, and writes the marker that records them. |
 | [`scripts/post-review.sh`](scripts/post-review.sh) | The single sticky comment, the policy-driven verdict, checks, product ask and signals. The stock result has no place for these. |
 | [`dimensions.json`](dimensions.json) | Host-side registry: labels, output kinds, finding categories and the adapter rows. It does not drive dispatch. |
 | [`rating-policy.json`](rating-policy.json) | Blocking severities, refuse-approve levels, confidence cap and product-ask floor. |
@@ -159,6 +160,11 @@ findings are left out because the stock validator rejects their category.
 When a finding cannot be represented or a reviewer failed, the payload is a
 withheld sentinel and the next run is a first review. This needs
 the marker on the first line, which is where the host writes it.
+
+When CodeRabbit completed, the second line is a
+`<!-- fullsend:coderabbit-memory-v1:<base64> -->` marker: the head this
+review covered and the CodeRabbit findings it posted, with their text. The
+next run's CodeRabbit memory reads it (see CodeRabbit below).
 
 ### TODO summary
 
@@ -409,6 +415,19 @@ GitHub.
   account for as CodeRabbit reported it. They count toward the action by
   severity like any other finding (contract in
   [`personas/README.md`](personas/README.md)).
+- **CodeRabbit memory.** [`coderabbit-memory.sh`](scripts/coderabbit-memory.sh)
+  makes a re-review behave like CodeRabbit's own PR review, which looks only
+  at the commits pushed since its last review. The CLI reviews the whole
+  branch every run and samples different issues each time, so without this
+  every push reported older issues on untouched code as new. From the
+  previous review's CodeRabbit marker (verified author, same head), a
+  re-review keeps the earlier findings on code that has not changed, and
+  takes CodeRabbit's new findings only near the lines that changed, or
+  anywhere when they are high or critical. On the
+  same head the CLI does not run again. After a rebase it works per file.
+  When GitHub cannot say what changed, or there is no usable marker, the full
+  CodeRabbit review is used. Envelope `review.memory` records what was
+  carried and what was dropped.
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
   GitHub-hosted images referenced by the PR body and stages `pr-images.json`
   and `pr-images.tar.gz` for `test-impact-review`. PR issue comments are not

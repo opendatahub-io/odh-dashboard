@@ -3175,7 +3175,7 @@ append_prior_findings_projection() {
   local result_file="$1" unfiltered_file="$2"
   local registry="${FULLSEND_CONFIG_DIR:-}/dimensions.json"
   local stock_categories="${FULLSEND_CONFIG_DIR:-}/scripts/stock/review-categories.json"
-  local projection="" marker encoded
+  local projection="" marker encoded cr_marker
   local prior='{"findings":[]}' mints
   [[ -f "${stock_categories}" ]] || stock_categories=/dev/null
   # The prior ledger pre-review.sh validated (ids already minted there).
@@ -3290,12 +3290,16 @@ append_prior_findings_projection() {
   [[ -n "${projection}" ]] || projection='{"version":2,"withheld":true}'
   encoded="$(printf '%s' "${projection}" | base64 | tr -d '\n')"
   marker="<!-- fullsend:review-findings-v2:${encoded} -->"
-  jq --arg marker "${marker}" '
+  # The CodeRabbit findings this review posts, for the next run's CodeRabbit
+  # memory (coderabbit-memory.sh). None when CodeRabbit did not complete.
+  cr_marker="$(bash "${POST_REVIEW_SCRIPT_DIR}/coderabbit-memory.sh" marker "${result_file}" 2>/dev/null || true)"
+  jq --arg marker "${marker}" --arg cr_marker "${cr_marker}" '
     # pre-review.sh rejects a comment with a second marker or a history
     # delimiter, so a copy of either in the body would cost the next run its
     # prior findings.
     def strip_reserved:
       gsub("(?m)^<!-- fullsend:review-findings-v[12]:[A-Za-z0-9+/=]+ -->\\r?$"; "")
+      | gsub("(?m)^<!-- fullsend:coderabbit-memory-v1:[A-Za-z0-9+/=]+ -->\\r?$"; "")
       | gsub("<!-- sticky:history-(start|end) -->"; "")
       | gsub("(?m)^<summary>Previous run( \\([0-9]+\\))?</summary>\\r?$"; "");
     # Removing a substring can join its neighbours into a new reserved string,
@@ -3306,7 +3310,7 @@ append_prior_findings_projection() {
       if (.body | type) == "string" then .body else "" end
       | strip_reserved_fixpoint
     )
-    | .body = ($marker + "\n" + .body)
+    | .body = ($marker + "\n" + (if $cr_marker == "" then "" else $cr_marker + "\n" end) + .body)
   ' "${result_file}"
 }
 
@@ -5741,6 +5745,24 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     fail=1
   else
     echo "PASS normalize marker carries ids, leaves CodeRabbit out, and the CLI payload has no line numbers"
+  fi
+  # CodeRabbit's own memory: the finding it posted, in a second marker the
+  # next run's pre-review reads back for the head this review covered.
+  if ! jq -r '.body' "${case_dir}/projected.json" | sed -n '2p' \
+       | grep -qE '^<!-- fullsend:coderabbit-memory-v1:[A-Za-z0-9+/=]+ -->$'; then
+    echo "FAIL coderabbit memory: no marker on the second line of the body" >&2
+    fail=1
+  elif ! (jq -r '.body' "${case_dir}/projected.json" > "${case_dir}/sticky.md"
+          export PRIOR_REVIEW_FILE="${case_dir}/sticky.md" PRIOR_REVIEW_PROVENANCE=bot-verified
+          export PRIOR_REVIEW_SHA="$(jq -r '.head_sha' "${case_dir}/projected.json")"
+          mkdir -p "${case_dir}/memory/scripts" && cp "${POST_REVIEW_SCRIPT_DIR}/coderabbit-memory.sh" "${case_dir}/memory/scripts/"
+          bash "${case_dir}/memory/scripts/coderabbit-memory.sh" capture >/dev/null
+          jq -e '[.findings[] | [.file, .line, .description]] == [["frontend/src/x.ts", 8, "Handle the rejected promise."]]' \
+            "${case_dir}/memory/.run/coderabbit-prior.json" >/dev/null); then
+    echo "FAIL coderabbit memory: the next run could not read back the posted CodeRabbit finding" >&2
+    fail=1
+  else
+    echo "PASS coderabbit memory round-trips the posted CodeRabbit finding"
   fi
 
   # Each side file missing, then malformed.
