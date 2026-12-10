@@ -1,7 +1,6 @@
 import { TableRow } from './components/table';
 import { Modal } from './components/Modal';
 import { appChrome } from './appChrome';
-import { modelTrainingTestIds } from '../tests/mocked/modelTraining/modelTrainingTestUtils';
 
 class ModelTrainingGlobal {
   visit(projectName?: string, wait = true, featureFlags?: string[]) {
@@ -81,14 +80,6 @@ class ModelTrainingGlobal {
 
   findLoadingContent() {
     return cy.findByText('Loading');
-  }
-
-  findViewAcrossAllProjectsLink() {
-    return cy.findByTestId(modelTrainingTestIds.viewAcrossAllProjects);
-  }
-
-  findAllProjectsBanner() {
-    return cy.findByTestId(modelTrainingTestIds.allProjectsBanner);
   }
 
   findCancelLoadingButton() {

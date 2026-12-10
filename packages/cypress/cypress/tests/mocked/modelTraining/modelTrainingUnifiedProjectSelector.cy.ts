@@ -26,7 +26,6 @@ const switchToOtherProjectWithMastheadSelector = () => {
     .and('contain.text', mockAllProjectsRayJobs.at(-1)?.metadata.name ?? '')
     .and('not.contain.text', mockTrainJobs[0].metadata.name)
     .and('not.contain.text', mockRayJobs[0].metadata.name);
-  modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
   cy.get('@allProjectsTrainJobs.all').should('have.length', 0);
   cy.get('@allProjectsRayJobs.all').should('have.length', 0);
 };
@@ -47,8 +46,6 @@ describe('Model Training unified project selector', () => {
       .and('contain.text', mockRayJobs[0].metadata.name)
       .and('not.contain.text', mockAllProjectsTrainJobs.at(-1)?.metadata.name ?? '')
       .and('not.contain.text', mockAllProjectsRayJobs.at(-1)?.metadata.name ?? '');
-    modelTrainingGlobal.findViewAcrossAllProjectsLink().should('not.exist');
-    modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
     cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
     cy.get('@allProjectsTrainJobs.all').should('have.length', 0);
     cy.get('@allProjectsRayJobs.all').should('have.length', 0);
@@ -69,7 +66,6 @@ describe('Model Training unified project selector', () => {
       .findTrainingJobTable()
       .should('contain.text', mockTrainJobs[0].metadata.name)
       .and('not.contain.text', mockAllProjectsTrainJobs.at(-1)?.metadata.name ?? '');
-    modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
     cy.get('@allProjectsTrainJobs.all').should('have.length', 0);
     cy.get('@allProjectsRayJobs.all').should('have.length', 0);
   });
@@ -85,7 +81,10 @@ describe('Model Training unified project selector', () => {
     );
 
     cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
-    modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
+    modelTrainingGlobal
+      .findTrainingJobTable()
+      .should('contain.text', mockTrainJobs[0].metadata.name)
+      .and('not.contain.text', mockAllProjectsTrainJobs.at(-1)?.metadata.name ?? '');
     cy.get('@allProjectsTrainJobs.all').should('have.length', 0);
     cy.get('@allProjectsRayJobs.all').should('have.length', 0);
   });
@@ -104,8 +103,6 @@ describe('Model Training unified project selector', () => {
     modelTrainingGlobal.visit(projectName);
 
     modelTrainingGlobal.findProjectSelectorToggle().should('be.visible');
-    modelTrainingGlobal.findViewAcrossAllProjectsLink().should('not.exist');
-    modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
   });
 
   it('should fall back to the normal selector when the unified selector flag is disabled', () => {
@@ -114,8 +111,6 @@ describe('Model Training unified project selector', () => {
 
     modelTrainingGlobal.findProjectSelectorToggle().should('be.visible').click();
     modelTrainingGlobal.findProjectMenuItem(projectDisplayName).should('be.visible');
-    modelTrainingGlobal.findViewAcrossAllProjectsLink().should('not.exist');
-    modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
   });
 
   it('should keep a non-admin on the selected project when the flag is enabled', () => {
@@ -125,8 +120,6 @@ describe('Model Training unified project selector', () => {
     modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
 
     modelTrainingGlobal.findProjectSelectorToggle().should('not.exist');
-    modelTrainingGlobal.findViewAcrossAllProjectsLink().should('not.exist');
-    modelTrainingGlobal.findAllProjectsBanner().should('not.exist');
     cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
   });
 });

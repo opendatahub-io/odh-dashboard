@@ -29,11 +29,6 @@ export const projectName = 'test-model-training-project';
 export const projectDisplayName = 'Test Model Training Project';
 export const otherProjectName = 'other-project';
 
-export const modelTrainingTestIds = {
-  allProjectsBanner: 'training-jobs-all-projects-banner',
-  viewAcrossAllProjects: 'training-jobs-view-all-projects',
-} as const;
-
 const trainJobConfigs = [
   {
     name: 'image-classification-job',

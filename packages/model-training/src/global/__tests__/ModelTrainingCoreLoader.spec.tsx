@@ -95,11 +95,14 @@ const setUnifiedSelector = (enabled: boolean) => {
   });
 };
 
-const setWorkingProject = (activeProjectName: string | null) => {
+const setWorkingProject = (
+  activeProjectName: string | null,
+  status: WorkingProjectContextType['status'] = activeProjectName
+    ? WorkingProjectStatusValue.Listed
+    : WorkingProjectStatusValue.NoProjectSelected,
+) => {
   const value: WorkingProjectContextType = {
-    status: activeProjectName
-      ? WorkingProjectStatusValue.Listed
-      : WorkingProjectStatusValue.NoProjectSelected,
+    status,
     projects: [{ name: 'project-a' }, { name: 'project-b' }],
     activeProject: activeProjectName ? { name: activeProjectName } : null,
     selectProject: jest.fn(),
@@ -170,6 +173,15 @@ describe('ModelTrainingCoreLoader', () => {
       expect(screen.getByTestId('location')).toHaveTextContent(
         '/develop-train/training-jobs?allProjects=true',
       );
+    });
+
+    it('should ask for a project instead of listing all projects when the route is invalid', () => {
+      setWorkingProject(null, WorkingProjectStatusValue.RouteInvalid);
+      renderAt('/develop-train/training-jobs');
+
+      expect(screen.getByText('Select a project to begin')).toBeInTheDocument();
+      expect(screen.queryByTestId('model-training-context')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('jobs-page')).not.toBeInTheDocument();
     });
 
     it('should render the project route that matches a working project', () => {
