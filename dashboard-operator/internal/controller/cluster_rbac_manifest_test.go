@@ -93,3 +93,24 @@ func TestDashboardClusterRBACNameRecognizesRHAIIBundle(t *testing.T) {
 			"core teardown must recognize %s %s", obj.GetKind(), obj.GetName())
 	}
 }
+
+func TestDashboardClusterRBACNameRespectsRHAIIResourceKinds(t *testing.T) {
+	tests := []struct {
+		kind string
+		name string
+		want bool
+	}{
+		{kind: "ClusterRole", name: "rhaii-dashboard", want: true},
+		{kind: "ClusterRoleBinding", name: "rhaii-dashboard", want: true},
+		{kind: "ClusterRole", name: "rhaii-dashboard-access", want: true},
+		{kind: "ClusterRoleBinding", name: "rhaii-dashboard-access", want: false},
+		{kind: "ClusterRole", name: "rhaii-dashboard-gateway-reader", want: true},
+		{kind: "ClusterRoleBinding", name: "rhaii-dashboard-gateway-reader", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.kind+"/"+tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, dashboardClusterRBACName(tt.kind, tt.name))
+		})
+	}
+}

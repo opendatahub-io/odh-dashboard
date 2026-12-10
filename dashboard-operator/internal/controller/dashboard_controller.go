@@ -914,9 +914,9 @@ func (r *DashboardReconciler) cleanupObservabilityResources(ctx context.Context,
 // different names and lifecycles.
 func dashboardClusterRBACName(kind, name string) bool {
 	switch name {
-	case "odh-dashboard", "rhaii-dashboard", "rhaii-dashboard-access", "rhaii-dashboard-gateway-reader", "rhods-dashboard", "fetch-ray-dashboard-gatewayconfig":
+	case "odh-dashboard", "rhaii-dashboard", "rhods-dashboard", "fetch-ray-dashboard-gatewayconfig":
 		return true // Both kinds.
-	case "aggregate-agent-sandbox-permissions", "aggregate-hardware-profiles-permissions":
+	case "aggregate-agent-sandbox-permissions", "aggregate-hardware-profiles-permissions", "rhaii-dashboard-access", "rhaii-dashboard-gateway-reader":
 		return kind == "ClusterRole"
 	case "odh-dashboard-auth-delegator", "rhods-dashboard-auth-delegator":
 		return kind == "ClusterRoleBinding"
