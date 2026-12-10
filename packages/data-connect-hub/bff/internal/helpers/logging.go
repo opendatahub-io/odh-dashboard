@@ -91,7 +91,9 @@ func shouldRedactRequestBody(r *http.Request) bool {
 	case http.MethodPost:
 		return strings.HasSuffix(path, "/connections") || strings.HasSuffix(path, "/test/credentials")
 	case http.MethodPatch:
-		return strings.Contains(path, "/connections/")
+		// Redact whether or not the path includes a connection ID, so a malformed
+		// PATCH without one cannot log the submitted credentials.
+		return strings.Contains(path, "/connections/") || strings.HasSuffix(path, "/connections")
 	default:
 		return false
 	}

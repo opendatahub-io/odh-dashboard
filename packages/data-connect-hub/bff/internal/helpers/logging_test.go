@@ -22,6 +22,8 @@ func TestRequestLogValuerRedactsCredentialBodies(t *testing.T) {
 		{name: "mixed case credential test", method: http.MethodPost, path: "/api/v1/test/CREDENTIALS/"},
 		{name: "inbound connection update", method: http.MethodPatch, path: "/data-connect-hub/api/v1/connections/550e8400-e29b-41d4-a716-446655440001"},
 		{name: "upstream connection update", method: http.MethodPatch, path: "/api/v1alpha1/data/connections/550e8400-e29b-41d4-a716-446655440001"},
+		{name: "inbound connection update without id", method: http.MethodPatch, path: "/data-connect-hub/api/v1/connections"},
+		{name: "upstream connection update without id", method: http.MethodPatch, path: "/api/v1alpha1/data/connections"},
 	}
 
 	for _, tt := range tests {

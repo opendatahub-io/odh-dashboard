@@ -122,9 +122,6 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
   const [verificationErrors, setVerificationErrors] = React.useState<Map<string, Error>>(new Map());
   const [verificationResponses, setVerificationResponses] = React.useState<Set<string>>(new Set());
   const verifyingIdsRef = React.useRef<Set<string>>(new Set());
-  const [verificationBaselines, setVerificationBaselines] = React.useState<
-    Map<string, string | undefined>
-  >(new Map());
   const [deleteTarget, setDeleteTarget] = React.useState<Connection>();
   const [editTarget, setEditTarget] = React.useState<Connection>();
   const [isCreateModalOpen, setIsCreateModalOpen] = React.useState(false);
@@ -184,16 +181,14 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
   React.useEffect(() => {
     if (previousConnections.current !== connections) {
       previousConnections.current = connections;
+      // Clear "verifying" only once the verify request has settled and recorded a
+      // response. A refreshed status timestamp alone must not release the guard,
+      // or Edit could become enabled while verifyConnection is still running.
       setVerifying((current) => {
         const next = new Set(current);
         let changed = false;
         current.forEach((id) => {
-          const connection = connections.find((item) => item.metadata.id === id);
-          const baseline = verificationBaselines.get(id);
-          if (
-            verificationResponses.has(id) ||
-            (connection?.status.updated_at && connection.status.updated_at !== baseline)
-          ) {
+          if (verificationResponses.has(id)) {
             next.delete(id);
             verifyingIdsRef.current.delete(id);
             changed = true;
@@ -202,7 +197,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
         return changed ? next : current;
       });
     }
-  }, [connections, verificationBaselines, verificationResponses]);
+  }, [connections, verificationResponses]);
 
   if (!namespace) {
     return null;
@@ -313,8 +308,6 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
       return;
     }
     verifyingIdsRef.current.add(id);
-    const connection = connections.find((item) => item.metadata.id === id);
-    setVerificationBaselines((current) => new Map(current).set(id, connection?.status.updated_at));
     setVerificationErrors((current) => {
       const next = new Map(current);
       next.delete(id);
@@ -341,11 +334,6 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
       refresh();
       setVerifying((current) => {
         const next = new Set(current);
-        next.delete(id);
-        return next;
-      });
-      setVerificationBaselines((current) => {
-        const next = new Map(current);
         next.delete(id);
         return next;
       });

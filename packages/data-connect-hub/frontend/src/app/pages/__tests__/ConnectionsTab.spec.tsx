@@ -948,6 +948,49 @@ describe('ConnectionsTab', () => {
     await Promise.resolve();
   });
 
+  it('keeps editing disabled when a status refresh arrives while verification is pending', async () => {
+    const user = userEvent.setup();
+    let resolveVerification: () => void = () => undefined;
+    const pendingVerification = new Promise<void>((resolve) => {
+      resolveVerification = resolve;
+    });
+    mockVerifyConnection.mockImplementation(() => () => pendingVerification);
+    mockUseConnections.mockReturnValue([baseConnections, true, undefined, jest.fn()]);
+    const { rerender } = renderConnectionsTab({ namespace: 'test-project' });
+
+    await user.click(screen.getByRole('button', { name: 'Actions for warehouse' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Verify connection' }));
+
+    // A poll picks up a fresh status timestamp while verifyConnection is still
+    // pending; that must not release the edit guard.
+    mockUseConnections.mockReturnValue([
+      [
+        {
+          ...baseConnections[0],
+          status: { ...baseConnections[0].status, updated_at: '2026-09-09T16:00:00Z' },
+        },
+        baseConnections[1],
+      ],
+      true,
+      undefined,
+      jest.fn(),
+    ]);
+    rerender(
+      <MemoryRouter>
+        <ConnectionsTab namespace="test-project" />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Actions for warehouse' }));
+    const editItem = screen.getByRole('menuitem', { name: 'Edit' });
+    expect(editItem.getAttribute('aria-disabled')).toBe('true');
+    await user.hover(editItem);
+    expect(screen.getByText('Wait for verification to finish before editing.')).toBeTruthy();
+
+    resolveVerification();
+    await Promise.resolve();
+  });
+
   it('disables editing when the user cannot update secrets', async () => {
     const user = userEvent.setup();
     mockUseConnectionAccess.mockImplementation((_namespace, verb, resource) => ({
