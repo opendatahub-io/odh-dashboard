@@ -48,9 +48,15 @@ type UseFormYamlResourcesResult = {
  * Parses the editable model YAML and preserves the server from the last form snapshot.
  * Call reinitYamlFromResources when entering YAML mode to capture the current form resources.
  */
-export const useFormYamlResources = (
-  existingDeployment?: Deployment,
-): UseFormYamlResourcesResult => {
+type UseFormYamlResourcesOptions = {
+  existingDeployment?: Deployment;
+  defaultNamespace?: string;
+};
+
+export const useFormYamlResources = ({
+  existingDeployment,
+  defaultNamespace,
+}: UseFormYamlResourcesOptions = {}): UseFormYamlResourcesResult => {
   // The latest form snapshot: only the model is editable in YAML, so the other resources come from
   // here. Only a deployment's resources, so its other fields (e.g. live endpoints) don't leak in.
   const [formResources, setFormResources] = React.useState<DeploymentAssemblyResources>(() =>
@@ -75,8 +81,8 @@ export const useFormYamlResources = (
   );
 
   const unsafeYamlResourcesResult = React.useMemo(
-    () => convertYamlToResources(editorYaml.yaml),
-    [editorYaml],
+    () => convertYamlToResources(editorYaml.yaml, { defaultNamespace }),
+    [editorYaml, defaultNamespace],
   );
 
   const [formDataExtensions, formDataExtensionsLoaded] = useResolvedExtensions(

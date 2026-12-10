@@ -8,7 +8,9 @@ import type { UserAuthConfig } from '../types';
 /**
  * Types a partial text fragment into a typeahead filter and commits it. By
  * default the typed text is committed as a fragment via the "Filter by"
- * option; pass optionName to select a specific menu option instead.
+ * create option; pass optionName to select a specific menu option instead
+ * (required when the text exactly matches an existing option, which hides
+ * the create option).
  */
 const filterByTypeahead = (toggleTestId: string, text: string, optionName?: string): void => {
   cy.findByTestId(toggleTestId).click();
@@ -484,7 +486,7 @@ class CreateApiKeyModal extends Modal {
     return this.find()
       .findByTestId('subscription-models-table')
       .contains('tr', modelName)
-      .find('[data-label="Token limits"]');
+      .find('[data-label="Token rate limit"]');
   }
 
   findNoSubscriptionsAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -706,6 +708,13 @@ class SubscriptionsPage {
 
   findDescription(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('app-page-description');
+  }
+
+  findFilterToggle(
+    category: 'model' | 'group' | 'subscription',
+    testIdPrefix = 'subscriptions',
+  ): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`${testIdPrefix}-${category}-filter-toggle`);
   }
 
   /** Model is the default filter category; select it explicitly for clarity after filtering others. */
@@ -1466,6 +1475,10 @@ class AuthPoliciesPage {
     return cy.findByTestId('empty-auth-policies-page');
   }
 
+  findFilterToggle(category: 'model' | 'group' | 'policy'): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`auth-policies-${category}-filter-toggle`);
+  }
+
   /** Model is the default filter category; select it explicitly for clarity after filtering others. */
   selectFilterCategory(category: 'model' | 'group' | 'policy'): void {
     cy.findByTestId('auth-policies-table-toolbar-dropdown').click();
@@ -1858,6 +1871,48 @@ class OverviewTabPage {
     return cy.findByTestId('overview-view-toggle');
   }
 
+  findGroupsViewButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('overview-groups-view');
+  }
+
+  findGroupsTable(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('groups-table');
+  }
+
+  findGroupRows(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findGroupsTable().find('[data-testid^="overview-group-row-"]');
+  }
+
+  findGroupRow(group: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findGroupsTable().findByTestId(`overview-group-row-${group}`);
+  }
+
+  expandGroupRow(group: string): void {
+    this.findGroupRow(group).findByTestId('expand-group').find('button').click();
+  }
+
+  findExpandableItemInGroupRow(
+    group: string,
+    name: string,
+  ): Cypress.Chainable<JQuery<HTMLTableSectionElement>> {
+    return this.findGroupRow(group).contains(name).closest('tbody');
+  }
+
+  expandExpandableItemInGroupRow(group: string, name: string): void {
+    this.findGroupRow(group)
+      .contains(name)
+      .closest('tr')
+      .find('button[aria-label="Details"]')
+      .click();
+  }
+
+  findExpandableItemNameInGroupRow(
+    group: string,
+    name: string,
+  ): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findExpandableItemInGroupRow(group, name).findByTestId('expandable-item-name');
+  }
+
   expandModelRow(modelId: string, namespace: string): void {
     this.findModelRowRoot(modelId, namespace).findByTestId('expand-model').find('button').click();
   }
@@ -2004,6 +2059,12 @@ class OverviewTabPage {
 
   findKebabAction(name: string): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByRole('menuitem', { name });
+  }
+
+  findFilterToggle(
+    name: 'model' | 'project' | 'group' | 'subscription' | 'policy',
+  ): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`overview-${name}-name-filter-toggle`);
   }
 
   /** Commits a partial text fragment (or a specific option) in a typeahead filter. */
@@ -2578,7 +2639,9 @@ class AddProviderReferenceWizard extends ProviderReferenceModalBase {
     this.find().findByTestId('external-provider-endpoint-input').type(options.endpoint);
     this.selectCreateNewSecret();
     this.find().findByTestId('credential-secret-name-input').type(options.newSecret.name);
-    this.find().findByTestId('credential-secret-value-input').type(options.newSecret.apiKey);
+    this.find()
+      .findByTestId('credential-secret-value-input')
+      .type(options.newSecret.apiKey, { log: false, parseSpecialCharSequences: false });
     this.selectAuthentication('apikey');
   }
 

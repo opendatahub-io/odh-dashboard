@@ -1,18 +1,20 @@
 import {
   checkMaaSAuthPolicyState,
-  checkExternalModelExists,
   checkMaaSModelRefExists,
   checkMaaSSubscriptionState,
-  cleanupApiKeys,
-  cleanupAuthPolicy,
-  cleanupSubscription,
   createMaaSAuthPolicy,
+  createExternalModel,
+  createExternalProvider,
+  createExternalProviderSecret,
+  createMaaSModelRefForExternalModel,
+  createPortalInferenceSimulator,
+  createPortalProviderCASecret,
   createMaaSSubscription,
-  modelsAsAServiceNamespace,
   waitForMaaSModelReady,
+  setMaaSPortalE2EKubeconfig,
 } from '../../../utils/oc_commands/maas';
-import { ensureAdminOcSession } from '../../../utils/oc_commands/baseCommands';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
+import { getBooleanEnv } from '../../../utils/cypressEnvHelpers';
 import {
   apiKeysPage,
   copyApiKeyModal,
@@ -21,172 +23,150 @@ import {
   subscriptionsTab,
 } from '../../../pages/modelsAsAService';
 import { maasPortalPage } from '../../../pages/maasPortal';
-import { MAAS_PORTAL_ADMIN_USER, MAAS_PORTAL_USER } from '../../../utils/e2eUsers';
 import { getClipboardContent, stubClipboard } from '../../../utils/clipboardUtils';
 import {
   executeMaaSUsageExample,
   parseMaaSUsageExample,
   verifyMaaSApiKeyRevoked,
 } from '../../../utils/maasApiKeyRevocation';
-import type { UserAuthConfig } from '../../../types';
+import { verifyPortalSubscriptionVisible } from '../../../utils/maasPortalSubscriptions';
+import type { MaaSPortalSetupResult } from '../../../types';
 
 const testSuffix = `${generateTestUUID()}-${Date.now().toString(36).slice(-5)}`;
-const modelNamespace = modelsAsAServiceNamespace;
+let projectName: string;
+const modelName = `portal-e2e-model-${testSuffix}`;
 const subscriptionName = `portal-e2e-sub-${testSuffix}`;
 const policyName = `portal-e2e-policy-${testSuffix}`;
 const apiKeyName = `portal-e2e-key-${testSuffix}`;
+const externalModelFixture = 'resources/maas/ExternalModelPortal.yaml';
+const providerFixture = 'resources/maas/ExternalProviderPortal.yaml';
 const subscriptionFixture = 'resources/maas/MaaSSubscriptionPortal.yaml';
 const authPolicyFixture = 'resources/maas/MaaSAuthPolicyPortal.yaml';
-const enableFlag = Cypress.env('ENABLE_MAAS_PORTAL_E2E');
-const runMaaSPortalE2E = enableFlag === true || enableFlag === 'true';
-
-const verifyExternalModelStack = (selectedModelName: string): void => {
-  checkExternalModelExists(modelNamespace, selectedModelName);
-  checkMaaSModelRefExists(modelNamespace, selectedModelName, {
-    modelRef: { kind: 'ExternalModel', name: selectedModelName },
-  });
-};
-
-const validatePortalUsername = (configName: string, user: UserAuthConfig): void => {
-  if (typeof user.USERNAME !== 'string' || !user.USERNAME.trim()) {
-    throw new Error(`${configName}.USERNAME is not configured in CY_TEST_CONFIG`);
-  }
-  if (user.USERNAME.includes('@')) {
-    throw new Error(
-      `${configName}.USERNAME must be the Keycloak username MaaS uses, not an email address; configure the login email in ${configName}.EMAIL`,
-    );
-  }
-};
-
-const getRequiredPortalConfig = (): {
-  portalUrl: string;
-  modelName: string;
-  organizationId: string;
-  userGroups: string[];
-  adminUser: UserAuthConfig;
-  portalUser: UserAuthConfig;
-} => {
-  const portalUrl = Cypress.env('MAAS_PORTAL_URL') as string | undefined;
-  const modelName = Cypress.env('MAAS_PORTAL_MODEL_NAME') as string | undefined;
-  const applicationsNamespace = Cypress.env('APPLICATIONS_NAMESPACE') as string | undefined;
-  const organizationId = Cypress.env('MAAS_PORTAL_ORGANIZATION_ID') as string | undefined;
-  const userGroups = Cypress.env('MAAS_PORTAL_USER_GROUPS') as string[] | undefined;
-
-  if (!portalUrl) {
-    throw new Error('MAAS_PORTAL_URL is not configured in CY_TEST_CONFIG');
-  }
-
-  if (!modelName?.trim()) {
-    throw new Error('MAAS_PORTAL_MODEL_NAME is not configured in CY_TEST_CONFIG');
-  }
-
-  if (!applicationsNamespace?.trim()) {
-    throw new Error(
-      'APPLICATIONS_NAMESPACE is required for MaaS Portal API-key cleanup in CY_TEST_CONFIG',
-    );
-  }
-
-  if (!organizationId) {
-    throw new Error('MAAS_PORTAL_ORGANIZATION_ID is not configured in CY_TEST_CONFIG');
-  }
-
-  if (
-    !Array.isArray(userGroups) ||
-    !userGroups.length ||
-    userGroups.some((group) => typeof group !== 'string' || !group.trim())
-  ) {
-    throw new Error(
-      'MAAS_PORTAL_USER_GROUPS must contain at least one non-empty group name in CY_TEST_CONFIG',
-    );
-  }
-
-  if (!MAAS_PORTAL_ADMIN_USER) {
-    throw new Error('MAAS_PORTAL_ADMIN_USER is not configured in CY_TEST_CONFIG');
-  }
-
-  if (!MAAS_PORTAL_USER) {
-    throw new Error('MAAS_PORTAL_USER is not configured in CY_TEST_CONFIG');
-  }
-
-  validatePortalUsername('MAAS_PORTAL_ADMIN_USER', MAAS_PORTAL_ADMIN_USER);
-  validatePortalUsername('MAAS_PORTAL_USER', MAAS_PORTAL_USER);
-
-  return {
-    portalUrl,
-    modelName: modelName.trim(),
-    organizationId,
-    userGroups,
-    adminUser: MAAS_PORTAL_ADMIN_USER,
-    portalUser: MAAS_PORTAL_USER,
-  };
-};
+const configuredClusterAuth = Cypress.env('CLUSTER_AUTH') as string | undefined;
 
 describe('MaaS Portal role access and API-key lifecycle', () => {
-  before(function setupMaaSPortalResources() {
-    if (!runMaaSPortalE2E) {
+  let portalDetails: MaaSPortalSetupResult | undefined;
+  let keyCreationAttempted = false;
+
+  before(function enableMaaSPortalE2E() {
+    if (!getBooleanEnv('ENABLE_MAAS_PORTAL_E2E', false)) {
+      Cypress.log({
+        name: 'skip',
+        message:
+          'Set ENABLE_MAAS_PORTAL_E2E=true to run the cluster-mutating MaaS Portal OIDC E2E.',
+      });
       this.skip();
     }
+    Cypress.env('CLUSTER_AUTH', 'oidc');
+    cy.step('Prepare MaaS Portal OIDC and cluster access');
+    cy.task<MaaSPortalSetupResult>('maasPortalSetup', null, { timeout: 1200000, log: false }).then(
+      (details) => {
+        portalDetails = details;
+        setMaaSPortalE2EKubeconfig(details.kubeconfig);
+        projectName = details.tenantNamespace;
+        const accessReplacements = {
+          MAAS_NAMESPACE: projectName,
+          ORGANIZATION_ID: details.organizationId,
+          USER_GROUPS: JSON.stringify(details.userGroups.map((name) => ({ name }))),
+        };
 
-    const { modelName, organizationId, userGroups, adminUser } = getRequiredPortalConfig();
-
-    const accessReplacements = {
-      MAAS_NAMESPACE: modelsAsAServiceNamespace,
-      ORGANIZATION_ID: organizationId,
-      USER_GROUPS: JSON.stringify(userGroups.map((name) => ({ name }))),
-      PORTAL_ADMIN_USERNAME: adminUser.USERNAME,
-    };
-
-    cy.step('Verify the configured pre-provisioned ExternalModel for the portal test');
-    ensureAdminOcSession();
-    verifyExternalModelStack(modelName);
-    createMaaSSubscription(
-      subscriptionName,
-      'Cypress MaaS Portal test subscription',
-      modelNamespace,
-      modelName,
-      subscriptionFixture,
-      accessReplacements,
+        cy.step('Create an isolated ExternalModel simulator stack for the portal test');
+        createPortalInferenceSimulator(projectName, modelName);
+        createExternalProviderSecret(projectName, modelName);
+        createPortalProviderCASecret(details.apiGatewayNamespace, `${modelName}-ca`);
+        createExternalProvider(projectName, modelName, providerFixture, {
+          PROVIDER_ENDPOINT: `${modelName}-backend.${projectName}.svc.cluster.local`,
+          PROVIDER_CA_SECRET_NAME: `${modelName}-ca`,
+        });
+        createExternalModel(projectName, modelName, externalModelFixture, {
+          TARGET_MODEL: modelName,
+          API_GATEWAY_NAME: details.apiGatewayName,
+          API_GATEWAY_NAMESPACE: details.apiGatewayNamespace,
+        });
+        createMaaSModelRefForExternalModel(projectName, modelName);
+        checkMaaSModelRefExists(projectName, modelName, {
+          modelRef: { kind: 'ExternalModel', name: modelName },
+        });
+        createMaaSSubscription(
+          subscriptionName,
+          'Cypress MaaS Portal test subscription',
+          projectName,
+          modelName,
+          subscriptionFixture,
+          accessReplacements,
+        );
+        createMaaSAuthPolicy(
+          policyName,
+          projectName,
+          modelName,
+          authPolicyFixture,
+          accessReplacements,
+        );
+        waitForMaaSModelReady(projectName, modelName);
+        checkMaaSSubscriptionState(subscriptionName, projectName, {
+          phase: 'Active',
+          models: [modelName],
+        });
+        checkMaaSAuthPolicyState(policyName, projectName, { phase: 'Active' });
+      },
     );
-    createMaaSAuthPolicy(
-      policyName,
-      modelNamespace,
-      modelName,
-      authPolicyFixture,
-      accessReplacements,
-    );
-    checkMaaSSubscriptionState(subscriptionName, modelsAsAServiceNamespace, {
-      phase: 'Active',
-      models: [modelName],
-    });
-    checkMaaSAuthPolicyState(policyName, modelsAsAServiceNamespace, { phase: 'Active' });
-    waitForMaaSModelReady(modelNamespace, modelName);
   });
 
   after(() => {
-    if (!runMaaSPortalE2E) {
+    setMaaSPortalE2EKubeconfig(undefined);
+    Cypress.env('CLUSTER_AUTH', configuredClusterAuth ?? '');
+    if (!portalDetails) {
       return;
     }
-
-    cy.step('Clean up isolated MaaS resources created by the portal test');
-    ensureAdminOcSession();
-    cleanupSubscription(subscriptionName, modelsAsAServiceNamespace);
-    cleanupAuthPolicy(policyName, modelsAsAServiceNamespace);
-    const applicationsNamespace = Cypress.env('APPLICATIONS_NAMESPACE') as string | undefined;
-    if (applicationsNamespace?.trim()) {
-      cleanupApiKeys(apiKeyName);
-    } else {
-      cy.log('Skipping API-key cleanup because APPLICATIONS_NAMESPACE is not configured');
-    }
+    const { portalUrl, portalUser } = portalDetails;
+    cy.step('Clean up test resources and restore MaaS Portal OIDC');
+    cy.task<string[]>(
+      'maasPortalResourceCleanup',
+      {
+        modelName,
+        subscriptionName,
+        policyName,
+        apiKeyName,
+        keyCreationAttempted,
+        tenantName: portalDetails.tenantName,
+        tenantControlPlaneNamespace: portalDetails.tenantControlPlaneNamespace,
+        tenantNamespace: projectName,
+        gatewayNamespace: portalDetails.apiGatewayNamespace,
+        portalUrl,
+        username: portalUser.USERNAME,
+        password: portalUser.PASSWORD,
+      },
+      { timeout: 300000, log: false },
+    ).then((errors) => {
+      cy.task('maasPortalCleanup', null, { timeout: 1200000 }).then(() => {
+        if (errors.length) {
+          throw new Error(`MaaS Portal resource cleanup failed: ${errors.join('; ')}`);
+        }
+      });
+    });
   });
 
   it(
     'validates role access, API-key creation and revocation, and revoked-key authorization',
-    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@MaaSAccess', '@Maintain'] },
+    {
+      tags: [
+        '@Smoke',
+        '@Dashboard',
+        '@MaaS',
+        '@MaaSPortal',
+        '@MaaSAccess',
+        '@Maintain',
+        '@NonConcurrent',
+      ],
+    },
     () => {
-      const { portalUrl, adminUser, portalUser } = getRequiredPortalConfig();
+      if (!portalDetails) {
+        throw new Error('MaaS Portal setup did not complete');
+      }
+      const { portalUrl, adminUser, portalUser } = portalDetails;
 
       cy.step('Log into the MaaS Portal as an administrator');
-      maasPortalPage.loginWithCachedSession(portalUrl, adminUser);
+      maasPortalPage.loginWithCachedSession(portalUrl, adminUser, testSuffix);
 
       cy.step('Open Model Access and verify that subscriptions are available');
       maasPortalPage
@@ -198,13 +178,17 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       subscriptionsTab.findSubscriptionRows().should('have.length.greaterThan', 0);
 
       cy.step('Switch to the regular-user MaaS Portal session');
-      maasPortalPage.loginWithCachedSession(portalUrl, portalUser);
+      maasPortalPage.loginWithCachedSession(portalUrl, portalUser, testSuffix);
 
       cy.step('Verify that Model Access is not available to the regular user');
       maasPortalPage.findNavLink(/model access/i).should('not.exist');
 
+      cy.step('Wait for the generated subscription to be visible to the regular user');
+      verifyPortalSubscriptionVisible(portalUrl, subscriptionName);
+
       cy.step('Open API keys for the regular user');
       maasPortalPage.findNavLink('API keys').should('be.visible').click();
+      maasPortalPage.reload();
       apiKeysPage.findTitle().should('contain.text', 'API keys');
 
       cy.step('Create an API key using an available subscription');
@@ -212,7 +196,11 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       createApiKeyModal.shouldBeOpen();
       createApiKeyModal.findSubscriptionToggle().click();
       createApiKeyModal.findSubscriptionOption(subscriptionName).should('be.visible').click();
+      createApiKeyModal.findSubscriptionCombobox().should('have.value', subscriptionName);
       createApiKeyModal.findNameInput().type(apiKeyName);
+      cy.then(() => {
+        keyCreationAttempted = true;
+      });
       createApiKeyModal.findSubmitButton().should('be.enabled').click();
 
       cy.step('Verify the API key details modal without asserting secret values');
@@ -224,7 +212,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       copyApiKeyModal.expandAccessDetails();
       copyApiKeyModal.findBaseURL().invoke('val').should('not.be.empty');
       copyApiKeyModal.findModelID().invoke('val').should('not.be.empty');
-      // Assert in a callback: a failure then prints true/false, not the text (it can hold the key).
+      // Assert in a callback so a failure prints a boolean instead of the usage example, which can contain the API key.
       copyApiKeyModal.findUsageExample().should(($usageExample) => {
         expect(
           $usageExample.text().includes('/v1/chat/completions'),
@@ -258,7 +246,12 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       getClipboardContent('copiedPortalValues', { log: false })
         .should('have.length.at.least', 2)
         .then((copiedValues) => {
-          executeMaaSUsageExample(copiedValues[1]).then(({ status }) => {
+          const usageExample = copiedValues[1];
+          const { requestBody } = parseMaaSUsageExample(usageExample);
+          executeMaaSUsageExample(usageExample, undefined, {
+            ...requestBody,
+            model: modelName,
+          }).then(({ status }) => {
             expect(status, 'MaaS inference response').to.equal(200);
           });
         });
@@ -269,8 +262,16 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       copyApiKeyModal.shouldBeOpen(false);
 
       cy.step('Switch to the administrator MaaS Portal session and revoke the created API key');
-      maasPortalPage.loginWithCachedSession(portalUrl, adminUser);
+      maasPortalPage.loginWithCachedSession(portalUrl, adminUser, testSuffix);
       maasPortalPage.findNavLink('API keys').should('be.visible').click();
+      maasPortalPage
+        .findPageTitleOrAlert()
+        .should('be.visible')
+        .then(($element) => {
+          if ($element.hasClass('pf-v6-c-alert')) {
+            throw new Error(`Administrator API keys page failed: ${$element.text()}`);
+          }
+        });
       apiKeysPage.findTitle().should('contain.text', 'API keys');
       apiKeysPage.findSubscriptionFilterToggle().click();
       apiKeysPage.findSubscriptionFilterOption(subscriptionName).click();
@@ -292,7 +293,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       apiKeysPage.findRows().should('not.contain.text', apiKeyName);
 
       cy.step('Switch back to the regular-user MaaS Portal session');
-      maasPortalPage.loginWithCachedSession(portalUrl, portalUser);
+      maasPortalPage.loginWithCachedSession(portalUrl, portalUser, testSuffix);
 
       cy.step("Open the created model's endpoint and copy its usage example");
       maasPortalPage.findNavLink('Model endpoints').should('be.visible').click();
@@ -307,10 +308,11 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
 
       cy.step('Verify the revoked API key is unauthorized for the model endpoint');
       getClipboardContent('revokedUsageExample').then((usageExamples) => {
-        const { endpoint, requestBody } = parseMaaSUsageExample(usageExamples[0]);
+        const usageExample = usageExamples[0];
+        const { endpoint, requestBody } = parseMaaSUsageExample(usageExample);
 
         maasPortalPage.getStoredApiKey().then((apiKey) => {
-          return verifyMaaSApiKeyRevoked(endpoint, apiKey, requestBody);
+          return verifyMaaSApiKeyRevoked(endpoint, apiKey, { ...requestBody, model: modelName });
         });
       });
     },

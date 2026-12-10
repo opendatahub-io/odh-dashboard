@@ -85,7 +85,7 @@ describe('Choose Benchmark Page', () => {
 
   it('should display provider benchmarks in the gallery', () => {
     chooseBenchmarkPage.visit(NAMESPACE);
-    chooseBenchmarkPage.findTitle().should('contain.text', 'Select benchmark');
+    chooseBenchmarkPage.findTitle().should('contain.text', 'Evaluations');
     chooseBenchmarkPage.findBenchmarksGallery().should('exist');
     chooseBenchmarkPage.findBenchmarkCard('test-provider', 'bench-alpha').should('exist');
     chooseBenchmarkPage.findBenchmarkCard('test-provider', 'bench-beta').should('exist');
@@ -185,7 +185,7 @@ describe('Choose Benchmark Page - Sort', () => {
 
   it('should sort benchmarks alphabetically by name', () => {
     chooseBenchmarkPage.visit(NAMESPACE);
-    chooseBenchmarkPage.selectSortOption('name');
+    chooseBenchmarkPage.selectSortOption('name_asc');
 
     chooseBenchmarkPage.findBenchmarkCards().first().should('contain.text', 'Alpha Bench');
 
@@ -194,7 +194,7 @@ describe('Choose Benchmark Page - Sort', () => {
 
   it('should sort benchmarks by category', () => {
     chooseBenchmarkPage.visit(NAMESPACE);
-    chooseBenchmarkPage.selectSortOption('category');
+    chooseBenchmarkPage.selectSortOption('category_asc');
 
     chooseBenchmarkPage.findBenchmarkCards().first().should('contain.text', 'Alpha Bench');
 
@@ -318,11 +318,12 @@ describe('Choose Benchmark Page - Combined Filters', () => {
 
 describe('Choose Benchmark Page - Pagination', () => {
   it('should paginate when benchmarks exceed per-page limit', () => {
-    // Default per-page is 24 (PAGE_SIZES[1]), so we need > 24 benchmarks to trigger pagination
+    // Default per-page is 24 (PAGE_SIZES[1]), so we need > 24 benchmarks to trigger pagination.
+    // Names are zero-padded because the catalog's default sort is name (A–Z), a string sort.
     const manyBenchmarks = Array.from({ length: 30 }, (_, i) =>
       mockBenchmark({
         id: `bench-${i}`,
-        name: `Benchmark ${i}`,
+        name: `Benchmark ${String(i).padStart(2, '0')}`,
         category: i % 2 === 0 ? 'Reasoning' : 'Safety',
       }),
     );

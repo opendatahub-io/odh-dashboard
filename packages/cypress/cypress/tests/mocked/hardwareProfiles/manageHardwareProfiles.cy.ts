@@ -178,6 +178,29 @@ describe('Manage Hardware Profile', () => {
     });
   });
 
+  it('portals page-level selectors outside the form scroll region', () => {
+    cy.viewport(1280, 500);
+    setupIntercepts({ disableKueue: false });
+    createHardwareProfile.visit();
+
+    createHardwareProfile.findSelectWorkloadsRadio().click();
+    createHardwareProfile.positionWorkloadVisibilitySelectNearScrollBoundary();
+    createHardwareProfile.findWorkloadVisibilitySelect().click({ scrollBehavior: false });
+    createHardwareProfile.shouldBeOutsideScrollContainer(
+      createHardwareProfile.findWorkloadVisibilityOption('Model serving').should('be.visible'),
+    );
+    createHardwareProfile.findWorkloadVisibilityOption('Model serving').click();
+    createHardwareProfile.findWorkloadVisibilitySelect().click({ scrollBehavior: false });
+
+    createHardwareProfile.positionWorkloadPrioritySelectNearScrollBoundary();
+    createHardwareProfile.findWorkloadPrioritySelect().click({ scrollBehavior: false });
+    createHardwareProfile.shouldBeOutsideScrollContainer(
+      cy.findByTestId('low').should('be.visible'),
+    );
+    cy.findByTestId('low').click();
+    createHardwareProfile.findWorkloadPrioritySelect().should('contain.text', 'low');
+  });
+
   it('test node resources section', () => {
     initIntercepts({});
     createHardwareProfile.visit();

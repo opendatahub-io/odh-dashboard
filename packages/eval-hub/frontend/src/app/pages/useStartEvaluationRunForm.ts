@@ -44,7 +44,13 @@ import {
   type TestDataRefFormField,
   type TestDataRefFormValues,
 } from '~/app/schemas/testDataRef.schema';
-import type { Collection, FlatBenchmark, InferenceServiceItem, SourceMode } from '~/app/types';
+import type {
+  Collection,
+  FlatBenchmark,
+  InferenceServiceItem,
+  JobPassCriteria,
+  SourceMode,
+} from '~/app/types';
 import { benchmarkRequiresTestData } from '~/app/utilities/testDataRefRequirements';
 
 type ExperimentMode = StartEvaluationRunFormValues['experimentMode'];
@@ -102,6 +108,7 @@ type UseStartEvaluationRunFormParams = {
 const buildDefaultEvaluationName = (
   initialValues: ReconfigureFormData | undefined,
   defaultEvaluationName: string | undefined,
+  benchmarkName: string | undefined,
 ): string => {
   if (initialValues) {
     return initialValues.evaluationName;
@@ -109,7 +116,7 @@ const buildDefaultEvaluationName = (
   if (defaultEvaluationName?.trim()) {
     return defaultEvaluationName.trim();
   }
-  return new Date().toLocaleString('en-US', {
+  const date = new Date().toLocaleString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -117,6 +124,7 @@ const buildDefaultEvaluationName = (
     minute: '2-digit',
     hour12: true,
   });
+  return benchmarkName ? `${benchmarkName} - ${date}` : date;
 };
 
 const buildInitialFormValues = ({
@@ -125,15 +133,17 @@ const buildInitialFormValues = ({
   defaultSourceMode,
   defaultThreshold,
   defaultPrimaryMetric,
+  benchmarkName,
 }: {
   initialValues?: ReconfigureFormData;
   defaultEvaluationName?: string;
   defaultSourceMode?: SourceMode;
   defaultThreshold: number;
   defaultPrimaryMetric?: string;
+  benchmarkName?: string;
 }): StartEvaluationRunFormValues => ({
   ...startEvaluationRunDefaultValues,
-  evaluationName: buildDefaultEvaluationName(initialValues, defaultEvaluationName),
+  evaluationName: buildDefaultEvaluationName(initialValues, defaultEvaluationName, benchmarkName),
   sourceMode: initialValues?.sourceMode ?? defaultSourceMode ?? 'model',
   modelSelection: initialValues?.modelSelection ?? 'cluster',
   selectedInferenceServiceName: initialValues?.selectedInferenceService?.name,
@@ -223,6 +233,7 @@ export function useStartEvaluationRunForm({
         defaultSourceMode,
         defaultThreshold,
         defaultPrimaryMetric,
+        benchmarkName: benchmark?.name,
       }),
       ...initialRunValues,
     },
@@ -932,14 +943,18 @@ export function useStartEvaluationRunForm({
       : values.selectedExperimentName;
 
     const shouldIncludeThreshold = thresholdTouched || defaultThreshold > 0;
-    const passCriteriaOverride = shouldIncludeThreshold
-      ? {
-          threshold: getThresholdRequestValue(
-            values.threshold,
-            isCollectionFlow ? undefined : values.primaryMetric,
-          ),
-        }
-      : undefined;
+    let passCriteriaOverride: JobPassCriteria | undefined;
+    if (isCollectionFlow) {
+      // The collection threshold is not editable here; keep saved values in their API scale.
+      passCriteriaOverride = activeCollection?.pass_criteria;
+      if (!passCriteriaOverride && !isReconfigure && shouldIncludeThreshold) {
+        passCriteriaOverride = { threshold: getThresholdRequestValue(values.threshold) };
+      }
+    } else if (shouldIncludeThreshold) {
+      passCriteriaOverride = {
+        threshold: getThresholdRequestValue(values.threshold, values.primaryMetric),
+      };
+    }
 
     const primaryScoreOverride = values.primaryMetric
       ? {

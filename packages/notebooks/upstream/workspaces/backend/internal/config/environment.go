@@ -26,6 +26,8 @@ const (
 )
 
 type EnvConfig struct {
+	DebugMode bool
+
 	Port int
 
 	ClientQPS   float64

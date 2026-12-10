@@ -227,6 +227,80 @@ describe('EvaluationsTableRow', () => {
     expect(screen.getByTestId('evaluation-result')).toHaveTextContent('60%');
   });
 
+  it('should show benchmarks passing thresholds for a non-percentage result', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    job.results.benchmarks = [
+      { id: 'a', test: { pass: true } },
+      { id: 'b', test: { pass: false } },
+    ];
+
+    renderJob(job);
+
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('1/3 thresholds met');
+  });
+
+  it('should hide a partial result while a suite is running', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'running' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.results.benchmarks = [{ id: 'a', test: { pass: true } }];
+
+    renderJob(job);
+
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('-');
+  });
+
+  it('should hide a result while the polled status still shows Running', () => {
+    const job = mockEvaluationJob({ score: 0.8 });
+    const polledJob = mockEvaluationJob({ state: 'running' });
+
+    renderJob(job, 0, polledJob);
+
+    expect(screen.getByTestId('evaluation-status-button')).toHaveTextContent('Running');
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('-');
+  });
+
+  it('should show failed benchmark results from polling before the list refreshes', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'running' });
+    const polledJob = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
+    polledJob.status.benchmarks = [
+      { id: 'a', status: 'completed' },
+      { id: 'b', status: 'failed' },
+    ];
+    polledJob.results.benchmarks = [{ id: 'a', test: { pass: true } }];
+
+    renderJob(job, 0, polledJob);
+
+    expect(screen.getByTestId('evaluation-status-button')).toHaveTextContent('Failed');
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('1/2 thresholds met');
+  });
+
+  it('should hide a result for a run that failed before any benchmark started', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'failed', score: 0.8 });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.status.benchmarks = [
+      { id: 'a', status: 'pending' },
+      { id: 'b', status: 'pending' },
+    ];
+    job.results.benchmarks = [{ id: 'a' }];
+
+    renderJob(job);
+
+    expect(screen.getByTestId('evaluation-status-button')).toHaveTextContent('Not started');
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('-');
+  });
+
+  it('should show zero passes when a failed suite has benchmark data without pass flags', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    job.status.benchmarks = [{ id: 'a', status: 'completed' }];
+    job.results.benchmarks = [{ id: 'a', metrics: { 'all.em': 0.4 } }];
+
+    renderJob(job);
+
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('0/3 thresholds met');
+  });
+
   it('should render dash for result when no metrics', () => {
     renderRow({ state: 'running' });
     expect(screen.getByTestId('evaluation-result')).toHaveTextContent('-');

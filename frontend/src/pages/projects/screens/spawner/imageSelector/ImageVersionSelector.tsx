@@ -31,12 +31,14 @@ type ImageVersionSelectorProps = {
   data: ImageVersionSelectDataType;
   selectedImageVersion?: ImageStreamSpecTagType;
   setSelectedImageVersion: (selection: ImageStreamSpecTagType) => void;
+  menuAppendTo?: 'inline' | HTMLElement | (() => HTMLElement);
 };
 
 const ImageVersionSelector: React.FC<ImageVersionSelectorProps> = ({
   selectedImageVersion,
   setSelectedImageVersion,
   data,
+  menuAppendTo,
 }) => {
   const { imageStream, buildStatuses, imageVersions } = data;
 
@@ -130,7 +132,7 @@ const ImageVersionSelector: React.FC<ImageVersionSelectorProps> = ({
         toggleLabel={selectedImageVersion?.name}
         placeholder="Select one"
         aria-label="Image version select"
-        popperProps={{ appendTo: 'inline' }}
+        popperProps={{ appendTo: menuAppendTo }}
       />
       <FormHelperText>
         {isSelectedImageVersionOutOfDate && (

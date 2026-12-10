@@ -30,6 +30,24 @@ There are two main deployment modes that the Data Connect Hub UI supports:
 
 2. **Federated**: This is the environment where the UI is served as a micro-frontend and integrated with a host application.
 
+## Project Selection
+
+Data Connect Hub supports both the shared Unified Project Selector (UPS) and the existing local project selector.
+
+### When UPS is enabled
+
+- The dashboard's shared project is used for project-scoped Data Connect Hub pages.
+- A valid `?project=<namespace>` query parameter takes precedence when opening a deep link.
+- Changing projects updates the `project` query parameter while keeping the current Data Connect Hub section or returning to its corresponding listing page from a detail route.
+- Invalid project URLs show a recovery state where you can choose an accessible project. Selecting a project replaces the invalid URL rather than adding another browser-history entry.
+- Project-scoped content is remounted after a project change so data from the previous project is not reused.
+
+### When UPS is disabled
+
+- Data Connect Hub uses its local project selector and existing preferred-project persistence.
+- The local selector keeps the `project` query parameter synchronized with the selected project.
+- Existing connection types, connections, and detail routes continue to work without the shared dashboard project context.
+
 ## Environment Variables
 
 The following environment variables are used to configure the deployment and development environment for the Data Connect Hub UI. These variables should be defined in a `.env.local` file in the `clients/ui` directory of the project. **This values will affect the build and push commands**.
