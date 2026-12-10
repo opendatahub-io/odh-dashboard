@@ -1,8 +1,10 @@
 import React from 'react';
 import { ApplicationsPage, ProjectObjectType, ProjectsContext } from '@odh-dashboard/ui-core';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import TitleWithIcon from '@odh-dashboard/ui-core/design/TitleWithIcon';
 import { byName, type ProjectKind } from '@odh-dashboard/k8s-core';
 import { useNavigate, useParams } from 'react-router-dom';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { Alert, List, ListItem } from '@patternfly/react-core';
 import { GlobalNoModelsView } from './GlobalNoModelsView';
 import GlobalDeploymentsTable from './GlobalDeploymentsTable';
@@ -29,6 +31,14 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   useSubTabPaths = false,
 }) => {
   const { preferredProject } = React.useContext(ProjectsContext);
+  const { activeProject, projects: workingProjects } = useWorkingProject();
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const loadingDescription = isUnifiedProjectSelectorEnabled
+    ? 'Loading deployments for the selected project.'
+    : 'Retrieving model data from all projects in the cluster. This can take a few minutes.';
+  const availableProjects = isUnifiedProjectSelectorEnabled ? workingProjects : projects;
   const navigate = useNavigate();
 
   const { hasDeployMethods } = useModelServingDeployMethods();
@@ -39,13 +49,15 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   } = React.useContext(ModelDeploymentsContext);
   const hasDeployments = deployments && deployments.length > 0;
   const isLoading = !deploymentsLoaded || !projectsLoaded;
-  const isEmpty = projects.length === 0 || (!isLoading && !hasDeployments) || !hasDeployMethods;
+  const hasDeploymentErrors = Boolean(deploymentsErrors?.length);
+  const isEmpty =
+    !hasDeploymentErrors &&
+    (availableProjects.length === 0 || (!isLoading && !hasDeployments) || !hasDeployMethods);
 
   const { projects: modelProjects } = React.useContext(ModelDeploymentsContext);
   const { namespace: modelNamespace } = useParams<{ namespace: string }>();
   const currentProject = modelProjects?.find(byName(modelNamespace));
 
-  const hasDeploymentErrors = Boolean(deploymentsErrors && deploymentsErrors.length > 0);
   const pageDescription = hidePageDescription
     ? undefined
     : 'View and manage the health and performance of deployed models. ';
@@ -74,26 +86,29 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
 
   return (
     <>
-      {useSubTabPaths && <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />}
+      {useSubTabPaths && !isUnifiedProjectSelectorEnabled && (
+        <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />
+      )}
       {deploymentErrorsAlert}
       <ApplicationsPage
         loaded={!isLoading}
         loadingContent={
           <GlobalModelsLoading
             title="Loading"
-            description="Retrieving model data from all projects in the cluster. This can take a few minutes."
+            description={loadingDescription}
             onCancel={() => {
-              const redirectProject =
-                preferredProject ?? (projects.length > 0 ? projects[0] : undefined);
-              if (redirectProject) {
-                navigate(getDeploymentsPath(redirectProject.metadata.name));
+              const redirectProjectName = isUnifiedProjectSelectorEnabled
+                ? activeProject?.name
+                : preferredProject?.metadata.name ?? projects[0]?.metadata.name;
+              if (redirectProjectName) {
+                navigate(getDeploymentsPath(redirectProjectName));
               }
             }}
           />
         }
         empty={isEmpty}
         emptyStatePage={
-          projects.length === 0 ? (
+          availableProjects.length === 0 ? (
             <NoProjectsPage />
           ) : !hasDeployMethods ? (
             <EmptyModelServingPlatform />
@@ -106,7 +121,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         noHeader={useSubTabPaths}
         title={<TitleWithIcon title="Deployments" objectType={ProjectObjectType.deployedModels} />}
         headerContent={
-          useSubTabPaths ? undefined : (
+          useSubTabPaths || isUnifiedProjectSelectorEnabled ? undefined : (
             <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />
           )
         }

@@ -9,6 +9,7 @@ import {
 } from '@odh-dashboard/k8s-core';
 import { useAccessReview } from '@odh-dashboard/plugin-core';
 import { useIsAreaAvailable, SupportedArea } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core';
 import { accessReviewResource } from './steps/AdvancedOptionsStep';
 import { useModelFormatField } from './fields/ModelFormatField';
 import { useModelTypeField } from './fields/ModelTypeSelectField';
@@ -69,6 +70,10 @@ export const useModelDeploymentWizard = (
   externalDataMap: ExternalDataMap = {},
 ): UseModelDeploymentWizardState => {
   const vLLMDeploymentOnMaaSEnabled = useIsAreaAvailable(SupportedArea.VLLM_ON_MAAS).status;
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const { activeProject } = useWorkingProject();
 
   // Declare reducer state first so field hooks can access it
   // `fieldValues` are user-provided, `initialValues` are calculated by the reducer
@@ -86,7 +91,9 @@ export const useModelDeploymentWizard = (
   );
 
   // Step 1: Model Source
-  const project = useProjectSection(initialProjectName);
+  const project = useProjectSection(
+    isUnifiedProjectSelectorEnabled ? activeProject?.name : initialProjectName,
+  );
 
   const [canCreateRoleBindings] = useAccessReview({
     ...accessReviewResource,
