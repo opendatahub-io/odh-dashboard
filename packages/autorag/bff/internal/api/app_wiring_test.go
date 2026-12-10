@@ -107,7 +107,10 @@ func TestRetryRouterCARefreshStopsWhenCanceled(t *testing.T) {
 func TestNewAppRejectsInsecureTLSOutsideDevMode(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	_, err := NewApp(config.EnvConfig{InsecureSkipVerify: true}, logger)
+	_, err := NewApp(config.EnvConfig{
+		InsecureSkipVerify: true,
+		BFFMaaSTLSEnabled:  true,
+	}, logger)
 
 	if err == nil {
 		t.Fatal("expected insecure TLS configuration to be rejected outside DevMode")

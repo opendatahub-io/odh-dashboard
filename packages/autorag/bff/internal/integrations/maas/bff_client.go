@@ -286,15 +286,18 @@ func (c *MaaSBFFClient) doJSON(
 	}
 	defer httpResponse.Body.Close()
 
+	if httpResponse.StatusCode < http.StatusOK || httpResponse.StatusCode >= http.StatusMultipleChoices {
+		// Preserve the upstream status even when an error body is oversized or
+		// cannot be read; callers use the status to distinguish definitive
+		// rejection from an ambiguous key-creation outcome.
+		return &MaaSBFFError{StatusCode: httpResponse.StatusCode, Message: safeMaaSBFFMessage(httpResponse.StatusCode)}
+	}
 	payload, err := io.ReadAll(io.LimitReader(httpResponse.Body, defaultMaaSBFFMaxBody+1))
 	if err != nil {
 		return fmt.Errorf("%w: read response", ErrMaaSBFFInvalidResponse)
 	}
 	if len(payload) > defaultMaaSBFFMaxBody {
 		return fmt.Errorf("%w: response is too large", ErrMaaSBFFInvalidResponse)
-	}
-	if httpResponse.StatusCode < http.StatusOK || httpResponse.StatusCode >= http.StatusMultipleChoices {
-		return &MaaSBFFError{StatusCode: httpResponse.StatusCode, Message: safeMaaSBFFMessage(httpResponse.StatusCode)}
 	}
 	if response == nil {
 		return nil

@@ -218,6 +218,77 @@ func TestPrepareSubscriptionSecretReusesValidPrincipalScopedSecret(t *testing.T)
 	assert.Equal(t, 0, createCalls)
 }
 
+func TestPrepareSubscriptionSecretRotatesWhenMaaSReportsEarlierExpiry(t *testing.T) {
+	storedExpiry := time.Now().Add(18 * time.Hour).UTC()
+	reportedExpiry := time.Now().Add(time.Hour).UTC()
+	newExpiry := time.Now().Add(24 * time.Hour).UTC()
+	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
+	current := &v1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            name,
+			Namespace:       "ns",
+			ResourceVersion: "7",
+			Annotations: map[string]string{
+				maasGeneratedAnnotation:    maasGeneratedValue,
+				maasSubscriptionAnnotation: "enterprise",
+				maasPrincipalAnnotation:    "alice@example.com",
+				maasKeyIDAnnotation:        "existing-key",
+				maasExpiresAtAnnotation:    storedExpiry.Format(time.RFC3339),
+			},
+		},
+		Data: map[string][]byte{
+			"MAAS_BASE_URL": []byte("https://maas.example.com"),
+			"MAAS_API_KEY":  []byte("existing-key-value"),
+		},
+	}
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			return current.DeepCopy(), nil
+		},
+		patchResourceFn: func(
+			_ context.Context,
+			_ schema.GroupVersionResource,
+			_,
+			_ string,
+			_ types.PatchType,
+			_ []byte,
+		) (*unstructured.Unstructured, error) {
+			return mustUnstructuredStoredSecret(t, generatedSecret(
+				name,
+				"ns",
+				"enterprise",
+				"alice@example.com",
+				"replacement-key",
+				"https://maas.example.com:443",
+				"replacement-value",
+				newExpiry,
+			)), nil
+		},
+	}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		searchKeysFn: func(models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error) {
+			return []models.MaaSAPIKeyMetadata{{
+				ID:             "existing-key",
+				Status:         "active",
+				ExpirationDate: &reportedExpiry,
+			}}, nil
+		},
+		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+			return models.MaaSAPIKeyCreateResponse{
+				ID:        "replacement-key",
+				Key:       "replacement-value",
+				ExpiresAt: &newExpiry,
+			}, nil
+		},
+	})
+
+	rotation, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
+	require.NoError(t, err)
+	require.NotNil(t, rotation)
+	assert.False(t, rotation.Reused)
+	assert.Equal(t, "replacement-key", rotation.KeyID)
+}
+
 func TestPrepareSubscriptionSecretFailsClosedWhenKeyStatusLookupFails(t *testing.T) {
 	expiresAt := time.Now().Add(18 * time.Hour).UTC()
 	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
@@ -805,6 +876,7 @@ func TestPrepareSubscriptionSecretReusesActiveWinnerAfterCreateConflict(t *testi
 
 func TestPrepareSubscriptionSecretRejectsMutatedSuccessfulWrite(t *testing.T) {
 	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
+	expires := time.Now().Add(24 * time.Hour).UTC()
 	repo := newSubscriptionRepository(t, &mockK8sService{
 		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
 			return nil, kubernetes.ErrNotFound
@@ -823,7 +895,7 @@ func TestPrepareSubscriptionSecretRejectsMutatedSuccessfulWrite(t *testing.T) {
 				"new-key",
 				"https://maas.example.com:443",
 				"new-value",
-				time.Now().Add(24*time.Hour).UTC(),
+				expires,
 			)
 			mutated.Data = map[string][]byte{"MAAS_BASE_URL": []byte("https://maas.example.com:443")}
 			mutated.StringData = nil
@@ -832,7 +904,6 @@ func TestPrepareSubscriptionSecretRejectsMutatedSuccessfulWrite(t *testing.T) {
 	}, &mockMaaSBFFClient{
 		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
 		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
-			expires := time.Now().Add(24 * time.Hour)
 			return models.MaaSAPIKeyCreateResponse{ID: "new-key", Key: "new-value", ExpiresAt: &expires}, nil
 		},
 	})
@@ -1125,6 +1196,79 @@ func TestPrepareSubscriptionSecretPreservesOldSecretOnWriteFailure(t *testing.T)
 	_, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
+}
+
+func TestPrepareSubscriptionSecretPreservesRecoveryPendingWhenCandidateVerificationFails(t *testing.T) {
+	oldExpiry := time.Now().Add(time.Hour).UTC()
+	candidateExpiry := time.Now().Add(18 * time.Hour).UTC()
+	newExpiry := time.Now().Add(24 * time.Hour).UTC()
+	name := SubscriptionSecretNameForPrincipal("enterprise", "ns", "alice@example.com")
+	oldSecret := &v1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: "ns",
+			Annotations: map[string]string{
+				maasGeneratedAnnotation:    maasGeneratedValue,
+				maasSubscriptionAnnotation: "enterprise",
+				maasPrincipalAnnotation:    "alice@example.com",
+				maasKeyIDAnnotation:        "old-key",
+				maasExpiresAtAnnotation:    oldExpiry.Format(time.RFC3339),
+			},
+		},
+		Data: map[string][]byte{"MAAS_API_KEY": []byte("old-value")},
+	}
+	candidate := generatedSecret(
+		name,
+		"ns",
+		"enterprise",
+		"alice@example.com",
+		"candidate-key",
+		"https://maas.example.com",
+		"candidate-value",
+		candidateExpiry,
+	)
+	candidate.Data = map[string][]byte{
+		"MAAS_BASE_URL": []byte("https://maas.example.com"),
+		"MAAS_API_KEY":  []byte("candidate-value"),
+	}
+	candidate.StringData = nil
+	readCount := 0
+	repo := newSubscriptionRepository(t, &mockK8sService{
+		getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
+			readCount++
+			if readCount == 1 {
+				return oldSecret.DeepCopy(), nil
+			}
+			return candidate.DeepCopy(), nil
+		},
+		patchResourceFn: func(
+			context.Context,
+			schema.GroupVersionResource,
+			string,
+			string,
+			types.PatchType,
+			[]byte,
+		) (*unstructured.Unstructured, error) {
+			return nil, errors.New("write response lost")
+		},
+	}, &mockMaaSBFFClient{
+		subscriptions: []models.MaaSSubscription{{Name: "enterprise"}},
+		searchKeysFn: func(models.MaaSAPIKeySearchRequest) ([]models.MaaSAPIKeyMetadata, error) {
+			return nil, errors.New("status lookup unavailable")
+		},
+		createKeyFn: func(models.MaaSAPIKeyCreateRequest) (models.MaaSAPIKeyCreateResponse, error) {
+			return models.MaaSAPIKeyCreateResponse{
+				ID:        "new-key",
+				Key:       "new-value",
+				ExpiresAt: &newExpiry,
+			}, nil
+		},
+	})
+
+	_, err := repo.PrepareSubscriptionSecret(subscriptionContext(), "ns", "enterprise")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrMaaSLifecycleRecoveryPending)
+	assert.ErrorContains(t, err, "unable to verify the installed generated MaaS Secret")
 }
 
 func TestPrepareSubscriptionSecretPreservesDefinitiveSecretWriteRejection(t *testing.T) {
@@ -1434,6 +1578,24 @@ func TestHasMaaSKeyRunway(t *testing.T) {
 	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
 	assert.True(t, hasMaaSKeyRunway(now.Add(maasKeyRunway+time.Second), now))
 	assert.False(t, hasMaaSKeyRunway(now.Add(maasKeyRunway), now))
+}
+
+func TestGeneratedSecretHasMaaSKeyRunway(t *testing.T) {
+	valid := generatedSecret(
+		"secret",
+		"ns",
+		"enterprise",
+		"alice@example.com",
+		"key",
+		"https://maas.example.com",
+		"value",
+		time.Now().Add(maasKeyRunway+time.Hour),
+	)
+	expired := valid.DeepCopy()
+	expired.Annotations[maasExpiresAtAnnotation] = time.Now().Add(maasKeyRunway - time.Hour).Format(time.RFC3339)
+
+	assert.True(t, generatedSecretHasMaaSKeyRunway(valid))
+	assert.False(t, generatedSecretHasMaaSKeyRunway(expired))
 }
 
 func TestGetMaaSModels(t *testing.T) {

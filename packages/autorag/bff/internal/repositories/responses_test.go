@@ -72,6 +72,8 @@ func TestResponsesRepositoryResolveMaasClientUsesInjectedFactory(t *testing.T) {
 
 func TestResponsesRepositoryPreparesGeneratedSecretBeforeResolvingClient(t *testing.T) {
 	prepareCalls := 0
+	factoryCalls := 0
+	var gotBaseURL, gotAPIKey string
 	secret := &v1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "generated",
@@ -88,10 +90,17 @@ func TestResponsesRepositoryPreparesGeneratedSecretBeforeResolvingClient(t *test
 		nil,
 		&mockK8sService{
 			getSecretFn: func(context.Context, string, string) (*v1.Secret, error) {
-				return secret.DeepCopy(), nil
+				resolved := secret.DeepCopy()
+				if prepareCalls > 0 {
+					resolved.Data["MAAS_BASE_URL"] = []byte("https://refreshed.example")
+					resolved.Data["MAAS_API_KEY"] = []byte("refreshed-key")
+				}
+				return resolved, nil
 			},
 		},
-		func(string, string) (*maas.Client, error) {
+		func(baseURL, apiKey string) (*maas.Client, error) {
+			factoryCalls++
+			gotBaseURL, gotAPIKey = baseURL, apiKey
 			return &maas.Client{}, nil
 		},
 		nil,
@@ -109,6 +118,9 @@ func TestResponsesRepositoryPreparesGeneratedSecretBeforeResolvingClient(t *test
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, prepareCalls)
+	assert.Equal(t, 1, factoryCalls)
+	assert.Equal(t, "https://refreshed.example", gotBaseURL)
+	assert.Equal(t, "refreshed-key", gotAPIKey)
 }
 
 func TestResponsesRepositoryResolveMaasClientRequiresInjectedFactory(t *testing.T) {

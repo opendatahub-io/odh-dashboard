@@ -75,9 +75,7 @@ describe('MaaSConnectionModal', () => {
     });
     expect(addButton).toBeEnabled();
     expect(
-      screen.getByText(
-        'Enter the MaaS gateway origin without /maas-api. HTTP is supported only for local development.',
-      ),
+      screen.getByText('Enter the HTTPS MaaS gateway origin without /maas-api.'),
     ).toBeInTheDocument();
   });
 
@@ -101,9 +99,7 @@ describe('MaaSConnectionModal', () => {
 
       expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
       expect(
-        screen.getByText(
-          'Enter the MaaS gateway origin without /maas-api, or an HTTP origin for localhost.',
-        ),
+        screen.getByText('Enter the HTTPS MaaS gateway origin without /maas-api.'),
       ).toBeInTheDocument();
     },
   );
@@ -269,15 +265,13 @@ describe('MaaSConnectionModal', () => {
 
       expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
       expect(
-        screen.getByText(
-          'Enter the MaaS gateway origin without /maas-api, or an HTTP origin for localhost.',
-        ),
+        screen.getByText('Enter the HTTPS MaaS gateway origin without /maas-api.'),
       ).toBeInTheDocument();
     },
   );
 
   it.each(['http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080'])(
-    'should allow local HTTP URL %s',
+    'should reject local HTTP URL %s',
     async (url) => {
       renderModal();
 
@@ -293,7 +287,7 @@ describe('MaaSConnectionModal', () => {
         });
       });
 
-      expect(screen.getByRole('button', { name: 'Add connection' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
     },
   );
 });

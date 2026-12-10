@@ -332,12 +332,18 @@ func (c *K8sClient) PatchResource(
 		return nil, err
 	}
 	if metadata, ok := patch["metadata"].(map[string]interface{}); ok {
-		if expected, ok := metadata["resourceVersion"].(string); ok && expected != current.GetResourceVersion() {
-			return nil, apierrors.NewConflict(
-				schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource},
-				name,
-				fmt.Errorf("resource version changed"),
-			)
+		if rawExpected, exists := metadata["resourceVersion"]; exists {
+			expected, ok := rawExpected.(string)
+			if !ok {
+				return nil, fmt.Errorf("resourceVersion must be a string")
+			}
+			if expected != current.GetResourceVersion() {
+				return nil, apierrors.NewConflict(
+					schema.GroupResource{Group: gvr.Group, Resource: gvr.Resource},
+					name,
+					fmt.Errorf("resource version changed"),
+				)
+			}
 		}
 		metadata = cloneFakeMap(metadata)
 		delete(metadata, "resourceVersion")

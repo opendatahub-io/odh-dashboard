@@ -165,13 +165,13 @@ does not provide the MaaS BFF credential. Alternatively, use a fully mocked targ
 
 ```shell
 curl -i localhost:4000/healthcheck
-curl -i -H "kubeflow-userid: user@example.com" localhost:4000/api/v1/user
-curl -i -H "kubeflow-userid: user@example.com" localhost:4000/api/v1/namespaces   # (dev / mock only)
-curl -i -H "kubeflow-userid: user@example.com" "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace"
-curl -i -H "kubeflow-userid: user@example.com" "localhost:4000/api/v1/pipeline-runs/run-abc123-def456?namespace=test-namespace"
+curl -i -H "Authorization: Bearer <token>" localhost:4000/api/v1/user
+curl -i -H "Authorization: Bearer <token>" localhost:4000/api/v1/namespaces
+curl -i -H "Authorization: Bearer <token>" "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace"
+curl -i -H "Authorization: Bearer <token>" "localhost:4000/api/v1/pipeline-runs/run-abc123-def456?namespace=test-namespace"
 
 # Create a pipeline run
-curl -i -X POST -H "kubeflow-userid: user@example.com" -H "Content-Type: application/json" \
+curl -i -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
   "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace" \
   -d '{"display_name":"test-run","test_data_secret_name":"s","test_data_bucket_name":"b","test_data_key":"k","input_data_secret_name":"s","input_data_bucket_name":"b","input_data_keys":["k"],"maas_secret_name":"maas","db_secret_name":"database"}'
 

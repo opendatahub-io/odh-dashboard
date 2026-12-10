@@ -974,6 +974,44 @@ describe('AutoragReconfigureLoader', () => {
     );
   });
 
+  it('should keep submission blocked when a persisted storage Secret is missing', async () => {
+    mockGetSecrets.mockImplementation((type: string) =>
+      type === 'storage'
+        ? Promise.resolve([])
+        : type === 'database'
+          ? Promise.resolve([
+              {
+                name: 'vector-db',
+                type: 'database',
+                data: { MILVUS_URI: '[REDACTED]' },
+                databaseProviders: ['milvus'],
+              },
+            ])
+          : Promise.resolve([]),
+    );
+    mockUsePipelineRunQuery.mockReturnValue({
+      data: createRun({
+        input_data_secret_name: 'missing-storage',
+        input_data_keys: ['documents/input.pdf'],
+        maas_secret_name: 'maas',
+        db_secret_name: 'vector-db',
+        generation_models: ['model-a'],
+        embedding_models: ['model-b'],
+      }),
+      isPending: false,
+      isError: false,
+      error: null,
+    });
+
+    renderPage();
+
+    expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(capturedProps.deferredSecretsReady).toBe(false);
+      expect(capturedProps.deferredSecretReadiness).toMatchObject({ storage: false });
+    });
+  });
+
   it('should warn when storage Secrets cannot be loaded for a legacy run', async () => {
     mockGetSecrets.mockImplementation((type: string) =>
       type === 'storage'

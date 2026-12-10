@@ -4,6 +4,7 @@ import type { MaaSSubscriptionsResponse } from '~/app/types';
 
 export function useMaaSSubscriptionsQuery(
   namespace: string,
+  refetchOnMount?: boolean | 'always',
 ): UseQueryResult<MaaSSubscriptionsResponse, Error> {
   return useQuery({
     enabled: Boolean(namespace),
@@ -11,5 +12,6 @@ export function useMaaSSubscriptionsQuery(
     queryFn: ({ signal }) => getMaaSSubscriptions('')(namespace)({ signal }),
     staleTime: 300_000,
     retry: 2,
+    refetchOnMount,
   });
 }

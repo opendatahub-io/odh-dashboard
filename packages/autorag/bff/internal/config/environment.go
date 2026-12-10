@@ -190,6 +190,10 @@ func (c EnvConfig) Validate() error {
 	if c.InsecureSkipVerify && !c.DevMode {
 		return fmt.Errorf("insecure-skip-verify can only be enabled in development mode")
 	}
+	// Production must never forward authenticated MaaS traffic over plaintext HTTP.
+	if !c.BFFMaaSTLSEnabled && !c.DevMode {
+		return fmt.Errorf("BFF MaaS TLS must be enabled outside development mode")
+	}
 	if strings.TrimSpace(c.BFFMaaSDevURL) != "" && !c.DevMode {
 		return fmt.Errorf("BFF MaaS dev URL can only be configured in development mode")
 	}

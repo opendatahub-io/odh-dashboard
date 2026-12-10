@@ -33,6 +33,20 @@ const getDatabaseProviders = (secret: SecretListItem): DatabaseProvider[] =>
 const isDatabaseSecretType = (type?: string): boolean =>
   type === 'database' || type === 'vector-db';
 
+const getSecretResolutionKey = (secret: SecretListItem, invalid: boolean): string =>
+  JSON.stringify({
+    name: secret.name,
+    uuid: secret.uuid,
+    type: secret.type,
+    displayName: secret.displayName,
+    description: secret.description,
+    invalid,
+    data: Object.entries(secret.data ?? {}).toSorted(([left], [right]) =>
+      left.localeCompare(right),
+    ),
+    databaseProviders: secret.databaseProviders,
+  });
+
 export type SecretSelectorProps = Omit<
   TypeaheadSelectProps,
   'selectOptions' | 'selected' | 'onSelect' | 'onChange'
@@ -194,7 +208,7 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
       return;
     }
     const missingKeys = validateSecretKeys(secret);
-    const selectionKey = `${secret.name}:${secret.uuid}:${missingKeys.length > 0}`;
+    const selectionKey = getSecretResolutionKey(secret, missingKeys.length > 0);
     if (resolvedSelectionRef.current === selectionKey) {
       return;
     }

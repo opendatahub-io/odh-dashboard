@@ -18,7 +18,8 @@ import (
 )
 
 func TestIntegration_PrincipalScopedSecretUsesResourceVersionGuard(t *testing.T) {
-	testEnv := &envtest.Environment{}
+	useExistingCluster := false
+	testEnv := &envtest.Environment{UseExistingCluster: &useExistingCluster}
 	cfg, err := testEnv.Start()
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -83,6 +84,8 @@ func TestIntegration_PrincipalScopedSecretUsesResourceVersionGuard(t *testing.T)
 
 	latest, err := service.GetSecret(ctx, namespace, secret.Name)
 	require.NoError(t, err)
+	require.Equal(t, "key-value-1", string(latest.Data["MAAS_API_KEY"]))
+	require.Equal(t, "true", latest.Annotations["race"])
 	_, err = corek8s.UpsertSecret(ctx, service, namespace, &v1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: secret.Name, Namespace: namespace},
 		Data:       map[string][]byte{"MAAS_API_KEY": []byte("current-write")},

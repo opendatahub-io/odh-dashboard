@@ -105,6 +105,41 @@ func TestK8sClientRejectsStaleResourceVersionPatches(t *testing.T) {
 	}
 }
 
+func TestK8sClientRejectsNumericResourceVersionPreconditions(t *testing.T) {
+	client := &K8sClient{}
+	ctx := context.Background()
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+	object := &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{"name": "config", "namespace": "ns"},
+		"data":     map[string]interface{}{"value": "initial"},
+	}}
+
+	_, err := client.CreateResource(ctx, gvr, "ns", object)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.PatchResource(
+		ctx,
+		gvr,
+		"ns",
+		"config",
+		types.MergePatchType,
+		[]byte(`{"metadata":{"resourceVersion":12},"data":{"value":"unsafe"}}`),
+	)
+	if err == nil {
+		t.Fatal("numeric resourceVersion precondition unexpectedly succeeded")
+	}
+
+	stored, err := client.GetResource(ctx, gvr, "ns", "config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, _, _ := unstructured.NestedString(stored.Object, "data", "value"); value != "initial" {
+		t.Fatalf("stored value = %q, want initial", value)
+	}
+}
+
 func TestK8sClientListsStoredResourcesAndAssignsFreshVersions(t *testing.T) {
 	client := &K8sClient{}
 	ctx := context.Background()

@@ -563,7 +563,7 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 			namespace,
 			principal,
 			key.ID,
-		) {
+		) && generatedSecretHasMaaSKeyRunway(latest) {
 			return &SubscriptionSecretRotation{
 				Namespace:        namespace,
 				SecretName:       secretName,
@@ -582,7 +582,11 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 				principal,
 			)
 			if reuseErr != nil {
-				return nil, reuseErr
+				return nil, fmt.Errorf(
+					"%w: unable to verify the installed generated MaaS Secret after an inconclusive write: %v",
+					ErrMaaSLifecycleRecoveryPending,
+					reuseErr,
+				)
 			}
 			if reusable {
 				return &SubscriptionSecretRotation{
@@ -612,6 +616,12 @@ func (r *SubscriptionMaaSService) PrepareSubscriptionSecret(
 		return nil, fmt.Errorf(
 			"%w: generated MaaS Secret write response did not preserve the requested credential fields",
 			ErrMaaSLifecycleRecoveryPending,
+		)
+	}
+	if !generatedSecretHasMaaSKeyRunway(stored) {
+		return nil, fmt.Errorf(
+			"%w: generated MaaS Secret no longer provides the required key runway",
+			ErrMaaSSubscriptionUnavailable,
 		)
 	}
 	return &SubscriptionSecretRotation{
@@ -705,6 +715,10 @@ func (r *SubscriptionMaaSService) generatedKeyIsActive(
 		for _, key := range keys {
 			if strings.TrimSpace(key.ID) == keyID &&
 				strings.EqualFold(strings.TrimSpace(key.Status), "active") {
+				if key.ExpirationDate != nil &&
+					!hasMaaSKeyRunway(key.ExpirationDate.UTC(), time.Now()) {
+					return true
+				}
 				active = true
 				return true
 			}
@@ -963,6 +977,11 @@ func generatedSecretMatches(
 			strings.TrimSpace(secretStringData(expected, "MAAS_API_KEY")) &&
 		secret.Annotations[maasExpiresAtAnnotation] ==
 			expected.Annotations[maasExpiresAtAnnotation]
+}
+
+func generatedSecretHasMaaSKeyRunway(secret *v1.Secret) bool {
+	expiresAt, ok := secretExpiry(secret)
+	return ok && hasMaaSKeyRunway(expiresAt, time.Now())
 }
 
 func secretStringData(secret *v1.Secret, key string) string {

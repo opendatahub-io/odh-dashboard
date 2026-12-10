@@ -927,6 +927,24 @@ func TestMaaSBFFClientRejectsOversizedValidJSONResponses(t *testing.T) {
 	assert.ErrorIs(t, err, ErrMaaSBFFInvalidResponse)
 }
 
+func TestMaaSBFFClientPreservesStatusForOversizedErrorResponses(t *testing.T) {
+	client := NewMaaSBFFClient(MaaSBFFClientConfig{
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusForbidden,
+				Body:       io.NopCloser(strings.NewReader(strings.Repeat("x", defaultMaaSBFFMaxBody+1))),
+				Header:     make(http.Header),
+			}, nil
+		})},
+	})
+
+	_, err := client.ListSubscriptions(bffClientTestContext())
+	var bffErr *MaaSBFFError
+	require.ErrorAs(t, err, &bffErr)
+	assert.Equal(t, http.StatusForbidden, bffErr.StatusCode)
+	assert.NotErrorIs(t, err, ErrMaaSBFFInvalidResponse)
+}
+
 func TestMaaSBFFClientClassifiesTransportFailures(t *testing.T) {
 	client := NewMaaSBFFClient(MaaSBFFClientConfig{
 		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {

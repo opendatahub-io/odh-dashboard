@@ -41,13 +41,9 @@ const getValidOrigin = (url: string): string | undefined => {
     ) {
       return undefined;
     }
+    // New manual connections must use the same HTTPS gateway-origin contract
+    // as AutoRAG model discovery; existing stored Secrets are not rewritten.
     if (parsed.protocol === 'https:') {
-      return parsed.origin;
-    }
-    if (
-      parsed.protocol === 'http:' &&
-      ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
-    ) {
       return parsed.origin;
     }
     return undefined;
@@ -152,8 +148,8 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
               <HelperText>
                 <HelperTextItem variant={showBaseUrlError ? 'error' : 'default'}>
                   {showBaseUrlError
-                    ? 'Enter the MaaS gateway origin without /maas-api, or an HTTP origin for localhost.'
-                    : 'Enter the MaaS gateway origin without /maas-api. HTTP is supported only for local development.'}
+                    ? 'Enter the HTTPS MaaS gateway origin without /maas-api.'
+                    : 'Enter the HTTPS MaaS gateway origin without /maas-api.'}
                 </HelperTextItem>
               </HelperText>
             </FormHelperText>

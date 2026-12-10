@@ -220,6 +220,12 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     () => (databaseSecretsQuery ?? []).filter((secret) => secret.databaseProviders?.length === 1),
     [databaseSecretsQuery],
   );
+  const persistedStorageSecretName =
+    typeof params?.input_data_secret_name === 'string' ? params.input_data_secret_name.trim() : '';
+  const restoredStorageSecretResolved =
+    isLegacyRun ||
+    !persistedStorageSecretName ||
+    Boolean(storageSecrets?.some((secret) => secret.name === persistedStorageSecretName));
   // User decision: connection requests begin only on step 2. Keep reconfigure submission disabled
   // until those deferred lookups have settled successfully so restored names are not treated as
   // verified connection selections while the lists are still loading.
@@ -228,6 +234,7 @@ function AutoragReconfigureLoader(): React.JSX.Element {
     !storageSecretsPending &&
     !storageSecretsFetching &&
     !storageSecretsError &&
+    restoredStorageSecretResolved &&
     (isLegacyRun ||
       hasPersistedSubscription ||
       (!maasSecretsPending && !maasSecretsFetching && !maasSecretsError)) &&
@@ -236,7 +243,10 @@ function AutoragReconfigureLoader(): React.JSX.Element {
   const deferredSecretReadiness: DeferredSecretReadiness = {
     storage:
       !shouldLoadSecrets ||
-      (!storageSecretsPending && !storageSecretsFetching && !storageSecretsError),
+      (!storageSecretsPending &&
+        !storageSecretsFetching &&
+        !storageSecretsError &&
+        restoredStorageSecretResolved),
     maas:
       !shouldLoadSecrets ||
       isLegacyRun ||

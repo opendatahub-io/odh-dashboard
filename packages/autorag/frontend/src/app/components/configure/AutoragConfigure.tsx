@@ -160,6 +160,9 @@ const isGeneratedMaaSSecret = <T extends { name: string }>(
   return generatedBy === 'autorag';
 };
 
+const maaSSourceIdentity = (source?: MaaSModelAccessSource): string | undefined =>
+  source ? `${source.kind}:${source.name}` : undefined;
+
 const getSelectedInputDataFile = (inputDataKey: string): ExplorerFile => {
   const lastSegment = inputDataKey.split('/').pop();
   const fileName = lastSegment || inputDataKey;
@@ -250,7 +253,10 @@ function AutoragConfigure({
   const { isSubmitting } = formState;
   const maasSecretName = form.watch('maas_secret_name');
   const maasSubscription = form.watch('maas_subscription');
-  const maasSubscriptionsQuery = useMaaSSubscriptionsQuery(namespace ?? '');
+  const maasSubscriptionsQuery = useMaaSSubscriptionsQuery(
+    namespace ?? '',
+    isReconfigure ? 'always' : undefined,
+  );
   const maasSecretsQuery = useSecretsQuery(namespace ?? '', 'maas');
   const subscriptionsLoading =
     Boolean(maasSubscriptionsQuery.isLoading) || Boolean(maasSubscriptionsQuery.isFetching);
@@ -261,7 +267,10 @@ function AutoragConfigure({
   const subscriptionAccessListReady =
     !maasSubscriptionsQuery.isLoading &&
     !maasSubscriptionsQuery.isError &&
-    Boolean(maasSubscriptionsQuery.data);
+    Boolean(maasSubscriptionsQuery.data) &&
+    // Reconfigure must verify a persisted subscription against an access list
+    // fetched after this mount; fresh cache data alone is not current authorization.
+    (!isReconfigure || maasSubscriptionsQuery.isFetchedAfterMount !== false);
   // Reconfigure model discovery waits for the access list relevant to the persisted source so a
   // missing or failed source never triggers a model request with unverified credentials, while an
   // independently usable manual connection remains available.
@@ -370,11 +379,17 @@ function AutoragConfigure({
     // If the tear sheet opens while a persisted source lookup is pending, the
     // preview starts empty. Once that settled lookup identifies an unavailable
     // source, surface the same source state without overwriting an explicit
-    // choice made inside the tear sheet.
-    if (isExperimentSettingsOpen && !maasPreviewSource && committedMaaSSource) {
-      setMaaSPreviewSource(committedMaaSSource);
+    // different choice made inside the tear sheet.
+    if (!isExperimentSettingsOpen || !committedMaaSSource) {
+      return;
     }
-  }, [committedMaaSSource, isExperimentSettingsOpen, maasPreviewSource]);
+    setMaaSPreviewSource((current) => {
+      if (!current || maaSSourceIdentity(current) === maaSSourceIdentity(committedMaaSSource)) {
+        return committedMaaSSource;
+      }
+      return current;
+    });
+  }, [committedMaaSSource, isExperimentSettingsOpen]);
   const sourceMatchesCommitted =
     Boolean(usableSourceForModels && committedMaaSSource) &&
     usableSourceForModels?.kind === committedMaaSSource?.kind &&

@@ -856,6 +856,49 @@ describe('AutoragConfigure', () => {
       });
     });
 
+    it('should not restore a cached subscription before a reconfigure refresh settles', async () => {
+      mockUseMaaSSubscriptionsQuery.mockReturnValue({
+        data: {
+          subscriptions: [
+            {
+              name: 'enterprise',
+              displayName: 'Enterprise',
+            },
+          ],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        isFetchedAfterMount: false,
+      } as unknown as ReturnType<typeof useMaaSSubscriptionsQuery>);
+      mockUseSecretsQuery.mockReturnValue({
+        data: [],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch: jest.fn().mockResolvedValue({ data: [] }),
+      } as unknown as ReturnType<typeof useSecretsQuery>);
+
+      renderWithInitialValues(
+        {
+          maas_subscription: 'enterprise',
+          input_data_secret_name: 'storage-secret',
+          input_data_bucket_name: 'bucket',
+          input_data_keys: ['documents/input.pdf'],
+          generation_models: ['available-generation'],
+          embedding_models: ['available-embedding'],
+        },
+        undefined,
+        true,
+      );
+
+      await waitFor(() => {
+        expect(mockUseMaaSModelsQuery).not.toHaveBeenCalledWith('test-namespace', {
+          subscription: 'enterprise',
+        });
+      });
+    });
+
     it('should reconcile later form changes against the same loaded MaaS result', async () => {
       mockUseSecretsQuery.mockReturnValue({
         data: [{ uuid: 'maas-secret', name: 'maas-secret', type: 'maas' }],
@@ -2233,7 +2276,7 @@ describe('AutoragConfigure', () => {
       );
 
       expect(screen.getByTestId('maas-models-loading')).toBeInTheDocument();
-      expect(screen.getByTestId('select-models-button')).toBeInTheDocument();
+      expect(screen.getByTestId('select-models-button')).toBeEnabled();
       expect(screen.queryByText('Selected models')).not.toBeInTheDocument();
     });
 

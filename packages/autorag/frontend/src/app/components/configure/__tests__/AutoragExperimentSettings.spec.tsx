@@ -280,12 +280,14 @@ describe('AutoragExperimentSettings', () => {
 
       await user.keyboard('{Escape}');
 
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: 'Model requirements' }),
+        ).not.toBeInTheDocument(),
+      );
       expect(
         screen.getByRole('dialog', { name: 'Select generation and embedding models' }),
       ).toBeInTheDocument();
-      expect(
-        screen.getByText('--enable-auto-tool-choice --tool-call-parser=<model_compatible_parser>'),
-      ).not.toBeVisible();
     });
 
     it('should return focus to the model access toggle when the source menu closes with Escape', async () => {
