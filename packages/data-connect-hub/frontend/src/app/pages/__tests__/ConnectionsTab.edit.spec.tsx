@@ -128,4 +128,51 @@ describe('ConnectionsTab edit integration', () => {
 
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
+
+  it('gives the edit wizard the refreshed connection name after a rename commits', async () => {
+    const user = userEvent.setup();
+    const view = render(
+      <MemoryRouter>
+        <ConnectionsTab namespace="test-project" />
+      </MemoryRouter>,
+      {
+        wrapper: ({ children }) => (
+          <TrackingProvider trackEvent={jest.fn()}>{children}</TrackingProvider>
+        ),
+      },
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Actions for warehouse' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    fireEvent.change(await screen.findByTestId('connection-name-input'), {
+      target: { value: 'warehouse-renamed' },
+    });
+
+    // A failed save committed the rename upstream and the list refreshed.
+    jest
+      .mocked(useConnections)
+      .mockReturnValue([
+        [{ ...connection, resource: { ...connection.resource, name: 'warehouse-renamed' } }],
+        true,
+        undefined,
+        jest.fn(),
+      ]);
+    view.rerender(
+      <MemoryRouter>
+        <ConnectionsTab namespace="test-project" />
+      </MemoryRouter>,
+    );
+
+    // The wizard now sees the connection's current name, so the form-name check is
+    // treated as already-current and the availability check stays disabled.
+    // ConnectionsTab also renders the create wizard, so check that the edit
+    // wizard (check-secret-names=false) was invoked with the current name and the
+    // check disabled rather than relying on the last call.
+    expect(jest.mocked(useConnectionNameAvailability)).toHaveBeenCalledWith(
+      'test-project',
+      'warehouse-renamed',
+      false,
+      false,
+    );
+  });
 });

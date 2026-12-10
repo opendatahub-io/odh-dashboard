@@ -562,6 +562,59 @@ func TestUpdateConnectionHandlerRestoresSecretWhenPatchFails(t *testing.T) {
 	require.Equal(t, []string{"version-1"}, client.restoreVersions)
 }
 
+func TestUpdateConnectionHandlerRestoresSecretWhenRejectionBodyUnreadable(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"metadata":{"id":"` + testConnectionID + `"},
+				"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
+				"status":{"state":"ready"}
+			}`))
+		case http.MethodPatch:
+			// A definitive rejection whose body cannot be fully read (truncated).
+			hijacker, ok := w.(http.Hijacker)
+			if !ok {
+				return
+			}
+			conn, buf, err := hijacker.Hijack()
+			if err != nil {
+				return
+			}
+			_, _ = buf.WriteString("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 1024\r\n\r\n{\"error\":")
+			_ = buf.Flush()
+			_ = conn.Close()
+		default:
+			http.Error(w, "unexpected method", http.StatusInternalServerError)
+		}
+	}))
+	defer upstream.Close()
+
+	client := &authorizationTestClient{
+		allowed:    true,
+		secretData: map[string]string{"URI": "postgres://old"},
+	}
+	app := &App{
+		repositories:            repositories.NewRepositories(),
+		config:                  config.EnvConfig{DataConnectHubAPIURL: upstream.URL},
+		logger:                  slog.Default(),
+		kubernetesClientFactory: &authorizationTestFactory{client: client},
+	}
+	response, request := requestWithIdentityAndBody(
+		t,
+		http.MethodPatch,
+		"/api/v1/connections/"+testConnectionID+"?namespace=test-project",
+		`{"name":"warehouse-renamed","credentials":{"URI":"postgres://new"}}`,
+	)
+
+	app.UpdateConnectionHandler(response, request, httprouter.Params{{Key: "id", Value: testConnectionID}})
+
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	require.Len(t, client.restoredSecrets, 1)
+	require.Equal(t, map[string]string{"URI": "postgres://old"}, client.restoredSecrets[0])
+}
+
 func TestUpdateConnectionHandlerSkipsRollbackWithoutSnapshot(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

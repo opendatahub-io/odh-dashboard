@@ -128,6 +128,16 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
   const [deleteTarget, setDeleteTarget] = React.useState<Connection>();
   const [editTarget, setEditTarget] = React.useState<Connection>();
   const [isCreateModalOpen, setIsCreateModalOpen] = React.useState(false);
+  // Pass the latest connection for the edit target so the wizard sees upstream
+  // changes (e.g. a rename committed by a failed save) after a refresh. The
+  // wizard keeps its own session baseline separately.
+  const editConnection = React.useMemo(
+    () =>
+      editTarget
+        ? (connections.find((item) => item.metadata.id === editTarget.metadata.id) ?? editTarget)
+        : undefined,
+    [connections, editTarget],
+  );
   const nameFilterTrackingTimerRef = React.useRef<number>();
   const [sortColumn, setSortColumn] = React.useState<'name' | 'type' | 'status'>('name');
   const [sortDirection, setSortDirection] = React.useState<'asc' | 'desc'>('asc');
@@ -729,7 +739,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
       <EditConnectionWizard
         isOpen={Boolean(editTarget)}
         namespace={namespace}
-        connection={editTarget}
+        connection={editConnection}
         onClose={() => setEditTarget(undefined)}
         onUpdate={async (data, selectedNamespace, connectionId) => {
           try {

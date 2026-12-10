@@ -255,36 +255,41 @@ func (c *HTTPClient) PATCH(url string, body io.Reader) ([]byte, error) {
 	}
 	defer response.Body.Close()
 
-	responseBody, err := readResponseBody(response.Body)
+	responseBody, readErr := readResponseBody(response.Body)
 	logUpstreamResp(c.logger, requestId, response, responseBody)
-	if err != nil {
-		return nil, fmt.Errorf("error reading response body: %w", err)
-	}
 
 	if response.StatusCode != http.StatusOK {
-		var errorResponse ErrorResponse
-		if err := json.Unmarshal(responseBody, &errorResponse); err != nil {
-			// If we can't unmarshal as JSON, create a generic error response with the raw body
-			c.logger.Warn("received non-JSON error response",
-				"request_id", requestId,
-				"status_code", response.StatusCode,
-				"content_type", response.Header.Get("Content-Type"),
-				"error_classification", "non_json_upstream_error")
-
-			errorResponse = ErrorResponse{
-				Code:    strconv.Itoa(response.StatusCode),
-				Message: "upstream service returned an error",
+		// Preserve the upstream status even when the body cannot be read (truncated
+		// or oversized). A rejection must stay a definitive HTTPError so callers do
+		// not mistake it for an ambiguous transport failure.
+		errorResponse := ErrorResponse{
+			Code:    strconv.Itoa(response.StatusCode),
+			Message: "upstream service returned an error",
+		}
+		if readErr == nil {
+			var parsed ErrorResponse
+			if err := json.Unmarshal(responseBody, &parsed); err != nil {
+				// If we can't unmarshal as JSON, keep the generic error response.
+				c.logger.Warn("received non-JSON error response",
+					"request_id", requestId,
+					"status_code", response.StatusCode,
+					"content_type", response.Header.Get("Content-Type"),
+					"error_classification", "non_json_upstream_error")
+			} else {
+				errorResponse = parsed
+				if errorResponse.Code == "" {
+					errorResponse.Code = strconv.Itoa(response.StatusCode)
+				}
 			}
 		}
-		httpError := &HTTPError{
+		return nil, &HTTPError{
 			StatusCode:    response.StatusCode,
 			ErrorResponse: errorResponse,
 		}
+	}
 
-		if httpError.Code == "" {
-			httpError.Code = strconv.Itoa(response.StatusCode)
-		}
-		return nil, httpError
+	if readErr != nil {
+		return nil, fmt.Errorf("error reading response body: %w", readErr)
 	}
 	return responseBody, nil
 }

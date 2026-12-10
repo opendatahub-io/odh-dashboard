@@ -76,6 +76,34 @@ func TestPATCHReportsConnectionAfterRequestSent(t *testing.T) {
 	require.True(t, transportErr.Connected, "a sent request must be treated as ambiguous")
 }
 
+func TestPATCHPreservesStatusWhenErrorBodyCannotBeRead(t *testing.T) {
+	// A definitive rejection whose body is truncated must still surface as an
+	// HTTPError with the upstream status, not an ambiguous read error.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hijacker, ok := w.(http.Hijacker)
+		if !ok {
+			return
+		}
+		conn, buf, err := hijacker.Hijack()
+		if err != nil {
+			return
+		}
+		_, _ = buf.WriteString("HTTP/1.1 400 Bad Request\nContent-Type: application/json\r\nContent-Length: 1024\r\n\r\n{\"error\":")
+		_ = buf.Flush()
+		_ = conn.Close()
+	}))
+	defer server.Close()
+
+	client, err := NewHTTPClient(slog.Default(), "", server.URL, nil, false, nil)
+	require.NoError(t, err)
+
+	_, err = client.PATCH("/api/v1alpha1/data/connections/x", strings.NewReader(`{}`))
+
+	var httpErr *HTTPError
+	require.ErrorAs(t, err, &httpErr)
+	require.Equal(t, http.StatusBadRequest, httpErr.StatusCode)
+}
+
 func TestReadResponseBodyAcceptsMaximumSize(t *testing.T) {
 	body, err := readResponseBody(strings.NewReader(strings.Repeat("a", maxResponseBodySize)))
 
