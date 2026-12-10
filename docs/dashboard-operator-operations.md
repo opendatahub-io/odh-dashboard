@@ -18,6 +18,14 @@ recreating them. It also repairs a drifted Service port list before apply when
 an associative-list key changes, preserving an allocated `nodePort`; resources
 annotated `opendatahub.io/managed: "false"` are not changed.
 
+On OpenShift, setting `opendatahub.io/managed: "true"` on the live core
+Dashboard Deployment (`odh-dashboard` or `rhods-dashboard`) restores its
+rendered resource requests, limits, and replica count. Before applying the
+manifest, the operator clears overrides for fields the manifest omits, such as
+an added CPU limit. The repair uses the observed Deployment resource version,
+so reconciliation retries if a concurrent edit changes the Deployment. With
+the annotation unset, the operator preserves resource and replica overrides.
+
 The cluster-scoped CR can own resources in more than one namespace. On CR
 deletion, or soft removal when a retained MaaS Portal no longer needs them, the
 controller explicitly removes labeled observability resources across namespaces,

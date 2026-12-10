@@ -7,8 +7,11 @@ import (
 	"strings"
 	"time"
 
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/json"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
@@ -73,6 +76,10 @@ func (r *DashboardReconciler) reconcileOpenShiftCore(ctx context.Context, dashbo
 		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithReason("ServicePortDriftRepairFailed"), conditions.WithError(err))
 		return nil, fmt.Errorf("failed to repair Service port drift: %w", err)
 	}
+	if err := r.revertCoreDeploymentDrift(ctx, allResources); err != nil {
+		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithError(err), conditions.WithReason("DeploymentDriftRepairFailed"))
+		return nil, fmt.Errorf("failed to repair Dashboard Deployment drift: %w", err)
+	}
 
 	deployer := deploy.NewDeployer(
 		deploy.WithFieldOwner(dashboardFieldOwner),
@@ -91,6 +98,58 @@ func (r *DashboardReconciler) reconcileOpenShiftCore(ctx context.Context, dashbo
 		return nil, fmt.Errorf("failed to clean up legacy builds-and-images RBAC: %w", err)
 	}
 	return &deferredCoreApplyResources{modelRegistryUploadConfigResources: uploadConfigResources}, nil
+}
+
+// revertCoreDeploymentDrift reclaims fields omitted from the manifest when an
+// administrator explicitly restores management.
+func (r *DashboardReconciler) revertCoreDeploymentDrift(ctx context.Context, rendered []unstructured.Unstructured) error {
+	for i := range rendered {
+		desired := &rendered[i]
+		if desired.GroupVersionKind() != deploymentGVK ||
+			(desired.GetName() != odhDashboardResourceName && desired.GetName() != rhoaiDashboardResourceName) {
+			continue
+		}
+
+		live := &unstructured.Unstructured{}
+		live.SetGroupVersionKind(deploymentGVK)
+		key := client.ObjectKeyFromObject(desired)
+		if err := r.apiReader().Get(ctx, key, live); err != nil {
+			if k8serrors.IsNotFound(err) {
+				continue
+			}
+			return fmt.Errorf("getting live Deployment %s: %w", key, err)
+		}
+		if live.GetAnnotations()[managedAnnotation] != "true" || !live.GetDeletionTimestamp().IsZero() {
+			continue
+		}
+		if err := deploy.RevertDeploymentDrift(ctx, deploymentDriftClient{Client: r.Client}, desired, live); err != nil {
+			return fmt.Errorf("reverting drift on Deployment %s: %w", key, err)
+		}
+	}
+	return nil
+}
+
+// deploymentDriftClient adds an optimistic lock to the shared helper's repair
+// patch so a concurrent opt-out or edit is reconciled from a fresh read.
+type deploymentDriftClient struct{ client.Client }
+
+func (c deploymentDriftClient) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+	data, err := patch.Data(obj)
+	if err != nil {
+		return err
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return fmt.Errorf("decoding Deployment drift patch: %w", err)
+	}
+	if err := unstructured.SetNestedField(fields, obj.GetResourceVersion(), "metadata", "resourceVersion"); err != nil {
+		return fmt.Errorf("setting Deployment drift patch resource version: %w", err)
+	}
+	data, err = json.Marshal(fields)
+	if err != nil {
+		return fmt.Errorf("encoding Deployment drift patch: %w", err)
+	}
+	return c.Client.Patch(ctx, obj, client.RawPatch(patch.Type(), data), opts...)
 }
 
 type openShiftFeatureState struct {
