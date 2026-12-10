@@ -137,6 +137,44 @@ describe('EditConnectionWizard', () => {
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('keeps save disabled when the connection refreshes with different properties', async () => {
+    const user = userEvent.setup();
+    const view = render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('heading', { name: 'Review' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+
+    // A background refresh replaces the connection (same id) with different
+    // properties while the wizard is open; that must not count as a user edit.
+    view.rerender(
+      <MemoryRouter>
+        <EditConnectionWizard
+          isOpen
+          namespace="test-project"
+          connection={{
+            ...connection,
+            resource: {
+              ...connection.resource,
+              properties: { region: 'us-east-1', bucket: 'refreshed' },
+            },
+          }}
+          onClose={jest.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('describes name conflicts as connection-only in edit mode', async () => {
     mockUseConnectionNameAvailability.mockReturnValue([
       { available: false, conflicts_with: ['connection'] },

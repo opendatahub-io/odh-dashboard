@@ -1156,9 +1156,12 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = (props) =>
     () => getConnectionTypeDefaults(selectedConnectionType),
     [selectedConnectionType],
   );
+  // Derive the baseline rows from the session baseline (baselineFormData), not the
+  // live initialFormData: a background refresh can replace the connection's
+  // properties while the wizard is open, and that must not look like a user edit.
   const baselinePropertyRows = React.useMemo(
-    () => createPropertyRows(initialFormData.properties),
-    [initialFormData],
+    () => createPropertyRows(baselineFormData.properties),
+    [baselineFormData],
   );
   const hasMissingCredentialDefaults = Object.keys(defaultCredentials).some(
     (name) => !(name in formData.credentials.properties),
