@@ -13,3 +13,5 @@ spec:
   subjects:
     # Set by createMaaSAuthPolicy from MAAS_OWNER_GROUPS (default: rhods-admins, rhods-users).
     groups: {{OWNER_GROUPS}}
+    # Optional direct user grants; defaults to an empty list.
+    users: {{OWNER_USERS}}
