@@ -224,6 +224,46 @@ class McpDeployModal {
   findLoadingSpinner(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findModal().find('[role="progressbar"]');
   }
+
+  findPrerequisites(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-prerequisites');
+  }
+
+  findPrerequisiteState(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-state`);
+  }
+
+  findPrerequisiteNote(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-note`);
+  }
+
+  findPrerequisiteDescription(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-description`);
+  }
+
+  findPrerequisiteDescriptionTooltip(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByRole('tooltip');
+  }
+
+  findPrerequisiteContentLink(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-view-content`);
+  }
+
+  findPrerequisiteContentPopover(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`mcp-deploy-prerequisite-${key}-content-popover`);
+  }
+
+  findPrerequisiteCommandLink(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-view-command`);
+  }
+
+  findPrerequisiteCommandPopover(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`mcp-deploy-prerequisite-${key}-popover`);
+  }
+
+  pressEscape(): void {
+    cy.get('body').type('{esc}');
+  }
 }
 
 class McpServerDetailsPage {
@@ -240,6 +280,14 @@ class McpServerDetailsPage {
 
   findBreadcrumbServerName(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('breadcrumb-server-name');
+  }
+
+  findNotFoundState(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('mcp-server-not-found');
+  }
+
+  findTooltip(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByRole('tooltip');
   }
 
   findGatewayDocsLink(): Cypress.Chainable<JQuery<HTMLElement>> {
