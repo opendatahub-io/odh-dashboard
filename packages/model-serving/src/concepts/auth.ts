@@ -8,7 +8,7 @@ import type {
   RoleBindingKind,
   ServiceAccountKind,
 } from '@odh-dashboard/k8s-core';
-import { KnownLabels } from '@odh-dashboard/k8s-core';
+import { KnownLabels, getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import {
   assembleSecretSA,
   createSecret,
@@ -35,6 +35,7 @@ import useFetch, {
 } from '@odh-dashboard/ui-core/hooks/useFetch';
 import { LABEL_SELECTOR_DASHBOARD_RESOURCE } from '@odh-dashboard/ui-core/utilities';
 import { useHostApiInfra } from '@odh-dashboard/plugin-core';
+import { isExistingResource } from './utils';
 import type { Deployment } from '../../extension-points';
 
 export type TokenAuthEntry = {
@@ -151,31 +152,83 @@ export const createRoleBindingIfMissing = async (
     return Promise.reject(e);
   });
 
+/**
+ * The saved secret under the display name its token has in the form. A secret that already shows
+ * that name is returned as it is, so one that has no display name annotation doesn't get one.
+ */
+const withTokenDisplayName = (savedSecret: SecretKind, tokenDisplayName: string): SecretKind => {
+  const displayName = tokenDisplayName.trim();
+  if (getDisplayNameFromK8sResource(savedSecret) === displayName) {
+    return savedSecret;
+  }
+  // e.g. `kept-secret` edited to `Kept Secret`: the same resource name, shown under a new name
+  return {
+    ...savedSecret,
+    metadata: {
+      ...savedSecret.metadata,
+      annotations: {
+        ...savedSecret.metadata.annotations,
+        'openshift.io/display-name': displayName,
+      },
+    },
+  };
+};
+
+/**
+ * The secret of each token. A token whose secret is saved (it has that secret's name, or is named
+ * so that it gets it) keeps the saved secret, so that it's replaced and not created again.
+ */
+export const assembleTokenSecrets = (
+  tokenAuthData: TokenAuthEntry[],
+  deployedModelName: string,
+  namespace: string,
+  savedSecrets?: SecretKind[],
+): SecretKind[] => {
+  const { serviceAccountName } = getTokenNames(deployedModelName, namespace);
+  return tokenAuthData.map((token) => {
+    const newSecret = assembleSecretSA(
+      token.displayName,
+      serviceAccountName,
+      namespace,
+      token.k8sName,
+    );
+    const savedSecret = savedSecrets?.find(
+      (secret) => secret.metadata.name === newSecret.metadata.name,
+    );
+    return savedSecret ? withTokenDisplayName(savedSecret, token.displayName) : newSecret;
+  });
+};
+
 export const createTokenSecrets = async (
-  tokenAuth: TokenAuthEntry[] | undefined,
+  tokenAuthData: TokenAuthEntry[] | undefined,
   deployedModelName: string,
   namespace: string,
   owner: K8sResourceCommon,
   existingSecrets?: SecretKind[],
   opts?: K8sAPIOptions,
 ): Promise<void> => {
-  if (tokenAuth === undefined) {
+  if (tokenAuthData === undefined) {
     return;
   }
 
-  const { serviceAccountName } = getTokenNames(deployedModelName, namespace);
+  const secrets = assembleTokenSecrets(
+    tokenAuthData,
+    deployedModelName,
+    namespace,
+    existingSecrets,
+  );
+  const secretNames = new Set(secrets.map((secret) => secret.metadata.name));
   const deletedSecrets =
     existingSecrets
       ?.map((secret) => secret.metadata.name)
-      .filter((token: string) => !tokenAuth.some((tokenEdit) => tokenEdit.k8sName === token)) || [];
+      .filter((name) => !secretNames.has(name)) ?? [];
 
   await Promise.all<SecretKind>(
-    tokenAuth.map((token) => {
-      const secretToken = addOwnerReference(
-        assembleSecretSA(token.displayName, serviceAccountName, namespace, token.k8sName),
-        owner,
-      );
-      return token.k8sName ? replaceSecret(secretToken, opts) : createSecret(secretToken, opts);
+    secrets.map((secret) => {
+      const secretToken = addOwnerReference(secret, owner);
+      return isExistingResource(secretToken)
+        ? replaceSecret(secretToken, opts)
+        : createSecret(secretToken, opts);
     }),
   );
 

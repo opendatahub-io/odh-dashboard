@@ -12,11 +12,14 @@ import { mockHardwareProfile } from '@odh-dashboard/hardware-profiles/__mocks__/
 import { useHardwareProfilesByFeatureVisibility } from '@odh-dashboard/hardware-profiles/pages/useHardwareProfilesByFeatureVisibility';
 import {
   ModelLocationType,
+  type InitialWizardFormData,
   type WizardFormData,
 } from '@odh-dashboard/model-serving/shared/types/form-data';
+import { setUpTokenAuth, type TokenAuthEntry } from '@odh-dashboard/model-serving/concepts/auth';
+import { mockCustomSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInferenceServiceK8sResource';
 import type { LLMdDeployment, LLMInferenceServiceKind } from '../../types';
-import { assembleLLMdDeployment } from '../deploy';
+import { assembleLLMdDeployment, deployLLMdDeployment } from '../deploy';
 import { extractHardwareProfileConfig } from '../hardware';
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
@@ -32,6 +35,21 @@ jest.mock('@odh-dashboard/hardware-profiles/shared/useResourceClaimTemplateNames
   useResourceClaimTemplateNames: jest.fn(),
 }));
 
+jest.mock('@odh-dashboard/model-serving/concepts/auth', () => ({
+  ...jest.requireActual('@odh-dashboard/model-serving/concepts/auth'),
+  setUpTokenAuth: jest.fn(),
+}));
+jest.mock('../../api/LLMInferenceService', () => ({
+  createLLMInferenceService: jest.fn((resource: unknown) => Promise.resolve(resource)),
+  updateLLMInferenceService: jest.fn((resource: unknown) => Promise.resolve(resource)),
+}));
+jest.mock('../../hfTokenSecret', () => ({
+  ...jest.requireActual('../../hfTokenSecret'),
+  resolveHfTokenSecretName: jest.fn(() => Promise.resolve(undefined)),
+  resolveHfTokenServiceAccountName: jest.fn(() => Promise.resolve(undefined)),
+}));
+
+const mockSetUpTokenAuth = jest.mocked(setUpTokenAuth);
 const mockUseDashboardNamespace = jest.mocked(useDashboardNamespace);
 const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseHardwareProfiles = jest.mocked(useHardwareProfilesByFeatureVisibility);
@@ -61,8 +79,11 @@ const draHardwareProfileConfig = (namespace = 'opendatahub'): HardwareProfileCon
 const wizardData = (
   hardwareProfile: HardwareProfileConfig,
   existingBinding?: HardwareProfileBinding,
+  tokenAuthentication: TokenAuthEntry[] = [],
+  initialData?: InitialWizardFormData,
 ) =>
   ({
+    initialData,
     state: {
       project: { projectName: 'test-project' },
       k8sNameDesc: {
@@ -81,7 +102,9 @@ const wizardData = (
       runtimeArgs: { data: undefined },
       environmentVariables: { data: undefined },
       modelAvailability: { data: undefined },
-      tokenAuthentication: { data: [] },
+      tokenAuthentication: { data: tokenAuthentication },
+      huggingFaceApiKey: { data: undefined },
+      canCreateRoleBindings: true,
       modelServer: { data: undefined },
       deploymentMethod: undefined,
     },
@@ -254,5 +277,136 @@ describe('assembleLLMdDeployment', () => {
       'opendatahub.io/hardware-profile-resource-version': '2000',
     });
     expect(model.spec.template?.containers?.[0].resources).toStrictEqual(draResources);
+  });
+
+  describe('token secrets', () => {
+    const savedSecret = mockCustomSecretK8sResource({
+      name: 'saved-secret',
+      namespace: 'test-project',
+      uid: 'uid-saved',
+      annotations: { 'openshift.io/display-name': 'Saved token' },
+      data: {},
+    });
+
+    it('should assemble the token secrets set in the form, a saved one as it is saved', () => {
+      const { authTokenSecrets } = assembleLLMdDeployment(
+        wizardData(
+          draHardwareProfileConfig(),
+          undefined,
+          [
+            { uuid: 'new', displayName: 'New token' },
+            { uuid: 'uid-saved', displayName: 'Saved token', k8sName: 'saved-secret' },
+          ],
+          { existingAuthTokens: [savedSecret] },
+        ),
+      );
+
+      expect(authTokenSecrets).toHaveLength(2);
+      // Named for the service account of the deployment, and not saved: no resource version
+      expect(authTokenSecrets?.[0].metadata).toStrictEqual({
+        name: 'new-token-test-llm-inference-service-sa',
+        namespace: 'test-project',
+        annotations: {
+          'kubernetes.io/service-account.name': 'test-llm-inference-service-sa',
+          'openshift.io/display-name': 'New token',
+        },
+        labels: { 'opendatahub.io/dashboard': 'true' },
+      });
+      expect(authTokenSecrets?.[1]).toBe(savedSecret);
+    });
+
+    it('should assemble no token secrets when token authentication is off', () => {
+      const { authTokenSecrets, model } = assembleLLMdDeployment(
+        wizardData(draHardwareProfileConfig(), undefined, [], {
+          existingAuthTokens: [savedSecret],
+        }),
+      );
+
+      expect(authTokenSecrets).toStrictEqual([]);
+      expect(model.metadata.annotations?.['security.opendatahub.io/enable-auth']).toBe('false');
+    });
+
+    it('should keep the token secrets when the field data is applied', () => {
+      const { authTokenSecrets } = assembleLLMdDeployment(
+        wizardData(draHardwareProfileConfig(), undefined, [
+          { uuid: 'new', displayName: 'New token' },
+        ]),
+        undefined,
+        (deployment) => structuredClone(deployment),
+      );
+
+      expect(authTokenSecrets?.map((secret) => secret.metadata.name)).toStrictEqual([
+        'new-token-test-llm-inference-service-sa',
+      ]);
+    });
+  });
+});
+
+describe('deployLLMdDeployment', () => {
+  const tokens: TokenAuthEntry[] = [{ uuid: 'new', displayName: 'New token' }];
+  const savedSecret = mockCustomSecretK8sResource({
+    name: 'saved-secret',
+    namespace: 'test-project',
+    uid: 'uid-saved',
+    annotations: { 'openshift.io/display-name': 'Saved token' },
+    data: {},
+  });
+  const model = mockLLMInferenceServiceK8sResource({ isExistingResource: false });
+
+  const deploy = ({
+    formTokens = tokens,
+    canCreateRoleBindings = true,
+  }: { formTokens?: TokenAuthEntry[]; canCreateRoleBindings?: boolean } = {}) => {
+    const { state } = wizardData(draHardwareProfileConfig(), undefined, formTokens);
+    return deployLLMdDeployment(
+      { ...state, canCreateRoleBindings },
+      {},
+      'test-project',
+      undefined,
+      model,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      false,
+      { existingAuthTokens: [savedSecret] },
+    );
+  };
+
+  /** The tokens that are set up, and whether their service account and role are too */
+  const expectTokensSetUp = (expectedTokens: TokenAuthEntry[]) => {
+    expect(mockSetUpTokenAuth).toHaveBeenCalledTimes(1);
+    expect(mockSetUpTokenAuth).toHaveBeenCalledWith(
+      expectedTokens,
+      model.metadata.name,
+      model.metadata.namespace,
+      expectedTokens.length > 0,
+      model,
+      'llminferenceservices',
+      [savedSecret],
+      { dryRun: false },
+    );
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('should set up the tokens of the form, with the saved secrets to compare against', async () => {
+    await deploy();
+
+    expectTokensSetUp(tokens);
+  });
+
+  it('should set up no tokens when the form has none, so the saved secrets are removed', async () => {
+    await deploy({ formTokens: [] });
+
+    expectTokensSetUp([]);
+  });
+
+  it('should not set up tokens when role bindings cannot be created', async () => {
+    await deploy({ canCreateRoleBindings: false });
+
+    expect(mockSetUpTokenAuth).not.toHaveBeenCalled();
   });
 });

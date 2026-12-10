@@ -45,8 +45,9 @@ type UseFormYamlResourcesResult = {
 };
 
 /**
- * Parses the editable model YAML and preserves the server from the last form snapshot.
- * Call reinitYamlFromResources when entering YAML mode to capture the current form resources.
+ * Parses the editable model YAML and preserves the server and the token secrets from the last
+ * form snapshot. Call reinitYamlFromResources when entering YAML mode to capture the current form
+ * resources.
  */
 type UseFormYamlResourcesOptions = {
   existingDeployment?: Deployment;
