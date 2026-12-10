@@ -1,17 +1,17 @@
 import type { TrackEvent, TrackEventOptions } from '@odh-dashboard/analytics/types';
 import { ModelDeploymentState } from '../types';
 
-export const DeploymentDiagnosticsEvent = {
-  EVENTS_TAB_SELECTED: 'Model Deploying Status Events Tab Selected',
-  LOGS_TAB_SELECTED: 'Model Deploying Status Logs Tab Selected',
-  EVENT_SEVERITY_FILTER_CHANGED: 'Model Serving Event Severity Filter Changed',
-  EVENT_AUTO_REFRESH_TOGGLED: 'Model Serving Event Auto-refresh Toggled',
-  LOG_SELECTOR_OPENED: 'Model Serving Log Selector Opened',
-  LOG_TARGET_CHANGED: 'Model Serving Log Target Changed',
-  LOG_INSTANCE_SELECTED: 'Model Serving Log Instance Selected',
-  LOG_REFRESH_CLICKED: 'Model Serving Log Refresh Clicked',
-  LOG_SNAPSHOT_DOWNLOAD_CLICKED: 'Model Serving Log Snapshot Download Clicked',
-} as const;
+export enum DeploymentDiagnosticsEvent {
+  EVENTS_TAB_SELECTED = 'Model Deploying Status Events Tab Selected',
+  LOGS_TAB_SELECTED = 'Model Deploying Status Logs Tab Selected',
+  EVENT_SEVERITY_FILTER_CHANGED = 'Model Serving Event Severity Filter Changed',
+  EVENT_AUTO_REFRESH_TOGGLED = 'Model Serving Event Auto-refresh Toggled',
+  LOG_SELECTOR_OPENED = 'Model Serving Log Selector Opened',
+  LOG_TARGET_CHANGED = 'Model Serving Log Target Changed',
+  LOG_INSTANCE_SELECTED = 'Model Serving Log Instance Selected',
+  LOG_REFRESH_CLICKED = 'Model Serving Log Refresh Clicked',
+  LOG_SNAPSHOT_DOWNLOAD_CLICKED = 'Model Serving Log Snapshot Download Clicked',
+}
 
 type TabProperties = {
   deploymentKind: 'InferenceService' | 'LLMInferenceService' | 'unknown';
