@@ -43,8 +43,12 @@ class DeploymentStatusModal {
     return this.findDeploymentEventAutoRefresh().closest('label');
   }
 
+  findDeploymentEventList() {
+    return this.findDeploymentStatusModal().findByTestId('deployment-event-list');
+  }
+
   findDeploymentEventRows() {
-    return this.findDeploymentStatusModal().find('[data-testid^="deployment-event-"]');
+    return this.findDeploymentEventList().findAllByRole('listitem');
   }
 
   findDeploymentEventRow(uid: string) {

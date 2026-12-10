@@ -115,7 +115,7 @@ const DeploymentEventsTabBody: React.FC<DeploymentEventsTabBodyProps> = ({
       )}
       {visibleRows.length > 0 && (
         <StackItem>
-          <List isPlain isBordered>
+          <List isPlain isBordered data-testid="deployment-event-list">
             {visibleRows.map((row) => (
               <ListItem key={row.uid} data-testid={`deployment-event-${row.uid}`}>
                 <Flex alignItems={{ default: 'alignItemsCenter' }}>
