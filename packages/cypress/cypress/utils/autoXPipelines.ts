@@ -4,6 +4,7 @@ import { assertAutoXDspaCABundleReference, createAutoXDspaCABundle } from './oc_
 import { createDSPASecret, createDSPA } from './oc_commands/dspa';
 import { AWS_BUCKETS, parseS3Endpoint } from './s3Buckets';
 import { createAndVerifyProject, createCleanProject } from './projectChecker';
+import { createAutoXProject } from './oc_commands/autoXProject';
 import type {
   CommandLineResult,
   DataConnectionReplacements,
@@ -71,10 +72,15 @@ export const provisionProjectForAutoX = (
 
   // RHAI-59341: keep the CA bundle in the shared AutoX path so AutoML and AutoRAG
   // receive identical TLS trust configuration, with project deletion owning cleanup.
-  const projectCreation =
-    options.replaceExistingProject === false
-      ? createAndVerifyProject(projectName, undefined, options.onProjectCreated)
-      : createCleanProject(projectName, undefined, options.onProjectCreated);
+  const projectCreation = options.onProjectCreated
+    ? createAutoXProject(
+        projectName,
+        options.replaceExistingProject !== false,
+        options.onProjectCreated,
+      )
+    : options.replaceExistingProject === false
+    ? createAndVerifyProject(projectName)
+    : createCleanProject(projectName);
   return projectCreation
     .then(() => createAutoXDspaCABundle(projectName))
     .then(() => createDataConnection(dataConnectionReplacements))

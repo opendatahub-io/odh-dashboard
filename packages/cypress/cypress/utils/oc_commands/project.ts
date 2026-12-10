@@ -8,13 +8,11 @@ import { maskSensitiveInfo } from '../maskSensitiveInfo';
  *
  * @param projectName Project Name
  * @param displayName Project Display Name
- * @param onProjectCreated Called after oc new-project succeeds, before readiness checks
  * @returns Result Object of the operation
  */
 export const createOpenShiftProject = (
   projectName: string,
   displayName?: string,
-  onProjectCreated?: () => void,
 ): Cypress.Chainable<CommandLineResult> => {
   const ocCommand = displayName
     ? `oc new-project ${projectName} --display-name='${displayName}'`
@@ -27,7 +25,6 @@ export const createOpenShiftProject = (
                 stderr: ${result.stderr}`);
       throw new Error(`Command failed with code ${result.exitCode}`);
     }
-    onProjectCreated?.();
     // Wait until the namespace is patchable, then require the dashboard label
     // and Active phase so the A.I. projects filter can see it.
     return waitForNamespace(projectName, 30, 1000).then(() => {
