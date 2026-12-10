@@ -1270,6 +1270,7 @@ function AutoragLeaderboard({
                   return (
                     <Th
                       key={col.id}
+                      modifier="wrap"
                       sort={getSortParams(col.id)}
                       info={getHeaderInfoProps(col)}
                       data-testid={getHeaderTestId(col)}
