@@ -78,3 +78,18 @@ func TestOperatorClusterRBACMatchesRenderedOperands(t *testing.T) {
 		assert.Equal(t, expected, actual, "cluster RBAC grants for %s", resource)
 	}
 }
+
+func TestDashboardClusterRBACNameRecognizesRHAIIBundle(t *testing.T) {
+	manifests := filepath.Join("..", "..", "..", "manifests", "distributions", "rhaii")
+	rendered, err := kustomize.NewEngine().Render(manifests, kustomize.WithNamespace("dashboard-test"))
+	require.NoError(t, err)
+
+	for _, obj := range rendered {
+		if obj.GetAPIVersion() != rbacv1.SchemeGroupVersion.String() ||
+			(obj.GetKind() != "ClusterRole" && obj.GetKind() != "ClusterRoleBinding") {
+			continue
+		}
+		assert.True(t, dashboardClusterRBACName(obj.GetKind(), obj.GetName()),
+			"core teardown must recognize %s %s", obj.GetKind(), obj.GetName())
+	}
+}

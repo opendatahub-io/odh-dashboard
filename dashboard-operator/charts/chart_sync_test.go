@@ -10,7 +10,10 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/yaml"
+
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/render/kustomize"
 )
 
 func TestDashboardChartCRDInSync(t *testing.T) {
@@ -407,6 +410,48 @@ func TestDashboardChartXKSCertificateRBACIsNamespaceAndNameScoped(t *testing.T) 
 	}
 	if strings.Contains(defaultOutput, "xks-certificate") || strings.Contains(defaultOutput, "rhaii-dashboard-access") {
 		t.Fatal("default chart must not render XKS-only RBAC")
+	}
+}
+
+func TestDashboardChartXKSClusterRBACMatchesRenderedRHAIIBundle(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+
+	output, err := renderChartTemplate(filepath.Join("..", "charts", "dashboard"), "--set", "xks.enabled=true")
+	if err != nil {
+		t.Fatalf("render XKS chart: %v", err)
+	}
+	chartRules, err := findChartClusterRoleRules(output)
+	if err != nil {
+		t.Fatalf("render XKS ClusterRole: %v", err)
+	}
+
+	expected := map[string]sets.Set[string]{"clusterroles": sets.New[string](), "clusterrolebindings": sets.New[string]()}
+	kindToResource := map[string]string{"ClusterRole": "clusterroles", "ClusterRoleBinding": "clusterrolebindings"}
+	rendered, err := kustomize.NewEngine().Render(filepath.Join("..", "..", "manifests", "distributions", "rhaii"), kustomize.WithNamespace("dashboard-test"))
+	if err != nil {
+		t.Fatalf("render RHAII bundle: %v", err)
+	}
+	for _, obj := range rendered {
+		if resource, ok := kindToResource[obj.GetKind()]; ok && obj.GetAPIVersion() == rbacv1.SchemeGroupVersion.String() {
+			expected[resource].Insert(obj.GetName())
+		}
+	}
+
+	actual := map[string]sets.Set[string]{"clusterroles": sets.New[string](), "clusterrolebindings": sets.New[string]()}
+	for _, rule := range chartRules {
+		for resource := range actual {
+			if stringSliceContains(rule.APIGroups, rbacv1.GroupName) && stringSliceContains(rule.Resources, resource) &&
+				stringSliceContains(rule.Verbs, "create") && stringSliceContains(rule.Verbs, "patch") && stringSliceContains(rule.Verbs, "delete") {
+				actual[resource].Insert(rule.ResourceNames...)
+			}
+		}
+	}
+	for resource := range expected {
+		if !expected[resource].Equal(actual[resource].Intersection(expected[resource])) {
+			t.Errorf("XKS %s missing lifecycle permissions: expected %v, got %v", resource, expected[resource], actual[resource])
+		}
 	}
 }
 
