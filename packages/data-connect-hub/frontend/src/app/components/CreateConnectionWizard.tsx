@@ -1133,7 +1133,14 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = (props) =>
   const hasSingleConnectionType = hasConnectionTypesReady && connectionTypes.length === 1;
   const hasSelectedConnectionType = hasConnectionTypesReady && Boolean(selectedConnectionType);
   const isNameValid = isValidConnectionName(formData.name);
-  const isKeepingExistingName = isEditing && formData.name === initialFormData.name;
+  // Skip the availability check when the form name is the session baseline name
+  // (no rename in this session) or already matches the current connection name
+  // (e.g. a failed save renamed it upstream). A background refresh can change
+  // initialFormData.name while the form keeps its opening value, so comparing
+  // against the baseline avoids checking a name the user never changed.
+  const isKeepingExistingName =
+    isEditing &&
+    (formData.name === baselineFormData.name || formData.name === initialFormData.name);
   const [nameAvailability, nameAvailabilityLoaded, nameAvailabilityError] =
     useConnectionNameAvailability(
       selectedNamespace,

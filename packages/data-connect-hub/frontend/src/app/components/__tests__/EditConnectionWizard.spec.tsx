@@ -175,6 +175,78 @@ describe('EditConnectionWizard', () => {
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('skips name checking when a refresh changes the connection name but the form name is unchanged', async () => {
+    const view = render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    // A failed save refreshed the connection under a new name while the form still
+    // shows the opening name (the session baseline), so no rename happened here.
+    view.rerender(
+      <MemoryRouter>
+        <EditConnectionWizard
+          isOpen
+          namespace="test-project"
+          connection={{
+            ...connection,
+            resource: { ...connection.resource, name: 'renamed-upstream' },
+          }}
+          onClose={jest.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(mockUseConnectionNameAvailability).toHaveBeenLastCalledWith(
+      'test-project',
+      'warehouse',
+      false,
+      false,
+    );
+  });
+
+  it('skips name checking when the form name matches the already-renamed connection', async () => {
+    const view = render(
+      <EditConnectionWizard
+        isOpen
+        namespace="test-project"
+        connection={connection}
+        onClose={jest.fn()}
+      />,
+    );
+
+    fireEvent.change(await screen.findByTestId('connection-name-input'), {
+      target: { value: 'warehouse-renamed' },
+    });
+
+    // The failed save already renamed the connection upstream; the form now matches
+    // the connection's current name, so it is not a rename and must not be checked.
+    view.rerender(
+      <MemoryRouter>
+        <EditConnectionWizard
+          isOpen
+          namespace="test-project"
+          connection={{
+            ...connection,
+            resource: { ...connection.resource, name: 'warehouse-renamed' },
+          }}
+          onClose={jest.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(mockUseConnectionNameAvailability).toHaveBeenLastCalledWith(
+      'test-project',
+      'warehouse-renamed',
+      false,
+      false,
+    );
+  });
+
   it('describes name conflicts as connection-only in edit mode', async () => {
     mockUseConnectionNameAvailability.mockReturnValue([
       { available: false, conflicts_with: ['connection'] },
