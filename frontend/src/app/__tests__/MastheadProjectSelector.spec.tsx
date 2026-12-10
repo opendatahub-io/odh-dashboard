@@ -186,6 +186,30 @@ describe('MastheadProjectSelector', () => {
     expect(success).toHaveBeenCalledTimes(1);
   });
 
+  it('should not reopen a completed review after its project becomes active without selection', () => {
+    jest.mocked(useAccessReview).mockReturnValue([true, true]);
+    const existingProject = { name: 'existing-project' };
+    const createdProject = { name: 'new-project', displayName: 'New Project' };
+    setWorkingProjects([existingProject], existingProject);
+    const { rerender } = render(<MastheadProjectSelector />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish creating project' }));
+    setWorkingProjects([existingProject, createdProject], existingProject);
+    rerender(<MastheadProjectSelector />);
+    expect(screen.getByTestId('project-to-review')).toHaveTextContent('new-project');
+
+    setWorkingProjects([existingProject, createdProject], createdProject);
+    rerender(<MastheadProjectSelector />);
+    expect(screen.getByTestId('project-to-review')).toBeEmptyDOMElement();
+
+    setWorkingProjects([existingProject, createdProject], existingProject);
+    rerender(<MastheadProjectSelector />);
+    expect(screen.getByTestId('project-to-review')).toBeEmptyDOMElement();
+    expect(success).toHaveBeenCalledTimes(1);
+    expect(info).not.toHaveBeenCalled();
+  });
+
   it('should not notify when selecting the current working project', () => {
     const project = { name: 'project-x', displayName: 'Project X' };
     setWorkingProjects([project], project);

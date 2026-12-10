@@ -22,9 +22,7 @@ class AppChrome {
   }
 
   findCreateProjectButton() {
-    return cy
-      .findByRole('dialog', { name: 'Project selector' })
-      .findByRole('button', { name: 'Create project' });
+    return cy.findByRole('dialog', { name: 'Project selector' }).findByTestId('create-project');
   }
 
   findNavToggle() {

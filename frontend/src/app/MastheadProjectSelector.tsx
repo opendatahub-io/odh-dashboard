@@ -32,6 +32,12 @@ const MastheadProjectSelector: React.FC = () => {
   );
 
   React.useEffect(() => {
+    if (pendingProjectName && pendingProjectName === activeProject?.name) {
+      setPendingProjectName(null);
+    }
+  }, [pendingProjectName, activeProject?.name]);
+
+  React.useEffect(() => {
     if (!pendingNotificationProjectName) {
       return;
     }
@@ -40,9 +46,6 @@ const MastheadProjectSelector: React.FC = () => {
     );
     if (createdProject) {
       setPendingNotificationProjectName(null);
-      if (createdProject.name === activeProject?.name) {
-        setPendingProjectName(null);
-      }
       notification.success(
         'Project created',
         <>
@@ -51,7 +54,7 @@ const MastheadProjectSelector: React.FC = () => {
         </>,
       );
     }
-  }, [pendingNotificationProjectName, workingProjects, activeProject?.name, notification]);
+  }, [pendingNotificationProjectName, workingProjects, notification]);
 
   return (
     <>
