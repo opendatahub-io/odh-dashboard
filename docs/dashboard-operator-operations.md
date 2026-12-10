@@ -180,13 +180,20 @@ the manager's `APPLICATIONS_NAMESPACE` to a literal value and remove its
 `valueFrom`. List `config/secret-rbac/applications-wiring` after
 `config/secret-rbac/wiring` so the grants follow the configured namespace.
 
-For platform-managed ODH and RHOAI rollouts, land the [platform Secret RBAC
-change](https://github.com/opendatahub-io/opendatahub-operator/pull/4378) before
-taking the Dashboard chart and image with narrowed permissions. The platform
-operator provisions its own Roles and RoleBindings for consented DSC targets
-before publishing those targets to the Dashboard CR. It also reconciles
-target changes and consent withdrawal. The Dashboard chart supplies the
-applications namespace grant.
+For platform-managed ODH and RHOAI, the Dashboard module handler must pass
+the configured DSC target namespaces as `notebooksNamespace` and
+`modelRegistryNamespace`. The chart owns the applications and target Roles
+and RoleBindings. The operator gets `create`, `get`, and `update` for Secrets
+in the notebooks target and `create`, `delete`, `get`, `list`, and `patch`
+in the model-registry target.
+
+On upgrades, the platform installer must apply and verify the scoped operator
+grants before applying the chart's narrowed ClusterRole. The grants can be
+rendered separately with `helm template --show-only templates/operator-secret-rbac.yaml`
+using the same release name, namespace, and values as the full chart. Follow
+with the matching chart and operator image. The platform installer tracks
+the rendered grants so it can remove stale grants when the configured targets
+change.
 
 If Kubernetes denies target RBAC reconciliation, inspect the Dashboard
 `Ready=False` condition with reason `NamespacedRBACFailed`. Its message names

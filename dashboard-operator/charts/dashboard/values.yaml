@@ -16,10 +16,10 @@ namespace: opendatahub
 # XKS runs the controller and its dashboard workload in separate namespaces.
 applicationsNamespace: ""
 
-# Namespaces where the operator must manage Secrets. The applications namespace
-# is always included; the optional target namespaces let the installer
-# pre-provision the operator's narrowly scoped Secret Roles before the
-# controller reconciles notebooks or model-registry grants.
+# Optional Workbenches and model-registry namespaces. Use the same values as
+# the Dashboard spec. The platform installer supplies these from the DSC.
+# On upgrades, the operator-secret-rbac.yaml template can be rendered on its
+# own to stage scoped grants before applying the narrowed ClusterRole.
 notebooksNamespace: ""
 modelRegistryNamespace: ""
 

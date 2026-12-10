@@ -14,6 +14,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/kustomize/api/krusty"
@@ -355,98 +356,38 @@ func TestDashboardChartOperatorSecretRoles(t *testing.T) {
 		t.Skip("helm not installed")
 	}
 
-	chartDir := filepath.Join("..", "charts", "dashboard")
-	output, err := renderChartTemplate(
-		chartDir,
-		"--namespace", "opendatahub",
-		"--set", "notebooksNamespace=notebooks",
-		"--set", "modelRegistryNamespace=model-registry",
-	)
-	if err != nil {
-		t.Fatalf("render chart: %v", err)
-	}
+	chart := filepath.Join("..", "charts", "dashboard")
+	output, err := renderChartTemplate(chart,
+		"--set", "namePrefix=", "--set", "namespace=platform-applications",
+		"--set", "notebooksNamespace=target-notebooks",
+		"--set", "modelRegistryNamespace=target-registry")
+	require.NoError(t, err)
+	assertInstallerSecretRBAC(t, []byte(output), "", "platform-applications", map[string]string{
+		"applications": "platform-applications", "notebooks": "target-notebooks", "model-registry": "target-registry",
+	}, true)
 
-	wantedRoleNamespaces := map[string]bool{
-		"opendatahub":    false,
-		"notebooks":      false,
-		"model-registry": false,
+	// The platform can stage the scoped operator grants without applying the
+	// narrowed ClusterRole, workload, or other chart resources.
+	output, err = renderChartTemplate(chart,
+		"--set", "namePrefix=", "--set", "namespace=platform-applications",
+		"--set", "notebooksNamespace=replacement-notebooks",
+		"--show-only", "templates/operator-secret-rbac.yaml")
+	require.NoError(t, err)
+	expected := map[string]string{
+		"Role/dashboard-operator-applications-secret-role":               "platform-applications",
+		"RoleBinding/dashboard-operator-applications-secret-rolebinding": "platform-applications",
+		"Role/dashboard-operator-notebooks-secret-role":                  "replacement-notebooks",
+		"RoleBinding/dashboard-operator-notebooks-secret-rolebinding":    "replacement-notebooks",
 	}
-	wantedBindingNamespaces := map[string]bool{
-		"opendatahub":    false,
-		"notebooks":      false,
-		"model-registry": false,
-	}
-	roleNameByNamespace := map[string]string{
-		"opendatahub":    "odh-dashboard-operator-applications-secret-role",
-		"notebooks":      "odh-dashboard-operator-notebooks-secret-role",
-		"model-registry": "odh-dashboard-operator-model-registry-secret-role",
-	}
-	bindingNameByNamespace := map[string]string{
-		"opendatahub":    "odh-dashboard-operator-applications-secret-rolebinding",
-		"notebooks":      "odh-dashboard-operator-notebooks-secret-rolebinding",
-		"model-registry": "odh-dashboard-operator-model-registry-secret-rolebinding",
-	}
+	actual := map[string]string{}
 	for _, doc := range strings.Split(output, "---") {
-		doc = strings.TrimSpace(doc)
-		if doc == "" {
-			continue
-		}
-
-		if strings.Contains(doc, "\nkind: Role\n") {
-			var role rbacv1.Role
-			if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
-				t.Fatalf("parse chart Role: %v", err)
-			}
-			if role.Name != roleNameByNamespace[role.Namespace] {
-				continue
-			}
-			if _, ok := wantedRoleNamespaces[role.Namespace]; !ok {
-				continue
-			}
-			if len(role.Rules) != 1 ||
-				!stringSliceEqual(role.Rules[0].APIGroups, []string{""}) ||
-				!stringSliceEqual(role.Rules[0].Resources, []string{"secrets"}) ||
-				!stringSliceEqual(role.Rules[0].Verbs, []string{"get", "list", "create", "update", "patch", "delete"}) {
-				t.Fatalf("unexpected operator Secret Role rules in %s: %+v", role.Namespace, role.Rules)
-			}
-			wantedRoleNamespaces[role.Namespace] = true
-			continue
-		}
-
-		if strings.Contains(doc, "\nkind: RoleBinding\n") {
-			var binding rbacv1.RoleBinding
-			if err := yaml.Unmarshal([]byte(doc), &binding); err != nil {
-				t.Fatalf("parse chart RoleBinding: %v", err)
-			}
-			if binding.Name != bindingNameByNamespace[binding.Namespace] {
-				continue
-			}
-			if _, ok := wantedBindingNamespaces[binding.Namespace]; !ok {
-				continue
-			}
-			if binding.RoleRef.Kind != "Role" || binding.RoleRef.Name != roleNameByNamespace[binding.Namespace] {
-				t.Fatalf("unexpected operator Secret RoleBinding roleRef: %+v", binding.RoleRef)
-			}
-			if len(binding.Subjects) != 1 ||
-				binding.Subjects[0].Kind != "ServiceAccount" ||
-				binding.Subjects[0].Name != "odh-dashboard-operator" ||
-				binding.Subjects[0].Namespace != "opendatahub" {
-				t.Fatalf("unexpected operator Secret RoleBinding subject: %+v", binding.Subjects)
-			}
-			wantedBindingNamespaces[binding.Namespace] = true
+		var resource unstructured.Unstructured
+		require.NoError(t, yaml.Unmarshal([]byte(doc), &resource))
+		if resource.GetKind() != "" {
+			actual[resource.GetKind()+"/"+resource.GetName()] = resource.GetNamespace()
 		}
 	}
-
-	for namespace, found := range wantedRoleNamespaces {
-		if !found {
-			t.Fatalf("expected chart to install operator Secret Role in namespace %q", namespace)
-		}
-	}
-	for namespace, found := range wantedBindingNamespaces {
-		if !found {
-			t.Fatalf("expected chart to install operator Secret RoleBinding in namespace %q", namespace)
-		}
-	}
+	assert.Equal(t, expected, actual)
 }
 
 func TestDashboardChartInstallerSecretRBAC(t *testing.T) {
@@ -542,6 +483,11 @@ func assertInstallerSecretRBAC(t *testing.T, data []byte, prefix, operatorNS str
 		}
 	}
 
+	operatorVerbs := map[string][]string{
+		"applications":   {"get", "list", "create", "update", "patch", "delete"},
+		"notebooks":      {"create", "get", "update"},
+		"model-registry": {"create", "delete", "get", "list", "patch"},
+	}
 	operator := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: prefix + "dashboard-operator", Namespace: operatorNS}
 	for _, scope := range []string{"applications", "notebooks", "model-registry"} {
 		roleName := operator.Name + "-" + scope + "-secret-role"
@@ -553,14 +499,21 @@ func assertInstallerSecretRBAC(t *testing.T, data []byte, prefix, operatorNS str
 			continue
 		}
 		assert.Equal(t, namespace, roleByName[roleName].Namespace, roleName)
+		assert.Equal(t, []rbacv1.PolicyRule{{
+			APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: operatorVerbs[scope],
+		}}, roleByName[roleName].Rules, roleName)
 		binding := bindingByName[bindingName]
 		assert.Equal(t, namespace, binding.Namespace, bindingName)
 		assert.Equal(t, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: roleName}, binding.RoleRef)
 		assert.Equal(t, []rbacv1.Subject{operator}, binding.Subjects)
 	}
 
+	modulePrefix := prefix
+	if expectChartLabels {
+		modulePrefix = "odh-"
+	}
 	for module, rules := range moduleRules {
-		name := prefix + "dashboard-" + module + "-secrets"
+		name := modulePrefix + "dashboard-" + module + "-secrets"
 		assert.True(t, rulesEqual(rules, clusterRoleByName[name].Rules), "%s rules: %+v", name, clusterRoleByName[name].Rules)
 		binding := clusterBindingByName[name]
 		if expectChartLabels {
@@ -685,7 +638,7 @@ func TestDashboardChartXKSClusterRBACMatchesRenderedRHAIIBundle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render XKS chart: %v", err)
 	}
-	xksRules, err := findChartClusterRoleRules(output)
+	xksRules, err := findChartClusterRoleRules(output, "odh-dashboard-operator-role")
 	if err != nil {
 		t.Fatalf("render XKS ClusterRole: %v", err)
 	}
@@ -693,7 +646,7 @@ func TestDashboardChartXKSClusterRBACMatchesRenderedRHAIIBundle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render default chart: %v", err)
 	}
-	defaultRules, err := findChartClusterRoleRules(defaultOutput)
+	defaultRules, err := findChartClusterRoleRules(defaultOutput, "odh-dashboard-operator-role")
 	if err != nil {
 		t.Fatalf("render default ClusterRole: %v", err)
 	}
