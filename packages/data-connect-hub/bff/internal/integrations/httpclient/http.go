@@ -58,6 +58,20 @@ func (e *TransportError) Error() string { return e.Err.Error() }
 
 func (e *TransportError) Unwrap() error { return e.Err }
 
+// requestWriteTrace records whether the HTTP request was fully written to the
+// connection. WroteRequest also fires when the write fails (with a non-nil Err),
+// so only a nil error marks the request as written. This keeps transport
+// failures that never sent the request distinguishable from ambiguous ones.
+func requestWriteTrace(requestWritten *atomic.Bool) *httptrace.ClientTrace {
+	return &httptrace.ClientTrace{
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				requestWritten.Store(true)
+			}
+		},
+	}
+}
+
 const maxResponseBodySize = 10 << 20
 
 func (e *HTTPError) Error() string {
@@ -231,12 +245,7 @@ func (c *HTTPClient) PATCH(url string, body io.Reader) ([]byte, error) {
 	logUpstreamReq(c.logger, requestId, req)
 
 	var requestWritten atomic.Bool
-	trace := &httptrace.ClientTrace{
-		WroteRequest: func(httptrace.WroteRequestInfo) {
-			requestWritten.Store(true)
-		},
-	}
-	req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), requestWriteTrace(&requestWritten)))
 
 	response, err := c.client.Do(req)
 	if err != nil {

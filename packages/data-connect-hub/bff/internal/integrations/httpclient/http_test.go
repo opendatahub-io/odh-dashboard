@@ -1,10 +1,13 @@
 package integrations
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -19,6 +22,18 @@ func TestNewHTTPClientWithTransportReusesSharedTransport(t *testing.T) {
 
 	require.Same(t, shared, first.(*HTTPClient).client.Transport)
 	require.Same(t, shared, second.(*HTTPClient).client.Transport)
+}
+
+func TestRequestWriteTraceOnlyMarksSuccessfulWrites(t *testing.T) {
+	var written atomic.Bool
+	trace := requestWriteTrace(&written)
+
+	// A failed write fires the hook with an error and must not be treated as sent.
+	trace.WroteRequest(httptrace.WroteRequestInfo{Err: errors.New("write failed")})
+	require.False(t, written.Load())
+
+	trace.WroteRequest(httptrace.WroteRequestInfo{})
+	require.True(t, written.Load())
 }
 
 func TestReadResponseBodyAcceptsMaximumSize(t *testing.T) {
