@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -39,7 +40,10 @@ func TestIntegration_FinalizerRetriesPartialCleanup(t *testing.T) {
 	config := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: "finalizer-test-config", Namespace: integrationNamespace, Labels: managed},
 	}
-	for _, object := range []client.Object{stuck, healthy, config} {
+	policy := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "dashboard-perses-access", Namespace: integrationNamespace, Labels: managed},
+	}
+	for _, object := range []client.Object{stuck, healthy, config, policy} {
 		require.NoError(t, admin.Create(ctx, object))
 		t.Cleanup(func() { deleteIgnoreNotFound(t, object) })
 	}
@@ -48,7 +52,7 @@ func TestIntegration_FinalizerRetriesPartialCleanup(t *testing.T) {
 		Rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{v1alpha1.GroupVersion.Group}, Resources: []string{"dashboards"}, Verbs: []string{"get", "patch", "update"}},
 			{APIGroups: []string{""}, Resources: []string{"configmaps"}, Verbs: []string{"get", "list", "create", "update", "delete"}},
-			{APIGroups: []string{""}, Resources: []string{"services"}, Verbs: []string{"list"}},
+			{APIGroups: []string{""}, Resources: []string{"services"}, Verbs: []string{"get", "list"}},
 			{APIGroups: []string{""}, Resources: []string{"services"}, Verbs: []string{"delete"}, ResourceNames: []string{healthy.Name}},
 			{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"roles", "rolebindings"}, Verbs: []string{"get", "list", "update", "delete"}},
 			{APIGroups: []string{"networking.k8s.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{"list", "delete"}},
@@ -92,6 +96,8 @@ func TestIntegration_FinalizerRetriesPartialCleanup(t *testing.T) {
 	require.NotNil(t, terminating.DeletionTimestamp)
 	assert.Equal(t, finalizers, terminating.Finalizers)
 	require.NoError(t, admin.Get(ctx, client.ObjectKeyFromObject(stuck), &corev1.Service{}))
+	require.NoError(t, admin.Get(ctx, client.ObjectKeyFromObject(policy), &networkingv1.NetworkPolicy{}),
+		"Perses ingress protection must remain while Service deletion is blocked")
 	for _, object := range []client.Object{healthy, config} {
 		err := admin.Get(ctx, client.ObjectKeyFromObject(object), object)
 		assert.True(t, apierrors.IsNotFound(err), "%s should be deleted in the failed pass, lookup error: %v", object.GetName(), err)
@@ -106,5 +112,6 @@ func TestIntegration_FinalizerRetriesPartialCleanup(t *testing.T) {
 	}, 10*time.Second, 100*time.Millisecond)
 	reconcile(t, r)
 	assert.True(t, apierrors.IsNotFound(admin.Get(ctx, client.ObjectKeyFromObject(stuck), &corev1.Service{})))
+	assert.True(t, apierrors.IsNotFound(admin.Get(ctx, client.ObjectKeyFromObject(policy), &networkingv1.NetworkPolicy{})))
 	assert.True(t, apierrors.IsNotFound(admin.Get(ctx, key, &v1alpha1.Dashboard{})))
 }

@@ -727,123 +727,6 @@ func (r *DashboardReconciler) cleanupCrossNamespaceResources(ctx context.Context
 	return errors.Join(errs...)
 }
 
-func (r *DashboardReconciler) cleanupManagedObservability(ctx context.Context, dashboard *v1alpha1.Dashboard) error {
-	// The service reference may be removed when observability is disabled. Find
-	// labeled resources across namespaces without relying on the current spec.
-	errs := []error{r.cleanupObservabilityResources(ctx, false, client.MatchingLabels{
-		labels.PlatformPartOf: strings.ToLower(v1alpha1.DashboardKind),
-		moduleComponentLabel:  observabilityComponent,
-	})}
-	// In the applications namespace, broad legacy-label cleanup would also
-	// remove core resources. Limit it to known observability kinds and names.
-	if r.ApplicationsNamespace != "" {
-		errs = append(errs, r.cleanupObservabilityResources(ctx, true, client.InNamespace(r.ApplicationsNamespace), client.MatchingLabels{
-			labels.PlatformPartOf: strings.ToLower(v1alpha1.DashboardKind),
-		}))
-	}
-
-	obsNS := ""
-	if dashboard.Spec.Observability != nil &&
-		dashboard.Spec.Observability.PersesService != nil {
-		obsNS = dashboard.Spec.Observability.PersesService.Namespace
-	}
-
-	if obsNS == "" {
-		obsNS = r.monitoringNamespace()
-	}
-
-	if obsNS == "" || obsNS == r.ApplicationsNamespace {
-		return errors.Join(errs...)
-	}
-
-	// Older observability resources have no component label. The namespace may
-	// also contain the operator or other dashboard resources, so recognize legacy
-	// resources by kind and name just as in the applications namespace.
-	legacySelector, err := metav1.LabelSelectorAsSelector(&metav1.LabelSelector{
-		MatchLabels: map[string]string{
-			labels.PlatformPartOf: strings.ToLower(v1alpha1.DashboardKind),
-		},
-		MatchExpressions: []metav1.LabelSelectorRequirement{{
-			Key:      moduleComponentLabel,
-			Operator: metav1.LabelSelectorOpDoesNotExist,
-		}},
-	})
-	if err != nil {
-		return errors.Join(append(errs, fmt.Errorf("creating legacy observability selector: %w", err))...)
-	}
-	errs = append(errs, r.cleanupObservabilityResources(ctx, true, client.InNamespace(obsNS), client.MatchingLabelsSelector{Selector: legacySelector}))
-	return errors.Join(errs...)
-}
-
-// isLegacyObservabilityResource recognizes resources that predate the component
-// label without treating other dashboard-owned resources as observability.
-func isLegacyObservabilityResource(resource client.Object) bool {
-	if resource.GetLabels()[labels.PlatformPartOf] != strings.ToLower(v1alpha1.DashboardKind) {
-		return false
-	}
-	if _, labeled := resource.GetLabels()[moduleComponentLabel]; labeled {
-		return false
-	}
-	switch obj := resource.(type) {
-	case *corev1.Service:
-		return obj.Name == persesServiceName
-	case *corev1.ConfigMap:
-		return obj.Name == "perses-dashboard-config"
-	case *networkingv1.NetworkPolicy:
-		return obj.Name == "dashboard-perses-access"
-	case *unstructured.Unstructured:
-		if obj.GroupVersionKind() != persesdashboardGVK.GroupVersion().WithKind("PersesDashboard") {
-			return false
-		}
-		return obj.GetName() == "dashboard-0-cluster-admin" || obj.GetName() == "dashboard-1-model" || obj.GetName() == "dashboard-1-model-admin"
-	default:
-		return false
-	}
-}
-
-func (r *DashboardReconciler) cleanupObservabilityResources(ctx context.Context, legacyOnly bool, opts ...client.ListOption) error {
-	logger := log.FromContext(ctx)
-	operatorResources := operatorOwnedResources()
-	persesList := &unstructured.UnstructuredList{}
-	persesList.SetGroupVersionKind(persesdashboardGVK)
-
-	var errs []error
-	for _, resource := range []struct {
-		kind string
-		list client.ObjectList
-	}{
-		{kind: "Service", list: &corev1.ServiceList{}},
-		{kind: "ConfigMap", list: &corev1.ConfigMapList{}},
-		{kind: "NetworkPolicy", list: &networkingv1.NetworkPolicyList{}},
-		{kind: "Role", list: &rbacv1.RoleList{}},
-		{kind: "RoleBinding", list: &rbacv1.RoleBindingList{}},
-		{kind: "PersesDashboard", list: persesList},
-	} {
-		if err := r.apiReader().List(ctx, resource.list, opts...); err != nil {
-			if resource.list != persesList || (!k8serrors.IsNotFound(err) && !meta.IsNoMatchError(err)) {
-				errs = append(errs, fmt.Errorf("listing observability %s objects: %w", resource.kind, err))
-			}
-			continue
-		}
-		for _, obj := range extractItems(resource.list) {
-			// Chart resource names can overlap observability names.
-			if obj.GetNamespace() == r.Namespace && isOperatorOwned(operatorResources, resource.kind, obj.GetName()) {
-				continue
-			}
-			if legacyOnly && !isLegacyObservabilityResource(obj) {
-				continue
-			}
-			key := client.ObjectKeyFromObject(obj)
-			logger.Info("Deleting observability resource", "kind", resource.kind, "name", key.Name, "namespace", key.Namespace)
-			if err := client.IgnoreNotFound(r.Delete(ctx, obj)); err != nil {
-				errs = append(errs, fmt.Errorf("deleting observability %s %s: %w", resource.kind, key, err))
-			}
-		}
-	}
-
-	return errors.Join(errs...)
-}
-
 // dashboardClusterRBACName matches the exact names rendered by the core and
 // module bundles. Bootstrap RBAC and independently managed operands have
 // different names and lifecycles.
@@ -946,6 +829,11 @@ func (r *DashboardReconciler) teardownManagedResources(ctx context.Context, dash
 		var deleteErr error
 		items := extractItems(list)
 		for i := range items {
+			// The observability sweep handles this policy after checking its Services.
+			if cleanupCrossNamespace && kind == "NetworkPolicy" && items[i].GetName() == persesAccessPolicyName &&
+				(items[i].GetLabels()[moduleComponentLabel] == observabilityComponent || isLegacyObservabilityResource(items[i])) {
+				continue
+			}
 			if isOperatorOwned(operatorResources, kind, items[i].GetName()) || shouldPreserve(items[i]) {
 				continue
 			}

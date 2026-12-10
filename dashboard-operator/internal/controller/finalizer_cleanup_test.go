@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/metadata/labels"
@@ -158,4 +160,109 @@ func TestReconcileFinalizerJoinsErrorsAcrossCleanupSteps(t *testing.T) {
 	}
 	require.NoError(t, cli.Get(ctx, key, dashboard))
 	assert.Contains(t, dashboard.Finalizers, dashboardFinalizer)
+}
+
+func TestFinalizerRetriesAfterConsentPersistenceFailure(t *testing.T) {
+	ctx := context.Background()
+	persistErr := errors.New("consent persistence denied")
+	fail := true
+	dashboard := &v1alpha1.Dashboard{ObjectMeta: metav1.ObjectMeta{
+		Name: v1alpha1.DashboardInstanceName, Finalizers: []string{dashboardFinalizer},
+	}}
+	binding := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{
+		Name: rayDataScienceGatewayRBACName, Namespace: dataScienceGatewayNamespace,
+	}}
+	cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, binding).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				if fail && obj.GetName() == v1alpha1.NamespacedRBACStateConfigMapName {
+					return persistErr
+				}
+				return delegate.Create(ctx, obj, opts...)
+			},
+		}).Build()
+	r := &DashboardReconciler{
+		Client: cli, Namespace: maasPortalTestNamespace, ApplicationsNamespace: maasPortalTestNamespace,
+		Platform: cluster.OpenDataHub, NamespacedRBACAdmissionEnabled: true,
+	}
+	require.NoError(t, cli.Delete(ctx, dashboard))
+	key := client.ObjectKeyFromObject(dashboard)
+	req := ctrl.Request{NamespacedName: key}
+	_, err := r.Reconcile(ctx, req)
+	require.ErrorIs(t, err, persistErr)
+	assert.ErrorContains(t, err, "consent state")
+	require.NoError(t, cli.Get(ctx, key, dashboard))
+	assert.Contains(t, dashboard.Finalizers, dashboardFinalizer)
+	assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(binding), binding)))
+
+	fail = false
+	_, err = r.Reconcile(ctx, req)
+	require.NoError(t, err)
+	assert.True(t, apierrors.IsNotFound(cli.Get(ctx, key, dashboard)))
+}
+
+func TestFinalizerWaitsForCurrentMaaSPortalRoute(t *testing.T) {
+	portalErr := errors.New("portal route deletion denied")
+	for _, tc := range []struct {
+		name      string
+		deleteErr error
+		retry     time.Duration
+	}{
+		{name: "pending deletion", retry: maasPortalRetryInterval},
+		{name: "API failure", deleteErr: portalErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			fail := tc.deleteErr != nil
+			dashboard := &v1alpha1.Dashboard{ObjectMeta: metav1.ObjectMeta{
+				Name: v1alpha1.DashboardInstanceName, Finalizers: []string{dashboardFinalizer},
+			}}
+			route := &gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{
+				Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace,
+				Labels: map[string]string{labels.PlatformPartOf: maasPortalPartOf},
+			}}
+			if tc.deleteErr == nil {
+				route.Finalizers = []string{"test/hold-route"}
+			}
+			binding := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{
+				Name: rayDataScienceGatewayRBACName, Namespace: dataScienceGatewayNamespace,
+			}}
+			observability := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+				Name: "shared-observability", Namespace: maasPortalTestNamespace,
+				Labels: map[string]string{labels.PlatformPartOf: "dashboard", moduleComponentLabel: observabilityComponent},
+			}}
+			cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, route, binding, observability).
+				WithInterceptorFuncs(interceptor.Funcs{
+					Delete: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+						if fail && client.ObjectKeyFromObject(obj) == client.ObjectKeyFromObject(route) {
+							return tc.deleteErr
+						}
+						return delegate.Delete(ctx, obj, opts...)
+					},
+				}).Build()
+			r := &DashboardReconciler{Client: cli, Platform: cluster.SelfManagedRhoai, ApplicationsNamespace: maasPortalTestNamespace}
+			require.NoError(t, cli.Delete(ctx, dashboard))
+			req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)}
+			result, err := r.Reconcile(ctx, req)
+			assert.ErrorIs(t, err, tc.deleteErr)
+			assert.Equal(t, tc.retry, result.RequeueAfter)
+			require.NoError(t, cli.Get(ctx, req.NamespacedName, dashboard))
+			assert.Contains(t, dashboard.Finalizers, dashboardFinalizer)
+			require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(observability), observability))
+			assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(binding), binding)))
+
+			require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(route), route))
+			if tc.deleteErr == nil {
+				require.NotNil(t, route.DeletionTimestamp)
+				route.Finalizers = nil
+				require.NoError(t, cli.Update(ctx, route))
+			}
+			fail = false
+			_, err = r.Reconcile(ctx, req)
+			require.NoError(t, err)
+			assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(route), route)))
+			assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(observability), observability)))
+			assert.True(t, apierrors.IsNotFound(cli.Get(ctx, req.NamespacedName, dashboard)))
+		})
+	}
 }
