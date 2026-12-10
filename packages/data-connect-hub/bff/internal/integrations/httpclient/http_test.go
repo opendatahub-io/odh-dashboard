@@ -1,8 +1,11 @@
 package integrations
 
 import (
+	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
@@ -24,16 +27,53 @@ func TestNewHTTPClientWithTransportReusesSharedTransport(t *testing.T) {
 	require.Same(t, shared, second.(*HTTPClient).client.Transport)
 }
 
-func TestRequestWriteTraceOnlyMarksSuccessfulWrites(t *testing.T) {
-	var written atomic.Bool
-	trace := requestWriteTrace(&written)
+func TestConnectionTraceRecordsObtainedConnection(t *testing.T) {
+	var connected atomic.Bool
+	trace := connectionTrace(&connected)
 
-	// A failed write fires the hook with an error and must not be treated as sent.
-	trace.WroteRequest(httptrace.WroteRequestInfo{Err: errors.New("write failed")})
-	require.False(t, written.Load())
+	require.False(t, connected.Load())
+	trace.GotConn(httptrace.GotConnInfo{})
+	require.True(t, connected.Load())
+}
 
-	trace.WroteRequest(httptrace.WroteRequestInfo{})
-	require.True(t, written.Load())
+func TestPATCHReportsNoConnectionOnDialFailure(t *testing.T) {
+	transport := &http.Transport{
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("dial refused")
+		},
+	}
+	client, err := NewHTTPClientWithTransport(slog.Default(), "", "http://example.invalid", nil, false, nil, transport)
+	require.NoError(t, err)
+
+	_, err = client.PATCH("/api/v1alpha1/data/connections/x", strings.NewReader(`{}`))
+
+	var transportErr *TransportError
+	require.ErrorAs(t, err, &transportErr)
+	require.False(t, transportErr.Connected, "a dial failure must not be treated as sent")
+}
+
+func TestPATCHReportsConnectionAfterRequestSent(t *testing.T) {
+	// Consume the request so the write completes, then drop the connection without
+	// responding. The request was sent, so the failure must be reported as after a
+	// connection was obtained (ambiguous), even though no response arrived.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		if hijacker, ok := w.(http.Hijacker); ok {
+			if conn, _, hijackErr := hijacker.Hijack(); hijackErr == nil {
+				_ = conn.Close()
+			}
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewHTTPClient(slog.Default(), "", server.URL, nil, false, nil)
+	require.NoError(t, err)
+
+	_, err = client.PATCH("/api/v1alpha1/data/connections/x", strings.NewReader(`{}`))
+
+	var transportErr *TransportError
+	require.ErrorAs(t, err, &transportErr)
+	require.True(t, transportErr.Connected, "a sent request must be treated as ambiguous")
 }
 
 func TestReadResponseBodyAcceptsMaximumSize(t *testing.T) {

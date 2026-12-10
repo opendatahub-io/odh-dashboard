@@ -48,26 +48,28 @@ type HTTPError struct {
 }
 
 // TransportError describes a request that failed at the transport layer and
-// records whether the HTTP request was written before the failure.
+// records whether a connection was obtained before the failure. Once a
+// connection is obtained the request may have been (or may yet be) sent, so the
+// failure is ambiguous; if no connection was obtained the failure happened
+// during DNS, dial, or TLS setup and nothing was sent.
 type TransportError struct {
-	Err            error
-	RequestWritten bool
+	Err       error
+	Connected bool
 }
 
 func (e *TransportError) Error() string { return e.Err.Error() }
 
 func (e *TransportError) Unwrap() error { return e.Err }
 
-// requestWriteTrace records whether the HTTP request was fully written to the
-// connection. WroteRequest also fires when the write fails (with a non-nil Err),
-// so only a nil error marks the request as written. This keeps transport
-// failures that never sent the request distinguishable from ambiguous ones.
-func requestWriteTrace(requestWritten *atomic.Bool) *httptrace.ClientTrace {
+// connectionTrace records whether a connection was obtained for the request.
+// GotConn fires once a connection is established (after DNS, dial, and TLS but
+// before the request is written), so it is positive evidence that the request
+// may have been sent. It is preferred over WroteRequest, which can fire after
+// Do has already returned and does not prove a failed write sent nothing.
+func connectionTrace(connected *atomic.Bool) *httptrace.ClientTrace {
 	return &httptrace.ClientTrace{
-		WroteRequest: func(info httptrace.WroteRequestInfo) {
-			if info.Err == nil {
-				requestWritten.Store(true)
-			}
+		GotConn: func(httptrace.GotConnInfo) {
+			connected.Store(true)
 		},
 	}
 }
@@ -244,12 +246,12 @@ func (c *HTTPClient) PATCH(url string, body io.Reader) ([]byte, error) {
 
 	logUpstreamReq(c.logger, requestId, req)
 
-	var requestWritten atomic.Bool
-	req = req.WithContext(httptrace.WithClientTrace(req.Context(), requestWriteTrace(&requestWritten)))
+	var connected atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), connectionTrace(&connected)))
 
 	response, err := c.client.Do(req)
 	if err != nil {
-		return nil, &TransportError{Err: err, RequestWritten: requestWritten.Load()}
+		return nil, &TransportError{Err: err, Connected: connected.Load()}
 	}
 	defer response.Body.Close()
 

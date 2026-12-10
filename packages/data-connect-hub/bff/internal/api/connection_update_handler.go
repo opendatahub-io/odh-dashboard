@@ -333,7 +333,11 @@ func isDefinitiveConnectionPatchRejection(err error) bool {
 
 func isTransportFailureBeforeSend(err error) bool {
 	var transportErr *httpclient.TransportError
-	return errors.As(err, &transportErr) && !transportErr.RequestWritten
+	// Only a failure that occurred before any connection was obtained (DNS, dial,
+	// or TLS setup) proves the request was never sent. Once connected, the request
+	// may have reached the provider, so the failure is ambiguous and must not
+	// trigger a rollback.
+	return errors.As(err, &transportErr) && !transportErr.Connected
 }
 
 func parseOptionalDescription(raw json.RawMessage) (*string, bool, error) {
