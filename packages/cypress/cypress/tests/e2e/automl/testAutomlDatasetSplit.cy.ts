@@ -40,7 +40,8 @@ describe('AutoML training and validation files E2E', () => {
       })
       .then(() => {
         provisionProjectForAutoX(projectName, testData.dspaSecretName, testData.awsBucket, {
-          replaceExistingProject: false,
+          // A setup retry may replace only the project created by this execution.
+          replaceExistingProject: projectCreated,
           onProjectCreated: () => {
             projectCreated = true;
           },

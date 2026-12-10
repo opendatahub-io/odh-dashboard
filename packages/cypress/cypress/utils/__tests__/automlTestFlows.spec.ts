@@ -176,6 +176,33 @@ describe('ensureCompletedAutomlRun', () => {
     Object.assign(globalThis, { expect });
   });
 
+  it('should reject validation data with replacement mode before any setup or UI action', () => {
+    expect(() =>
+      configureAutomlRun({ ...testData, validationDataFile: 'validation.csv' }, 'project', 'uuid', {
+        selectFromBucket: false,
+      }),
+    ).toThrow('Separate validation data requires selecting training data from the bucket.');
+
+    expect(cy.step).not.toHaveBeenCalled();
+    expect(automlExperimentsPage.visit).not.toHaveBeenCalled();
+    expect(automlConfigurePage.findUploadFileInput).not.toHaveBeenCalled();
+  });
+
+  // eslint-disable-next-line cypress/no-async-tests -- Jest awaits stubbed commands.
+  it('should keep training-only replacement mode working without selecting from the bucket', async () => {
+    await expect(
+      asPromise(
+        configureAutomlRun(testData, 'project', 'uuid', {
+          selectFromBucket: false,
+        }),
+      ),
+    ).resolves.toBe(completedRun.trainingDataKey);
+
+    expect(automlConfigurePage.findUploadFileInput).toHaveBeenCalled();
+    expect(automlConfigurePage.findBrowseBucketButton).not.toHaveBeenCalled();
+    expect(automlConfigurePage.findValidationUploadInput).not.toHaveBeenCalled();
+  });
+
   // eslint-disable-next-line cypress/no-async-tests -- Jest awaits stubbed commands.
   it('should use server-resolved keys for both files after upload collisions', async () => {
     const validationKey = 'server-resolved-validation-2.csv';

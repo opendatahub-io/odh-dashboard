@@ -26,8 +26,9 @@ type AutoXDspaReplacements = DspaReplacements & {
  * @param projectName Project Name
  * @param dspaSecretName DSPA Secret Name
  * @param bucketKey Which S3 bucket config to use
- * @param options Set replaceExistingProject to false to reject an existing project;
- * onProjectCreated runs immediately after a new project is created, before readiness checks
+ * @param options Project creation behavior
+ * @param options.replaceExistingProject Whether to replace an existing project (default: true)
+ * @param options.onProjectCreated Called after a new project is created, before readiness checks
  */
 export const provisionProjectForAutoX = (
   projectName: string,

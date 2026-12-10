@@ -52,6 +52,7 @@ export const uploadAutomlTrainingDataFile = (
  * validationDataFile is provided, also select separate datasets and upload it.
  * onValidationDataUploaded receives the validation file's resolved S3 key.
  * Set selectFromBucket to false to keep the uploaded file selected for replacement tests.
+ * Combining selectFromBucket: false with validationDataFile is unsupported and throws before setup.
  *
  * After this, configure task-specific options (task type, columns, preset, etc.)
  * then call `submitAutomlRun()`.
@@ -65,6 +66,9 @@ export const configureAutomlRun = (
     onValidationDataUploaded?: (key: string) => void;
   } = {},
 ): Cypress.Chainable<string> => {
+  if (testData.validationDataFile && options.selectFromBucket === false) {
+    throw new Error('Separate validation data requires selecting training data from the bucket.');
+  }
   cy.step('Wait for the pipeline server and managed pipelines');
   waitForAutoXDspaReady(projectName);
   waitForManagedPipelines(projectName);

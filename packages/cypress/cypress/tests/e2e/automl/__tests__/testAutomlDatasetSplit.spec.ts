@@ -202,4 +202,21 @@ describe('dataset split retry setup', () => {
     assert(mockDeleteInputs).not.toHaveBeenCalled();
     assert(mockDeleteProject).not.toHaveBeenCalled();
   });
+
+  it('should replace its own partially provisioned project on a setup retry', () => {
+    mockProvision.mockImplementationOnce((_project, _secret, _bucket, options) => {
+      options?.onProjectCreated?.();
+      throw new Error('DSPA provisioning failed');
+    });
+
+    assert(setup).toThrow('DSPA provisioning failed');
+    assert(mockProvision.mock.calls[0][3]?.replaceExistingProject).toBe(false);
+
+    assert(setup).not.toThrow();
+
+    assert(mockProvision).toHaveBeenCalledTimes(2);
+    assert(mockProvision.mock.calls[1][3]?.replaceExistingProject).toBe(true);
+    assert(scenario).toThrow(submissionBoundary);
+    assert(mockConfigureRun).toHaveBeenCalledTimes(1);
+  });
 });
