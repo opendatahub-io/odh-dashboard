@@ -148,6 +148,23 @@ module.exports = {
   },
   overrides: [
     {
+      files: ['src/types/**/*.ts'],
+      rules: {
+        'no-relative-import-paths/no-relative-import-paths': 'off',
+        '@typescript-eslint/no-restricted-imports': [
+          'error',
+          {
+            patterns: [
+              {
+                group: ['~/**'],
+                message: 'Use relative imports in consumer-facing types.',
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
       files: ['src/**/*.{js,jsx,ts,tsx}'],
       excludedFiles: ['src/__tests__/cypress/**'],
       extends: ['@odh-dashboard/eslint-config/feature-analytics'],

@@ -500,7 +500,8 @@ func TestDeleteLabeledMaaSPortalRBACResources_IgnoresAbsentOperatorNamespaces(t 
 	s := maasPortalScheme(t)
 	r := &DashboardReconciler{Client: fake.NewClientBuilder().WithScheme(s).Build()}
 
-	require.NoError(t, r.deleteLabeledMaaSPortalRBACResources(context.Background()))
+	_, err := r.deleteMaaSPortalResources(context.Background())
+	require.NoError(t, err)
 }
 
 // maasPortalTestManager builds a conditions.Manager whose Error-severity dependents
