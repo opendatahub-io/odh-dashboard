@@ -249,6 +249,29 @@ rules:
       - patch
       - delete
   {{- if .Values.xks.enabled }}
+  # Server-side apply for the fixed cluster RBAC in the RHAII bundle.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    resourceNames:
+      - rhaii-dashboard
+      - rhaii-dashboard-access
+      - rhaii-dashboard-gateway-reader
+    verbs:
+      - create
+      - patch
+      - delete
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterrolebindings
+    resourceNames:
+      - rhaii-dashboard
+    verbs:
+      - create
+      - patch
+      - delete
   # Kubernetes RBAC escalation prevention requires this permission before the
   # controller can create the intentionally unbound XKS access ClusterRole.
   - apiGroups:
