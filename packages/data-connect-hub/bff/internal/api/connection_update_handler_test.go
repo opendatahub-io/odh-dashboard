@@ -410,7 +410,7 @@ func TestUpdateConnectionHandlerRestoresCredentialsOnPreSendTransportFailure(t *
 			"resource":{"name":"warehouse","data_connection_type_id":"550e8400-e29b-41d4-a716-446655440003","format":"tabular","credentials_ref":{"secret":"warehouse"},"properties":{}},
 			"status":{"state":"ready"}
 		}`))
-		require.NoError(t, err)
+		assert.NoError(t, err)
 	}))
 	defer upstream.Close()
 

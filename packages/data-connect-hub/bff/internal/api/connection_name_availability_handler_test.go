@@ -11,6 +11,7 @@ import (
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -96,7 +97,7 @@ func TestConnectionNameAvailabilityHandlerSkipsSecretAuthorizationWhenDisabled(t
 		upstreamCalls++
 		w.Header().Set("Content-Type", "application/json")
 		_, err := w.Write([]byte(`{"items":[]}`))
-		require.NoError(t, err)
+		assert.NoError(t, err)
 	}))
 	defer upstream.Close()
 
