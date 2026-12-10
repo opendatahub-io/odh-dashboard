@@ -20,7 +20,10 @@ import {
   modelServingWizard,
   modelServingWizardEdit,
 } from '../../../pages/modelServing';
-import { initMockGatewayIntercepts } from '../../../utils/modelServingUtils';
+import {
+  initMockGatewayIntercepts,
+  initMockModelAuthIntercepts,
+} from '../../../utils/modelServingUtils';
 import {
   HardwareProfileModel,
   InferenceServiceModel,
@@ -329,6 +332,8 @@ describe('MaaS Deployment Wizard', () => {
   });
   it('should delete the MaaSModelRef when the MaaS checkbox is unchecked', () => {
     initMaaSDeploymentIntercepts();
+    // A MaaS deployment has no token authentication resources yet
+    initMockModelAuthIntercepts({ modelName: 'test-llm-inference-service', getResponse: 404 });
 
     const savedURIModel = mockLLMInferenceServiceK8sResource({
       isMaaS: true,
@@ -370,6 +375,11 @@ describe('MaaS Deployment Wizard', () => {
     maasWizardField.findProjectMembersCard().click();
     maasWizardField.findProjectMembersRadio().should('be.checked');
 
+    // Token authentication is no longer managed by MaaS, so it gets the field's default value
+    modelServingWizardEdit.findTokenAuthenticationCheckbox().should('be.checked');
+    modelServingWizardEdit.findAllSecretNameInputs().should('have.length', 1);
+    modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'default-name');
+
     // Gateway should now be enabled; open it to verify maas-default-gateway is hidden
     modelServingWizardEdit.assertGatewaySelectEnabled();
     modelServingWizardEdit.openGatewaySelect();
@@ -401,6 +411,14 @@ describe('MaaS Deployment Wizard', () => {
       expect(interceptions).to.have.length(2);
     });
     cy.get('@deleteMaaSModelRef.all').should('have.length', 2);
+    // The default token secret is created: a dry run and the real request
+    cy.wait(['@createServiceAccountSecret', '@createServiceAccountSecret']).then(
+      (interceptions) => {
+        interceptions.forEach(({ request }) => {
+          expect(request.body.metadata.name).to.equal('default-name-test-llm-inference-service-sa');
+        });
+      },
+    );
     cy.interceptK8sList(
       LLMInferenceServiceModel,
       mockK8sResourceList([
