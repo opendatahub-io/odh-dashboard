@@ -1,9 +1,8 @@
 import { ApplicationLauncher } from './appLauncher';
 
 class AppChrome {
-  visit(featureFlags?: string[]) {
-    const query = featureFlags?.length ? `?devFeatureFlags=${featureFlags.join(',')}` : '';
-    cy.visitWithLogin(`/${query}`);
+  visit() {
+    cy.visitWithLogin('/');
     this.wait();
   }
 
