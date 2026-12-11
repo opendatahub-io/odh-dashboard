@@ -102,6 +102,19 @@ describe('DeleteCollectionModal', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
+  it('closes after deletion when the collection list refresh fails', async () => {
+    const user = userEvent.setup();
+    const onDeleted = jest.fn().mockRejectedValue(new Error('Refresh failed'));
+    const onClose = jest.fn();
+    render(<DeleteCollectionModal {...defaultProps} onDeleted={onDeleted} onClose={onClose} />);
+
+    await user.click(screen.getByTestId('confirm-delete-button'));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mockDeleteCollectionWithAssets).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Refresh failed')).not.toBeInTheDocument();
+  });
+
   it('requires typing DELETE before removing a collection that still has registry records', async () => {
     const user = userEvent.setup();
     mockListCollectionAssetRefs.mockResolvedValue(populatedAssets);

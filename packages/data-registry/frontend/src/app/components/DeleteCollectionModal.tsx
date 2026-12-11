@@ -84,7 +84,12 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
       }
       const remaining = remainingConfirmedAssets(confirmedAssets, current);
       await deleteCollectionWithAssets(project, collection.name, remaining);
-      await onDeleted();
+      try {
+        await onDeleted();
+      } catch {
+        // The deletion already succeeded. Refresh hooks own their error state, so do not present a
+        // refresh failure as a failed deletion or leave the dialog open for a duplicate attempt.
+      }
       onClose();
     } catch (err) {
       try {
