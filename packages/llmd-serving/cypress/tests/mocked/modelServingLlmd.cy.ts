@@ -1393,6 +1393,32 @@ describe('Model Serving LLMD', () => {
             .should('contain.text', 'GPU accelerator config');
           modelServingWizard.findModelServerManualSelectRadio().check().should('be.checked');
           modelServingWizard.findServingRuntimeTemplateSearchSelector().should('be.visible');
+          modelServingWizard.findModelServerAutoSelectRadio().click();
+          modelServingWizard.selectProfileContaining('Small Profile');
+          modelServingWizard
+            .findModelServerAutoSelectRadio()
+            .should('be.disabled')
+            .and('not.be.checked');
+          modelServingWizard.findModelServerManualSelectRadio().should('be.checked');
+          modelServingWizard.findModelServerAutoSelectSuggestion().should('not.exist');
+
+          if (method === 'llm-inference-service-llmd') {
+            modelServingWizard
+              .findServingRuntimeTemplateSearchSelector()
+              .should('contain.text', 'Built-in image (default)');
+            modelServingWizard.findModelDeploymentNameInput().type('cpu-fallback');
+            modelServingWizard.findNextButton().should('be.enabled').click();
+            modelServingWizard.findNextButton().should('be.enabled').click();
+            modelServingWizard
+              .findReviewStepModelDeploymentSection()
+              .should('contain.text', 'Built-in image (default)')
+              .and('not.contain.text', 'GPU accelerator config');
+          } else {
+            modelServingWizard.findModelDeploymentNameInput().type('cpu-fallback');
+            modelServingWizard.findNextButton().should('be.disabled');
+            modelServingWizard.selectProfileContaining('GPU Profile');
+            modelServingWizard.findModelServerAutoSelectRadio().should('be.checked');
+          }
         });
       },
     );
@@ -1488,6 +1514,19 @@ describe('Model Serving LLMD', () => {
         .should('contain.text', 'vLLM on GPU LLMInferenceServiceConfig');
       modelServingWizard.findServingRuntimeVersionLabel().should('contain.text', 'v0.8.2');
 
+      modelServingWizard.findModelServerManualSelectRadio().click();
+      modelServingWizard.findModelServerAutoSelectRadio().click();
+      modelServingWizard.selectProfileContaining('Small Profile');
+      modelServingWizard
+        .findModelServerAutoSelectRadio()
+        .should('be.disabled')
+        .and('not.be.checked');
+      modelServingWizard.findModelServerManualSelectRadio().should('be.checked');
+      modelServingWizard.findModelServerAutoSelectSuggestion().should('not.exist');
+      modelServingWizard.findNextButton().should('be.disabled');
+      modelServingWizard.selectProfileContaining('GPU Profile');
+      modelServingWizard.findModelServerAutoSelectRadio().should('be.checked');
+
       // Manual selection remains available, and returning to Automatic restores the first match.
       modelServingWizard.findModelServerManualSelectRadio().click();
       modelServingWizard.findServingRuntimeTemplateSearchSelector().click();
@@ -1497,6 +1536,13 @@ describe('Model Serving LLMD', () => {
       modelServingWizard
         .findServingRuntimeTemplateSearchSelector()
         .should('contain.text', 'Alternative GPU LLMInferenceServiceConfig');
+      modelServingWizard.selectProfileContaining('Small Profile');
+      modelServingWizard.findModelServerAutoSelectRadio().should('be.disabled');
+      modelServingWizard
+        .findServingRuntimeTemplateSearchSelector()
+        .should('contain.text', 'Alternative GPU LLMInferenceServiceConfig');
+      modelServingWizard.selectProfileContaining('GPU Profile');
+      modelServingWizard.findModelServerManualSelectRadio().should('be.checked');
       modelServingWizard.findModelServerAutoSelectRadio().click();
       modelServingWizard
         .findModelServerAutoSelectSuggestion()

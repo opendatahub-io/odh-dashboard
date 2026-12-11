@@ -27,6 +27,7 @@ import {
   getAcceleratorIdentifierFromHardwareProfile,
   type ModelTypeFieldData,
   useWizardFieldOverrides,
+  resolveAutomaticSelection,
 } from '@odh-dashboard/model-serving/shared/wizard-fields';
 import { useModelServingClusterSettings } from '@odh-dashboard/model-serving/concepts/useModelServingClusterSettings';
 import { useServingRuntimeTemplates } from '@odh-dashboard/model-serving/concepts/useServingRuntimeTemplates';
@@ -368,7 +369,13 @@ const KServeServingRuntimeField: KServeServingRuntimeFieldType['component'] = ({
       label="Serving runtime template"
       modelServerState={{
         data: value?.data,
-        setData: (data: ModelServerSelectFieldData) => onChange({ data }),
+        setData: (data: ModelServerSelectFieldData) =>
+          onChange({
+            data: {
+              autoSelect: data.autoSelect,
+              selection: data.autoSelect ? undefined : data.selection,
+            },
+          }),
         options,
       }}
       isEditing={isEditing}
@@ -385,22 +392,47 @@ export const KServeServingRuntimeFieldWizardField: KServeServingRuntimeFieldType
   stateKey: 'modelServer',
   isActive: isKServeServingRuntimeFieldActive,
   reducerFunctions: {
-    resolveDependencies: (formData) => ({
-      modelFormat: formData.modelFormatState.modelFormat,
-      hardwareProfile: formData.hardwareProfileConfig.formData.selectedProfile,
-      modelType: formData.modelType.data,
+    resolveEffectiveDependencies: (formData) => ({
+      modelFormat: formData.modelFormatState?.modelFormat,
+      hardwareProfile: formData.hardwareProfileConfig?.formData.selectedProfile,
+      modelType: formData.modelType?.data,
       vLLMDeploymentOnMaaS: formData.devFeatureFlags?.vLLMDeploymentOnMaaS,
       deploymentMethod: formData.deploymentMethod?.method,
-      projectName: formData.project.projectName,
-      templatesFromModelFormat: formData.modelFormatState.templatesFilteredForModelType,
-      modelFormatLoaded: formData.modelFormatState.loaded,
+      projectName: formData.project?.projectName,
+      templatesFromModelFormat: formData.modelFormatState?.templatesFilteredForModelType,
+      modelFormatLoaded: formData.modelFormatState?.loaded,
     }),
     setFieldData: (value: KServeServingRuntimeFieldValue) => value,
     getInitialFieldData: resolveInitialModelServerFieldData,
+    resolveEffectiveValue: ({ storedIntent, existingFieldData, dependencies, externalData }) => {
+      const candidates = externalData?.loaded ? externalData.data : undefined;
+      // Saved runtimes are pinned on edit; loading only hydrates the same template.
+      if (!storedIntent && existingFieldData?.data?.selection) {
+        return resolveInitialModelServerFieldData(existingFieldData, candidates, dependencies);
+      }
+      const suggestion =
+        candidates?.suggestion ??
+        computeSuggestion(
+          candidates?.templates,
+          dependencies.modelFormat,
+          dependencies.hardwareProfile,
+        );
+      const intent =
+        storedIntent?.data?.autoSelect === false
+          ? { mode: 'manual' as const, selection: storedIntent.data.selection }
+          : undefined;
+      return { data: resolveAutomaticSelection(intent, suggestion) };
+    },
+
     validationSchema: z.object({
       data: modelServerSelectFieldSchema,
     }),
   },
+  externalDataScope: ({ projectName, modelType, deploymentMethod }) => ({
+    projectName,
+    modelType: modelType?.type,
+    deploymentMethod,
+  }),
   shouldResetOnDependencyChange: (prevDependencies, newDependencies) => {
     return (
       prevDependencies.modelType?.type !== newDependencies.modelType?.type ||
