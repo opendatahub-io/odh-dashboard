@@ -28,12 +28,29 @@ import {
   RESET_ALL_FILTERS_LABEL,
   SortField,
 } from '~/concepts/modelCatalog/const';
+import { useUserInteraction } from '~/concepts/userInteraction';
+import {
+  MODEL_CATALOG_EVENTS,
+  countActiveFilters,
+  ModelCatalogSearchSubmittedProperties,
+  ModelCatalogFilterAppliedProperties,
+  ModelCatalogVramFilterAppliedProperties,
+  ModelCatalogLoadMoreClickedProperties,
+  ModelCatalogPerformanceFilterAppliedProperties,
+  ModelCatalogCategorySelectedProperties,
+  PendingSearchTracking,
+  toCategorySelectedValue,
+} from '~/app/pages/modelCatalog/tracking';
+import { useAfterCatalogQuery } from '~/app/pages/modelCatalog/hooks/useAfterCatalogQuery';
 
 type ModelCatalogPageProps = {
   searchTerm: string;
   handleFilterReset: () => void;
   isSingleCategory?: boolean;
   singleCategoryLabel?: string;
+  pendingSearchTracking?: PendingSearchTracking[];
+  searchResubmitNonce?: number;
+  onSearchTrackingSettled?: (actionIds: readonly string[]) => void;
 };
 
 const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
@@ -41,6 +58,9 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
   handleFilterReset,
   isSingleCategory = false,
   singleCategoryLabel,
+  pendingSearchTracking = [],
+  searchResubmitNonce = 0,
+  onSearchTrackingSettled,
 }) => {
   const {
     selectedSourceLabel,
@@ -57,7 +77,25 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
     performanceViewEnabled,
     sortBy,
     getPerformanceFilterDefaultValue,
+    pendingFilterAppliedTracking,
+    settlePendingFilterAppliedTracking,
+    pendingVramFilterAppliedTracking,
+    settlePendingVramFilterAppliedTracking,
+    pendingPerformanceFilterAppliedTracking,
+    settlePendingPerformanceFilterAppliedTracking,
   } = React.useContext(ModelCatalogContext);
+  const { trackSimpleEvent } = useUserInteraction();
+  const catalogModelsRef = React.useRef({ size: 0 });
+  const pendingSearchTrackingRef = React.useRef(pendingSearchTracking);
+  pendingSearchTrackingRef.current = pendingSearchTracking;
+  const pendingFilterAppliedRef = React.useRef(pendingFilterAppliedTracking);
+  pendingFilterAppliedRef.current = pendingFilterAppliedTracking;
+  const pendingVramFilterAppliedRef = React.useRef(pendingVramFilterAppliedTracking);
+  pendingVramFilterAppliedRef.current = pendingVramFilterAppliedTracking;
+  const pendingPerformanceFilterAppliedRef = React.useRef(pendingPerformanceFilterAppliedTracking);
+  pendingPerformanceFilterAppliedRef.current = pendingPerformanceFilterAppliedTracking;
+  const pendingLoadMoreRef = React.useRef<{ visibleCountBefore: number } | null>(null);
+  const wasLoadingMoreRef = React.useRef(false);
 
   // When performance view is disabled, exclude performance filters from API queries
   // Memoize to prevent infinite re-fetching
@@ -110,6 +148,194 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
     sortParams.sortOrder,
     performanceParams,
   );
+
+  catalogModelsRef.current = { size: catalogModels.size };
+
+  useAfterCatalogQuery(
+    pendingSearchTracking.length > 0
+      ? pendingSearchTracking.map((pending) => pending.actionId).join('|')
+      : '',
+    catalogModelsLoaded,
+    catalogModelsLoadError,
+    () => {
+      const pendingItems = pendingSearchTrackingRef.current;
+      if (pendingItems.length === 0 || !onSearchTrackingSettled) {
+        return;
+      }
+      const resultCount = catalogModelsRef.current.size;
+      const activeFilterCount = countActiveFilters(filters, {
+        performanceViewEnabled,
+        getPerformanceFilterDefaultValue,
+      });
+      const properties: ModelCatalogSearchSubmittedProperties = {
+        hasResults: resultCount > 0,
+        resultCount,
+        hasActiveFilters: activeFilterCount > 0,
+        countActiveFilters: activeFilterCount,
+      };
+      pendingItems.forEach(() => {
+        trackSimpleEvent(MODEL_CATALOG_EVENTS.SEARCH_SUBMITTED, properties);
+      });
+      onSearchTrackingSettled(pendingItems.map((pending) => pending.actionId));
+    },
+    () => {
+      onSearchTrackingSettled?.(
+        pendingSearchTrackingRef.current.map((pending) => pending.actionId),
+      );
+    },
+    [
+      catalogModels.size,
+      filters,
+      performanceViewEnabled,
+      getPerformanceFilterDefaultValue,
+      trackSimpleEvent,
+      onSearchTrackingSettled,
+    ],
+    searchResubmitNonce,
+  );
+
+  useAfterCatalogQuery(
+    pendingFilterAppliedTracking.length > 0
+      ? pendingFilterAppliedTracking.map((pending) => pending.actionId).join('|')
+      : '',
+    catalogModelsLoaded,
+    catalogModelsLoadError,
+    () => {
+      const pendingItems = pendingFilterAppliedRef.current;
+      if (pendingItems.length === 0) {
+        return;
+      }
+      const resultCount = catalogModelsRef.current.size;
+      const activeFilterCount = countActiveFilters(filters, {
+        performanceViewEnabled,
+        getPerformanceFilterDefaultValue,
+      });
+      pendingItems.forEach((pending) => {
+        const properties: ModelCatalogFilterAppliedProperties = {
+          filterType: pending.filterType,
+          filterValue: pending.filterValue,
+          isSelected: pending.isSelected,
+          countActiveFilters: activeFilterCount,
+          hasResults: resultCount > 0,
+        };
+        trackSimpleEvent(MODEL_CATALOG_EVENTS.FILTER_APPLIED, properties);
+      });
+      settlePendingFilterAppliedTracking(pendingItems.map((pending) => pending.actionId));
+    },
+    () => {
+      settlePendingFilterAppliedTracking(
+        pendingFilterAppliedRef.current.map((pending) => pending.actionId),
+      );
+    },
+    [
+      catalogModels.size,
+      filters,
+      performanceViewEnabled,
+      getPerformanceFilterDefaultValue,
+      trackSimpleEvent,
+      settlePendingFilterAppliedTracking,
+    ],
+  );
+
+  useAfterCatalogQuery(
+    pendingVramFilterAppliedTracking.length > 0
+      ? pendingVramFilterAppliedTracking.map((pending) => pending.actionId).join('|')
+      : '',
+    catalogModelsLoaded,
+    catalogModelsLoadError,
+    () => {
+      const pendingItems = pendingVramFilterAppliedRef.current;
+      if (pendingItems.length === 0) {
+        return;
+      }
+      const resultCount = catalogModelsRef.current.size;
+      pendingItems.forEach((pending) => {
+        const properties: ModelCatalogVramFilterAppliedProperties = {
+          action: pending.action,
+          hasResults: resultCount > 0,
+        };
+        trackSimpleEvent(MODEL_CATALOG_EVENTS.VRAM_FILTER_APPLIED, properties);
+      });
+      settlePendingVramFilterAppliedTracking(pendingItems.map((pending) => pending.actionId));
+    },
+    () => {
+      settlePendingVramFilterAppliedTracking(
+        pendingVramFilterAppliedRef.current.map((pending) => pending.actionId),
+      );
+    },
+    [catalogModels.size, trackSimpleEvent, settlePendingVramFilterAppliedTracking],
+  );
+
+  useAfterCatalogQuery(
+    pendingPerformanceFilterAppliedTracking.length > 0
+      ? pendingPerformanceFilterAppliedTracking.map((pending) => pending.actionId).join('|')
+      : '',
+    catalogModelsLoaded,
+    catalogModelsLoadError,
+    () => {
+      const pendingItems = pendingPerformanceFilterAppliedRef.current;
+      if (pendingItems.length === 0) {
+        return;
+      }
+      const resultCount = catalogModelsRef.current.size;
+      pendingItems.forEach((pending) => {
+        const properties: ModelCatalogPerformanceFilterAppliedProperties = {
+          filterType: pending.filterType,
+          action: pending.action,
+          hasResults: resultCount > 0,
+          ...(pending.latencyMetric !== undefined ? { latencyMetric: pending.latencyMetric } : {}),
+        };
+        trackSimpleEvent(MODEL_CATALOG_EVENTS.PERFORMANCE_FILTER_APPLIED, properties);
+      });
+      settlePendingPerformanceFilterAppliedTracking(
+        pendingItems.map((pending) => pending.actionId),
+      );
+    },
+    () => {
+      settlePendingPerformanceFilterAppliedTracking(
+        pendingPerformanceFilterAppliedRef.current.map((pending) => pending.actionId),
+      );
+    },
+    [catalogModels.size, trackSimpleEvent, settlePendingPerformanceFilterAppliedTracking],
+  );
+
+  React.useEffect(() => {
+    const wasLoadingMore = wasLoadingMoreRef.current;
+    wasLoadingMoreRef.current = catalogModels.isLoadingMore;
+
+    if (!wasLoadingMore || catalogModels.isLoadingMore) {
+      return;
+    }
+
+    const pending = pendingLoadMoreRef.current;
+    if (!pending) {
+      return;
+    }
+
+    const visibleCountAfter = catalogModels.items.length;
+    if (visibleCountAfter <= pending.visibleCountBefore) {
+      pendingLoadMoreRef.current = null;
+      return;
+    }
+
+    const properties: ModelCatalogLoadMoreClickedProperties = {
+      visibleCountBefore: pending.visibleCountBefore,
+      visibleCountAfter,
+      totalAvailable: catalogModels.size,
+    };
+    trackSimpleEvent(MODEL_CATALOG_EVENTS.LOAD_MORE_CLICKED, properties);
+    pendingLoadMoreRef.current = null;
+  }, [
+    catalogModels.isLoadingMore,
+    catalogModels.items.length,
+    catalogModels.size,
+    trackSimpleEvent,
+  ]);
+
+  const handleLoadMore = React.useCallback(() => {
+    pendingLoadMoreRef.current = { visibleCountBefore: catalogModels.items.length };
+    catalogModels.loadMore();
+  }, [catalogModels]);
 
   const loaded = catalogModelsLoaded && filterOptionsLoaded && catalogLabelsLoaded;
   const loadError = catalogModelsLoadError || filterOptionsLoadError || catalogLabelsLoadError;
@@ -188,6 +414,10 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
 
   const handleSelectAllModels = () => {
     setSelectedSourceLabel(CategoryName.allModels);
+    const properties: ModelCatalogCategorySelectedProperties = {
+      category: toCategorySelectedValue(CategoryName.allModels),
+    };
+    trackSimpleEvent(MODEL_CATALOG_EVENTS.CATEGORY_SELECTED, properties);
   };
 
   const effectiveCategoryLabel = singleCategoryLabel || selectedSourceLabel || '';
@@ -212,7 +442,7 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
       getItemKey={(model: CatalogModel) => `${model.name}/${model.source_id}`}
       hasMore={catalogModels.hasMore}
       isLoadingMore={catalogModels.isLoadingMore}
-      onLoadMore={catalogModels.loadMore}
+      onLoadMore={handleLoadMore}
       loadMoreLabel="Load more models"
       loadingMoreLabel="Loading more catalog models..."
       loadingLabel="Loading model catalog..."
