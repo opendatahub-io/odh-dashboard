@@ -389,6 +389,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
       keyCopied: hasCopiedKey.current,
       detailsExpanded: isAccessDetailsExpanded,
       secondsOpen: Math.round((Date.now() - createdModalOpenedAtRef.current) / 1000),
+      initiatedFrom: ApiKeyAccessInitiatedFrom.KEY_CREATED,
     } satisfies ApiKeyAccessModalClosedProperties);
   };
 

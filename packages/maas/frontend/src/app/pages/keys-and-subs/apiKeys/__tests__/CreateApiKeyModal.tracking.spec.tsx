@@ -195,6 +195,7 @@ describe('CreateApiKeyModal tracking', () => {
     expect(closed).toHaveLength(1);
     expect(closed[0][1]).toMatchObject({
       closedVia: 'close-button',
+      initiatedFrom: 'key-created',
       confirmationChecked: true,
       keyCopied: false,
       detailsExpanded: true,
@@ -215,6 +216,7 @@ describe('CreateApiKeyModal tracking', () => {
     expect(closed).toHaveLength(1);
     expect(closed[0][1]).toMatchObject({
       closedVia: 'escape-key',
+      initiatedFrom: 'key-created',
       confirmationChecked: true,
     });
   });

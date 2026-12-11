@@ -295,6 +295,7 @@ describe('AccessDetailsModal tracking', () => {
     expect(closed).toHaveLength(1);
     expect(closed[0][1]).toMatchObject({
       closedVia: 'close-button',
+      initiatedFrom: 'access-modal',
       confirmationChecked: false,
       keyCopied: true,
       detailsExpanded: true,
@@ -311,6 +312,6 @@ describe('AccessDetailsModal tracking', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     const closed = eventsOf(trackEvent, 'API Key Access Modal Closed');
     expect(closed).toHaveLength(1);
-    expect(closed[0][1]).toMatchObject({ closedVia: 'escape-key' });
+    expect(closed[0][1]).toMatchObject({ closedVia: 'escape-key', initiatedFrom: 'access-modal' });
   });
 });

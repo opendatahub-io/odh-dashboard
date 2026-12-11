@@ -715,6 +715,7 @@ export type ApiKeyAccessModalClosedProperties = {
   keyCopied: boolean;
   detailsExpanded: boolean;
   secondsOpen: number;
+  initiatedFrom: ApiKeyAccessInitiatedFrom;
 };
 
 export type ApiKeyRevokedProperties = {

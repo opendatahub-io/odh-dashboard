@@ -135,6 +135,7 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
       keyCopied: hasCopiedDetailRef.current,
       detailsExpanded: true,
       secondsOpen: Math.round((Date.now() - openedAtRef.current) / 1000),
+      initiatedFrom: ApiKeyAccessInitiatedFrom.ACCESS_MODAL,
     } satisfies ApiKeyAccessModalClosedProperties);
   };
 
