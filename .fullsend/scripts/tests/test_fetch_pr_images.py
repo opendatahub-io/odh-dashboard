@@ -277,13 +277,15 @@ class ExtractTests(unittest.TestCase):
             [ATTACHMENT + "live"],
         )
 
-    def test_unterminated_html_comment_hides_the_rest(self):
-        # An unterminated `<!--` comments out the remainder in a browser, so a
-        # URL after it cannot be evidence either.
+    def test_unterminated_comment_never_swallows_later_evidence(self):
+        # A browser hides the rest of an unterminated comment, but dropping the
+        # remainder here would silently lose every screenshot after a stray
+        # marker. Keep both candidates: an unnecessary skip is visible, a lost
+        # screenshot is not.
         body = "![shown](%sshown)\n<!-- oops ![x](%sdead)" % (ATTACHMENT, ATTACHMENT)
         self.assertEqual(
             [item.url for item in images.extract_media(body)],
-            [ATTACHMENT + "shown"],
+            [ATTACHMENT + "shown", ATTACHMENT + "dead"],
         )
 
     def test_comment_marker_inside_inline_code_keeps_following_media(self):
@@ -360,21 +362,155 @@ class ExtractTests(unittest.TestCase):
         body = "Evidence\n    <!-- ![hidden](%shidden) -->" % ATTACHMENT
         self.assertEqual([item.url for item in images.extract_media(body)], [])
 
-    def test_genuine_indented_code_block_is_preserved(self):
-        # After a blank line the four-space line is a real indented code block,
-        # so its comment marker survives as literal text.
+    def test_single_line_comment_is_removed_at_any_indent(self):
+        # A single-line span renders as nothing whether or not it is inside a
+        # code block, so it is always safe to drop, at any indentation.
         body = "Evidence\n\n    <!-- literal code -->\n"
-        stripped = images._strip_html_comments(body)
-        self.assertIn("<!-- literal code -->", stripped)
+        self.assertNotIn("<!--", images._strip_html_comments(body))
 
-    def test_multiline_code_span_within_a_paragraph_is_protected(self):
-        # A code span may wrap across lines inside one paragraph, so a ``<!--``
-        # between the opening and closing runs stays literal.
-        body = "before `code\nspan <!-- kept -->\nmore` after\n<!-- ![hidden](%shidden) -->" % ATTACHMENT
-        stripped = images._strip_html_comments(body)
-        self.assertIn("span <!-- kept -->", stripped)
-        self.assertNotIn("hidden", stripped)
+    def test_multiline_code_span_never_hides_media(self):
+        # A comment shape inside a wrapped code span is code text; dropping it
+        # is harmless because code never renders media. The visible image after
+        # the span is still captured and the hidden one is still excluded.
+        body = (
+            "before `code\nspan <!-- kept -->\nmore` after\n"
+            "<!-- ![hidden](%shidden) -->\n![shown](%sshown)" % (ATTACHMENT, ATTACHMENT)
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
 
+    def test_literal_comment_marker_in_indented_code_after_heading(self):
+        # A heading ends the paragraph, so the four-space line below it is an
+        # indented code block whose `<!--` renders literally. The screenshot
+        # after it is real evidence and must survive. (Fullsend round 4.)
+        body = "# Example\n    <!-- literal example\n\n![shown](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_literal_comment_marker_in_quoted_fence(self):
+        # GitHub allows fenced code inside a blockquote. The quoted `<!--` is
+        # code, so the screenshot after the fence is still captured.
+        # (Fullsend round 4.)
+        body = "> ```html\n> <!-- example\n> ```\n\n![shown](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_comment_removal_does_not_extend_a_url(self):
+        # Removing a comment must not fuse the text on either side of it:
+        # `shot<!-- note -->suffix` stays `shot`, never `shotsuffix`.
+        # (Fullsend round 2.)
+        body = "![x](https://github.com/user-attachments/assets/shot<!-- note -->suffix)"
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            ["https://github.com/user-attachments/assets/shot"],
+        )
+
+    def test_left_margin_marker_inside_a_wrapped_code_span_is_literal(self):
+        # The code span opened on the first line closes after the marker, so the
+        # marker is code and the terminator is plain text. Stripping to it would
+        # delete a rendered screenshot.
+        body = "text `a\n<!-- b\nc` ![shown](%sshown) -->" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_blank_line_ends_the_code_span_scope(self):
+        # A stray backtick in one paragraph cannot protect a comment in the next
+        # one, because GitHub pairs code spans only within a paragraph.
+        body = "stray `\n\n<!-- ![hidden](%shidden)\n-->\n\n![shown](%sshown)" % (
+            ATTACHMENT,
+            ATTACHMENT,
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_multiline_comment_at_line_start_is_removed(self):
+        # The shape of the PR template's instructions block: a terminated
+        # comment starting in column zero hides its contents entirely.
+        body = "<!-- Instructions\n\n![hidden](%shidden)\n-->" % ATTACHMENT
+        self.assertEqual([item.url for item in images.extract_media(body)], [])
+
+    def test_multiline_comment_starting_mid_line_is_kept(self):
+        # Deliberate trade: telling a mid-line multi-line comment from a code
+        # span needs a full Markdown parser. Keep it, so evidence is never
+        # silently dropped; the hidden image becomes a visible skip instead.
+        body = "Text <!-- note\n![hidden](%shidden)\n-->" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "hidden"],
+        )
+
+    def test_multiline_comment_under_four_spaces_is_kept(self):
+        # Same trade at a four-space indent, which can start an indented code
+        # block. Keeping the text can only add a skip, never remove evidence.
+        body = "Evidence\n    <!-- note\n    ![hidden](%shidden)\n    -->" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "hidden"],
+        )
+
+    def test_tilde_fence_is_copied_verbatim(self):
+        body = "~~~html\n<!-- x\n~~~\n![shown](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_list_indented_fence_is_copied_verbatim(self):
+        body = "- item\n\n  ```\n  <!-- x\n  ```\n\n![shown](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_unclosed_fence_runs_to_the_end_of_the_body(self):
+        # An unclosed fence renders as code to the end, so its `<!--` is
+        # literal and the trailing image is still captured.
+        body = "```\n<!-- x\n\n![shown](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_backtick_fence_with_backtick_info_is_not_a_fence(self):
+        # CommonMark: a backtick fence's info string may not contain a
+        # backtick, so this line is paragraph text and its comment is real.
+        body = "```a`b\n<!-- ![hidden](%shidden) -->\n![shown](%sshown)" % (ATTACHMENT, ATTACHMENT)
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_fence_marker_cannot_eat_evidence_after_the_fence(self):
+        # A `<!--` inside a fence is code; a later `-->` is plain text. The
+        # scanner must not pair them across the fence boundary.
+        body = "```\n<!--\n```\n![shown](%sshown)\n-->" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_comment_scanning_is_linear(self):
+        # Every code span used to re-scan the rest of its paragraph, which made
+        # 32 KiB of spans take about seven seconds. The scan is now one pass.
+        bodies = {
+            "many code spans": "`x`\n" * 8000 + "<!-- hidden -->\n\n![a](%sshown)" % ATTACHMENT,
+            "many unterminated markers": "<!--" * 20000,
+        }
+        for name, body in bodies.items():
+            start = time.perf_counter()
+            images.extract_media(body)
+            elapsed = time.perf_counter() - start
+            self.assertLess(elapsed, 1.0, "%s took %.2fs" % (name, elapsed))
 
     def test_captions_drop_control_characters(self):
         media = images.extract_media("![bad\x00\x1b caption](%sx)" % ATTACHMENT)

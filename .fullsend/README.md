@@ -417,9 +417,13 @@ GitHub.
   `[Image 1](source_url)` instead of a UUID; animated GIFs are kept and carry
   a frame count, and a recording is catalogued in the manifest's `videos`
   list by container and declared size without being downloaded. HTML comments
-  (such as the PR template's `<!-- Instructions ... -->` block) are stripped
-  before extraction, so an invisible link cannot consume an image or attempt
-  slot; skipped attachments carry an `Attachment N` label and are reported in
+  are stripped before extraction, so an invisible link cannot consume an image
+  or attempt slot: a single-line comment is always removed, and a multi-line
+  comment is removed when it starts in the left margin, which is what hides the
+  PR template's `<!-- Instructions ... -->` block. Fenced code is copied
+  verbatim and an opener that cannot be proven to be a comment is kept as text,
+  so a stray marker can never hide the screenshots after it. Skipped
+  attachments carry an `Attachment N` label and are reported in
   one aggregated line per review, not once per image. Every failure is a skip
   reason or a warning, never a failed review. The image-count cap is loose
   (32) and the total-byte cap (24 MiB) is the real bound. The limits are

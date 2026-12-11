@@ -236,146 +236,161 @@ def _comment_context(raw: str) -> str:
     return _single_line(raw, limit=2000)
 
 
-_FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})")
-# A line that starts a new Markdown block ends the inline run above it: inline
-# parsing (code spans included) never crosses a block boundary.
-_BLOCK_START = re.compile(
-    r" {0,3}(?:#{1,6}(?:[ \t]|$)|>|(?:[*+-]|\d{1,9}[.)])[ \t]|`{3,}|~{3,}|<)"
-)
+_FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})([^\n]*)")
 
 
-def _line_break(text: str, position: int, length: int) -> int:
-    """Index of the newline at or after ``position``, or ``length`` if none."""
-    end = text.find("\n", position)
-    return length if end == -1 else end
+def _line_end(text: str, start: int) -> int:
+    """Index of the newline at or after ``start``, or ``len(text)``."""
+    end = text.find("\n", start)
+    return len(text) if end == -1 else end
 
 
-def _inline_limit(text: str, start: int, length: int) -> int:
-    """End of the inline run that contains ``start`` (the next block boundary).
+def _is_fence_close(line: str, marker: str) -> bool:
+    """True when ``line`` closes a fence opened with ``marker``.
 
-    A code span may wrap across lines inside one paragraph but never crosses a
-    blank line or the start of a new block, so the close-backtick search must
-    stop there.
+    A closing fence repeats the opener's character at least as many times, is
+    indented at most three spaces, and carries nothing but spaces after the
+    run.
     """
-    position = _line_break(text, start, length)
-    while position < length:
-        line_start = position + 1
-        line_end = _line_break(text, line_start, length)
-        line = text[line_start:line_end]
-        if line.strip() == "" or _BLOCK_START.match(line):
-            return line_start
-        position = line_end
-    return length
+    body = line.lstrip(" ")
+    if len(line) - len(body) > 3:
+        return False
+    run = len(body) - len(body.lstrip(marker[0]))
+    return run >= len(marker) and body[run:].strip(" \t") == ""
 
 
-def _starts_indented_code(text: str, index: int) -> bool:
-    """True when the four-space/tab line at ``index`` is real indented code.
+def _fence_block_end(text: str, start: int, marker: str) -> int:
+    """Index just past the closing fence line, or ``len(text)`` if unclosed.
 
-    An indented code block cannot interrupt a paragraph, so a four-space line
-    that follows paragraph text is a continuation, not code. It starts a code
-    block only at the document start or after a blank or another code line.
+    An unclosed fence runs to the end of the document, as GitHub renders it.
     """
-    if index == 0:
+    position = _line_end(text, start) + 1
+    while position <= len(text):
+        end = _line_end(text, position)
+        if _is_fence_close(text[position:end], marker):
+            return end
+        position = end + 1
+    return len(text)
+
+
+def _fence_at(text: str, position: int) -> Optional[int]:
+    """End of the fenced block opening at ``position``, or None for text."""
+    fence = _FENCE_OPEN.match(text, position)
+    if not fence:
+        return None
+    marker, info = fence.group(1), fence.group(2)
+    if marker[0] == "`" and "`" in info:
+        # A backtick fence's info string may not contain a backtick, so such a
+        # line is paragraph text rather than a fence.
+        return None
+    return _fence_block_end(text, position, marker)
+
+
+def _short_line_start(text: str, position: int) -> bool:
+    """True when only 0-3 spaces precede ``position`` on its line."""
+    prefix = text[text.rfind("\n", 0, position) + 1:position]
+    return len(prefix) <= 3 and prefix.strip(" ") == ""
+
+
+def _blank_line_at(text: str, start: int) -> bool:
+    """True when the line beginning at ``start`` holds only spaces."""
+    end = _line_end(text, start)
+    return text[start:end].strip(" \t") == ""
+
+
+def _removable_comment(
+    text: str, start: int, close: int, open_ticks: Optional[int]
+) -> bool:
+    """True when the comment at ``start``, closing at ``close``, renders as nothing.
+
+    A single-line span always does: it is a comment or inline-code text, and
+    neither can carry rendered media. A multi-line span only does when it
+    begins in the left margin and no code span is open; anywhere else the
+    marker may be code whose terminator sits past the closing backtick.
+    """
+    if "\n" not in text[start:close]:
         return True
-    previous_end = index - 1
-    if previous_end <= 0:
-        return True
-    previous_start = text.rfind("\n", 0, previous_end) + 1
-    previous_line = text[previous_start:previous_end]
-    if previous_line.strip() == "":
-        return True
-    return previous_line.startswith("    ") or previous_line.startswith("\t")
+    return _short_line_start(text, start) and open_ticks is None
 
 
 def _strip_html_comments(text: str) -> str:
-    """Remove HTML comments without losing Markdown code that renders literally.
+    """Remove HTML comments GitHub renders as nothing, without ever removing
+    rendered evidence.
 
-    A PR template ships a large ``<!-- Instructions ... -->`` block in every
-    description. GitHub never renders it, so a URL or image pasted inside the
-    block is invisible to a human reader; capturing it would spend an image or
-    attempt slot, and if the hidden file were a valid image it would be labelled
-    and credited as visual proof. Comments are removed before extraction so
-    their contents are never candidates.
+    Telling every literal ``<!--`` (inside a code span, an indented code block,
+    a quoted fence, ...) from a real comment needs a full CommonMark parser,
+    and this script runs on the review host with only the standard library.
+    Instead of approximating block structure, two rules and one guard make the
+    failure mode *keeping* text, never dropping it:
 
-    A literal ``<!--`` inside a Markdown code span, fenced code block, or
-    indented code block is not a comment: GitHub renders it as code, and the
-    text after it still shows as evidence. Those regions are copied verbatim so
-    a ``<!--`` written in code cannot swallow the media that follows. Code is
-    recognised the way GitHub parses it: a code span stays within one block, and
-    an indented code block cannot interrupt a paragraph. Outside code, an
-    unterminated ``<!--`` hides the rest of the body in a browser, so the
-    remainder is dropped as well. A scanner, not a regex, keeps the work linear.
+    * A single-line ``<!-- ... -->`` span is always removed. Everything inside
+      it renders as nothing: it is either a comment or inline-code text, and
+      neither can carry rendered media.
+    * A multi-line comment is removed only when its opener begins a line with
+      at most three spaces of indentation. At that indentation a literal
+      ``<!--`` can only come from a fenced code block, and fences are copied
+      verbatim, so such a span is a real comment. That is the PR template's
+      ``<!-- Instructions ... -->`` block, which otherwise spends capture
+      slots on invisible links.
+
+    A multi-line opener is also kept when an unmatched backtick run earlier in
+    the same paragraph opens a code span: the marker is code there, and the
+    terminator may sit past the closing run, so stripping would delete text
+    GitHub renders. Runs are paired only within a paragraph; pairing across a
+    block boundary can only keep text, never drop it.
+
+    Every other multi-line opener is kept as literal text and scanning
+    continues, so a stray marker can never swallow the evidence after it.
+    Media inside a multi-line comment that starts mid-line or under a
+    four-space indent is therefore still captured; that costs one visible
+    skip, whereas removing it would silently lose real evidence.
+
+    The scan is a single left-to-right pass and never rescans a suffix.
     """
     if "<!--" not in text:
         return text
-    parts = []
+    parts: list[str] = []
     index = 0
     length = len(text)
+    # Once a search finds no terminator, no later opener can have one either,
+    # so a body full of unterminated markers stays linear.
+    no_closer = False
+    # Width of an unmatched backtick run in the current paragraph, if any.
+    open_ticks = None
     while index < length:
         if index == 0 or text[index - 1] == "\n":
-            # Fenced code block: copy it verbatim so a ``<!--`` inside stays code.
-            fence = _FENCE_OPEN.match(text, index)
-            if fence:
-                marker = fence.group(1)
-                closing_fence = re.compile(
-                    r" {0,3}%s{%d,}\s*$" % (re.escape(marker[0]), len(marker))
-                )
-                end = _line_break(text, index, length)
-                line_start = end + 1
-                while line_start <= length:
-                    line_end = _line_break(text, line_start, length)
-                    if closing_fence.match(text[line_start:line_end]) or line_end >= length:
-                        end = line_end
-                        break
-                    line_start = line_end + 1
-                parts.append(text[index:end])
-                index = end
+            fence_end = _fence_at(text, index)
+            if fence_end is not None:
+                parts.append(text[index:fence_end])
+                index = fence_end
+                open_ticks = None
                 continue
-            # Indented code block: a line indented four spaces or a tab that is
-            # not a paragraph continuation renders as code.
-            indented = text[index] == "\t" or text.startswith("    ", index)
-            if indented and _starts_indented_code(text, index):
-                end = _line_break(text, index, length)
-                parts.append(text[index:end])
-                index = end
+        if text.startswith("<!--", index):
+            close = -1 if no_closer else text.find("-->", index + 4)
+            if close == -1:
+                # No terminator here or later: keep the marker as literal text
+                # rather than discard the rest of the body.
+                no_closer = True
+            elif _removable_comment(text, index, close, open_ticks):
+                parts.append(" ")
+                index = close + 3
                 continue
-        # Inline code span: a run of N backticks closed by a run of exactly N
-        # within the same block protects any ``<!--`` between them. An
-        # unmatched run (including one that only closes past a block boundary)
-        # is literal text.
+            parts.append("<!--")
+            index += 4
+            continue
         if text[index] == "`":
             run = 1
             while index + run < length and text[index + run] == "`":
                 run += 1
-            limit = _inline_limit(text, index, length)
-            scan = index + run
-            close = -1
-            while scan < limit:
-                if text[scan] == "`":
-                    width = 1
-                    while scan + width < limit and text[scan + width] == "`":
-                        width += 1
-                    if width == run:
-                        close = scan + run
-                        break
-                    scan += width
-                else:
-                    scan += 1
-            if close != -1:
-                parts.append(text[index:close])
-                index = close
-                continue
             parts.append(text[index:index + run])
+            if open_ticks is None:
+                open_ticks = run
+            elif run == open_ticks:
+                open_ticks = None
             index += run
             continue
-        # Outside code: an HTML comment is removed through its terminator.
-        if text.startswith("<!--", index):
-            end = text.find("-->", index + 4)
-            if end == -1:
-                # Unterminated comment: the browser renders nothing after it.
-                break
-            index = end + 3
-            continue
+        if text[index] == "\n" and _blank_line_at(text, index + 1):
+            open_ticks = None
         parts.append(text[index])
         index += 1
     return "".join(parts)
@@ -384,8 +399,10 @@ def _strip_html_comments(text: str) -> str:
 def extract_media(text: str, origin: str = "body") -> list:
     """Return attached images in document order, deduplicated by URL.
 
-    Media inside HTML comments is ignored: those bytes never render in the PR
-    body, so they cannot be evidence and must not consume the capture budget.
+    Media inside a removable HTML comment is ignored: those bytes never render
+    in the PR body, so they cannot be evidence and must not consume the
+    capture budget. See ``_strip_html_comments`` for what "removable" means
+    and why an uncertain marker is kept rather than dropped.
     """
     text = _strip_html_comments(text or "")
     if not text:
