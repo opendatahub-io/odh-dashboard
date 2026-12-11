@@ -2,6 +2,9 @@ import React from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { Breadcrumb, BreadcrumbItem } from '@patternfly/react-core';
 import { ApplicationsPage, EmptyStateErrorMessage, InvalidProject } from '@odh-dashboard/ui-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useExternalModelsContext } from '~/app/context/ExternalModelsContext';
 import { useExternalModelsNamespace } from '~/app/hooks/useExternalModelsNamespace';
 import ProjectChangeConfirmation from '~/app/components/ProjectChangeConfirmation';
@@ -11,6 +14,10 @@ import NoProjectsPage from './NoProjectsPage';
 
 const EditExternalModelPage: React.FC = () => {
   const { modelName = '' } = useParams<{ modelName: string }>();
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const { activeProject, projects, selectProject, registerProjectRouteSync } = useWorkingProject();
   const { externalProvidersLoaded, externalProvidersError, externalModels, externalModelsLoaded } =
     useExternalModelsContext();
   const {
@@ -23,6 +30,16 @@ const EditExternalModelPage: React.FC = () => {
     noProjectSelected,
     isRouteInvalid,
   } = useExternalModelsNamespace();
+
+  useWorkingProjectRouteSync({
+    activeProjectName: activeProject?.name,
+    routeProjectName: urlNamespace,
+    projects,
+    selectProject,
+    enabled: isUnifiedProjectSelectorEnabled,
+    getProjectPath: deploymentsExternalPath,
+    registerProjectRouteSync,
+  });
 
   if (shouldRedirect && resolvedNamespace) {
     return <Navigate to={deploymentsExternalPath(resolvedNamespace)} replace />;
