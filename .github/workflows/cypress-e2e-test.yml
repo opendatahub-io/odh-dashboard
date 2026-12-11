@@ -11,10 +11,7 @@ name: Cypress e2e Test
 # CLUSTER FAILOVER:
 #   Primary:   dash-e2e-int (checked first via DSC health)
 #   Secondary: dash-e2e     (used if primary is unhealthy)
-#   MaaS Portal CI: when @MaaSPortal is selected, set DSC v3 dashboard.maasPortal
-#                   to Managed and wait for Dashboard MaaSPortalAvailable before selection
-#   These are pre-provisioned clusters. Operator installation and initial DSC setup are
-#   maintained outside this workflow; the MaaS Portal setting remains Managed afterward.
+#   Health Check: Logs into cluster → checks DSC conditions (Available, Degraded, odh-dashboardReady)
 #
 # TEST SELECTION (priority order):
 #   Default (always run):
@@ -110,8 +107,6 @@ jobs:
       (github.event.workflow_run.event == 'pull_request' && 
        github.event.workflow_run.conclusion == 'success')
     runs-on: [self-hosted, itup]
-    timeout-minutes: 40
-    needs: [get-test-tags]
     outputs:
       cluster_name: ${{ steps.select.outputs.cluster_name }}
     steps:
@@ -132,8 +127,9 @@ jobs:
         id: select
         env:
           PRIMARY_SERVER: ${{ secrets.OC_SERVER_PRIMARY }}
+          PRIMARY_DASHBOARD: ${{ secrets.ODH_DASHBOARD_URL_PRIMARY }}
           SECONDARY_SERVER: ${{ secrets.OC_SERVER }}
-          REQUIRE_MAAS_PORTAL: ${{ needs.get-test-tags.outputs.requires-maas-portal }}
+          SECONDARY_DASHBOARD: ${{ secrets.ODH_DASHBOARD_URL }}
         run: |
           # Prevent stale/corrupt kubeconfig from blocking oc login
           echo "🧹 Removing stale kubeconfig to prevent corrupt config blocking login..."
@@ -212,108 +208,19 @@ jobs:
             return 1
           }
 
-          ensure_maas_portal_ready() {
-            local cluster_name="$1"
-            local dsc_json dsc dsc_name portal_state standard_state dashboard_json
-
-            echo "🔧 Ensuring MaaS Portal is Managed on $cluster_name..."
-            dsc_json=$(oc get datasciencecluster -o json 2>&1) || {
-              echo "  ❌ Could not read the DataScienceCluster: $dsc_json"
-              return 1
-            }
-            dsc=$(jq -c 'if .kind == "List" then .items[0] else . end' <<< "$dsc_json")
-            dsc_name=$(jq -r '.metadata.name // empty' <<< "$dsc")
-            if [[ -z "$dsc_name" ]]; then
-              echo "  ❌ No DataScienceCluster resource was returned"
-              return 1
-            fi
-
-            # MaaS Portal CI targets the DSC v3 dashboard shape. Do not write
-            # a v3 field into a v2 object, where the API server may prune it.
-            if ! jq -e '.spec.components.dashboard | has("standard") or has("maasPortal")' \
-              >/dev/null <<< "$dsc"; then
-              echo "  ❌ $cluster_name does not expose the DSC v3 dashboard fields required for MaaS Portal CI"
-              return 1
-            fi
-
-            portal_state=$(jq -r '.spec.components.dashboard.maasPortal.managementState // "unset"' <<< "$dsc")
-            standard_state=$(jq -r '.spec.components.dashboard.standard.managementState // "unset"' <<< "$dsc")
-            echo "  📦 DSC: $dsc_name (standard=$standard_state, maasPortal=$portal_state)"
-
-            if [[ "$portal_state" != "Managed" ]]; then
-              if ! oc patch datasciencecluster "$dsc_name" --type=merge \
-                -p '{"spec":{"components":{"dashboard":{"maasPortal":{"managementState":"Managed"}}}}}'; then
-                echo "  ❌ Failed to set dashboard.maasPortal.managementState=Managed on $cluster_name"
-                return 1
-              fi
-            fi
-
-            echo "  ⏳ Waiting up to 15 minutes for the DSC, Dashboard operator, and MaaS Portal to be ready..."
-            for attempt in $(seq 1 90); do
-              dsc_json=$(oc get datasciencecluster "$dsc_name" -o json 2>/dev/null || true)
-              dashboard_json=$(oc get dashboard default-dashboard -o json 2>/dev/null || true)
-
-              if [[ -n "$dsc_json" && -n "$dashboard_json" ]] && \
-                jq -e '
-                  (.spec.components.dashboard.maasPortal.managementState == "Managed") and
-                  ((.status.phase == "Ready") or
-                    (([.status.conditions[]? | select(.type == "Available" and .status == "True")] | length) > 0 and
-                     ([.status.conditions[]? | select(.type == "Degraded" and .status == "True")] | length) == 0))
-                ' >/dev/null <<< "$dsc_json" && \
-                jq -e '
-                  .spec.maasPortal.managementState == "Managed" and
-                  .status.observedGeneration >= .metadata.generation and
-                  ([.status.conditions[]? | select(.type == "MaaSPortalAvailable" and .status == "True")] | length > 0) and
-                  ((.status.maasPortalUrl // "") | length > 0)
-                ' >/dev/null <<< "$dashboard_json"; then
-                echo "  ✅ $cluster_name has a healthy DSC and MaaSPortalAvailable=True"
-                return 0
-              fi
-
-              if (( attempt % 6 == 0 )); then
-                local dsc_phase dashboard_portal_condition dashboard_url_state
-                dsc_phase=$(jq -r '.status.phase // "Unknown"' <<< "${dsc_json:-{}}" 2>/dev/null || echo "Unknown")
-                dashboard_portal_condition=$(jq -r '[.status.conditions[]? | select(.type == "MaaSPortalAvailable") | .status] | first // "Unknown"' <<< "${dashboard_json:-{}}" 2>/dev/null || echo "Unknown")
-                dashboard_url_state=$(jq -r 'if (.status.maasPortalUrl // "") == "" then "unset" else "set" end' <<< "${dashboard_json:-{}}" 2>/dev/null || echo "unknown")
-                echo "  ⏳ Still waiting (DSC phase=$dsc_phase, MaaSPortalAvailable=$dashboard_portal_condition, Portal URL=$dashboard_url_state)"
-              fi
-              sleep 10
-            done
-
-            echo "  ❌ Timed out waiting for $cluster_name DSC and MaaS Portal readiness"
-            return 1
-          }
-
-          check_candidate() {
-            local server_url="$1"
-            local cluster_name="$2"
-            if ! check_dsc_health "$server_url" "$cluster_name"; then
-              return 1
-            fi
-            if [[ "$REQUIRE_MAAS_PORTAL" == "true" ]] && ! ensure_maas_portal_ready "$cluster_name"; then
-              echo "  ❌ $cluster_name passed the base DSC health check but not the MaaS Portal readiness check"
-              return 1
-            fi
-            return 0
-          }
-
           echo "🔍 Checking PRIMARY cluster (dash-e2e-int)..."
-          if check_candidate "$PRIMARY_SERVER" "dash-e2e-int"; then
+          if check_dsc_health "$PRIMARY_SERVER" "dash-e2e-int"; then
             echo "✅ PRIMARY cluster is healthy and ready"
             echo "cluster_name=dash-e2e-int" >> $GITHUB_OUTPUT
           else
             echo ""
             echo "⚠️ PRIMARY unavailable or not ready, trying SECONDARY (dash-e2e)..."
-            if check_candidate "$SECONDARY_SERVER" "dash-e2e"; then
+            if check_dsc_health "$SECONDARY_SERVER" "dash-e2e"; then
               echo "✅ SECONDARY cluster is healthy and ready"
               echo "cluster_name=dash-e2e" >> $GITHUB_OUTPUT
             else
               echo ""
-              if [[ "$REQUIRE_MAAS_PORTAL" == "true" ]]; then
-                echo "❌ Neither cluster passed the DSC health and MaaS Portal readiness checks"
-              else
-                echo "❌ All clusters unavailable or unhealthy"
-              fi
+              echo "❌ All clusters unavailable or unhealthy"
               exit 1
             fi
           fi
@@ -518,16 +425,12 @@ jobs:
       pull-requests: read
       actions: read
     name: Select Cypress E2E CI tags and specs for this PR
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.conclusion == 'success')
+    needs: [select-cluster, cleanup-old-resources]
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       source: ${{ steps.plan.outputs.source }}
       packages: ${{ steps.discover-packages.outputs.packages }}
-      requires-maas-portal: ${{ steps.plan.outputs.requires_maas_portal }}
 
     steps:
       - name: Checkout code
@@ -638,12 +541,6 @@ jobs:
 
           echo "matrix=$(cat "$RUNNER_TEMP/e2e-matrix.json")" >> "$GITHUB_OUTPUT"
           echo "source=$(cat "$RUNNER_TEMP/e2e-source.txt")" >> "$GITHUB_OUTPUT"
-          if jq -e 'any(.[]; ((.tag // "") | contains("@MaaSPortal")) or any((.specs // [])[]; contains("/maasPortal/")))' \
-            "$RUNNER_TEMP/e2e-matrix.json" >/dev/null; then
-            echo "requires_maas_portal=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "requires_maas_portal=false" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Upload Cypress E2E CI selection summary
         if: always()
@@ -1163,46 +1060,6 @@ jobs:
 
           echo "KUBECONFIG=$HOME/.kube/config" >> $GITHUB_ENV
 
-      - name: Configure MaaS Portal E2E values
-        if: needs.get-test-tags.outputs.requires-maas-portal == 'true'
-        run: |
-          TEST_VARS_FILE="${{ github.workspace }}/packages/cypress/test-variables.yml"
-          PORTAL_URL=$(oc get dashboard default-dashboard -o jsonpath='{.status.maasPortalUrl}' 2>/dev/null || true)
-          if [[ -n "$PORTAL_URL" ]]; then
-            echo "::add-mask::$PORTAL_URL"
-            export PORTAL_URL
-            python3 - "$TEST_VARS_FILE" <<'PY'
-          import json
-          import os
-          import sys
-
-          path = sys.argv[1]
-          with open(path, encoding="utf-8") as config_file:
-              lines = config_file.read().splitlines()
-
-          portal_url_line = "MAAS_PORTAL_URL: " + json.dumps(os.environ["PORTAL_URL"])
-          for index, line in enumerate(lines):
-              if line.startswith("MAAS_PORTAL_URL:"):
-                  lines[index] = portal_url_line
-                  break
-          else:
-              lines.append(portal_url_line)
-
-          with open(path, "w", encoding="utf-8") as config_file:
-              config_file.write("\n".join(lines) + "\n")
-          PY
-            echo "✅ Using the selected cluster's MaaS Portal URL"
-          else
-            echo "⚠️ Dashboard has no MaaS Portal URL at test setup; retaining the configured URL so the Portal test reports the failure"
-          fi
-
-          if grep -q '^ENABLE_MAAS_PORTAL_E2E:' "$TEST_VARS_FILE"; then
-            sed -i 's|^ENABLE_MAAS_PORTAL_E2E:.*|ENABLE_MAAS_PORTAL_E2E: true|' "$TEST_VARS_FILE"
-          else
-            printf '\nENABLE_MAAS_PORTAL_E2E: true\n' >> "$TEST_VARS_FILE"
-          fi
-          echo "✅ Enabled the Keycloak MaaS Portal journey for this @MaaSPortal run"
-
       - name: Override namespace values
         env:
           DASHBOARD_URL_PRIMARY: ${{ secrets.ODH_DASHBOARD_URL_PRIMARY }}
@@ -1393,10 +1250,6 @@ jobs:
           fi
 
           # Cypress reads CYPRESS_* env vars natively — avoids arg escaping through concurrently
-          # Portal setup tasks also read OC_SERVER directly; set it to the selected cluster so
-          # fallback runs do not log in to the primary cluster from test-variables.yml.
-          export OC_SERVER="$OC_SERVER"
-          export OCP_API_URL="$OC_SERVER"
           export CYPRESS_OC_SERVER="$OC_SERVER"
           export CYPRESS_skipTags="@Bug @Maintain @NonConcurrent"
           export CYPRESS_CI=true
@@ -1525,7 +1378,7 @@ jobs:
   # Final Status - Update PR with test results
   # ---------------------------------------------------------------------------
   set-final-status:
-    needs: [get-test-tags, select-cluster, e2e-tests, summarize-e2e-results]
+    needs: [select-cluster, e2e-tests, summarize-e2e-results]
     if: >-
       always() && 
       (github.event_name == 'workflow_dispatch' || 
@@ -1541,18 +1394,13 @@ jobs:
           SUMMARY_RESULT="${{ needs.summarize-e2e-results.result }}"
           CLUSTER_RESULT="${{ needs.select-cluster.result }}"
           CLUSTER="${{ needs.select-cluster.outputs.cluster_name }}"
-          REQUIRE_MAAS_PORTAL="${{ needs.get-test-tags.outputs.requires-maas-portal }}"
 
           echo "📊 Job results: select-cluster=$CLUSTER_RESULT, e2e-tests=$E2E_RESULT, summary=$SUMMARY_RESULT"
 
           # Handle cluster selection failure first
           if [[ "$CLUSTER_RESULT" == "failure" ]]; then
             STATE="failure"
-            if [[ "$REQUIRE_MAAS_PORTAL" == "true" ]]; then
-              DESC="No cluster passed DSC and MaaS Portal readiness checks"
-            else
-              DESC="Cluster health check failed - no healthy cluster available"
-            fi
+            DESC="Cluster health check failed - no healthy cluster available"
           elif [[ "$SUMMARY_RESULT" == "failure" ]]; then
             STATE="failure"
             DESC="E2E result validation failed"

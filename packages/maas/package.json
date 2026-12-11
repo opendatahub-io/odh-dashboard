@@ -24,8 +24,7 @@
     }
   },
   "e2eCiTags": [
-    "@MaaSCI",
-    "@MaaSPortal"
+    "@MaaSCI"
   ],
   "scripts": {
     "cypress:mock:build": "pnpm run cypress:server:build",
