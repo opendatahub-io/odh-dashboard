@@ -9,6 +9,7 @@ import {
   Title,
 } from '@patternfly/react-core';
 import { Link } from 'react-router-dom';
+import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import { usePermissionsContext } from '#~/concepts/permissions/PermissionsContext';
 import { ProjectDetailsContext } from '#~/pages/projects/ProjectDetailsContext';
 import useRoleListData from './useRoleListData';
@@ -56,6 +57,7 @@ const ProjectRoles: React.FC = () => {
       <RolesTable
         rows={rows}
         namespace={namespace}
+        projectDisplayName={getDisplayNameFromK8sResource(currentProject)}
         searchFilter={searchFilter}
         onSearchChange={setSearchFilter}
       />

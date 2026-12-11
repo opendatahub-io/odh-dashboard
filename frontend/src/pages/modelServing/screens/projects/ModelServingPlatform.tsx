@@ -13,6 +13,12 @@ import {
   StackItem,
 } from '@patternfly/react-core';
 import { EmptyDetailsView, DashboardPopupIconButton } from '@odh-dashboard/ui-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
+import {
+  useProjectChangeHandler,
+  useWorkingProject,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import {
   getSortedTemplates,
   getTemplateEnabled,
@@ -20,6 +26,7 @@ import {
   ServingRuntimePlatform,
 } from '@odh-dashboard/model-serving/shared';
 import { ModelServingPlatformSelectErrorAlert } from '@odh-dashboard/model-serving/shared/components';
+// eslint-disable-next-line @odh-dashboard/no-restricted-imports
 import { isUnsupportedUnaccepted } from '@odh-dashboard/model-serving/concepts/versions';
 import { ProjectSectionID } from '#~/pages/projects/screens/detail/types';
 import { ProjectDetailsContext } from '#~/pages/projects/ProjectDetailsContext';
@@ -41,6 +48,52 @@ import ModelServingPlatformSelectButton from '#~/pages/modelServing/screens/proj
 import useServingPlatformStatuses from '#~/pages/modelServing/useServingPlatformStatuses';
 import ModelServingPlatformButtonAction from './ModelServingPlatformButtonAction';
 import ManageKServeModal from './kServeModal/ManageKServeModal';
+
+type ModelDeploymentProjectChangeProps = {
+  projectName: string;
+  projectDisplayName: string;
+  activeProjectName?: string;
+  activeProjectDisplayName?: string;
+  onConfirmed: () => void;
+  onCancelled: () => void;
+};
+
+const ModelDeploymentProjectChange: React.FC<ModelDeploymentProjectChangeProps> = ({
+  projectName,
+  projectDisplayName,
+  activeProjectName,
+  activeProjectDisplayName,
+  onConfirmed,
+  onCancelled,
+}) => {
+  const { requestProjectChange, selectProject } = useWorkingProject();
+
+  useProjectChangeHandler(() => ({
+    description: (
+      <>
+        To continue, switch your working project from{' '}
+        <strong>{activeProjectDisplayName || activeProjectName}</strong> to{' '}
+        <strong>{projectDisplayName}</strong>. The change will be made in the project you are
+        viewing.
+      </>
+    ),
+    onCancel: onCancelled,
+    titleIconVariant: undefined,
+    confirmLabel: 'Switch and continue',
+    cancelLabel: 'Cancel',
+    reopenSelectorOnCancel: false,
+    onConfirm: async () => {
+      await selectProject({ name: projectName });
+      onConfirmed();
+    },
+  }));
+
+  React.useLayoutEffect(() => {
+    void requestProjectChange?.({ name: projectName });
+  }, [projectName, requestProjectChange]);
+
+  return null;
+};
 
 const ModelServingPlatform: React.FC = () => {
   const [platformSelected, setPlatformSelected] = React.useState<
@@ -70,6 +123,13 @@ const ModelServingPlatform: React.FC = () => {
     },
     currentProject,
   } = React.useContext(ProjectDetailsContext);
+
+  const { activeProject } = useWorkingProject();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const [projectChangeRequested, setProjectChangeRequested] = React.useState(false);
+  const projectDisplayName = getDisplayNameFromK8sResource(currentProject);
 
   const isKServeNIMEnabled = isProjectNIMSupported(currentProject);
 
@@ -103,6 +163,14 @@ const ModelServingPlatform: React.FC = () => {
     }
   };
 
+  const handleDeployModel = React.useCallback(() => {
+    if (!unifiedProjectSelectorEnabled || activeProject?.name === currentProject.metadata.name) {
+      setPlatformSelected(ServingRuntimePlatform.SINGLE);
+      return;
+    }
+    setProjectChangeRequested(true);
+  }, [activeProject?.name, currentProject.metadata.name, unifiedProjectSelectorEnabled]);
+
   const renderPlatformEmptyState = () => {
     if (kServeEnabled) {
       return (
@@ -127,9 +195,7 @@ const ModelServingPlatform: React.FC = () => {
               testId="deploy-button"
               emptyTemplates={emptyTemplates}
               variant="primary"
-              onClick={() => {
-                setPlatformSelected(ServingRuntimePlatform.SINGLE);
-              }}
+              onClick={handleDeployModel}
             />
           }
         />
@@ -163,6 +229,19 @@ const ModelServingPlatform: React.FC = () => {
 
   return (
     <>
+      {projectChangeRequested && (
+        <ModelDeploymentProjectChange
+          projectName={currentProject.metadata.name}
+          projectDisplayName={projectDisplayName}
+          activeProjectName={activeProject?.name}
+          activeProjectDisplayName={activeProject?.displayName}
+          onConfirmed={() => {
+            setProjectChangeRequested(false);
+            setPlatformSelected(ServingRuntimePlatform.SINGLE);
+          }}
+          onCancelled={() => setProjectChangeRequested(false)}
+        />
+      )}
       <DetailsSection
         objectType={!emptyModelServer ? ProjectObjectType.model : undefined}
         id={ProjectSectionID.MODEL_SERVER}
@@ -174,9 +253,7 @@ const ModelServingPlatform: React.FC = () => {
                 <ModelServingPlatformButtonAction
                   testId="deploy-button"
                   emptyTemplates={emptyTemplates}
-                  onClick={() => {
-                    setPlatformSelected(ServingRuntimePlatform.SINGLE);
-                  }}
+                  onClick={handleDeployModel}
                   key="serving-runtime-actions"
                 />,
               ]

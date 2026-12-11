@@ -13,6 +13,7 @@ import {
   Flex,
   FlexItem,
   Divider,
+  type FlexProps,
 } from '@patternfly/react-core';
 import './ApplicationsPage.scss';
 
@@ -29,6 +30,7 @@ export type ApplicationsPageProps = {
   emptyMessage?: string;
   emptyStatePage?: React.ReactNode;
   headerAction?: React.ReactNode;
+  headerActionAlignItems?: FlexProps['alignItems'];
   headerContent?: React.ReactNode;
   provideChildrenPadding?: boolean;
   removeChildrenTopPadding?: boolean;
@@ -55,6 +57,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
   emptyMessage,
   emptyStatePage,
   headerAction,
+  headerActionAlignItems = { default: 'alignItemsFlexStart' },
   headerContent,
   provideChildrenPadding,
   removeChildrenTopPadding,
@@ -77,7 +80,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
         <StackItem>
           <Flex
             justifyContent={{ default: 'justifyContentSpaceBetween' }}
-            alignItems={{ default: 'alignItemsFlexStart' }}
+            alignItems={headerActionAlignItems}
           >
             <FlexItem flex={{ default: 'flex_1' }}>
               {!noTitle && (

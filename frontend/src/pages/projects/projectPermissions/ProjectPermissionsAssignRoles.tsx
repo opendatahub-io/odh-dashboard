@@ -13,6 +13,8 @@ import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import {
   PermissionsContextProvider,
   usePermissionsContext,
@@ -24,6 +26,7 @@ import { RoleLabelType } from '#~/concepts/permissions/types';
 import { getRoleLabelTypeForRole, getRoleLabelTypeForRoleRef } from '#~/concepts/permissions/utils';
 import { fireFormTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUtils';
 import NavigationBlockerModal from '#~/components/NavigationBlockerModal';
+import ProjectChangeConfirmation from '#~/components/ProjectChangeConfirmation';
 import AssignRolesFooterActions from './manageRoles/AssignRolesFooterActions';
 import AssignRolesSubjectSection from './manageRoles/AssignRolesSubjectSection';
 import ManageRolesTable from './manageRoles/ManageRolesTable';
@@ -42,6 +45,10 @@ const ProjectPermissionsAssignRolesForm: React.FC = () => {
   const navigate = useNavigate();
   const isManageMode = !!state;
   const namespace = currentProject.metadata.name;
+  const { activeProject } = useWorkingProject();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
 
   const [subjectKind, setSubjectKind] = React.useState<SubjectKindSelection>(
     state?.subjectKind ?? 'user',
@@ -70,6 +77,8 @@ const ProjectPermissionsAssignRolesForm: React.FC = () => {
     );
 
   const isExistingSubject = existingSubjectNames.includes(trimmedSubjectName);
+  const hasUnsavedPermissionChanges =
+    hasChanges || trimmedSubjectName !== (state?.subjectName?.trim() ?? '');
 
   const fireRoleAssignmentEvent = (actionButton: 'save' | 'cancel') => {
     const getRoleLabelType = (row: (typeof rows)[number]) =>
@@ -166,6 +175,18 @@ const ProjectPermissionsAssignRolesForm: React.FC = () => {
         variant={PageSectionVariants.default}
         isFilled
       >
+        {unifiedProjectSelectorEnabled && hasUnsavedPermissionChanges && activeProject && (
+          <ProjectChangeConfirmation
+            projectName={namespace}
+            projectDisplayName={getDisplayNameFromK8sResource(currentProject)}
+            activeProjectName={activeProject.name}
+            activeProjectDisplayName={activeProject.displayName}
+            shouldRequestOnMount={false}
+            onBeforeSelect={(projectName) =>
+              navigate(`/projects/${projectName}?section=permissions`, { replace: true })
+            }
+          />
+        )}
         <Form
           data-testid="assign-roles-form"
           onSubmit={(event) => {

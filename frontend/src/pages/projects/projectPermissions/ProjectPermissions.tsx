@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Alert,
   Bullseye,
@@ -19,8 +19,12 @@ import {
   ToolbarItem,
 } from '@patternfly/react-core';
 import { FilterIcon } from '@patternfly/react-icons';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import FilterToolbar from '@odh-dashboard/ui-core/components/FilterToolbar';
 import SimpleSelect from '@odh-dashboard/ui-core/components/SimpleSelect';
+import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import ProjectChangeConfirmation from '#~/components/ProjectChangeConfirmation';
 import { ProjectSectionID } from '#~/pages/projects/screens/detail/types';
 import { usePermissionsContext } from '#~/concepts/permissions/PermissionsContext';
 import { ProjectDetailsContext } from '#~/pages/projects/ProjectDetailsContext';
@@ -40,11 +44,27 @@ import {
 const ProjectPermissions: React.FC = () => {
   const { loaded, error } = usePermissionsContext();
   const { currentProject } = React.useContext(ProjectDetailsContext);
+  const navigate = useNavigate();
+  const { activeProject } = useWorkingProject();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const [projectChangeRequested, setProjectChangeRequested] = React.useState(false);
+  const projectDisplayName = getDisplayNameFromK8sResource(currentProject);
   const [subjectScope, setSubjectScope] = React.useState<SubjectScopeFilter>(
     SubjectScopeFilter.all,
   );
   const { filterData, setFilterData, onClearFilters } =
     useFilters<FilterDataType>(initialFilterData);
+
+  const handleManagePermissions = React.useCallback(() => {
+    const path = `/projects/${currentProject.metadata.name}/permissions/assign`;
+    if (!unifiedProjectSelectorEnabled || activeProject?.name === currentProject.metadata.name) {
+      navigate(path);
+    } else {
+      setProjectChangeRequested(true);
+    }
+  }, [activeProject?.name, currentProject.metadata.name, navigate, unifiedProjectSelectorEnabled]);
 
   return (
     <PageSection
@@ -54,6 +74,19 @@ const ProjectPermissions: React.FC = () => {
       data-testid={`section-${ProjectSectionID.PERMISSIONS}`}
       id={ProjectSectionID.PERMISSIONS}
     >
+      {projectChangeRequested && (
+        <ProjectChangeConfirmation
+          projectName={currentProject.metadata.name}
+          projectDisplayName={projectDisplayName}
+          activeProjectName={activeProject?.name}
+          activeProjectDisplayName={activeProject?.displayName}
+          onConfirmed={() => {
+            setProjectChangeRequested(false);
+            navigate(`/projects/${currentProject.metadata.name}/permissions/assign`);
+          }}
+          onCancelled={() => setProjectChangeRequested(false)}
+        />
+      )}
       <Stack hasGutter>
         <StackItem>
           <Flex direction={{ default: 'column' }}>
@@ -142,13 +175,8 @@ const ProjectPermissions: React.FC = () => {
                     <Button
                       variant="primary"
                       data-testid="permissions-assign-roles-button"
-                      component={(props: React.ComponentProps<'a'>) => (
-                        <Link
-                          {...props}
-                          to={`/projects/${currentProject.metadata.name}/permissions/assign`}
-                        />
-                      )}
                       onClick={() => {
+                        handleManagePermissions();
                         /* eslint-disable camelcase */
                         fireMiscTrackingEvent('RBAC Role Management Opened', {
                           manage_permissions_button: 'toolbar',

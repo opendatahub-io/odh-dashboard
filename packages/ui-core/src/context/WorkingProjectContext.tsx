@@ -1,5 +1,7 @@
 import * as React from 'react';
 import type { RouteProjectInput, WorkingProjectIdentity } from '@odh-dashboard/foundation';
+// eslint-disable-next-line @odh-dashboard/no-restricted-imports -- type-only modal header contract
+import type { ModalHeaderProps } from '@patternfly/react-core';
 
 /** The existing ui-core contract shares the platform-neutral identity with the resolution policy. */
 export type ProjectIdentity = WorkingProjectIdentity;
@@ -17,6 +19,12 @@ export type WorkingProjectNavigation = (
 
 export type WorkingProjectChangeRequest = {
   description: React.ReactNode;
+  onCancel?: () => void;
+  titleIconVariant?: ModalHeaderProps['titleIconVariant'];
+  confirmLabel?: string;
+  cancelLabel?: string;
+  /** Keep the shared selector closed when this request is cancelled. */
+  reopenSelectorOnCancel?: boolean;
   /**
    * Completes the feature-owned project change, including reset, selection, and navigation.
    * Clear or reset any dirty state before selecting the project or navigating so the navigation
@@ -309,9 +317,11 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
     if (isConfirmingProjectChange) {
       return;
     }
+    const request = pendingProjectChangeRef.current?.request;
     pendingProjectChangeRef.current = undefined;
     setPendingProjectChange(undefined);
     setProjectChangeError(undefined);
+    request?.onCancel?.();
   }, [isConfirmingProjectChange]);
 
   const value = React.useMemo(

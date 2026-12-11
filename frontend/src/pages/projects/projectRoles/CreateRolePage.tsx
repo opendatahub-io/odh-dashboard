@@ -21,7 +21,10 @@ import { useK8sNameDescriptionFieldData } from '@odh-dashboard/ui-core/component
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { createRole } from '@odh-dashboard/k8s-core/api/roles';
+import ProjectChangeConfirmation from '#~/components/ProjectChangeConfirmation';
 import { ProjectDetailsContext } from '#~/pages/projects/ProjectDetailsContext';
 import { RoleKind } from '#~/k8sTypes';
 import { updateRole } from '#~/api';
@@ -113,6 +116,10 @@ const TitleWithViewToggle: React.FC<TitleWithViewToggleProps> = ({
 const CreateRolePage: React.FC<CreateRolePageProps> = ({ existingRole, duplicateRole }) => {
   const { namespace = '' } = useParams<{ namespace: string }>();
   const { currentProject } = React.useContext(ProjectDetailsContext);
+  const { activeProject } = useWorkingProject();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   const displayName = getDisplayNameFromK8sResource(currentProject);
   const isEdit = !!existingRole;
   const isDuplicate = !!duplicateRole;
@@ -439,6 +446,18 @@ const CreateRolePage: React.FC<CreateRolePageProps> = ({ existingRole, duplicate
           />
         }
       >
+        {unifiedProjectSelectorEnabled && isFormDirty && activeProject && (
+          <ProjectChangeConfirmation
+            projectName={namespace}
+            projectDisplayName={displayName}
+            activeProjectName={activeProject.name}
+            activeProjectDisplayName={activeProject.displayName}
+            shouldRequestOnMount={false}
+            onBeforeSelect={(projectName) =>
+              navigate(`/projects/${projectName}?section=roles`, { replace: true })
+            }
+          />
+        )}
         <Divider />
         <PageSection hasBodyWrapper={false} isFilled data-testid="create-role-page">
           {viewMode === ViewMode.Form ? (

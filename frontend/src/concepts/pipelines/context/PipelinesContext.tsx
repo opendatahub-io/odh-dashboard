@@ -12,9 +12,11 @@ import {
 } from '@patternfly/react-core';
 import { ExclamationCircleIcon } from '@patternfly/react-icons';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
-import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import { conditionalArea } from '@odh-dashboard/ui-core/components/conditionalArea';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import ProjectChangeConfirmation from '#~/components/ProjectChangeConfirmation';
 import {
   DSPAMlflowIntegrationMode,
   DSPipelineKind,
@@ -285,17 +287,46 @@ export const CreatePipelineServerButton: React.FC<CreatePipelineServerButtonProp
   ...buttonProps
 }) => {
   const [configureModalVisible, setConfigureModalVisible] = React.useState(false);
-  const { refreshState } = React.useContext(PipelinesContext);
+  const [projectChangeRequested, setProjectChangeRequested] = React.useState(false);
+  const { refreshState, project } = React.useContext(PipelinesContext);
+  const { activeProject } = useWorkingProject();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const projectDisplayName = getDisplayNameFromK8sResource(project);
+
+  const openConfigureModal = React.useCallback(() => setConfigureModalVisible(true), []);
+  const handleConfigure = React.useCallback(() => {
+    if (!unifiedProjectSelectorEnabled || activeProject?.name === project.metadata.name) {
+      openConfigureModal();
+      return;
+    }
+    setProjectChangeRequested(true);
+  }, [
+    activeProject?.name,
+    openConfigureModal,
+    project.metadata.name,
+    unifiedProjectSelectorEnabled,
+  ]);
 
   return (
     <>
+      {projectChangeRequested && (
+        <ProjectChangeConfirmation
+          projectName={project.metadata.name}
+          projectDisplayName={projectDisplayName}
+          activeProjectName={activeProject?.name}
+          activeProjectDisplayName={activeProject?.displayName}
+          onConfirmed={() => {
+            setProjectChangeRequested(false);
+            openConfigureModal();
+          }}
+          onCancelled={() => setProjectChangeRequested(false)}
+        />
+      )}
       <Stack hasGutter>
         <StackItem>
-          <Button
-            data-testid="create-pipeline-button"
-            onClick={() => setConfigureModalVisible(true)}
-            {...buttonProps}
-          >
+          <Button data-testid="create-pipeline-button" onClick={handleConfigure} {...buttonProps}>
             {title}
           </Button>
         </StackItem>

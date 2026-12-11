@@ -3,6 +3,11 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useWorkingProject,
+  useProjectChangeHandler,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { createTrackingTestWrapper } from '../../../__tests__/unit/testUtils/TrackingProvider';
 import { useNIMSettingsAccessAllowed } from '../useNIMSettingsAccessAllowed';
 import useNIMAccountStatus, { NIMAccountStatus } from '../../../api/accounts/hooks';
@@ -11,6 +16,16 @@ import { NimFailureCategory } from '../../../tracking/nimTrackingConstants';
 import NIMSettingsCard from '../NIMSettingsCard';
 
 jest.mock('../useNIMSettingsAccessAllowed');
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn(),
+  useProjectChangeHandler: jest.fn(),
+}));
 
 jest.mock('../../../api/accounts/hooks', () => ({
   __esModule: true,
@@ -56,12 +71,18 @@ jest.mock('@odh-dashboard/internal/pages/projects/components/DeleteModal', () =>
 });
 
 const mockUseNIMSettingsAccessAllowed = jest.mocked(useNIMSettingsAccessAllowed);
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
+const mockUseProjectChangeHandler = jest.mocked(useProjectChangeHandler);
 const mockUseNIMAccountStatus = jest.mocked(useNIMAccountStatus);
 const mockDeleteNIMResources = jest.mocked(deleteNIMResources);
 const trackEvent = jest.fn();
 const trackPageEvent = jest.fn();
 const TrackingWrapper = createTrackingTestWrapper({ trackEvent, trackPageEvent });
 const renderWithTracking = (ui: React.ReactElement) => render(ui, { wrapper: TrackingWrapper });
+let registeredChangeHandler:
+  | ((project: { name: string }) => { onConfirm: () => void | Promise<void> })
+  | undefined;
 
 const defaultAccountStatus = {
   status: NIMAccountStatus.NOT_FOUND,
@@ -76,6 +97,65 @@ describe('NIMSettingsCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseNIMAccountStatus.mockReturnValue(defaultAccountStatus);
+    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'test-ns' },
+      selectProject: jest.fn(),
+    } as never);
+    registeredChangeHandler = undefined;
+    mockUseProjectChangeHandler.mockImplementation((handler) => {
+      registeredChangeHandler = handler as typeof registeredChangeHandler;
+    });
+  });
+
+  it.each([
+    { unifiedProjectSelectorEnabled: false, activeProjectName: 'other-project' },
+    { unifiedProjectSelectorEnabled: true, activeProjectName: 'test-ns' },
+  ])(
+    'should open API key modal directly when UPS is $unifiedProjectSelectorEnabled and active project is $activeProjectName',
+    async ({ unifiedProjectSelectorEnabled, activeProjectName }) => {
+      mockUseNIMSettingsAccessAllowed.mockReturnValue({ loaded: true, allowed: true });
+      mockUseIsAreaAvailable.mockReturnValue({
+        status: unifiedProjectSelectorEnabled,
+      } as ReturnType<typeof useIsAreaAvailable>);
+      mockUseWorkingProject.mockReturnValue({
+        activeProject: { name: activeProjectName },
+        selectProject: jest.fn(),
+      } as never);
+
+      renderWithTracking(<NIMSettingsCard namespace="test-ns" />);
+      await userEvent.click(screen.getByTestId('nim-enable-button'));
+
+      expect(screen.getByTestId('nim-api-key-modal')).toBeInTheDocument();
+      expect(registeredChangeHandler).toBeUndefined();
+    },
+  );
+
+  it('should confirm, select target project, and open API key modal when UPS is enabled and projects differ', async () => {
+    const requestProjectChange = jest.fn();
+    const selectProject = jest.fn().mockResolvedValue(undefined);
+    mockUseNIMSettingsAccessAllowed.mockReturnValue({ loaded: true, allowed: true });
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'other-project' },
+      requestProjectChange,
+      selectProject,
+    } as never);
+
+    renderWithTracking(<NIMSettingsCard namespace="test-ns" />);
+    await userEvent.click(screen.getByTestId('nim-enable-button'));
+
+    expect(requestProjectChange).toHaveBeenCalledWith({ name: 'test-ns' });
+    expect(screen.queryByTestId('nim-api-key-modal')).not.toBeInTheDocument();
+
+    await registeredChangeHandler?.({ name: 'test-ns' }).onConfirm();
+
+    expect(selectProject).toHaveBeenCalledWith({ name: 'test-ns' });
+    await waitFor(() => expect(screen.getByTestId('nim-api-key-modal')).toBeInTheDocument());
   });
 
   afterEach(() => {
