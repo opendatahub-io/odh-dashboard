@@ -104,11 +104,30 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
   const closedTrackedRef = React.useRef(false);
   const hasCopiedDetailRef = React.useRef(false);
   const viewedTrackedRef = React.useRef(false);
+  // Latest resolved subscription for the close path, which can fire outside the
+  // effect lifecycle (e.g. closing while the lookup is still pending).
+  const resolvedSubscriptionRef = React.useRef<UserSubscription | undefined>(undefined);
+
+  // Fires at most once per open; prefers the resolved subscription's model count
+  // and falls back to false when it closed before resolution or is unavailable.
+  const fireModalViewed = (resolved: UserSubscription | undefined) => {
+    if (viewedTrackedRef.current) {
+      return;
+    }
+    viewedTrackedRef.current = true;
+    trackEvent(MaaSEvents.API_KEY_ACCESS_MODAL_VIEWED, {
+      initiatedFrom,
+      hasMultipleModels: (resolved?.model_refs.length ?? 0) > 1,
+    } satisfies ApiKeyAccessModalViewedProperties);
+  };
 
   const fireModalClosed = (closedVia: ApiKeyAccessModalClosedVia) => {
     if (closedTrackedRef.current) {
       return;
     }
+    // Guarantee a Viewed event for every open, even when the modal is closed
+    // while the subscription lookup is still pending.
+    fireModalViewed(resolvedSubscriptionRef.current);
     closedTrackedRef.current = true;
     trackEvent(MaaSEvents.API_KEY_ACCESS_MODAL_CLOSED, {
       closedVia,
@@ -180,19 +199,15 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
   );
 
   // Track the modal view once the subscription is resolved (or terminally unavailable).
+  // A key with no subscription ID skips the lookup entirely, so it is terminal immediately.
   React.useEffect(() => {
-    if (viewedTrackedRef.current) {
-      return;
+    if (!apiKey.subscription || resolvedSubscription || fetchedSubscriptionError) {
+      fireModalViewed(resolvedSubscription);
     }
-    if (!resolvedSubscription && !fetchedSubscriptionError) {
-      return;
-    }
-    viewedTrackedRef.current = true;
-    trackEvent(MaaSEvents.API_KEY_ACCESS_MODAL_VIEWED, {
-      initiatedFrom,
-      hasMultipleModels: (resolvedSubscription?.model_refs.length ?? 0) > 1,
-    } satisfies ApiKeyAccessModalViewedProperties);
-  }, [resolvedSubscription, fetchedSubscriptionError, initiatedFrom, trackEvent]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiKey.subscription, resolvedSubscription, fetchedSubscriptionError]);
+
+  resolvedSubscriptionRef.current = resolvedSubscription;
 
   const availableModelOptions = React.useMemo(
     () =>

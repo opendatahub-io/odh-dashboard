@@ -109,6 +109,19 @@ const mockApiKey: APIKey = {
   subscription: 'test-subscription',
 };
 
+// userEvent.setup() installs its own navigator.clipboard stub, so any test that
+// needs to control clipboard behavior must set up the user first and override
+// the stub afterwards.
+const setupUserWithClipboard = (writeTextImpl: (text: string) => Promise<void>) => {
+  const user = userEvent.setup();
+  const writeText = jest.fn(writeTextImpl);
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+  });
+  return { user, writeText };
+};
+
 const renderModal = (apiKey: APIKey = mockApiKey, trackEvent = jest.fn()) => {
   const onClose = jest.fn();
   render(
@@ -171,18 +184,12 @@ describe('AccessDetailsModal tracking', () => {
   });
 
   it('fires detail-copied events for the usage example and copyable fields', async () => {
-    const writeText = jest.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    });
+    const { user } = setupUserWithClipboard(() => Promise.resolve(undefined));
 
     const { trackEvent } = renderModal();
     await screen.findByTestId('access-details-usage-example');
-
-    const user = userEvent.setup();
     await user.click(screen.getByTestId('access-details-usage-example-copy-button'));
-    expect(eventsOf(trackEvent, 'API Key Access Detail Copied')).toEqual([
+    expect(await waitFor(() => eventsOf(trackEvent, 'API Key Access Detail Copied'))).toEqual([
       ['API Key Access Detail Copied', { copied: 'usageExample', initiatedFrom: 'access-modal' }],
     ]);
 
@@ -193,10 +200,55 @@ describe('AccessDetailsModal tracking', () => {
     const modelIdWrapper = modelIdInput.parentElement?.parentElement as HTMLElement;
     await user.click(within(modelIdWrapper).getByRole('button'));
 
-    const copied = eventsOf(trackEvent, 'API Key Access Detail Copied');
-    expect(copied).toHaveLength(3);
+    const copied = await waitFor(() => {
+      const calls = eventsOf(trackEvent, 'API Key Access Detail Copied');
+      expect(calls).toHaveLength(3);
+      return calls;
+    });
     expect(copied[1][1]).toEqual({ copied: 'baseUrl', initiatedFrom: 'access-modal' });
     expect(copied[2][1]).toEqual({ copied: 'modelId', initiatedFrom: 'access-modal' });
+  });
+
+  it('flushes the modal-viewed event when closed before the subscription resolves', async () => {
+    mockGetUserSubscription = () =>
+      new Promise<never>(() => {
+        // intentionally never settles; the modal is closed while pending
+      });
+
+    const { trackEvent, onClose } = renderModal({
+      ...mockApiKey,
+      subscription: 'external-subscription',
+    });
+    await screen.findByTestId('access-details-api-key-name');
+    expect(eventsOf(trackEvent, 'API Key Access Modal Viewed')).toHaveLength(0);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('access-details-close'));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(trackEvent.mock.calls.map(([name]) => name)).toEqual([
+      'API Key Access Modal Viewed',
+      'API Key Access Modal Closed',
+    ]);
+    expect(eventsOf(trackEvent, 'API Key Access Modal Viewed')[0][1]).toEqual({
+      initiatedFrom: 'access-column',
+      hasMultipleModels: false, // unknown while unresolved
+    });
+  });
+
+  it('fires the modal-viewed event for a key without a subscription', async () => {
+    const { trackEvent } = renderModal({ ...mockApiKey, subscription: undefined });
+
+    await screen.findByTestId('access-details-api-key-name');
+    const viewed = await waitFor(() => {
+      const calls = eventsOf(trackEvent, 'API Key Access Modal Viewed');
+      expect(calls).toHaveLength(1);
+      return calls;
+    });
+    expect(viewed[0][1]).toEqual({
+      initiatedFrom: 'access-column',
+      hasMultipleModels: false,
+    });
   });
 
   it('fires the model-selected event only when selecting a different model', async () => {
@@ -226,18 +278,15 @@ describe('AccessDetailsModal tracking', () => {
   });
 
   it('fires the modal-closed event once on close with copy state and duration', async () => {
-    const writeText = jest.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    });
-
+    const { user } = setupUserWithClipboard(() => Promise.resolve(undefined));
     const { trackEvent, onClose } = renderModal();
-    const user = userEvent.setup();
 
     await screen.findByTestId('access-details-usage-example');
 
     await user.click(screen.getByTestId('access-details-usage-example-copy-button'));
+    await waitFor(() =>
+      expect(eventsOf(trackEvent, 'API Key Access Detail Copied')).toHaveLength(1),
+    );
 
     await user.click(screen.getByTestId('access-details-close'));
 
