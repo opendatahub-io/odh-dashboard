@@ -26,6 +26,7 @@ import {
 import {
   DeploymentDiagnosticsEvent,
   fireDeploymentDiagnosticsEvent,
+  type DiagnosticsTrackingPayloads,
 } from '../../../shared/tracking/deploymentDiagnosticsTracking';
 
 export type DeploymentEventsTabBodyProps = {
@@ -109,7 +110,7 @@ const DeploymentEventsTabBody: React.FC<DeploymentEventsTabBodyProps> = ({
                     DeploymentDiagnosticsEvent.EVENT_SEVERITY_FILTER_CHANGED,
                     {
                       severity: trackingSeverity[nextSeverity],
-                    },
+                    } satisfies DiagnosticsTrackingPayloads[DeploymentDiagnosticsEvent.EVENT_SEVERITY_FILTER_CHANGED],
                   );
                 }}
               />
@@ -129,7 +130,9 @@ const DeploymentEventsTabBody: React.FC<DeploymentEventsTabBodyProps> = ({
                     fireDeploymentDiagnosticsEvent(
                       trackEvent,
                       DeploymentDiagnosticsEvent.EVENT_AUTO_REFRESH_TOGGLED,
-                      { enabled: checked },
+                      {
+                        enabled: checked,
+                      } satisfies DiagnosticsTrackingPayloads[DeploymentDiagnosticsEvent.EVENT_AUTO_REFRESH_TOGGLED],
                     );
                   }}
                 />

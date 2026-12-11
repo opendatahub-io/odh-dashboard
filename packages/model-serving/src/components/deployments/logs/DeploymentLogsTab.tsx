@@ -18,6 +18,7 @@ import { PodLogSnapshotStatus, useDeploymentLogSnapshot } from './useDeploymentL
 import {
   DeploymentDiagnosticsEvent,
   fireDeploymentDiagnosticsEvent,
+  type DiagnosticsTrackingPayloads,
   type LogSelector,
 } from '../../../shared/tracking/deploymentDiagnosticsTracking';
 import type { Deployment } from '../../../../extension-points';
@@ -196,7 +197,9 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
     fireDeploymentDiagnosticsEvent(
       trackEvent,
       DeploymentDiagnosticsEvent.LOG_SNAPSHOT_DOWNLOAD_CLICKED,
-      { instance },
+      {
+        instance,
+      } satisfies DiagnosticsTrackingPayloads[DeploymentDiagnosticsEvent.LOG_SNAPSHOT_DOWNLOAD_CLICKED],
     );
   };
 
@@ -208,7 +211,7 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
     fireDeploymentDiagnosticsEvent(trackEvent, DeploymentDiagnosticsEvent.LOG_SELECTOR_OPENED, {
       selector,
       hasMultipleOptions: optionCount > 1,
-    });
+    } satisfies DiagnosticsTrackingPayloads[DeploymentDiagnosticsEvent.LOG_SELECTOR_OPENED]);
   };
 
   return (
@@ -263,7 +266,9 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
                   fireDeploymentDiagnosticsEvent(
                     trackEvent,
                     DeploymentDiagnosticsEvent.LOG_TARGET_CHANGED,
-                    { selector: 'pod' },
+                    {
+                      selector: 'pod',
+                    } satisfies DiagnosticsTrackingPayloads[DeploymentDiagnosticsEvent.LOG_TARGET_CHANGED],
                   );
                 }
                 setSelectedUid(value);
@@ -298,7 +303,9 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
                   fireDeploymentDiagnosticsEvent(
                     trackEvent,
                     DeploymentDiagnosticsEvent.LOG_TARGET_CHANGED,
-                    { selector: 'container' },
+                    {
+                      selector: 'container',
+                    } satisfies DiagnosticsTrackingPayloads[DeploymentDiagnosticsEvent.LOG_TARGET_CHANGED],
                   );
                 }
                 setSelectedContainer(value);
@@ -328,7 +335,9 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
                   fireDeploymentDiagnosticsEvent(
                     trackEvent,
                     DeploymentDiagnosticsEvent.LOG_INSTANCE_SELECTED,
-                    { instance: value },
+                    {
+                      instance: value,
+                    } satisfies DiagnosticsTrackingPayloads[DeploymentDiagnosticsEvent.LOG_INSTANCE_SELECTED],
                   );
                 }
               }}
@@ -352,7 +361,7 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
                     {
                       instance: previous ? 'previous' : 'current',
                       newOutputIndicated: hasNewOutput,
-                    },
+                    } satisfies DiagnosticsTrackingPayloads[DeploymentDiagnosticsEvent.LOG_REFRESH_CLICKED],
                   );
                 }}
                 isLoading={refreshing}

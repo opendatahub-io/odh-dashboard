@@ -70,6 +70,7 @@ import {
   DeploymentDiagnosticsEvent,
   fireDeploymentDiagnosticsEvent,
   getDiagnosticsTabProperties,
+  type DiagnosticsTrackingPayloads,
 } from '../../shared/tracking/deploymentDiagnosticsTracking';
 import { isModelServingEventsDiscovery } from '../../../extension-points';
 import { isModelDeploymentStarting } from '../../shared/components/ModelStatusIcon';
@@ -390,12 +391,17 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
           deployment,
         );
       } else if (nextTab !== activeTab && (nextTab === EVENTS_TAB || nextTab === LOGS_TAB)) {
-        fireDeploymentDiagnosticsEvent(
-          trackEvent,
+        const event =
           nextTab === EVENTS_TAB
             ? DeploymentDiagnosticsEvent.EVENTS_TAB_SELECTED
-            : DeploymentDiagnosticsEvent.LOGS_TAB_SELECTED,
-          getDiagnosticsTabProperties(deployment.model.kind, deployment.status?.state),
+            : DeploymentDiagnosticsEvent.LOGS_TAB_SELECTED;
+        fireDeploymentDiagnosticsEvent(
+          trackEvent,
+          event,
+          getDiagnosticsTabProperties(
+            deployment.model.kind,
+            deployment.status?.state,
+          ) satisfies DiagnosticsTrackingPayloads[typeof event],
         );
       }
     },
