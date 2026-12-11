@@ -123,26 +123,6 @@ while the test runs.
 Portal-only mode also needs a dashboard-operator that reports
 `status.observedGeneration` on the Dashboard resource (3.6 builds do).
 
-### MaaS Portal CI selection and cluster readiness
-
-`testMaaSPortal.cy.ts` and `testMaaSPortalOpenShift.cy.ts` use the existing
-`@MaaSPortal` tag. MaaS package changes select both `@MaaSCI` and
-`@MaaSPortal`; the planner groups them into one job so the dual-tagged Portal
-tests run once. Portal distribution and Dashboard operator Portal changes
-select `@MaaSPortal`. Unrelated E2E runs do not prepare or change the Portal.
-
-The Cypress CI clusters are pre-provisioned. This repository does not contain
-the persistent cluster provisioning configuration for `dash-e2e-int` or
-`dash-e2e`, and the Cypress workflow does not install the ODH Operator or create
-the DSC. When a plan includes `@MaaSPortal`, cluster selection checks the
-primary candidate, sets only
-`spec.components.dashboard.maasPortal.managementState: Managed` on its DSC v3
-resource when necessary, and waits for the DSC and Dashboard operator to report
-the MaaS Portal as available. If that candidate does not become ready, it
-prepares and checks the fallback. The selected `Managed` state remains after
-the run. The workflow sets `ENABLE_MAAS_PORTAL_E2E` and uses the selected
-cluster's published Portal URL for these tests.
-
 The flag alone is not enough: the spec changes the DSC only when the cluster
 carries the lane marker, a ConfigMap named `maas-portal-only-e2e-lane` in the
 applications namespace (`APPLICATIONS_NAMESPACE`). Create it once on the
@@ -432,9 +412,7 @@ it('test name', { tags: ['@Sanity', '@SanitySet1', '@ODS-1931', '@Dashboard', '@
 The GitHub Actions E2E workflow always schedules added, modified, and renamed
 Cypress specs explicitly in addition to the selected tag suites, regardless of
 whether they have CI tags, functional tags only, or no tags. Changed-spec jobs
-apply quarantine exclusions without requiring a match against the selected tags;
-those specs are removed from tag-job spec lists in the same matrix to prevent
-duplicate execution.
+apply quarantine exclusions without requiring a match against the selected tags.
 Changes to page objects, fixtures, utilities, commands, support hooks, and other
 Cypress support code run their executable reverse-impact specs. Path impact is
 defined by the ordered, versioned mappings in `scripts/cypress/e2e-path-impact.json`;
