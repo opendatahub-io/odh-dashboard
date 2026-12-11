@@ -344,7 +344,8 @@ Konflux registration of the `odh-dashboard-operator-e2e-ci` Component and its
 2. Verify that the Jenkins runner can pull both a published `pr-<N>` tag and
    `odh-stable` from `quay.io/opendatahub/odh-dashboard-operator-e2e`.
 3. Set `image.url` to `quay.io/opendatahub/odh-dashboard-operator-e2e` and
-   resolve PR tags against that repository, with `odh-stable` as the fallback.
+   set `image.tag: odh-stable` in the same Jenkins registry entry. Jenkins uses
+   this tag when the packaged `pr-<N>` image is unavailable.
    If the entry used workspace compilation, remove `workspaceE2e`, the
    toolchain-only `releaseTag`, and the interim runner hooks in the same change.
 
