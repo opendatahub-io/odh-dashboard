@@ -45,7 +45,11 @@ set -euo pipefail
 
 _DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _RUN_DIR="${_DIR}/../.run"
-_MARKER_PREFIX='<!-- fullsend:coderabbit-memory-v1:'
+# Not a "<!-- fullsend:" marker: the runner escapes every one of those it did
+# not write itself (statuscomment.NeutralizeMarkers), so it would not survive
+# posting. capture accepts it only on the line right after the runner's
+# review-findings-v2 marker, which agent text cannot reach.
+_MARKER_PREFIX='<!-- coderabbit-memory-v1:'
 # Bounds on what one review records: the marker sits at the top of the
 # sticky comment, and GitHub caps a comment at 65,536 characters.
 _MAX_FINDINGS=30
@@ -92,7 +96,9 @@ capture() {
   # Only the current section: older sections in the sticky history describe
   # older heads.
   mapfile -t markers < <(awk '/<!-- sticky:history-start -->/{exit} {sub(/\r$/, ""); print}' \
-    "${PRIOR_REVIEW_FILE}" | grep -E '^<!-- fullsend:coderabbit-memory-v1:[A-Za-z0-9+/=]+ -->$' || true)
+    "${PRIOR_REVIEW_FILE}" \
+    | awk 'after { print; after = 0 } /^<!-- fullsend:review-findings-v2:[A-Za-z0-9+\/=]+ -->$/ { after = 1 }' \
+    | grep -E '^<!-- coderabbit-memory-v1:[A-Za-z0-9+/=]+ -->$' || true)
   if [[ ${#markers[@]} -ne 1 ]]; then
     echo "CodeRabbit memory: none in the prior review; full CodeRabbit review"
     return 0
@@ -265,8 +271,8 @@ run_self_test() {
       {severity: "high", dimension: "correctness, coderabbit", category: "logic-error", file: "c.ts", line: 3, description: "Merged into a reviewer finding."},
       {severity: "high", dimension: "correctness", category: "logic-error", file: "d.ts", line: 3, description: "Reviewer finding."}]}' > "${t}/result.json"
   out="$(marker "${t}/result.json")"
-  if [[ "${out}" =~ ^'<!-- fullsend:coderabbit-memory-v1:'[A-Za-z0-9+/=]+' -->'$ ]] \
-     && printf '%s' "${out}" | sed -E 's/^<!-- fullsend:coderabbit-memory-v1:(.*) -->$/\1/' | base64 --decode \
+  if [[ "${out}" =~ ^'<!-- coderabbit-memory-v1:'[A-Za-z0-9+/=]+' -->'$ ]] \
+     && printf '%s' "${out}" | sed -E 's/^<!-- coderabbit-memory-v1:(.*) -->$/\1/' | base64 --decode \
         | jq -e --arg sha "${prior}" '.head_sha == $sha and ([.findings[] | [.file, .line]] == [["a.ts", 10], ["b.ts", 4]])
             and .findings[0].remediation == "if (!x) return;"' >/dev/null; then
     ok "marker records the CodeRabbit-only findings"
@@ -279,17 +285,24 @@ run_self_test() {
 
   # capture: verified provenance, exactly one marker in the current section,
   # and the head the runner says the prior review evaluated.
-  printf 'Review\n%s\nbody\n<!-- sticky:history-start -->\n%s\n' "${out}" "${out}" > "${t}/prior.md"
+  # As the runner posts it: its own markers first, then this one.
+  v2='<!-- fullsend:review-findings-v2:e30= -->'
+  printf '<!-- fullsend:review-agent -->\n%s\n%s\nbody\n<!-- sticky:history-start -->\n%s\n%s\n' "${v2}" "${out}" "${v2}" "${out}" > "${t}/prior.md"
   PRIOR_REVIEW_FILE="${t}/prior.md" PRIOR_REVIEW_PROVENANCE=bot-verified PRIOR_REVIEW_SHA="${prior}" capture >/dev/null
   [[ "$(prior_sha)" == "${prior}" ]] && ok "capture reads the current section's marker" || no "capture reads the current section's marker"
   PRIOR_REVIEW_FILE="${t}/prior.md" PRIOR_REVIEW_PROVENANCE=none PRIOR_REVIEW_SHA="${prior}" capture >/dev/null
   [[ -z "$(prior_sha)" ]] && ok "capture ignores an unverified review" || no "capture ignores an unverified review"
   PRIOR_REVIEW_FILE="${t}/prior.md" PRIOR_REVIEW_PROVENANCE=bot-verified PRIOR_REVIEW_SHA="${head}" capture >/dev/null
   [[ -z "$(prior_sha)" ]] && ok "capture ignores a marker for another head" || no "capture ignores a marker for another head"
-  printf '%s\n%s\n' "${out}" "${out}" > "${t}/two.md"
+  printf '%s\n%s\nbody\n%s\n' "${v2}" "${out}" "${out}" > "${t}/two.md"
   PRIOR_REVIEW_FILE="${t}/two.md" PRIOR_REVIEW_PROVENANCE=bot-verified PRIOR_REVIEW_SHA="${prior}" capture >/dev/null
-  [[ -z "$(prior_sha)" ]] && ok "capture ignores two markers" || no "capture ignores two markers"
-  printf '%s%s -->\n' "${_MARKER_PREFIX}" "$(jq -cn --arg sha "${prior}" '{version: 1, head_sha: $sha, findings: [{severity: "low", file: "../x", description: "Path escapes the repo."}]}' | base64 | tr -d '\n')" > "${t}/bad.md"
+  [[ "$(prior_sha)" == "${prior}" ]] && ok "capture reads only the line after the runner's marker" \
+    || no "capture reads only the line after the runner's marker"
+  printf 'Review\n%s\nbody\n' "${out}" > "${t}/loose.md"
+  PRIOR_REVIEW_FILE="${t}/loose.md" PRIOR_REVIEW_PROVENANCE=bot-verified PRIOR_REVIEW_SHA="${prior}" capture >/dev/null
+  [[ -z "$(prior_sha)" ]] && ok "capture ignores a marker the runner's marker does not precede" \
+    || no "capture ignores a marker the runner's marker does not precede"
+  printf '%s\n%s%s -->\n' "${v2}" "${_MARKER_PREFIX}" "$(jq -cn --arg sha "${prior}" '{version: 1, head_sha: $sha, findings: [{severity: "low", file: "../x", description: "Path escapes the repo."}]}' | base64 | tr -d '\n')" > "${t}/bad.md"
   PRIOR_REVIEW_FILE="${t}/bad.md" PRIOR_REVIEW_PROVENANCE=bot-verified PRIOR_REVIEW_SHA="${prior}" capture >/dev/null 2>&1
   [[ -z "$(prior_sha)" ]] && ok "capture rejects an invalid payload" || no "capture rejects an invalid payload"
 

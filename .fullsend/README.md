@@ -163,9 +163,12 @@ withheld sentinel and the next run is a first review. This needs
 the marker on the first line, which is where the host writes it.
 
 When CodeRabbit completed, the second line is a
-`<!-- fullsend:coderabbit-memory-v1:<base64> -->` marker: the head this
+`<!-- coderabbit-memory-v1:<base64> -->` marker: the head this
 review covered and the CodeRabbit findings it posted, with their text. The
-next run's CodeRabbit memory reads it (see CodeRabbit below).
+next run's CodeRabbit memory reads it (see CodeRabbit below), and only from
+the line right after the review-findings-v2 marker. It is not a
+`<!-- fullsend:` marker because the runner escapes every one of those it did
+not write itself before posting.
 
 ### TODO summary
 

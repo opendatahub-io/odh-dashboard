@@ -3299,7 +3299,7 @@ append_prior_findings_projection() {
     # prior findings.
     def strip_reserved:
       gsub("(?m)^<!-- fullsend:review-findings-v[12]:[A-Za-z0-9+/=]+ -->\\r?$"; "")
-      | gsub("(?m)^<!-- fullsend:coderabbit-memory-v1:[A-Za-z0-9+/=]+ -->\\r?$"; "")
+      | gsub("(?m)^<!-- coderabbit-memory-v1:[A-Za-z0-9+/=]+ -->\\r?$"; "")
       | gsub("<!-- sticky:history-(start|end) -->"; "")
       | gsub("(?m)^<summary>Previous run( \\([0-9]+\\))?</summary>\\r?$"; "");
     # Removing a substring can join its neighbours into a new reserved string,
@@ -5749,10 +5749,15 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   # CodeRabbit's own memory: the finding it posted, in a second marker the
   # next run's pre-review reads back for the head this review covered.
   if ! jq -r '.body' "${case_dir}/projected.json" | sed -n '2p' \
-       | grep -qE '^<!-- fullsend:coderabbit-memory-v1:[A-Za-z0-9+/=]+ -->$'; then
+       | grep -qE '^<!-- coderabbit-memory-v1:[A-Za-z0-9+/=]+ -->$'; then
     echo "FAIL coderabbit memory: no marker on the second line of the body" >&2
     fail=1
-  elif ! (jq -r '.body' "${case_dir}/projected.json" > "${case_dir}/sticky.md"
+  # As the runner posts it (internal/sticky): its marker line, the body's
+  # first line as is, and every later "<!-- fullsend:" opener escaped.
+  elif ! (jq -r '.body' "${case_dir}/projected.json" \
+            | awk 'BEGIN { print "<!-- fullsend:review-agent -->" }
+                   NR > 1 { gsub(/<!--[[:space:]]*[Ff][Uu][Ll][Ll][Ss][Ee][Nn][Dd][[:space:]]*:/, "\\&lt;!-- fullsend:") } { print }' \
+            > "${case_dir}/sticky.md"
           export PRIOR_REVIEW_FILE="${case_dir}/sticky.md" PRIOR_REVIEW_PROVENANCE=bot-verified
           export PRIOR_REVIEW_SHA="$(jq -r '.head_sha' "${case_dir}/projected.json")"
           mkdir -p "${case_dir}/memory/scripts" && cp "${POST_REVIEW_SCRIPT_DIR}/coderabbit-memory.sh" "${case_dir}/memory/scripts/"
