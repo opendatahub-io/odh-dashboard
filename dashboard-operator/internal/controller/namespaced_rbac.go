@@ -28,6 +28,9 @@ const (
 	dashboardSANameRHOAI = rhoaiDashboardResourceName
 
 	namespacedRBACManagedLabel = "dashboard.opendatahub.io/namespaced-rbac"
+
+	consoleNamespace    = "openshift-console"
+	consoleConfigSuffix = "console-config"
 )
 
 var errNamespacedRBACConsentMissing = errors.New("namespaced RBAC consent is missing")
@@ -42,10 +45,59 @@ func dashboardSAName(platform cluster.Platform) string {
 	}
 }
 
-// reconcileNamespacedRBAC creates or updates cross-namespace Roles and RoleBindings
+func (r *DashboardReconciler) reconcileNamespacedRBAC(ctx context.Context, dashboard *v1alpha1.Dashboard) error {
+	return errors.Join(r.reconcileConsoleConfigRBAC(ctx), r.reconcileCrossNamespaceRBAC(ctx, dashboard))
+}
+
+func (r *DashboardReconciler) reconcileConsoleConfigRBAC(ctx context.Context) error {
+	if r.Platform == cluster.XKS {
+		return nil
+	}
+	err := r.apiReader().Get(ctx, client.ObjectKey{Name: consoleNamespace}, &corev1.Namespace{})
+	if k8serrors.IsNotFound(err) {
+		log.FromContext(ctx).Info("Skipping console config RBAC: namespace not found", "namespace", consoleNamespace)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("checking console namespace %s: %w", consoleNamespace, err)
+	}
+	if err := r.applyNamespacedRBAC(ctx, dashboardSAName(r.Platform), r.ApplicationsNamespace, consoleNamespace, consoleConfigSuffix, consoleConfigRBACRules(), true); err != nil {
+		return fmt.Errorf("console config RBAC in %s: %w", consoleNamespace, err)
+	}
+	return nil
+}
+
+func (r *DashboardReconciler) cleanupConsoleConfigRBAC(ctx context.Context) error {
+	if r.Platform == cluster.XKS {
+		return nil
+	}
+	roleName, rbName := namespacedRBACNames(consoleConfigSuffix)
+	var errs []error
+	for _, obj := range []client.Object{
+		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: consoleNamespace, Name: rbName}},
+		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: consoleNamespace, Name: roleName}},
+	} {
+		if err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
+			if client.IgnoreNotFound(err) != nil {
+				errs = append(errs, fmt.Errorf("reading %s/%s for cleanup: %w", consoleNamespace, obj.GetName(), err))
+			}
+			continue
+		}
+		if !isManagedNamespacedRBAC(obj) {
+			continue
+		}
+		uid := obj.GetUID()
+		if err := r.Delete(ctx, obj, client.Preconditions{UID: &uid}); client.IgnoreNotFound(err) != nil {
+			errs = append(errs, fmt.Errorf("deleting %s/%s: %w", consoleNamespace, obj.GetName(), err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// reconcileCrossNamespaceRBAC creates or updates cross-namespace Roles and RoleBindings
 // for the dashboard SA in the notebooks and model-registry namespaces, then GCs
 // any resources left over in namespaces that are no longer in the desired set.
-func (r *DashboardReconciler) reconcileNamespacedRBAC(ctx context.Context, dashboard *v1alpha1.Dashboard) error {
+func (r *DashboardReconciler) reconcileCrossNamespaceRBAC(ctx context.Context, dashboard *v1alpha1.Dashboard) error {
 	enforceConsent, err := r.ensureNamespacedRBACConsentEnforced(ctx, dashboard)
 	if err != nil {
 		return err
@@ -114,7 +166,7 @@ func (r *DashboardReconciler) reconcileNamespacedRBACGrant(
 	if err := r.recordNamespacedRBACGrant(ctx, dashboard, key); err != nil {
 		return fmt.Errorf("recording grant: %w", err)
 	}
-	return r.applyNamespacedRBAC(ctx, saName, saNamespace, namespace, suffix, rules)
+	return r.applyNamespacedRBAC(ctx, saName, saNamespace, namespace, suffix, rules, false)
 }
 
 // validateNamespacedRBACTarget requires explicit consent from the target
@@ -136,10 +188,11 @@ func (r *DashboardReconciler) validateNamespacedRBACTarget(ctx context.Context, 
 // recipient-controlled metadata change.
 // Called on Dashboard deletion and ManagementState=Removed.
 func (r *DashboardReconciler) cleanupNamespacedRBAC(ctx context.Context, dashboard *v1alpha1.Dashboard) error {
+	consoleErr := r.cleanupConsoleConfigRBAC(ctx)
 	if err := r.ensureNamespacedRBACGrantInventory(ctx, dashboard); err != nil {
-		return err
+		return errors.Join(consoleErr, err)
 	}
-	return r.gcStaleNamespacedRBAC(ctx, dashboard, map[string]bool{})
+	return errors.Join(consoleErr, r.gcStaleNamespacedRBAC(ctx, dashboard, map[string]bool{}))
 }
 
 // namespacedRBACKey returns the composite GC key for a (namespace, suffix) pair.
@@ -457,13 +510,17 @@ func (r *DashboardReconciler) currentNamespacedRBACTargetIsOwned(
 			}
 			return false, fmt.Errorf("checking namespaced RBAC ownership for %s/%s: %w", namespace, object.GetName(), err)
 		}
-		objectLabels := object.GetLabels()
-		if objectLabels[namespacedRBACManagedLabel] == "true" &&
-			objectLabels[labels.PlatformPartOf] == strings.ToLower(v1alpha1.DashboardKind) {
+		if isManagedNamespacedRBAC(object) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func isManagedNamespacedRBAC(obj client.Object) bool {
+	objectLabels := obj.GetLabels()
+	return objectLabels[namespacedRBACManagedLabel] == "true" &&
+		objectLabels[labels.PlatformPartOf] == strings.ToLower(v1alpha1.DashboardKind)
 }
 
 func (r *DashboardReconciler) recordNamespacedRBACGrant(ctx context.Context, dashboard *v1alpha1.Dashboard, key string) error {
@@ -628,6 +685,10 @@ func roleBindingUsesManagedRole(rb *rbacv1.RoleBinding, suffix string) bool {
 		rb.RoleRef.Name == fmt.Sprintf("dashboard-%s-role", suffix)
 }
 
+func namespacedRBACNames(suffix string) (string, string) {
+	return fmt.Sprintf("dashboard-%s-role", suffix), fmt.Sprintf("dashboard-%s-rolebinding", suffix)
+}
+
 // roleNameSuffix extracts the component suffix from "dashboard-<suffix>-role".
 // Returns the full name unchanged for resources not following that convention.
 func roleNameSuffix(name string) string {
@@ -649,9 +710,9 @@ func (r *DashboardReconciler) applyNamespacedRBAC(
 	ctx context.Context,
 	saName, saNamespace, targetNamespace, suffix string,
 	rules []rbacv1.PolicyRule,
+	requireOwnership bool,
 ) error {
-	roleName := fmt.Sprintf("dashboard-%s-role", suffix)
-	rbName := fmt.Sprintf("dashboard-%s-rolebinding", suffix)
+	roleName, rbName := namespacedRBACNames(suffix)
 
 	roleLabels := map[string]string{
 		namespacedRBACManagedLabel: "true",
@@ -689,24 +750,35 @@ func (r *DashboardReconciler) applyNamespacedRBAC(
 		}},
 	}
 
-	if err := r.applyRole(ctx, role); err != nil {
+	if requireOwnership {
+		existingBinding := &rbacv1.RoleBinding{}
+		if err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(rb), existingBinding); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("getting RoleBinding %s/%s: %w", rb.Namespace, rb.Name, err)
+		} else if err == nil && !isManagedNamespacedRBAC(existingBinding) {
+			return fmt.Errorf("existing RoleBinding %s/%s is not managed by Dashboard", rb.Namespace, rb.Name)
+		}
+	}
+	if err := r.applyRole(ctx, role, requireOwnership); err != nil {
 		return err
 	}
-	return r.applyRoleBinding(ctx, rb)
+	return r.applyRoleBinding(ctx, rb, requireOwnership)
 }
 
-func (r *DashboardReconciler) applyRole(ctx context.Context, role *rbacv1.Role) error {
+func (r *DashboardReconciler) applyRole(ctx context.Context, role *rbacv1.Role, requireOwnership bool) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		existing := &rbacv1.Role{}
 		err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(role), existing)
 		if k8serrors.IsNotFound(err) {
-			if createErr := r.Create(ctx, role); createErr != nil && !k8serrors.IsAlreadyExists(createErr) {
+			if createErr := r.Create(ctx, role); createErr != nil && (requireOwnership || !k8serrors.IsAlreadyExists(createErr)) {
 				return fmt.Errorf("creating Role %s/%s: %w", role.Namespace, role.Name, createErr)
 			}
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("getting Role %s/%s: %w", role.Namespace, role.Name, err)
+		}
+		if requireOwnership && !isManagedNamespacedRBAC(existing) {
+			return fmt.Errorf("existing Role %s/%s is not managed by Dashboard", role.Namespace, role.Name)
 		}
 		mergedLabels := mergeLabels(existing.Labels, role.Labels)
 		if reflect.DeepEqual(existing.Rules, role.Rules) && reflect.DeepEqual(existing.Labels, mergedLabels) {
@@ -718,12 +790,12 @@ func (r *DashboardReconciler) applyRole(ctx context.Context, role *rbacv1.Role) 
 	})
 }
 
-func (r *DashboardReconciler) applyRoleBinding(ctx context.Context, rb *rbacv1.RoleBinding) error {
+func (r *DashboardReconciler) applyRoleBinding(ctx context.Context, rb *rbacv1.RoleBinding, requireOwnership bool) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		existing := &rbacv1.RoleBinding{}
 		err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(rb), existing)
 		if k8serrors.IsNotFound(err) {
-			if createErr := r.Create(ctx, rb); createErr != nil && !k8serrors.IsAlreadyExists(createErr) {
+			if createErr := r.Create(ctx, rb); createErr != nil && (requireOwnership || !k8serrors.IsAlreadyExists(createErr)) {
 				return fmt.Errorf("creating RoleBinding %s/%s: %w", rb.Namespace, rb.Name, createErr)
 			}
 			return nil
@@ -731,13 +803,21 @@ func (r *DashboardReconciler) applyRoleBinding(ctx context.Context, rb *rbacv1.R
 		if err != nil {
 			return fmt.Errorf("getting RoleBinding %s/%s: %w", rb.Namespace, rb.Name, err)
 		}
+		if requireOwnership && !isManagedNamespacedRBAC(existing) {
+			return fmt.Errorf("existing RoleBinding %s/%s is not managed by Dashboard", rb.Namespace, rb.Name)
+		}
 		// RoleRef is immutable — delete and recreate if it drifted.
 		if existing.RoleRef != rb.RoleRef {
-			if err := r.Delete(ctx, existing); client.IgnoreNotFound(err) != nil {
+			var options []client.DeleteOption
+			if requireOwnership {
+				uid := existing.GetUID()
+				options = append(options, client.Preconditions{UID: &uid})
+			}
+			if err := r.Delete(ctx, existing, options...); client.IgnoreNotFound(err) != nil {
 				return fmt.Errorf("deleting drifted RoleBinding %s/%s: %w", rb.Namespace, rb.Name, err)
 			}
 			fresh := rb.DeepCopy()
-			if createErr := r.Create(ctx, fresh); createErr != nil && !k8serrors.IsAlreadyExists(createErr) {
+			if createErr := r.Create(ctx, fresh); createErr != nil && (requireOwnership || !k8serrors.IsAlreadyExists(createErr)) {
 				return fmt.Errorf("recreating RoleBinding %s/%s: %w", rb.Namespace, rb.Name, createErr)
 			}
 			return nil
@@ -762,6 +842,15 @@ func mergeLabels(existing, additional map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+func consoleConfigRBACRules() []rbacv1.PolicyRule {
+	return []rbacv1.PolicyRule{{
+		APIGroups:     []string{""},
+		Resources:     []string{"configmaps"},
+		ResourceNames: []string{"console-config"},
+		Verbs:         []string{"get"},
+	}}
 }
 
 // notebooksRBACRules returns the RBAC rules needed by the dashboard SA in the notebooks namespace.
