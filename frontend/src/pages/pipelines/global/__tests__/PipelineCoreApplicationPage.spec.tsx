@@ -9,7 +9,7 @@ import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import PipelineCoreApplicationPage from '#~/pages/pipelines/global/PipelineCoreApplicationPage';
 
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector', MLFLOW: 'mlflow' },
+  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
   useIsAreaAvailable: jest.fn(),
 }));
 
@@ -33,7 +33,7 @@ jest.mock('../PipelineCoreProjectSelector', () => {
 
   return {
     __esModule: true,
-    // Mirrors the real selector's composition: off the gate the selector is the alert's host.
+    // The selector belongs to the masthead now, so the page must never render this one.
     default: function PipelineCoreProjectSelectorMock({
       getRedirectPath,
       objectType,
@@ -68,7 +68,6 @@ const buildK8sError = (code: number, message: string): Error =>
 type MockPipelinesServer = Partial<ReturnType<typeof usePipelinesAPI>['pipelinesServer']>;
 
 type RenderPageOptions = {
-  upsEnabled?: boolean;
   mlflowEnabled?: boolean;
   objectType?: ProjectObjectType;
   pipelinesServer?: MockPipelinesServer;
@@ -97,7 +96,6 @@ const mockPipelinesAPI = ({
 };
 
 const renderPage = ({
-  upsEnabled = false,
   mlflowEnabled = false,
   objectType,
   pipelinesServer,
@@ -105,11 +103,11 @@ const renderPage = ({
   accessDomain,
   overrideTimeout,
 }: RenderPageOptions = {}) => {
-  // The page reads the gate, the deprecation alert reads MLflow.
+  // The deprecation alert reads the MLflow area.
   mockUseIsAreaAvailable.mockImplementation(
     (area) =>
       ({
-        status: area === SupportedArea.MLFLOW ? mlflowEnabled : upsEnabled,
+        status: area === SupportedArea.MLFLOW && mlflowEnabled,
       } as ReturnType<typeof useIsAreaAvailable>),
   );
   mockPipelinesAPI({ pipelinesServer, pipelineLoadError });
@@ -132,15 +130,10 @@ const renderPage = ({
 const getPageHeader = (): HTMLElement => screen.getByTestId('app-page-header');
 
 /**
- * The gate only moves the project selector into the masthead, so every state below must keep
- * rendering its own warning with the selector present off the gate and absent on it.
+ * The project selector lives in the masthead, so the page header never hosts one in any state.
  */
-const expectProjectSelector = (upsEnabled: boolean) => {
-  if (upsEnabled) {
-    expect(screen.queryByTestId('pipeline-project-selector')).not.toBeInTheDocument();
-  } else {
-    expect(within(getPageHeader()).getByTestId('pipeline-project-selector')).toBeInTheDocument();
-  }
+const expectProjectSelector = () => {
+  expect(screen.queryByTestId('pipeline-project-selector')).not.toBeInTheDocument();
 };
 
 describe('PipelineCoreApplicationPage', () => {
@@ -148,76 +141,56 @@ describe('PipelineCoreApplicationPage', () => {
     jest.clearAllMocks();
   });
 
-  describe.each([
-    { label: 'disabled', upsEnabled: false, selectorVisible: true },
-    { label: 'enabled', upsEnabled: true, selectorVisible: false },
-  ])('with the unified project selector $label', ({ upsEnabled, selectorVisible }) => {
-    it(`renders the project selector in the page header: ${selectorVisible}`, () => {
-      renderPage({ upsEnabled });
+  it('renders no project selector in the page header', () => {
+    renderPage();
 
-      if (selectorVisible) {
-        expect(within(getPageHeader()).getByTestId('pipeline-project-selector')).toHaveAttribute(
-          'data-redirect-path',
-          '/pipelines/probe',
-        );
-      } else {
-        expect(screen.queryByTestId('pipeline-project-selector')).not.toBeInTheDocument();
-      }
-      // The project selector wrapper only exists off the gate; on it the header carries no alert.
-      expect(
-        within(getPageHeader()).queryByTestId('pipeline-experiment-deprecated-alert'),
-      ).not.toBeInTheDocument();
-      expect(within(getPageHeader()).getByTestId('app-page-title')).toHaveTextContent('Pipelines');
-    });
+    expectProjectSelector();
+    expect(
+      within(getPageHeader()).queryByTestId('pipeline-experiment-deprecated-alert'),
+    ).not.toBeInTheDocument();
+    expect(within(getPageHeader()).getByTestId('app-page-title')).toHaveTextContent('Pipelines');
   });
 
-  describe.each([
-    { label: 'disabled', upsEnabled: false },
-    { label: 'enabled', upsEnabled: true },
-  ])('pipeline server states with the unified project selector $label', ({ upsEnabled }) => {
-    // Pinned to this gate so each state runs on both sides of the header change.
-    const renderState = (options: Omit<RenderPageOptions, 'upsEnabled'> = {}) =>
-      renderPage({ ...options, upsEnabled });
-
+  describe('pipeline server states', () => {
     it('renders the loading state and not the children while the server is initializing', () => {
-      renderState({ pipelinesServer: { initializing: true } });
+      renderPage({ pipelinesServer: { initializing: true } });
 
       expect(screen.getByTestId('loading-empty-state')).toBeInTheDocument();
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
     });
 
     it('renders the no-server empty state and not the children when the server is not installed', () => {
-      renderState({ pipelinesServer: { installed: false } });
+      renderPage({ pipelinesServer: { installed: false } });
 
       expect(screen.getByTestId('no-pipeline-server')).toBeInTheDocument();
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
-      expectProjectSelector(upsEnabled);
+      expectProjectSelector();
     });
 
     it('renders the children when the server is installed', () => {
-      renderState();
+      renderPage();
 
       expect(screen.getByTestId('page-children')).toBeInTheDocument();
       expect(screen.queryByTestId('no-pipeline-server')).not.toBeInTheDocument();
     });
 
     it('renders the timed out state instead of the children when the server timed out and is compatible', () => {
-      renderState({ pipelinesServer: { timedOut: true, compatible: true } });
+      renderPage({ pipelinesServer: { timedOut: true, compatible: true } });
 
       expect(screen.getByTestId('pipeline-server-timed-out')).toBeInTheDocument();
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
-      expectProjectSelector(upsEnabled);
+      expectProjectSelector();
     });
 
     it('renders the children when the server timed out but is not compatible', () => {
-      renderState({ pipelinesServer: { timedOut: true, compatible: false } });
+      renderPage({ pipelinesServer: { timedOut: true, compatible: false } });
 
       expect(screen.queryByTestId('pipeline-server-timed-out')).not.toBeInTheDocument();
       expect(screen.getByTestId('page-children')).toBeInTheDocument();
     });
 
     it('renders the children when the timeout handling is overridden', () => {
-      renderState({
+      renderPage({
         pipelinesServer: { timedOut: true, compatible: true },
         overrideTimeout: true,
       });
@@ -227,25 +200,19 @@ describe('PipelineCoreApplicationPage', () => {
     });
   });
 
-  describe.each([
-    { label: 'disabled', upsEnabled: false },
-    { label: 'enabled', upsEnabled: true },
-  ])('pipeline load errors with the unified project selector $label', ({ upsEnabled }) => {
-    const renderState = (options: Omit<RenderPageOptions, 'upsEnabled'> = {}) =>
-      renderPage({ ...options, upsEnabled });
-
+  describe('pipeline load errors', () => {
     it('renders the unauthorized page for a 403 error and not the children', () => {
-      renderState({ pipelineLoadError: buildK8sError(403, 'Forbidden') });
+      renderPage({ pipelineLoadError: buildK8sError(403, 'Forbidden') });
 
       expect(screen.getByTestId('unauthorized-error')).toHaveTextContent(
         'To access pipelines, ask your administrator to adjust your permissions.',
       );
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
-      expectProjectSelector(upsEnabled);
+      expectProjectSelector();
     });
 
     it('renders the unauthorized page with the custom access domain for a 403 error', () => {
-      renderState({
+      renderPage({
         pipelineLoadError: buildK8sError(403, 'Forbidden'),
         accessDomain: 'artifacts',
       });
@@ -256,7 +223,7 @@ describe('PipelineCoreApplicationPage', () => {
     });
 
     it('renders the generic error state for a non-403 error', () => {
-      renderState({
+      renderPage({
         pipelineLoadError: buildK8sError(500, 'Internal server error'),
       });
 
@@ -264,49 +231,38 @@ describe('PipelineCoreApplicationPage', () => {
       expect(screen.getByTestId('error-empty-state')).toBeInTheDocument();
       expect(screen.getByText('Internal server error')).toBeInTheDocument();
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
-      expectProjectSelector(upsEnabled);
+      expectProjectSelector();
     });
   });
 
-  describe.each([
-    { label: 'disabled', upsEnabled: false },
-    { label: 'enabled', upsEnabled: true },
-  ])(
-    'experiment deprecation warning with the unified project selector $label',
-    ({ upsEnabled }) => {
-      it('renders the MLflow deprecation alert in the page header once', () => {
-        renderPage({
-          upsEnabled,
-          mlflowEnabled: true,
-          objectType: ProjectObjectType.pipelineExperiment,
-        });
-
-        const alerts = screen.getAllByTestId('pipeline-experiment-deprecated-alert');
-        expect(alerts).toHaveLength(1);
-        expect(within(getPageHeader()).getByTestId('pipeline-experiment-deprecated-alert')).toBe(
-          alerts[0],
-        );
-        expect(screen.getByTestId('embedded-mlflow-experiments-link')).toBeInTheDocument();
+  describe('experiment deprecation warning', () => {
+    it('renders the MLflow deprecation alert in the page header once', () => {
+      renderPage({
+        mlflowEnabled: true,
+        objectType: ProjectObjectType.pipelineExperiment,
       });
 
-      it('omits the MLflow deprecation alert when MLflow is unavailable', () => {
-        renderPage({
-          upsEnabled,
-          mlflowEnabled: false,
-          objectType: ProjectObjectType.pipelineExperiment,
-        });
+      const alerts = screen.getAllByTestId('pipeline-experiment-deprecated-alert');
+      expect(alerts).toHaveLength(1);
+      expect(within(getPageHeader()).getByTestId('pipeline-experiment-deprecated-alert')).toBe(
+        alerts[0],
+      );
+      expect(screen.getByTestId('embedded-mlflow-experiments-link')).toBeInTheDocument();
+    });
 
-        expect(
-          screen.queryByTestId('pipeline-experiment-deprecated-alert'),
-        ).not.toBeInTheDocument();
+    it('omits the MLflow deprecation alert when MLflow is unavailable', () => {
+      renderPage({
+        mlflowEnabled: false,
+        objectType: ProjectObjectType.pipelineExperiment,
       });
-    },
-  );
 
-  describe('header content with the unified project selector enabled', () => {
+      expect(screen.queryByTestId('pipeline-experiment-deprecated-alert')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('header content', () => {
     it('renders no page header content for a page the alert does not apply to', () => {
       renderPage({
-        upsEnabled: true,
         mlflowEnabled: true,
         objectType: ProjectObjectType.pipelineRun,
       });
@@ -320,7 +276,6 @@ describe('PipelineCoreApplicationPage', () => {
 
     it('renders no page header content when MLflow is unavailable on the experiments page', () => {
       renderPage({
-        upsEnabled: true,
         mlflowEnabled: false,
         objectType: ProjectObjectType.pipelineExperiment,
       });
@@ -334,7 +289,6 @@ describe('PipelineCoreApplicationPage', () => {
 
     it('renders the alert inside the page header content when it applies', () => {
       renderPage({
-        upsEnabled: true,
         mlflowEnabled: true,
         objectType: ProjectObjectType.pipelineExperiment,
       });

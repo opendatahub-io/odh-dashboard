@@ -370,10 +370,6 @@ export const SupportedAreasStateMap: SupportedAreasState = {
     // Re-enable with the 3.7 GA tour: https://redhat.atlassian.net/browse/RHAI-151501
     customCondition: () => false,
   },
-  [SupportedArea.UNIFIED_PROJECT_SELECTOR]: {
-    // Dev-only gate — not in OdhDashboardConfig CRD. Off by default.
-    devFlags: ['unifiedProjectSelector'],
-  },
   [SupportedArea.PLUGIN_DATA_CONNECT_HUB]: {
     featureFlags: ['dataConnectHub'],
   },

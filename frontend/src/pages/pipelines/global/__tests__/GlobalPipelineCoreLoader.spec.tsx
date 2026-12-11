@@ -10,7 +10,6 @@ import {
   useNavigationType,
 } from 'react-router-dom';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import {
@@ -19,11 +18,6 @@ import {
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
 import GlobalPipelineCoreLoader from '#~/pages/pipelines/global/GlobalPipelineCoreLoader';
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 
 /**
  * Routes run the real synchronization hook so project switching is exercised end to end; the spy
@@ -102,7 +96,6 @@ jest.mock('../PipelineCoreProjectSelector', () => ({
   },
 }));
 
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const mockUseWorkingProjectRouteSync = jest.mocked(useWorkingProjectRouteSync);
 const mockGetStoredPreferredProject = jest.mocked(getStoredPreferredProject);
@@ -189,8 +182,6 @@ const NavigationControl: React.FC = () => {
 const expectPath = (pathname: string) =>
   expect(screen.getByTestId('location')).toHaveAttribute('data-pathname', pathname);
 
-const getPageHeader = (): HTMLElement => screen.getByTestId('app-page-header');
-
 type RenderLoaderOptions = {
   /** The single route entry the test starts on; use `history` for history navigation tests. */
   entry?: string;
@@ -199,7 +190,6 @@ type RenderLoaderOptions = {
   projects?: ProjectKind[];
   preferredProject?: ProjectKind | null;
   storedProject?: ProjectKind;
-  upsEnabled?: boolean;
   activeProject?: { name: string } | null;
   workingProjects?: { name: string }[];
   workingProjectStatus?: WorkingProjectStatus;
@@ -283,7 +273,6 @@ const renderLoader = (options: RenderLoaderOptions) => {
   const {
     projects = buildProjects(['project-a', 'project-b']),
     storedProject,
-    upsEnabled = false,
     activeProject = { name: 'project-a' },
     workingProjects = defaultWorkingProjects,
     workingProjectStatus = 'listed',
@@ -291,9 +280,6 @@ const renderLoader = (options: RenderLoaderOptions) => {
   const selectProject = jest.fn();
   const registerProjectRouteSync = jest.fn();
 
-  mockUseIsAreaAvailable.mockReturnValue({ status: upsEnabled } as ReturnType<
-    typeof useIsAreaAvailable
-  >);
   mockGetStoredPreferredProject.mockReturnValue(storedProject);
   mockWorkingProject({
     activeProject,
@@ -316,14 +302,10 @@ describe('GlobalPipelineCoreLoader', () => {
     resetMountCounters();
   });
 
-  describe.each([
-    { label: 'the unified project selector disabled', upsEnabled: false, selectorVisible: true },
-    { label: 'the unified project selector enabled', upsEnabled: true, selectorVisible: false },
-  ])('with $label', ({ upsEnabled, selectorVisible }) => {
+  describe('project loading', () => {
     it('renders the no-projects page instead of the invalid project page when no project exists', async () => {
       renderLoader({
         entry: '/pipelines/project-a',
-        upsEnabled,
         projects: [],
         workingProjects: [],
         activeProject: null,
@@ -338,7 +320,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('renders the nested routes inside the pipeline context for a valid namespace', async () => {
       renderLoader({
         entry: '/pipelines/project-b',
-        upsEnabled,
         activeProject: { name: 'project-b' },
       });
 
@@ -353,7 +334,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('renders the invalid project page for an unknown namespace', async () => {
       const { selectProject } = renderLoader({
         entry: '/pipelines/unknown-project',
-        upsEnabled,
       });
 
       expect(await screen.findByText('Project unknown-project was not found.')).toBeInTheDocument();
@@ -366,124 +346,41 @@ describe('GlobalPipelineCoreLoader', () => {
     it('registers an invalid route with the host instead of guessing a recovery destination', async () => {
       const { registerProjectRouteSync } = renderLoader({
         entry: '/pipelines/unknown-project',
-        upsEnabled,
       });
 
       await screen.findByText('Project unknown-project was not found.');
 
-      if (upsEnabled) {
-        // Recovery scans the host's real project list, so the hook only reports the invalid route.
-        await waitFor(() =>
-          expect(registerProjectRouteSync).toHaveBeenCalledWith(
-            expect.objectContaining({ kind: 'invalid', recover: expect.any(Function) }),
-          ),
-        );
-      } else {
-        // Nothing is forwarded when the gate is off: no route drives the working project.
-        expect(registerProjectRouteSync).not.toHaveBeenCalled();
-        expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
-          expect.objectContaining({ registerProjectRouteSync: undefined }),
-        );
-      }
+      // Recovery scans the host's real project list, so the hook only reports the invalid route.
+      await waitFor(() =>
+        expect(registerProjectRouteSync).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'invalid', recover: expect.any(Function) }),
+        ),
+      );
     });
 
-    it(`renders the project selector in the page header: ${selectorVisible}`, async () => {
-      renderLoader({ entry: '/pipelines/unknown-project', upsEnabled });
+    it('renders no project selector in the page header', async () => {
+      renderLoader({ entry: '/pipelines/unknown-project' });
 
       await screen.findByText('Project unknown-project was not found.');
 
-      if (selectorVisible) {
-        expect(
-          within(getPageHeader()).getByTestId('pipeline-project-selector'),
-        ).toBeInTheDocument();
-      } else {
-        expect(screen.queryByTestId('pipeline-project-selector')).not.toBeInTheDocument();
-      }
+      expect(screen.queryByTestId('pipeline-project-selector')).not.toBeInTheDocument();
     });
 
     it('keeps the empty-state project selector so the invalid route stays recoverable', async () => {
-      renderLoader({ entry: '/pipelines/unknown-project', upsEnabled });
+      renderLoader({ entry: '/pipelines/unknown-project' });
 
       await screen.findByText('Project unknown-project was not found.');
 
-      // The empty state always owns a selector: with the unified selector enabled the masthead has
-      // none on this page, so hiding this one would leave the route without a way out.
+      // The masthead has no selector on this page, so hiding this one would leave the route without
+      // a way out.
       expect(screen.getByTestId('project-selector-toggle')).toBeInTheDocument();
     });
   });
 
-  describe('project resolution without a namespace and the unified project selector disabled', () => {
-    it('redirects to the stored project ahead of the preferred project', async () => {
-      renderLoader({
-        entry: '/pipelines',
-        storedProject: buildProject('project-b'),
-        preferredProject: buildProject('project-a'),
-        activeProject: { name: 'working-project' },
-        workingProjects: [{ name: 'working-project' }],
-      });
-
-      await waitFor(() => expectPath('/pipelines/project-b'));
-      expect(await screen.findByTestId('pipelines-content')).toBeInTheDocument();
-      expect(screen.getByTestId('pipeline-context')).toHaveAttribute('data-namespace', 'project-b');
-    });
-
-    it('redirects to the preferred project when nothing is stored', async () => {
-      renderLoader({
-        entry: '/pipelines',
-        preferredProject: buildProject('project-b'),
-      });
-
-      await waitFor(() => expectPath('/pipelines/project-b'));
-    });
-
-    it('redirects to the first project of the list it receives when nothing is stored or preferred', async () => {
-      renderLoader({
-        entry: '/pipelines',
-        // ProjectsContextProvider hands the loader a display-name ordered list, so "Alpha
-        // project" is first here even though its resource name sorts after "zeta".
-        projects: [buildProject('zeta', 'Alpha project'), buildProject('alpha', 'Zeta project')],
-      });
-
-      await waitFor(() => expectPath('/pipelines/zeta'));
-    });
-
-    it('redirects to the first entry as given instead of re-sorting the list', async () => {
-      renderLoader({
-        entry: '/pipelines',
-        // localeCompare (ProjectsContextProvider's ordering) puts "Project 10" before
-        // "Project 2". Do not "fix" this fixture into numeric order: the point is that the
-        // loader must keep the given order. Re-sorting with orderWorkingProjects
-        // (Intl.Collator with numeric: true) would put "Project 2" first and land there.
-        projects: [
-          buildProject('project-10', 'Project 10'),
-          buildProject('project-2', 'Project 2'),
-        ],
-      });
-
-      await waitFor(() => expectPath('/pipelines/project-10'));
-    });
-
-    it('does not redirect in strict mode', async () => {
-      renderLoader({
-        entry: '/pipelines',
-        // Pinned on purpose: this test is the AC-1 proof for the redirect condition, so it must
-        // keep exercising the gate-off branch even if the helper default changes.
-        upsEnabled: false,
-        strict: true,
-        storedProject: buildProject('project-b'),
-      });
-
-      expect(await screen.findByText('The project was not found.')).toBeInTheDocument();
-      expect(screen.queryByTestId('pipeline-project-selector')).not.toBeInTheDocument();
-      expectPath('/pipelines');
-    });
-  });
-
-  describe('project resolution without a namespace and the unified project selector enabled', () => {
+  describe('project resolution without a namespace', () => {
     it('redirects to the working project instead of the stored or preferred project', async () => {
       renderLoader({
         entry: '/pipelines',
-        upsEnabled: true,
         projects: buildProjects(['project-a', 'project-b', 'project-c']),
         storedProject: buildProject('project-a'),
         preferredProject: buildProject('project-a'),
@@ -495,10 +392,9 @@ describe('GlobalPipelineCoreLoader', () => {
       expect(screen.getByTestId('pipeline-context')).toHaveAttribute('data-namespace', 'project-c');
     });
 
-    it('does not redirect in strict mode when the unified project selector is enabled', async () => {
+    it('does not redirect in strict mode', async () => {
       renderLoader({
         entry: '/pipelines',
-        upsEnabled: true,
         strict: true,
         // Stored and preferred name another project, so a redirect here would come from the active
         // project: strict mode owns its namespace and never adopts one behind the caller's back.
@@ -515,7 +411,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('asks for a project selection instead of reporting no projects when no project is selected', async () => {
       renderLoader({
         entry: '/pipelines',
-        upsEnabled: true,
         projects: buildProjects(['project-a']),
         storedProject: buildProject('project-b'),
         preferredProject: buildProject('project-a'),
@@ -536,7 +431,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('reports no projects when the project list is genuinely empty', async () => {
       renderLoader({
         entry: '/pipelines',
-        upsEnabled: true,
         projects: [],
         activeProject: null,
         workingProjects: [],
@@ -548,11 +442,10 @@ describe('GlobalPipelineCoreLoader', () => {
     });
   });
 
-  describe('working project status on a project route with the unified project selector enabled', () => {
+  describe('working project status on a project route', () => {
     it('renders the loading state instead of an invalid project while the projects load', () => {
       renderLoader({
         entry: '/pipelines/project-a',
-        upsEnabled: true,
         projects: [],
         workingProjects: [],
         workingProjectStatus: 'loading',
@@ -565,7 +458,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('reports the project source as unavailable instead of an invalid project', async () => {
       renderLoader({
         entry: '/pipelines/project-a',
-        upsEnabled: true,
         projects: [],
         workingProjects: [],
         workingProjectStatus: 'project-source-error',
@@ -578,7 +470,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('renders the route project from the working project list when the project list is empty', async () => {
       renderLoader({
         entry: '/pipelines/project-a',
-        upsEnabled: true,
         projects: [],
         workingProjects: [{ name: 'project-a' }],
         activeProject: { name: 'project-a' },
@@ -595,7 +486,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('does not render a route project the working project list does not contain', async () => {
       renderLoader({
         entry: '/pipelines/project-a',
-        upsEnabled: true,
         // The legacy project list still has the namespace; the empty list that routes this render
         // to "no projects" is the working project list the header switches.
         projects: buildProjects(['project-a']),
@@ -611,12 +501,11 @@ describe('GlobalPipelineCoreLoader', () => {
   });
 
   describe('working project route synchronization', () => {
-    it('opts pipelines out of route-state preservation when the unified selector is enabled', async () => {
+    it('opts pipelines out of route-state preservation', async () => {
       const workingProjects = [{ name: 'project-a' }, { name: 'project-b' }];
 
       renderLoader({
         entry: '/pipelines/project-a',
-        upsEnabled: true,
         activeProject: { name: 'project-a' },
         workingProjects,
       });
@@ -635,22 +524,8 @@ describe('GlobalPipelineCoreLoader', () => {
       );
     });
 
-    it('disables route synchronization when the unified selector is off', async () => {
-      renderLoader({ entry: '/pipelines/project-a' });
-
-      await screen.findByTestId('pipelines-content');
-
-      expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
-        expect.objectContaining({
-          enabled: false,
-          routeProjectName: 'project-a',
-          getProjectPath: getInvalidRedirectPath,
-        }),
-      );
-    });
-
-    it('keeps route synchronization off for a strict page even when the unified selector is on', async () => {
-      renderLoader({ entry: '/pipelines/project-a', upsEnabled: true, strict: true });
+    it('keeps route synchronization off for a strict page', async () => {
+      renderLoader({ entry: '/pipelines/project-a', strict: true });
 
       await screen.findByTestId('pipelines-content');
 
@@ -666,7 +541,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('selects the route project when the active project differs', async () => {
       const { selectProject } = renderLoader({
         entry: '/pipelines/project-b',
-        upsEnabled: true,
         activeProject: { name: 'project-a' },
       });
 
@@ -679,7 +553,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('lands on the section base route when the project changes from the masthead', async () => {
       const options: RenderLoaderOptions = {
         entry: '/pipelines/project-a/runs/run-1?pipeline_version=3',
-        upsEnabled: true,
         activeProject: { name: 'project-a' },
       };
       const { rerender, selectProject, registerProjectRouteSync } = renderLoader(options);
@@ -704,7 +577,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('keeps a strict page on its own project when the project changes from the masthead', async () => {
       const options: RenderLoaderOptions = {
         entry: '/pipelines/project-a/runs/run-1',
-        upsEnabled: true,
         strict: true,
         activeProject: { name: 'project-a' },
       };
@@ -737,7 +609,6 @@ describe('GlobalPipelineCoreLoader', () => {
           entries: ['/pipelines/project-a', '/pipelines/project-b'],
           initialIndex: 1,
         },
-        upsEnabled: true,
         activeProject: { name: 'project-b' },
       });
 
@@ -776,7 +647,6 @@ describe('GlobalPipelineCoreLoader', () => {
           entries: ['/pipelines/project-a/compare-runs?runs=a,b', '/pipelines/project-a/runs'],
           initialIndex: 1,
         },
-        upsEnabled: true,
         activeProject: { name: 'project-a' },
       });
 
@@ -797,7 +667,6 @@ describe('GlobalPipelineCoreLoader', () => {
     it('does not render another project data for an unavailable namespace', async () => {
       renderLoader({
         entry: '/pipelines/unknown-project',
-        upsEnabled: true,
         activeProject: { name: 'project-a' },
       });
 
@@ -810,40 +679,23 @@ describe('GlobalPipelineCoreLoader', () => {
 
   describe('preferred project synchronization', () => {
     it.each([
-      {
-        label: 'on',
-        route: 'non-strict pages',
-        upsEnabled: true,
-        strict: false,
-        expected: 'false',
-      },
-      { label: 'on', route: 'strict pages', upsEnabled: true, strict: true, expected: 'true' },
-      {
-        label: 'off',
-        route: 'non-strict pages',
-        upsEnabled: false,
-        strict: false,
-        expected: 'true',
-      },
-      { label: 'off', route: 'strict pages', upsEnabled: false, strict: true, expected: 'true' },
-    ])(
-      'syncs the preferred project from the route when the unified selector is $label on $route',
-      async ({ upsEnabled, strict, expected }) => {
-        renderLoader({ entry: '/pipelines/project-a', upsEnabled, strict });
+      { route: 'non-strict pages', strict: false, expected: 'false' },
+      { route: 'strict pages', strict: true, expected: 'true' },
+    ])('syncs the preferred project from the route on $route', async ({ strict, expected }) => {
+      renderLoader({ entry: '/pipelines/project-a', strict });
 
-        // Gate on non-strict: the adapter and the route sync own the preferred project, so the
-        // provider does not follow the namespace. Strict pages stay outside the route sync, so the
-        // provider keeps writing it there. Gate off: the provider keeps its default behavior.
-        expect(await screen.findByTestId('pipeline-context')).toHaveAttribute(
-          'data-sync-preferred-project',
-          expected,
-        );
-      },
-    );
+      // Non-strict: the adapter and the route sync own the preferred project, so the provider
+      // does not follow the namespace. Strict pages stay outside the route sync, so the provider
+      // keeps writing it there.
+      expect(await screen.findByTestId('pipeline-context')).toHaveAttribute(
+        'data-sync-preferred-project',
+        expected,
+      );
+    });
   });
 
   it('remounts the pipeline context when the route project changes', async () => {
-    renderLoader({ entry: '/pipelines/project-a', upsEnabled: true });
+    renderLoader({ entry: '/pipelines/project-a' });
 
     expect(await screen.findByTestId('pipelines-content')).toBeInTheDocument();
     expect(screen.getByTestId('pipeline-context')).toHaveAttribute('data-namespace', 'project-a');
@@ -858,21 +710,5 @@ describe('GlobalPipelineCoreLoader', () => {
     // The route element survives the switch, so the new provider instance is the remount under test.
     expect(readRouteElementMounts()).toBe('1');
     expect(readPipelineContextMounts()).toBe('2');
-  });
-
-  it('reuses the pipeline context across a route project change when the unified selector is off', async () => {
-    renderLoader({ entry: '/pipelines/project-a', upsEnabled: false });
-
-    expect(await screen.findByTestId('pipelines-content')).toBeInTheDocument();
-    expect(readPipelineContextMounts()).toBe('1');
-
-    fireEvent.click(screen.getByTestId('navigate-to-project-b'));
-
-    await waitFor(() =>
-      expect(screen.getByTestId('pipeline-context')).toHaveAttribute('data-namespace', 'project-b'),
-    );
-    // Gate off keeps the existing behavior: the provider re-renders with the new namespace only.
-    expect(readRouteElementMounts()).toBe('1');
-    expect(readPipelineContextMounts()).toBe('1');
   });
 });

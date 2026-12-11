@@ -3,7 +3,6 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import useIsMlflowCRAvailable from '@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
@@ -30,10 +29,6 @@ jest.mock('@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable'
   __esModule: true,
   default: jest.fn(),
 }));
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
 }));
@@ -55,10 +50,6 @@ jest.mock('@odh-dashboard/ui-core', () => ({
   }) => <>{loaded ? emptyStatePage : <div data-testid="workspace-loading" />}</>,
 }));
 
-jest.mock('@odh-dashboard/internal/pages/pipelines/global/PipelineCoreProjectSelector', () => ({
-  __esModule: true,
-  default: () => null,
-}));
 jest.mock('@odh-dashboard/ui-core/components/InvalidProject', () => ({
   __esModule: true,
   default: ({ namespace }: { namespace?: string }) => (
@@ -70,7 +61,6 @@ jest.mock('@odh-dashboard/ui-core/components/InvalidProject', () => ({
 }));
 
 const mockUseIsMlflowCRAvailable = jest.mocked(useIsMlflowCRAvailable);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const mockUseWorkingProjectRouteSync = jest.mocked(useWorkingProjectRouteSync);
 
@@ -132,9 +122,6 @@ describe('WorkspaceRouteLoader', () => {
     jest.clearAllMocks();
     capturedNoProjectsProps = undefined;
     mockUseIsMlflowCRAvailable.mockReturnValue({ available: true, loaded: true, error: false });
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({
       projects: [],
       activeProject: null,
@@ -196,7 +183,7 @@ describe('WorkspaceRouteLoader', () => {
     expect(screen.queryByTestId('page')).not.toBeInTheDocument();
   });
 
-  describe('UPS routing states', () => {
+  describe('routing states', () => {
     const projects = [
       { apiVersion: 'v1', kind: 'Project', metadata: { name: 'project-a' } },
       { apiVersion: 'v1', kind: 'Project', metadata: { name: 'project-b' } },
@@ -204,9 +191,6 @@ describe('WorkspaceRouteLoader', () => {
     const getRedirectPath = (name: string) => `/agent-traces?workspace=${name}`;
 
     beforeEach(() => {
-      mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-        typeof useIsAreaAvailable
-      >);
       mockUseWorkingProject.mockReturnValue({
         projects: projects.map(({ metadata }) => ({ name: metadata.name })),
         activeProject: { name: 'project-a' },
@@ -258,7 +242,7 @@ describe('WorkspaceRouteLoader', () => {
       expect(screen.queryByTestId('workspace-loading')).not.toBeInTheDocument();
     });
 
-    it('should render the page for a valid UPS workspace', () => {
+    it('should render the page for a valid workspace', () => {
       render(
         <MemoryRouter initialEntries={['/agent-traces?workspace=project-a']}>
           <ProjectsContext.Provider
@@ -286,7 +270,7 @@ describe('WorkspaceRouteLoader', () => {
       expect(screen.getByTestId('page')).toBeInTheDocument();
     });
 
-    it('should render invalid-project state for an unknown UPS workspace', () => {
+    it('should render invalid-project state for an unknown workspace', () => {
       render(
         <MemoryRouter initialEntries={['/agent-traces?workspace=missing']}>
           <ProjectsContext.Provider

@@ -2,17 +2,12 @@ import * as React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import * as ModArchCore from 'mod-arch-core';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import EvalHubProjectSelector from '~/app/components/EvalHubProjectSelector';
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
   useWorkingProject: jest.fn(),
@@ -67,9 +62,6 @@ describe('EvalHubProjectSelector', () => {
       activeProject: null,
       selectProject: jest.fn(),
     });
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
     mockUseNamespaceSelector.mockReturnValue({
       namespaces: [{ name: 'project-a' }, { name: 'new-project' }],
       updatePreferredNamespace: mockUpdatePreferredNamespace,
@@ -88,9 +80,6 @@ describe('EvalHubProjectSelector', () => {
   });
 
   it('should recover using shared projects without writing the legacy preference', () => {
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
     mockUseNamespaceSelector.mockReturnValue({
       ...mockUseNamespaceSelector(),
       namespaces: [],
@@ -115,10 +104,7 @@ describe('EvalHubProjectSelector', () => {
     });
   });
 
-  it('should use the shared loading status when UPS is enabled', () => {
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
+  it('should use the shared loading status', () => {
     jest.mocked(useWorkingProject).mockReturnValue({
       ...jest.mocked(useWorkingProject)(),
       status: WorkingProjectStatusValue.Loading,
@@ -153,40 +139,7 @@ describe('EvalHubProjectSelector', () => {
     expect(screen.getByTestId('selector-namespace')).toHaveTextContent('');
   });
 
-  it('should show loading state when namespaces are not loaded', () => {
-    mockUseNamespaceSelector.mockReturnValue({
-      namespaces: [],
-      updatePreferredNamespace: mockUpdatePreferredNamespace,
-      namespacesLoaded: false,
-      preferredNamespace: undefined,
-    } as unknown as ReturnType<typeof ModArchCore.useNamespaceSelector>);
-
-    render(
-      <MemoryRouter>
-        <EvalHubProjectSelector namespace="project-a" getRedirectPath={mockGetRedirectPath} />
-      </MemoryRouter>,
-    );
-    expect(screen.getByTestId('selector-loading')).toHaveTextContent('true');
-  });
-
-  it('should navigate and update preferred namespace on selection', () => {
-    render(
-      <MemoryRouter>
-        <EvalHubProjectSelector namespace="project-a" getRedirectPath={mockGetRedirectPath} />
-      </MemoryRouter>,
-    );
-
-    fireEvent.click(screen.getByTestId('select-project'));
-
-    expect(mockUpdatePreferredNamespace).toHaveBeenCalledWith({ name: 'new-project' });
-    expect(mockGetRedirectPath).toHaveBeenCalledWith('new-project');
-    expect(mockNavigate).toHaveBeenCalledWith({
-      pathname: '/eval-hub/new-project',
-      search: '',
-    });
-  });
-
-  it('should preserve the current search params when changing projects', () => {
+  it('should navigate and preserve the current search params when changing projects', () => {
     render(
       <MemoryRouter initialEntries={['/eval-hub/project-a?tab=runs']}>
         <EvalHubProjectSelector namespace="project-a" getRedirectPath={mockGetRedirectPath} />
@@ -195,6 +148,7 @@ describe('EvalHubProjectSelector', () => {
 
     fireEvent.click(screen.getByTestId('select-project'));
 
+    expect(mockGetRedirectPath).toHaveBeenCalledWith('new-project');
     expect(mockNavigate).toHaveBeenCalledWith({
       pathname: '/eval-hub/new-project',
       search: '?tab=runs',

@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { useBlocker, Location } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import ContentModal from '@odh-dashboard/ui-core/components/ContentModal';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
@@ -17,9 +16,6 @@ const NavigationBlockerModal: React.FC<NavigationBlockerModalProps> = ({
   hasUnsavedChanges,
   onDiscardEditsClick,
 }) => {
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const { cancelProjectNavigation, registerProjectNavigationBlocker } = useWorkingProject();
   const [showModal, setShowModal] = React.useState(false);
 
@@ -38,7 +34,7 @@ const NavigationBlockerModal: React.FC<NavigationBlockerModalProps> = ({
   );
 
   React.useLayoutEffect(() => {
-    if (!unifiedProjectSelectorEnabled || blocker.state !== 'blocked') {
+    if (blocker.state !== 'blocked') {
       return undefined;
     }
     return registerProjectNavigationBlocker?.(() => {
@@ -48,7 +44,7 @@ const NavigationBlockerModal: React.FC<NavigationBlockerModalProps> = ({
       setShowModal(false);
       blocker.reset();
     });
-  }, [blocker, registerProjectNavigationBlocker, unifiedProjectSelectorEnabled]);
+  }, [blocker, registerProjectNavigationBlocker]);
 
   React.useEffect(() => {
     if (!hasUnsavedChanges && showModal && proceedRef.current) {
@@ -71,13 +67,11 @@ const NavigationBlockerModal: React.FC<NavigationBlockerModalProps> = ({
         break;
       default:
         handlingRef.current = false;
-        if (unifiedProjectSelectorEnabled) {
-          proceedRef.current = undefined;
-          resetRef.current = undefined;
-          setShowModal(false);
-        }
+        proceedRef.current = undefined;
+        resetRef.current = undefined;
+        setShowModal(false);
     }
-  }, [blocker, unifiedProjectSelectorEnabled]);
+  }, [blocker]);
 
   const handleConfirm = () => {
     handlingRef.current = true;
@@ -87,15 +81,11 @@ const NavigationBlockerModal: React.FC<NavigationBlockerModalProps> = ({
   };
 
   const handleCancel = () => {
-    if (unifiedProjectSelectorEnabled) {
-      cancelProjectNavigation?.();
-    }
+    cancelProjectNavigation?.();
     setShowModal(false);
     resetRef.current?.();
-    if (unifiedProjectSelectorEnabled) {
-      proceedRef.current = undefined;
-      resetRef.current = undefined;
-    }
+    proceedRef.current = undefined;
+    resetRef.current = undefined;
     setTimeout(() => {
       handlingRef.current = false;
     }, 100);

@@ -13,7 +13,6 @@ import {
   useNotification,
 } from '@odh-dashboard/ui-core';
 import { HardwareProfilesContext } from '@odh-dashboard/ui-core/context/HardwareProfilesContext';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import type { HardwareProfileKind } from '@odh-dashboard/k8s-core';
 import RhaiiAppProviderComponent from '../RhaiiAppProvider';
 
@@ -107,28 +106,6 @@ describe('RhaiiAppProvider bootstrap', () => {
     expect(screen.queryByTestId('hardware-profile-names')).not.toBeInTheDocument();
     expect(mockUseK8sWatchResource).not.toHaveBeenCalled();
     expect(jest.mocked(globalThis.fetch).mock.calls.map(([url]) => url)).toEqual(['/api/status']);
-  });
-});
-
-describe('RhaiiAppProvider unified selector gate', () => {
-  it.each([
-    [undefined, false],
-    [false, false],
-    [true, true],
-  ])('should expose %s through the area contract', async (flag, expected) => {
-    if (flag !== undefined) {
-      pluginStore.setFeatureFlags({ 'unified-project-selector': flag });
-    }
-    const Status: React.FC = () => {
-      const { status } = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR);
-      return <span data-testid="ups-status">{String(status)}</span>;
-    };
-    render(
-      <RhaiiAppProvider>
-        <Status />
-      </RhaiiAppProvider>,
-    );
-    expect((await screen.findByTestId('ups-status')).textContent).toBe(String(expected));
   });
 });
 

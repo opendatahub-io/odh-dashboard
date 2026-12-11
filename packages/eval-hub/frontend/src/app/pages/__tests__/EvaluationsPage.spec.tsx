@@ -1334,11 +1334,6 @@ describe('EvaluationsPage', () => {
     expect(screen.getByTestId('location-search')).toHaveTextContent('?tab=runs');
   });
 
-  it('should render the project selector with the current namespace', () => {
-    renderPage('test-project');
-    expect(screen.getByTestId('project-selector')).toHaveTextContent('test-project');
-  });
-
   describe('when EvalHub service is unavailable', () => {
     beforeEach(() => {
       mockUseEvalHubHealth.mockReturnValue({ isHealthy: false, loaded: true, error: undefined });

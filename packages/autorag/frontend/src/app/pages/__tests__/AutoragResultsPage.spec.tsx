@@ -6,6 +6,10 @@ import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { MemoryRouter } from 'react-router';
 
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import AutoragResultsPage, {
   buildResponsesTemplate,
   getResponsesTemplateForPattern,
@@ -61,11 +65,16 @@ jest.mock('react-router', () => ({
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
   useNamespaceSelector: jest.fn().mockReturnValue({
-    namespaces: [{ name: 'test-ns' }],
+    namespaces: [],
     updatePreferredNamespace: jest.fn(),
     namespacesLoaded: true,
     namespacesLoadError: undefined,
   }),
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
+  useWorkingProject: jest.fn(),
 }));
 
 const mockUsePipelineRunQuery = jest.fn();
@@ -875,13 +884,12 @@ describe('AutoragResultsPage', () => {
     mockUseParams.mockReturnValue({ namespace: 'test-ns', runId: 'run-123' });
     mockUseLocation.mockReturnValue({ state: null });
 
-    // Reset useNamespaceSelector mock to default state
-    const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-    useNamespaceSelector.mockReturnValue({
-      namespaces: [{ name: 'test-ns' }],
-      updatePreferredNamespace: jest.fn(),
-      namespacesLoaded: true,
-      namespacesLoadError: undefined,
+    // Reset the host project source to a single valid project
+    jest.mocked(useWorkingProject).mockReturnValue({
+      status: WorkingProjectStatusValue.Listed,
+      projects: [{ name: 'test-ns' }],
+      activeProject: { name: 'test-ns' },
+      selectProject: jest.fn(),
     });
 
     // Reset mutation mocks to default state
@@ -1423,11 +1431,11 @@ describe('AutoragResultsPage', () => {
     });
 
     it('should render InvalidProject when namespace is invalid', () => {
-      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [{ name: 'other-ns' }],
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
+      jest.mocked(useWorkingProject).mockReturnValue({
+        status: WorkingProjectStatusValue.Listed,
+        projects: [{ name: 'other-ns' }],
+        activeProject: { name: 'other-ns' },
+        selectProject: jest.fn(),
       });
 
       mockUsePipelineRunQuery.mockReturnValue({

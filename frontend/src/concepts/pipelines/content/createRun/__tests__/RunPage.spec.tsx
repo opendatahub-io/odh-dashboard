@@ -4,7 +4,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   type ProjectIdentity,
   useWorkingProject,
@@ -25,11 +24,6 @@ import {
   mockArgoWorkflowPipelineVersion,
 } from '#~/__mocks__';
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
-
 jest.mock('#~/concepts/pipelines/context', () => ({
   usePipelinesAPI: jest.fn(),
 }));
@@ -39,7 +33,6 @@ jest.mock('#~/concepts/mlflow/hooks/useIsMlflowPipelinesAvailable', () => ({
   default: jest.fn(),
 }));
 
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUsePipelinesAPI = jest.mocked(usePipelinesAPI);
 const mockUseIsMlflowPipelinesAvailable = jest.mocked(useIsMlflowPipelinesAvailable);
 
@@ -178,12 +171,6 @@ const typeRunName = (value: string): void => {
 
 describe('RunPage project change guard', () => {
   beforeEach(() => {
-    mockUseIsAreaAvailable.mockImplementation(
-      (area) =>
-        ({
-          status: area === SupportedArea.UNIFIED_PROJECT_SELECTOR,
-        } as ReturnType<typeof useIsAreaAvailable>),
-    );
     mockUseIsMlflowPipelinesAvailable.mockReturnValue({
       available: false,
       loaded: true,
@@ -289,25 +276,6 @@ describe('RunPage project change guard', () => {
     await requestProjectB();
 
     expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
-    expect(workingProject.activeProject?.name).toBe(projectB.metadata.name);
-  });
-
-  it('should not ask before switching projects when the unified project selector is off', async () => {
-    mockUseIsAreaAvailable.mockImplementation(
-      () => ({ status: false } as ReturnType<typeof useIsAreaAvailable>),
-    );
-    renderPage();
-
-    await waitFor(() => expect(screen.getByTestId('run-name')).toBeInTheDocument());
-    typeRunName('Typed without the feature');
-
-    // Without the gate the guard never mounts, so the edit cannot hold the switch back.
-    expect(workingProject.hasProjectChangeHandler).toBe(false);
-
-    await requestProjectB();
-
-    expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('confirm-project-switch')).not.toBeInTheDocument();
     expect(workingProject.activeProject?.name).toBe(projectB.metadata.name);
   });
 

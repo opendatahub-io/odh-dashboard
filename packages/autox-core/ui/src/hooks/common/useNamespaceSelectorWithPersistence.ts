@@ -1,6 +1,5 @@
 import { useNamespaceSelector } from 'mod-arch-core';
 import { useMemo } from 'react';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
@@ -11,25 +10,19 @@ import {
  * namespace-selection updates stay aligned.
  */
 export function useNamespaceSelectorWithPersistence(): ReturnType<typeof useNamespaceSelector> {
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  const legacy = useNamespaceSelector({ storeLastNamespace: !enabled });
+  const selector = useNamespaceSelector({ storeLastNamespace: false });
   const { projects, activeProject, status } = useWorkingProject();
   const namespaces = useMemo(
-    () =>
-      enabled
-        ? projects.map(({ name, displayName }) => ({ name, displayName: displayName ?? name }))
-        : legacy.namespaces,
-    [enabled, legacy.namespaces, projects],
+    () => projects.map(({ name, displayName }) => ({ name, displayName: displayName ?? name })),
+    [projects],
   );
 
-  return enabled
-    ? {
-        ...legacy,
-        namespaces,
-        namespacesLoaded: status !== WorkingProjectStatusValue.Loading,
-        namespacesLoadError: undefined,
-        initializationError: undefined,
-        preferredNamespace: namespaces.find(({ name }) => name === activeProject?.name),
-      }
-    : legacy;
+  return {
+    ...selector,
+    namespaces,
+    namespacesLoaded: status !== WorkingProjectStatusValue.Loading,
+    namespacesLoadError: undefined,
+    initializationError: undefined,
+    preferredNamespace: namespaces.find(({ name }) => name === activeProject?.name),
+  };
 }

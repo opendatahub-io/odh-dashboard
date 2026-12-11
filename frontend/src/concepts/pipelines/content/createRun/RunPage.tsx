@@ -3,7 +3,6 @@ import { useLocation } from 'react-router-dom';
 import { PageSection } from '@patternfly/react-core';
 import { asEnumMember } from '@odh-dashboard/foundation';
 import type { ValueOf } from '@odh-dashboard/foundation';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import type { ApplicationsPageProps } from '@odh-dashboard/ui-core';
 import ProjectChangeGuard from '#~/components/ProjectChangeGuard';
@@ -53,9 +52,6 @@ const RunPage: React.FC<RunPageProps> = ({
 }) => {
   const location = useLocation();
   const { namespace } = usePipelinesAPI();
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   // the data passed in when creating a run from a pipeline version
   const { pipeline: contextPipeline, version: contextPipelineVersion } =
     location.state?.contextData || {};
@@ -132,7 +128,7 @@ const RunPage: React.FC<RunPageProps> = ({
     () => !!locationData && location.state?.hasUserEdited === true,
   );
 
-  useBrowserUnloadBlocker(unifiedProjectSelectorEnabled && hasUserEdited);
+  useBrowserUnloadBlocker(hasUserEdited);
 
   const onValueChange = React.useCallback(
     (key: keyof RunFormData, value: ValueOf<RunFormData>) => {
@@ -149,7 +145,7 @@ const RunPage: React.FC<RunPageProps> = ({
       scrollableContentAriaLabel="Run configuration"
       footer={<RunPageFooter data={formData} contextPath={contextPath} />}
     >
-      {unifiedProjectSelectorEnabled && hasUserEdited && (
+      {hasUserEdited && (
         <ProjectChangeGuard description="Your unsaved changes to this run will be discarded." />
       )}
       <PageSection hasBodyWrapper={false} isFilled data-testid={testId}>

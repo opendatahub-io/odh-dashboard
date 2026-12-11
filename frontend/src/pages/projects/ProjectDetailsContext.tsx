@@ -90,9 +90,6 @@ const ProjectDetailsContextProvider: React.FC = () => {
   const { namespace } = useParams<{ namespace: string }>();
   const { projects } = React.useContext(ProjectsContext);
   const project = projects.find(byName(namespace)) ?? null;
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   useSyncPreferredProject(project, true);
   const notebooks = useProjectNotebookStates(namespace, { refreshRate: POLL_INTERVAL });
   const { kueueStatusByNotebookName: rawKueueStatus, isLoading: isKueueLoading } =
@@ -238,7 +235,7 @@ const ProjectDetailsContextProvider: React.FC = () => {
             {pipelinesEnabled ? (
               <PipelineContextProvider
                 namespace={project.metadata.name}
-                syncPreferredProject={!unifiedProjectSelectorEnabled}
+                syncPreferredProject={false}
               >
                 <Outlet />
               </PipelineContextProvider>

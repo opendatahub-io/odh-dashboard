@@ -2,7 +2,6 @@ import * as React from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
 import GenAiCoreLoader from '~/app/GenAiCoreLoader';
 
@@ -19,11 +18,6 @@ jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   },
   requiresWorkingProjectSelection: (status: string) =>
     ['loading', 'project-source-error', 'no-project-selected'].includes(status),
-}));
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
 }));
 
 jest.mock('mod-arch-shared', () => ({
@@ -75,7 +69,6 @@ jest.mock('../GenAiCoreNoProjects', () => ({
 
 const mockUseNamespaceSelectorWithPersistence = jest.mocked(useNamespaceSelectorWithPersistence);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 type NamespaceSelectorReturn = ReturnType<typeof useNamespaceSelectorWithPersistence>;
 
 const mockNamespaceSelectorReturn = (namespacesLoaded: boolean): NamespaceSelectorReturn => ({
@@ -154,9 +147,6 @@ describe('GenAiCoreLoader', () => {
       activeProject: null,
       selectProject: jest.fn(),
     });
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
   });
 
   it('waits for namespaces to load before rendering no-project content', () => {
@@ -176,7 +166,7 @@ describe('GenAiCoreLoader', () => {
     expect(screen.getByText('AI Assets content')).toBeInTheDocument();
   });
 
-  it('should prefer the active UPS project for a bare project route', () => {
+  it('should prefer the active project for a bare project route', () => {
     mockUseNamespaceSelectorWithPersistence.mockReturnValue(
       namespaceSelectorReturn({
         namespaces: [{ name: 'project-a' }, { name: 'project-b' }],
@@ -188,9 +178,6 @@ describe('GenAiCoreLoader', () => {
       activeProject: { name: 'project-b' },
       selectProject: jest.fn(),
     });
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
 
     renderProjectRedirectLoader();
 
@@ -200,38 +187,10 @@ describe('GenAiCoreLoader', () => {
     );
   });
 
-  it('should preserve the legacy first-namespace fallback when UPS is disabled', () => {
-    mockUseNamespaceSelectorWithPersistence.mockReturnValue(
-      namespaceSelectorReturn({
-        namespaces: [
-          { name: 'project-z', displayName: 'Alpha' },
-          { name: 'project-a', displayName: 'Zulu' },
-        ],
-      }),
-    );
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
-    mockUseWorkingProject.mockReturnValue({
-      status: 'provider-absent',
-      projects: [],
-      activeProject: null,
-      selectProject: jest.fn(),
-    });
-
-    renderProjectRedirectLoader();
-
-    expect(screen.getByTestId('location')).toHaveAttribute(
-      'data-pathname',
-      '/playground/project-z',
-    );
-  });
-
-  it('should not redirect to the persisted project when UPS has no active project', () => {
+  it('should not redirect to a persisted project when there is no active project', () => {
     mockUseNamespaceSelectorWithPersistence.mockReturnValue({
       ...mockNamespaceSelectorReturn(true),
       namespaces: [{ name: 'project-a' }, { name: 'project-b' }],
-      preferredNamespace: { name: 'project-a' },
     });
     mockUseWorkingProject.mockReturnValue({
       status: 'listed',
@@ -239,9 +198,6 @@ describe('GenAiCoreLoader', () => {
       activeProject: null,
       selectProject: jest.fn(),
     });
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
 
     renderProjectRedirectLoader();
 
@@ -288,9 +244,6 @@ describe('GenAiCoreLoader', () => {
         activeProject,
         selectProject: jest.fn(),
       }));
-      mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-        typeof useIsAreaAvailable
-      >);
 
       const tree = () => (
         <MemoryRouter initialEntries={[initialEntry]}>
@@ -324,7 +277,7 @@ describe('GenAiCoreLoader', () => {
     },
   );
 
-  describe('when the unified project selector is enabled', () => {
+  describe('project route handling', () => {
     const projectNamespaces = [{ name: 'project-a' }, { name: 'project-b' }];
 
     const projectRoute = (
@@ -347,9 +300,6 @@ describe('GenAiCoreLoader', () => {
       mockUseNamespaceSelectorWithPersistence.mockReturnValue(
         namespaceSelectorReturn({ namespaces: projectNamespaces }),
       );
-      mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-        typeof useIsAreaAvailable
-      >);
     });
 
     it.each([
@@ -423,7 +373,7 @@ describe('GenAiCoreLoader', () => {
       expect(selectProject).not.toHaveBeenCalled();
     });
 
-    it('should validate the route against UPS projects when UPS is enabled', () => {
+    it('should validate the route against the working projects', () => {
       const selectProject = jest.fn();
       mockUseNamespaceSelectorWithPersistence.mockReturnValue(
         namespaceSelectorReturn({
@@ -446,8 +396,9 @@ describe('GenAiCoreLoader', () => {
     });
   });
 
-  it('should remount the GenAI provider when the namespace changes with UPS disabled', () => {
+  it('should remount the GenAI provider when the namespace changes', () => {
     const namespaces = [{ name: 'project-a' }, { name: 'project-b' }];
+    let activeProject = { name: 'project-a' };
     let navigate: ReturnType<typeof useNavigate>;
     const NavigationCapture = () => {
       navigate = useNavigate();
@@ -456,15 +407,15 @@ describe('GenAiCoreLoader', () => {
     mockUseNamespaceSelectorWithPersistence.mockReturnValue(
       namespaceSelectorReturn({ namespaces }),
     );
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
-    mockUseWorkingProject.mockReturnValue({
-      status: 'provider-absent',
-      projects: [],
-      activeProject: null,
-      selectProject: jest.fn(),
+    const selectProject = jest.fn(({ name }: { name: string }) => {
+      activeProject = { name };
     });
+    mockUseWorkingProject.mockImplementation(() => ({
+      status: 'listed',
+      projects: namespaces,
+      activeProject,
+      selectProject,
+    }));
 
     render(
       <MemoryRouter initialEntries={['/playground/project-a']}>
@@ -486,7 +437,10 @@ describe('GenAiCoreLoader', () => {
     );
 
     const firstMountId = screen.getByTestId('gen-ai-provider').getAttribute('data-mount-id');
-    act(() => navigate('/playground/project-b'));
+    act(() => {
+      activeProject = { name: 'project-b' };
+      navigate('/playground/project-b');
+    });
 
     return waitFor(() => {
       expect(screen.getByTestId('gen-ai-provider')).not.toHaveAttribute(

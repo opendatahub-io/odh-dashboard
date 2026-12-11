@@ -214,7 +214,7 @@ describe('RHAII working project provider integration', () => {
     { stored: 'deleted', ai: true, expected: 'ai-a' },
     { stored: 'deleted', ai: false, expected: 'standard-a' },
   ])(
-    'should resolve listed UPS projects with preference $stored and AI availability $ai',
+    'should resolve listed projects with preference $stored and AI availability $ai',
     async ({ stored, ai, expected }) => {
       const namespaces = ['standard-b', 'standard-a', ...(ai ? ['ai-b', 'ai-a'] : [])].map(project);
       for (const namespace of namespaces) {
@@ -614,7 +614,7 @@ describe('RHAII working project provider integration', () => {
     },
   );
 
-  it.each(['listed', 'empty', 'error', 'disabled'])(
+  it.each(['listed', 'empty', 'error'])(
     'should not restore recent namespaces for a %s source',
     async (source) => {
       localStorage.setItem('rhaii-recent-namespaces', JSON.stringify(['remembered']));
@@ -622,11 +622,6 @@ describe('RHAII working project provider integration', () => {
         mockFetchNamespaces.mockResolvedValue([project('allowed')]);
       } else if (source === 'error') {
         mockFetchNamespaces.mockRejectedValue(new Error('Service unavailable'));
-      } else if (source === 'disabled') {
-        mockUseIsAreaAvailable.mockReturnValue({
-          status: false,
-        } as ReturnType<typeof useIsAreaAvailable>);
-        mockFetchNamespaces.mockRejectedValue(new MockNamespaceListUnavailableError());
       }
       let loaded = false;
       const LoadedConsumer: React.FC = () => {
@@ -839,27 +834,6 @@ describe('RHAII working project provider integration', () => {
     expect(screen.queryByTestId('projects-empty-admin-help')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create project' })).not.toBeInTheDocument();
   });
-
-  it.each(['', 'allowed'])(
-    'should preserve the legacy project context when UPS is disabled (stored: %s)',
-    async (stored) => {
-      mockUseIsAreaAvailable.mockReturnValue({
-        status: false,
-      } as ReturnType<typeof useIsAreaAvailable>);
-      mockFetchNamespaces.mockResolvedValue([project('allowed')]);
-      if (stored) localStorage.setItem(PREFERRED_NAMESPACE_STORAGE_KEY, JSON.stringify(stored));
-      render(
-        <ProjectsContextProvider>
-          <Consumer />
-        </ProjectsContextProvider>,
-      );
-      await waitFor(() =>
-        expect(screen.getByTestId('known-projects')).toHaveTextContent('allowed'),
-      );
-      expect(screen.getByTestId('source-status')).toHaveTextContent('provider-absent');
-      expect(screen.getByTestId('route-project')).toHaveTextContent(stored || 'none');
-    },
-  );
 });
 
 afterEach(() => {

@@ -1,6 +1,5 @@
 import { useNamespaceSelector } from 'mod-arch-core';
 import { testHook } from '@odh-dashboard/jest-config/hooks';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
@@ -12,20 +11,14 @@ jest.mock('mod-arch-core', () => ({
 }));
 
 const useNamespaceSelectorMock = jest.mocked(useNamespaceSelector);
-const useIsAreaAvailableMock = jest.mocked(useIsAreaAvailable);
 const useWorkingProjectMock = jest.mocked(useWorkingProject);
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
   WorkingProjectStatusValue: { Loading: 'loading', Listed: 'listed' },
 }));
 
-const legacyResult = {
+const selectorResult = {
   namespaces: [{ name: 'legacy-project' }],
   preferredNamespace: { name: 'legacy-project' },
   updatePreferredNamespace: jest.fn(),
@@ -39,11 +32,8 @@ describe('useNamespaceSelectorWithPersistence', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useNamespaceSelectorMock.mockReturnValue(
-      legacyResult as ReturnType<typeof useNamespaceSelector>,
+      selectorResult as ReturnType<typeof useNamespaceSelector>,
     );
-    useIsAreaAvailableMock.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     useWorkingProjectMock.mockReturnValue({
       projects: [],
       activeProject: null,
@@ -52,17 +42,8 @@ describe('useNamespaceSelectorWithPersistence', () => {
     });
   });
 
-  it('should preserve legacy selection and persistence when UPS is disabled', () => {
-    const result = testHook(useNamespaceSelectorWithPersistence)();
-    expect(useNamespaceSelectorMock).toHaveBeenCalledWith({ storeLastNamespace: true });
-    expect(result.result.current).toBe(legacyResult);
-  });
-
-  it('should use UPS projects and disable legacy persistence when UPS is enabled', () => {
+  it('should use working projects and disable legacy persistence', () => {
     const projects = [{ name: 'project-a', displayName: 'Project A' }, { name: 'project-b' }];
-    useIsAreaAvailableMock.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     useWorkingProjectMock.mockReturnValue({
       projects,
       activeProject: projects[1],
@@ -86,10 +67,7 @@ describe('useNamespaceSelectorWithPersistence', () => {
     expect(result.result.current.initializationError).toBeUndefined();
   });
 
-  it('should report UPS loading and no active preferred namespace', () => {
-    useIsAreaAvailableMock.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+  it('should report loading and no active preferred namespace', () => {
     useWorkingProjectMock.mockReturnValue({
       projects: [{ name: 'project-a' }],
       activeProject: null,

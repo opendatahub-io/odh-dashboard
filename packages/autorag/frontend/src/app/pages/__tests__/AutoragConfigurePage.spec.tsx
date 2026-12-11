@@ -5,7 +5,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { BrowserRouter } from 'react-router';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { WorkingProjectProvider } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
 import { UIErrorHandler } from '@odh-dashboard/autox-core/ui/components/primitive';
@@ -15,10 +14,6 @@ import { AUTORAG_EVENTS, TrackingOutcome } from '~/app/utilities/tracking';
 import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 
 const trackEventMock = jest.fn();
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('~/app/components/AutoragConfigureProjectChangeGuard', () => ({
   __esModule: true,
   default: () => <div data-testid="configure-project-change-guard" />,
@@ -528,9 +523,10 @@ const createTestQueryClient = () =>
 
 const renderWithProviders = (
   component: React.ReactElement,
-  options: { seedDefaultMaaSSource?: boolean } = {},
+  options: { seedDefaultMaaSSource?: boolean; projects?: { name: string }[] } = {},
 ) => {
   const queryClient = createTestQueryClient();
+  const projects = options.projects ?? [{ name: 'test-namespace' }, { name: 'other-namespace' }];
   // Page tests exercise navigation and run submission. Seed a valid source in
   // that harness so those tests do not bypass the production tear-sheet flow;
   // source selection/defaulting is covered by AutoragExperimentSettings tests.
@@ -554,7 +550,15 @@ const renderWithProviders = (
     <QueryClientProvider client={queryClient}>
       {/* UIError behavior is tested in UIErrorHandler's own spec */}
       <UIErrorHandler id="test-uierror" uiErrorMappings={{}}>
-        <BrowserRouter>{pageWithTestSource}</BrowserRouter>
+        <BrowserRouter>
+          <WorkingProjectProvider
+            projects={projects}
+            activeProject={projects[0] ?? null}
+            onProjectChange={jest.fn()}
+          >
+            {pageWithTestSource}
+          </WorkingProjectProvider>
+        </BrowserRouter>
       </UIErrorHandler>
     </QueryClientProvider>,
   );
@@ -563,9 +567,6 @@ const renderWithProviders = (
 describe('AutoragConfigurePage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
     mockFileExplorerCallCount = 0;
     mockUseParams.mockReturnValue({ namespace: 'test-namespace' });
     mockLocationState = undefined;
@@ -592,50 +593,26 @@ describe('AutoragConfigurePage', () => {
 
   describe('project-change guard', () => {
     it('should not guard an untouched prefilled reconfigure form', async () => {
-      jest
-        .mocked(useIsAreaAvailable)
-        .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
       renderWithProviders(
-        <WorkingProjectProvider
-          projects={[{ name: 'test-namespace' }]}
-          activeProject={{ name: 'test-namespace' }}
-          onProjectChange={jest.fn()}
-        >
-          <AutoragConfigurePage
-            sourceRunId="original-run"
-            initialValues={{ display_name: 'Original run', description: 'Original description' }}
-          />
-        </WorkingProjectProvider>,
+        <AutoragConfigurePage
+          sourceRunId="original-run"
+          initialValues={{ display_name: 'Original run', description: 'Original description' }}
+        />,
       );
 
       expect(await screen.findByTestId('autorag-name-input')).toHaveValue('Original run');
       expect(screen.queryByTestId('configure-project-change-guard')).not.toBeInTheDocument();
     });
 
-    it.each([false, true])('should only guard edited forms when UPS is %s', async (enabled) => {
-      jest
-        .mocked(useIsAreaAvailable)
-        .mockReturnValue({ status: enabled } as ReturnType<typeof useIsAreaAvailable>);
-      renderWithProviders(
-        <WorkingProjectProvider
-          projects={[{ name: 'test-namespace' }]}
-          activeProject={{ name: 'test-namespace' }}
-          onProjectChange={jest.fn()}
-        >
-          <AutoragConfigurePage />
-        </WorkingProjectProvider>,
-      );
+    it('should only guard an edited form', async () => {
+      renderWithProviders(<AutoragConfigurePage />);
       expect(screen.queryByTestId('configure-project-change-guard')).not.toBeInTheDocument();
 
       fireEvent.change(await screen.findByTestId('autorag-name-input'), {
         target: { value: 'My draft' },
       });
 
-      if (enabled) {
-        expect(await screen.findByTestId('configure-project-change-guard')).toBeInTheDocument();
-      } else {
-        expect(screen.queryByTestId('configure-project-change-guard')).not.toBeInTheDocument();
-      }
+      expect(await screen.findByTestId('configure-project-change-guard')).toBeInTheDocument();
     });
   });
 
@@ -2264,27 +2241,8 @@ describe('AutoragConfigurePage', () => {
   });
 
   describe('Invalid namespace handling', () => {
-    const { useNamespaceSelector } = require('mod-arch-core');
-
-    afterEach(() => {
-      // Reset to default mock value after each test in this block
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [{ name: 'test-namespace' }, { name: 'other-namespace' }],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
-      });
-    });
-
     it('should render InvalidProject when no namespaces exist', async () => {
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
-      });
-
-      renderWithProviders(<AutoragConfigurePage />);
+      renderWithProviders(<AutoragConfigurePage />, { projects: [] });
       expect(await screen.findByTestId('invalid-project')).toBeInTheDocument();
     });
 

@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ProjectsContext, type ProjectsContextType } from '@odh-dashboard/ui-core';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import {
@@ -40,9 +39,6 @@ type ProjectsContextProviderProps = {
  * the OpenShift Project watch used by the main ODH frontend.
  */
 const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ children }) => {
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const dashboardNamespace = React.useContext(DashboardNamespaceContext);
   const [projectData, setProjectData] = React.useState<ProjectKind[]>([]);
   const [loaded, setLoaded] = React.useState(false);
@@ -107,11 +103,9 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       setPreferredProject(project);
       if (project) {
         setStoredPreferredName(project.metadata.name);
-      } else if (!unifiedProjectSelectorEnabled) {
-        setStoredPreferredName('');
       }
     },
-    [setStoredPreferredName, unifiedProjectSelectorEnabled],
+    [setStoredPreferredName],
   );
 
   const { projects, modelServingProjects, nonActiveProjects } = React.useMemo(() => {
@@ -141,7 +135,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   React.useEffect(() => {
     if (
       !loaded ||
-      (listingUnavailable && unifiedProjectSelectorEnabled) ||
+      listingUnavailable ||
       loadError ||
       projects.length === 0 ||
       initializedFromStorage.current
@@ -152,18 +146,11 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     const storedProject = projects.find(byName(storedPreferredName));
     if (storedProject) {
       setPreferredProject(storedProject);
-    } else if (unifiedProjectSelectorEnabled) {
+    } else {
       // A fallback is not an explicit choice; retain the saved preference for a later load.
       setPreferredProject(projects.find(isAiProject) ?? projects[0]);
     }
-  }, [
-    loaded,
-    listingUnavailable,
-    unifiedProjectSelectorEnabled,
-    loadError,
-    projects,
-    storedPreferredName,
-  ]);
+  }, [loaded, listingUnavailable, loadError, projects, storedPreferredName]);
 
   const waitControllerRef = React.useRef<AbortController | null>(null);
   const waitTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -278,7 +265,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   );
   const rememberRecentProject = useRecentProjects({
     storageKey: RECENT_NAMESPACES_KEY,
-    enabled: unifiedProjectSelectorEnabled && loaded && !loadError && listingUnavailable,
+    enabled: loaded && !loadError && listingUnavailable,
     validateProject: restoreRecentProject,
     onProjectRestored: addProject,
   });
@@ -344,7 +331,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   useWorkingProjectSynchronization({
     projects: identities,
     activeProject: preferredProject ? { name: preferredProject.metadata.name } : null,
-    status: unifiedProjectSelectorEnabled ? status : 'project-source-error',
+    status,
     onProjectChange: selectProject,
     validateCandidate: async (name, signal) => {
       try {
@@ -403,20 +390,16 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
 
   return (
     <ProjectsContext.Provider value={contextValue}>
-      {unifiedProjectSelectorEnabled ? (
-        <WorkingProjectProvider
-          status={status}
-          projects={identities}
-          activeProject={preferredProject ? { name: preferredProject.metadata.name } : null}
-          onProjectChange={changeWorkingProject}
-          discoverProject={status === 'listing-unavailable' ? discoverProject : undefined}
-          rememberProject={status === 'listing-unavailable' ? rememberProject : undefined}
-        >
-          {children}
-        </WorkingProjectProvider>
-      ) : (
-        children
-      )}
+      <WorkingProjectProvider
+        status={status}
+        projects={identities}
+        activeProject={preferredProject ? { name: preferredProject.metadata.name } : null}
+        onProjectChange={changeWorkingProject}
+        discoverProject={status === 'listing-unavailable' ? discoverProject : undefined}
+        rememberProject={status === 'listing-unavailable' ? rememberProject : undefined}
+      >
+        {children}
+      </WorkingProjectProvider>
     </ProjectsContext.Provider>
   );
 };

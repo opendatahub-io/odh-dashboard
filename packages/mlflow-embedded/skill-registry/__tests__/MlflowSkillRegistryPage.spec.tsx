@@ -1,9 +1,8 @@
 import * as React from 'react';
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import useIsMlflowCRAvailable from '@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { renderWithTracking as render } from '../../shared/__tests__/TrackingProvider';
 import MlflowSkillRegistryPage, {
@@ -83,16 +82,11 @@ jest.mock('@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable'
   __esModule: true,
   default: jest.fn(),
 }));
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
 }));
 
 const mockUseIsMlflowCRAvailable = jest.mocked(useIsMlflowCRAvailable);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 const getWrapperProps = (): MlflowSkillRegistryWrapperProps => {
@@ -116,9 +110,6 @@ describe('MlflowSkillRegistryPage', () => {
     capturedPageProps = undefined;
     mockWorkspace = 'my-project';
     mockUseIsMlflowCRAvailable.mockReturnValue({ available: true, loaded: true, error: false });
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({ activeProject: null } as ReturnType<
       typeof useWorkingProject
     >);
@@ -146,27 +137,16 @@ describe('MlflowSkillRegistryPage', () => {
     await expect(loadWrapper()).resolves.toEqual({ default: MLflowUnavailable });
   });
 
-  it('should show the project selector inline with the page title', () => {
-    render(<MlflowSkillRegistryPage />);
-
-    expect(screen.getByText('Skills')).toBeInTheDocument();
-    expect(screen.getByText('Project')).toBeInTheDocument();
-    expect(screen.getByTestId('project-selector')).toBeInTheDocument();
-  });
-
-  it('should hide the legacy selector and show the active UPS project', () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+  it('should render the page title without a legacy project selector', () => {
     mockUseWorkingProject.mockReturnValue({
       activeProject: { name: 'working-project', displayName: 'Working Project' },
     } as ReturnType<typeof useWorkingProject>);
 
     render(<MlflowSkillRegistryPage />);
 
+    expect(screen.getByText('Skills')).toBeInTheDocument();
     expect(screen.queryByTestId('project-selector')).not.toBeInTheDocument();
     expect(screen.queryByText('Project')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('skill-registry-working-project')).not.toBeInTheDocument();
   });
 
   it('should show the page description on the catalog and hide it on skill detail', () => {
@@ -211,7 +191,6 @@ describe('MlflowSkillRegistryPage', () => {
     rerender(<MlflowSkillRegistryPage />);
 
     expect(capturedPageProps?.noHeader).toBe(false);
-    expect(screen.getByTestId('project-selector')).toBeInTheDocument();
   });
 
   it('should link the Skills breadcrumb back to the catalog and hide the header actions on skill detail', () => {
@@ -242,24 +221,8 @@ describe('MlflowSkillRegistryPage', () => {
     );
   });
 
-  it('should fire a tracking event when the user switches projects', () => {
+  it('should fire a tracking event when the active project changes', () => {
     const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
-    render(<MlflowSkillRegistryPage />, tracking);
-    expect(tracking.trackEvent).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByTestId('project-selector'));
-
-    expect(tracking.trackEvent.mock.calls).toStrictEqual([
-      ['MLflow Project Switched', { projectName: 'other-project' }],
-    ]);
-    expect(tracking.trackPageEvent).not.toHaveBeenCalled();
-  });
-
-  it('should fire a tracking event when the UPS active project changes', () => {
-    const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({ activeProject: { name: 'my-project' } } as ReturnType<
       typeof useWorkingProject
     >);

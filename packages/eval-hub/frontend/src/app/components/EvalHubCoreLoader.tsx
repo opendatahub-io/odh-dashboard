@@ -1,15 +1,7 @@
 import * as React from 'react';
-import {
-  Content,
-  EmptyState,
-  EmptyStateBody,
-  EmptyStateVariant,
-  Flex,
-  FlexItem,
-} from '@patternfly/react-core';
+import { EmptyState, EmptyStateBody, EmptyStateVariant } from '@patternfly/react-core';
 import { ExclamationCircleIcon, SearchIcon } from '@patternfly/react-icons';
 import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   requiresWorkingProjectSelection,
@@ -18,14 +10,10 @@ import {
   WorkingProjectStatusLabelValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
-import { ProjectIconWithSize } from '@odh-dashboard/internal/concepts/projects/ProjectIconWithSize';
-import { IconSize } from '@odh-dashboard/internal/types';
-import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
 import { CollectionsContextProvider } from '~/app/context/CollectionsContext';
 import EvalHubNoProjects from './EvalHubNoProjects';
 import EvalHubInvalidProject from './EvalHubInvalidProject';
 import EvalHubHeader from './EvalHubHeader';
-import EvalHubProjectSelector from './EvalHubProjectSelector';
 
 type ApplicationPageProps = React.ComponentProps<typeof ApplicationsPage>;
 type EmptyStateProps = 'emptyStatePage' | 'empty';
@@ -47,11 +35,6 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
       normalizedPathname === `${projectPath}/collections` ||
       (normalizedPathname.startsWith(`${projectPath}/collections/`) &&
         normalizedPathname.slice(`${projectPath}/collections/`.length).split('/').length === 1));
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
-  const { namespaces, namespacesLoaded, preferredNamespace } =
-    useNamespaceSelectorWithPersistence();
   const {
     activeProject,
     projects: workingProjects,
@@ -59,22 +42,17 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
     registerProjectRouteSync,
     status: workingProjectStatus,
   } = useWorkingProject();
-  const isWorkingProjectLoading =
-    isUnifiedProjectSelectorEnabled && workingProjectStatus === WorkingProjectStatusValue.Loading;
-  const availableProjects = isUnifiedProjectSelectorEnabled ? workingProjects : namespaces;
+  const isWorkingProjectLoading = workingProjectStatus === WorkingProjectStatusValue.Loading;
   const isProjectSourceUnavailable =
-    isUnifiedProjectSelectorEnabled &&
-    (workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError ||
-      workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent);
-  const hasNoProjects = isUnifiedProjectSelectorEnabled
-    ? workingProjectStatus === WorkingProjectStatusValue.EmptyList
-    : namespaces.length === 0;
+    workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError ||
+    workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent;
+  const hasNoProjects = workingProjectStatus === WorkingProjectStatusValue.EmptyList;
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: namespace,
     projects: workingProjects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: true,
     getProjectPath: getInvalidRedirectPath,
     // List routes are project-independent; detail IDs and form selections are not.
     preserveRouteState: isProjectListPage,
@@ -105,7 +83,7 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
       emptyStatePage: <EvalHubNoProjects />,
     };
   } else if (namespace) {
-    const foundProject = availableProjects.find((n) => n.name === namespace);
+    const foundProject = workingProjects.find((n) => n.name === namespace);
     if (foundProject) {
       return (
         <CollectionsContextProvider key={namespace} namespace={namespace}>
@@ -123,8 +101,7 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
       ),
     };
   } else {
-    const shouldSelectProject =
-      isUnifiedProjectSelectorEnabled && requiresWorkingProjectSelection(workingProjectStatus);
+    const shouldSelectProject = requiresWorkingProjectSelection(workingProjectStatus);
     if (shouldSelectProject) {
       renderStateProps = {
         empty: true,
@@ -141,9 +118,7 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
         ),
       };
     } else {
-      const redirectNamespace = isUnifiedProjectSelectorEnabled
-        ? activeProject
-        : (preferredNamespace ?? namespaces[0]);
+      const redirectNamespace = activeProject;
       if (redirectNamespace) {
         return <Navigate to={getInvalidRedirectPath(redirectNamespace.name)} replace />;
       }
@@ -156,23 +131,7 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
       {...renderStateProps}
       title={<EvalHubHeader title="Evaluations" />}
       description="Run evaluations on models, agents, and datasets to optimize performance."
-      headerContent={
-        !isUnifiedProjectSelectorEnabled && (
-          <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-            <ProjectIconWithSize size={IconSize.LG} />
-            <FlexItem>
-              <Content component="p">Project</Content>
-            </FlexItem>
-            <FlexItem>
-              <EvalHubProjectSelector
-                namespace={namespace}
-                getRedirectPath={getInvalidRedirectPath}
-              />
-            </FlexItem>
-          </Flex>
-        )
-      }
-      loaded={isUnifiedProjectSelectorEnabled ? !isWorkingProjectLoading : namespacesLoaded}
+      loaded={!isWorkingProjectLoading}
       provideChildrenPadding
     />
   );

@@ -59,6 +59,7 @@ jest.mock('react-router-dom', () => ({
 }));
 
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
   useProjectChangeHandler: (handler: unknown) => mockUseProjectChangeHandler(handler),
   useWorkingProject: () => mockUseWorkingProject(),
 }));
@@ -69,9 +70,11 @@ jest.mock('@patternfly/react-core', () => ({
   Truncate: ({ content }: { content: string }) => <span>{content}</span>,
 }));
 
+// The unified project selector derives namespaces from WorkingProjectContext; the legacy hook
+// only contributes the remaining fields, so it reports no namespaces on purpose.
 jest.mock('mod-arch-core', () => ({
   useNamespaceSelector: jest.fn().mockReturnValue({
-    namespaces: [{ name: 'test-namespace' }, { name: 'other-namespace' }],
+    namespaces: [],
     updatePreferredNamespace: jest.fn(),
     namespacesLoaded: true,
     namespacesLoadError: undefined,
@@ -299,8 +302,11 @@ describe('AutomlConfigurePage', () => {
     mockLocationState = undefined;
     mockUploadMutateAsync.mockReset().mockResolvedValue({ uploaded: true, key: 'data.csv' });
     mockUseWorkingProject.mockReturnValue({
-      projects: [],
-      activeProject: null,
+      projects: [
+        { name: 'test-namespace', displayName: 'test-namespace' },
+        { name: 'other-namespace', displayName: 'other-namespace' },
+      ],
+      activeProject: { name: 'test-namespace', displayName: 'test-namespace' },
       selectProject: jest.fn(),
       status: 'listed',
     });
@@ -1065,24 +1071,12 @@ describe('AutomlConfigurePage', () => {
   });
 
   describe('Invalid namespace handling', () => {
-    const { useNamespaceSelector } = require('mod-arch-core');
-
-    afterEach(() => {
-      // Reset to default mock value after each test in this block
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [{ name: 'test-namespace' }, { name: 'other-namespace' }],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
-      });
-    });
-
-    it('should render InvalidProject when no namespaces exist', async () => {
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
+    it('should render InvalidProject when there are no projects', async () => {
+      mockUseWorkingProject.mockReturnValue({
+        projects: [],
+        activeProject: null,
+        selectProject: jest.fn(),
+        status: 'empty-list',
       });
 
       renderWithProviders(<AutomlConfigurePage />);
@@ -1104,7 +1098,7 @@ describe('AutomlConfigurePage', () => {
       expect(screen.queryByTestId('invalid-project')).not.toBeInTheDocument();
     });
 
-    it('should render content when namespace is undefined but namespaces exist', async () => {
+    it('should render content when namespace is undefined but projects exist', async () => {
       mockUseParams.mockReturnValue({ namespace: undefined });
 
       renderWithProviders(<AutomlConfigurePage />);

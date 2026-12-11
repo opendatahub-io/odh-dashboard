@@ -17,7 +17,6 @@ import {
 } from '@odh-dashboard/ui-core/contexts/NotificationWatcherContext';
 import { deleteSecret } from '@odh-dashboard/k8s-core/api/secrets';
 import type { SecretKind } from '@odh-dashboard/k8s-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { allSettledPromises } from '@odh-dashboard/plugin-core';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { ModelCustomizationFormData } from '#~/concepts/pipelines/content/modelCustomizationForm/modelCustomizationFormSchema/validationUtils';
@@ -85,9 +84,6 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
   const navigate = useNavigate();
   const { state }: { state?: ModelCustomizationRouterState } = useLocation();
   const contextPath = globalPipelineRunsRoute(namespace);
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   // A project change unmounts the form; work that resolves afterwards belongs to a stale page.
   const isMountedRef = React.useRef(true);
   React.useEffect(() => {
@@ -96,7 +92,7 @@ const FineTunePageFooter: React.FC<FineTunePageFooterProps> = ({
       isMountedRef.current = false;
     };
   }, []);
-  const isStaleResult = () => unifiedProjectSelectorEnabled && !isMountedRef.current;
+  const isStaleResult = () => !isMountedRef.current;
   // Only for a submit that produced no run: the run reads these secrets once it starts.
   const deleteCreatedSecrets = async (secretNames: string[]): Promise<void> => {
     if (secretNames.length === 0) {

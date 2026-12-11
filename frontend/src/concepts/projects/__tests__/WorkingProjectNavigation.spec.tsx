@@ -431,16 +431,6 @@ describe('working-project external navigation', () => {
     expect(working.activeProject?.name).toBe('b');
   });
 
-  it('should not navigate for unknown projects or with UPS disabled', () => {
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-    render(tree());
-    synchronize('b');
-    expect(location.pathname).toBe('/models/a');
-    expect(working.status).toBe('provider-absent');
-  });
-
   it('should preserve URL authority for browser Back and Forward', async () => {
     render(tree('/models/a'));
     act(() => navigate('/models/b'));
@@ -464,6 +454,7 @@ describe('working-project external navigation', () => {
     synchronize('missing');
     expect(location.pathname).toBe('/models/a');
     expect(working.activeProject?.name).toBe('a');
+    expect(working.status).toBe('listed');
     expect(localStorage.getItem(key)).toBe('"missing"');
   });
 });
