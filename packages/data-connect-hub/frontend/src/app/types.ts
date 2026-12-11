@@ -60,6 +60,19 @@ export type NamespaceAccessCheck = {
   resource: string;
 };
 
+export type NamespaceAccessFailure = {
+  namespace: string;
+  verb: string;
+  group: string;
+  resource: string;
+  message: string;
+};
+
+export type NamespacesWithAccess = {
+  namespaces: NamespaceKind[];
+  failedChecks: NamespaceAccessFailure[];
+};
+
 export type { Connection } from '~/types/connection';
 export type {
   ConnectionType,

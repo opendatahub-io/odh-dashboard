@@ -3,7 +3,6 @@ package repositories
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"sort"
 	"sync"
 	"time"
@@ -19,6 +18,16 @@ type NamespaceAccessCheck struct {
 	Verb     string
 	Group    string
 	Resource string
+}
+
+// NamespaceAccessFailure records an access check that could not be completed. The namespace is
+// excluded from the result, and the caller can surface that the list may be incomplete.
+type NamespaceAccessFailure struct {
+	Namespace string
+	Verb      string
+	Group     string
+	Resource  string
+	Message   string
 }
 
 const (
@@ -52,31 +61,33 @@ func (r *NamespaceRepository) GetNamespacesWithAccess(
 	client k8s.KubernetesClientInterface,
 	identity *k8s.RequestIdentity,
 	checks []NamespaceAccessCheck,
-) ([]models.NamespaceModel, error) {
+) ([]models.NamespaceModel, []NamespaceAccessFailure, error) {
 	if len(checks) == 0 {
-		return nil, fmt.Errorf("at least one access check is required")
+		return nil, nil, fmt.Errorf("at least one access check is required")
 	}
 
 	namespaces, err := client.GetNamespaces(ctx, identity)
 	if err != nil {
-		return nil, fmt.Errorf("error fetching namespaces: %w", err)
+		return nil, nil, fmt.Errorf("error fetching namespaces: %w", err)
 	}
 
+	// A cluster admin has every permission; skip per-namespace reviews. If the admin check fails,
+	// fall through to the explicit checks rather than granting access.
 	isAdmin, adminErr := client.IsClusterAdmin(identity)
-	if adminErr != nil {
-		slog.Default().Warn("failed to determine cluster admin status for namespace access", "error", adminErr)
-	} else if isAdmin {
-		result := make([]models.NamespaceModel, 0, len(namespaces))
+	if adminErr == nil && isAdmin {
+		names := make([]string, 0, len(namespaces))
 		for _, namespace := range namespaces {
-			result = append(result, models.NewNamespaceModelFromNamespace(namespace.Name))
+			names = append(names, namespace.Name)
 		}
-		return result, nil
+		sort.Strings(names)
+		return namespaceModelsFromNames(names), nil, nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, namespaceAccessTimeout)
 	defer cancel()
 
 	allowed := make([]string, 0, len(namespaces))
+	failures := make([]NamespaceAccessFailure, 0)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, namespaceAccessWorkers)
@@ -98,14 +109,15 @@ func (r *NamespaceRepository) GetNamespacesWithAccess(
 					ctx, identity, name, check.Verb, check.Group, check.Resource,
 				)
 				if err != nil {
-					slog.Default().Warn(
-						"namespace access check failed",
-						"namespace", name,
-						"verb", check.Verb,
-						"group", check.Group,
-						"resource", check.Resource,
-						"error", err,
-					)
+					mu.Lock()
+					failures = append(failures, NamespaceAccessFailure{
+						Namespace: name,
+						Verb:      check.Verb,
+						Group:     check.Group,
+						Resource:  check.Resource,
+						Message:   err.Error(),
+					})
+					mu.Unlock()
 					return
 				}
 				if !allowedCheck {
@@ -120,10 +132,18 @@ func (r *NamespaceRepository) GetNamespacesWithAccess(
 	}
 	wg.Wait()
 
+	if ctx.Err() != nil {
+		return nil, failures, fmt.Errorf("namespace access checks did not complete: %w", ctx.Err())
+	}
+
 	sort.Strings(allowed)
-	result := make([]models.NamespaceModel, 0, len(allowed))
-	for _, name := range allowed {
+	return namespaceModelsFromNames(allowed), failures, nil
+}
+
+func namespaceModelsFromNames(names []string) []models.NamespaceModel {
+	result := make([]models.NamespaceModel, 0, len(names))
+	for _, name := range names {
 		result = append(result, models.NewNamespaceModelFromNamespace(name))
 	}
-	return result, nil
+	return result
 }

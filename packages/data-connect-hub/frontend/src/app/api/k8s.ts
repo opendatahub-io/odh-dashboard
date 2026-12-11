@@ -7,7 +7,12 @@ import {
   restGET,
 } from 'mod-arch-core';
 import { BFF_API_VERSION, URL_PREFIX } from '~/app/utilities/const';
-import { NamespaceAccessCheck, NamespaceKind } from '~/app/types';
+import {
+  NamespaceAccessCheck,
+  NamespaceAccessFailure,
+  NamespaceKind,
+  NamespacesWithAccess,
+} from '~/app/types';
 
 export const getUser =
   (hostPath: string) =>
@@ -35,7 +40,7 @@ export const getNamespaces =
 
 export const getNamespacesWithAccess =
   (hostPath: string) =>
-  (opts: APIOptions, checks: NamespaceAccessCheck[]): Promise<NamespaceKind[]> =>
+  (opts: APIOptions, checks: NamespaceAccessCheck[]): Promise<NamespacesWithAccess> =>
     handleRestFailures(
       restCREATE(
         hostPath,
@@ -46,7 +51,11 @@ export const getNamespacesWithAccess =
       ),
     ).then((response) => {
       if (isModArchResponse<NamespaceKind[]>(response)) {
-        return response.data;
+        const failedChecks = Array.isArray(response.metadata?.failedChecks)
+          ? // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+            (response.metadata.failedChecks as NamespaceAccessFailure[])
+          : [];
+        return { namespaces: response.data, failedChecks };
       }
       throw new Error('Invalid response format');
     });

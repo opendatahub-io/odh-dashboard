@@ -7,6 +7,7 @@ import (
 
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/models"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
 
 	"github.com/julienschmidt/httprouter"
@@ -23,6 +24,20 @@ type NamespaceAccessCheck struct {
 	Group    string `json:"group"`
 	Resource string `json:"resource"`
 }
+
+type NamespaceAccessFailure struct {
+	Namespace string `json:"namespace"`
+	Verb      string `json:"verb"`
+	Group     string `json:"group"`
+	Resource  string `json:"resource"`
+	Message   string `json:"message"`
+}
+
+type NamespaceAccessMetadata struct {
+	FailedChecks []NamespaceAccessFailure `json:"failedChecks"`
+}
+
+type NamespacesWithAccessEnvelope Envelope[[]models.NamespaceModel, NamespaceAccessMetadata]
 
 var allowedNamespaceAccessVerbs = map[string]struct{}{
 	"get":    {},
@@ -42,6 +57,7 @@ func toRepositoryAccessChecks(request NamespaceAccessRequest) ([]repositories.Na
 	}
 
 	checks := make([]repositories.NamespaceAccessCheck, 0, len(request.Checks))
+	seen := make(map[string]struct{}, len(request.Checks))
 	for index, check := range request.Checks {
 		verb := strings.TrimSpace(check.Verb)
 		group := strings.TrimSpace(check.Group)
@@ -55,6 +71,11 @@ func toRepositoryAccessChecks(request NamespaceAccessRequest) ([]repositories.Na
 		if resource == "" || len(resource) > 253 {
 			return nil, fmt.Errorf("checks[%d].resource must be between 1 and 253 characters", index)
 		}
+		key := verb + "|" + group + "|" + resource
+		if _, duplicate := seen[key]; duplicate {
+			continue
+		}
+		seen[key] = struct{}{}
 		checks = append(checks, repositories.NamespaceAccessCheck{
 			Verb:     verb,
 			Group:    group,
@@ -88,13 +109,37 @@ func (app *App) GetNamespacesWithAccessHandler(w http.ResponseWriter, r *http.Re
 		app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
 		return
 	}
-	namespaces, err := app.repositories.Namespace.GetNamespacesWithAccess(ctx, client, identity, checks)
+	namespaces, failures, err := app.repositories.Namespace.GetNamespacesWithAccess(
+		ctx, client, identity, checks,
+	)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
 
-	if err := app.WriteJSON(w, http.StatusOK, NamespacesEnvelope{Data: namespaces}, nil); err != nil {
+	metadata := NamespaceAccessMetadata{FailedChecks: make([]NamespaceAccessFailure, 0, len(failures))}
+	for _, failure := range failures {
+		app.logger.Warn(
+			"namespace access check failed",
+			"namespace", failure.Namespace,
+			"verb", failure.Verb,
+			"group", failure.Group,
+			"resource", failure.Resource,
+			"error", failure.Message,
+		)
+		metadata.FailedChecks = append(metadata.FailedChecks, NamespaceAccessFailure{
+			Namespace: failure.Namespace,
+			Verb:      failure.Verb,
+			Group:     failure.Group,
+			Resource:  failure.Resource,
+			Message:   failure.Message,
+		})
+	}
+
+	if err := app.WriteJSON(w, http.StatusOK, NamespacesWithAccessEnvelope{
+		Data:     namespaces,
+		Metadata: metadata,
+	}, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
 }

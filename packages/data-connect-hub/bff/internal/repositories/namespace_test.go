@@ -16,27 +16,29 @@ import (
 
 type fakeNamespaceAccessClient struct {
 	namespaces      []corev1.Namespace
+	namespacesErr   error
 	clusterAdmin    bool
 	clusterAdminErr error
 	allowed         map[string]bool
-	checkErr        error
+	checkErrors     map[string]error
 
 	mu             sync.Mutex
 	canAccessCalls []string
 }
 
 func (f *fakeNamespaceAccessClient) GetNamespaces(context.Context, *k8s.RequestIdentity) ([]corev1.Namespace, error) {
-	return f.namespaces, nil
+	return f.namespaces, f.namespacesErr
 }
 
 func (f *fakeNamespaceAccessClient) CanAccessResource(_ context.Context, _ *k8s.RequestIdentity, namespace, verb, group, resource string) (bool, error) {
+	key := accessKey(namespace, verb, group, resource)
 	f.mu.Lock()
-	f.canAccessCalls = append(f.canAccessCalls, strings.Join([]string{namespace, verb, group, resource}, "|"))
+	f.canAccessCalls = append(f.canAccessCalls, key)
 	f.mu.Unlock()
-	if f.checkErr != nil {
-		return false, f.checkErr
+	if err := f.checkErrors[namespace]; err != nil {
+		return false, err
 	}
-	return f.allowed[strings.Join([]string{namespace, verb, group, resource}, "|")], nil
+	return f.allowed[key], nil
 }
 
 func (f *fakeNamespaceAccessClient) IsClusterAdmin(*k8s.RequestIdentity) (bool, error) {
@@ -77,8 +79,8 @@ func namespaceList(names ...string) []corev1.Namespace {
 	return namespaces
 }
 
-func accessKey(namespace, verb, resource string) string {
-	return strings.Join([]string{namespace, verb, "dataconnecthub.opendatahub.io", resource}, "|")
+func accessKey(namespace, verb, group, resource string) string {
+	return strings.Join([]string{namespace, verb, group, resource}, "|")
 }
 
 var connectionChecks = []NamespaceAccessCheck{
@@ -93,12 +95,15 @@ func TestGetNamespacesWithAccessClusterAdminSkipsChecks(t *testing.T) {
 	}
 	repository := NewNamespaceRepository()
 
-	result, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
+	result, failures, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got := []string{result[0].Name, result[1].Name}; !reflect.DeepEqual(got, []string{"zeta", "alpha"}) {
-		t.Fatalf("expected all namespaces in original order, got %v", got)
+	if got := []string{result[0].Name, result[1].Name}; !reflect.DeepEqual(got, []string{"alpha", "zeta"}) {
+		t.Fatalf("expected sorted namespaces, got %v", got)
+	}
+	if len(failures) != 0 {
+		t.Fatalf("expected no failures, got %+v", failures)
 	}
 	if calls := client.calls(); len(calls) != 0 {
 		t.Fatalf("expected no access checks for cluster admin, got %v", calls)
@@ -109,43 +114,64 @@ func TestGetNamespacesWithAccessFiltersByAllChecks(t *testing.T) {
 	client := &fakeNamespaceAccessClient{
 		namespaces: namespaceList("allowed", "partial", "denied"),
 		allowed: map[string]bool{
-			accessKey("allowed", "create", "data-connections"):   true,
-			accessKey("allowed", "get", "data-connection-types"): true,
-			accessKey("partial", "create", "data-connections"):   true,
-			accessKey("partial", "get", "data-connection-types"): false,
-			accessKey("denied", "create", "data-connections"):    false,
+			accessKey("allowed", "create", "dataconnecthub.opendatahub.io", "data-connections"):   true,
+			accessKey("allowed", "get", "dataconnecthub.opendatahub.io", "data-connection-types"): true,
+			accessKey("partial", "create", "dataconnecthub.opendatahub.io", "data-connections"):   true,
 		},
 	}
 	repository := NewNamespaceRepository()
 
-	result, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
+	result, failures, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(result) != 1 || result[0].Name != "allowed" {
 		t.Fatalf("expected only the fully allowed namespace, got %+v", result)
 	}
+	if len(failures) != 0 {
+		t.Fatalf("denied checks are not failures, got %+v", failures)
+	}
 }
 
-func TestGetNamespacesWithAccessTreatsCheckErrorsAsDenied(t *testing.T) {
+func TestGetNamespacesWithAccessReportsCheckErrorsAsFailures(t *testing.T) {
 	client := &fakeNamespaceAccessClient{
-		namespaces: namespaceList("erroring"),
-		checkErr:   errors.New("api unavailable"),
+		namespaces:  namespaceList("erroring", "allowed"),
+		checkErrors: map[string]error{"erroring": errors.New("api unavailable")},
+		allowed: map[string]bool{
+			accessKey("allowed", "create", "dataconnecthub.opendatahub.io", "data-connections"):   true,
+			accessKey("allowed", "get", "dataconnecthub.opendatahub.io", "data-connection-types"): true,
+		},
 	}
 	repository := NewNamespaceRepository()
 
-	result, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
+	result, failures, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(result) != 0 {
-		t.Fatalf("expected no namespaces when checks error, got %+v", result)
+	if len(result) != 1 || result[0].Name != "allowed" {
+		t.Fatalf("expected only the namespace whose checks succeeded, got %+v", result)
+	}
+	if len(failures) != 1 || failures[0].Namespace != "erroring" || failures[0].Message != "api unavailable" {
+		t.Fatalf("expected one failure for the erroring namespace, got %+v", failures)
+	}
+}
+
+func TestGetNamespacesWithAccessReturnsErrorWhenListingFails(t *testing.T) {
+	repository := NewNamespaceRepository()
+	_, _, err := repository.GetNamespacesWithAccess(
+		context.Background(),
+		&fakeNamespaceAccessClient{namespacesErr: errors.New("list failed")},
+		&k8s.RequestIdentity{},
+		connectionChecks,
+	)
+	if err == nil {
+		t.Fatal("expected a listing error")
 	}
 }
 
 func TestGetNamespacesWithAccessRequiresChecks(t *testing.T) {
 	repository := NewNamespaceRepository()
-	_, err := repository.GetNamespacesWithAccess(
+	_, _, err := repository.GetNamespacesWithAccess(
 		context.Background(),
 		&fakeNamespaceAccessClient{namespaces: namespaceList("alpha")},
 		&k8s.RequestIdentity{},

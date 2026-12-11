@@ -52,9 +52,23 @@ describe('Data Connect Hub BFF Contract Tests', () => {
     it('should successfully retrieve namespaces', async () => {
       const result = await apiClient.get('/api/v1/namespaces');
       expect(result).toMatchContract(bffSchema, {
-        ref: '#/components/responses/NamespacesResponse/content/application~1json/schema',
+        ref: '#/components/responses/NamespacesWithAccessResponse/content/application~1json/schema',
         status: 200,
       });
+    });
+
+    it('should reject an empty access check list', async () => {
+      const result = await apiClient.post('/api/v1/namespaces/access', { checks: [] });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          bffSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
     });
   });
 
