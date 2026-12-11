@@ -52,7 +52,7 @@ const getModelKey = (model: K8sResourceCommon): string => {
 };
 
 const getEventKey = (model: K8sResourceCommon, info: KueueWorkloadStatusWithMessage): string =>
-  `${getModelKey(model)}/${info.status}/${info.timestamp ?? ''}`;
+  `${getModelKey(model)}/${info.workloadName ?? ''}/${info.status}/${info.timestamp ?? ''}`;
 
 const getModelPreemptionToastBody = (name: string, timestamp?: string): string => {
   const date = timestamp ? new Date(timestamp) : undefined;
@@ -181,13 +181,13 @@ export const useKueueDeploymentAlerts = (
     [projects],
   );
 
-  const previousEventKeys = React.useRef(new Map<string, string>());
+  const previousTransitions = React.useRef(new Map<string, string>());
   const initializedNamespaces = React.useRef(new Set<string>());
   const baselinedEvents = React.useRef(new Set<string>());
 
   React.useEffect(() => {
     if (!isKueueEnabled) {
-      previousEventKeys.current.clear();
+      previousTransitions.current.clear();
       initializedNamespaces.current.clear();
       baselinedEvents.current.clear();
       return;
@@ -196,7 +196,7 @@ export const useKueueDeploymentAlerts = (
       return;
     }
 
-    const nextEventKeys = new Map<string, string>();
+    const nextTransitions = new Map<string, string>();
     const activeNamespaces = new Set(managedNamespaces);
 
     for (const deployment of deployments) {
@@ -213,14 +213,15 @@ export const useKueueDeploymentAlerts = (
       }
 
       const eventKey = getEventKey(deployment.model, info);
-      nextEventKeys.set(key, eventKey);
+      const transition = `${info.workloadName ?? ''}/${info.status}`;
+      nextTransitions.set(key, transition);
       if (!initializedNamespaces.current.has(namespace)) {
         // Baselines suppress list replay only; they are not delivered notifications.
         baselinedEvents.current.add(eventKey);
         continue;
       }
       if (
-        previousEventKeys.current.get(key) === eventKey ||
+        previousTransitions.current.get(key) === transition ||
         baselinedEvents.current.has(eventKey)
       ) {
         continue;
@@ -233,7 +234,7 @@ export const useKueueDeploymentAlerts = (
       );
     }
 
-    previousEventKeys.current = nextEventKeys;
+    previousTransitions.current = nextTransitions;
     activeNamespaces.forEach((ns) => initializedNamespaces.current.add(ns));
   }, [deployments, loaded, isKueueEnabled, managedNamespaces]);
 };

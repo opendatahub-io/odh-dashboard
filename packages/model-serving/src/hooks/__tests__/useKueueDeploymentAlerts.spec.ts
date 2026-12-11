@@ -153,18 +153,34 @@ describe('useKueueDeploymentAlerts', () => {
     expect(error).toHaveBeenCalledTimes(2);
   });
 
-  it('should notify a new failure event even when the status is unchanged', () => {
-    const hook = testHook(useKueueDeploymentAlerts)([model], true);
-    hook.rerender(
-      [withStatus(model, { status: KueueWorkloadStatus.Failed, timestamp: 'T1' })],
-      true,
-    );
-    hook.rerender(
-      [withStatus(model, { status: KueueWorkloadStatus.Failed, timestamp: 'T2' })],
-      true,
-    );
-    expect(error).toHaveBeenCalledTimes(2);
-  });
+  it.each([
+    KueueWorkloadStatus.Failed,
+    KueueWorkloadStatus.Inadmissible,
+    KueueWorkloadStatus.Preempted,
+  ])(
+    'should suppress continuous %s updates but notify after recovery or a new workload',
+    (status) => {
+      const hook = testHook(useKueueDeploymentAlerts)([model], true);
+      const notify = status === KueueWorkloadStatus.Failed ? error : warning;
+      const first = { status, workloadName: 'workload-1', timestamp: 'T1' };
+      hook.rerender([withStatus(model, first)], true);
+      hook.rerender(
+        [withStatus(model, { ...first, timestamp: 'T2', message: 'Updated reason' })],
+        true,
+      );
+      hook.rerender([withStatus(model)], false);
+      hook.rerender([withStatus(model, { ...first, timestamp: 'T3' })], true);
+      expect(notify).toHaveBeenCalledTimes(1);
+      hook.rerender([model], true);
+      hook.rerender([withStatus(model, { ...first, timestamp: 'T4' })], true);
+      expect(notify).toHaveBeenCalledTimes(2);
+      hook.rerender(
+        [withStatus(model, { ...first, workloadName: 'workload-2', timestamp: 'T4' })],
+        true,
+      );
+      expect(notify).toHaveBeenCalledTimes(3);
+    },
+  );
   it.each([
     ['Pending', 'podset request (8) > maximum capacity (4)', true],
     ['Inadmissible', 'ClusterQueue does not exist', true],
@@ -226,8 +242,10 @@ describe('useKueueDeploymentAlerts', () => {
         } the maximum queue quota (6 GPUs).`,
       );
       const otherReason = message.replace('requests (0)', 'requests (2)');
+      hook.rerender([model], true);
       hook.rerender([withStatus(model, { status, message: otherReason, timestamp: 'T2' })], true);
       expect(notify.mock.calls[1][1]).toBe(`${prefix}. ${otherReason}`);
+      hook.rerender([model], true);
       hook.rerender([withStatus(model, { status, timestamp: 'T3' })], true);
       expect(notify.mock.calls[2][1]).toBe(`${prefix}. View details for more information.`);
     },
@@ -242,6 +260,7 @@ describe('useKueueDeploymentAlerts', () => {
       'The myModel model deployment is inadmissible because its requested resources (2110m CPU, 4175Mi memory) exceed the maximum queue quota (0 CPU, 0 memory).',
     );
     const unknown = `${message}, another scheduling restriction`;
+    hook.rerender([model], true);
     hook.rerender([withStatus(model, { ...info, message: unknown, timestamp: 'T2' })], true);
     expect(warning.mock.calls[1][1]).toBe(
       `The myModel model deployment is inadmissible. ${unknown}`,
