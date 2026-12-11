@@ -5,6 +5,11 @@ import { TrackingProvider } from '../../../__tests__/TrackingProvider';
 import { mockInferenceServiceK8sResource } from '../../../__mocks__/mockInferenceServiceK8sResource';
 import DeploymentsTable from '../DeploymentsTable';
 
+jest.mock('@odh-dashboard/plugin-core', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core'),
+  useResolvedExtensions: () => [[], true, []],
+}));
+
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
   useIsAreaAvailable: () => ({ status: false }),

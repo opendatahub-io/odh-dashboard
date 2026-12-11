@@ -2753,20 +2753,16 @@ class ExternalModelTableRow extends TableRow {
     return this.find().findByTestId('phase-label');
   }
 
-  findGovernanceWarning(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.find().findByTestId('external-model-governance-pairing-warning');
+  findUserAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('model-user-access');
   }
 
-  findGovernanceWarningPopover(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('external-model-governance-pairing-warning-popover');
+  findPendingAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findUserAccess().findByTestId('maas-access-pending');
   }
 
-  findMissingMaaSModelRefWarning(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.find().findByTestId('external-model-missing-maas-model-ref');
-  }
-
-  findMissingMaaSModelRefWarningPopover(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('external-model-missing-maas-model-ref-popover');
+  findPendingAccessPopover(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('maas-access-pending-popover');
   }
 
   findDeletedProviderIcon(): Cypress.Chainable<JQuery<HTMLElement>> {

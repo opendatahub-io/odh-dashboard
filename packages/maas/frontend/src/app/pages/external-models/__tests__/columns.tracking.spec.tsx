@@ -49,19 +49,23 @@ describe('createExternalModelsColumns tracking', () => {
     expect(replacement).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves the column labels, fields, and count for row rendering', () => {
+  it('places User access just before the row actions', () => {
     const columns = createExternalModelsColumns(noop);
     expect(columns.map((column) => column.field)).toEqual([
       'expand',
       'model',
       'providerRefs',
       'phase',
+      'userAccess',
+      'kebab',
     ]);
     expect(columns.map((column) => column.label)).toEqual([
       '',
       'Model',
       'Provider references',
       'Status',
+      'User access',
+      '',
     ]);
   });
 });

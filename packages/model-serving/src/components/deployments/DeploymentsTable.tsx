@@ -2,6 +2,7 @@ import React from 'react';
 import { SortableData, Table } from '@odh-dashboard/ui-core';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
+import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { DeploymentRow } from './row/DeploymentsTableRow';
 import {
@@ -13,9 +14,11 @@ import { deploymentNameSort, deploymentLastDeployedSort } from '../../concepts/d
 import {
   Deployment,
   isDeployedModelServingDetails,
+  isModelServingDeploymentUserAccess,
   type DeploymentsTableColumn,
 } from '../../../extension-points';
 import DeleteModelServingModal from '../deleteModal/DeleteModelServingModal';
+import { userAccessColumn } from '../../shared/components/ModelUserAccess';
 
 const expandedInfoColumn: SortableData<Deployment> = {
   field: 'expand',
@@ -62,11 +65,6 @@ const genericColumns: SortableData<Deployment>[] = [
     field: 'status',
     sortable: false,
   },
-  {
-    label: '',
-    field: 'kebab',
-    sortable: false,
-  },
 ];
 
 type DeploymentsTableProps = {
@@ -93,16 +91,43 @@ const DeploymentsTable: React.FC<DeploymentsTableProps> = ({
   const trackEvent = useTrackEvent();
   const [deleteDeployment, setDeleteDeployment] = React.useState<Deployment | undefined>(undefined);
   const isCapabilitiesEnabled = useIsAreaAvailable(SupportedArea.MODEL_CAPABILITIES).status;
+  const [userAccessExtensions] = useResolvedExtensions(isModelServingDeploymentUserAccess);
+  const showUserAccess = userAccessExtensions.length > 0;
+  const getUserAccess = React.useCallback(
+    (deployment: Deployment) =>
+      userAccessExtensions.find(
+        ({ properties }) => properties.platform === deployment.modelServingPlatformId,
+      )?.properties,
+    [userAccessExtensions],
+  );
   const allColumns: SortableData<Deployment>[] = React.useMemo(
     () => [
       ...(showExpandedToggleColumn ? [expandedInfoColumn] : []),
       genericColumns[0],
       ...(platformColumns ?? []),
-      ...genericColumns.slice(1, -3),
+      ...genericColumns.slice(1, -2),
       ...(isCapabilitiesEnabled ? [capabilitiesColumn] : []),
-      ...genericColumns.slice(-3),
+      ...genericColumns.slice(-2),
+      { label: '', field: 'stateToggle', sortable: false },
+      ...(showUserAccess
+        ? [
+            {
+              ...userAccessColumn,
+              sortable: (a: Deployment, b: Deployment) =>
+                Number(getUserAccess(a)?.isSubscribed(a) ?? false) -
+                Number(getUserAccess(b)?.isSubscribed(b) ?? false),
+            },
+          ]
+        : []),
+      { label: '', field: 'kebab', sortable: false },
     ],
-    [platformColumns, showExpandedToggleColumn, isCapabilitiesEnabled],
+    [
+      platformColumns,
+      showExpandedToggleColumn,
+      isCapabilitiesEnabled,
+      showUserAccess,
+      getUserAccess,
+    ],
   );
   const lastDeployedColumnIndex = React.useMemo(() => {
     return allColumns.findIndex((column) => column.field === 'lastDeployed');
@@ -139,6 +164,8 @@ const DeploymentsTable: React.FC<DeploymentsTableProps> = ({
             onDelete={() => setDeleteDeployment(row)}
             showExpandedToggle={showExpandedToggleColumn}
             showCapabilities={isCapabilitiesEnabled}
+            showUserAccess={showUserAccess}
+            userAccess={getUserAccess(row)}
             servingDetailsEntry={extensionDataMap[row.modelServingPlatformId]}
           />
         )}

@@ -163,25 +163,43 @@ describe('MaaS Deployment Wizard', () => {
   };
 
   const openAvailabilityEditor = () => {
-    cy.visitWithLogin(
-      '/ai-hub/models/deployments/internal/test-project?devFeatureFlags=editUsersAndAvailability=true',
-    );
+    modelServingGlobal.visit('test-project');
     modelServingGlobal
       .getModelRow('Test LLM Inference Service')
-      .findKebabAction('Edit Users & Availability')
+      .findKebabAction('User access')
       .click();
   };
 
   const editAvailabilityModal = () => cy.findByTestId('edit-users-and-availability-modal');
 
-  it('should hide Edit Users & Availability when the dev flag is off', () => {
-    mockAvailabilityDeployment();
+  it('should show the audience editor and pending MaaS access in the table', () => {
+    const { deployment } = mockAvailabilityDeployment();
+    cy.intercept(
+      'GET',
+      {
+        pathname:
+          '/api/k8s/apis/maas.opendatahub.io/v1alpha1/namespaces/test-project/maasmodelrefs',
+      },
+      mockK8sResourceList([
+        {
+          apiVersion: 'maas.opendatahub.io/v1alpha1',
+          kind: 'MaaSModelRef',
+          metadata: { name: deployment.metadata.name, namespace: deployment.metadata.namespace },
+          spec: { modelRef: { kind: deployment.kind, name: deployment.metadata.name } },
+          status: { phase: 'Pending' },
+        },
+      ]),
+    );
     modelServingGlobal.visit('test-project');
-    modelServingGlobal
-      .getModelRow('Test LLM Inference Service')
-      .findKebabAction('Edit')
-      .should('be.visible');
-    cy.findByRole('menuitem', { name: 'Edit Users & Availability' }).should('not.exist');
+    cy.findByRole('columnheader', { name: /user access/i }).should('be.visible');
+    cy.findByTestId('model-user-access').should('contain.text', 'Subscribed users (MaaS)');
+    cy.findByTestId('maas-access-pending').click();
+    cy.findByTestId('maas-access-pending-popover')
+      .should('contain.text', 'MaaS Governance')
+      .and('contain.text', 'HTTPRoute');
+    cy.findByTestId('maas-access-pending-popover').findByRole('button', { name: /close/i }).click();
+    cy.findByTestId('edit-model-user-access').click();
+    maasWizardField.findSubscribedUsersRadio().should('be.checked');
   });
 
   it('should prefill and save only access settings when changing the audience', () => {
@@ -212,7 +230,7 @@ describe('MaaS Deployment Wizard', () => {
     cy.interceptK8s('GET', resource, saved);
     modelServingGlobal
       .getModelRow('Test LLM Inference Service')
-      .findKebabAction('Edit Users & Availability')
+      .findKebabAction('User access')
       .click();
     maasWizardField.findProjectMembersRadio().should('be.checked');
   });
@@ -236,7 +254,7 @@ describe('MaaS Deployment Wizard', () => {
     editAvailabilityModal().should('not.exist');
     modelServingGlobal
       .getModelRow('Test LLM Inference Service')
-      .findKebabAction('Edit Users & Availability')
+      .findKebabAction('User access')
       .click();
     maasWizardField.findSubscribedUsersRadio().should('be.checked');
   });
