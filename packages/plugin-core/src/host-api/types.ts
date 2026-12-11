@@ -134,8 +134,8 @@ export type HostApiServices = {
   /** Check whether a project has NIM support enabled. */
   isProjectNIMSupported: (currentProject: ProjectKind) => boolean;
 
-  /** Create a new OpenShift project (username injected by host). */
-  createProject: (displayName: string, description: string, k8sName?: string) => Promise<string>;
+  /** Create an OpenShift project with the host-provided username. Omit when unsupported. */
+  createProject?: (displayName: string, description: string, k8sName?: string) => Promise<string>;
 
   /** Render connection type form fields inside the deployment wizard. */
   ConnectionTypeFormFields: React.ComponentType<ConnectionTypeFormFieldsProps>;

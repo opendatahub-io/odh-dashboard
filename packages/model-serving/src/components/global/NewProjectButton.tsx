@@ -19,13 +19,24 @@ type NewProjectButtonProps = {
 
 const NewProjectButton: React.FC<NewProjectButtonProps> = ({ onProjectCreated }) => {
   const { createProject } = useHostApi();
+  const supportsProjectCreation = createProject !== undefined;
   const trackEvent = useTrackEvent();
-  const [allowCreate, rbacLoaded] = useAccessReview(createProjectResource);
+  const [allowCreate, rbacLoaded] = useAccessReview(createProjectResource, supportsProjectCreation);
   const [open, setOpen] = React.useState(false);
   const [displayName, setDisplayName] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error>();
+
+  if (!supportsProjectCreation) {
+    return (
+      <WhosMyAdministrator
+        leadText="Ask your administrator for access to an existing deployment namespace."
+        linkTestId="create-project-admin-help"
+        contentTestId="create-project-admin-help-content"
+      />
+    );
+  }
 
   const resetForm = () => {
     setDisplayName('');
