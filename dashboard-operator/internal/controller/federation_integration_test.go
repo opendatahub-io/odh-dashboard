@@ -12,6 +12,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
@@ -82,6 +83,18 @@ func TestIntegration_AddInterBFFParams(t *testing.T) {
 		"stale maas coordinates should be removed once maas is disabled")
 }
 
+func createTestDSC(t *testing.T, state string) *unstructured.Unstructured {
+	t.Helper()
+	dsc := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "datasciencecluster.opendatahub.io/v3", "kind": "DataScienceCluster",
+		"metadata": map[string]any{"name": "default-dsc"},
+		"spec":     map[string]any{"components": map[string]any{"workbenches": map[string]any{"workbenchesV2": map[string]any{"managementState": state}}}},
+	}}
+	require.NoError(t, k8sClient.Create(context.Background(), dsc))
+	t.Cleanup(func() { require.NoError(t, k8sClient.Delete(context.Background(), dsc)) })
+	return dsc
+}
+
 // TestIntegration_FederationConfigMap_AllModulesEnabled verifies that with all
 // modules enabled (DSC gates satisfied), the federation ConfigMap lists every
 // module plus the synthetic coreBff and mlflowEmbedded entries, and omits perses
@@ -89,6 +102,8 @@ func TestIntegration_AddInterBFFParams(t *testing.T) {
 func TestIntegration_FederationConfigMap_AllModulesEnabled(t *testing.T) {
 	manifests := createIntegrationManifests(t, allModuleSlugs)
 	r := newManifestReconciler(manifests)
+
+	createTestDSC(t, "Managed")
 
 	// Satisfy every module's RequiredDSCComponents so none are gated off.
 	dashboard := newDashboard(v1alpha1.DashboardSpec{
@@ -126,6 +141,34 @@ func TestIntegration_FederationConfigMap_AllModulesEnabled(t *testing.T) {
 
 	// Observability is off, so there must be no perses entry.
 	assert.Nil(t, findFederationEntry(entries, "perses"), "perses should be absent when observability is disabled")
+}
+
+func TestIntegration_NotebooksWorkbenchesV2Transition(t *testing.T) {
+	ctx := context.Background()
+	r := newManifestReconciler(createIntegrationManifests(t, []string{"notebooks"}))
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		Gateway: &v1alpha1.GatewaySpec{Domain: "test.example.com"},
+		Modules: disableAllModulesExcept("notebooks"),
+	})
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() {
+		deleteDashboard(t)
+		cleanupModuleResources(t)
+	})
+
+	dsc := createTestDSC(t, "Removed")
+	for _, state := range []string{"Removed", "Managed", "Removed"} {
+		require.NoError(t, unstructured.SetNestedField(dsc.Object, state, "spec", "components", "workbenches", "workbenchesV2", "managementState"))
+		require.NoError(t, k8sClient.Update(ctx, dsc))
+		reconcile(t, r)
+		reconcile(t, r)
+
+		entries := parseFederationEntries(t, getConfigMap(t, "federation-config"))
+		enabled := state == "Managed"
+		assert.Equal(t, enabled, findFederationEntry(entries, "notebooks") != nil)
+		assert.Equal(t, enabled, len(listDeployments(t, "notebooks")) == 1)
+		assert.Equal(t, enabled, len(listServices(t, "notebooks")) == 1)
+	}
 }
 
 // TestIntegration_FederationConfigMap_HashAnnotation verifies the reconciler stamps

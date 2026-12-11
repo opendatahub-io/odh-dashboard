@@ -21,7 +21,7 @@ func TestResolveModuleStatuses(t *testing.T) {
 		wantMessage map[string]string
 	}{
 		{
-			name:    "default spec — all modules deployed",
+			name:    "default spec — notebooks requires explicit Workbenches V2 availability",
 			wantLen: 11,
 			spec:    v1alpha1.DashboardSpec{},
 			wantPhases: map[string]v1alpha1.ModulePhase{
@@ -33,7 +33,7 @@ func TestResolveModuleStatuses(t *testing.T) {
 				"automl":         v1alpha1.ModulePhaseDeployed,
 				"autorag":        v1alpha1.ModulePhaseDeployed,
 				"agentOps":       v1alpha1.ModulePhaseDeployed,
-				"notebooks":      v1alpha1.ModulePhaseDeployed,
+				"notebooks":      v1alpha1.ModulePhaseDisabled,
 				"dataRegistry":   v1alpha1.ModulePhaseDeployed,
 				"dataConnectHub": v1alpha1.ModulePhaseDeployed,
 			},
@@ -240,7 +240,7 @@ func TestResolveModuleStatuses(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := resolveModuleStatuses(&tt.spec)
+			got := resolveModuleStatuses(&tt.spec, false)
 
 			require.Len(t, got, tt.wantLen, "result should have exact expected cardinality")
 
@@ -307,7 +307,7 @@ func TestDataRegistryModuleUsesOnlyDataRegistryAvailability(t *testing.T) {
 					"featureStore": {ManagementState: tt.featureStoreState},
 					"dataRegistry": {ManagementState: tt.dataRegistryState},
 				},
-			})
+			}, false)
 
 			status, ok := statuses["dataRegistry"]
 			require.True(t, ok)
