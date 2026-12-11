@@ -40,7 +40,7 @@ export type BundledPluginModule = {
 const createDefaultBundledOverrideLoaders = (): Map<string, () => Promise<BundledPluginModule>> =>
   new Map<string, () => Promise<BundledPluginModule>>([
     ['Prometheus', () => import('@perses-dev/prometheus-plugin')],
-    ['Loki', () => import('@perses-dev/loki-plugin')],
+    ['Loki', () => import('./lokiPlugin')],
     ['Table', () => import('@perses-dev/table-plugin')],
     ['StatChart', () => import('@perses-dev/stat-chart-plugin')],
   ]);
