@@ -2,513 +2,54 @@
  * DRAFT: every permutation of the token authentication field with the bidirectional YAML editor and
  * MaaS. Each test asserts what the wizard does today, not what it should do.
  */
-import type { CyHttpMessages, Interception } from 'cypress/types/net-stubbing';
-import YAML from 'js-yaml';
-import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
-import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
-import { mock200Status, mock409Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
-import {
-  mockCustomSecretK8sResource,
-  mockSecretK8sResource,
-} from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
-import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
-import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
-import { mockGlobalScopedHardwareProfiles } from '@odh-dashboard/hardware-profiles/__mocks__/mockHardwareProfile';
-import { mockStandardModelServingTemplateK8sResources } from '@odh-dashboard/model-serving/__mocks__/mockServingRuntimeTemplateK8sResource';
-import { mockConnectionTypeConfigMap } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
+import { mock409Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
-import { mockMaaSModelRef } from '@odh-dashboard/internal/__mocks__/mockMaaSModelRefResource';
-import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
-import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
-import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
-import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
-import { asProductAdminUser } from '@odh-dashboard/cypress/cypress/utils/mockUsers';
-import {
-  ModelLocationSelectOption,
-  ModelTypeLabel,
-} from '@odh-dashboard/cypress/cypress/utils/modelServingConstants';
 import { maasWizardField } from '@odh-dashboard/cypress/cypress/pages/modelsAsAService';
 import {
   modelServingGlobal,
   modelServingWizard,
 } from '@odh-dashboard/cypress/cypress/pages/modelServing';
+import { LLMInferenceServiceModel } from '@odh-dashboard/cypress/cypress/utils/models';
 import {
-  initMockGatewayIntercepts,
-  initMockModelAuthIntercepts,
-} from '@odh-dashboard/cypress/cypress/utils/modelServingUtils';
-import {
-  HardwareProfileModel,
-  InferenceServiceModel,
-  LLMInferenceServiceModel,
-  ProjectModel,
-  SelfSubjectAccessReviewModel,
-  ServingRuntimeModel,
-  TemplateModel,
-} from '@odh-dashboard/cypress/cypress/utils/models';
+  PROJECT,
+  CREATE_NAME,
+  EDIT_NAME,
+  EDIT_DISPLAY_NAME,
+  ENABLE_AUTH,
+  MAAS_GATEWAY,
+  tokenSecretName,
+  withAnnotations,
+  initIntercepts,
+  interceptDeployRequests,
+  interceptTokenSecretAlreadyExists,
+  interceptTokenSecretCreatedOnce,
+  interceptGeneratedConnectionSecret,
+  startCreate,
+  interceptSavedDeployment,
+  startEdit,
+  updateYaml,
+  setReplicasInYaml,
+  setEnableAuthInYaml,
+  removeEnableAuthFromYaml,
+  addMaaSGatewayInYaml,
+  removeMaaSGatewayFromYaml,
+  expectYaml,
+  waitForWizardExit,
+  deployFromForm,
+  deployFromYaml,
+  realRequests,
+  createdTokenSecrets,
+  expectTokenAuthRequests,
+  expectSavedDeployment,
+  expectSavedEnableAuth,
+  expectMaaSGateway,
+  expectTokenAuthManagedByMaaS,
+} from '../../../utils/deploymentWizardTokenAuth';
+import { describeOffline } from '../../../utils/describeOffline';
 
-const PROJECT = 'test-project';
-const CREATE_NAME = 'test-yaml-model';
-const EDIT_NAME = 'test-llm-inference-service';
-const EDIT_DISPLAY_NAME = 'Test LLM Inference Service';
-const ENABLE_AUTH = 'security.opendatahub.io/enable-auth';
-const MAAS_GATEWAY = { name: 'maas-default-gateway', namespace: 'openshift-ingress' };
-const MAAS_DISABLED_TEXT =
-  'Token authentication does not apply to models published for subscribed users';
+const SUITE = 'Deployment wizard token authentication with YAML and MaaS (draft permutations)';
 
-type GatewayRef = { name: string; namespace: string };
-
-/** The parts of the LLMInferenceService that token authentication and MaaS read and write */
-type WizardYamlResource = {
-  metadata: { name?: string; annotations?: Record<string, unknown> };
-  spec: { replicas?: unknown; router?: { gateway?: { refs?: GatewayRef[] } } };
-};
-
-type DeployAlias = 'createLLMInferenceService' | 'updateLLMInferenceService';
-
-const tokenSecretName = (displayName: string, deploymentName: string) =>
-  `${displayName}-${deploymentName}-sa`;
-
-const mockTokenSecret = (displayName: string) =>
-  mockCustomSecretK8sResource({
-    name: tokenSecretName(displayName, EDIT_NAME),
-    namespace: PROJECT,
-    uid: `${displayName}-uid`,
-    annotations: {
-      'openshift.io/display-name': displayName,
-      'kubernetes.io/service-account.name': `${EDIT_NAME}-sa`,
-    },
-    type: 'kubernetes.io/service-account-token',
-    data: { token: 'test-token' },
-  });
-
-const withAnnotations = (
-  resource: WizardYamlResource,
-  annotations: Record<string, unknown>,
-): WizardYamlResource => ({
-  ...resource,
-  metadata: {
-    ...resource.metadata,
-    annotations: { ...resource.metadata.annotations, ...annotations },
-  },
-});
-
-const withoutEnableAuth = (resource: WizardYamlResource): WizardYamlResource => {
-  const annotations = { ...resource.metadata.annotations };
-  delete annotations[ENABLE_AUTH];
-  return { ...resource, metadata: { ...resource.metadata, annotations } };
-};
-
-const withGatewayRefs = (
-  resource: WizardYamlResource,
-  refs?: GatewayRef[],
-): WizardYamlResource => ({
-  ...resource,
-  spec: { ...resource.spec, router: { ...resource.spec.router, gateway: refs ? { refs } : {} } },
-});
-
-const sorted = (names: string[]) => [...names].toSorted();
-
-const resourceNameFromUrl = (url: string) => new URL(url).pathname.split('/').pop() ?? '';
-
-const echoRequest = (req: CyHttpMessages.IncomingHttpRequest) => {
-  req.reply({ statusCode: 200, body: req.body });
-};
-
-/** What the cluster answers when a secret with that name is already there */
-const replySecretAlreadyExists = (req: CyHttpMessages.IncomingHttpRequest) => {
-  const { name } = req.body.metadata;
-  req.reply({
-    statusCode: 409,
-    body: {
-      ...mock409Error({ message: `secrets "${name}" already exists` }),
-      details: { name, kind: 'secrets' },
-    },
-  });
-};
-
-describe('Deployment wizard token authentication with YAML and MaaS (draft permutations)', () => {
-  const initIntercepts = ({
-    maas = false,
-    canCreateRoleBindings = true,
-  }: { maas?: boolean; canCreateRoleBindings?: boolean } = {}) => {
-    asProductAdminUser();
-    if (canCreateRoleBindings) {
-      // Product admins can't create role bindings in projects; allow only that review here and
-      // let every other review fall through to the product admin mock
-      cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
-        const { resourceAttributes } = req.body.spec;
-        if (resourceAttributes.resource === 'rolebindings') {
-          req.reply(mockSelfSubjectAccessReview({ ...resourceAttributes, allowed: true }));
-        }
-      });
-    }
-    cy.interceptOdh(
-      'GET /api/dsc/status',
-      mockDscStatus({
-        components: {
-          [DataScienceStackComponent.K_SERVE]: { managementState: 'Managed' },
-          [DataScienceStackComponent.OGX_OPERATOR]: { managementState: 'Managed' },
-        },
-        conditions: [{ type: MODELS_AS_A_SERVICE_READY, status: 'True', reason: 'Ready' }],
-      }),
-    );
-    cy.interceptOdh(
-      'GET /api/config',
-      mockDashboardConfig({
-        disableKServe: false,
-        disableLLMd: false,
-        deploymentWizardYAMLViewer: true,
-        bidirectionalYamlWizardGa: true,
-        modelAsService: maas,
-      }),
-    );
-    initMockGatewayIntercepts({
-      gateways: [
-        { ...MAAS_GATEWAY, listener: 'http', status: 'Ready' },
-        { name: 'test-gateway', namespace: 'test-ns', listener: 'http', status: 'Ready' },
-      ],
-    });
-    cy.interceptOdh('GET /api/components', null, []);
-    cy.interceptK8sList(
-      { model: HardwareProfileModel, ns: 'opendatahub' },
-      mockK8sResourceList(mockGlobalScopedHardwareProfiles),
-    );
-    cy.interceptK8sList(
-      { model: SecretModel, ns: PROJECT },
-      mockK8sResourceList([
-        mockSecretK8sResource({ name: 'test-s3-secret', displayName: 'test-s3-secret' }),
-      ]),
-    );
-    cy.interceptOdh('GET /api/connection-types', [
-      mockConnectionTypeConfigMap({
-        displayName: 'URI - v1',
-        name: 'uri-v1',
-        category: ['existing-category'],
-        fields: [{ type: 'uri', name: 'URI', envVar: 'URI', required: true, properties: {} }],
-      }),
-    ]);
-    cy.interceptK8sList(
-      TemplateModel,
-      mockK8sResourceList(mockStandardModelServingTemplateK8sResources(), {
-        namespace: 'opendatahub',
-      }),
-    );
-    cy.interceptK8sList(
-      ProjectModel,
-      mockK8sResourceList([mockProjectK8sResource({ enableKServe: true })]),
-    );
-    cy.interceptK8sList(LLMInferenceServiceModel, mockK8sResourceList([]));
-    cy.interceptK8sList(InferenceServiceModel, mockK8sResourceList([]));
-    cy.interceptK8sList(ServingRuntimeModel, mockK8sResourceList([]));
-    if (maas) {
-      const maasModelRef = mockMaaSModelRef({
-        name: EDIT_NAME,
-        namespace: PROJECT,
-        modelRef: { name: EDIT_NAME, kind: 'LLMInferenceService' },
-      });
-      cy.interceptOdh('POST /maas/api/v1/maasmodel', { data: maasModelRef }).as(
-        'createMaaSModelRef',
-      );
-      cy.interceptOdh(
-        'PUT /maas/api/v1/maasmodel/:namespace/:name',
-        { path: { namespace: '*', name: '*' } },
-        { data: maasModelRef },
-      ).as('updateMaaSModelRef');
-      cy.interceptOdh(
-        'DELETE /maas/api/v1/maasmodel/:namespace/:name',
-        { path: { namespace: '*', name: '*' } },
-        { data: { message: 'Deleted successfully' } },
-      ).as('deleteMaaSModelRef');
-    }
-  };
-
-  /**
-   * Records what a deploy sends. Aliases: `@createLLMInferenceService`, `@updateLLMInferenceService`,
-   * `@createServiceAccount`, `@createRole`, `@createRoleBinding`, `@createTokenSecret`,
-   * `@replaceTokenSecret` and `@deleteTokenSecret`.
-   */
-  const interceptDeployRequests = (
-    deploymentName: string,
-    { authResourcesExist }: { authResourcesExist: boolean },
-  ) => {
-    initMockModelAuthIntercepts({
-      modelName: deploymentName,
-      getResponse: authResourcesExist ? 200 : 404,
-    });
-    cy.interceptK8s('POST', { model: LLMInferenceServiceModel, ns: PROJECT }, (req) => {
-      req.reply({
-        statusCode: 200,
-        body: {
-          ...req.body,
-          metadata: { ...req.body.metadata, uid: 'created-uid', resourceVersion: '1' },
-        },
-      });
-    }).as('createLLMInferenceService');
-    cy.interceptK8s(
-      'PUT',
-      { model: LLMInferenceServiceModel, ns: PROJECT, name: deploymentName },
-      echoRequest,
-    ).as('updateLLMInferenceService');
-    // Registered after the default-name secret intercepts above, so these take every request
-    cy.interceptK8s('POST', { model: SecretModel, ns: PROJECT }, echoRequest).as(
-      'createTokenSecret',
-    );
-    cy.interceptK8s('PUT', { model: SecretModel, ns: PROJECT, name: '*' }, echoRequest).as(
-      'replaceTokenSecret',
-    );
-    cy.interceptK8s('DELETE', { model: SecretModel, ns: PROJECT, name: '*' }, mock200Status({})).as(
-      'deleteTokenSecret',
-    );
-  };
-
-  /** Every secret create fails like the cluster does for a name that is already taken */
-  const interceptTokenSecretAlreadyExists = () =>
-    cy
-      .interceptK8s('POST', { model: SecretModel, ns: PROJECT }, replySecretAlreadyExists)
-      .as('createTokenSecret');
-
-  /** The cluster takes the first create of a secret name and refuses the ones after it */
-  const interceptTokenSecretCreatedOnce = () => {
-    let realCreates = 0;
-    cy.interceptK8s('POST', { model: SecretModel, ns: PROJECT }, (req) => {
-      if (!req.url.includes('dryRun')) {
-        realCreates += 1;
-      }
-      if (realCreates > 1) {
-        replySecretAlreadyExists(req);
-      } else {
-        echoRequest(req);
-      }
-    }).as('createTokenSecret');
-  };
-
-  /**
-   * A deployment that opens in YAML has a model location the form reads as new, so deploying it
-   * also creates a generated connection secret, reads it back and patches its owner
-   */
-  const interceptGeneratedConnectionSecret = () => {
-    const replyWithSecret = (req: CyHttpMessages.IncomingHttpRequest) => {
-      req.reply(mockSecretK8sResource({ name: resourceNameFromUrl(req.url), namespace: PROJECT }));
-    };
-    cy.interceptK8s('GET', { model: SecretModel, ns: PROJECT, name: 'secret-*' }, replyWithSecret);
-    cy.interceptK8s(
-      'PATCH',
-      { model: SecretModel, ns: PROJECT, name: 'secret-*' },
-      replyWithSecret,
-    );
-  };
-
-  /** New deployment on the advanced settings step, where llm-d starts with a `default-name` secret */
-  const startCreate = () => {
-    modelServingGlobal.visit(PROJECT);
-    modelServingGlobal.findDeployModelButton().click();
-    modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.EXISTING).click();
-    modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
-    modelServingWizard.findNextButton().click();
-    modelServingWizard.findModelDeploymentNameInput().type(CREATE_NAME);
-    modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
-    modelServingWizard.findNextButton().should('be.enabled').click();
-  };
-
-  const interceptSavedDeployment = ({
-    savedSecrets = [],
-    isMaaS = false,
-    annotations,
-    hasConnection = true,
-  }: {
-    savedSecrets?: string[];
-    isMaaS?: boolean;
-    annotations?: Record<string, string>;
-    hasConnection?: boolean;
-  } = {}) => {
-    cy.interceptK8sList(
-      { model: LLMInferenceServiceModel, ns: PROJECT },
-      mockK8sResourceList([
-        mockLLMInferenceServiceK8sResource({
-          name: EDIT_NAME,
-          // The connection lets the form read the deployment instead of falling back to YAML
-          ...(hasConnection ? { secretName: 'test-s3-secret' } : {}),
-          isMaaS,
-          additionalAnnotations: annotations,
-        }),
-      ]),
-    );
-    cy.interceptK8sList(
-      { model: SecretModel, ns: PROJECT },
-      mockK8sResourceList([
-        mockSecretK8sResource({ name: 'test-s3-secret', displayName: 'test-s3-secret' }),
-        ...savedSecrets.map(mockTokenSecret),
-      ]),
-    );
-  };
-
-  /** Saved deployment on the advanced settings step */
-  const startEdit = (options?: Parameters<typeof interceptSavedDeployment>[0]) => {
-    interceptSavedDeployment(options);
-    modelServingGlobal.visit(PROJECT);
-    modelServingGlobal.getModelRow(EDIT_DISPLAY_NAME).findKebabAction('Edit').click();
-    modelServingWizard.findNextButton().should('be.enabled').click();
-    modelServingWizard.findNextButton().should('be.enabled').click();
-  };
-
-  const openYaml = () => modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
-  const openForm = () => modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
-
-  /**
-   * Rewrites the editor YAML as a parsed resource. The editor is fed by an uploaded file, so wait
-   * for the text the edit adds or removes before the test goes on.
-   */
-  const updateYaml = (
-    update: (resource: WizardYamlResource) => WizardYamlResource,
-    { added, removed }: { added?: string; removed?: string },
-  ) => {
-    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
-    editor.shouldContainTextInModel(removed ?? 'kind: LLMInferenceService');
-    editor.getValue().then((current) => {
-      editor.setValue(
-        YAML.dump(update(YAML.load(current) as WizardYamlResource), { lineWidth: -1 }),
-      );
-    });
-    if (added) {
-      editor.shouldContainTextInModel(added);
-    }
-    if (removed) {
-      editor.shouldNotContainTextInModel(removed);
-    }
-  };
-
-  /** An edit to a field that has nothing to do with authentication */
-  const setReplicasInYaml = () =>
-    updateYaml((resource) => ({ ...resource, spec: { ...resource.spec, replicas: 2 } }), {
-      added: 'replicas: 2',
-    });
-
-  const setEnableAuthInYaml = (value: 'true' | 'false') =>
-    updateYaml((resource) => withAnnotations(resource, { [ENABLE_AUTH]: value }), {
-      added: `${ENABLE_AUTH}: '${value}'`,
-    });
-
-  const removeEnableAuthFromYaml = () => updateYaml(withoutEnableAuth, { removed: ENABLE_AUTH });
-
-  const addMaaSGatewayInYaml = () =>
-    updateYaml((resource) => withGatewayRefs(resource, [MAAS_GATEWAY]), {
-      added: MAAS_GATEWAY.name,
-    });
-
-  const removeMaaSGatewayFromYaml = () =>
-    updateYaml((resource) => withGatewayRefs(resource), { removed: MAAS_GATEWAY.name });
-
-  const expectYaml = (assert: (resource: WizardYamlResource) => void) => {
-    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
-    editor.shouldContainTextInModel('kind: LLMInferenceService');
-    editor.getValue().then((current) => assert(YAML.load(current) as WizardYamlResource));
-  };
-
-  const expectTokenSecrets = (names: string[]) => {
-    modelServingWizard.findTokenAuthenticationCheckbox().should('be.checked');
-    modelServingWizard.findAllSecretNameInputs().should('have.length', names.length);
-    names.forEach((name, index) =>
-      modelServingWizard.findSecretNameByIndex(index).should('have.value', name),
-    );
-  };
-
-  const expectTokenAuthUnchecked = () => {
-    modelServingWizard.findTokenAuthenticationCheckbox().should('not.be.checked');
-    modelServingWizard.findAllSecretNameInputs().should('not.exist');
-  };
-
-  const expectTokenAuthDisabled = () => {
-    modelServingWizard.findTokenAuthenticationCheckbox().should('be.disabled');
-    expectTokenAuthUnchecked();
-  };
-
-  const selectSubscribedUsers = () => {
-    maasWizardField.findSubscribedUsersCard().click();
-    maasWizardField.findSubscribedUsersRadio().should('be.checked');
-  };
-
-  const selectProjectMembers = () => {
-    maasWizardField.findProjectMembersCard().click();
-    maasWizardField.findProjectMembersRadio().should('be.checked');
-  };
-
-  const waitForWizardExit = () => cy.location('pathname').should('not.match', /\/deploy$/);
-
-  const deployFromForm = () => {
-    modelServingWizard.findNextButton().should('be.enabled').click();
-    modelServingWizard.findDeployButton().should('be.enabled').click();
-  };
-
-  const deployFromYaml = () => modelServingWizard.findDeployButton().should('be.enabled').click();
-
-  /** The requests that change the cluster: each one is also made as a dry run first */
-  const realRequests = (alias: string) =>
-    cy
-      .get<Interception[]>(`@${alias}.all`)
-      .then((interceptions) =>
-        interceptions.filter(({ request }) => !request.url.includes('dryRun')),
-      );
-
-  /** Secret creates other than token secrets (e.g. a generated connection) are left out */
-  const createdTokenSecrets = () =>
-    realRequests('createTokenSecret').then((requests) =>
-      requests.filter(({ request }) => request.body.type === 'kubernetes.io/service-account-token'),
-    );
-
-  const findForceUpdateLink = () =>
-    modelServingWizard.findErrorMessageAlert().findByRole('button', { name: 'Force update' });
-
-  /** Exactly these token secrets are created, replaced and deleted; nothing else is touched */
-  const expectTokenAuthRequests = ({
-    created = [],
-    replaced = [],
-    deleted = [],
-    authResourcesCreated = false,
-  }: {
-    created?: string[];
-    replaced?: string[];
-    deleted?: string[];
-    /** The service account, role and role binding */
-    authResourcesCreated?: boolean;
-  } = {}) => {
-    createdTokenSecrets().then((requests) => {
-      expect(
-        sorted(requests.map(({ request }) => request.body.metadata.name)),
-        'created token secrets',
-      ).to.deep.equal(sorted(created));
-    });
-    realRequests('replaceTokenSecret').then((requests) => {
-      expect(
-        sorted(requests.map(({ request }) => resourceNameFromUrl(request.url))),
-        'replaced token secrets',
-      ).to.deep.equal(sorted(replaced));
-    });
-    realRequests('deleteTokenSecret').then((requests) => {
-      expect(
-        sorted(requests.map(({ request }) => resourceNameFromUrl(request.url))),
-        'deleted token secrets',
-      ).to.deep.equal(sorted(deleted));
-    });
-    ['createServiceAccount', 'createRole', 'createRoleBinding'].forEach((alias) =>
-      realRequests(alias).should('have.length', authResourcesCreated ? 1 : 0),
-    );
-  };
-
-  const expectSavedDeployment = (
-    alias: DeployAlias,
-    assert: (resource: WizardYamlResource) => void,
-  ) =>
-    realRequests(alias).then((requests) => {
-      expect(requests, `${alias} requests`).to.have.length(1);
-      assert(requests[0].request.body);
-    });
-
-  /** `undefined`: the deployment is saved without the annotation, which means auth is on */
-  const expectSavedEnableAuth = (alias: DeployAlias, value: 'false' | undefined) =>
-    expectSavedDeployment(alias, ({ metadata }) => {
-      expect(metadata.annotations?.[ENABLE_AUTH], 'saved enable-auth annotation').to.equal(value);
-    });
-
+describeOffline(SUITE, () => {
   describe('creating a deployment', () => {
     const created = (...displayNames: string[]) =>
       displayNames.map((displayName) => tokenSecretName(displayName, CREATE_NAME));
@@ -520,15 +61,15 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
 
     it('keeps renamed and added secrets through an unrelated YAML edit and creates them', () => {
       startCreate();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
       modelServingWizard.findSecretNameByIndex(0).clear().type('renamed-secret');
       modelServingWizard.findAddSecretButton().click();
       modelServingWizard.findSecretNameByIndex(1).clear().type('added-secret');
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
-      openForm();
-      expectTokenSecrets(['renamed-secret', 'added-secret']);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(['renamed-secret', 'added-secret']);
 
       deployFromForm();
       waitForWizardExit();
@@ -546,24 +87,24 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       // The added secret starts as `default-name`; clear it to leave a validation error
       modelServingWizard.findSecretNameByIndex(1).clear();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       modelServingWizard.yaml.findYAMLCodeEditor().shouldContainTextInModel('kind:');
-      openForm();
+      modelServingWizard.yaml.switchToForm();
 
-      expectTokenSecrets(['my-secret', '']);
+      modelServingWizard.shouldHaveTokenSecrets(['my-secret', '']);
       modelServingWizard.findAuthenticationSection().should('contain.text', 'Required');
       modelServingWizard.findNextButton().should('be.disabled');
     });
 
     it('unchecks token authentication when the YAML sets enable-auth to false, and deploys without tokens', () => {
       startCreate();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       expectYaml(({ metadata }) => expect(metadata.annotations).to.not.have.property(ENABLE_AUTH));
       setEnableAuthInYaml('false');
-      openForm();
-      expectTokenAuthUnchecked();
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
 
       deployFromForm();
       waitForWizardExit();
@@ -574,15 +115,15 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('checks token authentication with a default secret when the YAML removes enable-auth', () => {
       startCreate();
       modelServingWizard.findTokenAuthenticationCheckbox().click();
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       expectYaml(({ metadata }) =>
         expect(metadata.annotations).to.have.property(ENABLE_AUTH, 'false'),
       );
       removeEnableAuthFromYaml();
-      openForm();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
       deployFromForm();
       waitForWizardExit();
@@ -594,22 +135,22 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       startCreate();
       modelServingWizard.findTokenAuthenticationCheckbox().click();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setEnableAuthInYaml('true');
-      openForm();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
       // The form writes token authentication as "no annotation"
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       expectYaml(({ metadata }) => expect(metadata.annotations).to.not.have.property(ENABLE_AUTH));
     });
 
     // Bug: YAML needs to reinitialize wizard on submit
     it('🚨creates the form secrets when YAML with enable-auth false is deployed', () => {
       startCreate();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setEnableAuthInYaml('false');
       deployFromYaml();
       waitForWizardExit();
@@ -623,9 +164,9 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('🚨creates no token secret when YAML without enable-auth is deployed and the form has auth off', () => {
       startCreate();
       modelServingWizard.findTokenAuthenticationCheckbox().click();
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       removeEnableAuthFromYaml();
       deployFromYaml();
       waitForWizardExit();
@@ -647,7 +188,7 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
 
       deployFromForm();
       modelServingWizard.findErrorMessageAlert().should('contain.text', 'already exists');
-      findForceUpdateLink().should('not.exist');
+      modelServingWizard.findForceUpdateLink().should('not.exist');
 
       // The dry runs pass (nothing is saved by them), so the deployment is already created
       expectSavedEnableAuth('createLLMInferenceService', undefined);
@@ -670,16 +211,16 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       modelServingWizard.findAddSecretButton().click();
       modelServingWizard.findSecretNameByIndex(1).clear().type('default name');
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
-      openForm();
-      expectTokenSecrets(['default-name', 'default name']);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(['default-name', 'default name']);
 
       // Both rows are identified by the resource name they share
       modelServingWizard.findSecretNameByIndex(1).clear().type('other');
-      expectTokenSecrets(['other', 'other']);
+      modelServingWizard.shouldHaveTokenSecrets(['other', 'other']);
       modelServingWizard.findRemoveSecretByIndex(0).click();
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
     });
 
     it('keeps an empty secret name empty and invalid after a YAML edit', () => {
@@ -688,11 +229,11 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       modelServingWizard.findAuthenticationSection().should('contain.text', 'Required');
       modelServingWizard.findNextButton().should('be.disabled');
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
-      openForm();
+      modelServingWizard.yaml.switchToForm();
 
-      expectTokenSecrets(['']);
+      modelServingWizard.shouldHaveTokenSecrets(['']);
       modelServingWizard.findAuthenticationSection().should('contain.text', 'Required');
       modelServingWizard.findNextButton().should('be.disabled');
     });
@@ -700,16 +241,16 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('names the secret after the new deployment name when the deployment is renamed after a YAML edit', () => {
       interceptDeployRequests('renamed-model', { authResourcesExist: false });
       startCreate();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
-      openForm();
+      modelServingWizard.yaml.switchToForm();
 
       modelServingWizard.findBackButton().click();
       modelServingWizard.findModelDeploymentNameInput().clear().type('renamed-model');
       modelServingWizard.findNextButton().should('be.enabled').click();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
       deployFromForm();
       waitForWizardExit();
@@ -729,15 +270,15 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('names the secret after the YAML deployment name when the YAML renames the deployment and the form deploys', () => {
       interceptDeployRequests('renamed-model', { authResourcesExist: false });
       startCreate();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       updateYaml(
         (resource) => ({ ...resource, metadata: { ...resource.metadata, name: 'renamed-model' } }),
         { added: 'name: renamed-model' },
       );
-      openForm();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
       deployFromForm();
       waitForWizardExit();
@@ -757,9 +298,9 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('names the secret after the YAML deployment name when the renamed YAML is deployed without going back to the form', () => {
       interceptDeployRequests('renamed-model', { authResourcesExist: false });
       startCreate();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       updateYaml(
         (resource) => ({ ...resource, metadata: { ...resource.metadata, name: 'renamed-model' } }),
         { added: 'name: renamed-model' },
@@ -785,19 +326,19 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
         );
 
       startCreate();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setEnableAuthFalseWithInvalidAnnotation();
-      openForm();
+      modelServingWizard.yaml.switchToForm();
       modelServingWizard.yaml.findUseSavedFormInputsButton().click();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setEnableAuthFalseWithInvalidAnnotation();
-      openForm();
+      modelServingWizard.yaml.switchToForm();
       modelServingWizard.yaml.findForceContinueToFormButton().click();
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
     });
   });
 
@@ -813,15 +354,15 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
 
     it('keeps secrets removed and added in the form through an unrelated YAML edit', () => {
       startEdit({ savedSecrets });
-      expectTokenSecrets(savedSecrets);
+      modelServingWizard.shouldHaveTokenSecrets(savedSecrets);
       modelServingWizard.findRemoveSecretByIndex(1).click();
       modelServingWizard.findAddSecretButton().click();
       modelServingWizard.findSecretNameByIndex(1).clear().type('added-secret');
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
-      openForm();
-      expectTokenSecrets(['kept-secret', 'added-secret']);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(['kept-secret', 'added-secret']);
 
       deployFromForm();
       waitForWizardExit();
@@ -837,10 +378,10 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       startEdit({ savedSecrets });
       modelServingWizard.findSecretNameByIndex(0).clear().type('renamed-secret');
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
-      openForm();
-      expectTokenSecrets(['renamed-secret', 'removed-secret']);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(['renamed-secret', 'removed-secret']);
 
       deployFromForm();
       waitForWizardExit();
@@ -853,12 +394,12 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
 
     it('unchecks token authentication when the YAML sets enable-auth to false, and deletes the saved secrets', () => {
       startEdit({ savedSecrets });
-      expectTokenSecrets(savedSecrets);
+      modelServingWizard.shouldHaveTokenSecrets(savedSecrets);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setEnableAuthInYaml('false');
-      openForm();
-      expectTokenAuthUnchecked();
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
 
       deployFromForm();
       waitForWizardExit();
@@ -870,9 +411,9 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     // form
     it('🚨keeps the saved secrets when YAML with enable-auth false is deployed without going back to the form', () => {
       startEdit({ savedSecrets });
-      expectTokenSecrets(savedSecrets);
+      modelServingWizard.shouldHaveTokenSecrets(savedSecrets);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setEnableAuthInYaml('false');
       deployFromYaml();
       waitForWizardExit();
@@ -885,12 +426,12 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('brings the saved secrets back when the YAML removes enable-auth after the form unchecked it', () => {
       startEdit({ savedSecrets });
       modelServingWizard.findTokenAuthenticationCheckbox().click();
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       removeEnableAuthFromYaml();
-      openForm();
-      expectTokenSecrets(savedSecrets);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(savedSecrets);
 
       deployFromForm();
       waitForWizardExit();
@@ -903,9 +444,9 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('🚨deletes the saved secrets when YAML without enable-auth is deployed and the form has auth off', () => {
       startEdit({ savedSecrets });
       modelServingWizard.findTokenAuthenticationCheckbox().click();
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       removeEnableAuthFromYaml();
       deployFromYaml();
       waitForWizardExit();
@@ -922,7 +463,7 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       modelServingWizard.findRemoveSecretByIndex(0).click();
       modelServingWizard.findAddSecretButton().click();
       modelServingWizard.findSecretNameByIndex(1).clear().type('kept-secret');
-      expectTokenSecrets(['removed-secret', 'kept-secret']);
+      modelServingWizard.shouldHaveTokenSecrets(['removed-secret', 'kept-secret']);
 
       deployFromForm();
       waitForWizardExit();
@@ -932,11 +473,11 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('replaces a saved default secret after unchecking and checking token authentication', () => {
       interceptTokenSecretAlreadyExists();
       startEdit({ savedSecrets: ['default-name'] });
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
       modelServingWizard.findTokenAuthenticationCheckbox().click();
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
       modelServingWizard.findTokenAuthenticationCheckbox().click();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
       deployFromForm();
       waitForWizardExit();
@@ -952,10 +493,10 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       modelServingWizard.findAddSecretButton().click();
       modelServingWizard.findSecretNameByIndex(1).clear().type('kept-secret');
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
-      openForm();
-      expectTokenSecrets(['removed-secret', 'kept-secret']);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(['removed-secret', 'kept-secret']);
 
       deployFromForm();
       waitForWizardExit();
@@ -983,7 +524,7 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('opens a deployment saved with enable-auth false unchecked and deletes its leftover secrets', () => {
       // What deploying YAML with enable-auth false leaves behind: auth off, secrets still there
       startEdit({ savedSecrets, annotations: { [ENABLE_AUTH]: 'false' } });
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
 
       deployFromForm();
       waitForWizardExit();
@@ -993,12 +534,12 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
 
     it('brings the leftover secrets of a deployment saved with enable-auth false back when the YAML removes it', () => {
       startEdit({ savedSecrets, annotations: { [ENABLE_AUTH]: 'false' } });
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       removeEnableAuthFromYaml();
-      openForm();
-      expectTokenSecrets(savedSecrets);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(savedSecrets);
 
       deployFromForm();
       waitForWizardExit();
@@ -1009,14 +550,14 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('replaces a saved default secret when token authentication is checked again after the YAML turned it off', () => {
       interceptTokenSecretAlreadyExists();
       startEdit({ savedSecrets: ['default-name'] });
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setEnableAuthInYaml('false');
-      openForm();
-      expectTokenAuthUnchecked();
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
       modelServingWizard.findTokenAuthenticationCheckbox().click();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
       deployFromForm();
       waitForWizardExit();
@@ -1034,12 +575,12 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
 
     it('starts the form with a default secret when the YAML removes enable-auth', () => {
       startEdit({ annotations: { [ENABLE_AUTH]: 'false' } });
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       removeEnableAuthFromYaml();
-      openForm();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
       deployFromForm();
       waitForWizardExit();
@@ -1051,9 +592,9 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     // form
     it('🚨creates no token secret when YAML without enable-auth is deployed and the form has auth off', () => {
       startEdit({ annotations: { [ENABLE_AUTH]: 'false' } });
-      expectTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       removeEnableAuthFromYaml();
       deployFromYaml();
       waitForWizardExit();
@@ -1064,7 +605,7 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
 
     it('opens a deployment that has auth on but no token secrets with a default secret', () => {
       startEdit();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
       deployFromForm();
       waitForWizardExit();
@@ -1097,15 +638,15 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       ).as('patchLLMInferenceService');
 
       startEdit();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
       modelServingWizard.findAddSecretButton().click();
       modelServingWizard.findSecretNameByIndex(1).clear().type('default name');
       modelServingWizard.findSecretNameAlert().should('not.exist');
       // A change to the deployment itself, so that the forced update has something to patch
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
-      openForm();
-      expectTokenSecrets(['default-name', 'default name']);
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenSecrets(['default-name', 'default name']);
 
       deployFromForm();
       modelServingWizard.findErrorMessageAlert().should('contain.text', 'has been modified');
@@ -1114,9 +655,9 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       createdTokenSecrets().should('have.length', 0);
 
       // A forced update has no dry run of the deploy
-      findForceUpdateLink().click();
+      modelServingWizard.findForceUpdateLink().click();
       modelServingWizard.findErrorMessageAlert().should('contain.text', 'already exists');
-      findForceUpdateLink().should('not.exist');
+      modelServingWizard.findForceUpdateLink().should('not.exist');
       realRequests('patchLLMInferenceService').should('have.length', 1);
       createdTokenSecrets().then((requests) => {
         expect(requests.map(({ request }) => request.body.metadata.name)).to.deep.equal([
@@ -1128,14 +669,6 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
   });
 
   describe('with MaaS', () => {
-    const expectMaaSGateway = (resource: WizardYamlResource) =>
-      expect(resource.spec.router?.gateway?.refs).to.deep.include(MAAS_GATEWAY);
-
-    const expectTokenAuthManagedByMaaS = () => {
-      expectTokenAuthDisabled();
-      modelServingWizard.findAuthenticationSection().should('contain.text', MAAS_DISABLED_TEXT);
-    };
-
     beforeEach(() => {
       initIntercepts({ maas: true });
     });
@@ -1143,17 +676,17 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('creates no token secrets for a new MaaS deployment deployed from the form', () => {
       interceptDeployRequests(CREATE_NAME, { authResourcesExist: false });
       startCreate();
-      expectTokenSecrets(['default-name']);
-      selectSubscribedUsers();
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
+      maasWizardField.selectSubscribedUsers();
       expectTokenAuthManagedByMaaS();
 
       // MaaS deployments are written without the annotation
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       expectYaml((resource) => {
         expect(resource.metadata.annotations).to.not.have.property(ENABLE_AUTH);
         expectMaaSGateway(resource);
       });
-      openForm();
+      modelServingWizard.yaml.switchToForm();
       expectTokenAuthManagedByMaaS();
 
       deployFromForm();
@@ -1169,9 +702,9 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('creates no token secrets for a new MaaS deployment deployed from YAML', () => {
       interceptDeployRequests(CREATE_NAME, { authResourcesExist: false });
       startCreate();
-      selectSubscribedUsers();
+      maasWizardField.selectSubscribedUsers();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
       deployFromYaml();
       waitForWizardExit();
@@ -1185,8 +718,8 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       const savedSecrets = ['kept-secret', 'removed-secret'];
       interceptDeployRequests(EDIT_NAME, { authResourcesExist: true });
       startEdit({ savedSecrets });
-      expectTokenSecrets(savedSecrets);
-      selectSubscribedUsers();
+      modelServingWizard.shouldHaveTokenSecrets(savedSecrets);
+      maasWizardField.selectSubscribedUsers();
       expectTokenAuthManagedByMaaS();
 
       deployFromForm();
@@ -1204,9 +737,9 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       const savedSecrets = ['kept-secret', 'removed-secret'];
       interceptDeployRequests(EDIT_NAME, { authResourcesExist: true });
       startEdit({ savedSecrets });
-      selectSubscribedUsers();
+      maasWizardField.selectSubscribedUsers();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
       deployFromYaml();
       waitForWizardExit();
@@ -1225,7 +758,7 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       startEdit({ isMaaS: true });
       expectTokenAuthManagedByMaaS();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       removeMaaSGatewayFromYaml();
       deployFromYaml();
       waitForWizardExit();
@@ -1246,8 +779,8 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       maasWizardField.findSubscribedUsersRadio().should('be.checked');
       expectTokenAuthManagedByMaaS();
 
-      selectProjectMembers();
-      expectTokenSecrets(['default-name']);
+      maasWizardField.selectProjectMembers();
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
       deployFromForm();
       waitForWizardExit();
@@ -1263,11 +796,11 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       startEdit({ isMaaS: true });
       expectTokenAuthManagedByMaaS();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       removeMaaSGatewayFromYaml();
-      openForm();
+      modelServingWizard.yaml.switchToForm();
       maasWizardField.findProjectMembersRadio().should('be.checked');
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
       deployFromForm();
       waitForWizardExit();
@@ -1284,44 +817,44 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       modelServingWizard.findSecretNameByIndex(0).clear().type('custom-secret');
 
       // Without a YAML edit the form remembers them while MaaS is selected
-      selectSubscribedUsers();
+      maasWizardField.selectSubscribedUsers();
       expectTokenAuthManagedByMaaS();
-      selectProjectMembers();
-      expectTokenSecrets(['custom-secret']);
+      maasWizardField.selectProjectMembers();
+      modelServingWizard.shouldHaveTokenSecrets(['custom-secret']);
 
-      selectSubscribedUsers();
-      openYaml();
+      maasWizardField.selectSubscribedUsers();
+      modelServingWizard.yaml.switchToYAML();
       setReplicasInYaml();
-      openForm();
+      modelServingWizard.yaml.switchToForm();
       maasWizardField.findSubscribedUsersRadio().should('be.checked');
       expectTokenAuthManagedByMaaS();
 
-      selectProjectMembers();
-      expectTokenSecrets(['default-name']);
+      maasWizardField.selectProjectMembers();
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
     });
 
     it('checks token authentication with a default secret when the YAML removes the MaaS gateway from a new deployment', () => {
       startCreate();
       // Opted out before MaaS was selected
       modelServingWizard.findTokenAuthenticationCheckbox().click();
-      selectSubscribedUsers();
+      maasWizardField.selectSubscribedUsers();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       removeMaaSGatewayFromYaml();
-      openForm();
+      modelServingWizard.yaml.switchToForm();
       maasWizardField.findProjectMembersRadio().should('be.checked');
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
     });
 
     it('selects MaaS and deletes the saved secrets when the YAML adds the MaaS gateway', () => {
       const savedSecrets = ['kept-secret', 'removed-secret'];
       interceptDeployRequests(EDIT_NAME, { authResourcesExist: true });
       startEdit({ savedSecrets });
-      expectTokenSecrets(savedSecrets);
+      modelServingWizard.shouldHaveTokenSecrets(savedSecrets);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       addMaaSGatewayInYaml();
-      openForm();
+      modelServingWizard.yaml.switchToForm();
       maasWizardField.findSubscribedUsersRadio().should('be.checked');
       expectTokenAuthManagedByMaaS();
 
@@ -1338,9 +871,9 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('🚨creates the form secrets and no MaaSModelRef when YAML with the MaaS gateway is deployed without going back to the form', () => {
       interceptDeployRequests(CREATE_NAME, { authResourcesExist: false });
       startCreate();
-      expectTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       addMaaSGatewayInYaml();
       deployFromYaml();
       waitForWizardExit();
@@ -1355,15 +888,15 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
 
     it('drops enable-auth false from the YAML of a MaaS deployment once the form takes it', () => {
       startCreate();
-      selectSubscribedUsers();
+      maasWizardField.selectSubscribedUsers();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setEnableAuthInYaml('false');
-      openForm();
+      modelServingWizard.yaml.switchToForm();
       maasWizardField.findSubscribedUsersRadio().should('be.checked');
       expectTokenAuthManagedByMaaS();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       expectYaml((resource) => {
         expect(resource.metadata.annotations).to.not.have.property(ENABLE_AUTH);
         expectMaaSGateway(resource);
@@ -1381,15 +914,15 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
     it('🚨keeps token authentication off for a new deployment whatever the YAML says', () => {
       interceptDeployRequests(CREATE_NAME, { authResourcesExist: false });
       startCreate();
-      expectTokenAuthDisabled();
+      modelServingWizard.shouldHaveTokenAuthDisabled();
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       removeEnableAuthFromYaml();
-      openForm();
-      expectTokenAuthDisabled();
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenAuthDisabled();
 
       // The form writes the annotation again
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       expectYaml(({ metadata }) =>
         expect(metadata.annotations).to.have.property(ENABLE_AUTH, 'false'),
       );
@@ -1407,13 +940,13 @@ describe('Deployment wizard token authentication with YAML and MaaS (draft permu
       interceptDeployRequests(EDIT_NAME, { authResourcesExist: true });
       startEdit({ savedSecrets });
       modelServingWizard.findTokenAuthenticationCheckbox().should('be.disabled');
-      expectTokenSecrets(savedSecrets);
+      modelServingWizard.shouldHaveTokenSecrets(savedSecrets);
       modelServingWizard.findSecretNameByIndex(0).should('be.disabled');
 
-      openYaml();
+      modelServingWizard.yaml.switchToYAML();
       setEnableAuthInYaml('false');
-      openForm();
-      expectTokenAuthDisabled();
+      modelServingWizard.yaml.switchToForm();
+      modelServingWizard.shouldHaveTokenAuthDisabled();
 
       deployFromForm();
       waitForWizardExit();

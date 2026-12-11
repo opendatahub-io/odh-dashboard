@@ -7,6 +7,14 @@ export class DeploymentWizardYaml extends SubComponentBase {
     return this.findScope().findByRole('button', { name: toggle });
   }
 
+  switchToYAML(): void {
+    this.findYAMLViewerToggle('YAML').click();
+  }
+
+  switchToForm(): void {
+    this.findYAMLViewerToggle('Form').click();
+  }
+
   findYAMLCodeEditor(): DashboardCodeEditor {
     return new DashboardCodeEditor(() => cy.findByTestId('yaml-editor'));
   }
