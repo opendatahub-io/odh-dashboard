@@ -33,7 +33,7 @@ describe('DeleteCollectionModal', () => {
     tableCount: 0,
     volumeCount: 0,
   };
-  const populatedAssets: CollectionAssetRef[] = [{ name: 'asset-1', assetType: 'table' }];
+  const populatedAssets: CollectionAssetRef[] = [{ resourceName: 'asset-1', assetType: 'table' }];
   const populatedCollection: CollectionInfo = {
     ...emptyCollection,
     name: 'analytics',
@@ -80,6 +80,41 @@ describe('DeleteCollectionModal', () => {
     });
   });
 
+  it('keeps the delete dialog open until the collection list refresh completes', async () => {
+    const user = userEvent.setup();
+    let finishRefresh: (() => void) | undefined;
+    const onDeleted = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishRefresh = resolve;
+        }),
+    );
+    const onClose = jest.fn();
+    render(<DeleteCollectionModal {...defaultProps} onDeleted={onDeleted} onClose={onClose} />);
+
+    await user.click(screen.getByTestId('confirm-delete-button'));
+
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('delete-collection-modal')).toBeInTheDocument();
+
+    finishRefresh?.();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('closes after deletion when the collection list refresh fails', async () => {
+    const user = userEvent.setup();
+    const onDeleted = jest.fn().mockRejectedValue(new Error('Refresh failed'));
+    const onClose = jest.fn();
+    render(<DeleteCollectionModal {...defaultProps} onDeleted={onDeleted} onClose={onClose} />);
+
+    await user.click(screen.getByTestId('confirm-delete-button'));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mockDeleteCollectionWithAssets).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Refresh failed')).not.toBeInTheDocument();
+  });
+
   it('requires typing DELETE before removing a collection that still has registry records', async () => {
     const user = userEvent.setup();
     mockListCollectionAssetRefs.mockResolvedValue(populatedAssets);
@@ -107,8 +142,8 @@ describe('DeleteCollectionModal', () => {
   it('retries only remaining confirmed assets after a partial failure', async () => {
     const user = userEvent.setup();
     const assets: CollectionAssetRef[] = [
-      { name: 'asset-a', assetType: 'table' },
-      { name: 'asset-b', assetType: 'volume' },
+      { resourceName: 'asset-a', assetType: 'table' },
+      { resourceName: 'asset-b', assetType: 'volume' },
     ];
     mockListCollectionAssetRefs
       .mockResolvedValueOnce(assets)
@@ -143,7 +178,7 @@ describe('DeleteCollectionModal', () => {
     await user.click(screen.getByTestId('confirm-delete-button'));
     await waitFor(() => {
       expect(mockDeleteCollectionWithAssets).toHaveBeenLastCalledWith('test-project', 'analytics', [
-        { name: 'asset-b', assetType: 'volume' },
+        { resourceName: 'asset-b', assetType: 'volume' },
       ]);
     });
   });
@@ -177,8 +212,8 @@ describe('DeleteCollectionModal', () => {
   it('does not delete when a new asset appears after confirmation', async () => {
     const user = userEvent.setup();
     mockListCollectionAssetRefs.mockResolvedValue([
-      { name: 'asset-1', assetType: 'table' },
-      { name: 'asset-2', assetType: 'table' },
+      { resourceName: 'asset-1', assetType: 'table' },
+      { resourceName: 'asset-2', assetType: 'table' },
     ]);
 
     render(<DeleteCollectionModal {...defaultProps} collection={populatedCollection} />);

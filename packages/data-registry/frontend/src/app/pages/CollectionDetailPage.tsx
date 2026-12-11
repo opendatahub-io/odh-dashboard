@@ -134,7 +134,7 @@ const CollectionDetailPage: React.FC = () => {
         description: collectionDetail.description,
         assetNames: collectionDetail.assets.map((asset) => asset.name),
         assets: collectionDetail.assets.map((asset) => ({
-          name: asset.name,
+          resourceName: asset.resourceName,
           assetType: asset.assetType,
         })),
         tableCount: collectionDetail.assets.filter((asset) => asset.assetType === 'table').length,

@@ -46,6 +46,18 @@ Score these three aspects:
 
 One classic `## Description` may satisfy **both** Problem and Solution when both substances are clearly present. Do not require separate headings.
 
+## Output brevity
+
+Each aspect is a scannable confirmation, not a re-proof. A pass is the
+verdict alone: the body already holds the fact, so repeating it is noise.
+Keep every cell to ≤ ~250 characters.
+
+- ✅ pass: one verdict sentence; no supporting line.
+- ⚠️ warning / ❌ fail: name the aspect that is thin, vague, absent or
+  placeholder-only and what is missing; at most one short supporting line.
+- Never paste passages from the body; cite the smallest fragment that makes
+  the point.
+
 ## Status mapping
 
 The mapping in this section applies to the direct-CLI Markdown report only.

@@ -3,7 +3,11 @@ import React from 'react';
 import PageLoadErrorState from '~/app/components/PageLoadErrorState';
 import { useApiKeysPageLoad } from '~/app/hooks/useApiKeysPageLoad';
 import { APIKey } from '~/app/types/api-key';
-import { ApiKeyCreateInitiatedFrom, ApiKeyRevokeInitiatedFrom } from '~/app/types/event-tracking';
+import {
+  ApiKeyAccessModalInitiatedFrom,
+  ApiKeyCreateInitiatedFrom,
+  ApiKeyRevokeInitiatedFrom,
+} from '~/app/types/event-tracking';
 import CreateApiKeyModal from './CreateApiKeyModal';
 import AccessDetailsModal from './AccessDetailsModal';
 import EmptyApiKeysPage from './EmptyApiKeysPage';
@@ -151,6 +155,7 @@ const ApiKeysTab: React.FC = () => {
       {accessDetailsApiKey && (
         <AccessDetailsModal
           apiKey={accessDetailsApiKey}
+          initiatedFrom={ApiKeyAccessModalInitiatedFrom.ACCESS_COLUMN}
           onClose={() => setAccessDetailsApiKey(undefined)}
         />
       )}

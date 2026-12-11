@@ -28,6 +28,7 @@ import { SyncAltIcon } from '@patternfly/react-icons';
 import { relativeTime } from '@odh-dashboard/internal/utilities/time';
 import {
   INFRASTRUCTURE_PAGE_DESCRIPTION,
+  INFRASTRUCTURE_WORKLOADS_PAGE_DESCRIPTION,
   INFRASTRUCTURE_SECTIONS,
   INFRASTRUCTURE_TABS,
   getDefaultInfrastructureTab,
@@ -35,7 +36,9 @@ import {
   type InfrastructureTabId,
 } from '../const';
 import InfrastructureKueueHelpLink from '../components/InfrastructureKueueHelpLink';
-import InfrastructureWorkloadsSection from '../components/InfrastructureWorkloadsSection';
+import InfrastructureWorkloadsSection, {
+  type InfrastructureWorkloadsRefreshState,
+} from '../components/InfrastructureWorkloadsSection';
 import {
   GPUAAS_EVENTS,
   QUOTA_USAGE_INTERACTION_TYPES,
@@ -157,6 +160,7 @@ const InfrastructurePage: React.FC = () => {
   const detailRefreshRef = React.useRef<() => Promise<unknown[]>>(() => Promise.resolve([]));
   const isKueueAvailable = useIsAreaAvailable(SupportedArea.KUEUE).status;
   const visibleTabs = getVisibleInfrastructureTabs(adminTabsEnabled);
+  const showTabNavigation = visibleTabs.length > 1;
   const trackEvent = useTrackEvent();
   const location = useLocation();
   const requestedTab = isInfrastructureLocationState(location.state)
@@ -167,6 +171,8 @@ const InfrastructurePage: React.FC = () => {
   const quotaUsageTabLoadedAt = React.useRef(Date.now());
   const [activeTabKey, setActiveTabKey] = React.useState<InfrastructureTabId>();
   const [tabRefreshKey, setTabRefreshKey] = React.useState(0);
+  const [workloadsRefreshState, setWorkloadsRefreshState] =
+    React.useState<InfrastructureWorkloadsRefreshState | null>(null);
   const [currentTime, setCurrentTime] = React.useState(() => Date.now());
   const utilizationContentRef = React.useRef<HTMLElement>(null);
   const quotaUsageContentRef = React.useRef<HTMLElement>(null);
@@ -415,6 +421,8 @@ const InfrastructurePage: React.FC = () => {
         <InfrastructureWorkloadsSection
           kueueAvailable={isKueueAvailable}
           canAccessAdminMetrics={canAccessAdminTabs}
+          showHeading={showTabNavigation}
+          onRefreshStateChange={showTabNavigation ? undefined : setWorkloadsRefreshState}
         />
       );
     }
@@ -446,41 +454,67 @@ const InfrastructurePage: React.FC = () => {
       provideChildrenPadding={false}
     >
       <PageGroup isFilled={false}>
-        <PageSection hasBodyWrapper={false} id="infrastructure-hub-header" className="pf-v6-u-pb-0">
+        <PageSection
+          hasBodyWrapper={false}
+          id="infrastructure-hub-header"
+          className={showTabNavigation ? 'pf-v6-u-pb-0' : undefined}
+        >
           <Stack hasGutter>
             <StackItem>
               <Content component="h1" data-testid="app-page-title">
                 Infrastructure
               </Content>
-              <Content component="p" data-testid="app-page-description">
-                {INFRASTRUCTURE_PAGE_DESCRIPTION}
-              </Content>
-            </StackItem>
-            <StackItem>
-              <Tabs
-                activeKey={activeTabKey}
-                onSelect={handleTabSelect}
-                aria-label="Infrastructure page tabs"
-                data-testid="infrastructure-tabs"
+              <Flex
+                alignItems={{ default: 'alignItemsCenter' }}
+                justifyContent={{ default: 'justifyContentSpaceBetween' }}
+                flexWrap={{ default: 'wrap' }}
+                gap={{ default: 'gapMd' }}
               >
-                {visibleTabs.map((tabInfo) => {
-                  return (
-                    <Tab
-                      key={tabInfo.id}
-                      eventKey={tabInfo.id}
-                      title={
-                        <>
-                          <TabTitleText>{tabInfo.title}</TabTitleText>
-                        </>
-                      }
-                      tabContentId={getTabPanelId(tabInfo.id)}
-                      tabContentRef={tabContentRefs[tabInfo.id]}
-                      data-testid={`infrastructure-tab-${tabInfo.id}`}
-                    />
-                  );
-                })}
-              </Tabs>
+                <FlexItem>
+                  <Content component="p" data-testid="app-page-description">
+                    {showTabNavigation
+                      ? INFRASTRUCTURE_PAGE_DESCRIPTION
+                      : INFRASTRUCTURE_WORKLOADS_PAGE_DESCRIPTION}
+                  </Content>
+                </FlexItem>
+                {!showTabNavigation && workloadsRefreshState ? (
+                  <FlexItem>
+                    {renderRefreshBadge(
+                      workloadsRefreshState.onRefresh,
+                      workloadsRefreshState.lastRefreshed,
+                      'infrastructure-workloads-refresh',
+                    )}
+                  </FlexItem>
+                ) : null}
+              </Flex>
             </StackItem>
+            {showTabNavigation ? (
+              <StackItem>
+                <Tabs
+                  activeKey={activeTabKey}
+                  onSelect={handleTabSelect}
+                  aria-label="Infrastructure page tabs"
+                  data-testid="infrastructure-tabs"
+                >
+                  {visibleTabs.map((tabInfo) => {
+                    return (
+                      <Tab
+                        key={tabInfo.id}
+                        eventKey={tabInfo.id}
+                        title={
+                          <>
+                            <TabTitleText>{tabInfo.title}</TabTitleText>
+                          </>
+                        }
+                        tabContentId={getTabPanelId(tabInfo.id)}
+                        tabContentRef={tabContentRefs[tabInfo.id]}
+                        data-testid={`infrastructure-tab-${tabInfo.id}`}
+                      />
+                    );
+                  })}
+                </Tabs>
+              </StackItem>
+            ) : null}
           </Stack>
         </PageSection>
       </PageGroup>
@@ -490,24 +524,26 @@ const InfrastructurePage: React.FC = () => {
         className="pf-v6-u-pt-0"
         id="infrastructure-hub-content"
       >
-        {visibleTabs.map((tabInfo) => (
-          <TabContent
-            className={
-              tabInfo.layout === 'viewport'
-                ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--viewport'
-                : tabInfo.id === 'workloads'
-                ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--workloads'
-                : 'pf-v6-u-px-lg gpuaas-infrastructure-tab--page'
-            }
-            key={tabInfo.id}
-            id={getTabPanelId(tabInfo.id)}
-            eventKey={tabInfo.id}
-            ref={tabContentRefs[tabInfo.id]}
-            hidden={activeTabKey !== tabInfo.id}
-          >
-            {activeTabKey === tabInfo.id ? renderTabPanel(tabInfo.id) : null}
-          </TabContent>
-        ))}
+        {showTabNavigation
+          ? visibleTabs.map((tabInfo) => (
+              <TabContent
+                className={
+                  tabInfo.layout === 'viewport'
+                    ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--viewport'
+                    : tabInfo.id === 'workloads'
+                    ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--workloads'
+                    : 'pf-v6-u-px-lg gpuaas-infrastructure-tab--page'
+                }
+                key={tabInfo.id}
+                id={getTabPanelId(tabInfo.id)}
+                eventKey={tabInfo.id}
+                ref={tabContentRefs[tabInfo.id]}
+                hidden={activeTabKey !== tabInfo.id}
+              >
+                {activeTabKey === tabInfo.id ? renderTabPanel(tabInfo.id) : null}
+              </TabContent>
+            ))
+          : renderTabPanel('workloads')}
       </PageSection>
     </ApplicationsPage>
   );

@@ -70,8 +70,8 @@ func (l xksDashboardLifecycle) reconcileRHAIIDashboard(
 	certManagerConfig, err := readCertManagerConfig(ctx, r.apiReader(), r.Namespace)
 	if err != nil {
 		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded),
-			conditions.WithReason("CertManagerConfigUnavailable"),
-			conditions.WithError(err))
+			conditions.WithError(err),
+			conditions.WithReason("CertManagerConfigUnavailable"))
 		return ctrl.Result{}, fmt.Errorf("reading xKS cert-manager configuration: %w", err)
 	}
 	if err := applyKustomizeParamsWithOverrides(dashboard, manifests, r.Platform, map[string]string{
@@ -140,10 +140,6 @@ func (l xksDashboardLifecycle) reconcileRHAIIDashboard(
 	}
 
 	dashboard.Status.URL = ""
-	cm.MarkFalse(string(common.ConditionTypeDegraded),
-		conditions.WithReason("NoDegradation"),
-		conditions.WithMessage("No Dashboard degradation has been observed"),
-		conditions.WithSeverity(common.ConditionSeverityInfo))
 	requeueAfter := availabilityRetryAfter
 	if requeueAfter == 0 && cfg.ReconcileInterval > 0 {
 		requeueAfter = cfg.ReconcileInterval
@@ -164,7 +160,7 @@ func (l xksDashboardLifecycle) removeRHAIIDashboard(
 	r := l.reconciler
 	teardown, err := r.teardownManagedResources(ctx, dashboard, nil, false, false)
 	if err != nil {
-		r.persistRemovedFailureStatus(ctx, dashboard, previousStatus, cm, "TeardownFailed", err)
+		r.persistReconcileFailureStatus(ctx, dashboard, previousStatus, cm, "TeardownFailed", err)
 		return dashboardRemovalResult{}, fmt.Errorf("failed to tear down XKS dashboard resources: %w", err)
 	}
 	if teardown.Pending {

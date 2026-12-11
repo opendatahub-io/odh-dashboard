@@ -62,10 +62,9 @@ describe('GPUaaS Infrastructure Page', () => {
       cy.step('Navigate directly to Infrastructure page URL');
       cy.visitWithLogin('/observe-and-monitor/infrastructure', LDAP_CONTRIBUTOR_USER);
 
-      cy.step('Verify Workloads is available and administrative tabs are hidden');
-      infrastructurePage.findWorkloadsTab().should('be.visible');
-      infrastructurePage.findUtilizationTab().should('not.exist');
-      infrastructurePage.findQuotaUsageTab().should('not.exist');
+      cy.step('Verify Workloads is displayed directly without Infrastructure tabs');
+      infrastructurePage.findWorkloadsSection().should('be.visible');
+      infrastructurePage.findTabs().should('not.exist');
     },
   );
 });

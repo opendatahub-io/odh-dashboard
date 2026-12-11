@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/metadata/labels"
 
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
@@ -51,6 +52,7 @@ func TestIntegration_FinalizerRetriesPartialCleanup(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: identity},
 		Rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{v1alpha1.GroupVersion.Group}, Resources: []string{"dashboards"}, Verbs: []string{"get", "patch", "update"}},
+			{APIGroups: []string{v1alpha1.GroupVersion.Group}, Resources: []string{"dashboards/status"}, Verbs: []string{"update"}},
 			{APIGroups: []string{""}, Resources: []string{"configmaps"}, Verbs: []string{"get", "list", "create", "update", "delete"}},
 			{APIGroups: []string{""}, Resources: []string{"services"}, Verbs: []string{"get", "list"}},
 			{APIGroups: []string{""}, Resources: []string{"services"}, Verbs: []string{"delete"}, ResourceNames: []string{healthy.Name}},
@@ -95,6 +97,12 @@ func TestIntegration_FinalizerRetriesPartialCleanup(t *testing.T) {
 	terminating := getDashboard(t)
 	require.NotNil(t, terminating.DeletionTimestamp)
 	assert.Equal(t, finalizers, terminating.Finalizers)
+	provisioning := conditions.FindStatusCondition(terminating, string(common.ConditionTypeProvisioningSucceeded))
+	require.NotNil(t, provisioning)
+	assert.Equal(t, metav1.ConditionFalse, provisioning.Status)
+	assert.Equal(t, "FinalizationFailed", provisioning.Reason)
+	assert.Contains(t, provisioning.Message, "deleting observability Service "+client.ObjectKeyFromObject(stuck).String())
+	assert.True(t, conditions.IsStatusConditionFalse(terminating, string(common.ConditionTypeReady)))
 	require.NoError(t, admin.Get(ctx, client.ObjectKeyFromObject(stuck), &corev1.Service{}))
 	require.NoError(t, admin.Get(ctx, client.ObjectKeyFromObject(policy), &networkingv1.NetworkPolicy{}),
 		"Perses ingress protection must remain while Service deletion is blocked")

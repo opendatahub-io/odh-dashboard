@@ -24,6 +24,7 @@ import (
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/metadata/labels"
 )
 
@@ -229,9 +230,14 @@ func TestMaaSPortalTeardownWaitsForLegacyFinalizers(t *testing.T) {
 			if lifecycle == "finalizer" {
 				dashboard.Finalizers = []string{dashboardFinalizer}
 				dashboard.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+				dashboard.Status.Conditions = []common.Condition{
+					{Type: conditionDashboardAvailable, Status: metav1.ConditionTrue, Reason: "ResourcesAvailable"},
+					{Type: string(common.ConditionTypeDegraded), Status: metav1.ConditionTrue, Reason: "FederationConfigMapFailed"},
+				}
 			}
 			route := &gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Name: legacyMaaSPortalName, Namespace: maasPortalTestNamespace, Finalizers: []string{"test/hold-route"}}}
-			builder := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, route)
+			builder := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, route).
+				WithStatusSubresource(dashboard)
 			gatewayGrant := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{
 				Name: rayDataScienceGatewayRBACName, Namespace: dataScienceGatewayNamespace,
 			}}
@@ -253,6 +259,16 @@ func TestMaaSPortalTeardownWaitsForLegacyFinalizers(t *testing.T) {
 				assert.Contains(t, dashboard.Finalizers, dashboardFinalizer, "retain the Dashboard finalizer until legacy resources are gone")
 				assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(gatewayGrant), gatewayGrant)))
 				require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(observability), observability))
+				for _, conditionType := range []string{
+					string(common.ConditionTypeReady), string(common.ConditionTypeProvisioningSucceeded),
+					string(common.ConditionTypeDegraded), conditionDashboardAvailable,
+				} {
+					condition := conditions.FindStatusCondition(dashboard, conditionType)
+					require.NotNil(t, condition, conditionType)
+					assert.Equal(t, metav1.ConditionFalse, condition.Status, conditionType)
+					assert.Equal(t, "FinalizationInProgress", condition.Reason, conditionType)
+				}
+				assert.Equal(t, common.PhaseNotReady, dashboard.Status.Phase)
 			} else {
 				var retry time.Duration
 				if lifecycle == "removed" {

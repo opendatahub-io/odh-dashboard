@@ -261,9 +261,11 @@ rules:
       - gateways
     verbs:
       - list
-  # Events
+  # Both API groups serve Kubernetes Events. The controller-runtime recorder
+  # creates events.k8s.io Events and patches repeated occurrences.
   - apiGroups:
       - ""
+      - events.k8s.io
     resources:
       - events
     verbs:
@@ -272,14 +274,6 @@ rules:
       - watch
       - create
       - patch
-  - apiGroups:
-      - events.k8s.io
-    resources:
-      - events
-    verbs:
-      - get
-      - list
-      - watch
   # Coordination for leader election
   - apiGroups:
       - coordination.k8s.io
