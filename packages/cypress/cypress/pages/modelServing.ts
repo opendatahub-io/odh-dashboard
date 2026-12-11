@@ -1499,6 +1499,24 @@ class ModelServingWizard extends Wizard {
     return this.findAllRemoveSecretButtons().eq(index);
   }
 
+  /** Token authentication is checked, with exactly these secret names in this order */
+  shouldHaveTokenSecrets(names: string[]): void {
+    this.findTokenAuthenticationCheckbox().should('be.checked');
+    this.findAllSecretNameInputs().should('have.length', names.length);
+    names.forEach((name, index) => this.findSecretNameByIndex(index).should('have.value', name));
+  }
+
+  shouldHaveTokenAuthUnchecked(): void {
+    this.findTokenAuthenticationCheckbox().should('not.be.checked');
+    this.findAllSecretNameInputs().should('not.exist');
+  }
+
+  /** Unchecked, and the checkbox can't be changed */
+  shouldHaveTokenAuthDisabled(): void {
+    this.findTokenAuthenticationCheckbox().should('be.disabled');
+    this.shouldHaveTokenAuthUnchecked();
+  }
+
   findNumReplicasInput() {
     return cy.findByTestId('num-replicas');
   }
@@ -1646,6 +1664,10 @@ class ModelServingWizard extends Wizard {
 
   findErrorMessageAlert() {
     return cy.findByTestId('error-message-alert');
+  }
+
+  findForceUpdateLink() {
+    return this.findErrorMessageAlert().findByRole('button', { name: 'Force update' });
   }
 
   findUpdateDeploymentButton() {

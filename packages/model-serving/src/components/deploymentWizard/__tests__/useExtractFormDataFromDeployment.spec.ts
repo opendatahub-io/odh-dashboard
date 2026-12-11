@@ -1,8 +1,10 @@
 import { testHook } from '@odh-dashboard/jest-config/hooks';
 import { useDashboardNamespace } from '@odh-dashboard/plugin-core';
 import useFetch from '@odh-dashboard/ui-core/hooks/useFetch';
+import type { SecretKind } from '@odh-dashboard/k8s-core';
+import { mockCustomSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import type { Deployment } from '../../../../extension-points';
-import { useDeploymentAuthTokens } from '../../../concepts/auth';
+import { isDeploymentAuthEnabled, useDeploymentAuthTokens } from '../../../concepts/auth';
 import { useResolvedDeploymentExtension } from '../../../concepts/extensionUtils';
 import {
   useExtractFormDataFromDeployment,
@@ -26,6 +28,7 @@ const mockUseDashboardNamespace = jest.mocked(useDashboardNamespace);
 const mockUseFetch = jest.mocked(useFetch);
 const mockUseResolvedDeploymentExtension = jest.mocked(useResolvedDeploymentExtension);
 const mockUseDeploymentAuthTokens = jest.mocked(useDeploymentAuthTokens);
+const mockIsDeploymentAuthEnabled = jest.mocked(isDeploymentAuthEnabled);
 const mockUseWizardFieldExtractors = jest.mocked(useWizardFieldExtractors);
 
 const mockDeployment: Deployment = {
@@ -82,6 +85,88 @@ describe('useExtractFormDataFromDeployment', () => {
       loaded: true,
       errors: [],
     } satisfies UseExtractFormDataFromDeploymentReturn);
+  });
+
+  describe('token secrets', () => {
+    // Assembled from the form and not saved yet: no resource version
+    const unsavedSecret = (name: string): SecretKind => ({
+      apiVersion: 'v1',
+      kind: 'Secret',
+      metadata: {
+        name: `${name}-test-model-sa`,
+        namespace: 'test-ns',
+        annotations: { 'openshift.io/display-name': name },
+      },
+      type: 'kubernetes.io/service-account-token',
+    });
+    const savedSecrets = [
+      mockCustomSecretK8sResource({
+        name: 'kept-test-model-sa',
+        namespace: 'test-ns',
+        uid: 'uid-kept',
+        annotations: { 'openshift.io/display-name': 'kept' },
+        data: {},
+      }),
+      mockCustomSecretK8sResource({
+        name: 'removed-test-model-sa',
+        namespace: 'test-ns',
+        uid: 'uid-removed',
+        annotations: { 'openshift.io/display-name': 'removed' },
+        data: {},
+      }),
+    ];
+
+    beforeEach(() => {
+      mockIsDeploymentAuthEnabled.mockReturnValue(true);
+      mockUseDeploymentAuthTokens.mockReturnValue({
+        data: savedSecrets,
+        loaded: true,
+        error: undefined,
+      } as unknown as ReturnType<typeof useDeploymentAuthTokens>);
+    });
+
+    afterEach(() => {
+      mockIsDeploymentAuthEnabled.mockReset();
+    });
+
+    it('should read the token secrets on the deployment instead of the saved ones', () => {
+      const deployment: Deployment = {
+        ...mockDeployment,
+        authTokenSecrets: [savedSecrets[0], unsavedSecret('added')],
+      };
+
+      const renderResult = testHook(useExtractFormDataFromDeployment)(deployment);
+
+      expect(renderResult.result.current.formData?.tokenAuthentication).toStrictEqual([
+        { uuid: 'uid-kept', k8sName: 'kept-test-model-sa', displayName: 'kept', error: '' },
+        {
+          uuid: 'added-test-model-sa',
+          displayName: 'added',
+          error: '',
+        },
+      ]);
+      // What's saved is still what a deploy compares against
+      expect(renderResult.result.current.formData?.existingAuthTokens).toBe(savedSecrets);
+    });
+
+    it.each([
+      ['does not hold any', undefined],
+      ['has none from the form', []],
+    ])('should read the saved token secrets when the deployment %s', (_, authTokenSecrets) => {
+      const deployment: Deployment = { ...mockDeployment, authTokenSecrets };
+
+      const renderResult = testHook(useExtractFormDataFromDeployment)(deployment);
+
+      expect(renderResult.result.current.formData?.tokenAuthentication).toStrictEqual([
+        { uuid: 'uid-kept', k8sName: 'kept-test-model-sa', displayName: 'kept', error: '' },
+        {
+          uuid: 'uid-removed',
+          k8sName: 'removed-test-model-sa',
+          displayName: 'removed',
+          error: '',
+        },
+      ]);
+    });
   });
 
   it('should report not loaded while deployment data is still fetching', () => {
