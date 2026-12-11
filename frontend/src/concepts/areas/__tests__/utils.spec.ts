@@ -338,32 +338,6 @@ describe('isAreaAvailable', () => {
         expect(isAvailable.devFlags).toEqual({ [testDevFlag]: 'on' });
       });
 
-      it('should enable Guided Tour by default when guidedTour is unset', () => {
-        const isAvailable = isAreaAvailable(
-          SupportedArea.GUIDED_TOUR,
-          mockDashboardConfig({}).spec,
-          null,
-          null,
-        );
-
-        expect(isAvailable.status).toBe(true);
-        expect(isAvailable.devFlags).toEqual({ guidedTour: 'on' });
-        expect(isAvailable.featureFlags).toBe(null);
-      });
-
-      it('should disable Guided Tour when guidedTour is overridden to false', () => {
-        const isAvailable = isAreaAvailable(
-          SupportedArea.GUIDED_TOUR,
-          mockDashboardConfig({}).spec,
-          null,
-          null,
-          { internalStateMap: SupportedAreasStateMap, flagState: { guidedTour: false } },
-        );
-
-        expect(isAvailable.status).toBe(false);
-        expect(isAvailable.devFlags).toEqual({ guidedTour: 'off' });
-      });
-
       it('should disable Unified Project Selector by default', () => {
         const isAvailable = isAreaAvailable(
           SupportedArea.UNIFIED_PROJECT_SELECTOR,
@@ -442,6 +416,19 @@ describe('isAreaAvailable', () => {
         );
 
         expect(isAvailable.status).toBe(true);
+      });
+
+      it('should keep Guided Tour unavailable with no dev flags', () => {
+        const isAvailable = isAreaAvailable(
+          SupportedArea.GUIDED_TOUR,
+          mockDashboardConfig({}).spec,
+          null,
+          null,
+        );
+
+        expect(isAvailable.status).toBe(false);
+        expect(isAvailable.devFlags).toBe(null);
+        expect(isAvailable.featureFlags).toBe(null);
       });
     });
   });

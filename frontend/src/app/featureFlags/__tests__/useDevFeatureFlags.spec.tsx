@@ -9,7 +9,7 @@ import type { DashboardConfigKind } from '@odh-dashboard/k8s-core';
 import { useBrowserStorage } from '@odh-dashboard/ui-core/utilities';
 import axios from '@odh-dashboard/ui-core/utilities/axios';
 import { definedFeatureFlags, SupportedAreasStateMap } from '#~/concepts/areas/const';
-import useDevFeatureFlags from '#~/app/featureFlags/useDevFeatureFlags';
+import useDevFeatureFlags, { useDevFlags } from '#~/app/featureFlags/useDevFeatureFlags';
 
 jest.mock('react-router-dom', () => ({
   useSearchParams: jest.fn(() => [
@@ -115,6 +115,14 @@ const dashboardConfigFlagsAt = (value: boolean): Record<string, boolean> =>
     acc[flag] = value;
     return acc;
   }, {});
+
+describe('useDevFlags', () => {
+  it('should not offer guidedTour as a dev flag', () => {
+    const renderResult = renderHook(() => useDevFlags(), renderOptions());
+    expect(renderResult.result.current).toContain('unifiedProjectSelector');
+    expect(renderResult.result.current).not.toContain('guidedTour');
+  });
+});
 
 describe('useDevFeatureFlags', () => {
   it('should pass through dashboardConfig if no dev feature flags set', () => {
