@@ -1,18 +1,11 @@
 import {
   MetadataAnnotation,
-  getDisplayNameFromK8sResource,
-  getResourceNameFromK8sResource,
   getConnectionTypeRef,
   getModelServingCompatibility,
   getModelServingConnectionTypeName,
   ModelServingCompatibleTypes,
 } from '@odh-dashboard/k8s-core';
-import type {
-  SecretKind,
-  Connection,
-  ConnectionTypeConfigMapObj,
-  ProjectKind,
-} from '@odh-dashboard/k8s-core';
+import type { Connection, ConnectionTypeConfigMapObj, ProjectKind } from '@odh-dashboard/k8s-core';
 import type { SecretOps } from '@odh-dashboard/plugin-core';
 import { type TokenAuthenticationFieldData } from './fields/TokenAuthenticationField';
 import { DeployExtension } from './deploying/useDeployMethod';
@@ -44,7 +37,8 @@ import type {
   DeploymentHookPayload,
 } from '../../../extension-points';
 import { DeploymentAssemblyFn } from '../../../extension-points/deployment-wizard';
-import { isDeploymentAuthEnabled } from '../../concepts/auth';
+import { getTokenFromSavedSecret, isDeploymentAuthEnabled } from '../../concepts/auth';
+import { isExistingResource } from '../../concepts/utils';
 
 export const getDeploymentWizardRoute = (): string => {
   return '/ai-hub/models/deployments/deploy';
@@ -65,30 +59,40 @@ export const getExternalRouteFromDeployment = (deployment: Deployment): boolean 
   );
 };
 
+/**
+ * The token authentication field's data for a deployment, read from its `authTokenSecrets`. A
+ * deployment that doesn't hold them (e.g. a watched one) needs them loaded onto it first.
+ */
 export const getTokenAuthenticationFromDeployment = (
   deployment: Deployment,
-  deploymentSecrets: SecretKind[],
   platformAuthCheck?: (deployment: Deployment) => boolean,
 ): TokenAuthenticationFieldData | undefined => {
-  const isTokenAuthEnabled = isDeploymentAuthEnabled(deployment, platformAuthCheck);
-
   // Explicitly disabled (e.g. enable-auth: "false" in the YAML) — keep the form unchecked
-  if (!isTokenAuthEnabled) {
+  if (!isDeploymentAuthEnabled(deployment, platformAuthCheck)) {
     return [];
   }
 
-  // Not persisted yet (YAML editor round-trip for a new deployment) — no token state to
-  // restore, so pass undefined and let the field default (auto-check) apply
-  if (!deployment.model.metadata.resourceVersion) {
+  const { authTokenSecrets = [] } = deployment;
+
+  // Auth is on but there are no secrets: pass undefined and let the default (auto-check) apply
+  if (authTokenSecrets.length === 0) {
     return undefined;
   }
 
-  return deploymentSecrets.map((secret) => ({
-    uuid: secret.metadata.uid ?? '',
-    k8sName: getResourceNameFromK8sResource(secret),
-    displayName: getDisplayNameFromK8sResource(secret),
-    error: '',
-  }));
+  return authTokenSecrets.map((secret, index) => {
+    if (isExistingResource(secret)) {
+      return getTokenFromSavedSecret(secret);
+    }
+
+    // A new secret: without a `k8sName` a deploy creates the secret
+    return {
+      // Only identifies the row in the form: the index tells apart new secrets with the same name
+      uuid: `${secret.metadata.name}-${index}`,
+      // Not the resource name fallback: a missing display name must stay missing (and invalid)
+      displayName: secret.metadata.annotations?.['openshift.io/display-name'] ?? '',
+      error: '',
+    };
+  });
 };
 
 // Deploy paths that assemble the model internally (e.g. KServe) don't provide

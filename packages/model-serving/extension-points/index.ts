@@ -6,6 +6,7 @@ import type {
   NamespaceApplicationCase,
   PodKind,
   ProjectKind,
+  SecretKind,
 } from '@odh-dashboard/k8s-core';
 import type { ModelServingPodSpecOptionsState } from '@odh-dashboard/hardware-profiles/shared';
 import type { K8sResourceCommon } from '@openshift/dynamic-plugin-sdk-utils';
@@ -111,6 +112,13 @@ export type Deployment<
   modelServingPlatformId: string;
   model: ModelResource;
   server?: ServerResource;
+  /**
+   * The secrets that hold the deployment's auth tokens for service account based auth.
+   * Use `isExistingResource` to tell a saved secret from one that is created when the deployment is deployed.
+   * Unset means they haven't been loaded, not that there are none: watched deployments don't load them (see
+   * `useDeploymentAuthTokens`), a platform's `assemble` sets them from the wizard form.
+   */
+  authTokenSecrets?: SecretKind[];
   status?: DeploymentStatus;
   endpoints?: DeploymentEndpoint[];
   apiProtocol?: string;
