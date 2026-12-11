@@ -1,7 +1,6 @@
 import { TableRow } from './components/table';
 import { Modal } from './components/Modal';
 import { appChrome } from './appChrome';
-import { modelTrainingTestIds } from '../tests/mocked/modelTraining/modelTrainingTestUtils';
 
 class ModelTrainingGlobal {
   visit(projectName?: string, wait = true, featureFlags?: string[]) {
@@ -83,20 +82,26 @@ class ModelTrainingGlobal {
     return cy.findByText('Loading');
   }
 
-  findViewAcrossAllProjectsLink() {
-    return cy.findByTestId(modelTrainingTestIds.viewAcrossAllProjects);
-  }
-
-  findAllProjectsBanner() {
-    return cy.findByTestId(modelTrainingTestIds.allProjectsBanner);
-  }
-
-  findExitAllProjectsLink() {
-    return cy.findByTestId(modelTrainingTestIds.exitAllProjectsView);
-  }
-
   findCancelLoadingButton() {
     return cy.findByRole('button', { name: 'Cancel' });
+  }
+
+  findWorkingProjectSelector() {
+    return cy.findByTestId('working-project-selector');
+  }
+
+  findWorkingProjectOption(name: string) {
+    return cy.findByTestId(`working-project-option-${name}`);
+  }
+
+  findWorkingProjectSubmitButton() {
+    return cy.findByTestId('modal-submit-button');
+  }
+
+  selectWorkingProject(name: string) {
+    this.findWorkingProjectSelector().click();
+    this.findWorkingProjectOption(name).click();
+    this.findWorkingProjectSubmitButton().click();
   }
 }
 
