@@ -782,7 +782,13 @@ export const configureAutoragRun = (
 
   cy.step('Select database connection');
   if (options.createConnections) {
-    cy.step('Create PGVector connection through the dashboard');
+    const providerLabel =
+      options.databaseProvider === 'milvus'
+        ? 'Milvus'
+        : options.databaseProvider === 'neo4j'
+        ? 'Neo4j'
+        : 'PGVector';
+    cy.step(`Create ${providerLabel} connection through the dashboard`);
     createVectorDbConnection(
       testData,
       projectName,
