@@ -2,13 +2,25 @@ package helper
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
@@ -286,7 +298,7 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 
 		got, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
 			MaasApiInternalUrl: server.URL,
-		}, logger, nil, token)
+		}, logger, nil, token, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -304,7 +316,7 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 
 		_, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
 			MaasApiInternalUrl: server.URL,
-		}, logger, nil, token)
+		}, logger, nil, token, nil)
 		if err == nil {
 			t.Fatal("expected error for non-200 response")
 		}
@@ -312,4 +324,441 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 			t.Fatalf("error %q should mention status 503", err)
 		}
 	})
+
+	t.Run("401 unauthorized", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		}))
+		defer server.Close()
+
+		_, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiInternalUrl: server.URL,
+		}, logger, nil, token, nil)
+		if err == nil {
+			t.Fatal("expected error for 401 response")
+		}
+		if !strings.Contains(err.Error(), "401") {
+			t.Fatalf("error %q should mention status 401", err)
+		}
+	})
+
+	t.Run("403 forbidden", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+		}))
+		defer server.Close()
+
+		_, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiInternalUrl: server.URL,
+		}, logger, nil, token, nil)
+		if err == nil {
+			t.Fatal("expected error for 403 response")
+		}
+		if !strings.Contains(err.Error(), "403") {
+			t.Fatalf("error %q should mention status 403", err)
+		}
+	})
+
+	t.Run("slow maas-api hits context deadline", func(t *testing.T) {
+		released := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			<-r.Context().Done()
+			close(released)
+		}))
+		defer server.Close()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+
+		_, err := discoverMaasApiURLWithToken(ctx, config.EnvConfig{
+			MaasApiInternalUrl: server.URL,
+		}, logger, nil, token, nil)
+		if err == nil {
+			t.Fatal("expected error when maas-api is slow")
+		}
+		select {
+		case <-released:
+		case <-time.After(5 * time.Second):
+			t.Error("handler goroutine was not released after context cancellation")
+		}
+	})
+
+	t.Run("unreachable maas-api", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		server.Close() // shut down immediately so the address is unreachable
+
+		_, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiInternalUrl: server.URL,
+		}, logger, nil, token, nil)
+		if err == nil {
+			t.Fatal("expected error when maas-api is unreachable")
+		}
+	})
+
+	t.Run("several tenants picks maas-default-gateway", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(models.TenantsResponse{
+				Tenants: []models.TenantInfo{
+					{
+						Name:    "tenant-a",
+						Gateway: models.GatewayMetadata{Name: "gateway-a", ExternalURL: "https://a.example.com"},
+					},
+					{
+						Name:    "tenant-b",
+						Gateway: models.GatewayMetadata{Name: "gateway-b"}, // empty externalUrl, must be skipped
+					},
+					{
+						Name:    "models-as-a-service",
+						Gateway: models.GatewayMetadata{Name: maasDefaultGatewayName, ExternalURL: "https://maas.several.example.com"},
+					},
+					{
+						Name:    "tenant-c",
+						Gateway: models.GatewayMetadata{Name: "gateway-c", ExternalURL: "https://c.example.com"},
+					},
+				},
+			})
+		}))
+		defer server.Close()
+
+		got, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiInternalUrl: server.URL,
+		}, logger, nil, token, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := "https://maas.several.example.com/maas-api"
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("no maas-default-gateway tenant over HTTP", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(models.TenantsResponse{
+				Tenants: []models.TenantInfo{
+					{
+						Name:    "tenant-a",
+						Gateway: models.GatewayMetadata{Name: "gateway-a", ExternalURL: "https://a.example.com"},
+					},
+					{
+						Name:    "tenant-b",
+						Gateway: models.GatewayMetadata{Name: "gateway-b", ExternalURL: "https://b.example.com"},
+					},
+				},
+			})
+		}))
+		defer server.Close()
+
+		_, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiInternalUrl: server.URL,
+		}, logger, nil, token, nil)
+		if err == nil {
+			t.Fatal("expected error when no tenant uses maas-default-gateway")
+		}
+		if !strings.Contains(err.Error(), maasDefaultGatewayName) {
+			t.Fatalf("error %q should mention %q", err, maasDefaultGatewayName)
+		}
+	})
+
+	t.Run("malformed JSON response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("not-json{"))
+		}))
+		defer server.Close()
+
+		_, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiInternalUrl: server.URL,
+		}, logger, nil, token, nil)
+		if err == nil {
+			t.Fatal("expected error for malformed JSON response")
+		}
+	})
+}
+
+// stubForwarder is a ServiceURLForwarder test double that rewrites mapped URLs
+// and records every call.
+type stubForwarder struct {
+	rewrite map[string]string
+	calls   []string
+	err     error
+}
+
+func (f *stubForwarder) ForwardURL(ctx context.Context, rawURL string) (string, error) {
+	f.calls = append(f.calls, rawURL)
+	if f.err != nil {
+		return "", f.err
+	}
+	if to, ok := f.rewrite[rawURL]; ok {
+		return to, nil
+	}
+	return rawURL, nil
+}
+
+func newTenantsJSONServer(t *testing.T) (*httptest.Server, *[]string) {
+	t.Helper()
+	var auths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/tenants" {
+			t.Errorf("path = %q, want /v1/tenants", r.URL.Path)
+		}
+		auths = append(auths, r.Header.Get("Authorization"))
+		_ = json.NewEncoder(w).Encode(models.TenantsResponse{
+			Tenants: []models.TenantInfo{{
+				Name:    "models-as-a-service",
+				Gateway: models.GatewayMetadata{Name: maasDefaultGatewayName, ExternalURL: "https://maas.apps.example.com"},
+			}},
+		})
+	}))
+	t.Cleanup(server.Close)
+	return server, &auths
+}
+
+// selfSignedServiceCert returns a TLS certificate valid for dnsName plus a pool
+// trusting it, so tests can prove the discovery client validates the original
+// Service hostname instead of the forwarded localhost address.
+func selfSignedServiceCert(t *testing.T, dnsName string) (tls.Certificate, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: dnsName},
+		DNSNames:     []string{dnsName},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IsCA:         true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("create certificate: %v", err)
+	}
+	parsed, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatalf("parse certificate: %v", err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(parsed)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, pool
+}
+
+// The tenants discovery URL built from the namespace-based Service form.
+const testTenantsURL = "https://maas-api.test-ns.svc.cluster.local:8443/v1/tenants"
+
+func TestDiscoverMaasApiURLWithToken_PortForward(t *testing.T) {
+	const token = "test-sa-token"
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	t.Run("forwards the maas-api Service URL to a local port-forward", func(t *testing.T) {
+		server, auths := newTenantsJSONServer(t)
+		forwarder := &stubForwarder{rewrite: map[string]string{testTenantsURL: server.URL + "/v1/tenants"}}
+
+		got, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiNamespace: "test-ns",
+		}, logger, nil, token, forwarder)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if want := "https://maas.apps.example.com/maas-api"; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+		if len(forwarder.calls) != 1 || forwarder.calls[0] != testTenantsURL {
+			t.Fatalf("forwarder calls = %v, want exactly [%s]", forwarder.calls, testTenantsURL)
+		}
+		if len(*auths) != 1 || (*auths)[0] != "Bearer "+token {
+			t.Fatalf("Authorization forwarded = %v", *auths)
+		}
+	})
+
+	t.Run("forwarder error fails discovery", func(t *testing.T) {
+		forwarder := &stubForwarder{err: fmt.Errorf("no ready pods")}
+		_, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiNamespace: "test-ns",
+		}, logger, nil, token, forwarder)
+		if err == nil {
+			t.Fatal("expected error when the port-forward cannot be established")
+		}
+		if !strings.Contains(err.Error(), "no ready pods") {
+			t.Fatalf("error %q should mention the forwarder failure", err)
+		}
+	})
+
+	t.Run("MAAS_API_INTERNAL_URL override is not forwarded", func(t *testing.T) {
+		// The route-based override (e.g. https://maas.<domain>/maas-api) must keep
+		// working without a port-forward: ForwardURL leaves non-Service URLs alone.
+		server, _ := newTenantsJSONServer(t)
+		forwarder := &stubForwarder{}
+
+		got, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiInternalUrl: server.URL,
+		}, logger, nil, token, forwarder)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if want := "https://maas.apps.example.com/maas-api"; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+		if len(forwarder.calls) != 1 {
+			t.Fatalf("forwarder calls = %d, want 1", len(forwarder.calls))
+		}
+		if forwarder.calls[0] != server.URL+"/v1/tenants" {
+			t.Fatalf("forwarder called with %q, want the tenants URL unchanged", forwarder.calls[0])
+		}
+	})
+
+	t.Run("forwarded request bypasses the environment proxy", func(t *testing.T) {
+		// An environment proxy cannot resolve *.svc.cluster.local. With the
+		// port-forward active the discovery request targets localhost directly
+		// and must succeed even with a broken proxy.
+		server, _ := newTenantsJSONServer(t)
+		forwarder := &stubForwarder{rewrite: map[string]string{testTenantsURL: server.URL + "/v1/tenants"}}
+
+		t.Setenv("E2E_USE_PROXY_FROM_ENV", "true")
+		t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1") // nothing listens here
+		t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+
+		if _, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiNamespace: "test-ns",
+		}, logger, nil, token, forwarder); err != nil {
+			t.Fatalf("forwarded discovery must not go through the environment proxy: %v", err)
+		}
+	})
+
+	t.Run("forwarded request validates the Service certificate", func(t *testing.T) {
+		// The port-forward points at localhost, but maas-api serves a certificate
+		// for its Service name: TLS must be validated against the original
+		// hostname (ServerName), not the local address.
+		cert, pool := selfSignedServiceCert(t, "maas-api.test-ns.svc.cluster.local")
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(models.TenantsResponse{
+				Tenants: []models.TenantInfo{{
+					Name:    "models-as-a-service",
+					Gateway: models.GatewayMetadata{Name: maasDefaultGatewayName, ExternalURL: "https://maas.apps.example.com"},
+				}},
+			})
+		}))
+		server.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+		server.StartTLS()
+		defer server.Close()
+
+		forwarder := &stubForwarder{rewrite: map[string]string{testTenantsURL: server.URL + "/v1/tenants"}}
+		got, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+			MaasApiNamespace: "test-ns",
+		}, logger, pool, token, forwarder)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if want := "https://maas.apps.example.com/maas-api"; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+}
+
+func TestRestConfigForDiscovery_KubeconfigFallback(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	writeKubeconfig := func(t *testing.T, token string) string {
+		t.Helper()
+		dir := t.TempDir()
+		path := filepath.Join(dir, "config")
+		kubeconfig := fmt.Sprintf(`apiVersion: v1
+kind: Config
+clusters:
+- name: test
+  cluster:
+    server: https://127.0.0.1:6443
+    insecure-skip-tls-verify: true
+contexts:
+- name: test
+  context:
+    cluster: test
+    user: test
+current-context: test
+users:
+- name: test
+  user:
+    token: %s
+`, token)
+		if err := os.WriteFile(path, []byte(kubeconfig), 0o600); err != nil {
+			t.Fatalf("write kubeconfig: %v", err)
+		}
+		return path
+	}
+
+	t.Run("falls back to kubeconfig bearer token", func(t *testing.T) {
+		t.Setenv("KUBECONFIG", writeKubeconfig(t, "runner-oc-session-token"))
+		// In-cluster config is unavailable in tests, so the fallback path runs.
+		cfg, err := restConfigForDiscovery(logger)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if cfg.BearerToken != "runner-oc-session-token" {
+			t.Fatalf("bearer token = %q, want runner-oc-session-token", cfg.BearerToken)
+		}
+	})
+
+	t.Run("errors when kubeconfig has no token", func(t *testing.T) {
+		t.Setenv("KUBECONFIG", writeKubeconfig(t, ""))
+		_, err := restConfigForDiscovery(logger)
+		if err == nil {
+			t.Fatal("expected error when kubeconfig has no bearer token")
+		}
+	})
+
+	t.Run("errors when kubeconfig is missing", func(t *testing.T) {
+		t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "does-not-exist"))
+		_, err := restConfigForDiscovery(logger)
+		if err == nil {
+			t.Fatal("expected error when no kubeconfig is available")
+		}
+	})
+}
+
+// The discovery retry loop calls restConfigForDiscovery on every attempt (every few seconds
+// while degraded, e.g. running locally), so the fallback must be logged once and not on each
+// attempt. Uses a debug-level logger because local runs commonly set LOG_LEVEL=DEBUG.
+func TestRestConfigForDiscovery_LogsFallbackOnce(t *testing.T) {
+	var buf strings.Builder
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config")
+	kubeconfig := `apiVersion: v1
+kind: Config
+clusters:
+- name: test
+  cluster:
+    server: https://127.0.0.1:6443
+    insecure-skip-tls-verify: true
+contexts:
+- name: test
+  context:
+    cluster: test
+    user: test
+current-context: test
+users:
+- name: test
+  user:
+    token: repeated-attempt-token
+`
+	if err := os.WriteFile(path, []byte(kubeconfig), 0o600); err != nil {
+		t.Fatalf("write kubeconfig: %v", err)
+	}
+	t.Setenv("KUBECONFIG", path)
+
+	// Other tests in this package may have already logged the fallback.
+	logKubeconfigFallbackOnce = sync.Once{}
+
+	for i := 0; i < 3; i++ {
+		if _, err := restConfigForDiscovery(logger); err != nil {
+			t.Fatalf("attempt %d: unexpected error: %v", i, err)
+		}
+	}
+
+	if got := strings.Count(buf.String(), "falling back to kubeconfig"); got != 1 {
+		t.Fatalf("fallback logged %d times across 3 attempts, want 1; output: %q", got, buf.String())
+	}
 }
