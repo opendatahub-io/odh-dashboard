@@ -27,7 +27,6 @@ import {
   MaaSGovernanceStatusPopoverViewedProperties,
   convertStringToPopoverViewedStatus,
 } from '~/app/types/event-tracking';
-import { hasInternalModelKind } from '~/app/utilities/subscriptions';
 import InferencePriorityStatusModal from './InferencePriorityStatusModal';
 
 type SubscriptionDetailsSectionProps = {
@@ -46,8 +45,7 @@ const SubscriptionDetailsSection: React.FC<SubscriptionDetailsSectionProps> = ({
   const isInferencePriorityFieldEnabled = useIsAreaAvailable(
     SupportedArea.INFERENCE_PRIORITY_FIELD,
   ).status;
-  const hasInternalModel = hasInternalModelKind(modelRefs);
-  const showInferencePriority = hasInternalModel && isInferencePriorityFieldEnabled;
+  const showInferencePriority = isInferencePriorityFieldEnabled;
   const [showInferencePriorityStatus, setShowInferencePriorityStatus] = React.useState(false);
   return (
     <Stack hasGutter data-testid="subscription-details-section">
