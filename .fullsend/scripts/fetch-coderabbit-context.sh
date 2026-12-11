@@ -241,6 +241,20 @@ run_producer() {
     return 0
   fi
 
+  # A re-review covers only the commits pushed since the previous review, the
+  # way CodeRabbit's own PR review does. pre-review.sh passes the head that
+  # review covered only when it is an ancestor of this head and its CodeRabbit
+  # findings are carried (coderabbit-memory.sh). The server reviews the source
+  # against its merge base with --base, so a base commit on the branch scopes
+  # the review to the commits after it. Otherwise the whole PR is reviewed.
+  local scope_base="${FULLSEND_ADAPTER_SCOPE_BASE:-}" review_base="${base_ref}"
+  if [[ "${scope_base}" =~ ^[0-9a-f]{40}$ && "${scope_base}" != "${head_sha}" ]]; then
+    review_base="${scope_base}"
+    echo "CodeRabbit: reviewing the commits after ${scope_base}"
+  else
+    scope_base=""
+  fi
+
   # Remote review: CodeRabbit's backend reads the branch at head_sha itself.
   # Fork code is never fetched onto this runner, so it cannot reach the API key
   # through a fork-controlled .coderabbit.yaml / .coderabbit.config.ts (CWE-829).
@@ -249,7 +263,7 @@ run_producer() {
   set +e
   timeout 20m "${coderabbit_bin}" review --agent --deep \
     --remote "${repo_slug}" \
-    --base "${base_ref}" \
+    --base "${review_base}" \
     --source-branch "${head_sha}" \
     --api-key "${api_key}" > "${raw}" 2>"${err}"
   exit_code=$?
@@ -274,6 +288,11 @@ run_producer() {
     write_envelope "error" "review-incomplete"
   else
     normalize_stream "${raw}"
+    # coderabbit-memory.sh carries the earlier findings only for a scoped run.
+    if [[ -n "${scope_base}" ]]; then
+      jq --arg base "${scope_base}" '.review.scope_base = $base' "${_OUT}" > "${_OUT}.tmp" \
+        && mv "${_OUT}.tmp" "${_OUT}"
+    fi
   fi
 }
 
@@ -420,6 +439,29 @@ run_self_test() {
   tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -qx -- '--agent'
   tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -qx -- '--deep'
   tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -qx -- '--remote'
+  # A first review compares against the base branch.
+  tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -A1 -x -- '--base' | tail -n 1 | grep -qx main
+  jq -e '.review | has("scope_base") | not' "${_OUT}" >/dev/null
+  # A re-review compares against the head the previous review covered.
+  FULLSEND_ADAPTER_TOKEN='test-token' \
+  FULLSEND_ADAPTER_BIN="${temp_dir}/recording-coderabbit" \
+  FULLSEND_ADAPTER_REPO='opendatahub-io/odh-dashboard' \
+  FULLSEND_ADAPTER_BASE_REF='main' \
+  FULLSEND_ADAPTER_HEAD_SHA="$(printf '0%.0s' {1..40})" \
+  FULLSEND_ADAPTER_SCOPE_BASE="$(printf 'b%.0s' {1..40})" \
+    run_producer >/dev/null
+  tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -A1 -x -- '--base' | tail -n 1 \
+    | grep -qx "$(printf 'b%.0s' {1..40})"
+  jq -e --arg b "$(printf 'b%.0s' {1..40})" '.status == "ok" and .review.scope_base == $b' "${_OUT}" >/dev/null
+  # Anything but a full SHA is ignored.
+  FULLSEND_ADAPTER_TOKEN='test-token' \
+  FULLSEND_ADAPTER_BIN="${temp_dir}/recording-coderabbit" \
+  FULLSEND_ADAPTER_REPO='opendatahub-io/odh-dashboard' \
+  FULLSEND_ADAPTER_BASE_REF='main' \
+  FULLSEND_ADAPTER_HEAD_SHA="$(printf '0%.0s' {1..40})" \
+  FULLSEND_ADAPTER_SCOPE_BASE='main; echo' \
+    run_producer >/dev/null
+  tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -A1 -x -- '--base' | tail -n 1 | grep -qx main
   # The head the previous review covered is not reviewed again.
   rm -f "${temp_dir}/recording-coderabbit.argv"
   FULLSEND_ADAPTER_TOKEN='test-token' \

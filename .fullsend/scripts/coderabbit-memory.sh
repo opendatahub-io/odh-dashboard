@@ -1,39 +1,43 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016 # jq programs are single-quoted on purpose; self-test asserts use a && b || c
-# CodeRabbit re-review memory: a re-review keeps what CodeRabbit already said
-# about code that has not changed, and takes new findings only where the
-# code changed. CodeRabbit's own PR-attached review works this way (it
-# reviews the commits pushed since its last review). Run from Fullsend, the
-# CLI reviews the whole branch from scratch every time and reports a
-# different sample of issues each run, so every push surfaced older issues
-# as new ones.
+# CodeRabbit re-review memory. CodeRabbit's own PR-attached review looks only
+# at the commits pushed since its last review. Run from Fullsend, the CLI
+# reviewed the whole branch on every push and reported a different sample of
+# issues each time, so older issues on untouched code kept arriving as new.
+# A re-review now asks CodeRabbit only about the commits since the previous
+# review (fetch-coderabbit-context.sh, given the base by pre-review.sh), and
+# this script carries the earlier CodeRabbit findings that those commits did
+# not touch, so the comment still lists them.
 #
-# Three steps, all run on the host:
+# Four steps, all run on the host:
 #
-#   capture  pre-review.sh, before the stock script rewrites
-#            PRIOR_REVIEW_FILE: reads the coderabbit-memory marker
-#            post-review.sh wrote into the previous review and writes
-#            .run/coderabbit-prior.json. Only from a prior review whose
-#            author the runner verified, and only for the head it reviewed.
-#   scope    pre-review.sh, after the adapters ran and before their envelopes
-#            are aggregated: rewrites .run/coderabbit.json.
-#              - Same head as the prior review: the prior findings, as they
-#                were (the adapter does not run the CLI again).
-#              - A push that only adds commits: prior findings are kept
-#                unless the code near them changed (their lines are shifted
-#                to the new head); new findings are kept only near the
-#                changed lines.
-#              - A rebase or force push: per file. A file whose change
-#                against the base is identical keeps its prior findings;
-#                a file whose change differs takes this run's findings.
-#   marker   post-review.sh: the marker line recording the CodeRabbit
-#            findings this review posted, for the next run's capture.
+#   capture     pre-review.sh, before the stock script rewrites
+#               PRIOR_REVIEW_FILE: reads the coderabbit-memory marker
+#               post-review.sh wrote into the previous review and writes
+#               .run/coderabbit-prior.json. Only from a prior review whose
+#               author the runner verified, and only for the head it reviewed.
+#   scope-base  pre-review.sh, before the adapters run: prints the head the
+#               previous review covered when this head only adds commits to
+#               it, so CodeRabbit can review just those commits. Prints
+#               nothing otherwise (first review, rebase, force push).
+#   scope       pre-review.sh, after the adapters ran and before their
+#               envelopes are aggregated: rewrites .run/coderabbit.json.
+#                 - Same head as the prior review: the prior findings, as
+#                   they were (the adapter does not run the CLI again).
+#                 - A scoped review: every new finding, plus the prior
+#                   findings whose code did not change (lines shifted to the
+#                   new head). A prior finding near changed code is not
+#                   carried: CodeRabbit reviewed that code again.
+#                 - A full review (no usable prior, or a rebase): this run's
+#                   findings as they are.
+#   marker      post-review.sh: the marker line recording the CodeRabbit
+#               findings this review posted, for the next run's capture.
 #
-# Fails open: without a usable prior review, or when GitHub cannot say what
-# changed, CodeRabbit's full review is used as it is today.
+# Nothing CodeRabbit reports is filtered out. Fails open to the full review.
 #
 # Usage:
 #   coderabbit-memory.sh capture
+#   coderabbit-memory.sh scope-base
 #   coderabbit-memory.sh scope
 #   coderabbit-memory.sh marker <result.json>
 #   coderabbit-memory.sh --self-test
@@ -47,10 +51,9 @@ _MARKER_PREFIX='<!-- fullsend:coderabbit-memory-v1:'
 _MAX_FINDINGS=30
 _MAX_TEXT=800
 _MAX_ENCODED=16000
-# A prior finding whose line is this close to changed code is dropped; a new
-# finding is kept when its line is this close to changed code.
+# A prior finding whose line is this close to changed code is not carried:
+# CodeRabbit reviewed that code again.
 _PRIOR_MARGIN=3
-_FRESH_MARGIN=5
 
 # The shape a memory payload must have. Used on capture (untrusted input from
 # a comment body) and on marker (before it is written).
@@ -114,29 +117,27 @@ prior_sha() {
   jq -r '.head_sha // empty' "${_RUN_DIR}/coderabbit-prior.json" 2>/dev/null || true
 }
 
-# What changed between the prior head and this one, as JSON:
-#   {mode: "incremental", files: [{filename, previous_filename, status, patch}]}
-#   {mode: "file-level", before: {file: change}, now: {file: change}}
-# Fails when GitHub cannot say. Uses GH_TOKEN from the caller.
+# What changed between the prior head and this one, when this head only adds
+# commits to it: {mode: "incremental", files: [{filename, previous_filename,
+# status, patch}]}. Fails otherwise. Uses GH_TOKEN from the caller.
 changes_since() {
-  local repo="$1" base_ref="$2" prior="$3" head="$4" cmp before now
+  local repo="$1" prior="$2" head="$3" cmp
   cmp="$(gh api "repos/${repo}/compare/${prior}...${head}?per_page=100")" || return 1
-  if jq -e '.status == "ahead" and ((.files // []) | length) < 300' <<<"${cmp}" >/dev/null; then
-    jq -c '{mode: "incremental", files: [.files[] | {filename, previous_filename, status, patch}]}' <<<"${cmp}"
-    return 0
-  fi
-  # Rebased or force-pushed: compare each file's change against the base.
-  [[ "${base_ref}" =~ ^[A-Za-z0-9._/-]+$ ]] || return 1
-  before="$(gh api "repos/${repo}/compare/${base_ref}...${prior}?per_page=100")" || return 1
-  now="$(gh api "repos/${repo}/compare/${base_ref}...${head}?per_page=100")" || return 1
-  jq -cn --argjson before "${before}" --argjson now "${now}" '
-    def changes: [(.files // [])[] | {key: .filename,
-      value: ((.patch // ("nopatch:" + (.sha // ""))) | split("\n")
-              | map(select(test("^[-+]") and (test("^(\\+\\+\\+|---) ") | not))) | join("\n"))}]
-      | from_entries;
-    if (($before.files // []) | length) >= 300 or (($now.files // []) | length) >= 300
-    then error("compare truncated")
-    else {mode: "file-level", before: ($before | changes), now: ($now | changes)} end'
+  jq -ce 'if .status == "ahead" and ((.files // []) | length) < 300
+          then {mode: "incremental", files: [.files[] | {filename, previous_filename, status, patch}]}
+          else error("not a fast-forward of the prior head") end' <<<"${cmp}"
+}
+
+# scope-base: REPO, PR_HEAD_SHA, GH_TOKEN. Prints the prior head when this
+# head only adds commits to it and its CodeRabbit findings were captured.
+scope_base() {
+  local prior
+  prior="$(prior_sha)"
+  [[ -n "${prior}" && "${prior}" != "${PR_HEAD_SHA:-}" ]] || return 0
+  [[ "${REPO:-}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && "${PR_HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || return 0
+  changes_since "${REPO}" "${prior}" "${PR_HEAD_SHA}" > "${_RUN_DIR}/coderabbit-changes.json" 2>/dev/null \
+    || { rm -f "${_RUN_DIR}/coderabbit-changes.json"; return 0; }
+  printf '%s\n' "${prior}"
 }
 
 # The scoping itself: envelope + prior memory + changes -> envelope.
@@ -145,19 +146,14 @@ scope_filter='
               | {os: (.[0] | tonumber), ol: ((.[1] // "1") | tonumber),
                  ns: (.[2] | tonumber), nl: ((.[3] // "1") | tonumber)}];
   def near($start; $len; $margin): . >= ($start - $margin) and . <= ($start + ([$len, 1] | max) + $margin);
-  def lineno: if . == null then null else (tostring | tonumber? // null) end;
   def sev_rank: {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}[.] // 5;
-  # A new high or critical finding is kept wherever it is: the first review
-  # missing a serious bug is no reason to keep it hidden.
-  def serious: .severity | IN("high", "critical");
   def as_row: {severity, category: "coderabbit", file, description, actionable: true}
     + (if .line == null then {} else {line: (.line | tostring)} end)
     + (if .remediation == null then {} else {remediation} end);
   ($prior.findings) as $pf
   | (.findings // []) as $fresh
-  | (if $changes.mode == "same-head" then
-       {carried: $pf, kept: [$fresh[] | select(serious)], dropped_fresh: [$fresh[] | select(serious | not)], dropped_prior: []}
-     elif $changes.mode == "incremental" then
+  | (if $changes.mode == "same-head" then $pf
+     else
        ($changes.files) as $files
        | ([$files[] | .filename] + [$files[] | .previous_filename // empty]) as $touched
        | def file_of($name): first($files[] | select(.filename == $name)) // null;
@@ -175,36 +171,18 @@ scope_filter='
                      end
                  end
              end;
-         def keep_fresh:
-           . as $f | ($f.line | lineno) as $ln
-           | (file_of($f.file)) as $c
-           | if serious then true
-             elif $c == null then false
-             elif $c.patch == null or $ln == null then true
-             else any(($c | hunks)[]; . as $k | $ln | near($k.ns; $k.nl; $mfresh)) end;
-       {carried: [$pf[] | carry_prior],
-        kept: [$fresh[] | select(keep_fresh)],
-        dropped_fresh: [$fresh[] | select(keep_fresh | not)],
-        dropped_prior: [$pf[] | select([carry_prior] | length == 0)]}
-     else
-       def same($file): ($changes.before[$file] != null) and $changes.before[$file] == $changes.now[$file];
-       {carried: [$pf[] | select(same(.file))],
-        kept: [$fresh[] | select(serious or (same(.file) | not))],
-        dropped_fresh: [$fresh[] | select(same(.file) and (serious | not))],
-        dropped_prior: [$pf[] | select(same(.file) | not)]}
-     end) as $s
-  | .findings = ([($s.carried[] | as_row), $s.kept[]]
+       [$pf[] | carry_prior]
+     end) as $carried
+  | .findings = ([($carried[] | as_row), $fresh[]]
                  | to_entries | sort_by([(.value.severity | sev_rank), .key]) | map(.value) | .[0:50])
   | .review = ((.review // {}) + {memory: {
       prior_head_sha: $prior.head_sha,
       mode: $changes.mode,
-      carried_from_prior: ($s.carried | length),
-      prior_dropped_code_changed: ($s.dropped_prior | length),
-      new_kept_on_changed_code: ($s.kept | length),
-      new_dropped_on_unchanged_code: ($s.dropped_fresh | length),
-      new_dropped: [$s.dropped_fresh[] | {severity, file, line, description: (.description | .[0:300])}]}})'
+      carried_from_prior: ($carried | length),
+      prior_not_carried_code_changed: (($pf | length) - ($carried | length)),
+      new_findings: ($fresh | length)}})'
 
-# scope: REPO, PR_BASE_REF, PR_HEAD_SHA, GH_TOKEN.
+# scope: PR_HEAD_SHA, and .run/coderabbit-changes.json from scope-base.
 scope() {
   local envelope="${_RUN_DIR}/coderabbit.json" memory="${_RUN_DIR}/coderabbit-prior.json"
   local prior changes tmp
@@ -216,20 +194,23 @@ scope() {
   prior="$(prior_sha)"
   if [[ "${prior}" == "${PR_HEAD_SHA:-}" ]]; then
     changes='{"mode":"same-head"}'
-  elif [[ ! "${REPO:-}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ || ! "${PR_HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]] \
-      || ! changes="$(changes_since "${REPO}" "${PR_BASE_REF:-}" "${prior}" "${PR_HEAD_SHA}")"; then
-    echo "::warning::CodeRabbit memory: could not tell what changed since ${prior}; full CodeRabbit review"
+  elif jq -e --arg prior "${prior}" '.review.scope_base == $prior' "${envelope}" >/dev/null 2>&1 \
+      && changes="$(jq -ce '.mode == "incremental" and (.files | type == "array")' \
+                    "${_RUN_DIR}/coderabbit-changes.json" >/dev/null 2>&1 \
+                    && cat "${_RUN_DIR}/coderabbit-changes.json")"; then
+    :
+  else
+    echo "CodeRabbit memory: full CodeRabbit review this run; nothing carried"
     return 0
   fi
   tmp="$(mktemp)"
-  if jq --slurpfile prior "${memory}" --argjson changes "${changes}" \
-      --argjson mprior "${_PRIOR_MARGIN}" --argjson mfresh "${_FRESH_MARGIN}" \
+  if jq --slurpfile prior "${memory}" --argjson changes "${changes}" --argjson mprior "${_PRIOR_MARGIN}" \
       '$prior[0] as $prior | '"${scope_filter}" "${envelope}" > "${tmp}"; then
     mv "${tmp}" "${envelope}"
-    echo "CodeRabbit memory: $(jq -c '.review.memory | del(.new_dropped)' "${envelope}")"
+    echo "CodeRabbit memory: $(jq -c '.review.memory' "${envelope}")"
   else
     rm -f "${tmp}"
-    echo "::warning::CodeRabbit memory could not be applied; full CodeRabbit review"
+    echo "::warning::CodeRabbit memory could not be applied; CodeRabbit's findings this run are used as they are"
   fi
 }
 
@@ -312,61 +293,55 @@ run_self_test() {
   PRIOR_REVIEW_FILE="${t}/bad.md" PRIOR_REVIEW_PROVENANCE=bot-verified PRIOR_REVIEW_SHA="${prior}" capture >/dev/null 2>&1
   [[ -z "$(prior_sha)" ]] && ok "capture rejects an invalid payload" || no "capture rejects an invalid payload"
 
-  # scope, same head: the prior findings as they were; this run's are unused.
+  # scope, same head: the prior findings as they were (the CLI did not run).
   PRIOR_REVIEW_FILE="${t}/prior.md" PRIOR_REVIEW_PROVENANCE=bot-verified PRIOR_REVIEW_SHA="${prior}" capture >/dev/null
-  env='{"id":"coderabbit","dimension":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","review":{},"findings":[{"severity":"medium","category":"coderabbit","file":"z.ts","line":"1","description":"A new sample on the same code.","actionable":true}]}'
-  printf '%s' "${env}" > "${_RUN_DIR}/coderabbit.json"
+  printf '%s' '{"id":"coderabbit","dimension":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","review":{"outcome":"reused-prior-review"},"findings":[]}' > "${_RUN_DIR}/coderabbit.json"
   PR_HEAD_SHA="${prior}" scope >/dev/null
-  jq -e '([.findings[] | [.file, .line]] == [["a.ts", "10"], ["b.ts", "4"]])
-         and .review.memory.mode == "same-head" and .review.memory.new_dropped_on_unchanged_code == 1' \
+  jq -e '([.findings[] | [.file, .line]] == [["a.ts", "10"], ["b.ts", "4"]]) and .review.memory.mode == "same-head"' \
     "${_RUN_DIR}/coderabbit.json" >/dev/null && ok "same head keeps the prior findings" || no "same head keeps the prior findings"
 
-  # scope, added commits: a.ts changed at lines 3-4 (two lines added above
-  # line 10, so its finding moves to 12) and at 40; b.ts changed at line 4,
-  # so its finding is dropped; c.ts is untouched.
-  changes_since() {
-    jq -cn '{mode: "incremental", files: [
-      {filename: "a.ts", status: "modified", patch: "@@ -3,0 +3,2 @@\n+x\n+y\n@@ -38,1 +40,1 @@\n-a\n+b"},
-      {filename: "b.ts", status: "modified", patch: "@@ -4,1 +4,1 @@\n-a\n+b"}]}'
-  }
-  printf '%s' '{"id":"coderabbit","dimension":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","review":{},"findings":[
-    {"severity":"low","category":"coderabbit","file":"a.ts","line":"41","description":"Near the change at 40.","actionable":true},
-    {"severity":"medium","category":"coderabbit","file":"a.ts","line":"80","description":"Old code, new sample.","actionable":true},
-    {"severity":"medium","category":"coderabbit","file":"c.ts","line":"5","description":"Untouched file, new sample.","actionable":true},
-    {"severity":"low","category":"coderabbit","file":"b.ts","description":"No line on a changed file.","actionable":true},
-    {"severity":"high","category":"coderabbit","file":"c.ts","line":"9","description":"A serious bug the first review missed.","actionable":true}]}' > "${_RUN_DIR}/coderabbit.json"
-  REPO=o/r PR_BASE_REF=main PR_HEAD_SHA="${head}" scope >/dev/null
+  # scope-base: only when this head adds commits to the captured head.
+  gh() { printf '%s' "${GH_STUB}"; }
+  GH_STUB='{"status":"ahead","files":[{"filename":"a.ts","status":"modified","patch":"@@ -3,0 +3,2 @@\n+x\n+y\n@@ -38,1 +40,1 @@\n-a\n+b"},{"filename":"b.ts","status":"modified","patch":"@@ -4,1 +4,1 @@\n-a\n+b"}]}'
+  [[ "$(REPO=o/r PR_HEAD_SHA="${head}" scope_base)" == "${prior}" ]] && ok "scope-base: a push that adds commits is scoped" \
+    || no "scope-base: a push that adds commits is scoped"
+  GH_STUB='{"status":"diverged","files":[]}'
+  [[ -z "$(REPO=o/r PR_HEAD_SHA="${head}" scope_base)" && ! -e "${_RUN_DIR}/coderabbit-changes.json" ]] \
+    && ok "scope-base: a rebase is a full review" || no "scope-base: a rebase is a full review"
+  [[ -z "$(REPO=o/r PR_HEAD_SHA="${prior}" scope_base)" ]] && ok "scope-base: none on the same head" \
+    || no "scope-base: none on the same head"
+  GH_STUB='{"status":"ahead","files":[{"filename":"a.ts","status":"modified","patch":"@@ -3,0 +3,2 @@\n+x\n+y\n@@ -38,1 +40,1 @@\n-a\n+b"},{"filename":"b.ts","status":"modified","patch":"@@ -4,1 +4,1 @@\n-a\n+b"}]}'
+  REPO=o/r PR_HEAD_SHA="${head}" scope_base >/dev/null
+
+  # scope, scoped review: a.ts changed at lines 3-4 (two lines added above
+  # line 10, so its finding moves to 12) and at 40; b.ts changed at line 4, so
+  # its finding is not carried. Every new finding is kept.
+  printf '%s' '{"id":"coderabbit","dimension":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","review":{"scope_base":"'"${prior}"'"},"findings":[
+    {"severity":"low","category":"coderabbit","file":"a.ts","line":"41","description":"On the change at 40.","actionable":true},
+    {"severity":"medium","category":"coderabbit","file":"b.ts","line":"4","description":"On the change at 4.","actionable":true}]}' > "${_RUN_DIR}/coderabbit.json"
+  PR_HEAD_SHA="${head}" scope >/dev/null
   jq -e '([.findings[] | [.file, .line, .description]] == [
-            ["c.ts", "9", "A serious bug the first review missed."],
             ["a.ts", "12", "Guard the empty list."],
-            ["a.ts", "41", "Near the change at 40."],
-            ["b.ts", null, "No line on a changed file."]])
+            ["b.ts", "4", "On the change at 4."],
+            ["a.ts", "41", "On the change at 40."]])
          and .review.memory.mode == "incremental"
-         and .review.memory.prior_dropped_code_changed == 1
-         and .review.memory.new_dropped_on_unchanged_code == 2' \
-    "${_RUN_DIR}/coderabbit.json" >/dev/null && ok "added commits: prior kept and shifted, new kept near changes or when serious" \
-    || { no "added commits: prior kept and shifted, new kept near changes or when serious"; jq . "${_RUN_DIR}/coderabbit.json" >&2; }
+         and .review.memory.carried_from_prior == 1
+         and .review.memory.prior_not_carried_code_changed == 1
+         and .review.memory.new_findings == 2' \
+    "${_RUN_DIR}/coderabbit.json" >/dev/null && ok "scoped review: prior carried and shifted, every new finding kept" \
+    || { no "scoped review: prior carried and shifted, every new finding kept"; jq . "${_RUN_DIR}/coderabbit.json" >&2; }
 
-  # scope, rebase: a.ts's change against the base is identical (keeps the
-  # prior finding), b.ts's differs (takes this run's).
-  changes_since() { jq -cn '{mode: "file-level", before: {"a.ts": "+x", "b.ts": "+y"}, now: {"a.ts": "+x", "b.ts": "+z"}}'; }
-  printf '%s' '{"id":"coderabbit","dimension":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","review":{},"findings":[
-    {"severity":"medium","category":"coderabbit","file":"a.ts","line":"30","description":"New sample on an unchanged file.","actionable":true},
-    {"severity":"medium","category":"coderabbit","file":"b.ts","line":"9","description":"On the changed file.","actionable":true}]}' > "${_RUN_DIR}/coderabbit.json"
-  REPO=o/r PR_BASE_REF=main PR_HEAD_SHA="${head}" scope >/dev/null
-  jq -e '([.findings[] | [.file, .line]] == [["a.ts", "10"], ["b.ts", "9"]]) and .review.memory.mode == "file-level"' \
-    "${_RUN_DIR}/coderabbit.json" >/dev/null && ok "rebase: per-file memory" || no "rebase: per-file memory"
-
-  # Fails open: GitHub cannot say what changed, or CodeRabbit failed.
-  changes_since() { return 1; }
+  # A full review (not scoped to the prior head) is used as it is.
+  env='{"id":"coderabbit","dimension":"coderabbit","kind":"cli-adapter","output":"findings","status":"ok","review":{},"findings":[{"severity":"medium","category":"coderabbit","file":"z.ts","line":"1","description":"From a full review.","actionable":true}]}'
   printf '%s' "${env}" > "${_RUN_DIR}/coderabbit.json"
-  REPO=o/r PR_BASE_REF=main PR_HEAD_SHA="${head}" scope >/dev/null 2>&1
+  PR_HEAD_SHA="${head}" scope >/dev/null
   jq -e '(.findings | length == 1) and (.review | has("memory") | not)' "${_RUN_DIR}/coderabbit.json" >/dev/null \
-    && ok "fails open to the full review" || no "fails open to the full review"
+    && ok "a full review is used as it is" || no "a full review is used as it is"
   printf '%s' '{"id":"coderabbit","status":"error","reason":"review-failed","findings":[]}' > "${_RUN_DIR}/coderabbit.json"
   PR_HEAD_SHA="${prior}" scope >/dev/null
   jq -e '.status == "error" and (.findings | length == 0)' "${_RUN_DIR}/coderabbit.json" >/dev/null \
     && ok "a failed CodeRabbit run stays failed" || no "a failed CodeRabbit run stays failed"
+  unset -f gh
 
   [[ "${fail}" -eq 0 ]] || return 1
   echo "PASS CodeRabbit re-review memory"
@@ -374,8 +349,9 @@ run_self_test() {
 
 case "${1:-}" in
   capture) capture ;;
+  scope-base) scope_base ;;
   scope) scope ;;
   marker) marker "${2:?result file}" ;;
   --self-test) run_self_test ;;
-  *) echo "usage: $0 capture|scope|marker <result.json>|--self-test" >&2; exit 2 ;;
+  *) echo "usage: $0 capture|scope-base|scope|marker <result.json>|--self-test" >&2; exit 2 ;;
 esac

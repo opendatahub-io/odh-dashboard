@@ -68,7 +68,8 @@ flowchart TD
 | [`scripts/pre-review.sh`](scripts/pre-review.sh) | A harness has one `pre_script` and an overlay's replaces the base's, so the wrapper runs the stock script itself and then the adapters. |
 | [`scripts/stock/`](scripts/stock/README.md) | Byte-identical copy of the stock pre-script and the stock finding category enum, pinned by `SHA256SUMS`. The wrapper refuses to run when a file does not match. |
 | `scripts/fetch-jira-context.sh`, `scripts/fetch-coderabbit-context.sh`, `scripts/setup-coderabbit-cli.sh`, `scripts/fetch-pr-images.sh`, `scripts/fetch_pr_images.py` | Host adapters. They use credentials that must not reach the sandbox. |
-| [`scripts/coderabbit-memory.sh`](scripts/coderabbit-memory.sh) | Keeps CodeRabbit's earlier findings on unchanged code across re-reviews, and writes the marker that records them. |
+| [`scripts/coderabbit-memory.sh`](scripts/coderabbit-memory.sh) | Scopes CodeRabbit re-reviews to the commits since the previous review, carries its earlier findings on unchanged code, and writes the marker that records them. |
+| [`scripts/ledger-changed-code.sh`](scripts/ledger-changed-code.sh) | Records earlier findings on code a push changed as `resolved_by_change` before the re-review starts; the changed code is reviewed again. |
 | [`scripts/post-review.sh`](scripts/post-review.sh) | The single sticky comment, the policy-driven verdict, checks, product ask and signals. The stock result has no place for these. |
 | [`dimensions.json`](dimensions.json) | Host-side registry: labels, output kinds, finding categories and the adapter rows. It does not drive dispatch. |
 | [`rating-policy.json`](rating-policy.json) | Blocking severities, refuse-approve levels, confidence cap and product-ask floor. |
@@ -417,17 +418,28 @@ GitHub.
   [`personas/README.md`](personas/README.md)).
 - **CodeRabbit memory.** [`coderabbit-memory.sh`](scripts/coderabbit-memory.sh)
   makes a re-review behave like CodeRabbit's own PR review, which looks only
-  at the commits pushed since its last review. The CLI reviews the whole
-  branch every run and samples different issues each time, so without this
-  every push reported older issues on untouched code as new. From the
-  previous review's CodeRabbit marker (verified author, same head), a
-  re-review keeps the earlier findings on code that has not changed, and
-  takes CodeRabbit's new findings only near the lines that changed, or
-  anywhere when they are high or critical. On the
-  same head the CLI does not run again. After a rebase it works per file.
-  When GitHub cannot say what changed, or there is no usable marker, the full
-  CodeRabbit review is used. Envelope `review.memory` records what was
-  carried and what was dropped.
+  at the commits pushed since its last review. Reviewing the whole branch on
+  every run, the CLI sampled different issues each time, so every push
+  reported older issues on untouched code as new. When the previous review's
+  CodeRabbit marker is usable (verified author, same head) and this head only
+  adds commits to that head, the adapter passes that head as `--base`: the
+  server reviews from the merge base, so only the new commits are reviewed.
+  The earlier CodeRabbit findings on code those commits did not touch are
+  carried, with their lines shifted; every new finding is shown. On the same
+  head the CLI does not run again. After a rebase or force push, or without
+  a usable marker, CodeRabbit reviews the whole PR. Envelope `review.memory`
+  records what was carried; `review.scope_base` records the base of a scoped
+  run.
+- **Prior findings on changed code.**
+  [`ledger-changed-code.sh`](scripts/ledger-changed-code.sh) runs after the
+  stock pre-script validated the findings ledger. An open finding within
+  three lines of code the push changed, or in a file it removed or renamed,
+  is recorded as `resolved_by_change`; the changed code is reviewed again in
+  the same run, so a problem that is still there is raised again. Without
+  this the reviewer had to decide whether an old finding survived in code it
+  had not seen, and failed the review (`ambiguous-findings`) when it could
+  not tell. Only for a push that adds commits to the previously reviewed
+  head.
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
   GitHub-hosted images referenced by the PR body and stages `pr-images.json`
   and `pr-images.tar.gz` for `test-impact-review`. PR issue comments are not
