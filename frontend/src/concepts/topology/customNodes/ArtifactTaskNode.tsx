@@ -148,6 +148,7 @@ const ArtifactTaskNodeInner: React.FC<ArtifactTaskNodeInnerProps> = observer(
             status={data?.runStatus}
             scaleNode
             {...rest}
+            tabIndex={-1}
           >
             {whenDecorator}
           </TaskNode>

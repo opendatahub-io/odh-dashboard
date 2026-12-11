@@ -808,8 +808,8 @@ describe('Pipeline topology', () => {
         mockGroupedVersion.pipeline_version_id,
       );
 
-      pipelineDetails.findGroupActionIcon('for-loop-2').click();
-      pipelineDetails.findGroupToggle('for-loop-2').should('have.attr', 'aria-expanded', 'true');
+      pipelineDetails.findGroupToggle('for-loop-2').focus();
+      cy.press(Cypress.Keyboard.Keys.ENTER);
       pipelineDetails.findGroupLabelText('for-loop-2').click();
       pipelineDetails.findDrawerTaskTitle().should('exist');
       pipelineDetails.findDrawerCloseButton().click();
@@ -1030,8 +1030,10 @@ describe('Pipeline topology', () => {
 
       pipelineRunDetails.findArtifactIcon('iris_dataset (Type: Dataset)').should('exist');
       pipelineRunDetails.findTaskButton('iris_dataset (Type: Dataset)').focus();
+      pipelineRunDetails.findSvgTabStops().should('not.exist');
       pipelineRunDetails.findArtifactIcon('iris_dataset (Type: Dataset)').should('not.exist');
       pipelineRunDetails.findArtifactVisual('iris_dataset (Type: Dataset)').trigger('mouseenter');
+      pipelineRunDetails.findSvgTabStops().should('not.exist');
       pipelineRunDetails.findArtifactIcon('iris_dataset (Type: Dataset)').should('not.exist');
       pipelineRunDetails.findTaskButton('iris_dataset (Type: Dataset)').should('be.focused');
     });
