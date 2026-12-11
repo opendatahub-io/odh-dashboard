@@ -1,5 +1,9 @@
 import { Button, Flex, FlexItem } from '@patternfly/react-core';
 import { NoProjects } from '@odh-dashboard/autox-core/ui/components/feature';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { ApplicationsPage } from 'mod-arch-shared';
 import React from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -10,15 +14,25 @@ import AutomlExperiments, {
 import InvalidProject from '~/app/components/empty-states/InvalidProject';
 import emptyStateImage from '~/app/bgimages/empty-state.svg';
 import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
+import { usePreferredNamespaceRedirect } from '~/app/hooks/usePreferredNamespaceRedirect';
 import { automlConfigurePathname, automlExperimentsPathname } from '~/app/utilities/routes';
 
 const NoProjectsIcon = () => <img src={emptyStateImage} alt="AutoML Infrastructure" />;
 
+const LegacyProjectRedirect: React.FC = () => {
+  usePreferredNamespaceRedirect();
+  return null;
+};
+
 function AutomlExperimentsPage(): React.JSX.Element {
   const navigate = useNavigate();
   const { namespace } = useParams();
+  const { status } = useWorkingProject();
   const { namespaces, namespacesLoaded, namespacesLoadError } =
     useNamespaceSelectorWithPersistence();
+
+  // Standalone keeps the legacy redirect; the host owns bare-route selection.
+  const isStandaloneMode = status === WorkingProjectStatusValue.ProviderAbsent;
 
   const noNamespaces = namespacesLoaded && namespaces.length === 0;
   const invalidNamespace =
@@ -72,6 +86,7 @@ function AutomlExperimentsPage(): React.JSX.Element {
 
   return (
     <>
+      {isStandaloneMode ? <LegacyProjectRedirect /> : null}
       <ApplicationsPage
         title={<AutomlHeader />}
         headerContent={headerContent}

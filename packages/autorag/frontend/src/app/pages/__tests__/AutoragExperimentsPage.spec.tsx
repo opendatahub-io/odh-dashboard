@@ -8,6 +8,7 @@ import {
   useWorkingProject,
   WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { usePreferredNamespaceRedirect } from '~/app/hooks/usePreferredNamespaceRedirect';
 import AutoragExperimentsPage from '~/app/pages/AutoragExperimentsPage';
 
 jest.mock('@patternfly/react-core', () => {
@@ -19,6 +20,10 @@ jest.mock('@patternfly/react-core', () => {
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
   useWorkingProject: jest.fn(),
+}));
+
+jest.mock('~/app/hooks/usePreferredNamespaceRedirect', () => ({
+  usePreferredNamespaceRedirect: jest.fn(),
 }));
 
 let mockListStatusReport: { loaded: boolean; hasExperiments: boolean } = {
@@ -246,5 +251,29 @@ describe('AutoragExperimentsPage', () => {
     mockListStatusReport = { loaded: true, hasExperiments: true };
     rerender(uiAtPath('/experiments/other-ns'));
     expect(screen.getByTestId('autorag-header-create-run-button')).toBeInTheDocument();
+  });
+
+  it('keeps the legacy project redirect and page content in standalone mode', () => {
+    mockListStatusReport = { loaded: true, hasExperiments: false };
+    jest.mocked(useWorkingProject).mockReturnValue({
+      status: WorkingProjectStatusValue.ProviderAbsent,
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
+    });
+    mockUseNamespaceSelector.mockReturnValue(defaultNamespaceSelector);
+
+    renderPage('/experiments/test-ns');
+
+    expect(screen.getByTestId('mock-autorag-experiments')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No projects' })).not.toBeInTheDocument();
+    expect(usePreferredNamespaceRedirect).toHaveBeenCalled();
+  });
+
+  it('leaves the legacy project redirect to the host when projects come from the host', () => {
+    renderPage('/experiments/test-ns');
+
+    expect(screen.getByTestId('mock-autorag-experiments')).toBeInTheDocument();
+    expect(usePreferredNamespaceRedirect).not.toHaveBeenCalled();
   });
 });

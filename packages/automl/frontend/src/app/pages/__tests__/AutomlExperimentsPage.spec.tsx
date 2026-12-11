@@ -2,6 +2,7 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { usePreferredNamespaceRedirect } from '~/app/hooks/usePreferredNamespaceRedirect';
 import AutomlExperimentsPage from '~/app/pages/AutomlExperimentsPage';
 
 let mockListStatusReport: { loaded: boolean; hasExperiments: boolean } = {
@@ -29,6 +30,10 @@ jest.mock('~/app/components/experiments/AutomlExperiments', () => {
 
 // The unified selector derives projects from WorkingProjectContext; the legacy hook only
 // supplies the remaining fields, so it intentionally reports no namespaces here.
+jest.mock('~/app/hooks/usePreferredNamespaceRedirect', () => ({
+  usePreferredNamespaceRedirect: jest.fn(),
+}));
+
 const mockUseNamespaceSelector = jest.fn();
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
@@ -94,6 +99,13 @@ const noProjectsWorkingProject = {
   activeProject: null,
   selectProject: jest.fn(),
   status: 'empty-list',
+};
+
+const standaloneWorkingProject = {
+  projects: [],
+  activeProject: null,
+  selectProject: jest.fn(),
+  status: 'provider-absent',
 };
 
 function uiAtPath(initialPath: string) {
@@ -184,5 +196,29 @@ describe('AutomlExperimentsPage', () => {
     mockListStatusReport = { loaded: true, hasExperiments: true };
     rerender(uiAtPath('/experiments/other-ns'));
     expect(screen.getByTestId('automl-header-create-experiment-button')).toBeInTheDocument();
+  });
+
+  it('keeps the legacy project redirect and page content in standalone mode', () => {
+    mockListStatusReport = { loaded: true, hasExperiments: false };
+    mockUseWorkingProject.mockReturnValue(standaloneWorkingProject);
+    mockUseNamespaceSelector.mockReturnValue({
+      namespaces: [{ name: 'test-ns', displayName: 'test-ns' }],
+      namespacesLoaded: true,
+      namespacesLoadError: undefined,
+      updatePreferredNamespace: jest.fn(),
+    });
+
+    renderPage('/experiments/test-ns');
+
+    expect(screen.getByTestId('mock-automl-experiments')).toBeInTheDocument();
+    expect(screen.queryByText('No projects')).not.toBeInTheDocument();
+    expect(usePreferredNamespaceRedirect).toHaveBeenCalled();
+  });
+
+  it('leaves the legacy project redirect to the host when projects come from the host', () => {
+    renderPage('/experiments/test-ns');
+
+    expect(screen.getByTestId('mock-automl-experiments')).toBeInTheDocument();
+    expect(usePreferredNamespaceRedirect).not.toHaveBeenCalled();
   });
 });

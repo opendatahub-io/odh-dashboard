@@ -2,6 +2,7 @@ import * as React from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
 import GenAiCoreLoader from '~/app/GenAiCoreLoader';
 
@@ -9,16 +10,26 @@ jest.mock('~/app/hooks/useNamespaceSelectorWithPersistence', () => ({
   useNamespaceSelectorWithPersistence: jest.fn(),
 }));
 
-jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
-  useWorkingProject: jest.fn(),
-  WorkingProjectStatusValue: {
-    Loading: 'loading',
-    ProjectSourceError: 'project-source-error',
-    NoProjectSelected: 'no-project-selected',
-  },
-  requiresWorkingProjectSelection: (status: string) =>
-    ['loading', 'project-source-error', 'no-project-selected'].includes(status),
-}));
+// Keep the real route-sync behavior for the existing tests, but expose the call arguments.
+jest.mock('@odh-dashboard/plugin-core/routing', () => {
+  const actual = jest.requireActual<typeof import('@odh-dashboard/plugin-core/routing')>(
+    '@odh-dashboard/plugin-core/routing',
+  );
+  return {
+    ...actual,
+    useWorkingProjectRouteSync: jest.fn(actual.useWorkingProjectRouteSync),
+  };
+});
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => {
+  const actual = jest.requireActual<
+    typeof import('@odh-dashboard/ui-core/context/WorkingProjectContext')
+  >('@odh-dashboard/ui-core/context/WorkingProjectContext');
+  return {
+    ...actual,
+    useWorkingProject: jest.fn(),
+  };
+});
 
 jest.mock('mod-arch-shared', () => ({
   ApplicationsPage: function ApplicationsPageMock({
@@ -69,6 +80,7 @@ jest.mock('../GenAiCoreNoProjects', () => ({
 
 const mockUseNamespaceSelectorWithPersistence = jest.mocked(useNamespaceSelectorWithPersistence);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
+const mockUseWorkingProjectRouteSync = jest.mocked(useWorkingProjectRouteSync);
 type NamespaceSelectorReturn = ReturnType<typeof useNamespaceSelectorWithPersistence>;
 
 const mockNamespaceSelectorReturn = (namespacesLoaded: boolean): NamespaceSelectorReturn => ({
@@ -99,6 +111,26 @@ const renderLoader = () =>
               allowNoProjects
               title="AI asset endpoints"
               getInvalidRedirectPath={(namespace) => `/assets/${namespace}`}
+            />
+          }
+        >
+          <Route index element={<div>AI Assets content</div>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+
+const renderNamespaceLoader = (namespace: string) =>
+  render(
+    <MemoryRouter initialEntries={[`/assets/${namespace}`]}>
+      <Routes>
+        <Route
+          path="/assets/:namespace"
+          element={
+            <GenAiCoreLoader
+              allowNoProjects
+              title="AI asset endpoints"
+              getInvalidRedirectPath={(projectName) => `/assets/${projectName}`}
             />
           }
         >
@@ -191,6 +223,7 @@ describe('GenAiCoreLoader', () => {
     mockUseNamespaceSelectorWithPersistence.mockReturnValue({
       ...mockNamespaceSelectorReturn(true),
       namespaces: [{ name: 'project-a' }, { name: 'project-b' }],
+      preferredNamespace: { name: 'project-a' },
     });
     mockUseWorkingProject.mockReturnValue({
       status: 'listed',
@@ -393,6 +426,87 @@ describe('GenAiCoreLoader', () => {
 
       expect(screen.queryByText('Playground content')).not.toBeInTheDocument();
       expect(selectProject).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('standalone mode without a working project provider', () => {
+    const standaloneWorkingProject = {
+      status: 'provider-absent' as const,
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
+    };
+
+    const expectRouteSyncEnabled = (expected: boolean) => {
+      expect(mockUseWorkingProjectRouteSync).toHaveBeenCalled();
+      mockUseWorkingProjectRouteSync.mock.calls.forEach(([options]) => {
+        expect(options.enabled).toBe(expected);
+      });
+    };
+
+    it('should resolve the route project from namespaces instead of the empty working project list', () => {
+      mockUseNamespaceSelectorWithPersistence.mockReturnValue(
+        namespaceSelectorReturn({ namespaces: [{ name: 'ns-a' }] }),
+      );
+      mockUseWorkingProject.mockReturnValue(standaloneWorkingProject);
+
+      renderNamespaceLoader('ns-a');
+
+      expect(screen.getByText('AI Assets content')).toBeInTheDocument();
+    });
+
+    it('should disable the working project route sync in standalone mode', () => {
+      mockUseNamespaceSelectorWithPersistence.mockReturnValue(
+        namespaceSelectorReturn({ namespaces: [{ name: 'ns-a' }] }),
+      );
+      mockUseWorkingProject.mockReturnValue(standaloneWorkingProject);
+
+      renderNamespaceLoader('ns-a');
+
+      expectRouteSyncEnabled(false);
+    });
+
+    it('should keep the working project route sync enabled in hosted mode', () => {
+      mockUseNamespaceSelectorWithPersistence.mockReturnValue(
+        namespaceSelectorReturn({ namespaces: [{ name: 'ns-a' }] }),
+      );
+      mockUseWorkingProject.mockReturnValue({
+        status: 'listed',
+        projects: [{ name: 'ns-a' }],
+        activeProject: { name: 'ns-a' },
+        selectProject: jest.fn(),
+      });
+
+      renderNamespaceLoader('ns-a');
+
+      expectRouteSyncEnabled(true);
+    });
+
+    it('should redirect a bare route to the preferred namespace', () => {
+      mockUseNamespaceSelectorWithPersistence.mockReturnValue(
+        namespaceSelectorReturn({
+          namespaces: [{ name: 'ns-a' }, { name: 'ns-b' }],
+          preferredNamespace: { name: 'ns-b' },
+        }),
+      );
+      mockUseWorkingProject.mockReturnValue(standaloneWorkingProject);
+
+      renderProjectRedirectLoader();
+
+      expect(screen.getByTestId('location')).toHaveAttribute('data-pathname', '/playground/ns-b');
+    });
+
+    it('should redirect a bare route to the first namespace when there is no preference', () => {
+      mockUseNamespaceSelectorWithPersistence.mockReturnValue(
+        namespaceSelectorReturn({
+          namespaces: [{ name: 'ns-a' }, { name: 'ns-b' }],
+        }),
+      );
+      mockUseWorkingProject.mockReturnValue(standaloneWorkingProject);
+
+      renderProjectRedirectLoader();
+
+      expect(screen.getByTestId('location')).toHaveAttribute('data-pathname', '/playground/ns-a');
     });
   });
 

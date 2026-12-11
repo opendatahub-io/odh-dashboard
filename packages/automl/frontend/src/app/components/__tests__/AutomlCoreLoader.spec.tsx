@@ -146,4 +146,22 @@ describe('AutomlCoreLoader', () => {
     expect(screen.getByTestId('applications-page')).toHaveAttribute('data-loaded', 'true');
     expect(screen.queryByText('experiments content')).not.toBeInTheDocument();
   });
+
+  it('should let the page own the bare route in standalone mode', () => {
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: null,
+      projects: [],
+      selectProject: jest.fn(),
+      registerProjectRouteSync: jest.fn(),
+      status: WorkingProjectStatusValue.ProviderAbsent,
+    });
+
+    renderRoute('/develop-train/automl/experiments');
+
+    expect(screen.getByText('experiments content')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/develop-train/automl/experiments');
+    expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: false }),
+    );
+  });
 });

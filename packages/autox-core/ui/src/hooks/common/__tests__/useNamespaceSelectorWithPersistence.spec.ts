@@ -15,7 +15,11 @@ const useWorkingProjectMock = jest.mocked(useWorkingProject);
 
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
-  WorkingProjectStatusValue: { Loading: 'loading', Listed: 'listed' },
+  WorkingProjectStatusValue: {
+    Loading: 'loading',
+    Listed: 'listed',
+    ProviderAbsent: 'provider-absent',
+  },
 }));
 
 const selectorResult = {
@@ -84,5 +88,41 @@ describe('useNamespaceSelectorWithPersistence', () => {
     expect(result.result.current.preferredNamespace).toBeUndefined();
     expect(result.result.current.namespacesLoadError).toBeUndefined();
     expect(result.result.current.initializationError).toBeUndefined();
+  });
+
+  it('should keep the mod-arch-core namespace list and last-namespace persistence without a provider', () => {
+    useWorkingProjectMock.mockReturnValue({
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
+      status: WorkingProjectStatusValue.ProviderAbsent,
+    });
+
+    const result = testHook(useNamespaceSelectorWithPersistence)();
+
+    expect(useNamespaceSelectorMock).toHaveBeenCalledWith({ storeLastNamespace: true });
+    expect(result.result.current.namespaces).toEqual([{ name: 'legacy-project' }]);
+    expect(result.result.current.namespacesLoadError).toEqual(new Error('legacy error'));
+  });
+
+  it('should keep mod-arch-core loading and error state without a provider', () => {
+    useWorkingProjectMock.mockReturnValue({
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
+      status: WorkingProjectStatusValue.ProviderAbsent,
+    });
+    useNamespaceSelectorMock.mockReturnValue({
+      ...selectorResult,
+      namespacesLoaded: false,
+    } as ReturnType<typeof useNamespaceSelector>);
+
+    const result = testHook(useNamespaceSelectorWithPersistence)();
+
+    expect(result.result.current.namespacesLoaded).toBe(false);
+    expect(result.result.current.initializationError).toEqual(
+      new Error('legacy initialization error'),
+    );
+    expect(result.result.current.preferredNamespace).toEqual({ name: 'legacy-project' });
   });
 });

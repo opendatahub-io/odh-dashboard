@@ -2,6 +2,10 @@ import * as React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import * as PluginCore from '@odh-dashboard/plugin-core';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { createTrackingWrapper } from '~/__tests__/unit/testUtils/TrackingProvider';
 import { isAIAssetsTabExtension } from '~/odh/extension-points';
 import { AIAssetsPage } from '~/app/AIAssets/AIAssetsPage';
@@ -16,11 +20,35 @@ jest.mock('@odh-dashboard/plugin-core', () => ({
   ),
 }));
 
-// Mock GenAiCoreHeader
-jest.mock('~/app/GenAiCoreHeader', () => ({
+// Mock the legacy project selector and header icon so the real GenAiCoreHeader can be rendered
+jest.mock('~/app/GenAiCoreProjectSelector', () => ({
   __esModule: true,
-  default: ({ title }: { title: string }) => <div data-testid="header">{title}</div>,
+  default: ({
+    namespace,
+    getRedirectPath,
+  }: {
+    namespace?: string;
+    getRedirectPath: (namespace: string) => string;
+  }) => (
+    <button type="button" data-testid="project-selector">
+      {getRedirectPath(namespace ?? '')}
+    </button>
+  ),
 }));
+
+jest.mock('@odh-dashboard/internal/concepts/projects/ProjectIconWithSize', () => ({
+  ProjectIconWithSize: () => <span data-testid="project-icon" />,
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => {
+  const actual = jest.requireActual<
+    typeof import('@odh-dashboard/ui-core/context/WorkingProjectContext')
+  >('@odh-dashboard/ui-core/context/WorkingProjectContext');
+  return {
+    ...actual,
+    useWorkingProject: jest.fn(),
+  };
+});
 
 // Mock ApplicationsPage
 jest.mock('mod-arch-shared', () => ({
@@ -42,11 +70,57 @@ jest.mock('mod-arch-shared', () => ({
 }));
 
 const mockUseExtensions = jest.mocked(PluginCore.useExtensions);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const mockTrackEvent = jest.mocked(trackEvent);
+
+const setWorkingProjectStatus = (
+  status: (typeof WorkingProjectStatusValue)[keyof typeof WorkingProjectStatusValue],
+) => {
+  mockUseWorkingProject.mockReturnValue({
+    status,
+    projects: [],
+    activeProject: null,
+    selectProject: jest.fn(),
+    hasProjectChangeHandler: false,
+  });
+};
 
 describe('AIAssetsPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    setWorkingProjectStatus(WorkingProjectStatusValue.Listed);
+  });
+
+  it('should render the legacy project selector in standalone mode', () => {
+    setWorkingProjectStatus(WorkingProjectStatusValue.ProviderAbsent);
+    mockUseExtensions.mockReturnValue([]);
+
+    render(
+      <MemoryRouter initialEntries={['/assets/ns-x']}>
+        <Routes>
+          <Route path="/assets/:namespace" element={<AIAssetsPage />} />
+        </Routes>
+      </MemoryRouter>,
+      { wrapper: createTrackingWrapper(trackEvent) },
+    );
+
+    expect(screen.getByTestId('project-selector')).toBeInTheDocument();
+    expect(screen.getByTestId('project-selector')).toHaveTextContent('/gen-ai-studio/assets/ns-x');
+  });
+
+  it('should not render the legacy project selector in hosted mode', () => {
+    mockUseExtensions.mockReturnValue([]);
+
+    render(
+      <MemoryRouter initialEntries={['/assets/my-project']}>
+        <Routes>
+          <Route path="/assets/:namespace" element={<AIAssetsPage />} />
+        </Routes>
+      </MemoryRouter>,
+      { wrapper: createTrackingWrapper(trackEvent) },
+    );
+
+    expect(screen.queryByTestId('project-selector')).not.toBeInTheDocument();
   });
 
   it('should render without tabs when no extensions are available', () => {

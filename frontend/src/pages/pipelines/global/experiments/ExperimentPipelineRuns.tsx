@@ -15,7 +15,6 @@ import {
   useContextExperimentArchivedOrDeleted,
 } from '#~/pages/pipelines/global/experiments/ExperimentContext';
 import PipelineContextBreadcrumb from '#~/concepts/pipelines/content/PipelineContextBreadcrumb';
-import { experimentsBaseRoute } from '#~/routes/pipelines/experiments';
 
 const ExperimentPipelineRuns: PipelineCoreDetailsPageComponent = ({ breadcrumbPath }) => {
   const { experiment } = React.useContext(ExperimentContext);
@@ -27,7 +26,6 @@ const ExperimentPipelineRuns: PipelineCoreDetailsPageComponent = ({ breadcrumbPa
         <TitleWithIcon title={pipelineRunsPageTitle} objectType={ProjectObjectType.pipelineRun} />
       }
       description={runGroupRunsPageDescription}
-      getRedirectPath={experimentsBaseRoute}
       overrideChildPadding
       accessDomain="pipeline runs"
       breadcrumb={
