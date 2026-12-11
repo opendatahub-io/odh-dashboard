@@ -236,33 +236,101 @@ def _comment_context(raw: str) -> str:
     return _single_line(raw, limit=2000)
 
 
+_FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})")
+
+
+def _line_break(text: str, position: int, length: int) -> int:
+    """Index of the newline at or after ``position``, or ``length`` if none."""
+    end = text.find("\n", position)
+    return length if end == -1 else end
+
+
 def _strip_html_comments(text: str) -> str:
-    """Remove HTML comments so non-rendered template markup is not evidence.
+    """Remove HTML comments without losing Markdown code that renders literally.
 
     A PR template ships a large ``<!-- Instructions ... -->`` block in every
     description. GitHub never renders it, so a URL or image pasted inside the
     block is invisible to a human reader; capturing it would spend an image or
     attempt slot, and if the hidden file were a valid image it would be labelled
     and credited as visual proof. Comments are removed before extraction so
-    their contents are never candidates. A scanner, not a regex, keeps the work
-    linear: an unterminated ``<!--`` hides the rest of the body in a browser,
-    so the remainder is dropped as well.
+    their contents are never candidates.
+
+    A literal ``<!--`` inside a Markdown code span, fenced code block, or
+    indented code block is not a comment: GitHub renders it as code, and the
+    text after it still shows as evidence. Those regions are copied verbatim so
+    a ``<!--`` written in code cannot swallow the media that follows. Outside
+    code, an unterminated ``<!--`` hides the rest of the body in a browser, so
+    the remainder is dropped as well. A scanner, not a regex, keeps the work
+    linear.
     """
     if "<!--" not in text:
         return text
     parts = []
-    position = 0
-    while True:
-        start = text.find("<!--", position)
-        if start == -1:
-            parts.append(text[position:])
-            break
-        parts.append(text[position:start])
-        end = text.find("-->", start + 4)
-        if end == -1:
-            # Unterminated comment: the browser renders nothing after it.
-            break
-        position = end + 3
+    index = 0
+    length = len(text)
+    while index < length:
+        if index == 0 or text[index - 1] == "\n":
+            # Fenced code block: copy it verbatim so a ``<!--`` inside stays code.
+            fence = _FENCE_OPEN.match(text, index)
+            if fence:
+                marker = fence.group(1)
+                closing_fence = re.compile(
+                    r" {0,3}%s{%d,}\s*$" % (re.escape(marker[0]), len(marker))
+                )
+                end = _line_break(text, index, length)
+                line_start = end + 1
+                while line_start <= length:
+                    line_end = _line_break(text, line_start, length)
+                    if closing_fence.match(text[line_start:line_end]) or line_end >= length:
+                        end = line_end
+                        break
+                    line_start = line_end + 1
+                parts.append(text[index:end])
+                index = end
+                continue
+            # Indented code block: a line indented four spaces or a tab renders
+            # as code, so any ``<!--`` on it is literal.
+            if text[index] == "\t" or text.startswith("    ", index):
+                end = _line_break(text, index, length)
+                parts.append(text[index:end])
+                index = end
+                continue
+        # Inline code span: a run of N backticks closed by a run of exactly N
+        # protects any ``<!--`` between them. An unmatched run is literal text.
+        if text[index] == "`":
+            run = 1
+            while index + run < length and text[index + run] == "`":
+                run += 1
+            scan = index + run
+            close = -1
+            while scan < length:
+                if text[scan] == "`":
+                    width = 1
+                    while scan + width < length and text[scan + width] == "`":
+                        width += 1
+                    if width == run:
+                        close = scan + run
+                        break
+                    scan += width
+                else:
+                    scan += 1
+            if close != -1:
+                parts.append(text[index:close])
+                index = close
+                continue
+            parts.append(text[index:index + run])
+            index += run
+            continue
+        # Outside code: an HTML comment is removed through its terminator.
+        if text.startswith("<!--", index):
+            end = text.find("-->", index + 4)
+            if end == -1:
+                # Unterminated comment: the browser renders nothing after it.
+                break
+            index = end + 3
+            continue
+        parts.append(text[index])
+        index += 1
     return "".join(parts)
 
 

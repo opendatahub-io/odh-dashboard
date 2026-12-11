@@ -286,6 +286,60 @@ class ExtractTests(unittest.TestCase):
             [ATTACHMENT + "shown"],
         )
 
+    def test_comment_marker_inside_inline_code_keeps_following_media(self):
+        # A literal `<!--` inside an inline code span renders as code, not a
+        # comment, so the screenshot after it is still real evidence.
+        body = "The parser now recognizes `<!--` as a comment start.\n![shot](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_complete_comment_marker_inside_inline_code_is_not_stripped(self):
+        # An inline code span holding `<!-- ... -->` must survive verbatim while
+        # a genuine comment later in the same body is still removed.
+        body = (
+            "Use `<!-- hidden -->` sparingly.\n"
+            "<!-- boilerplate ![x](%sdead) -->\n"
+            "![live](%slive)" % (ATTACHMENT, ATTACHMENT)
+        )
+        media = images.extract_media(body)
+        self.assertEqual([item.url for item in media], [ATTACHMENT + "live"])
+
+    def test_comment_marker_inside_fenced_code_keeps_following_media(self):
+        # A fenced code block copies `<!--` through literally; the screenshot
+        # after the closing fence is still captured.
+        body = (
+            "```html\n<!-- example comment\n-->\n```\n"
+            "![shot](%sshown)" % ATTACHMENT
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_comment_marker_inside_indented_code_keeps_following_media(self):
+        # A four-space-indented line is an indented code block; its `<!--` is
+        # code, so the visible image after it is still evidence.
+        body = "    <!-- indented example\n\n![shot](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_unmatched_backtick_does_not_protect_a_comment(self):
+        # A stray backtick with no closing run is literal; the real comment
+        # after it is still stripped.
+        body = "a lone ` here\n<!-- boilerplate ![x](%sdead) -->\n![live](%slive)" % (
+            ATTACHMENT,
+            ATTACHMENT,
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "live"],
+        )
+
+
     def test_captions_drop_control_characters(self):
         media = images.extract_media("![bad\x00\x1b caption](%sx)" % ATTACHMENT)
         self.assertEqual(media[0].caption, "bad caption")

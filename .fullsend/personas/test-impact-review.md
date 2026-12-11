@@ -210,8 +210,10 @@ Write one JSON object, once, with the Write tool, to
 - Size each cell by status; a pass is a confirmation, not a re-proof.
   - `pass`: `summary` is the verdict plus one proof pointer (one test name, or
     "N screenshots"), ≤ ~200 chars. **Leave `details` empty**, except one
-    aggregated `Could not verify image evidence:` line for uninspectable extra
-    artifacts offered beside accepted proof (see the status rules above); cite
+    short limitation line for an extra artifact offered beside accepted proof
+    that does not show the change — the aggregated
+    `Could not verify image evidence:` line when uninspectable, or a brief note
+    that it was unrelated (see the status rules above); cite
     each artifact by `label` (or `Video N`), never a raw URL. Do not walk the
     files, describe each assertion, sentence-per-image, or hedge
     ("but / only / does not prove").
@@ -220,8 +222,8 @@ Write one JSON object, once, with the Write tool, to
     close it). Keep the whole cell ≤ ~500 chars. Never enumerate every
     existing test; never drop the gap or its remedy.
   - `not-applicable`: `summary` is the single reason, ≤ ~120 chars; `details`
-    empty, except that same aggregated image-limitation line when uninspectable
-    extra artifacts were offered beside accepted proof. No test-file names, byte
+    empty, except that same limitation line when an uninspectable or unrelated
+    extra artifact was offered beside accepted proof. No test-file names, byte
     counts, or repeated limitation boilerplate.
   - `could-not-verify`: `summary` states what and why, ≤ ~200 chars; `details`
     holds at most one aggregated `Could not verify image evidence:` line naming
