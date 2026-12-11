@@ -90,6 +90,13 @@ Field details:
   registry.
 - `check.status` is `pass`, `fail`, `warning`, `not-applicable` or
   `could-not-verify`.
+- `check.summary` is the scannable verdict; `check.details` is an optional
+  list of short supporting paragraphs, rendered after `summary` with a blank
+  line between. A pass is a short summary with no detail lines, except one
+  `Could not verify image evidence: <detail>` line for an uninspectable extra
+  artifact beside accepted proof; a `not-applicable` row likewise adds only
+  that line to its one reason. Other detail lines carry only the gap and remedy
+  of a `warning` or `fail`.
 - `product_ask` keeps the shape the `product-ask-review` skill defines
   (`status`, `aligned`, `mismatched`, `justified_in_description`,
   `needs_human`, `issues`).

@@ -82,7 +82,7 @@ Dig into available testing evidence (author-supplied and required-CI suites, plu
 
 ### 4. Visual evidence
 
-Score the visual artifact this head requires, using the [visual-evidence triage](#visual-evidence-triage) below. Name the triage class in the summary so a reader can see why an artifact was or was not required.
+Score the visual artifact this head requires, using the [visual-evidence triage](#visual-evidence-triage) below. Name the triage class in the summary so a reader can see why an artifact was or was not required; on a pass, also give the count of accepted artifacts (e.g. "screenshot: accepted, 3 stills cover the states"), never one sentence per image.
 
 - **Inspect attached images before crediting them.** When the change produces UI or visual behavior and the PR body carries screenshots, open the local copies listed in the context file and judge whether they depict the changed behavior. A media link, filename, or caption alone is not evidence. If a listed image is missing, unreadable, or unrelated to the claim, do not credit it.
 - Class `none` → ➖.
@@ -110,6 +110,30 @@ Rules:
 
 - With changed paths but no diff content, classify on what the paths and body actually show; do not infer a visual change from a path alone.
 - This triage scopes what this check requires. Repository definition-of-done expectations for authors are separate; do not convert them into a review failure.
+
+## Output brevity
+
+Every check cell must earn its length: a pass is a scannable confirmation,
+not a re-proof, and the reader can open the cited test or image. Keep the
+whole cell (summary plus every detail line) within these budgets, and never
+shorten a warning or fail by dropping its gap or remedy.
+
+| Status | Budget | Write | Do not write |
+| --- | --- | --- | --- |
+| ✅ pass | ≤ ~200 chars | The verdict and one proof pointer (a single test name, or "N screenshots") | Per-file assertion walk, one sentence per image, hedging ("but / only / does not prove") |
+| ⚠️ warning / ❌ fail | ≤ ~500 chars | The gap and the remediation, or what would close it | A full enumeration of existing tests; re-listing what already exists |
+| ➖ not applicable | ≤ ~120 chars | The single reason | Test-file references, artifact byte counts, repeated limitation boilerplate |
+| ❔ could not verify | ≤ ~200 chars per issue | What could not be verified and why, naming each distinct artifact once | The same link twice, or a restatement of the whole change |
+
+- On a pass, put the verdict and its single pointer in the summary and leave
+  `details` empty, except one `Could not verify image evidence: <detail>` line
+  for an uninspectable extra artifact offered beside accepted proof (see
+  [Visual evidence](#4-visual-evidence)). The host reads that prefix from the
+  row.
+- A `not-applicable` row carries only its single reason, plus that same line
+  when an uninspectable extra artifact was offered.
+- Do not restate the same coverage in both Automation and Evidence depth. Say
+  it once in the row that depends on it; the other row is a one-line pointer.
 
 ## Status mapping
 
@@ -150,3 +174,5 @@ Each id below names an aspect this skill scores. When the caller supplies declar
 | Evidence depth | <status> | <summary> |
 | Visual evidence | <status> | <summary, naming the triage class> |
 ```
+
+Keep every cell within the [Output brevity](#output-brevity) budgets.
