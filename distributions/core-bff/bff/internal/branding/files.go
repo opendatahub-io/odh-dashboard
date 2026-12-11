@@ -7,20 +7,20 @@ import (
 	"strings"
 )
 
-// MaxFileBytes sets an upper bound on how big any one branding asset can grow.
+// MaxFileBytes limits how large an individual branding asset may be.
 const MaxFileBytes = 128 * 1024
 
-// Slot names one place a branding file is stored. ConfigMap keys pair the slot Base with a value from
-// Extensions—logo-light.png illustrates the usual shape.
+// Slot identifies a storage location for a branding file. A ConfigMap key joins the slot's Base field with an entry from
+// Extensions; logo-light.png is a typical example.
 type Slot struct {
-	// FormName is what the settings API and Branding page call this slot.
+	// FormName is the label the settings API and Branding page use for this slot.
 	FormName   string
 	Base       string
 	Extensions []string
 }
 
-// Slots enumerates the six file positions in contract order; checks run in that same sequence.
-// SVG slot support is still pending: until the SVG checker lands, .svg keys are treated as unrecognized.
+// Slots lists all six file slots in the order required by the contract, and validation follows that order.
+// SVG is not wired yet: without an SVG checker, keys ending in .svg count as unknown.
 var Slots = []Slot{
 	{FormName: "logoLight", Base: "logo-light", Extensions: []string{".png"}},
 	{FormName: "logoDark", Base: "logo-dark", Extensions: []string{".png"}},
@@ -35,7 +35,7 @@ var contentTypes = map[string]string{
 	".ico": "image/x-icon",
 }
 
-// SlotByFormName finds the slot whose settings API name is name.
+// SlotByFormName returns the slot that matches the given settings API name.
 func SlotByFormName(name string) (Slot, bool) {
 	for _, s := range Slots {
 		if s.FormName == name {
@@ -45,7 +45,7 @@ func SlotByFormName(name string) (Slot, bool) {
 	return Slot{}, false
 }
 
-// SlotForKey resolves which slot a ConfigMap key belongs to.
+// SlotForKey maps a ConfigMap key back to its slot.
 func SlotForKey(key string) (Slot, bool) {
 	for _, s := range Slots {
 		for _, ext := range s.Extensions {
@@ -57,10 +57,10 @@ func SlotForKey(key string) (Slot, bool) {
 	return Slot{}, false
 }
 
-// Key builds the ConfigMap key for this slot when the uploaded file uses extension ext (".png", ".ico").
+// Key returns the ConfigMap key for this slot given a file extension ext (".png", ".ico").
 func (s Slot) Key(ext string) string { return s.Base + ext }
 
-// ExtensionFor yields the lower-cased suffix from fileName when the slot allows that extension.
+// ExtensionFor returns a lower-cased suffix from fileName only when that suffix is permitted for the slot.
 func (s Slot) ExtensionFor(fileName string) (string, bool) {
 	ext := strings.ToLower(path.Ext(fileName))
 	for _, allowed := range s.Extensions {
@@ -71,7 +71,7 @@ func (s Slot) ExtensionFor(fileName string) (string, bool) {
 	return "", false
 }
 
-// ContentTypeFor looks up the Content-Type for a branding file from the extension in name.
+// ContentTypeFor returns the Content-Type for a branding file based on the extension in name.
 func ContentTypeFor(name string) (string, bool) {
 	ct, ok := contentTypes[strings.ToLower(path.Ext(name))]
 	return ct, ok
@@ -82,14 +82,14 @@ var (
 	icoHeader    = []byte{0, 0, 1, 0}
 )
 
-// fileProblem gives the validation failure for bytes tagged with ext, or "" when they are acceptable.
-// Strings intended for users never include the file name.
+// fileProblem reports why data with extension ext failed validation, or "" if validation passed.
+// User-visible messages omit the file name.
 func fileProblem(ext string, data []byte) string {
 	if len(data) == 0 || len(data) > MaxFileBytes {
 		return fmt.Sprintf("the file must be 1 to %d bytes (%d KiB)", MaxFileBytes, MaxFileBytes/1024)
 	}
-	// Each extension declared in Slots must have a matching case. TestEveryAllowedTypeHasAContentCheck trips if a
-	// slot adds an extension without updating this switch.
+	// Every extension listed in Slots needs a corresponding branch here. TestEveryAllowedTypeHasAContentCheck fails when
+	// a slot gains an extension but this switch is left unchanged.
 	switch ext {
 	case ".png":
 		if !bytes.HasPrefix(data, pngSignature) {

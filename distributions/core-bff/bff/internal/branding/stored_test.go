@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fullBrand returns a maximally populated brand: every text field filled in and six binary assets with distinct contents.
+// fullBrand yields a fully populated brand—each string field set and six binaries with unique byte payloads.
 func fullBrand() (map[string]string, map[string][]byte) {
 	return map[string]string{
 		KeyProductName: "Acme AI Cloud",
@@ -202,7 +202,7 @@ func TestParseStoredRefuses(t *testing.T) {
 			binaryData: map[string][]byte{"logo-light.svg": []byte("<svg/>")},
 			want:       "the ConfigMap has 1 key(s) that are not brand settings",
 		},
-		// Validation ordering: every subtest violates a pair of neighboring rules and expects the earlier check to fail.
+		// Check sequencing: cases trip two adjacent validators and should surface the one that runs first.
 		{
 			rule:       "a text key under binaryData is refused before two files for one slot",
 			data:       product,
@@ -262,6 +262,7 @@ func TestParseStoredRefusalNeverRepeatsTheStoredValue(t *testing.T) {
 		{"a refused About text", map[string]string{KeyProductName: "Acme", KeyAboutText: canary + "\a"}, nil},
 		{"a refused file", map[string]string{KeyProductName: "Acme"}, map[string][]byte{"logo-light.png": []byte(canary)}},
 		{"an unknown key's value", map[string]string{KeyProductName: "Acme", "colors": canary}, nil},
+		{"an unknown key's name", map[string]string{KeyProductName: "Acme", canary: "x"}, map[string][]byte{canary + ".png": pngFile(0)}},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			_, err := ParseStored(tc.data, tc.binaryData)

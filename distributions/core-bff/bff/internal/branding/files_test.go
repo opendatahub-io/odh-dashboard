@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// pngFile and icoFile build minimal []byte payloads that still pass validation: the format magic followed by one extra byte.
-// The trailing byte distinguishes fixtures so two helpers never yield identical content for hashing.
+// pngFile and icoFile assemble the smallest []byte blobs that clear validation: magic bytes for the format, then a single appended byte.
+// That last byte keeps fixtures distinct so the two helpers cannot produce the same bytes when tests hash them.
 func pngFile(extra byte) []byte { return append(bytes.Clone(pngSignature), extra) }
 func icoFile(extra byte) []byte { return append(bytes.Clone(icoHeader), extra) }
 
@@ -95,6 +95,7 @@ func TestFileRules(t *testing.T) {
 		{"128 KiB is allowed", ".png", append(pngFile(0), make([]byte, MaxFileBytes-len(pngFile(0)))...), ""},
 		{"an empty file is refused", ".png", nil, "the file must be 1 to 131072 bytes (128 KiB)"},
 		{"a file over 128 KiB is refused", ".png", append(pngFile(0), make([]byte, MaxFileBytes)...), "the file must be 1 to 131072 bytes (128 KiB)"},
+		{"one byte over 128 KiB is refused", ".png", append(pngFile(0), make([]byte, MaxFileBytes+1-len(pngFile(0)))...), "the file must be 1 to 131072 bytes (128 KiB)"},
 		{"a .png without the PNG signature is refused", ".png", icoFile(0), "the file is not a PNG image"},
 		{"an .ico without the ICO header is refused", ".ico", pngFile(0), "the file is not an ICO icon"},
 	} {
@@ -104,8 +105,8 @@ func TestFileRules(t *testing.T) {
 	}
 }
 
-// Without per-extension content validation, a slot would admit arbitrary data. Register the SVG verifier
-// when the .svg extension is wired into Slots; otherwise this assertion trips.
+// Slots need a content check per allowed extension; otherwise any bytes would be accepted. Hook up the SVG verifier
+// once .svg lands in Slots—if you skip that step, this test fails on purpose.
 func TestEveryAllowedTypeHasAContentCheck(t *testing.T) {
 	for _, slot := range Slots {
 		for _, ext := range slot.Extensions {
