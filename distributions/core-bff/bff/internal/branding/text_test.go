@@ -37,6 +37,20 @@ func TestNameRules(t *testing.T) {
 	}
 }
 
+// Error copy is fixed contract surface; altering those strings should cause this test to fail.
+func TestRefusalTextsWordForWord(t *testing.T) {
+	for err, want := range map[error]string{
+		errNameEmpty:       "must not be empty",
+		errNameTooLong:     "must be at most 64 characters",
+		errNameCharacters:  "must not contain <, > or control characters",
+		errAboutTooLong:    "must be at most 1,000 characters",
+		errAboutCharacters: "must not contain control characters other than newline and tab",
+		errNotUTF8:         "must be valid UTF-8 text",
+	} {
+		assert.Equal(t, want, err.Error())
+	}
+}
+
 func TestAboutTextRules(t *testing.T) {
 	for _, tc := range []struct {
 		rule string

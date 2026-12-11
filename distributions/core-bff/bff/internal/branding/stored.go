@@ -10,14 +10,14 @@ import (
 	"slices"
 )
 
-// Stored represents a brand that passed ParseStored. Name fields and About text hold
-// normalised values—the same form a save persists.
+// Stored is branding that survived ParseStored. Fields tied to names and About carry the
+// normalized values that a successful save would write to storage.
 type Stored struct {
 	ProductName string
-	// PortalName stays empty when the portal displays ProductName instead.
+	// When PortalName is empty, the UI shows ProductName rather than a separate portal title.
 	PortalName string
 	AboutText  string
-	// files maps each slot to at most one file, keyed by FormName.
+	// A slot holds at most one file; FormName is how slots are resolved.
 	files map[string]storedFile
 }
 
@@ -26,12 +26,13 @@ type storedFile struct {
 	data []byte
 }
 
-// ParseStored validates a brand ConfigMap's data and binaryData and builds the brand. Empty
-// maps mean no brand: (nil, nil). One failed rule rejects the entire brand. Validation order:
-// unknown keys, text keys present in binaryData, duplicate files per slot, product name,
-// portal name, About text, then each file following slot order.
+// ParseStored consumes string data and binaryData from a brand ConfigMap and produces Stored.
+// Missing both maps means no brand: (nil, nil). Any single validation failure rejects the whole brand.
+// Order of checks: unknown keys, text keys found in binaryData, more than one file per slot, product name,
+// portal name, About text, then file rules per slot.
 //
-// Errors name the offending field or slot first and omit echoed stored values.
+// Error text names the offending field or slot when useful (skipped for unknown-keys) and never echoes
+// stored values. Only the duplicate-file path cites keys, and then only the slot keys involved.
 func ParseStored(data map[string]string, binaryData map[string][]byte) (*Stored, error) {
 	if len(data) == 0 && len(binaryData) == 0 {
 		return nil, nil
@@ -92,8 +93,8 @@ func countUnknownKeys(data map[string]string, binaryData map[string][]byte) int 
 	return len(unknown)
 }
 
-// slotFiles groups files by slot and errors when a slot has multiple files. Payload may live in
-// binaryData or, as a string, in data.
+// slotFiles collects up to one file per slot and fails if several keys target the same slot. Bytes
+// can sit in binaryData or as strings in data.
 func slotFiles(data map[string]string, binaryData map[string][]byte) (map[string]storedFile, error) {
 	files := map[string]storedFile{}
 	for _, slot := range Slots {
@@ -118,21 +119,21 @@ func slotFiles(data map[string]string, binaryData map[string][]byte) (map[string
 	return files, nil
 }
 
-// Asset is a single brand file as delivered to the UI at <publicPath>branding/<Name>?v=<Hash>.
+// Asset is one branding file fetched by the client at <publicPath>branding/<Name>?v=<Hash>.
 type Asset struct {
-	// Name is how the file is exposed: logo-light, logo-dark, or favicon with the saved extension.
-	// Portal assets reuse those same served names.
+	// Clients see logo-light, logo-dark, or favicon plus the extension from the stored key; portal
+	// branding uses the same served names on the portal public path.
 	Name        string
 	ContentType string
-	// Hash takes the leading 16 hex digits of SHA-256(Data) so cache-busting URLs track file changes.
+	// Hash is the leading 16 hex chars of SHA-256(Data); ?v= lets caches invalidate when content changes.
 	Hash string
 	Data []byte
 }
 
-// Brand is the presentation one UI renders; nil means fall back to that UI's defaults.
+// Brand is resolved branding for one UI surface; nil selects built-in defaults.
 type Brand struct {
 	Name string
-	// AboutText applies on the dashboard; the portal UI has no About surface.
+	// Dashboard shows About; the portal UI does not.
 	AboutText string
 	LogoLight *Asset
 	LogoDark  *Asset
@@ -141,12 +142,11 @@ type Brand struct {
 	ui UI
 }
 
-// For maps this stored brand onto ui, or returns nil when brand is nil or ui is UINone.
+// For projects Stored into a Brand for ui, or nil if brand is nil or ui is UINone.
 //
-// Dashboard: product name, About copy, and dashboard asset slots. Portal: portal name when set,
-// otherwise product name; portal logo pair when any portal logo exists, otherwise dashboard logos;
-// portal favicon when present, otherwise the dashboard favicon. Either UI may reuse one logo
-// asset across both light and dark themes.
+// Dashboard gets product name, About, and dashboard slots. Portal uses portal name when set,
+// else product name; portal logo pair when either portal logo exists, else dashboard logos; portal
+// favicon when set, else dashboard favicon. Light and dark may share one physical file on either surface.
 func (s *Stored) For(ui UI) *Brand {
 	if s == nil {
 		return nil
@@ -194,7 +194,7 @@ func (s *Stored) asset(name, slot string) *Asset {
 	return &Asset{Name: name + ext, ContentType: contentTypes[ext], Hash: hex.EncodeToString(sum[:])[:16], Data: f.data}
 }
 
-// Assets returns each distinct file the brand exposes; a logo shared by both themes appears once.
+// Assets lists unique files the brand exposes; one stored logo wired to both light and dark appears once.
 func (b *Brand) Assets() []*Asset {
 	if b == nil {
 		return nil
@@ -208,7 +208,7 @@ func (b *Brand) Assets() []*Asset {
 	return out
 }
 
-// FindByName looks up an asset by its served Name, or nil if none matches.
+// FindByName returns the asset whose public Name matches, or nil when none does.
 func (b *Brand) FindByName(name string) *Asset {
 	for _, a := range b.Assets() {
 		if a.Name == name {

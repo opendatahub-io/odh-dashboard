@@ -36,6 +36,12 @@ func TestPageData(t *testing.T) {
 		assert.Equal(t, "/branding/logo-dark.png?v="+b.LogoDark.Hash, page.LogoLight)
 		assert.Equal(t, page.LogoLight, page.LogoDark)
 	})
+	t.Run("no brand gives empty page data and does not panic", func(t *testing.T) {
+		var b *Brand
+		assert.NotPanics(t, func() { assert.Equal(t, PageBranding{}, b.PageData()) })
+		var s *Stored
+		assert.Equal(t, PageBranding{}, s.For(UIDashboard).PageData())
+	})
 	t.Run("a brand without files carries only the name", func(t *testing.T) {
 		b := brandFor(t, UIDashboard, map[string]string{KeyProductName: "Acme"}, nil)
 		out, err := json.Marshal(b.PageData())

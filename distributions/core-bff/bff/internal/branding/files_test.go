@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// pngFile and icoFile produce the shortest byte slice each validator accepts: magic bytes plus one trailing octet.
-// That suffix keeps fixtures from colliding, so paired samples never share the same hash.
+// pngFile and icoFile build minimal []byte payloads that still pass validation: the format magic followed by one extra byte.
+// The trailing byte distinguishes fixtures so two helpers never yield identical content for hashing.
 func pngFile(extra byte) []byte { return append(bytes.Clone(pngSignature), extra) }
 func icoFile(extra byte) []byte { return append(bytes.Clone(icoHeader), extra) }
 
@@ -97,10 +97,19 @@ func TestFileRules(t *testing.T) {
 		{"a file over 128 KiB is refused", ".png", append(pngFile(0), make([]byte, MaxFileBytes)...), "the file must be 1 to 131072 bytes (128 KiB)"},
 		{"a .png without the PNG signature is refused", ".png", icoFile(0), "the file is not a PNG image"},
 		{"an .ico without the ICO header is refused", ".ico", pngFile(0), "the file is not an ICO icon"},
-		{"a type with no check is refused", ".gif", []byte("GIF89a"), "the file type is not allowed"},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			assert.Equal(t, tc.want, fileProblem(tc.ext, tc.data))
 		})
+	}
+}
+
+// Without per-extension content validation, a slot would admit arbitrary data. Register the SVG verifier
+// when the .svg extension is wired into Slots; otherwise this assertion trips.
+func TestEveryAllowedTypeHasAContentCheck(t *testing.T) {
+	for _, slot := range Slots {
+		for _, ext := range slot.Extensions {
+			assert.NotEmpty(t, fileProblem(ext, []byte("not an image")), "%s %s", slot.FormName, ext)
+		}
 	}
 }

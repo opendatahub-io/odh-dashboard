@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fullBrand constructs a brand at full completeness—all textual keys set, plus six assets whose payloads differ byte-for-byte.
+// fullBrand returns a maximally populated brand: every text field filled in and six binary assets with distinct contents.
 func fullBrand() (map[string]string, map[string][]byte) {
 	return map[string]string{
 		KeyProductName: "Acme AI Cloud",
@@ -180,6 +180,54 @@ func TestParseStoredRefuses(t *testing.T) {
 			data:       product,
 			binaryData: map[string][]byte{"portal-favicon.ico": pngFile(0)},
 			want:       "portalFavicon: the file is not an ICO icon; upload another file or remove it",
+		},
+		{
+			rule: "the About text limit is 1,000 characters",
+			data: map[string]string{KeyProductName: "Acme", KeyAboutText: strings.Repeat("a", 1001)},
+			want: "aboutText: must be at most 1,000 characters",
+		},
+		{
+			rule: "a name must be valid UTF-8",
+			data: map[string]string{KeyProductName: "Acme\xff"},
+			want: "productName: must be valid UTF-8 text",
+		},
+		{
+			rule: "the About text must be valid UTF-8",
+			data: map[string]string{KeyProductName: "Acme", KeyAboutText: "about\xff"},
+			want: "aboutText: must be valid UTF-8 text",
+		},
+		{
+			rule:       "an .svg key is not a brand setting until the SVG checker lands",
+			data:       product,
+			binaryData: map[string][]byte{"logo-light.svg": []byte("<svg/>")},
+			want:       "the ConfigMap has 1 key(s) that are not brand settings",
+		},
+		// Validation ordering: every subtest violates a pair of neighboring rules and expects the earlier check to fail.
+		{
+			rule:       "a text key under binaryData is refused before two files for one slot",
+			data:       product,
+			binaryData: map[string][]byte{KeyPortalName: []byte("Portal"), "favicon.png": pngFile(0), "favicon.ico": icoFile(0)},
+			want:       "portalName: must be under data, not binaryData",
+		},
+		{
+			rule:       "two files for one slot are refused before the product name is checked",
+			binaryData: map[string][]byte{"logo-dark.png": pngFile(0), "favicon.png": pngFile(0), "favicon.ico": icoFile(0)},
+			want:       `favicon: there are two files, "favicon.png" and "favicon.ico"; keep one`,
+		},
+		{
+			rule: "the product name is checked before the portal name",
+			data: map[string]string{KeyProductName: "Acme <b>", KeyPortalName: strings.Repeat("p", 65)},
+			want: "productName: must not contain <, > or control characters",
+		},
+		{
+			rule: "the portal name is checked before the About text",
+			data: map[string]string{KeyProductName: "Acme", KeyPortalName: "Portal\x00", KeyAboutText: "bell\a"},
+			want: "portalName: must not contain <, > or control characters",
+		},
+		{
+			rule: "a missing product name is refused before the About text is checked",
+			data: map[string]string{KeyAboutText: strings.Repeat("a", 1001)},
+			want: "productName: must not be empty",
 		},
 		{
 			rule:       "the names are checked before the files",

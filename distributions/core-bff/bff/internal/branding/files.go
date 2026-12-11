@@ -7,19 +7,20 @@ import (
 	"strings"
 )
 
-// MaxFileBytes caps how large an individual branding asset may be.
+// MaxFileBytes sets an upper bound on how big any one branding asset can grow.
 const MaxFileBytes = 128 * 1024
 
-// Slot marks where one branding file lives. ConfigMap keys are built from the slot Base and a
-// member of Extensions—logo-light.png is a typical pattern.
+// Slot names one place a branding file is stored. ConfigMap keys pair the slot Base with a value from
+// Extensions—logo-light.png illustrates the usual shape.
 type Slot struct {
-	// FormName is how this slot is labeled in the settings API and on the Branding page.
+	// FormName is what the settings API and Branding page call this slot.
 	FormName   string
 	Base       string
 	Extensions []string
 }
 
-// Slots holds all six branding file positions in the same sequence as the Branding page.
+// Slots enumerates the six file positions in contract order; checks run in that same sequence.
+// SVG slot support is still pending: until the SVG checker lands, .svg keys are treated as unrecognized.
 var Slots = []Slot{
 	{FormName: "logoLight", Base: "logo-light", Extensions: []string{".png"}},
 	{FormName: "logoDark", Base: "logo-dark", Extensions: []string{".png"}},
@@ -34,7 +35,7 @@ var contentTypes = map[string]string{
 	".ico": "image/x-icon",
 }
 
-// SlotByFormName looks up the slot whose settings API name matches name.
+// SlotByFormName finds the slot whose settings API name is name.
 func SlotByFormName(name string) (Slot, bool) {
 	for _, s := range Slots {
 		if s.FormName == name {
@@ -44,7 +45,7 @@ func SlotByFormName(name string) (Slot, bool) {
 	return Slot{}, false
 }
 
-// SlotForKey determines which slot owns a ConfigMap key.
+// SlotForKey resolves which slot a ConfigMap key belongs to.
 func SlotForKey(key string) (Slot, bool) {
 	for _, s := range Slots {
 		for _, ext := range s.Extensions {
@@ -56,10 +57,10 @@ func SlotForKey(key string) (Slot, bool) {
 	return Slot{}, false
 }
 
-// Key forms the ConfigMap key for this slot when the file uses extension ext (".png", ".ico").
+// Key builds the ConfigMap key for this slot when the uploaded file uses extension ext (".png", ".ico").
 func (s Slot) Key(ext string) string { return s.Base + ext }
 
-// ExtensionFor reports the lower-cased extension from fileName when the slot permits that suffix.
+// ExtensionFor yields the lower-cased suffix from fileName when the slot allows that extension.
 func (s Slot) ExtensionFor(fileName string) (string, bool) {
 	ext := strings.ToLower(path.Ext(fileName))
 	for _, allowed := range s.Extensions {
@@ -70,7 +71,7 @@ func (s Slot) ExtensionFor(fileName string) (string, bool) {
 	return "", false
 }
 
-// ContentTypeFor derives the Content-Type for a branding file based on the extension in name.
+// ContentTypeFor looks up the Content-Type for a branding file from the extension in name.
 func ContentTypeFor(name string) (string, bool) {
 	ct, ok := contentTypes[strings.ToLower(path.Ext(name))]
 	return ct, ok
@@ -81,12 +82,14 @@ var (
 	icoHeader    = []byte{0, 0, 1, 0}
 )
 
-// fileProblem describes why bytes labeled with ext are invalid, or "" when they pass validation.
-// User-facing strings deliberately exclude the file name.
+// fileProblem gives the validation failure for bytes tagged with ext, or "" when they are acceptable.
+// Strings intended for users never include the file name.
 func fileProblem(ext string, data []byte) string {
 	if len(data) == 0 || len(data) > MaxFileBytes {
-		return fmt.Sprintf("the file must be 1 to %d bytes (128 KiB)", MaxFileBytes)
+		return fmt.Sprintf("the file must be 1 to %d bytes (%d KiB)", MaxFileBytes, MaxFileBytes/1024)
 	}
+	// Each extension declared in Slots must have a matching case. TestEveryAllowedTypeHasAContentCheck trips if a
+	// slot adds an extension without updating this switch.
 	switch ext {
 	case ".png":
 		if !bytes.HasPrefix(data, pngSignature) {
@@ -96,9 +99,6 @@ func fileProblem(ext string, data []byte) string {
 		if !bytes.HasPrefix(data, icoHeader) {
 			return "the file is not an ICO icon"
 		}
-	default:
-		// Unhandled extensions are rejected; wiring a new suffix into a slot requires a matching case.
-		return "the file type is not allowed"
 	}
 	return ""
 }

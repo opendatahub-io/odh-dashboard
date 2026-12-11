@@ -1,21 +1,25 @@
 package branding
 
-// URLPathSegment names the route piece used to serve a brand file: <publicPath>branding/<file>.
+// URLPathSegment is the path segment core-bff uses when exposing a brand asset at <publicPath>branding/<file>.
 const URLPathSegment = "branding"
 
-// PageBranding captures how the page exposes brand settings inside its branding-json block. File
-// fields resolve to URLs rooted at the UI public path.
+// PageBranding describes brand fields surfaced in the page's branding-json section. Asset-related
+// members become absolute URLs built from that UI's public path prefix.
 type PageBranding struct {
 	AppName string `json:"appName"`
-	// AboutText stays plain text; no UI treats it as HTML.
+	// AboutText is literal copy only—no surface renders it as markup.
 	AboutText string `json:"aboutText,omitempty"`
 	LogoLight string `json:"logoLight,omitempty"`
 	LogoDark  string `json:"logoDark,omitempty"`
 	Favicon   string `json:"favicon,omitempty"`
 }
 
-// PageData yields the payload embedded in the page of the UI this brand targets.
+// PageData returns what gets inlined on the target UI page. A nil Brand yields the zero struct;
+// callers in that case should leave existing page branding as-is.
 func (b *Brand) PageData() PageBranding {
+	if b == nil {
+		return PageBranding{}
+	}
 	publicPath := publicPathFor(b.ui)
 	return PageBranding{
 		AppName:   b.Name,
@@ -26,8 +30,8 @@ func (b *Brand) PageData() PageBranding {
 	}
 }
 
-// publicPathFor yields the prefix where that UI's users hit core-bff: "/" for the dashboard,
-// "/maas-portal/" for the portal. The choice follows the UI, not whichever page is branded.
+// publicPathFor returns the base path end users use to reach core-bff for a given UI: "/" on the
+// dashboard, "/maas-portal/" on the portal—driven by UI kind, not by which branded page is rendered.
 func publicPathFor(ui UI) string {
 	if ui == UIPortal {
 		return "/maas-portal/"
@@ -35,8 +39,8 @@ func publicPathFor(ui UI) string {
 	return "/"
 }
 
-// assetURL builds a brand-file URL. It omits the brand label and appends a content hash so each
-// distinct byte stream gets a stable cache key in the browser.
+// assetURL composes the fetch URL for a stored brand file. Brand name is not part of the path; a
+// version query from the file hash gives browsers a repeatable cache key per unique payload.
 func assetURL(publicPath string, a *Asset) string {
 	if a == nil {
 		return ""

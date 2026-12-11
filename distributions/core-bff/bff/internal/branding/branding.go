@@ -1,25 +1,25 @@
-// Package branding documents brand validity and how individual UIs surface brand-derived fields.
+// Package branding defines validity rules for brands and how each UI surfaces them.
 //
-// A single ConfigMap, dashboard-brand-default, holds the brand. ParseStored maps data and
-// binaryData into a Stored value or rejects the entire brand with a single error. Stored.For
-// yields one UI's slice, and Brand.PageData carries the fields injected into that UI's page.
-// Validation on read matches validation on save, so brands applied with oc face identical
-// constraints to brands edited in the Branding UI.
+// Brand material is kept in one ConfigMap, dashboard-brand-default. ParseStored either maps
+// data and binaryData into a Stored value or fails the whole brand with one error. Stored.For
+// returns the portion for a given UI, and Brand.PageData holds fields wired into that UI's page.
+// Checks at read time mirror save-time validation, so brands set via oc obey the same limits as
+// those changed through the Branding UI.
 //
-// Nothing here talks to the Kubernetes API, exposes HTTP, or emits logs.
+// This package does not call the Kubernetes API, serve HTTP, or write logs.
 package branding
 
-// ConfigMapName identifies the ConfigMap where brand configuration lives.
+// ConfigMapName is the name of the ConfigMap that stores brand configuration.
 const ConfigMapName = "dashboard-brand-default"
 
-// UI identifies which user-facing surface core-bff supplies brand data for.
+// UI names which user-facing surface receives brand data from core-bff.
 type UI string
 
 const (
-	// UINone disables branding.
+	// UINone turns branding off.
 	UINone UI = ""
-	// UIDashboard targets the RHOAI dashboard.
+	// UIDashboard is the RHOAI dashboard surface.
 	UIDashboard UI = "dashboard"
-	// UIPortal targets the MaaS portal.
+	// UIPortal is the MaaS portal surface.
 	UIPortal UI = "portal"
 )
