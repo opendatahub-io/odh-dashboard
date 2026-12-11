@@ -16,13 +16,14 @@ import {
 } from '@patternfly/react-core';
 import { FlatBenchmark } from '~/app/types';
 import BenchmarkDrawerTileContent from './BenchmarkDrawerTileContent';
-import { capitalizeFirst, getCategoryColor } from './benchmarkUtils';
+import { formatCategory, getCategoryColor } from './benchmarkUtils';
 
 type BenchmarkDrawerPanelProps = {
   benchmark: FlatBenchmark | undefined;
   onClose: () => void;
   onRunBenchmark: (b: FlatBenchmark) => void;
   primaryActionLabel?: string;
+  isPrimaryActionDisabled?: boolean;
 };
 
 const BenchmarkDrawerPanel: React.FC<BenchmarkDrawerPanelProps> = ({
@@ -30,6 +31,7 @@ const BenchmarkDrawerPanel: React.FC<BenchmarkDrawerPanelProps> = ({
   onClose,
   onRunBenchmark,
   primaryActionLabel = 'Select benchmark',
+  isPrimaryActionDisabled = false,
 }) => {
   if (!benchmark) {
     // DrawerPanelContent must remain in the DOM for PF's slide-in/out CSS transition to work.
@@ -67,7 +69,7 @@ const BenchmarkDrawerPanel: React.FC<BenchmarkDrawerPanelProps> = ({
         <Stack hasGutter>
           {benchmark.category && (
             <StackItem>
-              <Label color={color}>{capitalizeFirst(benchmark.category)}</Label>
+              <Label color={color}>{formatCategory(benchmark.category)}</Label>
             </StackItem>
           )}
           <StackItem>
@@ -120,6 +122,7 @@ const BenchmarkDrawerPanel: React.FC<BenchmarkDrawerPanelProps> = ({
               variant="primary"
               data-testid="select-benchmark-button"
               onClick={() => onRunBenchmark(benchmark)}
+              isDisabled={isPrimaryActionDisabled}
             >
               {primaryActionLabel}
             </Button>

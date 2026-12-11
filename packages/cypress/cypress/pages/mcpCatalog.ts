@@ -20,8 +20,11 @@ class McpCatalogPage {
     return cy.findAllByTestId(/^mcp-catalog-card-\d+$/);
   }
 
-  findCardDetailsLink(serverId: string) {
-    return cy.findByTestId(`mcp-catalog-card-detail-link-${serverId}`);
+  findCardDetailsLinkByName(name: string) {
+    return cy.contains(
+      '[data-testid^="mcp-catalog-card-detail-link-"]',
+      new RegExp(`^${Cypress._.escapeRegExp(name)}$`),
+    );
   }
 
   findPageTitle() {
@@ -30,6 +33,10 @@ class McpCatalogPage {
 
   findSearchInput() {
     return cy.findByTestId('mcp-catalog-search-input');
+  }
+
+  findSearchTextInput() {
+    return this.findSearchInput().find('input');
   }
 }
 
@@ -55,32 +62,6 @@ class McpServerDetailsPage {
       });
     };
     tryClick();
-  }
-}
-
-class McpDeployModal {
-  find() {
-    return cy.findByTestId('mcp-deploy-modal');
-  }
-
-  findNameInput() {
-    return cy.findByTestId('mcp-deploy-name');
-  }
-
-  findProjectSelectorToggle() {
-    return cy.findByTestId('project-selector-toggle');
-  }
-
-  findProjectSelectorOption(name: string) {
-    return cy.findByTestId('project-selector-menuList').findByRole('menuitem', { name });
-  }
-
-  findOciImageInput() {
-    return cy.findByTestId('mcp-deploy-oci-image-input');
-  }
-
-  findSubmitButton() {
-    return this.find().findByTestId('modal-submit-button');
   }
 }
 
@@ -114,5 +95,4 @@ class McpDeploymentsPage {
 
 export const mcpCatalogPage = new McpCatalogPage();
 export const mcpServerDetailsPage = new McpServerDetailsPage();
-export const mcpDeployModal = new McpDeployModal();
 export const mcpDeploymentsPage = new McpDeploymentsPage();

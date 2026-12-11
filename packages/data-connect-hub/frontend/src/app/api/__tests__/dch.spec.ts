@@ -2,11 +2,17 @@ import { handleRestFailures, isModArchResponse, restGET } from 'mod-arch-core';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mockConnectionType } from '~/__mocks__/mockConnectionType';
 import {
+  ConnectionApiError,
   createConnection,
   deleteConnection,
   getConnection,
+  getConnectionNameAvailability,
+  getConnections,
+  getConnectionCredentials,
   getConnectionType,
+  getConnectionTypes,
   testCredentials,
+  updateConnection,
   verifyConnection,
 } from '~/app/api/dch';
 import { getConnectionCreationErrorCategory } from '~/app/utilities/tracking';
@@ -59,6 +65,46 @@ describe('getConnectionType', () => {
     );
   });
 
+  it.each<{ name: string; fields: Record<string, unknown>; valid: boolean }>([
+    { name: 'omitted optional fields', fields: {}, valid: true },
+    { name: 'null enum values', fields: { enum_values: null }, valid: true },
+    { name: 'empty enum array', fields: { enum_values: [] }, valid: true },
+    {
+      name: 'empty enum strings',
+      fields: { enum_values: [{ value: '', label: '' }] },
+      valid: true,
+    },
+    { name: 'false booleans', fields: { multiple: false, sensitive: false }, valid: true },
+    { name: 'true booleans', fields: { multiple: true, sensitive: true }, valid: true },
+    { name: 'null multiple', fields: { multiple: null }, valid: false },
+    { name: 'null sensitive', fields: { sensitive: null }, valid: false },
+    { name: 'non-boolean multiple', fields: { multiple: 'false' }, valid: false },
+    { name: 'non-boolean sensitive', fields: { sensitive: 0 }, valid: false },
+    { name: 'non-array enum values', fields: { enum_values: {} }, valid: false },
+    { name: 'null enum item', fields: { enum_values: [null] }, valid: false },
+    { name: 'missing enum label', fields: { enum_values: [{ value: 'x' }] }, valid: false },
+    { name: 'missing enum value', fields: { enum_values: [{ label: 'X' }] }, valid: false },
+  ])('should follow the credential-field contract for $name', async ({ fields, valid }) => {
+    const original = mockConnectionType().original;
+    const connectionType = {
+      ...original,
+      resource: {
+        ...original.resource,
+        credentials_fields: [
+          { name: 'access', label: 'Access', required: false, type: 'enum', ...fields },
+        ],
+      },
+    };
+    mockRestGET.mockResolvedValue({ data: connectionType });
+
+    const request = getConnectionType('')({}, 'test-project', original.metadata.id);
+    if (valid) {
+      await expect(request).resolves.toEqual(connectionType);
+    } else {
+      await expect(request).rejects.toThrow('Invalid response format');
+    }
+  });
+
   it.each([
     ['a non-mod-arch response', false, { data: mockConnectionType() }],
     ['missing response data', true, { data: undefined }],
@@ -84,6 +130,237 @@ describe('getConnectionType', () => {
 
 const response = (status: number, body = '') =>
   ({ status, ok: status >= 200 && status < 300, text: () => Promise.resolve(body) }) as Response;
+
+describe('getConnections', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockIsModArchResponse.mockReturnValue(true);
+  });
+
+  it.each([undefined, { resolveConnectionTypes: false }, { resolveConnectionTypes: true }])(
+    'returns connections with resolution options %j',
+    async (options) => {
+      const connection = {
+        metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+        resource: {
+          name: 'warehouse',
+          data_connection_type_id: '550e8400-e29b-41d4-a716-446655440003',
+          ...(options?.resolveConnectionTypes && {
+            data_connection_type: mockConnectionType().original,
+          }),
+          format: 'tabular' as const,
+          credentials_ref: { secret: 'warehouse' },
+        },
+        status: { state: 'ready' as const },
+      };
+      const fetchMock = jest
+        .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+        .mockResolvedValue(response(200, JSON.stringify({ data: [connection] })));
+      Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+      await expect(getConnections('')({}, 'test-project', options)).resolves.toEqual([connection]);
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/data-connect-hub/api/v1/connections?namespace=test-project${
+          options?.resolveConnectionTypes ? '&resolve_connection_types=true' : ''
+        }`,
+        expect.objectContaining({ method: 'GET' }),
+      );
+      delete (globalThis as { fetch?: typeof fetch }).fetch;
+    },
+  );
+
+  it.each(['sensitive', 'multiple'])(
+    'rejects connection type fields with a null %s flag',
+    async (flag) => {
+      const connectionType = {
+        metadata: {
+          id: '550e8400-e29b-41d4-a716-446655440003',
+          created_at: '2026-09-08T16:00:00Z',
+          updated_at: '2026-09-08T16:00:00Z',
+        },
+        resource: {
+          name: 'PostgreSQL',
+          provider: 'postgresql',
+          credentials_fields: [
+            {
+              name: 'ACCESS_TYPE',
+              label: 'Access type',
+              required: false,
+              type: 'enum',
+              enum_values: [{ value: 'Pull', label: 'Pull secret' }],
+              [flag]: null,
+            },
+          ],
+        },
+      };
+      const fetchMock = jest
+        .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+        .mockResolvedValue(response(200, JSON.stringify({ data: [connectionType] })));
+      Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+      await expect(getConnectionTypes('')({}, 'test-project')).rejects.toThrow(
+        'Invalid response format',
+      );
+      delete (globalThis as { fetch?: typeof fetch }).fetch;
+    },
+  );
+
+  it.each([
+    ['single-select', false],
+    ['multi-select', true],
+  ])('accepts sensitive %s enum metadata from the API', async (_name, multiple) => {
+    const connectionType = mockConnectionType({
+      resource: {
+        credentials_fields: [
+          {
+            name: 'ACCESS_TYPE',
+            label: 'Access type',
+            required: false,
+            type: 'enum',
+            multiple,
+            sensitive: true,
+            enum_values: [{ value: 'Pull', label: 'Pull secret' }],
+          },
+        ],
+      },
+    }).toJSON();
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(response(200, JSON.stringify({ data: [connectionType] })));
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    await expect(getConnectionTypes('')({}, 'test-project')).resolves.toHaveLength(1);
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+
+  it('preserves HTTP 403 failures', async () => {
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(response(403, '{"error":{"message":"Access forbidden"}}'));
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    const error = await getConnections('')({}, 'test-project').catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConnectionApiError);
+    expect((error as ConnectionApiError).status).toBe(403);
+    expect((error as ConnectionApiError).message).toBe('Access forbidden');
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+});
+
+describe('getConnectionNameAvailability', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockIsModArchResponse.mockReturnValue(true);
+  });
+
+  it('returns name availability from a valid response', async () => {
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(
+        response(200, JSON.stringify({ data: { available: false, conflicts_with: ['secret'] } })),
+      );
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    await expect(
+      getConnectionNameAvailability('')({}, 'test-project', 'warehouse'),
+    ).resolves.toEqual({ available: false, conflicts_with: ['secret'] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/data-connect-hub/api/v1/connection-name-availability?namespace=test-project&name=warehouse',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+
+  it('can skip secret-name conflicts for edit flows', async () => {
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(
+        response(200, JSON.stringify({ data: { available: true, conflicts_with: [] } })),
+      );
+
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    await expect(
+      getConnectionNameAvailability('')({}, 'test-project', 'warehouse', false),
+    ).resolves.toEqual({ available: true, conflicts_with: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/data-connect-hub/api/v1/connection-name-availability?namespace=test-project&name=warehouse&check_secret_names=false',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+});
+
+describe('getConnectionTypes', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockIsModArchResponse.mockReturnValue(true);
+  });
+
+  it('returns connection types from a valid response', async () => {
+    const connectionType = mockConnectionType().toJSON();
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(response(200, JSON.stringify({ data: [connectionType] })));
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    await expect(getConnectionTypes('')({}, 'test-project')).resolves.toEqual([connectionType]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/data-connect-hub/api/v1/connection-types?namespace=test-project',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+
+  it('preserves enum multiple and sensitive metadata from the response', async () => {
+    const connectionType = mockConnectionType({
+      resource: {
+        credentials_fields: [
+          {
+            name: 'ACCESS_TYPE',
+            label: 'Access type',
+            required: false,
+            type: 'enum',
+            multiple: true,
+            sensitive: false,
+            enum_values: [
+              { value: 'Pull', label: 'Pull secret' },
+              { value: 'Push', label: 'Push secret' },
+            ],
+          },
+        ],
+      },
+    }).toJSON();
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(response(200, JSON.stringify({ data: [connectionType] })));
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    const result = await getConnectionTypes('')({}, 'test-project');
+
+    expect(result[0].resource.credentials_fields[0]).toEqual(
+      expect.objectContaining({ multiple: true, sensitive: false }),
+    );
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+
+  it('preserves HTTP 403 failures', async () => {
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(response(403, '{"error":{"message":"Access forbidden"}}'));
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    const error = await getConnectionTypes('')({}, 'test-project').catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(ConnectionApiError);
+    expect((error as ConnectionApiError).status).toBe(403);
+    expect((error as ConnectionApiError).message).toBe('Access forbidden');
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+});
 
 describe('getConnection', () => {
   const connection = {
@@ -245,6 +522,47 @@ describe('createConnection', () => {
       delete (globalThis as { fetch?: typeof fetch }).fetch;
     },
   );
+
+  it('sends the optional description and returns it from the created connection', async () => {
+    mockIsModArchResponse.mockReturnValue(true);
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(
+        response(
+          201,
+          JSON.stringify({
+            data: {
+              metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+              resource: {
+                name: 'warehouse',
+                description: 'Sales data warehouse',
+                // eslint-disable-next-line camelcase
+                data_connection_type_id: '550e8400-e29b-41d4-a716-446655440003',
+                format: 'tabular',
+                // eslint-disable-next-line camelcase
+                credentials_ref: { secret: 'warehouse' },
+              },
+              status: { state: 'ready' },
+            },
+          }),
+        ),
+      );
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    const result = await createConnection('')({}, 'test-project', {
+      ...request,
+      description: 'Sales data warehouse',
+    });
+
+    expect(result.resource.description).toBe('Sales data warehouse');
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/connections?namespace=test-project'),
+      expect.objectContaining({
+        body: expect.stringContaining('"description":"Sales data warehouse"'),
+      }),
+    );
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
 });
 
 describe('testCredentials', () => {
@@ -358,6 +676,127 @@ describe('deleteConnection', () => {
     await expect(
       deleteConnection('')({}, 'test-project', '550e8400-e29b-41d4-a716-446655440001'),
     ).rejects.toThrow('deletion rejected');
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+});
+
+describe('getConnectionCredentials', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockIsModArchResponse.mockReturnValue(true);
+  });
+
+  it('returns credential values from a valid response', async () => {
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(
+        response(200, JSON.stringify({ data: { credentials: { URI: 'postgres://db' } } })),
+      );
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    await expect(
+      getConnectionCredentials('')({}, 'test-project', '550e8400-e29b-41d4-a716-446655440001'),
+    ).resolves.toEqual({ credentials: { URI: 'postgres://db' } });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/data-connect-hub/api/v1/connections/550e8400-e29b-41d4-a716-446655440001/credentials?namespace=test-project',
+      { method: 'GET', headers: undefined, signal: undefined, cache: 'no-store' },
+    );
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+
+  it('preserves HTTP 403 failures', async () => {
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(response(403, '{"error":{"code":"403","message":"Access forbidden"}}'));
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    await expect(
+      getConnectionCredentials('')({}, 'test-project', '550e8400-e29b-41d4-a716-446655440001'),
+    ).rejects.toBeInstanceOf(ConnectionApiError);
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+
+  it.each([
+    ['a non-mod-arch response', false, { data: { credentials: {} } }],
+    ['missing credentials', true, { data: {} }],
+    ['array credentials', true, { data: { credentials: [] } }],
+    ['non-empty array credentials', true, { data: { credentials: ['postgres://db'] } }],
+    ['non-string credential values', true, { data: { credentials: { URI: 123 } } }],
+  ])('rejects %s', async (_description, isResponse, body) => {
+    mockIsModArchResponse.mockReturnValue(isResponse);
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(response(200, JSON.stringify(body)));
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    await expect(
+      getConnectionCredentials('')({}, 'test-project', '550e8400-e29b-41d4-a716-446655440001'),
+    ).rejects.toThrow('Invalid response format');
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+});
+
+describe('updateConnection', () => {
+  const updatedConnection = {
+    metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
+    resource: {
+      name: 'warehouse-renamed',
+      data_connection_type_id: '550e8400-e29b-41d4-a716-446655440003',
+      format: 'tabular' as const,
+      credentials_ref: { secret: 'warehouse' },
+    },
+    status: { state: 'ready' as const },
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockIsModArchResponse.mockReturnValue(true);
+  });
+
+  it('sends a PATCH request and returns the updated connection', async () => {
+    const opts = { signal: new AbortController().signal };
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(response(200, JSON.stringify({ data: updatedConnection })));
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+    const updateRequest = {
+      name: 'warehouse-renamed',
+      description: null,
+      properties: { region: 'us-east-2' },
+      credentials: { URI: 'postgres://new' },
+    };
+
+    await expect(
+      updateConnection('/data-connect-hub')(
+        opts,
+        'test-project',
+        '550e8400-e29b-41d4-a716-446655440001',
+        updateRequest,
+      ),
+    ).resolves.toEqual(updatedConnection);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/data-connect-hub/data-connect-hub/api/v1/connections/550e8400-e29b-41d4-a716-446655440001?namespace=test-project',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+        body: JSON.stringify(updateRequest),
+        signal: opts.signal,
+      },
+    );
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+
+  it('preserves HTTP errors from the BFF', async () => {
+    const fetchMock = jest
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(response(403, '{"error":{"code":"403","message":"Access forbidden"}}'));
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+    await expect(
+      updateConnection('')({}, 'test-project', '550e8400-e29b-41d4-a716-446655440001', {
+        name: 'warehouse-renamed',
+      }),
+    ).rejects.toThrow('Access forbidden');
     delete (globalThis as { fetch?: typeof fetch }).fetch;
   });
 });

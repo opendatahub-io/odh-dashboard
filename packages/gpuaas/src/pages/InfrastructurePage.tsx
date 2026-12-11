@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { useLocation } from 'react-router-dom';
-// eslint-disable-next-line @odh-dashboard/no-restricted-imports -- standard page shell wrapper
-import { fireMiscTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useAccessAllowed } from '@odh-dashboard/internal/concepts/userSSAR/useAccessAllowed';
 import { verbModelAccess } from '@odh-dashboard/internal/concepts/userSSAR/utils';
@@ -29,6 +28,7 @@ import { SyncAltIcon } from '@patternfly/react-icons';
 import { relativeTime } from '@odh-dashboard/internal/utilities/time';
 import {
   INFRASTRUCTURE_PAGE_DESCRIPTION,
+  INFRASTRUCTURE_WORKLOADS_PAGE_DESCRIPTION,
   INFRASTRUCTURE_SECTIONS,
   INFRASTRUCTURE_TABS,
   getDefaultInfrastructureTab,
@@ -36,7 +36,9 @@ import {
   type InfrastructureTabId,
 } from '../const';
 import InfrastructureKueueHelpLink from '../components/InfrastructureKueueHelpLink';
-import InfrastructureWorkloadsSection from '../components/InfrastructureWorkloadsSection';
+import InfrastructureWorkloadsSection, {
+  type InfrastructureWorkloadsRefreshState,
+} from '../components/InfrastructureWorkloadsSection';
 import {
   GPUAAS_EVENTS,
   QUOTA_USAGE_INTERACTION_TYPES,
@@ -158,6 +160,8 @@ const InfrastructurePage: React.FC = () => {
   const detailRefreshRef = React.useRef<() => Promise<unknown[]>>(() => Promise.resolve([]));
   const isKueueAvailable = useIsAreaAvailable(SupportedArea.KUEUE).status;
   const visibleTabs = getVisibleInfrastructureTabs(adminTabsEnabled);
+  const showTabNavigation = visibleTabs.length > 1;
+  const trackEvent = useTrackEvent();
   const location = useLocation();
   const requestedTab = isInfrastructureLocationState(location.state)
     ? location.state.tab
@@ -167,6 +171,8 @@ const InfrastructurePage: React.FC = () => {
   const quotaUsageTabLoadedAt = React.useRef(Date.now());
   const [activeTabKey, setActiveTabKey] = React.useState<InfrastructureTabId>();
   const [tabRefreshKey, setTabRefreshKey] = React.useState(0);
+  const [workloadsRefreshState, setWorkloadsRefreshState] =
+    React.useState<InfrastructureWorkloadsRefreshState | null>(null);
   const [currentTime, setCurrentTime] = React.useState(() => Date.now());
   const utilizationContentRef = React.useRef<HTMLElement>(null);
   const quotaUsageContentRef = React.useRef<HTMLElement>(null);
@@ -213,9 +219,10 @@ const InfrastructurePage: React.FC = () => {
         avgComputeUtilPct: metrics.computeUtilization?.percentage,
         avgMemoryUtilPct: metrics.memoryUtilization?.percentage,
       };
-      fireMiscTrackingEvent(GPUAAS_EVENTS.PAGE_VIEWED, props);
+      trackEvent(GPUAAS_EVENTS.PAGE_VIEWED, props);
     }
   }, [
+    trackEvent,
     adminAccessLoaded,
     canAccessAdminTabs,
     metrics.loaded,
@@ -246,8 +253,8 @@ const InfrastructurePage: React.FC = () => {
       hasUnassignedBucket: counts.hasUnassignedBucket,
       hasKueueEnabled: isKueueAvailable,
     };
-    fireMiscTrackingEvent(GPUAAS_EVENTS.QUOTA_USAGE_TAB_VIEWED, props);
-  }, [activeTabKey, isKueueAvailable, quotaHierarchy]);
+    trackEvent(GPUAAS_EVENTS.QUOTA_USAGE_TAB_VIEWED, props);
+  }, [activeTabKey, isKueueAvailable, quotaHierarchy, trackEvent]);
 
   const handleRefresh = React.useCallback(() => {
     const secondsSinceLastUpdate = metrics.lastRefreshed
@@ -255,12 +262,12 @@ const InfrastructurePage: React.FC = () => {
       : undefined;
     refreshMetrics();
     borrowingLendingRefreshRef.current?.();
-    fireMiscTrackingEvent(GPUAAS_EVENTS.DATA_REFRESHED, {
+    trackEvent(GPUAAS_EVENTS.DATA_REFRESHED, {
       refreshSource: 'utilization',
       outcome: 'click',
       secondsSinceLastUpdate,
     });
-  }, [metrics.lastRefreshed, refreshMetrics]);
+  }, [metrics.lastRefreshed, refreshMetrics, trackEvent]);
 
   const refreshQuotaData = React.useCallback(async () => {
     await refreshQuotaHierarchy();
@@ -273,16 +280,16 @@ const InfrastructurePage: React.FC = () => {
       ? Math.round((Date.now() - quotaHierarchy.lastRefreshed.getTime()) / 1000)
       : undefined;
     await refreshQuotaData();
-    fireMiscTrackingEvent(GPUAAS_EVENTS.DATA_REFRESHED, {
+    trackEvent(GPUAAS_EVENTS.DATA_REFRESHED, {
       refreshSource: 'quota-usage',
       outcome: 'click',
       secondsSinceLastUpdate,
     });
-    fireMiscTrackingEvent(GPUAAS_EVENTS.QUOTA_USAGE_TAB_INTERACTED, {
+    trackEvent(GPUAAS_EVENTS.QUOTA_USAGE_TAB_INTERACTED, {
       interactionType: QUOTA_USAGE_INTERACTION_TYPES.refresh,
       secondsSinceTabLoad: Math.round((Date.now() - quotaUsageTabLoadedAt.current) / 1000),
     });
-  }, [quotaHierarchy.lastRefreshed, refreshQuotaData]);
+  }, [quotaHierarchy.lastRefreshed, refreshQuotaData, trackEvent]);
 
   React.useEffect(() => {
     if (tabRefreshKey === 0) {
@@ -414,6 +421,8 @@ const InfrastructurePage: React.FC = () => {
         <InfrastructureWorkloadsSection
           kueueAvailable={isKueueAvailable}
           canAccessAdminMetrics={canAccessAdminTabs}
+          showHeading={showTabNavigation}
+          onRefreshStateChange={showTabNavigation ? undefined : setWorkloadsRefreshState}
         />
       );
     }
@@ -444,42 +453,68 @@ const InfrastructurePage: React.FC = () => {
       noHeader
       provideChildrenPadding={false}
     >
-      <PageGroup isFilled={false} stickyOnBreakpoint={{ default: 'top' }}>
-        <PageSection hasBodyWrapper={false} id="infrastructure-hub-header" className="pf-v6-u-pb-0">
+      <PageGroup isFilled={false}>
+        <PageSection
+          hasBodyWrapper={false}
+          id="infrastructure-hub-header"
+          className={showTabNavigation ? 'pf-v6-u-pb-0' : undefined}
+        >
           <Stack hasGutter>
             <StackItem>
               <Content component="h1" data-testid="app-page-title">
                 Infrastructure
               </Content>
-              <Content component="p" data-testid="app-page-description">
-                {INFRASTRUCTURE_PAGE_DESCRIPTION}
-              </Content>
-            </StackItem>
-            <StackItem>
-              <Tabs
-                activeKey={activeTabKey}
-                onSelect={handleTabSelect}
-                aria-label="Infrastructure page tabs"
-                data-testid="infrastructure-tabs"
+              <Flex
+                alignItems={{ default: 'alignItemsCenter' }}
+                justifyContent={{ default: 'justifyContentSpaceBetween' }}
+                flexWrap={{ default: 'wrap' }}
+                gap={{ default: 'gapMd' }}
               >
-                {visibleTabs.map((tabInfo) => {
-                  return (
-                    <Tab
-                      key={tabInfo.id}
-                      eventKey={tabInfo.id}
-                      title={
-                        <>
-                          <TabTitleText>{tabInfo.title}</TabTitleText>
-                        </>
-                      }
-                      tabContentId={getTabPanelId(tabInfo.id)}
-                      tabContentRef={tabContentRefs[tabInfo.id]}
-                      data-testid={`infrastructure-tab-${tabInfo.id}`}
-                    />
-                  );
-                })}
-              </Tabs>
+                <FlexItem>
+                  <Content component="p" data-testid="app-page-description">
+                    {showTabNavigation
+                      ? INFRASTRUCTURE_PAGE_DESCRIPTION
+                      : INFRASTRUCTURE_WORKLOADS_PAGE_DESCRIPTION}
+                  </Content>
+                </FlexItem>
+                {!showTabNavigation && workloadsRefreshState ? (
+                  <FlexItem>
+                    {renderRefreshBadge(
+                      workloadsRefreshState.onRefresh,
+                      workloadsRefreshState.lastRefreshed,
+                      'infrastructure-workloads-refresh',
+                    )}
+                  </FlexItem>
+                ) : null}
+              </Flex>
             </StackItem>
+            {showTabNavigation ? (
+              <StackItem>
+                <Tabs
+                  activeKey={activeTabKey}
+                  onSelect={handleTabSelect}
+                  aria-label="Infrastructure page tabs"
+                  data-testid="infrastructure-tabs"
+                >
+                  {visibleTabs.map((tabInfo) => {
+                    return (
+                      <Tab
+                        key={tabInfo.id}
+                        eventKey={tabInfo.id}
+                        title={
+                          <>
+                            <TabTitleText>{tabInfo.title}</TabTitleText>
+                          </>
+                        }
+                        tabContentId={getTabPanelId(tabInfo.id)}
+                        tabContentRef={tabContentRefs[tabInfo.id]}
+                        data-testid={`infrastructure-tab-${tabInfo.id}`}
+                      />
+                    );
+                  })}
+                </Tabs>
+              </StackItem>
+            ) : null}
           </Stack>
         </PageSection>
       </PageGroup>
@@ -489,24 +524,26 @@ const InfrastructurePage: React.FC = () => {
         className="pf-v6-u-pt-0"
         id="infrastructure-hub-content"
       >
-        {visibleTabs.map((tabInfo) => (
-          <TabContent
-            className={
-              tabInfo.layout === 'viewport'
-                ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--viewport'
-                : tabInfo.id === 'workloads'
-                ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--workloads'
-                : 'pf-v6-u-px-lg gpuaas-infrastructure-tab--page'
-            }
-            key={tabInfo.id}
-            id={getTabPanelId(tabInfo.id)}
-            eventKey={tabInfo.id}
-            ref={tabContentRefs[tabInfo.id]}
-            hidden={activeTabKey !== tabInfo.id}
-          >
-            {activeTabKey === tabInfo.id ? renderTabPanel(tabInfo.id) : null}
-          </TabContent>
-        ))}
+        {showTabNavigation
+          ? visibleTabs.map((tabInfo) => (
+              <TabContent
+                className={
+                  tabInfo.layout === 'viewport'
+                    ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--viewport'
+                    : tabInfo.id === 'workloads'
+                    ? 'pf-v6-u-px-lg gpuaas-infrastructure-tab--workloads'
+                    : 'pf-v6-u-px-lg gpuaas-infrastructure-tab--page'
+                }
+                key={tabInfo.id}
+                id={getTabPanelId(tabInfo.id)}
+                eventKey={tabInfo.id}
+                ref={tabContentRefs[tabInfo.id]}
+                hidden={activeTabKey !== tabInfo.id}
+              >
+                {activeTabKey === tabInfo.id ? renderTabPanel(tabInfo.id) : null}
+              </TabContent>
+            ))
+          : renderTabPanel('workloads')}
       </PageSection>
     </ApplicationsPage>
   );

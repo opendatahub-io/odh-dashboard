@@ -1,14 +1,17 @@
 import * as React from 'react';
-import { Navigate, Outlet, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, Outlet, useParams } from 'react-router-dom';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
-import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { byName } from '@odh-dashboard/k8s-core';
+import {
+  requiresWorkingProjectSelection,
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
+import EmptyStateErrorMessage from '@odh-dashboard/ui-core/components/EmptyStateErrorMessage';
 import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-// eslint-disable-next-line @odh-dashboard/no-restricted-imports
-import { useUser } from '@odh-dashboard/internal/redux/selectors/user';
+import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { ModelTrainingContextProvider } from './ModelTrainingContext';
 import ModelTrainingNoProjects from '../components/ModelTrainingNoProjects';
 import ModelTrainingProjectSelector from '../components/ModelTrainingProjectSelector';
@@ -26,32 +29,41 @@ const ModelTrainingCoreLoader: React.FC<ModelTrainingCoreLoaderProps> = ({
   getInvalidRedirectPath,
 }) => {
   const { namespace } = useParams<{ namespace: string }>();
-  const [searchParams] = useSearchParams();
-  const allProjectsRequested = searchParams.get('allProjects') === 'true';
   const { projects, preferredProject } = React.useContext(ProjectsContext);
-  const { activeProject } = useWorkingProject();
-  const { isAdmin } = useUser();
+  const {
+    activeProject,
+    projects: workingProjects,
+    selectProject,
+    registerProjectRouteSync,
+    status: workingProjectStatus,
+  } = useWorkingProject();
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
   const storedProject = getStoredPreferredProject(projects);
+  const routeProjects = isUnifiedProjectSelectorEnabled
+    ? workingProjects
+    : projects.map(({ metadata }) => ({ name: metadata.name }));
+
+  useWorkingProjectRouteSync({
+    activeProjectName: activeProject?.name,
+    routeProjectName: namespace,
+    projects: workingProjects,
+    selectProject,
+    enabled: isUnifiedProjectSelectorEnabled,
+    getProjectPath: getInvalidRedirectPath,
+    registerProjectRouteSync: isUnifiedProjectSelectorEnabled
+      ? registerProjectRouteSync
+      : undefined,
+  });
+
+  const hasInvalidWorkingProjectRoute =
+    isUnifiedProjectSelectorEnabled &&
+    workingProjectStatus === WorkingProjectStatusValue.RouteInvalid;
 
   let renderStateProps: ApplicationPageRenderState & { children?: React.ReactNode };
-  if (projects.length === 0) {
-    renderStateProps = {
-      empty: true,
-      emptyStatePage: <ModelTrainingNoProjects />,
-    };
-  } else if (
-    isUnifiedProjectSelectorEnabled &&
-    isAdmin &&
-    namespace &&
-    activeProject &&
-    namespace !== activeProject.name
-  ) {
-    return <Navigate to={getInvalidRedirectPath(activeProject.name)} replace />;
-  } else if (namespace) {
-    const foundProject = projects.find(byName(namespace));
+  if (namespace && (routeProjects.length > 0 || hasInvalidWorkingProjectRoute)) {
+    const foundProject = routeProjects.find(({ name }) => name === namespace);
     if (foundProject) {
       // Render the content
       return (
@@ -68,19 +80,30 @@ const ModelTrainingCoreLoader: React.FC<ModelTrainingCoreLoaderProps> = ({
         <InvalidProject namespace={namespace} getRedirectPath={getInvalidRedirectPath} />
       ),
     };
+  } else if (routeProjects.length === 0) {
+    renderStateProps = {
+      empty: true,
+      emptyStatePage: <ModelTrainingNoProjects />,
+    };
+  } else if (
+    isUnifiedProjectSelectorEnabled &&
+    (requiresWorkingProjectSelection(workingProjectStatus) || !activeProject)
+  ) {
+    renderStateProps = {
+      empty: true,
+      emptyStatePage: (
+        <EmptyStateErrorMessage
+          title="Select a project to begin"
+          bodyText="Choose a project from the project selector to continue."
+        />
+      ),
+    };
   } else {
-    const fallbackProject = projects[0];
-    const canViewAllProjects = isUnifiedProjectSelectorEnabled && isAdmin && allProjectsRequested;
-
-    const effectiveProject = canViewAllProjects
-      ? null
-      : storedProject ??
-        preferredProject ??
-        (isUnifiedProjectSelectorEnabled
-          ? projects.find(byName(activeProject?.name)) ?? fallbackProject
-          : null);
-    if (effectiveProject) {
-      return <Navigate to={getInvalidRedirectPath(effectiveProject.metadata.name)} replace />;
+    const effectiveProjectName = isUnifiedProjectSelectorEnabled
+      ? activeProject?.name
+      : (storedProject ?? preferredProject)?.metadata.name;
+    if (effectiveProjectName) {
+      return <Navigate to={getInvalidRedirectPath(effectiveProjectName)} replace />;
     }
     // Go with All projects path
     return (

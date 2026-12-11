@@ -71,6 +71,54 @@ describe('createConfigureSchema', () => {
       expect(result.success).toBe(true);
     });
 
+    it('should require a test file when separate datasets are selected', () => {
+      const result = schema.full.safeParse({
+        ...schema.defaults,
+        display_name: 'test',
+        train_data_secret_name: 'secret',
+        train_data_bucket_name: 'bucket',
+        train_data_file_key: 'train.csv',
+        dataset_split_mode: 'separate',
+        task_type: TASK_TYPE_BINARY,
+        target_column: 'target',
+      });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues).toEqual(
+          expect.arrayContaining([expect.objectContaining({ path: ['test_data_file_key'] })]),
+        );
+      }
+    });
+
+    it.each([
+      ['data/train.csv', false],
+      ['other/train.csv', true],
+      ['data/Train.csv', true],
+    ])('should validate a separate test file %s (valid: %s)', (testFileKey, isValid) => {
+      const result = schema.full.safeParse({
+        ...schema.defaults,
+        display_name: 'test',
+        train_data_secret_name: 'secret',
+        train_data_bucket_name: 'bucket',
+        train_data_file_key: 'data/train.csv',
+        test_data_file_key: testFileKey,
+        dataset_split_mode: 'separate',
+        task_type: TASK_TYPE_BINARY,
+        target_column: 'target',
+      });
+      expect(result.success).toBe(isValid);
+      if (!result.success) {
+        expect(result.error.issues).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              path: ['test_data_file_key'],
+              message: 'Test data must use a different file from training data',
+            }),
+          ]),
+        );
+      }
+    });
+
     it('should submit a single-item time series without an ID column', () => {
       const result = schema.full.safeParse({
         ...schema.defaults,
@@ -472,6 +520,40 @@ describe('createConfigureSchema', () => {
     });
   });
 
+  describe('prediction_length validation', () => {
+    it.each([
+      { predictionLength: 0, valid: false },
+      { predictionLength: 1, valid: true },
+      { predictionLength: 100, valid: true },
+      { predictionLength: 101, valid: false },
+    ])(
+      'should validate forecast length $predictionLength as $valid',
+      ({ predictionLength, valid }) => {
+        const result = schema.full.safeParse({
+          ...schema.defaults,
+          display_name: 'forecast',
+          train_data_secret_name: 'secret',
+          train_data_bucket_name: 'bucket',
+          train_data_file_key: 'file.csv',
+          task_type: TASK_TYPE_TIMESERIES,
+          target_column: 'value',
+          timestamp_column: 'timestamp',
+          training_data_column_count: 2,
+          prediction_length: predictionLength,
+        });
+
+        expect(result.success).toBe(valid);
+        if (!result.success) {
+          expect(result.error.issues.map((issue) => issue.path.join('.'))).toEqual([
+            'prediction_length',
+          ]);
+        } else {
+          expect(result.data.prediction_length).toBe(predictionLength);
+        }
+      },
+    );
+  });
+
   describe('top_n validation', () => {
     it('should accept top_n at maximum for tabular task types', () => {
       const baseData = {
@@ -750,6 +832,50 @@ describe('createConfigureSchema', () => {
   });
 
   describe('transformers', () => {
+    it('should include the test dataset pair for separate datasets using the training bucket', () => {
+      const result = schema.full.safeParse({
+        ...schema.defaults,
+        display_name: 'test',
+        train_data_secret_name: 'secret',
+        train_data_bucket_name: 'training-bucket',
+        train_data_file_key: 'train.csv',
+        dataset_split_mode: 'separate',
+        test_data_file_key: 'test.csv',
+        task_type: TASK_TYPE_BINARY,
+        target_column: 'target',
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.test_data_bucket_name).toBe('training-bucket');
+        expect(result.data.test_data_file_key).toBe('test.csv');
+        expect(result.data).not.toHaveProperty('dataset_split_mode');
+      }
+    });
+
+    it.each([undefined, 'auto'])(
+      'should omit the test dataset pair for auto-split mode %s',
+      (mode) => {
+        const result = schema.full.safeParse({
+          ...schema.defaults,
+          dataset_split_mode: mode,
+          display_name: 'test',
+          train_data_secret_name: 'secret',
+          train_data_bucket_name: 'bucket',
+          train_data_file_key: 'train.csv',
+          test_data_bucket_name: 'stale-bucket',
+          test_data_file_key: 'stale-test.csv',
+          task_type: TASK_TYPE_BINARY,
+          target_column: 'target',
+        });
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.data).not.toHaveProperty('test_data_bucket_name');
+          expect(result.data).not.toHaveProperty('test_data_file_key');
+          expect(result.data).not.toHaveProperty('dataset_split_mode');
+        }
+      },
+    );
+
     it('should map target_column to label_column for tabular task types', () => {
       const result = schema.full.safeParse({
         ...schema.defaults,
@@ -890,7 +1016,7 @@ describe('createConfigureSchema', () => {
       }
     });
 
-    it('should reject quality preset for timeseries training', () => {
+    it('should accept quality preset for timeseries training', () => {
       const result = schema.full.safeParse({
         ...schema.defaults,
         display_name: 'test',
@@ -899,12 +1025,16 @@ describe('createConfigureSchema', () => {
         train_data_file_key: 'file.csv',
         task_type: TASK_TYPE_TIMESERIES,
         target_column: 'target',
+        id_column: 'item_id',
+        timestamp_column: 'timestamp',
+        training_data_column_count: 3,
         preset: 'quality',
       });
 
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error.issues.map((issue) => issue.path.join('.'))).toContain('preset');
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.preset).toBe('quality');
+        expect(result.data.target).toBe('target');
       }
     });
   });

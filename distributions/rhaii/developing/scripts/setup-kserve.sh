@@ -188,6 +188,11 @@ if [[ -z "$GATEWAY_ADDRESS" ]]; then
 fi
 info "KServe gateway external address: ${GATEWAY_ADDRESS}"
 
+info "Waiting for the cert-manager ClusterIssuer CRD to be established..."
+kubectl wait crd clusterissuers.cert-manager.io \
+  --for=condition=Established \
+  --timeout="$WAIT_TIMEOUT"
+
 info "Waiting for cert-manager-webhook to be ready..."
 kubectl wait deployment cert-manager-webhook \
   -n cert-manager \
@@ -226,14 +231,6 @@ else
   kubectl apply --server-side --force-conflicts -f "$KSERVE_URL"
 fi
 
-# --- KServe serving runtimes -------------------------------------------------
-# The controller manifest does not include the ClusterServingRuntime
-# definitions. Install them separately so model formats such as sklearn have
-# a runtime available for automatic selection.
-
-info "Installing KServe ${KSERVE_VERSION} cluster serving runtimes..."
-kubectl apply --server-side --force-conflicts -f "$KSERVE_RESOURCES_URL"
-
 # --- Configure RawDeployment mode ---------------------------------------------
 # KServe defaults to serverless (Knative) mode. We run without Knative/Istio,
 # so switch to RawDeployment mode and disable ingress creation. Configure this
@@ -262,6 +259,16 @@ kubectl wait deployment llmisvc-controller-manager \
   -n kserve \
   --for=condition=Available \
   --timeout="$WAIT_TIMEOUT"
+
+# --- KServe serving runtimes -------------------------------------------------
+# The controller manifest does not include the ClusterServingRuntime
+# definitions. Install them separately so model formats such as sklearn have
+# a runtime available for automatic selection. The controllers must be ready
+# first: applying runtimes reaches their validating webhooks, which refuse
+# connections until the webhook pods are serving.
+
+info "Installing KServe ${KSERVE_VERSION} cluster serving runtimes..."
+kubectl apply --server-side --force-conflicts -f "$KSERVE_RESOURCES_URL"
 
 # --- Summary ------------------------------------------------------------------
 

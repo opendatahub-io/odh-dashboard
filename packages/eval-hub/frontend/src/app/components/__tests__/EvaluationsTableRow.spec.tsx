@@ -1,16 +1,15 @@
 import * as React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Table, Tbody } from '@patternfly/react-table';
-import { fireMiscTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest';
+
 import { mockEvaluationJob } from '~/__tests__/unit/testUtils/mockEvaluationData';
 import type { EvaluationJob } from '~/app/types';
 import EvaluationsTableRow from '~/app/components/EvaluationsTableRow';
 import { cancelEvaluationJob, deleteEvaluationJob } from '~/app/api/k8s';
 
-jest.mock('@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils', () => ({
-  fireMiscTrackingEvent: jest.fn(),
-}));
+const { mockTrackEvent, render } = setupTrackingTest();
 
 const mockNavigate = jest.fn();
 jest.mock('react-router-dom', () => ({
@@ -25,21 +24,12 @@ jest.mock('~/app/api/k8s', () => ({
 
 const mockCancelEvaluationJob = jest.mocked(cancelEvaluationJob);
 const mockDeleteEvaluationJob = jest.mocked(deleteEvaluationJob);
-const mockFireMiscTrackingEvent = jest.mocked(fireMiscTrackingEvent);
 
 const mockOnActionComplete = jest.fn();
 const mockOnShowStatus = jest.fn();
 const mockOnSelectionChange = jest.fn();
 
-const renderJob = (
-  job: EvaluationJob,
-  rowIndex = 0,
-  polledJobData?: EvaluationJob,
-  isKueueWorkloadStatusLoading = false,
-  // Enabled by default so the queued-display tests exercise the enabled path; the
-  // integration is disabled in production (RHOAIENG-99645).
-  isKueueEnabled = true,
-) =>
+const renderJob = (job: EvaluationJob, rowIndex = 0, polledJobData?: EvaluationJob) =>
   render(
     <MemoryRouter>
       <Table aria-label="test">
@@ -54,8 +44,6 @@ const renderJob = (
             onShowStatus={mockOnShowStatus}
             isSelected={false}
             onSelectionChange={mockOnSelectionChange}
-            isKueueWorkloadStatusLoading={isKueueWorkloadStatusLoading}
-            isKueueEnabled={isKueueEnabled}
           />
         </Tbody>
       </Table>
@@ -93,17 +81,20 @@ describe('EvaluationsTableRow', () => {
     expect(screen.getByTestId('evaluation-status-button')).toHaveTextContent('Running');
   });
 
-  it('should keep a pending job as Pending until Kueue reports a queued status', () => {
+  it('should render a pending job without a queue assignment as Pending', () => {
     renderRow({ state: 'pending' });
 
     expect(screen.getByTestId('evaluation-status')).toHaveTextContent('Pending');
   });
 
-  it('should show a neutral loading state while Kueue status is being checked', () => {
-    renderJob(mockEvaluationJob({ state: 'pending' }), 0, undefined, true);
+  it('should show Queued for a pending job assigned to a queue', () => {
+    const job = mockEvaluationJob({ state: 'pending' });
+    // eslint-disable-next-line camelcase -- API field name.
+    job.hardware_config = { queue: { name: 'default' } };
 
-    expect(screen.getByTestId('evaluation-status-loading')).toBeInTheDocument();
-    expect(screen.getByTestId('evaluation-status')).not.toHaveTextContent('Pending');
+    renderJob(job);
+
+    expect(screen.getByTestId('evaluation-status-button')).toHaveTextContent('Queued');
   });
 
   it('should preserve Queued when detail polling omits the queue assignment', () => {
@@ -117,14 +108,22 @@ describe('EvaluationsTableRow', () => {
     expect(screen.getByTestId('evaluation-status-button')).toHaveTextContent('Queued');
   });
 
-  it('should show Pending for a queue-assigned job when the Kueue integration is disabled', () => {
+  it('should pass the fallback queue to onShowStatus when detail polling omits the queue', () => {
     const job = mockEvaluationJob({ state: 'pending' });
     // eslint-disable-next-line camelcase -- API field name.
     job.hardware_config = { queue: { name: 'default' } };
+    const polledJob = mockEvaluationJob({ state: 'pending' });
 
-    renderJob(job, 0, undefined, false, false);
+    renderJob(job, 0, polledJob);
 
-    expect(screen.getByTestId('evaluation-status')).toHaveTextContent('Pending');
+    fireEvent.click(within(screen.getByTestId('evaluation-status-button')).getByRole('button'));
+
+    expect(mockOnShowStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // eslint-disable-next-line camelcase -- API field name.
+        hardware_config: expect.objectContaining({ queue: { name: 'default' } }),
+      }),
+    );
   });
 
   it('should open status using the latest polled job data', () => {
@@ -197,7 +196,6 @@ describe('EvaluationsTableRow', () => {
               onShowStatus={mockOnShowStatus}
               isSelected={false}
               onSelectionChange={mockOnSelectionChange}
-              isKueueEnabled
             />
           </Tbody>
         </Table>
@@ -227,6 +225,80 @@ describe('EvaluationsTableRow', () => {
     // eslint-disable-next-line camelcase
     renderRow({ metrics: { acc: 0.7, acc_norm: 0.6 } });
     expect(screen.getByTestId('evaluation-result')).toHaveTextContent('60%');
+  });
+
+  it('should show benchmarks passing thresholds for a non-percentage result', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    job.results.benchmarks = [
+      { id: 'a', test: { pass: true } },
+      { id: 'b', test: { pass: false } },
+    ];
+
+    renderJob(job);
+
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('1/3 thresholds met');
+  });
+
+  it('should hide a partial result while a suite is running', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'running' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.results.benchmarks = [{ id: 'a', test: { pass: true } }];
+
+    renderJob(job);
+
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('-');
+  });
+
+  it('should hide a result while the polled status still shows Running', () => {
+    const job = mockEvaluationJob({ score: 0.8 });
+    const polledJob = mockEvaluationJob({ state: 'running' });
+
+    renderJob(job, 0, polledJob);
+
+    expect(screen.getByTestId('evaluation-status-button')).toHaveTextContent('Running');
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('-');
+  });
+
+  it('should show failed benchmark results from polling before the list refreshes', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'running' });
+    const polledJob = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
+    polledJob.status.benchmarks = [
+      { id: 'a', status: 'completed' },
+      { id: 'b', status: 'failed' },
+    ];
+    polledJob.results.benchmarks = [{ id: 'a', test: { pass: true } }];
+
+    renderJob(job, 0, polledJob);
+
+    expect(screen.getByTestId('evaluation-status-button')).toHaveTextContent('Failed');
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('1/2 thresholds met');
+  });
+
+  it('should hide a result for a run that failed before any benchmark started', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'failed', score: 0.8 });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.status.benchmarks = [
+      { id: 'a', status: 'pending' },
+      { id: 'b', status: 'pending' },
+    ];
+    job.results.benchmarks = [{ id: 'a' }];
+
+    renderJob(job);
+
+    expect(screen.getByTestId('evaluation-status-button')).toHaveTextContent('Not started');
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('-');
+  });
+
+  it('should show zero passes when a failed suite has benchmark data without pass flags', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    job.status.benchmarks = [{ id: 'a', status: 'completed' }];
+    job.results.benchmarks = [{ id: 'a', metrics: { 'all.em': 0.4 } }];
+
+    renderJob(job);
+
+    expect(screen.getByTestId('evaluation-result')).toHaveTextContent('0/3 thresholds met');
   });
 
   it('should render dash for result when no metrics', () => {
@@ -447,8 +519,6 @@ describe('EvaluationsTableRow', () => {
               onShowStatus={mockOnShowStatus}
               isSelected={false}
               onSelectionChange={mockOnSelectionChange}
-              isKueueWorkloadStatusLoading={false}
-              isKueueEnabled={false}
             />
           </Tbody>
         </Table>
@@ -465,11 +535,12 @@ describe('EvaluationsTableRow', () => {
       });
       rerender(renderTree(failedJob));
 
-      expect(mockFireMiscTrackingEvent).toHaveBeenCalledWith(
+      expect(mockTrackEvent).toHaveBeenCalledWith(
         'Evaluations Evaluation Completed',
         expect.objectContaining({ runOutcome: 'failed', error: 'evaluation_job_updated' }),
+        expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
       );
-      const trackedCall = mockFireMiscTrackingEvent.mock.calls.find(
+      const trackedCall = mockTrackEvent.mock.calls.find(
         ([eventName]) => eventName === 'Evaluations Evaluation Completed',
       );
       expect(JSON.stringify(trackedCall)).not.toContain('user-provided-name');
@@ -484,9 +555,10 @@ describe('EvaluationsTableRow', () => {
       delete failedJob.status.message?.message_code;
       rerender(renderTree(failedJob));
 
-      expect(mockFireMiscTrackingEvent).toHaveBeenCalledWith(
+      expect(mockTrackEvent).toHaveBeenCalledWith(
         'Evaluations Evaluation Completed',
         expect.objectContaining({ runOutcome: 'failed', error: 'unknown_error' }),
+        expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
       );
     });
 
@@ -498,9 +570,10 @@ describe('EvaluationsTableRow', () => {
 
       rerender(renderTree(completedJob));
 
-      expect(mockFireMiscTrackingEvent).toHaveBeenCalledWith(
+      expect(mockTrackEvent).toHaveBeenCalledWith(
         'Evaluations Evaluation Completed',
         expect.objectContaining({ runOutcome: 'completed', error: undefined }),
+        expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
       );
     });
 
@@ -516,11 +589,12 @@ describe('EvaluationsTableRow', () => {
 
       rerender(renderTree(failedJob));
 
-      expect(mockFireMiscTrackingEvent).toHaveBeenCalledWith(
+      expect(mockTrackEvent).toHaveBeenCalledWith(
         'Evaluations Evaluation Completed',
         expect.objectContaining({ runOutcome: 'failed', error: 'unknown_error' }),
+        expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
       );
-      expect(JSON.stringify(mockFireMiscTrackingEvent.mock.calls)).not.toContain(marker);
+      expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain(marker);
     });
   });
 });

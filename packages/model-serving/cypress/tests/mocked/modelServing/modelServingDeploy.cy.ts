@@ -15,6 +15,7 @@ import {
   isGeneratedSecretName,
 } from '@odh-dashboard/k8s-core';
 import { ServingRuntimeModelType } from '@odh-dashboard/model-serving/shared/types';
+import type { TemplateKind } from '@odh-dashboard/k8s-core';
 import {
   mockGlobalScopedHardwareProfiles,
   mockHardwareProfile,
@@ -32,6 +33,7 @@ import {
 } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { mockPVCK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPVCK8sResource';
 import { mockResourceClaimTemplate } from '@odh-dashboard/k8s-core/__mocks__/mockResourceClaimTemplate';
+import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
 import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
 import {
   initMockConnectionSecretIntercepts,
@@ -50,6 +52,7 @@ import {
   LLMInferenceServiceModel,
   ProjectModel,
   PVCModel,
+  SelfSubjectAccessReviewModel,
   ServingRuntimeModel,
   TemplateModel,
 } from '@odh-dashboard/cypress/cypress/utils/models';
@@ -70,11 +73,13 @@ const initIntercepts = ({
   rejectAddSupportServingPlatformProject = false,
   vLLMDeploymentOnMaaS = false,
   hardwareProfileDRA = false,
+  disableKServe = false,
 }: {
   modelType?: ServingRuntimeModelType;
   rejectAddSupportServingPlatformProject?: boolean;
   vLLMDeploymentOnMaaS?: boolean;
   hardwareProfileDRA?: boolean;
+  disableKServe?: boolean;
 }) => {
   cy.interceptOdh(
     'GET /api/dsc/status',
@@ -91,7 +96,8 @@ const initIntercepts = ({
     'GET /api/config',
     mockDashboardConfig({
       disableNIMModelServing: true,
-      disableKServe: false,
+      disableKServe,
+      disableLLMd: false,
       deploymentWizardYAMLViewer: true,
       vLLMDeploymentOnMaaS,
       genAiStudio: true,
@@ -187,7 +193,14 @@ const initIntercepts = ({
     }),
   );
 
-  cy.interceptK8sList(ProjectModel, mockK8sResourceList([mockProjectK8sResource({})]));
+  cy.interceptK8sList(
+    ProjectModel,
+    mockK8sResourceList([
+      mockProjectK8sResource({
+        enableKServe: !disableKServe,
+      }),
+    ]),
+  );
 
   cy.interceptK8sList(PVCModel, mockK8sResourceList([mockPVCK8sResource({})]));
 
@@ -359,6 +372,29 @@ describe('Model Serving Deploy Wizard', () => {
     cy.url().should('include', 'projects/test-project?section=model-server');
   });
 
+  it('Hides Predictive model type when KServe is disabled', () => {
+    initIntercepts({ disableKServe: true });
+    cy.interceptK8sList(
+      { model: InferenceServiceModel, ns: 'test-project' },
+      mockK8sResourceList([]),
+    );
+    cy.interceptK8sList(
+      { model: ServingRuntimeModel, ns: 'test-project' },
+      mockK8sResourceList([]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.selectSingleServingModelButtonIfExists();
+    modelServingGlobal.findDeployModelButton().click();
+
+    modelServingWizard.findModelSourceStep().should('be.enabled');
+    modelServingWizard.findModelTypeSelect().contains(ModelTypeLabel.GENERATIVE).should('exist');
+    modelServingWizard
+      .findModelTypeSelect()
+      .contains(ModelTypeLabel.PREDICTIVE)
+      .should('not.exist');
+  });
+
   it('Create a new legacy generative deployment and submit', () => {
     initIntercepts({ modelType: ServingRuntimeModelType.GENERATIVE, vLLMDeploymentOnMaaS: true });
     cy.interceptK8sList(
@@ -440,22 +476,24 @@ describe('Model Serving Deploy Wizard', () => {
     modelServingWizard.findTokenAuthenticationCheckbox().click();
     modelServingWizard.findTokenWarningAlert().should('exist');
     modelServingWizard.findTokenAuthenticationCheckbox().click();
-    modelServingWizard.findServiceAccountByIndex(0).should('have.value', 'default-name');
-    modelServingWizard.findAddServiceAccountButton().click();
-    modelServingWizard.findServiceAccountByIndex(1).should('have.value', 'default-name');
-    modelServingWizard.findServiceNameAlert().should('exist');
-    modelServingWizard.findServiceAccountByIndex(1).clear().type('new-name');
-    modelServingWizard.findServiceNameAlert().should('not.exist');
-    modelServingWizard.findRemoveServiceAccountByIndex(1).click();
-    modelServingWizard.findServiceAccountByIndex(0).clear();
+    modelServingWizard.findSecretNameByIndex(0).should('have.value', 'default-name');
+    modelServingWizard.findAddSecretButton().click();
+    modelServingWizard.findSecretNameByIndex(1).should('have.value', 'default-name');
+    modelServingWizard.findSecretNameAlert().should('exist');
+    modelServingWizard.findSecretNameByIndex(1).clear().type('new-name');
+    modelServingWizard.findSecretNameAlert().should('not.exist');
+    modelServingWizard.findRemoveSecretByIndex(1).click();
+    modelServingWizard.findSecretNameByIndex(0).clear();
     modelServingWizard.findNextButton().should('be.disabled');
-    modelServingWizard.findServiceAccountByIndex(0).clear().type('new name');
+    modelServingWizard.findSecretNameByIndex(0).clear().type('new name');
 
     modelServingWizard.findDeploymentStrategySection().should('exist');
     modelServingWizard.findDeploymentStrategyRollingOption().should('be.checked');
     modelServingWizard.findNextButton().should('be.enabled').click();
 
     // Step 4: Summary
+    modelServingWizard.findReviewTokenSecrets().should('contain.text', 'Token Secrets');
+    modelServingWizard.findReviewTokenSecretsValue().should('have.text', 'new name');
     modelServingWizard.findSubmitButton().should('be.enabled').click();
 
     // dry run request
@@ -964,6 +1002,64 @@ describe('Model Serving Deploy Wizard', () => {
     cy.get('@createInferenceService.all').then((interceptions) => {
       expect(interceptions).to.have.length(1); // 1 dry-run request only
     });
+  });
+
+  it('disables token authentication and external route while keeping environment variables editable when rolebinding creation is not allowed', () => {
+    initIntercepts({ modelType: ServingRuntimeModelType.PREDICTIVE });
+    cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+      const { resourceAttributes } = req.body.spec;
+      const allowed = !(
+        resourceAttributes.group === 'rbac.authorization.k8s.io' &&
+        resourceAttributes.resource === 'rolebindings' &&
+        resourceAttributes.verb === 'create'
+      );
+
+      req.reply(mockSelfSubjectAccessReview({ ...resourceAttributes, allowed }));
+    }).as('createSelfSubjectAccessReview');
+    cy.interceptK8sList(
+      { model: InferenceServiceModel, ns: 'test-project' },
+      mockK8sResourceList([mockInferenceServiceK8sResource({})]),
+    );
+    cy.interceptK8sList(
+      { model: ServingRuntimeModel, ns: 'test-project' },
+      mockK8sResourceList([mockServingRuntimeK8sResource({})]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.findDeployModelButton().click();
+
+    modelServingWizard.findModelSourceStep().should('be.enabled');
+    modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.PREDICTIVE).should('exist').click();
+    modelServingWizard
+      .findModelLocationSelectOption(ModelLocationSelectOption.EXISTING)
+      .should('exist')
+      .click();
+    modelServingWizard.findExistingConnectionSelect().should('exist').click();
+    modelServingWizard
+      .findExistingConnectionSelectOption('Test URI Secret')
+      .should('exist')
+      .click();
+    modelServingWizard.findNextButton().should('be.enabled').click();
+
+    modelServingWizard.findModelDeploymentNameInput().type('test-model');
+    hardwareProfileSection.findSelect().click();
+    hardwareProfileSection.selectProfileContaining('Large Profile');
+    modelServingWizard.findServingRuntimeTemplateSearchSelector().click();
+    modelServingWizard.findGlobalScopedTemplateOption('OpenVINO').should('exist').click();
+    modelServingWizard.findModelFormatSelectOption('openvino_ir - opset1').should('exist').click();
+    modelServingWizard.findNextButton().should('be.enabled').click();
+
+    modelServingWizard.findAdvancedOptionsStep().should('be.enabled');
+    modelServingWizard.findExternalRouteCheckbox().should('be.visible').and('be.disabled');
+    modelServingWizard.findTokenAuthenticationCheckbox().should('be.visible').and('be.disabled');
+    modelServingWizard.findEnvVariablesCheckbox().should('be.enabled').click();
+    modelServingWizard.findAddVariableButton().should('be.enabled').click();
+    modelServingWizard.findEnvVariableName('0').clear().type('CUSTOM_ENV');
+    modelServingWizard.findEnvVariableValue('0').type('test-value');
+
+    modelServingWizard.findEnvVariablesCheckbox().should('be.checked');
+    modelServingWizard.findEnvVariableName('0').should('have.value', 'CUSTOM_ENV');
+    modelServingWizard.findEnvVariableValue('0').should('have.value', 'test-value');
   });
 
   it('Check Kserve Auth Section', () => {
@@ -1505,7 +1601,7 @@ describe('Model Serving Deploy Wizard', () => {
     modelServingWizardEdit.findAdvancedOptionsStep().should('be.enabled');
     modelServingWizardEdit.findExternalRouteCheckbox().should('be.checked');
     modelServingWizardEdit.findTokenAuthenticationCheckbox().click();
-    modelServingWizardEdit.findServiceAccountByIndex(0).should('have.value', 'default-name');
+    modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'default-name');
     modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
     modelServingWizardEdit.findUpdateDeploymentButton().should('be.enabled').click();
@@ -1876,9 +1972,9 @@ describe('Model Serving Deploy Wizard', () => {
       modelServingGlobal.findDeployModelButton().click();
 
       // YAML Viewer
-      modelServingWizard.findYAMLViewerToggle('YAML').should('exist').click();
-      modelServingWizard.findYAMLEditorEmptyState().should('exist');
-      modelServingWizard.findYAMLViewerToggle('Form').should('exist').click();
+      modelServingWizard.yaml.findYAMLViewerToggle('YAML').should('exist').click();
+      modelServingWizard.yaml.findYAMLEditorEmptyState().should('exist');
+      modelServingWizard.yaml.findYAMLViewerToggle('Form').should('exist').click();
 
       // Fill form to llmd and check yaml preview
       modelServingWizard
@@ -1897,8 +1993,8 @@ describe('Model Serving Deploy Wizard', () => {
 
       // Verify yaml preview contents (use .contains() command, not .should('contain.text'),
       // because cy.contains() normalizes &nbsp; to regular spaces while the assertion does not)
-      modelServingWizard.findYAMLViewerToggle('YAML').should('exist').click();
-      const yamlEditor = modelServingWizard.findYAMLCodeEditor();
+      modelServingWizard.yaml.findYAMLViewerToggle('YAML').should('exist').click();
+      const yamlEditor = modelServingWizard.yaml.findYAMLCodeEditor();
       yamlEditor.containsText('apiVersion: serving.kserve.io/v1alpha2');
       yamlEditor.containsText('kind: LLMInferenceService');
       yamlEditor.containsText('name: test-model');
@@ -1951,17 +2047,17 @@ describe('Model Serving Deploy Wizard', () => {
       modelServingWizard.findNextButton().should('be.enabled').click();
 
       // Step 4: Review - switch to YAML preview, verify the auto-generated YAML
-      modelServingWizard.findYAMLViewerToggle('YAML').should('exist').click();
-      const yamlEditor = modelServingWizard.findYAMLCodeEditor();
+      modelServingWizard.yaml.findYAMLViewerToggle('YAML').should('exist').click();
+      const yamlEditor = modelServingWizard.yaml.findYAMLCodeEditor();
       yamlEditor.containsText('kind: LLMInferenceService');
       yamlEditor.containsText('name: test-model');
 
       // Enter manual edit mode via the confirmation modal
-      modelServingWizard.findManualEditModeButton().click();
-      modelServingWizard.findSwitchToYAMLEditorConfirmButton().click();
+      modelServingWizard.yaml.findManualEditModeButton().click();
+      modelServingWizard.yaml.findSwitchToYAMLEditorConfirmButton().click();
 
       // Once in yaml-edit mode, the Form toggle is disabled (cannot go back to wizard)
-      modelServingWizard.findYAMLViewerToggle('Form').should('be.disabled');
+      modelServingWizard.yaml.findYAMLViewerToggle('Form').should('be.disabled');
 
       // Edit metadata.name in the YAML editor and verify the change propagates to the request
       yamlEditor.replaceInEditor('name: test-model', 'name: yaml-edited-model');
@@ -2029,18 +2125,18 @@ describe('Model Serving Deploy Wizard', () => {
       modelServingGlobal.findDeployModelButton().click();
 
       // Immediately switch to YAML mode without touching the wizard form
-      modelServingWizard.findYAMLViewerToggle('YAML').should('exist').click();
-      modelServingWizard.findYAMLEditorEmptyState().should('exist');
+      modelServingWizard.yaml.findYAMLViewerToggle('YAML').should('exist').click();
+      modelServingWizard.yaml.findYAMLEditorEmptyState().should('exist');
 
       // Enter manual edit mode via the confirmation modal
-      modelServingWizard.findManualEditModeButton().click();
-      modelServingWizard.findSwitchToYAMLEditorConfirmButton().click();
+      modelServingWizard.yaml.findManualEditModeButton().click();
+      modelServingWizard.yaml.findSwitchToYAMLEditorConfirmButton().click();
 
       // Form toggle is disabled; submit is disabled until YAML is provided
-      modelServingWizard.findYAMLViewerToggle('Form').should('be.disabled');
+      modelServingWizard.yaml.findYAMLViewerToggle('Form').should('be.disabled');
       modelServingWizard.findSubmitButton().should('be.disabled');
 
-      const yamlEditor = modelServingWizard.findYAMLCodeEditor();
+      const yamlEditor = modelServingWizard.yaml.findYAMLCodeEditor();
       yamlEditor.findStartFromScratchButton().click();
       yamlEditor.waitForReady();
 
@@ -2101,6 +2197,42 @@ describe('Model Serving Deploy Wizard', () => {
       });
     });
 
+    it('should show inline monaco-yaml diagnostics for malformed YAML in edit mode', () => {
+      initIntercepts({});
+      initMockConnectionSecretIntercepts({});
+      initMockModelAuthIntercepts({});
+
+      modelServingGlobal.visit('test-project');
+      modelServingGlobal.findDeployModelButton().click();
+
+      modelServingWizard.yaml.findYAMLViewerToggle('YAML').should('exist').click();
+      modelServingWizard.yaml.findManualEditModeButton().click();
+      modelServingWizard.yaml.findSwitchToYAMLEditorConfirmButton().click();
+
+      const yamlEditor = modelServingWizard.yaml.findYAMLCodeEditor();
+      yamlEditor.findStartFromScratchButton().click();
+      yamlEditor.waitForReady();
+
+      // Malformed mapping value — monaco-yaml should report inline error markers while typing
+      yamlEditor.setValue('invalid: yaml:\n  - broken');
+      yamlEditor.expectErrorMarkers();
+
+      // Valid document clears syntax markers
+      yamlEditor.setValue(
+        [
+          'apiVersion: serving.kserve.io/v1alpha2',
+          'kind: LLMInferenceService',
+          'metadata:',
+          '  name: linted-model',
+          '  namespace: test-project',
+          'spec:',
+          '  model:',
+          '    uri: hf://test/model',
+        ].join('\n'),
+      );
+      yamlEditor.expectNoErrorMarkers();
+    });
+
     it('should auto-fallback to YAML edit mode if the form data extraction fails', () => {
       initIntercepts({});
       initMockConnectionSecretIntercepts({});
@@ -2137,14 +2269,51 @@ describe('Model Serving Deploy Wizard', () => {
 
       modelServingGlobal.visit('test-project');
       modelServingGlobal.getModelRow('Unparseable Model').findKebabAction('Edit').click();
-      modelServingWizard.findYAMLViewerToggle('YAML').should('have.attr', 'aria-pressed', 'true');
-      modelServingWizard.findYAMLViewerToggle('Form').should('be.disabled');
+      modelServingWizard.yaml
+        .findYAMLViewerToggle('YAML')
+        .should('have.attr', 'aria-pressed', 'true');
+      modelServingWizard.yaml.findYAMLViewerToggle('Form').should('be.disabled');
 
       cy.findByTestId('yaml-fallback-alert').should('exist');
       cy.findByTestId('yaml-fallback-alert').should(
         'contain.text',
         'This deployment contains custom configuration that cannot be displayed in the form',
       );
+    });
+
+    it('should remove managedFields from the YAML editor content', () => {
+      initIntercepts({});
+      initMockConnectionSecretIntercepts({});
+      initMockModelAuthIntercepts({});
+
+      const deploymentWithManagedFields = mockLLMInferenceServiceK8sResource({
+        name: 'managed-fields-model',
+        displayName: 'Managed Fields Model',
+        modelUri: 's3://my-bucket/my-model',
+      });
+      delete deploymentWithManagedFields.metadata.annotations?.['opendatahub.io/model-type'];
+      deploymentWithManagedFields.metadata.managedFields = [{ manager: 'kubectl' }];
+
+      cy.interceptK8sList(
+        { model: LLMInferenceServiceModel, ns: 'test-project' },
+        mockK8sResourceList([deploymentWithManagedFields]),
+      );
+      cy.interceptK8sList(
+        { model: ServingRuntimeModel, ns: 'test-project' },
+        mockK8sResourceList([]),
+      );
+      cy.interceptK8s(
+        'GET',
+        { model: LLMInferenceServiceModel, ns: 'test-project', name: 'managed-fields-model' },
+        deploymentWithManagedFields,
+      );
+
+      modelServingGlobal.visit('test-project');
+      modelServingGlobal.getModelRow('Managed Fields Model').findKebabAction('Edit').click();
+
+      const yamlEditor = modelServingWizard.yaml.findYAMLCodeEditor();
+      yamlEditor.getValue().should('contain', 'name: managed-fields-model');
+      yamlEditor.getValue().should('not.contain', 'managedFields');
     });
   });
 
@@ -2175,6 +2344,35 @@ describe('Model Serving Deploy Wizard', () => {
     });
 
     it('autoselect logic with manual override and model type changes', () => {
+      const templates = mockStandardModelServingTemplateK8sResources();
+      const nvidiaTemplate = templates.find((template) => template.metadata.name === 'template-5');
+      if (!nvidiaTemplate) {
+        throw new Error('Expected NVIDIA ServingRuntime template mock');
+      }
+      const alternativeTemplate: TemplateKind = {
+        ...nvidiaTemplate,
+        metadata: { ...nvidiaTemplate.metadata, name: 'template-6' },
+        objects: nvidiaTemplate.objects.map((templateObject) =>
+          templateObject.kind === 'ServingRuntime'
+            ? {
+                ...templateObject,
+                metadata: {
+                  ...templateObject.metadata,
+                  name: 'template-6',
+                  annotations: {
+                    ...templateObject.metadata.annotations,
+                    'openshift.io/display-name': 'vLLM NVIDIA Alternative',
+                  },
+                },
+              }
+            : templateObject,
+        ),
+      };
+      cy.interceptK8sList(
+        TemplateModel,
+        mockK8sResourceList([...templates, alternativeTemplate], { namespace: 'opendatahub' }),
+      );
+
       modelServingGlobal.visit('test-project');
       modelServingGlobal.findDeployModelButton().click();
 
@@ -2194,11 +2392,14 @@ describe('Model Serving Deploy Wizard', () => {
       // Step 2: Model deployment
       modelServingWizard.findModelDeploymentNameInput().type('test-model');
 
-      // Select openvino_ir - opset1 format - should autoselect OpenVINO (only 1 match)
+      // Without an accelerator identifier, even a unique model-format match stays Manual.
       modelServingWizard.findModelFormatSelectOption('openvino_ir - opset1').click();
-      // Verify autoselect is checked and OpenVINO is selected
-      modelServingWizard.findModelServerAutoSelectRadio().should('be.checked');
-      cy.findByText('OpenVINO').should('exist');
+      modelServingWizard.findModelServerManualSelectRadio().should('be.checked');
+      modelServingWizard.findServingRuntimeTemplateSearchSelector().click();
+      modelServingWizard.selectGlobalScopedTemplateOption('OpenVINO');
+      modelServingWizard
+        .findServingRuntimeTemplateSearchSelector()
+        .should('contain.text', 'OpenVINO');
 
       // Step 3: Override autoselect - manually select Caikit
       modelServingWizard.findModelServerManualSelectRadio().click();
@@ -2228,12 +2429,21 @@ describe('Model Serving Deploy Wizard', () => {
         .findServingRuntimeTemplateSearchSelector()
         .should('contain.text', 'Select a serving runtime template');
 
-      // Step 7: Select NVIDIA GPU hardware profile - vLLM NVIDIA should be autoselected
+      // Step 7: The first of multiple NVIDIA-compatible runtimes should be suggested.
       hardwareProfileSection.findSelect().click();
       hardwareProfileSection.selectProfileContaining('NVIDIA GPU Profile');
-      // Verify autoselect is checked and vLLM NVIDIA is selected (only nvidia-compatible runtime)
       modelServingWizard.findModelServerAutoSelectRadio().should('be.checked');
-      cy.findByText('vLLM NVIDIA').should('exist');
+      modelServingWizard
+        .findModelServerAutoSelectSuggestion()
+        .should('contain.text', 'vLLM NVIDIA');
+
+      // A later compatible option remains manually selectable.
+      modelServingWizard.findModelServerManualSelectRadio().click();
+      modelServingWizard.findServingRuntimeTemplateSearchSelector().click();
+      modelServingWizard.selectGlobalScopedTemplateOption('vLLM NVIDIA Alternative');
+      modelServingWizard
+        .findServingRuntimeTemplateSearchSelector()
+        .should('contain.text', 'vLLM NVIDIA Alternative');
 
       // Step 8: Manual override to vLLM AMD
       modelServingWizard.findModelServerManualSelectRadio().click();

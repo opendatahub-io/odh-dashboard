@@ -2,6 +2,7 @@ import React from 'react';
 import {
   FormGroup,
   ClipboardCopy,
+  clipboardCopyFunc,
   FormHelperText,
   HelperText,
   HelperTextItem,
@@ -12,6 +13,9 @@ type CopyableDisabledFieldProps = {
   label: string;
   value: string;
   helperText?: React.ReactNode;
+  labelHelp?: React.ReactElement;
+  /** Notified when the value is copied to the clipboard (e.g. for event tracking). */
+  onCopy?: () => void;
 };
 
 const CopyableDisabledField: React.FC<CopyableDisabledFieldProps> = ({
@@ -19,8 +23,10 @@ const CopyableDisabledField: React.FC<CopyableDisabledFieldProps> = ({
   label,
   value,
   helperText,
+  labelHelp,
+  onCopy,
 }) => (
-  <FormGroup label={label} fieldId={id}>
+  <FormGroup label={label} fieldId={id} labelHelp={labelHelp}>
     <ClipboardCopy
       inputId={id}
       textAriaLabel={label}
@@ -29,6 +35,10 @@ const CopyableDisabledField: React.FC<CopyableDisabledFieldProps> = ({
       clickTip="Copied"
       className="pf-v6-u-w-100"
       dir="ltr"
+      onCopy={(event, text) => {
+        clipboardCopyFunc(event, text);
+        onCopy?.();
+      }}
     >
       {value}
     </ClipboardCopy>

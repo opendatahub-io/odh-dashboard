@@ -1,6 +1,7 @@
 package integrations
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -9,7 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptrace"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,6 +20,7 @@ import (
 )
 
 type HTTPClientInterface interface {
+	GETWithContext(context.Context, string) ([]byte, error)
 	GET(url string) ([]byte, error)
 	POST(url string, body io.Reader) ([]byte, error)
 	PATCH(url string, body io.Reader) ([]byte, error)
@@ -41,6 +45,33 @@ type ErrorResponse struct {
 type HTTPError struct {
 	StatusCode int `json:"-"`
 	ErrorResponse
+}
+
+// TransportError describes a request that failed at the transport layer and
+// records whether a connection was obtained before the failure. Once a
+// connection is obtained the request may have been (or may yet be) sent, so the
+// failure is ambiguous; if no connection was obtained the failure happened
+// during DNS, dial, or TLS setup and nothing was sent.
+type TransportError struct {
+	Err       error
+	Connected bool
+}
+
+func (e *TransportError) Error() string { return e.Err.Error() }
+
+func (e *TransportError) Unwrap() error { return e.Err }
+
+// connectionTrace records whether a connection was obtained for the request.
+// GotConn fires once a connection is established (after DNS, dial, and TLS but
+// before the request is written), so it is positive evidence that the request
+// may have been sent. It is preferred over WroteRequest, which can fire after
+// Do has already returned and does not prove a failed write sent nothing.
+func connectionTrace(connected *atomic.Bool) *httptrace.ClientTrace {
+	return &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) {
+			connected.Store(true)
+		},
+	}
 }
 
 const maxResponseBodySize = 10 << 20
@@ -87,10 +118,14 @@ func (c *HTTPClient) GetRequestID() string {
 }
 
 func (c *HTTPClient) GET(url string) ([]byte, error) {
+	return c.GETWithContext(context.Background(), url)
+}
+
+func (c *HTTPClient) GETWithContext(ctx context.Context, url string) ([]byte, error) {
 	requestId := uuid.NewString()
 
 	fullURL := c.baseURL + url
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -211,42 +246,50 @@ func (c *HTTPClient) PATCH(url string, body io.Reader) ([]byte, error) {
 
 	logUpstreamReq(c.logger, requestId, req)
 
+	var connected atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), connectionTrace(&connected)))
+
 	response, err := c.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, &TransportError{Err: err, Connected: connected.Load()}
 	}
 	defer response.Body.Close()
 
-	responseBody, err := readResponseBody(response.Body)
+	responseBody, readErr := readResponseBody(response.Body)
 	logUpstreamResp(c.logger, requestId, response, responseBody)
-	if err != nil {
-		return nil, fmt.Errorf("error reading response body: %w", err)
-	}
 
 	if response.StatusCode != http.StatusOK {
-		var errorResponse ErrorResponse
-		if err := json.Unmarshal(responseBody, &errorResponse); err != nil {
-			// If we can't unmarshal as JSON, create a generic error response with the raw body
-			c.logger.Warn("received non-JSON error response",
-				"request_id", requestId,
-				"status_code", response.StatusCode,
-				"content_type", response.Header.Get("Content-Type"),
-				"error_classification", "non_json_upstream_error")
-
-			errorResponse = ErrorResponse{
-				Code:    strconv.Itoa(response.StatusCode),
-				Message: "upstream service returned an error",
+		// Preserve the upstream status even when the body cannot be read (truncated
+		// or oversized). A rejection must stay a definitive HTTPError so callers do
+		// not mistake it for an ambiguous transport failure.
+		errorResponse := ErrorResponse{
+			Code:    strconv.Itoa(response.StatusCode),
+			Message: "upstream service returned an error",
+		}
+		if readErr == nil {
+			var parsed ErrorResponse
+			if err := json.Unmarshal(responseBody, &parsed); err != nil {
+				// If we can't unmarshal as JSON, keep the generic error response.
+				c.logger.Warn("received non-JSON error response",
+					"request_id", requestId,
+					"status_code", response.StatusCode,
+					"content_type", response.Header.Get("Content-Type"),
+					"error_classification", "non_json_upstream_error")
+			} else {
+				errorResponse = parsed
+				if errorResponse.Code == "" {
+					errorResponse.Code = strconv.Itoa(response.StatusCode)
+				}
 			}
 		}
-		httpError := &HTTPError{
+		return nil, &HTTPError{
 			StatusCode:    response.StatusCode,
 			ErrorResponse: errorResponse,
 		}
+	}
 
-		if httpError.Code == "" {
-			httpError.Code = strconv.Itoa(response.StatusCode)
-		}
-		return nil, httpError
+	if readErr != nil {
+		return nil, fmt.Errorf("error reading response body: %w", readErr)
 	}
 	return responseBody, nil
 }

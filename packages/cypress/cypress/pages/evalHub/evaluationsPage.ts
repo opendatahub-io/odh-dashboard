@@ -7,26 +7,71 @@ class EvaluationsPage {
     return cy.findByTestId('app-page-title', options);
   }
 
-  findCreateEvaluationButton(options?: Partial<Cypress.Timeoutable>) {
-    return cy.findByTestId('create-evaluation-button', options);
-  }
-
   findEvaluateTab(options?: Partial<Cypress.Timeoutable>) {
     return cy.findByTestId('evaluate-tab', options);
+  }
+
+  findGalleryTab(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('gallery-tab', options);
+  }
+
+  findGalleryTabContent(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('gallery-tab-content', options);
   }
 
   findEvaluateTabContent(options?: Partial<Cypress.Timeoutable>) {
     return cy.findByTestId('evaluate-tab-content', options);
   }
 
-  findBrowseAllBenchmarksExplore(options?: Partial<Cypress.Timeoutable>) {
-    return cy.findByTestId('browse-all-benchmarks-explore', options);
+  findIndividualBenchmarksTab(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('individual-benchmarks-tab', options);
+  }
+
+  findIndividualBenchmarksTabContent(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('individual-benchmarks-tab-content', options);
+  }
+
+  findBenchmarkCatalogSearch(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('benchmarks-name-filter', options).find('input').first();
+  }
+
+  findIndividualBenchmarkCardTitleRegion(
+    providerId: string,
+    benchmarkId: string,
+    options?: Partial<Cypress.Timeoutable>,
+  ) {
+    return cy.findByTestId(`benchmark-card-title-region-${providerId}-${benchmarkId}`, options);
+  }
+
+  findBenchmarkDrawerPanel(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('benchmark-drawer-panel', options);
+  }
+
+  findBenchmarkDrawerPrimaryAction(options?: Partial<Cypress.Timeoutable>) {
+    return this.findBenchmarkDrawerPanel(options).findByTestId('select-benchmark-button', options);
   }
 
   findBenchmarkSuitesGallery(options?: Partial<Cypress.Timeoutable>) {
     // Scope to the Evaluate tab content — mountOnEnter keeps the Gallery tab's gallery in the
     // DOM with the same test ID, so an unscoped query matches both galleries.
     return this.findEvaluateTabContent(options).findByTestId('benchmark-suites-gallery', options);
+  }
+
+  findGalleryBenchmarkSuiteName(collectionId: string, options?: Partial<Cypress.Timeoutable>) {
+    return this.findGalleryTabContent(options).findByTestId(
+      `benchmark-suite-card-name-${collectionId}`,
+      options,
+    );
+  }
+
+  findGalleryBenchmarkSuitePrimaryAction(
+    collectionId: string,
+    options?: Partial<Cypress.Timeoutable>,
+  ) {
+    return this.findGalleryTabContent(options).findByTestId(
+      `benchmark-suite-card-primary-action-${collectionId}`,
+      options,
+    );
   }
 
   findCreateSuiteButton(options?: Partial<Cypress.Timeoutable>) {
@@ -56,6 +101,14 @@ class EvaluationsPage {
       '[data-testid^="benchmark-suite-card-primary-action-"]',
       options,
     );
+  }
+
+  findBenchmarkSuiteMenu(collectionId: string, options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId(`benchmark-suite-card-menu-${collectionId}`, options);
+  }
+
+  findBenchmarkSuiteAction(action: string, collectionId: string) {
+    return cy.findByTestId(`benchmark-suite-card-action-${action}-${collectionId}`).find('button');
   }
 
   findEvaluationsTable(options?: Partial<Cypress.Timeoutable>) {

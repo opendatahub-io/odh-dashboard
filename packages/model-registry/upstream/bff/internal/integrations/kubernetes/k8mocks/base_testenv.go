@@ -21,6 +21,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 )
 
+// OCIBaseImageConfigNamespace contains the mock OCI base-image configuration.
+const OCIBaseImageConfigNamespace = "bella-namespace"
+
 var DefaultTestUsers = []TestUser{
 	{
 		UserName: "user@example.com",
@@ -266,8 +269,8 @@ func setupMock(mockK8sClient kubernetes.Interface, ctx context.Context) error {
 		return err
 	}
 
-	_, err = mockK8sClient.CoreV1().ConfigMaps("bella-namespace").Create(ctx, &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "model-registry-ui-config", Namespace: "bella-namespace"},
+	_, err = mockK8sClient.CoreV1().ConfigMaps(OCIBaseImageConfigNamespace).Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "model-registry-ui-config", Namespace: OCIBaseImageConfigNamespace},
 		Data: map[string]string{
 			"images-oci-base-image": "mirror.example.com/library/busybox:1.0",
 		},
@@ -831,8 +834,12 @@ func createModelCatalogService(k8sClient kubernetes.Interface, ctx context.Conte
 			},
 		},
 		Spec: corev1.ServiceSpec{
+			// Match the operator's catalog-deployment template, which labels the
+			// catalog pods (and selects them from the Service) with both
+			// component: model-catalog and app.kubernetes.io/name: model-catalog.
 			Selector: map[string]string{
-				"component": "model-catalog-server",
+				"component":              "model-catalog",
+				"app.kubernetes.io/name": "model-catalog",
 			},
 			Type:      corev1.ServiceTypeClusterIP,
 			ClusterIP: clusterIP,

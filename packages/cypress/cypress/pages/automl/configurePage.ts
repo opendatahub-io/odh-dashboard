@@ -26,9 +26,53 @@ class AutomlConfigurePage {
     return cy.findByTestId('configure-step-subtitle');
   }
 
+  findSourceRunLink() {
+    return cy.findByTestId('configure-breadcrumb-source-run').find('a');
+  }
+
   // Step 2 - Documents panel
+  findAutoSplitRadio() {
+    return cy.findByTestId('dataset-split-auto');
+  }
+
+  findSeparateDatasetsRadio() {
+    return cy.findByTestId('dataset-split-separate');
+  }
+
+  findTrainingAccordion() {
+    return cy.findByTestId('training-data-accordion-toggle');
+  }
+
+  findTestAccordion(timeout?: number) {
+    return cy.findByTestId('test-data-accordion-toggle', timeout ? { timeout } : undefined);
+  }
+
+  findDatasetSamplingSuccess(dataset: 'training' | 'test') {
+    return cy.findByTestId(`${dataset}-data-sampling-success`, { timeout: 60000 });
+  }
+
+  findValidationUploadToggle() {
+    return cy.findByTestId('test-data-source-upload-toggle');
+  }
+
+  findValidationUploadInput() {
+    return cy.findByTestId('test-data-upload-file-input');
+  }
+
+  findValidationUploadSpinner(timeout?: number) {
+    return cy.findByTestId('test-data-upload-spinner', timeout ? { timeout } : undefined);
+  }
+
   findSecretSelector() {
     return cy.findByTestId('aws-secret-selector');
+  }
+
+  findSelectedSecretInput() {
+    return this.findSecretSelector().find('input');
+  }
+
+  findSelectedTrainingDataFile() {
+    return cy.findByRole('grid', { name: 'Selected training data file' });
   }
 
   findSelectFileToggle() {
@@ -43,8 +87,8 @@ class AutomlConfigurePage {
     return cy.findByTestId('automl-upload-file-input');
   }
 
-  findUploadSpinner() {
-    return cy.findByTestId('training-data-upload-spinner');
+  findUploadSpinner(timeout?: number) {
+    return cy.findByTestId('training-data-upload-spinner', timeout ? { timeout } : undefined);
   }
 
   findUploadRemoveAction() {
@@ -84,6 +128,22 @@ class AutomlConfigurePage {
   // Step 2 - Configure details panel
   findTaskTypeCard(type: string) {
     return cy.findByTestId(`task-type-card-${type}`);
+  }
+
+  findTaskTypeRadio(type: string) {
+    return cy.findByTestId(`task-type-radio-${type}`);
+  }
+
+  findRecommendedTaskTypeBadge(type: string) {
+    return cy.findByTestId(`task-type-badge-recommended-${type}`);
+  }
+
+  findPredictionTypeHelperWithoutTarget() {
+    return cy.findByTestId('prediction-type-helper-no-target');
+  }
+
+  findTargetColumnFormGroup() {
+    return cy.findByTestId('configure-form-group-target-column');
   }
 
   // Target column (shared across all task types)
@@ -129,6 +189,10 @@ class AutomlConfigurePage {
     return cy.findByTestId('optimization-metric-save');
   }
 
+  findOptimizationMetricCancelButton() {
+    return cy.findByTestId('optimization-metric-cancel');
+  }
+
   // Top N models
   findTopNInput() {
     return cy.findByTestId('top-n-input');
@@ -136,6 +200,10 @@ class AutomlConfigurePage {
 
   findTopNInputField() {
     return this.findTopNInput().find('input');
+  }
+
+  findPredictionLengthInputField() {
+    return cy.findByTestId('prediction-length-input').find('input');
   }
 
   findSelectOption(name: string | RegExp) {

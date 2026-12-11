@@ -13,6 +13,7 @@ describe('Configure Schema', () => {
     test_data_bucket_name: 'test-bucket',
     test_data_key: 'test/data.csv',
     maas_secret_name: 'maas-secret',
+    maas_subscription: '',
     db_secret_name: 'vector-db-secret',
     generation_models: ['gpt-4'],
     embedding_models: ['text-embedding-3'],
@@ -23,6 +24,7 @@ describe('Configure Schema', () => {
   it('should use canonical defaults', () => {
     expect(schema.defaults.input_data_keys).toEqual([]);
     expect(schema.defaults.maas_secret_name).toBe('');
+    expect(schema.defaults.maas_subscription).toBe('');
     expect(schema.defaults.db_secret_name).toBe('');
     expect(schema.defaults).not.toHaveProperty('input_data_key');
     expect(schema.defaults).not.toHaveProperty('ogx_secret_name');
@@ -88,6 +90,40 @@ describe('Configure Schema', () => {
       ...validData,
       maas_secret_name: '',
       db_secret_name: '',
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('should reject a missing MaaS source while retaining the database connection', () => {
+    const result = schema.full.safeParse({
+      ...validData,
+      maas_secret_name: '',
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: ['maas_secret_name'],
+          }),
+        ]),
+      );
+    }
+  });
+
+  it('should accept a subscription source without a manual Secret', () => {
+    const result = schema.full.safeParse({
+      ...validData,
+      maas_secret_name: '',
+      maas_subscription: 'enterprise-subscription',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('should reject requests with both MaaS sources', () => {
+    const result = schema.full.safeParse({
+      ...validData,
+      maas_subscription: 'enterprise-subscription',
     });
     expect(result.success).toBe(false);
   });

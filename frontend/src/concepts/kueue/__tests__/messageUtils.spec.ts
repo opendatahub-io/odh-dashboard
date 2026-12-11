@@ -5,6 +5,8 @@ import {
 import {
   getHumanReadableKueueMessage,
   getKueueSubStepInfo,
+  getQueuePosition,
+  isQueuePositionStatus,
   getDeploymentKueueSubStepMessage,
   getPreemptionToastBody,
   getEvictionToastBody,
@@ -13,7 +15,6 @@ import {
   toOrdinal,
   formatQueuePosition,
   appendQueuePositionToKueueMessage,
-  appendModelDeploymentPodAdmissionSuffix,
   getModelDeploymentKueueDetailMessage,
   isInadmissibleQuotaCondition,
 } from '@odh-dashboard/k8s-core/kueue/messageUtils';
@@ -286,7 +287,7 @@ describe('getRequeuedMessage', () => {
       queueName: 'test-queue',
       message: 'insufficient unused quota',
     });
-    expect(result).toContain('attempt 3');
+    expect(result).toContain('Attempt 3');
     expect(result).toContain('test-queue');
   });
 
@@ -296,8 +297,7 @@ describe('getRequeuedMessage', () => {
       requeueInfo: { count: 3, requeueAt: '2026-07-23T05:00:00.000Z' },
       queueName: 'test-queue',
     });
-    expect(result).toContain('attempt 3');
-    expect(result).toContain('next retry at');
+    expect(result).toMatch(/\(Attempt 3, next retry at \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}\)/);
   });
 
   it('should include only next retry time when count is zero', () => {
@@ -306,8 +306,7 @@ describe('getRequeuedMessage', () => {
       requeueInfo: { count: 0, requeueAt: '2026-07-23T05:00:00.000Z' },
       queueName: 'test-queue',
     });
-    expect(result).not.toContain('attempt');
-    expect(result).toContain('next retry at');
+    expect(result).toMatch(/\(Next retry at \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}\)/);
   });
 
   it('should return base queue message when no requeueInfo', () => {
@@ -322,7 +321,7 @@ describe('getRequeuedMessage', () => {
       status: KueueWorkloadStatus.Requeued,
       requeueInfo: { count: 5 },
     });
-    expect(result).toBe('Waiting for quota in the queue (attempt 5)');
+    expect(result).toBe('Waiting for quota in the queue (Attempt 5)');
   });
 });
 
@@ -383,27 +382,14 @@ describe('getModelDeploymentKueueDetailMessage', () => {
     });
     expect(result).toBe('4th in my-queue');
   });
-});
 
-describe('appendModelDeploymentPodAdmissionSuffix', () => {
-  it('appends pod admission counts when total > 1', () => {
-    const result = appendModelDeploymentPodAdmissionSuffix('2nd in my-queue', {
-      status: KueueWorkloadStatus.Queued,
-      queueName: 'my-queue',
-      queuePosition: 2,
-      podAdmissionCounts: { admitted: 3, total: 5 },
+  it('does not repeat "queue" when the queue does not exist', () => {
+    const result = getModelDeploymentKueueDetailMessage({
+      status: KueueWorkloadStatus.Inadmissible,
+      queueName: 'no-lq',
+      message: "LocalQueue no-lq doesn't exist",
     });
-    expect(result).toBe('2nd in my-queue (3 of 5 pods admitted)');
-  });
-
-  it('returns detail unchanged when total is 1', () => {
-    const result = appendModelDeploymentPodAdmissionSuffix('2nd in my-queue', {
-      status: KueueWorkloadStatus.Queued,
-      queueName: 'my-queue',
-      queuePosition: 2,
-      podAdmissionCounts: { admitted: 0, total: 1 },
-    });
-    expect(result).toBe('2nd in my-queue');
+    expect(result).toBe('Queue no-lq does not exist');
   });
 });
 
@@ -424,6 +410,35 @@ describe('appendQueuePositionToKueueMessage', () => {
       queuePosition: 2,
     });
     expect(result).toBe('Waiting for quota');
+  });
+});
+
+describe('queue position helpers', () => {
+  it.each([KueueWorkloadStatus.Queued, KueueWorkloadStatus.Inadmissible])(
+    'should identify %s as a queue-position status',
+    (status) => {
+      expect(isQueuePositionStatus(status)).toBe(true);
+    },
+  );
+
+  it('should return queue-position data when all required values are present', () => {
+    expect(
+      getQueuePosition({
+        status: KueueWorkloadStatus.Queued,
+        queueName: 'my-queue',
+        queuePosition: 2,
+      }),
+    ).toEqual({ position: 2, queue: 'my-queue' });
+  });
+
+  it('should return undefined when queue position is not supported by the status', () => {
+    expect(
+      getQueuePosition({
+        status: KueueWorkloadStatus.Failed,
+        queueName: 'my-queue',
+        queuePosition: 2,
+      }),
+    ).toBeUndefined();
   });
 });
 
@@ -454,15 +469,36 @@ describe('getKueueSubStepInfo', () => {
       expect(result.label).not.toMatch(/^Re-queued:/);
     });
 
-    it('does not apply prefix for non-Queued statuses even in recovery', () => {
-      const result = getKueueSubStepInfo(
-        KueueWorkloadStatus.Inadmissible,
+    it.each([
+      [
+        'without a queue position',
         'LocalQueue no-lq does not exist',
         'no-lq',
-        true,
-      );
-      expect(result.label).not.toMatch(/^Re-queued:/);
-    });
+        undefined,
+        'Queue no-lq does not exist',
+      ],
+      [
+        'with a queue position',
+        'Workload exceeds the ClusterQueue capacity',
+        'my-queue',
+        1,
+        '1st in my-queue',
+      ],
+    ] as const)(
+      'does not apply prefix for Inadmissible status during recovery %s',
+      (_caseName, message, queueName, queuePosition, expectedLabel) => {
+        const result = getKueueSubStepInfo(
+          KueueWorkloadStatus.Inadmissible,
+          message,
+          queueName,
+          true,
+          queuePosition,
+        );
+
+        expect(result.label).toBe(expectedLabel);
+        expect(result.label).not.toMatch(/^Re-queued:/);
+      },
+    );
 
     it('does not double-prefix for Requeued status in recovery', () => {
       const result = getKueueSubStepInfo(
@@ -512,7 +548,7 @@ describe('getKueueSubStepInfo', () => {
   });
 
   describe('queue position', () => {
-    it('appends ordinal position to label when Queued and position is provided', () => {
+    it('shows only ordinal position when Queued and position is provided', () => {
       const result = getKueueSubStepInfo(
         KueueWorkloadStatus.Queued,
         undefined,
@@ -520,10 +556,10 @@ describe('getKueueSubStepInfo', () => {
         false,
         3,
       );
-      expect(result.label).toContain('3rd in my-queue');
+      expect(result.label).toBe('3rd in my-queue');
     });
 
-    it('does not append position for non-Queued statuses', () => {
+    it('shows only ordinal position for Inadmissible when position is provided', () => {
       const result = getKueueSubStepInfo(
         KueueWorkloadStatus.Inadmissible,
         'LocalQueue does not exist',
@@ -531,37 +567,36 @@ describe('getKueueSubStepInfo', () => {
         false,
         3,
       );
-      expect(result.label).not.toContain('in queue');
+      expect(result.label).toBe('3rd in my-queue');
     });
   });
 });
 
 describe('getDeploymentKueueSubStepMessage', () => {
-  it('formats Queued as "Queued: <reason>"', () => {
+  it('formats Queued without a status prefix', () => {
     const result = getDeploymentKueueSubStepMessage({
       status: KueueWorkloadStatus.Queued,
       queueName: 'my-queue',
     });
-    expect(result).toBe('Queued: Waiting for quota in my-queue');
+    expect(result).toBe('Waiting for quota in my-queue');
   });
 
-  it('formats Preempted as "Preempted: Deployment re-queued, waiting for resource"', () => {
+  it('formats Preempted as "Deployment re-queued, waiting for resource"', () => {
     const result = getDeploymentKueueSubStepMessage({
       status: KueueWorkloadStatus.Preempted,
       queueName: 'my-queue',
     });
-    expect(result).toBe('Preempted: Deployment re-queued, waiting for resource');
+    expect(result).toBe('Deployment re-queued, waiting for resource');
   });
 
-  it('formats Requeued with its own prefix, not Queued', () => {
+  it('formats Requeued without a status prefix', () => {
     const result = getDeploymentKueueSubStepMessage({
       status: KueueWorkloadStatus.Requeued,
       queueName: 'test-queue',
       requeueInfo: { count: 2, requeueAt: '2026-07-15T10:05:00Z' },
     });
-    expect(result).toMatch(/^Requeued: /);
-    expect(result).not.toMatch(/^Queued: /);
-    expect(result).toContain('attempt 2');
+    expect(result).toMatch(/^Waiting for quota in test-queue/);
+    expect(result).toContain('Attempt 2');
     expect(result).toContain('test-queue');
   });
 
@@ -571,7 +606,7 @@ describe('getDeploymentKueueSubStepMessage', () => {
       queueName: 'my-queue',
       message: 'Requested 8 GPUs exceed 4 GPUs queue quota.',
     });
-    expect(result).toBe('Failed: Requested 8 GPUs exceed 4 GPUs queue quota.');
+    expect(result).toBe('Requested 8 GPUs exceed 4 GPUs queue quota.');
   });
 
   it('formats a quota-exceeded Inadmissible status using the raw Kueue message verbatim', () => {
@@ -580,7 +615,7 @@ describe('getDeploymentKueueSubStepMessage', () => {
       queueName: 'my-queue',
       message: 'insufficient unused quota for nvidia.com/gpu',
     });
-    expect(result).toBe('Inadmissible: insufficient unused quota for nvidia.com/gpu');
+    expect(result).toBe('insufficient unused quota for nvidia.com/gpu');
   });
 
   it('falls back to the generic templated message when Failed has no quota-shaped raw message', () => {
@@ -589,36 +624,16 @@ describe('getDeploymentKueueSubStepMessage', () => {
       queueName: 'my-queue',
       message: 'some other failure',
     });
-    expect(result).toBe('Failed: some other failure');
+    expect(result).toBe('some other failure');
   });
 
-  it('appends the partial-admission suffix when podAdmissionCounts.total > 1', () => {
+  it('omits the partial-admission suffix when podAdmissionCounts.total > 1', () => {
     const result = getDeploymentKueueSubStepMessage({
       status: KueueWorkloadStatus.Queued,
       queueName: 'my-queue',
       podAdmissionCounts: { admitted: 3, total: 5 },
     });
-    expect(result).toBe('Queued: Waiting for quota in my-queue (3 of 5 pods admitted)');
-  });
-
-  it('appends the partial-admission suffix to the Preempted message too', () => {
-    const result = getDeploymentKueueSubStepMessage({
-      status: KueueWorkloadStatus.Preempted,
-      queueName: 'my-queue',
-      podAdmissionCounts: { admitted: 2, total: 4 },
-    });
-    expect(result).toBe(
-      'Preempted: Deployment re-queued, waiting for resource (2 of 4 pods admitted)',
-    );
-  });
-
-  it('omits the suffix when podAdmissionCounts.total is 1 (single replica)', () => {
-    const result = getDeploymentKueueSubStepMessage({
-      status: KueueWorkloadStatus.Queued,
-      queueName: 'my-queue',
-      podAdmissionCounts: { admitted: 0, total: 1 },
-    });
-    expect(result).toBe('Queued: Waiting for quota in my-queue');
+    expect(result).toBe('Waiting for quota in my-queue');
   });
 
   it('shows position only when queuePosition is set for Queued status', () => {
@@ -627,17 +642,17 @@ describe('getDeploymentKueueSubStepMessage', () => {
       queueName: 'my-queue',
       queuePosition: 3,
     });
-    expect(result).toBe('Queued: 3rd in my-queue');
+    expect(result).toBe('3rd in my-queue');
   });
 
-  it('shows position and pod admission suffix when both are set', () => {
+  it('shows position only when both position and pod admission counts are set', () => {
     const result = getDeploymentKueueSubStepMessage({
       status: KueueWorkloadStatus.Queued,
       queueName: 'my-queue',
       queuePosition: 3,
       podAdmissionCounts: { admitted: 3, total: 5 },
     });
-    expect(result).toBe('Queued: 3rd in my-queue (3 of 5 pods admitted)');
+    expect(result).toBe('3rd in my-queue');
   });
 });
 

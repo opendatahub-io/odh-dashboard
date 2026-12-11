@@ -2,6 +2,14 @@ kind: RoleBinding
 apiVersion: rbac.authorization.k8s.io/v1
 metadata:
   name: odh-dashboard
+  annotations:
+    # The dashboard owns namespace-scoped user credential Secrets for NIM,
+    # pipeline, and registry integrations. This Role cannot use resourceNames
+    # for Secret creation. Remove this exception if credential storage moves
+    # out of Secrets or writes become resource-name scoped. Tracking: RHAI-60105.
+    ignore-check.kube-linter.io/access-to-secrets: >-
+      Namespace-scoped dashboard integrations create and update credential Secrets;
+      remove when credential storage no longer requires Secret writes (RHAI-60105).
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

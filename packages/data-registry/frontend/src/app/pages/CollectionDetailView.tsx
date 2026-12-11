@@ -3,7 +3,6 @@ import {
   Card,
   CardBody,
   CardTitle,
-  Button,
   DescriptionList,
   DescriptionListGroup,
   DescriptionListTerm,
@@ -23,17 +22,22 @@ import {
 import { EllipsisVIcon, PlusCircleIcon } from '@patternfly/react-icons';
 import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
 import { Link, useNavigate } from 'react-router-dom';
+import { GuardedButton } from '~/app/components/AccessAction';
 import type { CollectionDetail, CollectionAsset } from '~/app/hooks/useCollectionDetail';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
 import { assetDetailUrl } from '~/app/utilities/routes';
 import { FORMAT_OPTIONS, getUnstructuredFormatLabel } from '~/app/utilities/formatUtils';
 import { DATA_REGISTRY_EVENT_NAMES } from '~/app/utilities/tracking';
+import MoveAssetModal from '~/app/components/MoveAssetModal';
 
 type CollectionDetailViewProps = {
   collection: CollectionDetail;
   project?: string;
+  collections?: string[];
+  hasWriteAccess?: boolean;
+  onAssetMoved?: () => void;
   onRegisterData?: () => void;
-  isRegisterDataDisabled?: boolean;
+  registerDataReason?: string;
 };
 
 type AssetRowProps = {
@@ -41,12 +45,24 @@ type AssetRowProps = {
   assetType: string;
   collectionName: string;
   project?: string;
+  collections: string[];
+  hasWriteAccess: boolean;
+  onMoved: () => void;
 };
 
-const AssetRow: React.FC<AssetRowProps> = ({ asset, assetType, collectionName, project }) => {
+const AssetRow: React.FC<AssetRowProps> = ({
+  asset,
+  assetType,
+  collectionName,
+  project,
+  collections,
+  hasWriteAccess,
+  onMoved,
+}) => {
   const navigate = useNavigate();
   const trackEvent = useDataRegistryTrackEvent();
   const [isKebabOpen, setIsKebabOpen] = React.useState(false);
+  const [isMoveOpen, setIsMoveOpen] = React.useState(false);
   const formatLabel =
     asset.assetType === 'volume'
       ? getUnstructuredFormatLabel(asset.format)
@@ -58,7 +74,7 @@ const AssetRow: React.FC<AssetRowProps> = ({ asset, assetType, collectionName, p
     ? assetDetailUrl(
         project,
         collectionName,
-        asset.name,
+        asset.resourceName,
         asset.assetType === 'volume' ? 'volume' : 'table',
       )
     : undefined;
@@ -100,7 +116,7 @@ const AssetRow: React.FC<AssetRowProps> = ({ asset, assetType, collectionName, p
               onClick={() => setIsKebabOpen((prev) => !prev)}
               isExpanded={isKebabOpen}
               aria-label={`Actions for ${asset.name}`}
-              data-testid={`asset-kebab-${asset.name}`}
+              data-testid={`asset-kebab-${asset.resourceName}`}
             >
               <EllipsisVIcon />
             </MenuToggle>
@@ -108,6 +124,14 @@ const AssetRow: React.FC<AssetRowProps> = ({ asset, assetType, collectionName, p
           popperProps={{ position: 'right' }}
         >
           <DropdownList>
+            <DropdownItem
+              key="move"
+              onClick={() => setIsMoveOpen(true)}
+              isDisabled={!hasWriteAccess || !project}
+              data-testid={`asset-move-${asset.name}`}
+            >
+              Move
+            </DropdownItem>
             <DropdownItem
               key="view"
               onClick={() => {
@@ -125,6 +149,21 @@ const AssetRow: React.FC<AssetRowProps> = ({ asset, assetType, collectionName, p
             </DropdownItem>
           </DropdownList>
         </Dropdown>
+        {isMoveOpen && project ? (
+          <MoveAssetModal
+            isOpen={isMoveOpen}
+            project={project}
+            assetDisplayName={asset.name}
+            assetResourceName={asset.resourceName}
+            sourceCollection={collectionName}
+            collections={collections}
+            onClose={() => setIsMoveOpen(false)}
+            onMoved={() => {
+              setIsMoveOpen(false);
+              onMoved();
+            }}
+          />
+        ) : null}
       </Td>
     </Tr>
   );
@@ -133,8 +172,11 @@ const AssetRow: React.FC<AssetRowProps> = ({ asset, assetType, collectionName, p
 const CollectionDetailView: React.FC<CollectionDetailViewProps> = ({
   collection,
   project,
+  collections = [],
+  hasWriteAccess = true,
+  onAssetMoved,
   onRegisterData,
-  isRegisterDataDisabled = false,
+  registerDataReason,
 }) => (
   <Grid hasGutter>
     <GridItem md={7}>
@@ -156,14 +198,14 @@ const CollectionDetailView: React.FC<CollectionDetailViewProps> = ({
               </EmptyStateBody>
               {onRegisterData ? (
                 <EmptyStateFooter>
-                  <Button
+                  <GuardedButton
                     variant="primary"
-                    onClick={onRegisterData}
-                    isDisabled={isRegisterDataDisabled}
+                    onClick={() => onRegisterData()}
+                    reason={registerDataReason}
                     data-testid="collection-empty-register-data-button"
                   >
                     Register data
-                  </Button>
+                  </GuardedButton>
                 </EmptyStateFooter>
               ) : null}
             </EmptyState>
@@ -175,10 +217,10 @@ const CollectionDetailView: React.FC<CollectionDetailViewProps> = ({
             >
               <Thead>
                 <Tr>
-                  <Th>Name</Th>
-                  <Th>Type</Th>
-                  <Th>Format</Th>
-                  <Th screenReaderText="Actions" />
+                  <Th data-testid="collection-assets-header">Name</Th>
+                  <Th data-testid="collection-assets-header">Type</Th>
+                  <Th data-testid="collection-assets-header">Format</Th>
+                  <Th data-testid="collection-assets-header" screenReaderText="Actions" />
                 </Tr>
               </Thead>
               <Tbody>
@@ -186,11 +228,14 @@ const CollectionDetailView: React.FC<CollectionDetailViewProps> = ({
                   const assetType = asset.assetType === 'table' ? 'Structured' : 'Unstructured';
                   return (
                     <AssetRow
-                      key={`${asset.assetType}-${asset.name}`}
+                      key={`${asset.assetType}-${asset.resourceName}`}
                       asset={asset}
                       assetType={assetType}
                       collectionName={collection.name}
                       project={project}
+                      collections={collections}
+                      hasWriteAccess={hasWriteAccess}
+                      onMoved={() => onAssetMoved?.()}
                     />
                   );
                 })}
@@ -231,7 +276,9 @@ const CollectionDetailView: React.FC<CollectionDetailViewProps> = ({
               <DescriptionListTerm>Created</DescriptionListTerm>
               <DescriptionListDescription data-testid="collection-created-at">
                 {collection.createdAt
-                  ? `${new Date(collection.createdAt).toLocaleString()}${collection.createdBy ? ` by ${collection.createdBy}` : ''}`
+                  ? `${new Date(collection.createdAt).toLocaleString()}${
+                      collection.createdBy ? ` by ${collection.createdBy}` : ''
+                    }`
                   : '-'}
               </DescriptionListDescription>
             </DescriptionListGroup>

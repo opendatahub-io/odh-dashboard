@@ -1,7 +1,9 @@
 import {
   isValidUrl,
   getUrlValidationError,
+  getGenerationModelUrlValidationError,
   getUserFriendlyConnectionError,
+  RECOGNIZED_CONNECTION_ERROR_CODES,
 } from '~/app/utils/validationUtils';
 
 describe('isValidUrl', () => {
@@ -66,6 +68,30 @@ describe('getUrlValidationError', () => {
   });
 });
 
+describe('getGenerationModelUrlValidationError', () => {
+  it('allows HTTPS external endpoints', () => {
+    expect(getGenerationModelUrlValidationError('https://models.example.com/v1')).toBeUndefined();
+  });
+
+  it('allows HTTP only for cluster-local endpoints', () => {
+    expect(
+      getGenerationModelUrlValidationError('http://model.ns.svc.cluster.local:8080/v1'),
+    ).toBeUndefined();
+    expect(
+      getGenerationModelUrlValidationError('HTTP://MODEL.NS.SVC.CLUSTER.LOCAL:8080/v1'),
+    ).toBeUndefined();
+    expect(getGenerationModelUrlValidationError('http://models.example.com/v1')).toContain(
+      'must use HTTPS',
+    );
+  });
+
+  it('rejects embedded credentials', () => {
+    expect(
+      getGenerationModelUrlValidationError('https://user:password@models.example.com/v1'),
+    ).toContain('embedded credentials');
+  });
+});
+
 describe('getUserFriendlyConnectionError', () => {
   it('should return connection error message for CONNECTION_FAILED', () => {
     expect(getUserFriendlyConnectionError('CONNECTION_FAILED', 'model')).toBe(
@@ -103,5 +129,19 @@ describe('getUserFriendlyConnectionError', () => {
     expect(getUserFriendlyConnectionError(undefined, 'model')).toBe(
       'Connection verification failed.',
     );
+  });
+
+  it('should return generic message for unrecognized error codes regardless of server context', () => {
+    expect(getUserFriendlyConnectionError('SECRET_NOT_FOUND', 'model')).toBe(
+      'Connection verification failed.',
+    );
+  });
+
+  it('should recognize all codes in RECOGNIZED_CONNECTION_ERROR_CODES', () => {
+    for (const code of RECOGNIZED_CONNECTION_ERROR_CODES) {
+      expect(getUserFriendlyConnectionError(code, 'model')).not.toBe(
+        'Connection verification failed.',
+      );
+    }
   });
 });

@@ -8,13 +8,17 @@ import {
   ModelAvailabilityFieldsData,
   type InitialWizardFormData,
 } from '@odh-dashboard/model-serving/shared/types/form-data';
-import type { DeploymentAssemblyFn } from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
+import type {
+  DeploymentAssemblyFn,
+  DeploymentAssemblyResources,
+} from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
 import type {
   HardwareProfileBinding,
   HardwareProfileConfig,
 } from '@odh-dashboard/hardware-profiles/shared';
 import { applyHardwareProfileConfig } from '@odh-dashboard/hardware-profiles/shared';
 import { setUpTokenAuth } from '@odh-dashboard/model-serving/concepts/auth';
+import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { applyReplicas, LLMD_INFERENCE_SERVICE_HARDWARE_PROFILE_PATHS } from './hardware';
 import {
   applyModelEnvVarsAndArgs,
@@ -23,11 +27,11 @@ import {
   applyDashboardResourceLabel,
   applyTokenAuthentication,
   applyDefaultScheduler,
+  applyK8sNameAndNamespace,
 } from './model';
 import { applyConfigBaseRef } from './server';
 import { applyModelAvailabilityData } from '../wizardFields/modelAvailability';
 import { LLMD_DEPLOYMENT_METHOD_KEY } from '../wizardFields/deploymentMethodField';
-import { LLMD_SERVING_ID } from '../../extensions/extensions';
 import {
   isLLMInferenceServiceConfig,
   LLMdDeployment,
@@ -138,6 +142,7 @@ const assembleLLMInferenceService = (
         'opendatahub.io/model-type': 'generative',
       });
 
+  llmInferenceService = applyK8sNameAndNamespace(llmInferenceService, k8sName, projectName);
   llmInferenceService = applyDisplayNameDesc(llmInferenceService, displayName, description);
   llmInferenceService = applyDashboardResourceLabel(llmInferenceService);
   llmInferenceService = applyModelLocation(
@@ -152,7 +157,7 @@ const assembleLLMInferenceService = (
     llmInferenceService,
     hardwareProfile,
     LLMD_INFERENCE_SERVICE_HARDWARE_PROFILE_PATHS,
-    hardwareProfileBinding,
+    { existingBinding: hardwareProfileBinding },
   );
   llmInferenceService = applyReplicas(llmInferenceService, replicas);
   llmInferenceService = applyModelEnvVarsAndArgs(
@@ -210,7 +215,7 @@ const assembleLLMInferenceServiceConfig = (
 
 export const assembleLLMdDeployment = (
   wizardData: WizardFormData,
-  existingDeployment?: LLMdDeployment,
+  existingDeployment?: DeploymentAssemblyResources<LLMdDeployment>,
   applyFieldData?: DeploymentAssemblyFn<LLMdDeployment>,
   connectionSecretName?: string, // We really need to remove this, kept for backwards compatibility
 ): LLMdDeployment => {
@@ -228,7 +233,7 @@ export const assembleLLMdDeployment = (
   );
 
   let result: LLMdDeployment = {
-    modelServingPlatformId: LLMD_SERVING_ID,
+    modelServingPlatformId: SupportedArea.LLMD_SERVING,
     model: assembleLLMInferenceService(
       {
         projectName: wizardData.state.project.projectName ?? '',
@@ -378,7 +383,7 @@ export const deployLLMdDeployment = async (
   }
 
   return {
-    modelServingPlatformId: LLMD_SERVING_ID,
+    modelServingPlatformId: SupportedArea.LLMD_SERVING,
     model: llmInferenceService,
     ...(llmInferenceServiceConfig && { server: llmInferenceServiceConfig }),
   };

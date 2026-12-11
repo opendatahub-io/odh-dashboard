@@ -1,11 +1,8 @@
 /* eslint-disable camelcase */
 import { act, waitFor } from '@testing-library/react';
 import { useNavigate } from 'react-router-dom';
-import {
-  fireFormTrackingEvent,
-  fireMiscTrackingEvent,
-} from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
-import { renderHook } from '~/__tests__/unit/testUtils/hooks';
+import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest';
+
 import { cloneCollection, createCollection, patchCollection } from '~/app/api/k8s';
 import { useCollectionsContext } from '~/app/context/CollectionsContext';
 import { useNotification } from '~/app/hooks/useNotification';
@@ -19,10 +16,7 @@ import { testDataRefDefaultValues } from '~/app/schemas/testDataRef.schema';
 import { EVAL_HUB_EVENTS } from '~/app/tracking/evalhubTrackingConstants';
 import type { Collection, Provider } from '~/app/types';
 
-jest.mock('@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils', () => ({
-  fireFormTrackingEvent: jest.fn(),
-  fireMiscTrackingEvent: jest.fn(),
-}));
+const { mockTrackEvent, renderHook } = setupTrackingTest();
 
 jest.mock('react-router-dom', () => ({
   useNavigate: jest.fn(),
@@ -57,8 +51,7 @@ const mockPatchCollection = jest.mocked(patchCollection);
 const mockUseNotification = jest.mocked(useNotification);
 const mockUseNavigate = jest.mocked(useNavigate);
 const mockUseCollectionsContext = jest.mocked(useCollectionsContext);
-const mockFireFormTrackingEvent = jest.mocked(fireFormTrackingEvent);
-const mockFireMiscTrackingEvent = jest.mocked(fireMiscTrackingEvent);
+
 const mockRefreshCollections = jest.fn();
 const defaultSuiteNamePattern =
   /^Curated suite - [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} (AM|PM)$/;
@@ -167,6 +160,92 @@ beforeEach(() => {
   });
 });
 
+describe('useCopySuiteForm unsaved changes', () => {
+  it.each(['create', 'copy', 'edit'] as const)(
+    'should initialize %s mode pristine',
+    async (mode) => {
+      const { result } = renderForm({
+        mode,
+        sourceCollection: mode === 'create' ? undefined : sourceCollection,
+      });
+      await waitFor(() => expect(result.current.suiteName).toBeDefined());
+      expect(result.current.isDirty).toBe(false);
+    },
+  );
+
+  it.each([
+    ['name', (form: ReturnType<typeof useCopySuiteForm>) => form.setSuiteName('Edited')],
+    [
+      'description',
+      (form: ReturnType<typeof useCopySuiteForm>) => form.setSuiteDescription('Edited'),
+    ],
+    [
+      'benchmark',
+      (form: ReturnType<typeof useCopySuiteForm>) => form.updateBenchmark(0, 'threshold', 42),
+    ],
+    [
+      'selection',
+      (form: ReturnType<typeof useCopySuiteForm>) =>
+        form.applyBenchmarkSelection(['provider-two:benchmark-two']),
+    ],
+  ] as const)('should protect an edit to %s', async (_field, edit) => {
+    const { result } = renderForm();
+    expect(result.current.isDirty).toBe(false);
+    await act(async () => edit(result.current));
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  it('should clear protection after reverting an edit', async () => {
+    const { result } = renderForm();
+    const name = result.current.suiteName;
+    await act(async () => result.current.setSuiteName('Edited'));
+    expect(result.current.isDirty).toBe(true);
+    await act(async () => result.current.setSuiteName(name));
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  it.each([{ selectedKeys: [] }, { selectedKeys: ['missing-provider:missing-benchmark'] }])(
+    'should protect clearing a pristine edit selection with $selectedKeys',
+    async ({ selectedKeys }) => {
+      const { result } = renderForm({ mode: 'edit' });
+      expect(result.current.benchmarks).not.toHaveLength(0);
+      expect(result.current.isDirty).toBe(false);
+
+      await act(async () => result.current.applyBenchmarkSelection(selectedKeys));
+
+      expect(result.current.benchmarks).toHaveLength(0);
+      expect(result.current.isDirty).toBe(true);
+    },
+  );
+
+  it.each([{ selectedKeys: [] }, { selectedKeys: ['missing-provider:missing-benchmark'] }])(
+    'should clear protection when restoring an empty create selection with $selectedKeys',
+    async ({ selectedKeys }) => {
+      const { result } = renderForm({ mode: 'create', sourceCollection: undefined });
+      await act(async () => result.current.applyBenchmarkSelection(['provider-one:benchmark-one']));
+      expect(result.current.isDirty).toBe(true);
+
+      await act(async () => result.current.applyBenchmarkSelection(selectedKeys));
+
+      expect(result.current.benchmarks).toHaveLength(0);
+      expect(result.current.isDirty).toBe(false);
+    },
+  );
+
+  it('should retain protection for other edits when restoring an empty selection', async () => {
+    const { result } = renderForm({ mode: 'create', sourceCollection: undefined });
+    await act(async () => {
+      result.current.setSuiteName('My collection');
+      result.current.applyBenchmarkSelection(['provider-one:benchmark-one']);
+    });
+
+    await act(async () => result.current.applyBenchmarkSelection([]));
+
+    expect(result.current.benchmarks).toHaveLength(0);
+    expect(result.current.isDirty).toBe(true);
+  });
+});
+
 describe('createBenchmarkFromKey', () => {
   it('should initialize provider benchmark runtime parameter defaults', () => {
     const benchmark = createBenchmarkFromKey('provider-one:benchmark-one', [
@@ -196,7 +275,6 @@ describe('createBenchmarkFromKey', () => {
         suiteModalities: [],
         suiteIndustries: [],
         suiteEvaluates: ['model'],
-        suiteThreshold: 70,
         benchmarks: [benchmark!],
       }).benchmarks?.[0].parameters,
     ).toEqual({ num_examples: 1000, num_few_shot: 0 });
@@ -205,19 +283,18 @@ describe('createBenchmarkFromKey', () => {
   it('builds a pending collection for a new suite without a source collection', () => {
     const benchmark = createBenchmarkFromKey('provider-one:benchmark-one', providers)!;
 
-    expect(
-      buildPendingCollection({
-        suiteName: 'New suite',
-        suiteDescription: 'A new description',
-        suiteDomains: ['trustworthiness'],
-        suiteTasks: [],
-        suiteModalities: [],
-        suiteIndustries: [],
-        suiteEvaluates: ['model'],
-        suiteThreshold: 70,
-        benchmarks: [benchmark],
-      }),
-    ).toEqual(
+    const pendingCollection = buildPendingCollection({
+      suiteName: 'New suite',
+      suiteDescription: 'A new description',
+      suiteDomains: ['trustworthiness'],
+      suiteTasks: [],
+      suiteModalities: [],
+      suiteIndustries: [],
+      suiteEvaluates: ['model'],
+      benchmarks: [benchmark],
+    });
+
+    expect(pendingCollection).toEqual(
       expect.objectContaining({
         resource: { id: '' },
         name: 'New suite',
@@ -225,6 +302,7 @@ describe('createBenchmarkFromKey', () => {
         benchmarks: [expect.objectContaining({ id: 'benchmark-one' })],
       }),
     );
+    expect(pendingCollection).not.toHaveProperty('pass_criteria');
   });
 
   it('serializes test_data_ref from the benchmark form values', () => {
@@ -239,7 +317,6 @@ describe('createBenchmarkFromKey', () => {
         suiteModalities: [],
         suiteIndustries: [],
         suiteEvaluates: ['model'],
-        suiteThreshold: 70,
         benchmarks: [
           {
             ...benchmark,
@@ -275,7 +352,6 @@ describe('createBenchmarkFromKey', () => {
         suiteModalities: [],
         suiteIndustries: [],
         suiteEvaluates: ['model'],
-        suiteThreshold: 70,
         benchmarks: [benchmark],
       }).benchmarks?.[0].test_data_ref,
     ).toBeUndefined();
@@ -302,7 +378,6 @@ describe('createBenchmarkFromKey', () => {
         suiteModalities: [],
         suiteIndustries: [],
         suiteEvaluates: ['model'],
-        suiteThreshold: 70,
         benchmarks: [benchmark!],
       }).benchmarks?.[0].pass_criteria,
     ).toEqual({ threshold: 250 });
@@ -325,7 +400,6 @@ describe('useCopySuiteForm', () => {
     expect(result.result.current.suiteModalities).toEqual(['text']);
     expect(result.result.current.suiteIndustries).toEqual(['technology']);
     expect(result.result.current.suiteEvaluates).toEqual(['model']);
-    expect(result.result.current.suiteThreshold).toBe(80);
     expect(result.result.current.benchmarks).toEqual([
       expect.objectContaining({
         id: 'benchmark-one',
@@ -460,8 +534,31 @@ describe('useCopySuiteForm', () => {
     expect(mockPatchCollection.mock.calls[0]?.[3]).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ path: '/benchmarks' })]),
     );
+    expect(mockPatchCollection.mock.calls[0]?.[3]).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: '/pass_criteria' })]),
+    );
     expect(mockCloneCollection).not.toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith('/evaluation/test-namespace/collections');
+    expect(mockNavigate).toHaveBeenCalledWith('/evaluation/test-namespace?tab=evaluate');
+  });
+
+  it('should preview source benchmark settings when an edit does not patch benchmarks', async () => {
+    const editSourceCollection: Collection = {
+      ...sourceCollection,
+      benchmarks: [
+        {
+          id: 'benchmark-one',
+          provider_id: 'provider-one',
+          primary_score: { metric: 'accuracy', lower_is_better: false },
+        },
+      ],
+    };
+    const result = renderForm({ mode: 'edit', sourceCollection: editSourceCollection });
+    await waitFor(() => expect(result.result.current.suiteName).toBe(editSourceCollection.name));
+
+    act(() => result.result.current.setSuiteName('Updated suite'));
+    expect(result.result.current.buildPendingCollection()?.benchmarks).toEqual(
+      editSourceCollection.benchmarks,
+    );
   });
 
   it('should preserve untouched source benchmark settings when another benchmark is edited', async () => {
@@ -505,7 +602,7 @@ describe('useCopySuiteForm', () => {
       (operation) => operation.path === '/benchmarks',
     );
     expect(benchmarkOperation).toEqual({
-      op: 'add',
+      op: 'replace',
       path: '/benchmarks',
       value: [
         expect.objectContaining({
@@ -710,7 +807,6 @@ describe('useCopySuiteForm', () => {
       result.result.current.form.setValue('suiteEvaluates', ['model'], {
         shouldValidate: true,
       });
-      result.result.current.form.setValue('suiteThreshold', 85, { shouldValidate: true });
       result.result.current.form.setValue('benchmarks', [
         {
           id: 'benchmark-one',
@@ -749,6 +845,7 @@ describe('useCopySuiteForm', () => {
         ],
       }),
     );
+    expect(mockCreateCollection.mock.calls[0]?.[2]).not.toHaveProperty('pass_criteria');
     expect(mockCreateCollection).toHaveBeenCalledWith(
       '',
       'test-namespace',
@@ -759,10 +856,10 @@ describe('useCopySuiteForm', () => {
       'Collection created',
       '"New suite" has been added to your collections.',
     );
-    expect(mockNavigate).toHaveBeenCalledWith('/evaluation/test-namespace/collections');
+    expect(mockNavigate).toHaveBeenCalledWith('/evaluation/test-namespace?tab=evaluate');
     expect(mockCloneCollection).not.toHaveBeenCalled();
 
-    const savedCall = mockFireFormTrackingEvent.mock.calls.find(
+    const savedCall = mockTrackEvent.mock.calls.find(
       ([eventName]) => eventName === EVAL_HUB_EVENTS.COLLECTION_SAVED,
     );
     expect(savedCall?.[1]).toEqual(
@@ -778,13 +875,13 @@ describe('useCopySuiteForm', () => {
         suiteModalities: JSON.stringify(['text']),
         suiteIndustries: JSON.stringify(['technology']),
         suiteEvaluates: JSON.stringify(['model']),
-        suiteThreshold: 85,
         benchmarkCount: 1,
         benchmarks: 'Benchmark One',
         benchmarkParameterKeys: JSON.stringify(['num_examples']),
         hasAdditionalParameters: true,
       }),
     );
+    expect(savedCall?.[1]).not.toHaveProperty('suiteThreshold');
     expect(savedCall?.[1]).not.toHaveProperty('sourceCollectionId');
     expect(savedCall?.[1]).not.toHaveProperty('suiteName');
     expect(savedCall?.[1]).not.toHaveProperty('suiteDescription');
@@ -804,6 +901,7 @@ describe('useCopySuiteForm', () => {
 
     act(() => {
       result.result.current.form.setValue('suiteName', 'New suite', { shouldValidate: true });
+      result.result.current.form.setValue('suiteDomains', ['reasoning'], { shouldValidate: true });
       result.result.current.form.setValue('benchmarks', [
         {
           id: 'benchmark-one',
@@ -837,6 +935,37 @@ describe('useCopySuiteForm', () => {
     ]);
   });
 
+  it('should reject a create save when the collection category is missing', async () => {
+    const result = renderForm({ mode: 'create', sourceCollection: undefined });
+
+    await waitFor(() => expect(result.result.current.suiteName).toBe(''));
+    act(() => {
+      result.result.current.form.setValue('suiteName', 'New suite', { shouldValidate: true });
+      result.result.current.form.setValue('benchmarks', [
+        {
+          id: 'benchmark-one',
+          providerId: 'provider-one',
+          name: 'Benchmark One',
+          weight: 1,
+          parameters: [],
+          threshold: 70,
+          availableMetrics: [],
+          testDataRef: { ...testDataRefDefaultValues },
+        },
+      ]);
+    });
+
+    await act(async () => {
+      await result.result.current.handleSaveOnly();
+    });
+
+    expect(result.result.current.isSettingsValid).toBe(false);
+    expect(result.result.current.form.formState.errors.suiteDomains?.message).toBe(
+      'At least one category is required',
+    );
+    expect(mockCreateCollection).not.toHaveBeenCalled();
+  });
+
   it('should create a collection for a create-and-run flow', async () => {
     const createdCollection = {
       resource: { id: 'created-collection' },
@@ -851,6 +980,7 @@ describe('useCopySuiteForm', () => {
 
     act(() => {
       result.result.current.form.setValue('suiteName', 'New suite', { shouldValidate: true });
+      result.result.current.form.setValue('suiteDomains', ['reasoning'], { shouldValidate: true });
       result.result.current.form.setValue('benchmarks', [
         {
           id: 'benchmark-one',
@@ -877,7 +1007,7 @@ describe('useCopySuiteForm', () => {
       expect.objectContaining({ name: 'New suite' }),
     );
     expect(createFetcher).toHaveBeenCalledWith({ signal: expect.any(AbortSignal) });
-    const runSelectedCall = mockFireMiscTrackingEvent.mock.calls.find(
+    const runSelectedCall = mockTrackEvent.mock.calls.find(
       ([eventName]) => eventName === EVAL_HUB_EVENTS.BENCHMARK_RUN_SELECTED,
     );
     expect(runSelectedCall?.[1]).toEqual(
@@ -889,7 +1019,7 @@ describe('useCopySuiteForm', () => {
       }),
     );
     expect(runSelectedCall?.[1]).not.toHaveProperty('collectionName');
-    const saveAndRunCall = mockFireFormTrackingEvent.mock.calls.find(
+    const saveAndRunCall = mockTrackEvent.mock.calls.find(
       ([eventName]) => eventName === EVAL_HUB_EVENTS.COLLECTION_SAVED,
     );
     expect(saveAndRunCall?.[1]).toEqual(
@@ -913,6 +1043,7 @@ describe('useCopySuiteForm', () => {
 
     act(() => {
       result.result.current.form.setValue('suiteName', 'New suite', { shouldValidate: true });
+      result.result.current.form.setValue('suiteDomains', ['reasoning'], { shouldValidate: true });
       result.result.current.form.setValue('benchmarks', [
         {
           id: 'benchmark-one',
@@ -1230,7 +1361,6 @@ describe('useCopySuiteForm', () => {
       result.result.current.setSuiteName('Updated suite');
       result.result.current.setSuiteDescription('Updated description');
       result.result.current.setSuiteEvaluates(['traces']);
-      result.result.current.handleSuiteThresholdChange(65);
       const [benchmark] = result.result.current.benchmarks;
       result.result.current.updateBenchmark(
         0,
@@ -1245,7 +1375,6 @@ describe('useCopySuiteForm', () => {
     // TEMP: Keep model-only behavior until EvalHub supports more evaluation_targets; restore this code when support is added.
     // expect(result.result.current.suiteEvaluates).toEqual(['traces']);
     expect(result.result.current.suiteEvaluates).toEqual(['model']);
-    expect(result.result.current.suiteThreshold).toBe(65);
     expect(result.result.current.benchmarks[0]).toEqual(
       expect.objectContaining({
         parameters: [
@@ -1302,6 +1431,7 @@ describe('useCopySuiteForm', () => {
       'test-namespace',
       'source-collection',
       expect.objectContaining({
+        pass_criteria: { threshold: 0.8 },
         benchmarks: [expect.objectContaining({ pass_criteria: { threshold: 250 } })],
       }),
     );
@@ -1571,7 +1701,7 @@ describe('useCopySuiteForm', () => {
     );
   });
 
-  it('should apply benchmark selection and prevent an empty suite', async () => {
+  it('should apply benchmark selection and reflect an empty suite', async () => {
     const result = renderForm();
     await waitFor(() => expect(result.result.current.suiteName).toMatch(defaultSuiteNamePattern));
 
@@ -1593,18 +1723,23 @@ describe('useCopySuiteForm', () => {
     expect(result.result.current.benchmarks[0].weight).toBe(1);
 
     act(() => result.result.current.applyBenchmarkSelection([]));
-    expect(result.result.current.benchmarks).toHaveLength(1);
+    expect(result.result.current.benchmarks).toHaveLength(0);
   });
 
-  it('should be invalid when the suite name or benchmark list is empty', async () => {
+  it('should be invalid when settings or the benchmark list is incomplete', async () => {
     const result = renderForm({ sourceCollection: undefined });
 
     expect(result.result.current.isValid).toBe(false);
     expect(result.result.current.isSettingsValid).toBe(false);
 
     act(() => result.result.current.setSuiteName('New suite'));
-    expect(result.result.current.isSettingsValid).toBe(true);
+    expect(result.result.current.isSettingsValid).toBe(false);
     expect(result.result.current.isValid).toBe(false);
+
+    act(() =>
+      result.result.current.form.setValue('suiteDomains', ['reasoning'], { shouldValidate: true }),
+    );
+    await waitFor(() => expect(result.result.current.isSettingsValid).toBe(true));
 
     act(() => result.result.current.applyBenchmarkSelection(['provider-two:benchmark-two']));
     await waitFor(() => expect(result.result.current.isValid).toBe(true));
@@ -1754,8 +1889,8 @@ describe('useCopySuiteForm', () => {
     );
     expect(cloneFetcher).toHaveBeenCalledWith({ signal: expect.any(AbortSignal) });
     expect(cloned).toEqual(clonedCollection);
-    expect(mockFireMiscTrackingEvent).toHaveBeenCalled();
-    const saveAndRunCall = mockFireFormTrackingEvent.mock.calls.find(
+    expect(mockTrackEvent).toHaveBeenCalled();
+    const saveAndRunCall = mockTrackEvent.mock.calls.find(
       ([eventName]) => eventName === EVAL_HUB_EVENTS.COLLECTION_SAVED,
     );
     expect(saveAndRunCall?.[1]).toEqual(
@@ -1792,7 +1927,7 @@ describe('useCopySuiteForm', () => {
     );
   });
 
-  it('should send explicit empty metadata arrays when all values are removed', async () => {
+  it('should retain the required category while clearing optional metadata arrays', async () => {
     const cloneFetcher = jest.fn().mockResolvedValue({
       resource: { id: 'saved-collection' },
       name: 'Saved suite',
@@ -1802,7 +1937,7 @@ describe('useCopySuiteForm', () => {
     await waitFor(() => expect(result.result.current.suiteName).toMatch(defaultSuiteNamePattern));
 
     act(() => {
-      result.result.current.form.setValue('suiteDomains', [], { shouldValidate: true });
+      result.result.current.form.setValue('suiteDomains', ['reasoning'], { shouldValidate: true });
       result.result.current.form.setValue('suiteTasks', [], { shouldValidate: true });
       result.result.current.form.setValue('suiteModalities', [], { shouldValidate: true });
       result.result.current.form.setValue('suiteIndustries', [], { shouldValidate: true });
@@ -1818,7 +1953,7 @@ describe('useCopySuiteForm', () => {
       'test-namespace',
       'source-collection',
       expect.objectContaining({
-        domains: [],
+        domains: ['reasoning'],
         tasks: [],
         modalities: [],
         industries: [],
@@ -1859,7 +1994,7 @@ describe('useCopySuiteForm', () => {
 
     await expect(clonePromise).resolves.toBeUndefined();
     expect(mockNotification.error).not.toHaveBeenCalled();
-    expect(mockFireMiscTrackingEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
   it('should abort a create run when its parent request is cancelled', async () => {
@@ -1875,6 +2010,7 @@ describe('useCopySuiteForm', () => {
     await waitFor(() => expect(result.result.current.suiteName).toBe(''));
     act(() => {
       result.result.current.form.setValue('suiteName', 'New suite', { shouldValidate: true });
+      result.result.current.form.setValue('suiteDomains', ['reasoning'], { shouldValidate: true });
       result.result.current.form.setValue('benchmarks', [
         {
           id: 'benchmark-one',
@@ -1908,7 +2044,7 @@ describe('useCopySuiteForm', () => {
 
     await expect(createPromise).resolves.toBeUndefined();
     expect(mockNotification.error).not.toHaveBeenCalled();
-    expect(mockFireMiscTrackingEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
   it('should build a pending collection from current form state', async () => {
@@ -1986,7 +2122,7 @@ describe('useCopySuiteForm', () => {
     );
   });
 
-  it('should save a clone and return to the benchmark suites page', async () => {
+  it('should save a clone and return to the Custom collections tab', async () => {
     const clonedCollection: Collection = {
       resource: { id: 'saved-collection' },
       name: 'Saved suite',
@@ -2004,8 +2140,8 @@ describe('useCopySuiteForm', () => {
       'Collection saved',
       '"Saved suite" has been added to your collections.',
     );
-    expect(mockNavigate).toHaveBeenCalledWith('/evaluation/test-namespace/collections');
-    const copiedCall = mockFireFormTrackingEvent.mock.calls.find(
+    expect(mockNavigate).toHaveBeenCalledWith('/evaluation/test-namespace?tab=evaluate');
+    const copiedCall = mockTrackEvent.mock.calls.find(
       ([eventName]) => eventName === EVAL_HUB_EVENTS.COLLECTION_SAVED,
     );
     expect(copiedCall?.[1]).toEqual(
@@ -2039,7 +2175,7 @@ describe('useCopySuiteForm', () => {
       await result.result.current.handleSaveOnly();
     });
 
-    const copiedCall = mockFireFormTrackingEvent.mock.calls.find(
+    const copiedCall = mockTrackEvent.mock.calls.find(
       ([eventName]) => eventName === EVAL_HUB_EVENTS.COLLECTION_SAVED,
     );
     expect(copiedCall?.[1]).toEqual(

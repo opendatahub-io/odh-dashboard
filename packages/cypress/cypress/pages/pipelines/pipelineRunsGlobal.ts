@@ -2,11 +2,16 @@ import { DeleteModal } from '../components/DeleteModal';
 import { appChrome } from '../appChrome';
 
 class PipelineRunsGlobal {
-  visit(projectName: string, runType?: 'active' | 'archived' | 'scheduled') {
+  visit(
+    projectName: string,
+    runType?: 'active' | 'archived' | 'scheduled',
+    featureFlags?: string[],
+  ) {
+    const query = featureFlags?.length ? `?devFeatureFlags=${featureFlags.join(',')}` : '';
     cy.visitWithLogin(
       `/develop-train/pipelines/runs/${projectName}${
         runType === 'scheduled' ? '/schedules' : `/runs${runType ? `/${runType}` : ''}`
-      }`,
+      }${query}`,
     );
     this.wait();
   }
@@ -45,6 +50,36 @@ class PipelineRunsGlobal {
 
   findProjectSelect() {
     return cy.findByTestId('project-selector-toggle');
+  }
+
+  findWorkingProjectSelector() {
+    return cy.findByTestId('working-project-selector');
+  }
+
+  findWorkingProjectOption(name: string) {
+    return cy.findByTestId(`working-project-option-${name}`);
+  }
+
+  findWorkingProjectSubmitButton() {
+    return cy.findByTestId('modal-submit-button');
+  }
+
+  selectWorkingProject(name: string) {
+    this.findWorkingProjectSelector().click();
+    this.findWorkingProjectOption(name).click();
+    this.findWorkingProjectSubmitButton().click();
+  }
+
+  findSwitchProjectModal() {
+    return cy.findByTestId('switch-project-modal');
+  }
+
+  confirmProjectSwitch() {
+    cy.findByTestId('confirm-project-switch').click();
+  }
+
+  cancelProjectSwitch() {
+    cy.findByTestId('cancel-project-switch').click();
   }
 
   findCreateRunButton() {

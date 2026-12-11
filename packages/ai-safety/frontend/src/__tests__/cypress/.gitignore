@@ -1,0 +1,4 @@
+coverage
+results
+cypress/downloads
+node_modules

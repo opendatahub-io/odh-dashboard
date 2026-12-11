@@ -37,7 +37,7 @@ class AutoragResultsPage {
   }
 
   findManageColumnsModal() {
-    return cy.findByTestId('manage-columns-modal');
+    return cy.get('[data-testid="manage-columns-modal"], [role="dialog"]').first();
   }
 
   findManageColumnsCancelButton() {

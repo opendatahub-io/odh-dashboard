@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
@@ -42,15 +43,48 @@ func TestConvertSubscriptionListItemsToMySubscriptionsStripsAdminMetadata(t *tes
 	}
 }
 
+func TestSubscriptionProjectionsPreserveTokenLimitModes(t *testing.T) {
+	var items []models.SubscriptionListItem
+	err := json.Unmarshal([]byte(`[{"subscription_id_header":"test-sub","model_refs":[
+		{"name":"unlimited-model","namespace":"ns","unlimited":true},
+		{"name":"limited-model","namespace":"ns","token_rate_limits":[{"limit":1000,"window":"1h"}]},
+		{"name":"legacy-model","namespace":"ns","token_rate_limits":[]}
+	]}]`), &items)
+	require.NoError(t, err)
+
+	t.Run("admin", func(t *testing.T) {
+		admin := ConvertSubscriptionListItemsToSubscriptions(items, "maas-system")
+		encoded, err := json.Marshal(admin[0].ModelRefs)
+		require.NoError(t, err)
+		require.JSONEq(t, `[
+			{"name":"unlimited-model","namespace":"ns","unlimited":true},
+			{"name":"limited-model","namespace":"ns","tokenRateLimits":[{"limit":1000,"window":"1h"}]},
+			{"name":"legacy-model","namespace":"ns","tokenRateLimits":[]}
+		]`, string(encoded))
+	})
+
+	t.Run("consumer", func(t *testing.T) {
+		consumer := ConvertSubscriptionListItemsToMySubscriptions(items)
+		encoded, err := json.Marshal(consumer[0].ModelRefs)
+		require.NoError(t, err)
+		require.JSONEq(t, `[
+			{"name":"unlimited-model","namespace":"ns","unlimited":true},
+			{"name":"limited-model","namespace":"ns","token_rate_limits":[{"limit":1000,"window":"1h"}]},
+			{"name":"legacy-model","namespace":"ns","token_rate_limits":[]}
+		]`, string(encoded))
+	})
+}
+
 func TestFilterSubscriptionsForMyViewExcludesOwnerSubscriptions(t *testing.T) {
 	items := []models.SubscriptionListItem{
 		{SubscriptionIDHeader: "owned-sub", Owner: &models.OwnerSpec{}},
 		{SubscriptionIDHeader: "my-sub", Roles: []string{"admin"}},
+		{SubscriptionIDHeader: "my-sub-as-owner", Roles: []string{"admin", "owner"}},
 	}
 
 	filtered := FilterSubscriptionsForMyView(items)
-	if len(filtered) != 1 || filtered[0].SubscriptionIDHeader != "my-sub" {
-		t.Fatalf("filtered subscriptions = %+v, want only my-sub", filtered)
+	if len(filtered) != 2 || filtered[0].SubscriptionIDHeader != "my-sub" || filtered[1].SubscriptionIDHeader != "my-sub-as-owner" {
+		t.Fatalf("filtered subscriptions = %+v, want only my-sub and my-sub-as-owner", filtered)
 	}
 }
 

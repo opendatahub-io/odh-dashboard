@@ -237,6 +237,11 @@ module.exports = {
   },
   overrides: [
     {
+      files: ['src/**/*.{js,jsx,ts,tsx}'],
+      excludedFiles: ['src/__tests__/cypress/**'],
+      extends: ['@odh-dashboard/eslint-config/feature-analytics'],
+    },
+    {
       files: ['./src/odh/extensions.ts', './src/odh/extension-points/**'],
       parserOptions: {
         project: null,

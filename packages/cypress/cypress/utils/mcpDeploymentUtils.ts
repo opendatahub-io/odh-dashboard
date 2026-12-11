@@ -1,44 +1,16 @@
-import {
-  type McpDeployment,
-  type McpDeploymentCondition,
-  type MCPServerCR,
-  McpConditionType,
-  McpConditionStatus,
-  McpAcceptedReason,
-  McpReadyReason,
+import type {
+  McpDeployment,
+  McpDeploymentProgress,
 } from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
-
-const acceptedValid = (): McpDeploymentCondition => ({
-  type: McpConditionType.ACCEPTED,
-  status: McpConditionStatus.TRUE,
-  reason: McpAcceptedReason.VALID,
-});
-
-const readyCondition = (
-  status: McpConditionStatus,
-  reason: string,
-  message?: string,
-): McpDeploymentCondition => ({
-  type: McpConditionType.READY,
-  status,
-  reason,
-  message,
-});
-
-export const mockMcpDeployment = (overrides?: Partial<McpDeployment>): McpDeployment => ({
-  name: 'kubernetes-mcp',
-  displayName: 'Kubernetes MCP',
-  serverName: 'Kubernetes',
-  namespace: 'test-project',
-  uid: 'test-uid-1234',
-  creationTimestamp: '2026-03-10T14:30:00Z',
-  image: 'quay.io/mcp-servers/kubernetes:1.0.0',
-  port: 8080,
-  path: '/sse',
-  conditions: [acceptedValid(), readyCondition(McpConditionStatus.TRUE, McpReadyReason.AVAILABLE)],
-  address: { url: 'http://kubernetes-mcp.test-project.svc:8080/sse' },
-  ...overrides,
-});
+import {
+  mockAuthRequiredConditions,
+  mockConfigInvalidConditions,
+  mockCrashLoopingConditions,
+  mockHandshakeFailedConditions,
+  mockMcpDeployment,
+  mockScaledToZeroConditions,
+  mockStartingConditions,
+} from '@odh-dashboard/model-registry/mocks/mockMcpDeployment';
 
 export const mockRunningDeployment = (overrides?: Partial<McpDeployment>): McpDeployment =>
   mockMcpDeployment({
@@ -71,10 +43,7 @@ export const mockFailedDeployment = (overrides?: Partial<McpDeployment>): McpDep
     uid: 'uid-3',
     creationTimestamp: '2026-03-12T08:00:00Z',
     image: 'quay.io/mcp-servers/slack:1.0.0',
-    conditions: [
-      acceptedValid(),
-      readyCondition(McpConditionStatus.FALSE, McpReadyReason.DEPLOYMENT_UNAVAILABLE),
-    ],
+    conditions: mockCrashLoopingConditions(),
     address: undefined,
     ...overrides,
   });
@@ -87,10 +56,7 @@ export const mockInitializingDeployment = (overrides?: Partial<McpDeployment>): 
     uid: 'uid-4',
     creationTimestamp: '2026-03-13T09:00:00Z',
     image: 'quay.io/mcp-servers/init:1.0.0',
-    conditions: [
-      acceptedValid(),
-      readyCondition(McpConditionStatus.FALSE, McpReadyReason.INITIALIZING),
-    ],
+    conditions: mockStartingConditions(),
     address: undefined,
     ...overrides,
   });
@@ -103,14 +69,7 @@ export const mockConfigInvalidDeployment = (overrides?: Partial<McpDeployment>):
     uid: 'uid-5',
     creationTimestamp: '2026-03-14T09:00:00Z',
     image: 'quay.io/mcp-servers/invalid:1.0.0',
-    conditions: [
-      {
-        type: McpConditionType.ACCEPTED,
-        status: McpConditionStatus.FALSE,
-        reason: McpAcceptedReason.INVALID,
-        message: 'Invalid port configuration.',
-      },
-    ],
+    conditions: mockConfigInvalidConditions('Invalid port configuration.'),
     address: undefined,
     ...overrides,
   });
@@ -123,11 +82,34 @@ export const mockScaledToZeroDeployment = (overrides?: Partial<McpDeployment>): 
     uid: 'uid-6',
     creationTimestamp: '2026-03-15T09:00:00Z',
     image: 'quay.io/mcp-servers/scaled:1.0.0',
-    conditions: [
-      acceptedValid(),
-      readyCondition(McpConditionStatus.TRUE, McpReadyReason.SCALED_TO_ZERO),
-    ],
+    conditions: mockScaledToZeroConditions(),
     address: undefined,
+    ...overrides,
+  });
+
+export const mockAuthRequiredDeployment = (overrides?: Partial<McpDeployment>): McpDeployment =>
+  mockMcpDeployment({
+    name: 'auth-required-mcp',
+    displayName: 'Auth required MCP',
+    serverName: 'Auth required',
+    uid: 'uid-8',
+    creationTimestamp: '2026-03-18T09:00:00Z',
+    image: 'quay.io/mcp-servers/auth-required:1.0.0',
+    conditions: mockAuthRequiredConditions(),
+    address: { url: 'http://auth-required-mcp.test-project.svc:8080/sse' },
+    ...overrides,
+  });
+
+export const mockHandshakeFailedDeployment = (overrides?: Partial<McpDeployment>): McpDeployment =>
+  mockMcpDeployment({
+    name: 'handshake-failed-mcp',
+    displayName: 'Handshake failed MCP',
+    serverName: 'Handshake failed',
+    uid: 'uid-9',
+    creationTimestamp: '2026-03-20T09:00:00Z',
+    image: 'quay.io/mcp-servers/handshake-failed:1.0.0',
+    conditions: mockHandshakeFailedConditions(),
+    address: { url: 'http://handshake-failed-mcp.test-project.svc:8080/sse' },
     ...overrides,
   });
 
@@ -146,16 +128,15 @@ export const mockDeploymentListResponse = (
   data: { items: deployments, size: deployments.length },
 });
 
-export const mockMcpServerCR = (overrides?: Partial<MCPServerCR>): MCPServerCR => ({
-  apiVersion: 'mcpservers.ai.openshift.io/v1alpha1',
-  kind: 'MCPServer',
-  metadata: { name: 'kubernetes-mcp' },
-  spec: {
-    source: {
-      type: 'containerImage',
-      containerImage: { ref: 'ghcr.io/kubernetes/mcp-server:latest' },
-    },
-    config: { port: 8080, path: '/sse' },
-  },
+export const mockMcpDeploymentProgress = (
+  overrides?: Partial<McpDeploymentProgress>,
+): McpDeploymentProgress => ({
+  hasGateway: false,
+  eventsReadable: true,
+  events: [
+    { type: 'Normal', reason: 'SuccessfulCreate', kind: 'ReplicaSet', name: 'my-server-6f4c' },
+    { type: 'Normal', reason: 'Scheduled', kind: 'Pod', name: 'my-server-6f4c-lslnw' },
+    { type: 'Normal', reason: 'Pulling', kind: 'Pod', name: 'my-server-6f4c-lslnw' },
+  ],
   ...overrides,
 });

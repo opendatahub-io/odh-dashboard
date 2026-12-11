@@ -3,16 +3,22 @@ import { testHook } from '@odh-dashboard/jest-config/hooks';
 import { stringify } from 'yaml';
 import type { WizardFormData } from '../../../../shared/types/form-data';
 import type { Deployment, ModelResourceType } from '../../../../../extension-points';
-import { DeploymentAssemblyResources } from '../../../../../extension-points/deployment-wizard';
+import {
+  DeploymentAssemblyResources,
+  UncheckedAssemblyResources,
+} from '../../../../../extension-points/deployment-wizard';
 import { useFormToResourcesTransformer } from '../useFormToResourcesTransformer';
 import { useFormYamlResources } from '../useYamlResourcesResult';
 import { useWizardFieldApply } from '../../useWizardFieldApply';
+import { useExtractFormDataFromDeployment } from '../../useExtractFormDataFromDeployment';
 import { mockExtensions, mockDeploymentWizardState } from '../../../../__tests__/mockUtils';
 
 jest.mock('@odh-dashboard/plugin-core');
 jest.mock('../../useWizardFieldApply');
+jest.mock('../../useExtractFormDataFromDeployment');
 
 const mockUseWizardFieldApply = jest.mocked(useWizardFieldApply);
+const mockUseExtractFormDataFromDeployment = jest.mocked(useExtractFormDataFromDeployment);
 
 const mockModel: ModelResourceType = {
   apiVersion: 'serving.kserve.io/v1alpha2',
@@ -21,127 +27,356 @@ const mockModel: ModelResourceType = {
     name: 'test-model',
     namespace: 'test-ns',
   },
+  spec: { model: { uri: 'hf://test/model' } },
 };
 
 const mockDeployment: Deployment = {
   modelServingPlatformId: 'test-platform',
-  model: {
-    apiVersion: 'serving.kserve.io/v1alpha2',
-    kind: 'LLMInferenceService',
-    metadata: {
-      name: 'test-model',
-      namespace: 'test-ns',
-    },
-  },
+  model: mockModel,
 };
 
 const mockFormData: WizardFormData = mockDeploymentWizardState();
 
+// Like llm-d's validator, returns only the model, so anything else passed in is dropped
+const acceptModel = ({ model }: UncheckedAssemblyResources) => ({
+  success: true,
+  resources: { model },
+});
+
+const mockFormDataExtension = (
+  validateResources?: (resources: UncheckedAssemblyResources) => unknown,
+  platform = 'test-platform',
+) => ({
+  type: 'model-serving.deployment/form-data',
+  pluginName: platform,
+  uid: `${platform}-form-data`,
+  properties: { platform, isActive: true, priority: 0, validateResources },
+});
+
 describe('useFormYamlResources', () => {
-  it('should return form-derived yaml string by default', () => {
-    const resources: DeploymentAssemblyResources = { model: mockModel };
-    const renderResult = testHook(useFormYamlResources)(resources);
-    expect(renderResult.result.current.yaml).toBe(stringify(mockModel));
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockExtensions([mockFormDataExtension(acceptModel)]);
+    mockUseExtractFormDataFromDeployment.mockReturnValue({
+      formData: undefined,
+      loaded: true,
+      errors: [],
+    });
   });
 
-  it('should return formResources as resources by default', () => {
-    const resources: DeploymentAssemblyResources = { model: mockModel };
-    const renderResult = testHook(useFormYamlResources)(resources);
-    expect(renderResult.result.current.resources).toBe(resources);
+  it('should initialize yaml and resources from the existing deployment', () => {
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+    expect(renderResult.result.current.yaml).toEqual({ yaml: stringify(mockModel) });
+    expect(renderResult.result.current.resources).toEqual({ model: mockModel });
+  });
+
+  it('should start with no model when there is no existing deployment', () => {
+    const renderResult = testHook(useFormYamlResources)();
+    expect(renderResult.result.current.yaml?.yaml).toBeFalsy();
+    expect(renderResult.result.current.resources.model).toBeUndefined();
+  });
+
+  it('should remove managedFields from form-derived YAML', () => {
+    const renderResult = testHook(useFormYamlResources)();
+    act(() => {
+      renderResult.result.current.reinitYamlFromResources({
+        model: {
+          ...mockModel,
+          metadata: { ...mockModel.metadata, managedFields: [{ manager: 'kubectl' }] },
+        },
+      });
+    });
+
+    expect(renderResult.result.current.yaml).toEqual({ yaml: stringify(mockModel) });
+  });
+
+  it('should remove managedFields from the initial editor YAML', () => {
+    const renderResult = testHook(useFormYamlResources)({
+      existingDeployment: {
+        ...mockDeployment,
+        model: {
+          ...mockModel,
+          metadata: { ...mockModel.metadata, managedFields: [{ manager: 'kubectl' }] },
+        },
+      },
+    });
+
+    expect(renderResult.result.current.yaml).toEqual({ yaml: stringify(mockModel) });
   });
 
   it('should return yaml-parsed resources after setYaml is called', () => {
-    const resources: DeploymentAssemblyResources = { model: mockModel };
-    const renderResult = testHook(useFormYamlResources)(resources);
-
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
     const editedModel = { ...mockModel, metadata: { ...mockModel.metadata, name: 'edited' } };
     act(() => {
-      renderResult.result.current.setYaml(stringify(editedModel));
-    });
-
-    expect(renderResult.result.current.resources).toStrictEqual({ model: editedModel });
-    expect(renderResult.result.current.resources).not.toBe(resources);
-  });
-
-  it('should include formResources server in resources when in editor mode', () => {
-    const mockServer: DeploymentAssemblyResources['server'] = {
-      apiVersion: 'serving.kserve.io/v1alpha2',
-      kind: 'LLMInferenceServiceConfig',
-      metadata: {
-        name: 'test-server',
-        namespace: 'test-ns',
-      },
-    };
-    const resources: DeploymentAssemblyResources = { model: mockModel, server: mockServer };
-    const renderResult = testHook(useFormYamlResources)(resources);
-
-    const editedModel = { ...mockModel, metadata: { ...mockModel.metadata, name: 'edited' } };
-    act(() => {
-      renderResult.result.current.setYaml(stringify(editedModel));
+      renderResult.result.current.setYaml({ yaml: stringify(editedModel) });
     });
 
     expect(renderResult.result.current.resources).toStrictEqual({
       model: editedModel,
-      server: mockServer,
+      server: undefined,
     });
   });
 
-  it('should return editor yaml after setYaml is called', () => {
-    const resources: DeploymentAssemblyResources = { model: mockModel };
-    const renderResult = testHook(useFormYamlResources)(resources);
+  it('should apply the selected project namespace to YAML that omits it', () => {
+    const renderResult = testHook(useFormYamlResources)({ defaultNamespace: 'project-ns' });
+    const editedModel = {
+      ...mockModel,
+      metadata: { name: mockModel.metadata.name },
+    };
 
-    const customYaml = 'kind: LLMInferenceService\nmetadata:\n  name: custom\n';
     act(() => {
-      renderResult.result.current.setYaml(customYaml);
+      renderResult.result.current.setYaml({ yaml: stringify(editedModel) });
     });
 
-    expect(renderResult.result.current.yaml).toBe(customYaml);
+    const modelWithProjectNamespace = {
+      ...mockModel,
+      metadata: { ...mockModel.metadata, namespace: 'project-ns' },
+    };
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: modelWithProjectNamespace,
+    });
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith({
+      modelServingPlatformId: 'test-platform',
+      model: modelWithProjectNamespace,
+      server: undefined,
+    });
   });
 
-  it('should provide setYaml function', () => {
-    const resources: DeploymentAssemblyResources = { model: mockModel };
-    const renderResult = testHook(useFormYamlResources)(resources);
-    expect(renderResult.result.current.setYaml).toEqual(expect.any(Function));
+  it('should preserve the form server for submission and extraction after editing yaml', () => {
+    const server: DeploymentAssemblyResources['server'] = {
+      apiVersion: 'serving.kserve.io/v1alpha2',
+      kind: 'LLMInferenceServiceConfig',
+      metadata: { name: 'test-server', namespace: 'test-ns' },
+    };
+    const renderResult = testHook(useFormYamlResources)();
+    act(() => {
+      renderResult.result.current.reinitYamlFromResources({ model: mockModel, server });
+    });
+    const editedModel = { ...mockModel, metadata: { ...mockModel.metadata, name: 'edited' } };
+    act(() => {
+      renderResult.result.current.setYaml({ yaml: stringify(editedModel) });
+    });
+
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: editedModel,
+      server,
+    });
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith({
+      modelServingPlatformId: 'test-platform',
+      model: editedModel,
+      server,
+    });
   });
 
-  it('should return stable value on rerender with same input', () => {
-    const resources: DeploymentAssemblyResources = { model: mockModel };
-    const renderResult = testHook(useFormYamlResources)(resources);
-    renderResult.rerender(resources);
+  it('should preserve the existing server when initially opening a deployment in yaml', () => {
+    const server: DeploymentAssemblyResources['server'] = {
+      apiVersion: 'serving.kserve.io/v1alpha2',
+      kind: 'LLMInferenceServiceConfig',
+      metadata: { name: 'existing-server', namespace: 'test-ns' },
+    };
+    const renderResult = testHook(useFormYamlResources)({
+      existingDeployment: { ...mockDeployment, server },
+    });
+    expect(renderResult.result.current.resources.server).toBe(server);
+  });
+
+  it('should replace and clear the server on reinitialization even when model yaml is unchanged', () => {
+    const server: DeploymentAssemblyResources['server'] = {
+      apiVersion: 'serving.kserve.io/v1alpha2',
+      kind: 'LLMInferenceServiceConfig',
+      metadata: { name: 'first-server', namespace: 'test-ns' },
+    };
+    const renderResult = testHook(useFormYamlResources)({
+      existingDeployment: { ...mockDeployment, server },
+    });
+    const replacement = { ...server, metadata: { ...server.metadata, name: 'second-server' } };
+    act(() => {
+      renderResult.result.current.reinitYamlFromResources({
+        model: mockModel,
+        server: replacement,
+      });
+    });
+    expect(renderResult.result.current.resources.server).toBe(replacement);
+
+    act(() => {
+      renderResult.result.current.reinitYamlFromResources({ model: mockModel });
+    });
+    expect(renderResult.result.current.resources).toStrictEqual({ model: mockModel });
+  });
+
+  it('should keep parse errors without restoring the saved model when yaml is invalid', () => {
+    const server: DeploymentAssemblyResources['server'] = {
+      apiVersion: 'serving.kserve.io/v1alpha2',
+      kind: 'LLMInferenceServiceConfig',
+      metadata: { name: 'test-server', namespace: 'test-ns' },
+    };
+    const renderResult = testHook(useFormYamlResources)({
+      existingDeployment: { ...mockDeployment, server },
+    });
+    act(() => {
+      renderResult.result.current.setYaml({ yaml: 'invalid: yaml:' });
+    });
+
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: undefined,
+      server,
+    });
+    expect(renderResult.result.current.yamlSubmitErrors).toEqual([expect.any(Error)]);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith(null);
+  });
+
+  it('should report schema errors and pass nothing on when the YAML fails the platform check', () => {
+    mockExtensions([
+      mockFormDataExtension(() => ({
+        success: false,
+        errors: ['spec.router.gateway.refs: Expected array, received string'],
+      })),
+    ]);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+
+    const schemaError = new Error('spec.router.gateway.refs: Expected array, received string');
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: undefined,
+      server: undefined,
+    });
+    expect(renderResult.result.current.yamlSubmitErrors).toStrictEqual([schemaError]);
+    expect(renderResult.result.current.yamlToFormErrors).toStrictEqual([schemaError]);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith(null);
+  });
+
+  it('should pass on the culled model, telling the form what is dropped and submit what is wrong', () => {
+    const dropped = 'spec.router.gateway.refs will be dropped: Expected array, received string';
+    const asWritten = 'spec.router.gateway.refs: Expected array, received string';
+    mockExtensions([
+      mockFormDataExtension(({ model }) => ({
+        success: true,
+        resources: { model },
+        dropped: [dropped],
+        errors: [asWritten],
+      })),
+    ]);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: mockModel,
+      server: undefined,
+    });
+    expect(renderResult.result.current.yamlSubmitErrors).toStrictEqual([new Error(asWritten)]);
+    expect(renderResult.result.current.yamlToFormErrors).toStrictEqual([new Error(dropped)]);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith({
+      modelServingPlatformId: 'test-platform',
+      model: mockModel,
+    });
+  });
+
+  it('should refuse the YAML when the platform check throws', () => {
+    mockExtensions([
+      mockFormDataExtension(() => {
+        throw new RangeError('Maximum call stack size exceeded');
+      }),
+    ]);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+
+    const unchecked = new Error('This YAML could not be checked, so it cannot be used');
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: undefined,
+      server: undefined,
+    });
+    expect(renderResult.result.current.yamlSubmitErrors).toStrictEqual([unchecked]);
+    expect(renderResult.result.current.yamlToFormErrors).toStrictEqual([unchecked]);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith(null);
+  });
+
+  it('should report not loaded while the platform check is still resolving', () => {
+    const { mockUseResolvedExtensions } = mockExtensions([]);
+    mockUseResolvedExtensions.mockReturnValue([[], false, []]);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+
+    expect(renderResult.result.current.initialData?.loaded).toBe(false);
+    expect(renderResult.result.current.yamlToFormErrors).toStrictEqual([]);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith(null);
+  });
+
+  it('should refuse the YAML when no platform check is available', () => {
+    mockExtensions([mockFormDataExtension()]);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+
+    expect(renderResult.result.current.yamlSubmitErrors).toStrictEqual([
+      new Error('This YAML could not be checked, so it cannot be used'),
+    ]);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith(null);
+  });
+
+  it('should give the deployment to the platform whose check accepts the YAML', () => {
+    mockExtensions([
+      mockFormDataExtension(() => ({ success: false, errors: ['kind: wrong kind'] }), 'other'),
+      mockFormDataExtension(acceptModel, 'accepting'),
+    ]);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+
+    expect(renderResult.result.current.yamlSubmitErrors).toStrictEqual([]);
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith({
+      modelServingPlatformId: 'accepting',
+      model: mockModel,
+    });
+  });
+
+  it('should return a stable value on rerender with the same input', () => {
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+    renderResult.rerender({ existingDeployment: mockDeployment });
     expect(renderResult).hookToBeStable();
   });
 
-  it('should update yaml when formResources change and editor has not been used', () => {
-    const resources: DeploymentAssemblyResources = { model: mockModel };
-    const renderResult = testHook(useFormYamlResources)(resources);
-
-    const updatedModel: ModelResourceType = {
+  it('should update yaml and resources when explicitly reinitialized from the form', () => {
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+    const updatedModel = {
       ...mockModel,
       metadata: { ...mockModel.metadata, name: 'updated-model' },
     };
-    const updatedResources: DeploymentAssemblyResources = { model: updatedModel };
-    renderResult.rerender(updatedResources);
-
-    expect(renderResult.result.current.yaml).toBe(stringify(updatedModel));
-    expect(renderResult.result.current.resources).toBe(updatedResources);
-  });
-
-  it('should not revert to form yaml after setYaml has been called', () => {
-    const resources: DeploymentAssemblyResources = { model: mockModel };
-    const renderResult = testHook(useFormYamlResources)(resources);
-
-    const customYaml = 'kind: LLMInferenceService\nmetadata:\n  name: custom\n';
     act(() => {
-      renderResult.result.current.setYaml(customYaml);
+      renderResult.result.current.reinitYamlFromResources({ model: updatedModel });
     });
 
-    const updatedModel: ModelResourceType = {
-      ...mockModel,
-      metadata: { ...mockModel.metadata, name: 'updated-model' },
-    };
-    renderResult.rerender({ model: updatedModel });
+    expect(renderResult.result.current.yaml).toEqual({ yaml: stringify(updatedModel) });
+    expect(renderResult.result.current.resources).toEqual({ model: updatedModel });
+  });
 
-    expect(renderResult.result.current.yaml).toBe(customYaml);
+  it('should have no yaml snapshot when the editor is seeded from an existing deployment', () => {
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+    expect(renderResult.result.current.yamlAtEntry).toBeUndefined();
+  });
+
+  it('should snapshot the generated yaml when reinitialized from the form and keep it while editing', () => {
+    const renderResult = testHook(useFormYamlResources)();
+    act(() => {
+      renderResult.result.current.reinitYamlFromResources({ model: mockModel });
+    });
+    expect(renderResult.result.current.yamlAtEntry).toBe(stringify(mockModel));
+
+    act(() => {
+      renderResult.result.current.setYaml({ yaml: stringify({ ...mockModel, spec: {} }) });
+    });
+    expect(renderResult.result.current.yamlAtEntry).toBe(stringify(mockModel));
+    expect(renderResult).hookToHaveUpdateCount(3);
+  });
+
+  it('should not replace edited yaml when the initial deployment prop changes', () => {
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+    const customYaml = stringify({
+      ...mockModel,
+      metadata: { ...mockModel.metadata, name: 'custom' },
+    });
+    act(() => {
+      renderResult.result.current.setYaml({ yaml: customYaml });
+    });
+    renderResult.rerender({
+      existingDeployment: {
+        ...mockDeployment,
+        model: { ...mockModel, metadata: { ...mockModel.metadata, name: 'updated-model' } },
+      },
+    });
+
+    expect(renderResult.result.current.yaml).toEqual({ yaml: customYaml });
   });
 });
 
@@ -235,12 +470,7 @@ describe('useFormToResourcesTransformer', () => {
 
     const renderResult = testHook(useFormToResourcesTransformer)(mockFormData);
 
-    expect(mockAssembleDeployment).toHaveBeenCalledWith(
-      mockFormData,
-      undefined,
-      undefined,
-      undefined,
-    );
+    expect(mockAssembleDeployment).toHaveBeenCalledWith(mockFormData, undefined, undefined, '');
     expect(mockApplyFieldData).toHaveBeenCalledWith(mockDeployment);
     expect(renderResult).hookToStrictEqual({
       resources: {
@@ -332,7 +562,7 @@ describe('useFormToResourcesTransformer', () => {
     expect(mockUseWizardFieldApply).toHaveBeenCalledWith(formDataNoMetadata.state, undefined);
   });
 
-  it('should pass existingDeployment to assembleDeployment', () => {
+  it('should pass the merge base to assembleDeployment', () => {
     const existingDeployment: Deployment = {
       ...mockDeployment,
       model: {
@@ -369,7 +599,51 @@ describe('useFormToResourcesTransformer', () => {
       mockFormData,
       existingDeployment,
       undefined,
+      '',
+    );
+  });
+
+  it('should re-assemble onto a new merge base', () => {
+    const server: DeploymentAssemblyResources['server'] = {
+      apiVersion: 'serving.kserve.io/v1alpha2',
+      kind: 'LLMInferenceServiceConfig',
+      metadata: { name: 'existing-server', namespace: 'test-ns' },
+    };
+    const existingDeployment: Deployment = { ...mockDeployment, server };
+    const yamlModel: ModelResourceType = {
+      ...mockModel,
+      metadata: { ...mockModel.metadata, name: 'from-yaml' },
+    };
+    const mockAssembleDeployment = jest.fn().mockReturnValue(mockDeployment);
+
+    mockExtensions([
+      {
+        type: 'model-serving.deployment/assemble-model-resource',
+        pluginName: 'test',
+        uid: 'test-uid',
+        properties: {
+          platform: 'test-platform',
+          isActive: true,
+          assemble: mockAssembleDeployment,
+        },
+      },
+    ]);
+    mockUseWizardFieldApply.mockReturnValue({
+      applyAllFieldDataFn: (d: Deployment) => d,
+      applyExtensionsLoaded: true,
+      applyExtensionErrors: [],
+    });
+
+    const renderResult = testHook(useFormToResourcesTransformer)(mockFormData, existingDeployment);
+    const mergeBaseFromYaml = { ...existingDeployment, model: yamlModel };
+    renderResult.rerender(mockFormData, mergeBaseFromYaml);
+
+    expect(mockAssembleDeployment).toHaveBeenCalledTimes(2);
+    expect(mockAssembleDeployment).toHaveBeenLastCalledWith(
+      mockFormData,
+      mergeBaseFromYaml,
       undefined,
+      '',
     );
   });
 });

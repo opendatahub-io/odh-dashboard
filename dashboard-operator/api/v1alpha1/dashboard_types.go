@@ -6,9 +6,25 @@ import (
 )
 
 const (
-	DashboardComponentName = "dashboard"
-	DashboardInstanceName  = "default-dashboard"
-	DashboardKind          = "Dashboard"
+	DashboardComponentName   = "dashboard"
+	DashboardInstanceName    = "default-dashboard"
+	DashboardKind            = "Dashboard"
+	NamespacedRBACOptInLabel = "dashboard.opendatahub.io/allow-namespaced-rbac"
+	// NamespacedRBACInventoryAnnotation is controller-owned durable state used
+	// to find grants after recipient-controlled resource metadata changes.
+	NamespacedRBACInventoryAnnotation = "dashboard.opendatahub.io/namespaced-rbac-grants"
+	// NamespacedRBACConsentEnforcedAnnotation makes enforcement monotonic after
+	// the platform completes its transition from legacy grants.
+	NamespacedRBACConsentEnforcedAnnotation = "dashboard.opendatahub.io/namespaced-rbac-consent-enforced"
+	// NamespacedRBACStateConfigMapName identifies controller-protected state that
+	// survives replacement of the cluster-scoped Dashboard object.
+	NamespacedRBACStateConfigMapName = "dashboard-namespaced-rbac-state"
+	// NamespacedRBACConsentEnforcedKey records the monotonic enforcement latch in
+	// NamespacedRBACStateConfigMapName.
+	NamespacedRBACConsentEnforcedKey = "consent-enforced"
+	// NamespacedRBACGrantInventoryKey records authoritative grant history in
+	// NamespacedRBACStateConfigMapName.
+	NamespacedRBACGrantInventoryKey = "grants"
 )
 
 // ModuleOverrideState is a tri-state enum for module enablement overrides.
@@ -40,6 +56,28 @@ type GatewaySpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$`
 	Domain string `json:"domain"`
+}
+
+// +kubebuilder:object:generate=true
+
+// LegacyRedirectsSpec configures redirects from the pre-Gateway dashboard URLs.
+// The field is optional on DashboardSpec so ownership can be handed over from the
+// platform Gateway controller without two controllers managing the same objects.
+type LegacyRedirectsSpec struct {
+	// ManagementSpec controls whether legacy redirect resources are deployed.
+	// Managed creates or adopts them; Removed deletes Dashboard-owned and legacy
+	// GatewayConfig-owned redirect resources.
+	// +optional
+	common.ManagementSpec `json:",inline"`
+
+	// LegacyHostname is the externally visible hostname of the pre-Gateway
+	// data-science-gateway Route. The orchestrator projects this value so the
+	// Dashboard operator can recreate the same compatibility endpoint after the
+	// redirect resources have been removed.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$`
+	LegacyHostname string `json:"legacyHostname,omitempty"`
 }
 
 // +kubebuilder:object:generate=true
@@ -167,6 +205,13 @@ type DashboardSpec struct {
 	// +optional
 	Gateway *GatewaySpec `json:"gateway,omitempty"`
 
+	// LegacyRedirects configures redirects from the legacy dashboard and gateway
+	// Routes. When omitted, the Dashboard operator does not manage redirect
+	// resources; this is the compatibility state used before platform ownership
+	// is explicitly handed over.
+	// +optional
+	LegacyRedirects *LegacyRedirectsSpec `json:"legacyRedirects,omitempty"`
+
 	// Components is a snapshot of DSC component availability, projected by
 	// the ODH Operator onto this CR.
 	// +optional
@@ -194,7 +239,8 @@ type DashboardSpec struct {
 
 	// NotebooksNamespace is the namespace where Workbenches (notebooks) run.
 	// When set, the dashboard-operator creates a Role and RoleBinding in this
-	// namespace granting the dashboard SA access to notebook-related resources.
+	// namespace granting the dashboard SA access to notebook-related resources,
+	// but only when the namespace has dashboard.opendatahub.io/allow-namespaced-rbac=true.
 	// Absent means notebooks RBAC is skipped (component not enabled or standalone
 	// deployment where notebooks are not used).
 	// +optional
@@ -204,7 +250,8 @@ type DashboardSpec struct {
 
 	// ModelRegistryNamespace is the namespace where the Model Registry runs.
 	// When set, the dashboard-operator creates a Role and RoleBinding in this
-	// namespace granting the dashboard SA access to model registry resources.
+	// namespace granting the dashboard SA access to model registry resources,
+	// but only when the namespace has dashboard.opendatahub.io/allow-namespaced-rbac=true.
 	// Absent means model registry RBAC is skipped.
 	// +optional
 	// +kubebuilder:validation:MaxLength=63

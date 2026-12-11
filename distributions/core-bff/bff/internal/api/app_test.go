@@ -75,9 +75,8 @@ func TestRoutes_BareApiReturns404(t *testing.T) {
 	err = json.NewDecoder(resp.Body).Decode(&body)
 	require.NoError(t, err)
 
-	errObj, ok := body["error"].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "NOT_FOUND", errObj["code"])
+	assert.Equal(t, "NOT_FOUND", body["code"])
+	assert.Equal(t, body["message"], body["error"])
 }
 
 func TestRoutes_PrefixedBareApiReturns404(t *testing.T) {
@@ -94,9 +93,8 @@ func TestRoutes_PrefixedBareApiReturns404(t *testing.T) {
 	err = json.NewDecoder(resp.Body).Decode(&body)
 	require.NoError(t, err)
 
-	errObj, ok := body["error"].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "NOT_FOUND", errObj["code"])
+	assert.Equal(t, "NOT_FOUND", body["code"])
+	assert.Equal(t, body["message"], body["error"])
 }
 
 func TestRoutes_BarePathPrefixReturns404(t *testing.T) {
@@ -148,7 +146,7 @@ func TestRoutes_SPAFallback(t *testing.T) {
 			defer resp.Body.Close()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
-			assertConsoleSecurityHeaders(t, resp.Header)
+			assertBrowserSecurityHeaders(t, resp.Header)
 			assertNoStoreCache(t, resp.Header)
 
 			body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -159,6 +157,7 @@ func TestRoutes_SPAFallback(t *testing.T) {
 }
 
 func TestRoutes_SecurityHeadersOnRepresentativeRoutes(t *testing.T) {
+	t.Setenv(constants.CSPModeEnvVar, "enforce")
 	ts := newTestServer(t)
 	defer ts.Close()
 
@@ -166,10 +165,11 @@ func TestRoutes_SecurityHeadersOnRepresentativeRoutes(t *testing.T) {
 		name        string
 		path        string
 		wantNoStore bool
+		wantCSP     bool
 	}{
-		{"SPA HTML", "/", true},                        // document cache set by static handler
-		{"public healthcheck", HealthCheckPath, false}, // not under /api
-		{"authenticated API health", APIHealthCheckPath, true},
+		{"SPA HTML", "/", true, true},                         // document cache set by static handler
+		{"public healthcheck", HealthCheckPath, false, false}, // not under /api, JSON body
+		{"authenticated API health", APIHealthCheckPath, true, false},
 	}
 
 	for _, tt := range tests {
@@ -179,7 +179,12 @@ func TestRoutes_SecurityHeadersOnRepresentativeRoutes(t *testing.T) {
 			defer resp.Body.Close()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
-			assertConsoleSecurityHeaders(t, resp.Header)
+			assertBrowserSecurityHeaders(t, resp.Header)
+			if tt.wantCSP {
+				assertContentSecurityPolicy(t, resp.Header)
+			} else {
+				assertNoContentSecurityPolicy(t, resp.Header)
+			}
 			if tt.wantNoStore {
 				assertNoStoreCache(t, resp.Header)
 			} else {
@@ -206,8 +211,10 @@ func TestRoutes_NestedIndexHTMLIsCacheable(t *testing.T) {
 	defer resp.Body.Close()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	// Nested index.html is a real static file, not the SPA entry — keep static no-cache.
+	// Nested index.html is a real static file, not the SPA entry — keep static no-cache
+	// and do not attach the SPA document's CSP to it.
 	assert.Equal(t, constants.CacheControlNo, resp.Header.Get(constants.HeaderCacheControl))
+	assertNoContentSecurityPolicy(t, resp.Header)
 }
 
 func TestRoutes_StaticFileCachePolicies(t *testing.T) {
@@ -241,7 +248,7 @@ func TestRoutes_StaticFileCachePolicies(t *testing.T) {
 			defer resp.Body.Close()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
-			assertConsoleSecurityHeaders(t, resp.Header)
+			assertBrowserSecurityHeaders(t, resp.Header)
 			assert.Equal(t, tt.wantCC, resp.Header.Get(constants.HeaderCacheControl))
 		})
 	}

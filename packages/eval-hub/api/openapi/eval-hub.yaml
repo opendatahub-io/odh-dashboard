@@ -235,6 +235,126 @@ paths:
       summary: Create Collection
       description: Creates a tenant-scoped benchmark collection.
 
+  /eval-hub/api/v1/evaluations/collections/generation:
+    summary: Generate a benchmark collection proposal
+    description: >-
+      Starts a tenant-scoped dry-run collection generation. The operation does
+      not create a collection; callers review the result and submit it separately.
+    post:
+      tags:
+        - Collections
+      security:
+        - Bearer: []
+      parameters:
+        - $ref: '#/components/parameters/namespaceRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionGenerationRequest'
+      responses:
+        '202':
+          $ref: '#/components/responses/CollectionGenerationAcceptedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      operationId: createCollectionGeneration
+      summary: Generate Collection Proposal
+      description: >-
+        Starts proposal generation and returns a pollable resource. The Location
+        header is a BFF-relative URL containing the same namespace.
+
+  /eval-hub/api/v1/evaluations/collections/generation/{id}:
+    summary: Retrieve a collection generation resource
+    description: Retrieves a tenant-scoped collection generation by resource ID.
+    get:
+      tags:
+        - Collections
+      security:
+        - Bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Collection generation resource ID
+          schema:
+            type: string
+            minLength: 1
+        - $ref: '#/components/parameters/namespaceRequired'
+      responses:
+        '200':
+          $ref: '#/components/responses/CollectionGenerationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      operationId: getCollectionGeneration
+      summary: Get Collection Generation
+      description: >-
+        Returns pending, running, completed, failed, or cancelled generation
+        state. A completed resource includes its proposal result.
+    delete:
+      tags:
+        - Collections
+      security:
+        - Bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Collection generation resource ID
+          schema:
+            type: string
+            minLength: 1
+        - $ref: '#/components/parameters/namespaceRequired'
+      responses:
+        '204':
+          description: Generation cancelled and retained resource deleted.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      operationId: deleteCollectionGeneration
+      summary: Delete Collection Generation
+      description: >-
+        Cancels an active generation and removes its retained resource. A
+        delayed callback cannot recreate a deleted or cancelled result. A
+        second DELETE or an unknown, wrong-type, expired, or cross-tenant ID
+        returns 404. Any authorized user in the same tenant may delete the
+        resource. Kubernetes Job TTL and API-result retention are separate.
+
   /eval-hub/api/v1/evaluations/collections/{id}:
     summary: Get, patch, or delete a single benchmark collection
     description: >-
@@ -364,6 +484,92 @@ paths:
       description: >-
         Creates a tenant-scoped copy of an existing benchmark collection with optional overrides.
 
+  /eval-hub/api/v1/evaluations/collection-imports:
+    summary: Import a benchmark collection from file content
+    description: >-
+      Imports a benchmark collection from raw YAML or JSON file content.
+      The BFF parses the content with safe-load semantics, runs advisory
+      pre-submission checks, and creates the collection by submitting to the
+      EvalHub server collections API. Server validation is authoritative.
+    post:
+      tags:
+        - Collections
+      security:
+        - Bearer: []
+      parameters:
+        - name: namespace
+          in: query
+          schema:
+            type: string
+          required: true
+          description: Kubernetes namespace to scope the request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionImportRequest'
+      responses:
+        '201':
+          $ref: '#/components/responses/CollectionImportResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      operationId: importCollection
+      summary: Import Collection
+      description: >-
+        Creates a tenant-scoped benchmark collection from raw YAML or JSON
+        content. Content over 1 MiB, YAML with custom tags, nesting deeper
+        than 50 levels, more than 100 aliases, or mappings wider than 1000
+        entries is rejected. Multi-document YAML imports only the first
+        document. A referenced provider or benchmark that is not found or
+        not accessible returns 404; an unavailable EvalHub instance returns
+        503. Advisory warnings (missing description, unrecognized fields,
+        ignored server-managed fields) are returned alongside the created
+        collection.
+
+  /eval-hub/api/v1/evaluations/collection-imports/access:
+    summary: Check whether the current user can import collections
+    description: >-
+      Runs a SubjectAccessReview for the action that governs collection
+      creation in the tenant namespace, so the UI can disable the import
+      entry points with an informative tooltip for users without permission.
+    get:
+      tags:
+        - Collections
+      security:
+        - Bearer: []
+      parameters:
+        - name: namespace
+          in: query
+          schema:
+            type: string
+          required: true
+          description: Kubernetes namespace to scope the request
+      responses:
+        '200':
+          $ref: '#/components/responses/CollectionImportAccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: getCollectionImportAccess
+      summary: Get Collection Import Access
+      description: Returns whether the current user may create (import) collections in the namespace.
+
   /eval-hub/api/v1/evaluations/providers:
     summary: List evaluation providers
     description: >-
@@ -479,89 +685,17 @@ paths:
       description: Creates and starts a new evaluation run against the EvalHub control plane.
 
   # =============================================================================
-  # KUEUE AND HARDWARE PROFILE ENDPOINTS
+  # QUEUE AND HARDWARE PROFILE ENDPOINTS
   # =============================================================================
 
-  /eval-hub/api/v1/kueue/availability:
-    summary: Get Kueue availability
-    get:
-      tags:
-        - Kueue
-      security:
-        - Bearer: []
-      parameters:
-        - $ref: '#/components/parameters/namespaceRequired'
-      responses:
-        '200':
-          description: Kueue availability for the namespace
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - data
-                properties:
-                  data:
-                    $ref: '#/components/schemas/KueueAvailability'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-      operationId: getKueueAvailability
-
-  /eval-hub/api/v1/kueue/workloads:
-    summary: Get Kueue Workload statuses for evaluation jobs
+  /eval-hub/api/v1/info:
+    summary: Get EvalHub service info and tenant hardware profiles
     description: >-
-      The Kueue integration is disabled, so no Kubernetes Workloads are queried. The
-      request shape is validated and successful responses contain an empty items array.
-    get:
-      tags:
-        - Kueue
-      security:
-        - Bearer: []
-      parameters:
-        - $ref: '#/components/parameters/namespaceRequired'
-        - in: query
-          name: evaluation_ids
-          required: true
-          description: Comma-separated EvalHub evaluation job IDs, with a maximum of 100 unique IDs.
-          style: form
-          explode: false
-          schema:
-            type: array
-            minItems: 1
-            maxItems: 100
-            items:
-              type: string
-              minLength: 1
-      responses:
-        '200':
-          description: Kueue Workload statuses for the requested evaluations; the Kueue integration is disabled, so items is always empty
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - data
-                properties:
-                  data:
-                    $ref: '#/components/schemas/KueueWorkloadStatusesResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-      operationId: getKueueWorkloadStatuses
-
-  /eval-hub/api/v1/hardwareprofiles:
-    summary: List compatible HardwareProfiles
+      Proxies the EvalHub service info API. Returns build metadata and the enabled
+      hardware profiles available to the caller's tenant, as filtered by the service —
+      queue-backed profiles only appear while their LocalQueue exists in the tenant
+      namespace, each carrying its queue availability. The BFF performs no direct
+      Kubernetes reads.
     get:
       tags:
         - Kueue
@@ -571,7 +705,7 @@ paths:
         - $ref: '#/components/parameters/namespaceRequired'
       responses:
         '200':
-          description: HardwareProfiles for the requested evaluation namespace; the Kueue integration is disabled, so items is always empty
+          description: EvalHub service info and the hardware profiles available to the tenant
           content:
             application/json:
               schema:
@@ -580,7 +714,7 @@ paths:
                   - data
                 properties:
                   data:
-                    $ref: '#/components/schemas/HardwareProfilesResponse'
+                    $ref: '#/components/schemas/InfoResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -589,14 +723,20 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
-      operationId: listHardwareProfiles
+        '503':
+          description: EvalHub service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      operationId: getInfo
 
   /eval-hub/api/v1/hardwareprofiles/validate:
     summary: Validate HardwareProfiles for evaluation providers
     description: >-
-      Validates the shape of the request only. The Kueue integration is disabled, so no
-      HardwareProfile availability or provider resource compatibility checks are performed
-      and successful responses contain an empty items array.
+      Compares the selected HardwareProfiles' resources against the evaluation
+      providers' minimum resource requirements. Profiles and provider requirements
+      both come from the EvalHub service; no Kubernetes reads are involved.
     post:
       tags:
         - Kueue
@@ -612,7 +752,7 @@ paths:
               $ref: '#/components/schemas/HardwareProfileValidationRequest'
       responses:
         '200':
-          description: Shape validation result for the requested HardwareProfiles; the Kueue integration is disabled, so items is always empty
+          description: Provider resource compatibility results for the requested HardwareProfiles
           content:
             application/json:
               schema:
@@ -1065,6 +1205,24 @@ components:
           type: object
           additionalProperties: true
           description: Artifact key to location/info
+        test:
+          $ref: '#/components/schemas/BenchmarkResultTest'
+
+    BenchmarkResultTest:
+      type: object
+      properties:
+        primary_score:
+          type: number
+        primary_score_metric:
+          type: string
+          description: Metric selected for this benchmark result
+        lower_is_better:
+          type: boolean
+          description: Direction selected for this benchmark result
+        threshold:
+          type: number
+        pass:
+          type: boolean
 
     JobResults:
       type: object
@@ -1073,6 +1231,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BenchmarkResult'
+        test:
+          $ref: '#/components/schemas/JobResultTest'
+
+    JobResultTest:
+      type: object
+      properties:
+        score:
+          type: number
+        threshold:
+          type: number
+        pass:
+          type: boolean
 
     ModelAuth:
       type: object
@@ -1080,6 +1250,404 @@ components:
         secret_ref:
           type: string
           description: Reference to a Kubernetes secret containing the API key or token
+
+    CollectionGenerationModel:
+      type: object
+      required:
+        - name
+        - url
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Generator model name.
+        url:
+          type: string
+          minLength: 1
+          format: uri
+          pattern: '^[hH][tT][tT][pP][sS]?://[^/@?#]+([/?#].*)?$'
+          description: >-
+            Generator model endpoint URL. Must be an absolute HTTP or HTTPS URL
+            with a host; production external endpoints must use HTTPS. Embedded
+            credentials are not allowed.
+        parameters:
+          type: object
+          additionalProperties: true
+          description: Model-specific parameters. Never include API keys or credentials here.
+        auth:
+          $ref: '#/components/schemas/ModelAuth'
+
+    CollectionGenerationRequest:
+      type: object
+      required:
+        - evaluation_goal
+        - model
+      properties:
+        evaluation_goal:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          pattern: '\S'
+          description: Non-blank natural-language goal; the service trims surrounding whitespace.
+        model:
+          $ref: '#/components/schemas/CollectionGenerationModel'
+        provider_filter:
+          type: string
+          minLength: 1
+          description: Optional comma-separated provider IDs. Omit to search all providers visible to the tenant.
+        max_benchmarks:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 12
+        strictness:
+          type: string
+          enum: [lenient, moderate, strict]
+          default: moderate
+        generation_effort:
+          type: string
+          enum: [low, standard, high]
+          default: standard
+          description: Requested generation effort preset; server budgets remain capped.
+      additionalProperties: false
+
+    CollectionGenerationRequestSummary:
+      allOf:
+        - $ref: '#/components/schemas/CollectionGenerationRequest'
+        - type: object
+          required:
+            - max_benchmarks
+            - strictness
+            - generation_effort
+          description: Normalized request with all defaulted options present.
+
+    CollectionGenerationResourceMetadata:
+      type: object
+      required:
+        - id
+        - tenant
+        - owner
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: ID of the backing evaluation job.
+        tenant:
+          type: string
+          minLength: 1
+        owner:
+          type: string
+          minLength: 1
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CollectionGenerationProgressAction:
+      type: object
+      required:
+        - name
+        - completed_at
+      properties:
+        name:
+          type: string
+          enum:
+            [
+              guardrails_check,
+              search_benchmarks,
+              get_provider_details,
+              list_collections,
+              validate_proposal,
+              calibrate_proposal,
+              finalize_proposal,
+            ]
+        completed_at:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    CollectionGenerationProgress:
+      type: object
+      required:
+        - phase
+        - updated_at
+      properties:
+        phase:
+          type: string
+          enum: [guardrails, catalog_discovery, model_generation, validation, finalization]
+        updated_at:
+          type: string
+          format: date-time
+        last_completed_action:
+          $ref: '#/components/schemas/CollectionGenerationProgressAction'
+      additionalProperties: false
+
+    CollectionGenerationStatusError:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum:
+            [
+              guardrails_rejected,
+              guardrails_unavailable,
+              no_relevant_benchmarks,
+              model_failed,
+              tool_failed,
+              validation_failed,
+              timeout,
+              launch_failed,
+              workload_failed,
+            ]
+        message:
+          type: string
+          minLength: 1
+          description: Sanitized tenant-facing explanation without prompt, model output, Secret, or credential contents.
+        category:
+          type: string
+          enum: [prompt_injection, exfiltration, topic_relevance, unsupported_capability]
+          description: Present only for guardrails_rejected.
+      oneOf:
+        - properties:
+            code:
+              type: string
+              enum: [guardrails_rejected]
+          required: [code, category]
+        - properties:
+            code:
+              type: string
+              enum:
+                [
+                  guardrails_unavailable,
+                  no_relevant_benchmarks,
+                  model_failed,
+                  tool_failed,
+                  validation_failed,
+                  timeout,
+                  launch_failed,
+                  workload_failed,
+                ]
+          required: [code]
+          not:
+            required: [category]
+      additionalProperties: false
+
+    CollectionGenerationStatus:
+      type: object
+      required:
+        - state
+      properties:
+        state:
+          type: string
+          enum: [pending, running, completed, failed, cancelled]
+        started_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        progress:
+          $ref: '#/components/schemas/CollectionGenerationProgress'
+          description: Present only while running.
+        error:
+          $ref: '#/components/schemas/CollectionGenerationStatusError'
+          description: Required only when state is failed.
+      description: Failed generations require error; progress is present only while running.
+      oneOf:
+        - properties:
+            state:
+              enum: [pending]
+          required: [state]
+          not:
+            anyOf:
+              - required: [error]
+              - required: [progress]
+        - properties:
+            state:
+              enum: [running]
+          required: [state]
+          not:
+            required: [error]
+        - properties:
+            state:
+              enum: [completed]
+          required: [state]
+          not:
+            anyOf:
+              - required: [error]
+              - required: [progress]
+        - properties:
+            state:
+              enum: [failed]
+          required: [state, error]
+          not:
+            required: [progress]
+        - properties:
+            state:
+              enum: [cancelled]
+          required: [state]
+          not:
+            anyOf:
+              - required: [error]
+              - required: [progress]
+      additionalProperties: false
+
+    CollectionGenerationBenchmarkReason:
+      type: object
+      required:
+        - provider_id
+        - id
+        - reason
+      properties:
+        provider_id:
+          type: string
+          minLength: 1
+        id:
+          type: string
+          minLength: 1
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Model-generated explanatory rationale, not a verified fact.
+      additionalProperties: false
+
+    CollectionGenerationExplanation:
+      type: object
+      required:
+        - selected_benchmarks
+        - rejected_benchmarks
+      properties:
+        selected_benchmarks:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CollectionGenerationBenchmarkReason'
+        rejected_benchmarks:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/CollectionGenerationBenchmarkReason'
+      additionalProperties: false
+
+    CollectionGenerationAction:
+      type: object
+      required:
+        - name
+        - outcome
+        - summary
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        outcome:
+          type: string
+          enum: [success, error]
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Redacted summary without credentials or arbitrary model output.
+      additionalProperties: false
+
+    CollectionGenerationResult:
+      type: object
+      required:
+        - collection
+        - yaml
+        - rationale
+        - explanation
+        - actions
+      properties:
+        collection:
+          allOf:
+            - $ref: '#/components/schemas/CollectionCreateRequest'
+            - type: object
+              properties:
+                benchmarks:
+                  minItems: 1
+                  items:
+                    properties:
+                      id:
+                        type: string
+                        minLength: 1
+                        pattern: '\S'
+              anyOf:
+                - required: [category]
+                - required: [domains]
+                  properties:
+                    domains:
+                      type: array
+                      minItems: 1
+        yaml:
+          type: string
+          minLength: 1
+          description: YAML serialization of the collection object above.
+        rationale:
+          type: string
+          minLength: 1
+        explanation:
+          $ref: '#/components/schemas/CollectionGenerationExplanation'
+        actions:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/CollectionGenerationAction'
+        actions_truncated:
+          type: boolean
+      additionalProperties: false
+
+    CollectionGenerationResource:
+      type: object
+      required:
+        - resource
+        - request
+        - status
+      properties:
+        resource:
+          $ref: '#/components/schemas/CollectionGenerationResourceMetadata'
+        request:
+          $ref: '#/components/schemas/CollectionGenerationRequestSummary'
+        status:
+          $ref: '#/components/schemas/CollectionGenerationStatus'
+        result:
+          $ref: '#/components/schemas/CollectionGenerationResult'
+          description: Required when status.state is completed and absent for every other state.
+      oneOf:
+        - properties:
+            status:
+              type: object
+              properties:
+                state:
+                  enum: [completed]
+              required: [state]
+          required: [result]
+        - properties:
+            status:
+              type: object
+              properties:
+                state:
+                  enum: [pending, running, failed, cancelled]
+              required: [state]
+          not:
+            required: [result]
+      additionalProperties: false
+
+    CollectionGenerationEnvelope:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/CollectionGenerationResource'
 
     JobModel:
       type: object
@@ -1467,8 +2035,18 @@ components:
           type: string
           description: >-
             Name of a Kubernetes Secret (in the request namespace) whose "api-key"
-            data field contains the authentication credential. Mutually exclusive
-            with secret_value; secret_name takes precedence when both are provided.
+            data field contains the authentication credential. If the Secret also
+            contains a "ca_cert" PEM bundle with at least one valid CA certificate,
+            those CAs are trusted for this connection probe only when TLS
+            verification is enabled. TLS verification is bypassed for
+            "*.svc.cluster.local" endpoints and when the BFF's
+            "insecure-skip-verify" setting is enabled, so the Secret CA is not
+            used to authenticate those connections. The bundle is still validated
+            in all cases. Non-CA certificates are ignored, but at least one valid
+            CA certificate must be present. Invalid PEM data, non-certificate PEM
+            blocks, invalid certificates, or a bundle with no CA certificate
+            result in a 400 response. Mutually exclusive with secret_value;
+            secret_name takes precedence when both are provided.
           example: 'my-api-key-secret'
         secret_value:
           type: string
@@ -1614,135 +2192,103 @@ components:
           type: string
           description: LocalQueue name used for Kueue scheduling
 
-    # KUEUE SCHEMAS
-    KueueAvailability:
+    # QUEUE AND HARDWARE PROFILE SCHEMAS
+    QueueAvailability:
       type: object
+      description: Tenant LocalQueue Active condition, present on queue-backed profiles.
       required:
-        - enabled
-        - scheduling_ready
-        - cluster_enabled
-        - namespace_managed
-        - local_queues_available
-        - local_queue_names
+        - status
       properties:
-        enabled:
-          type: boolean
-          description: Kueue is installed and manages this namespace.
-        scheduling_ready:
-          type: boolean
-          description: An available LocalQueue is configured and queue-backed evaluations can start.
-        cluster_enabled:
-          type: boolean
-        namespace_managed:
-          type: boolean
-        local_queues_available:
-          type: boolean
-        local_queue_names:
-          type: array
-          items:
-            type: string
-
-    KueueWorkloadState:
-      type: string
-      enum:
-        - queued
-        - admitted
-        - finished
-        - preempted
-        - inadmissible
-
-    KueueWorkloadStatus:
-      type: object
-      required:
-        - evaluation_id
-        - queue_name
-        - state
-      properties:
-        evaluation_id:
+        status:
           type: string
-          description: EvalHub evaluation job ID associated with the Kueue Workload
-        queue_name:
+          enum:
+            - active
+            - inactive
+            - unknown
+          description: active when the LocalQueue Active condition is True, inactive when False, unknown when missing or unrecognized
+        reason:
           type: string
-          description: Kueue LocalQueue used by the Workload
-        state:
-          $ref: '#/components/schemas/KueueWorkloadState'
         message:
           type: string
-          description: Optional status detail reported by Kueue
-        queue_position:
-          type: integer
-          minimum: 1
-          description: One-based position of the Workload in its Kueue LocalQueue, when available
 
-    KueueWorkloadStatusesResponse:
+    HardwareProfileIdentifier:
       type: object
-      required:
-        - items
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/KueueWorkloadStatus'
-
-    # HARDWARE PROFILE SCHEMAS
-    HardwareProfileResource:
-      type: object
+      description: A profile resource and its allowed quantities. Counts are strings so both integer counts and Kubernetes quantities have a consistent representation.
       required:
         - identifier
       properties:
-        display_name:
-          type: string
         identifier:
+          type: string
+          description: Kubernetes resource name, such as cpu, memory, or nvidia.com/gpu
+        display_name:
           type: string
         resource_type:
           type: string
-        default:
+          enum:
+            - cpu
+            - memory
+            - accelerator
+        min_count:
           type: string
-        minimum:
+        default_count:
           type: string
-        maximum:
+        max_count:
           type: string
 
-    HardwareProfile:
+    HardwareProfileInfo:
       type: object
+      description: An enabled platform hardware profile available to the tenant, as filtered by the EvalHub service.
       required:
         - name
-        - display_name
-        - enabled
+        - identifiers
       properties:
         name:
           type: string
+          description: Profile name for hardware_config.hardware_profile_name
         display_name:
           type: string
+          description: Optional opendatahub.io/display-name annotation
         description:
           type: string
-        enabled:
-          type: boolean
+          description: Optional opendatahub.io/description annotation
         scheduling_type:
           type: string
-        local_queue_name:
-          type: string
-        cluster_queue_name:
-          type: string
-          description: ClusterQueue backing the HardwareProfile's LocalQueue
-        priority_class:
-          type: string
-        resources:
+          enum:
+            - node
+            - queue
+          description: Scheduling method; omitted when the profile does not configure scheduling
+        identifiers:
           type: array
+          description: Profile resource identifiers; an empty array when none are configured
           items:
-            $ref: '#/components/schemas/HardwareProfileResource'
+            $ref: '#/components/schemas/HardwareProfileIdentifier'
+        queue_name:
+          type: string
+          description: Tenant LocalQueue name for queue-backed profiles; omitted for node-scheduled profiles
+        priority_class_name:
+          type: string
+        queue_availability:
+          $ref: '#/components/schemas/QueueAvailability'
 
-    HardwareProfilesResponse:
+    InfoResponse:
       type: object
       required:
-        - items
+        - hardware_profiles
       properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/HardwareProfile'
-        warning:
+        version:
           type: string
+          description: EvalHub service version
+        build:
+          type: string
+        build_date:
+          type: string
+        git_hash:
+          type: string
+        hardware_profiles:
+          type: array
+          description: Enabled hardware profiles available to the caller's tenant, sorted by name
+          items:
+            $ref: '#/components/schemas/HardwareProfileInfo'
 
     HardwareProfileValidationRequest:
       type: object
@@ -2150,6 +2696,52 @@ components:
           items:
             $ref: '#/components/schemas/Collection'
 
+    CollectionImportRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          description: >-
+            Raw collection definition file content (YAML or JSON). JSON is
+            detected when the trimmed content starts with '{' or '['.
+          example: |
+            name: my-collection
+            description: A short description of what this collection evaluates.
+            domains:
+              - knowledge_and_reasoning
+            benchmarks:
+              - id: arc_easy
+                provider_id: lm_evaluation_harness
+                weight: 1.0
+
+    CollectionImportData:
+      type: object
+      required:
+        - collection
+      properties:
+        collection:
+          $ref: '#/components/schemas/Collection'
+        warnings:
+          type: array
+          description: >-
+            Advisory pre-submission warnings (missing description,
+            unrecognized fields, server-managed fields that were ignored).
+          items:
+            type: string
+          example:
+            - 'Field "id" is managed by the server and will be ignored.'
+
+    CollectionImportAccessData:
+      type: object
+      required:
+        - allowed
+      properties:
+        allowed:
+          type: boolean
+          description: Whether the current user may create (import) collections in the namespace.
+
     ProviderResource:
       type: object
       properties:
@@ -2528,35 +3120,35 @@ components:
               total_count: 2
               truncated: false
             data:
-                - resource:
-                    id: 'eval-job-001'
-                    tenant: 'MMLU Benchmark'
-                    created_at: '2026-02-20T10:00:00Z'
-                    updated_at: '2026-02-20T11:30:00Z'
-                  status:
-                    state: 'completed'
-                  results:
-                    benchmarks:
-                      - id: 'arc_easy'
-                        provider_id: 'lm_evaluation_harness'
-                        metrics:
-                          score: 0.85
-                  model:
-                    name: 'meta-llama/Llama-3.1-8B-Instruct'
+              - resource:
+                  id: 'eval-job-001'
+                  tenant: 'MMLU Benchmark'
+                  created_at: '2026-02-20T10:00:00Z'
+                  updated_at: '2026-02-20T11:30:00Z'
+                status:
+                  state: 'completed'
+                results:
                   benchmarks:
                     - id: 'arc_easy'
                       provider_id: 'lm_evaluation_harness'
-                - resource:
-                    id: 'eval-job-002'
-                    tenant: 'HellaSwag Eval'
-                    created_at: '2026-02-24T08:00:00Z'
-                  status:
-                    state: 'running'
-                  model:
-                    name: 'mistralai/Mistral-7B-v0.1'
-                  benchmarks:
-                    - id: 'hellaswag'
-                      provider_id: 'lm_evaluation_harness'
+                      metrics:
+                        score: 0.85
+                model:
+                  name: 'meta-llama/Llama-3.1-8B-Instruct'
+                benchmarks:
+                  - id: 'arc_easy'
+                    provider_id: 'lm_evaluation_harness'
+              - resource:
+                  id: 'eval-job-002'
+                  tenant: 'HellaSwag Eval'
+                  created_at: '2026-02-24T08:00:00Z'
+                status:
+                  state: 'running'
+                model:
+                  name: 'mistralai/Mistral-7B-v0.1'
+                benchmarks:
+                  - id: 'hellaswag'
+                    provider_id: 'lm_evaluation_harness'
 
     CollectionsResponse:
       description: List of benchmark collections from EvalHub
@@ -2611,6 +3203,85 @@ components:
                 - id: 'arc_challenge'
                   provider_id: 'lm_evaluation_harness'
                   weight: 1
+
+    CollectionGenerationResponse:
+      description: Pollable collection generation resource from EvalHub
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CollectionGenerationEnvelope'
+
+    CollectionGenerationAcceptedResponse:
+      description: Newly accepted collection generation resource from EvalHub
+      headers:
+        Location:
+          description: BFF-relative URL for polling the generation resource, including its namespace.
+          required: true
+          schema:
+            type: string
+            format: uri-reference
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CollectionGenerationEnvelope'
+          example:
+            data:
+              resource:
+                id: 'generation-001'
+                tenant: 'default'
+                owner: 'dev-user@example.com'
+                created_at: '2026-01-01T00:00:00Z'
+                updated_at: '2026-01-01T00:00:00Z'
+              request:
+                evaluation_goal: 'Assess reasoning and factual accuracy'
+                model:
+                  name: 'my-model'
+                  url: 'https://models.example.com/v1'
+                max_benchmarks: 12
+                strictness: moderate
+                generation_effort: standard
+              status:
+                state: pending
+    CollectionImportResponse:
+      description: The imported benchmark collection with advisory warnings
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                $ref: '#/components/schemas/CollectionImportData'
+          example:
+            data:
+              collection:
+                resource:
+                  id: 'collection-002'
+                name: 'my-collection'
+                domains:
+                  - knowledge_and_reasoning
+                benchmarks:
+                  - id: 'arc_easy'
+                    provider_id: 'lm_evaluation_harness'
+                    weight: 1
+              warnings:
+                - 'Field "id" is managed by the server and will be ignored.'
+
+    CollectionImportAccessResponse:
+      description: Whether the current user may import collections in the namespace
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                $ref: '#/components/schemas/CollectionImportAccessData'
+          example:
+            data:
+              allowed: true
 
     ProvidersResponse:
       description: List of evaluation providers with their benchmark catalogues
@@ -2722,8 +3393,22 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
 
+    BadGateway:
+      description: Bad Gateway - The EvalHub upstream could not be reached
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+
     NotFound:
       description: Not Found - Requested resource does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+
+    ServiceUnavailable:
+      description: Service Unavailable - The EvalHub service cannot be reached or collection generation is unavailable
       content:
         application/json:
           schema:
@@ -2919,7 +3604,7 @@ tags:
   - name: HealthCheck
     description: Health check and status endpoints
   - name: Kueue
-    description: Kueue availability and queue-backed scheduling
+    description: Queue-backed scheduling and hardware profiles
   - name: Kubernetes
     description: Kubernetes cluster operations
   - name: Identity

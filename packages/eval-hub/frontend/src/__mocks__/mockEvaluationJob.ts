@@ -98,6 +98,37 @@ export const mockSingleEvaluationJob = (): EvaluationJob =>
     ],
   });
 
+export const mockGuideLLMEvaluationJob = (): EvaluationJob => {
+  const job = mockEvaluationJob({
+    id: 'guidellm-quick-job',
+    name: 'GuideLLM quick performance',
+    benchmarkIds: ['quick_perf_test'],
+    providerId: 'guidellm',
+    collectionId: 'guidellm-performance',
+    benchmarkResults: [
+      {
+        id: 'quick_perf_test',
+        provider_id: 'guidellm',
+        metrics: {
+          mean_itl_ms: 10.739432357427642,
+          mean_ttft_ms: 137.22491264343262,
+          output_tokens_per_second: 87.21635190671708,
+          prompt_tokens_per_second: 194.5590817545537,
+          requests_per_second: 0.6654010473611591,
+        },
+        test: {
+          primary_score: 0.6654010473611591,
+          primary_score_metric: 'requests_per_second',
+          threshold: 1,
+          pass: false,
+        },
+      },
+    ],
+  });
+  job.benchmarks![0].primary_score = { metric: 'requests_per_second', lower_is_better: false };
+  return job;
+};
+
 export const mockCollectionEvaluationJob = (): EvaluationJob =>
   mockEvaluationJob({
     id: 'eval-job-collection-001',

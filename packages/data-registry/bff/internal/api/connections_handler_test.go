@@ -83,21 +83,19 @@ func (f *connectionBFFFactory) CreateClient(_ bffclient.BFFTarget, token string)
 
 func TestConnectionsSourcePolicy(t *testing.T) {
 	const (
-		connectionsResponse     = `{"data":[{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440000","tenant_id":"project-a"},"resource":{"name":"DCH connection","data_connection_type_id":"s3"}}]}`
-		connectionTypesResponse = `{"data":[{"metadata":{"id":"s3"},"resource":{"provider":"s3"}}]}`
+		connectionsResponse = `{"data":[{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440000","tenant_id":"project-a"},"resource":{"name":"DCH connection","data_connection_type_id":"s3","data_connection_type":{"metadata":{"id":"s3"},"resource":{"provider":"s3"}}}}]}`
 	)
 
 	for _, tt := range []struct {
-		name                    string
-		upstreamErr             error
-		connectionsErr          error
-		connectionTypesErr      error
-		connectionTypesResponse string
-		disabled, empty         bool
-		secretErr               error
-		status, secretCalls     int
-		connectionType          string
-		wantDCHFallbackWarning  bool
+		name                   string
+		upstreamErr            error
+		connectionsErr         error
+		disabled, empty        bool
+		secretErr              error
+		status, secretCalls    int
+		connectionType         string
+		wantErrorCode          string
+		wantDCHFallbackWarning bool
 	}{
 		{name: "unconfigured uses secrets", disabled: true, status: 200, secretCalls: 1, connectionType: "secret"},
 		{name: "DCH success loads RHOAI display details", status: 200, secretCalls: 1, connectionType: "dch"},
@@ -107,13 +105,11 @@ func TestConnectionsSourcePolicy(t *testing.T) {
 		{name: "timeout fallback", upstreamErr: bffclient.NewTimeoutError(bffclient.BFFTargetDCH), status: 200, secretCalls: 1, connectionType: "secret", wantDCHFallbackWarning: true},
 		{name: "5xx fallback", upstreamErr: bffclient.NewServerUnavailableError(bffclient.BFFTargetDCH), status: 200, secretCalls: 1, connectionType: "secret", wantDCHFallbackWarning: true},
 		{name: "connections endpoint 404 falls back", connectionsErr: bffclient.NewNotFoundError(bffclient.BFFTargetDCH, "private upstream detail"), status: 200, secretCalls: 1, connectionType: "secret", wantDCHFallbackWarning: true},
-		{name: "connection types endpoint 404 falls back", connectionTypesErr: bffclient.NewNotFoundError(bffclient.BFFTargetDCH, "private upstream detail"), status: 200, secretCalls: 1, connectionType: "secret", wantDCHFallbackWarning: true},
-		{name: "authorization denial takes precedence over connections 404", connectionsErr: bffclient.NewNotFoundError(bffclient.BFFTargetDCH, "not found"), connectionTypesErr: bffclient.NewForbiddenError(bffclient.BFFTargetDCH, "denied"), status: 403},
-		{name: "invalid response takes precedence over connections 404", connectionsErr: bffclient.NewNotFoundError(bffclient.BFFTargetDCH, "not found"), connectionTypesResponse: `{"data":null}`, status: 502},
 		{name: "unauthorized", upstreamErr: bffclient.NewUnauthorizedError(bffclient.BFFTargetDCH, "private upstream detail"), status: 401},
-		{name: "forbidden", upstreamErr: bffclient.NewForbiddenError(bffclient.BFFTargetDCH, "private upstream detail"), status: 403},
+		{name: "connection type access denial falls back", upstreamErr: bffclient.NewForbiddenError(bffclient.BFFTargetDCH, "private upstream detail"), status: 200, secretCalls: 1, connectionType: "secret", wantDCHFallbackWarning: true},
 		{name: "other 4xx", upstreamErr: bffclient.NewBadRequestError(bffclient.BFFTargetDCH, "private upstream detail"), status: 502},
 		{name: "malformed is not upstream 5xx", upstreamErr: bffclient.NewInvalidResponseError(bffclient.BFFTargetDCH, "private upstream detail"), status: 502},
+		{name: "upstream invalid response is surfaced without Secret fallback", upstreamErr: bffclient.NewBFFClientErrorWithTarget(bffclient.ErrCodeUpstreamInvalidResponse, "private upstream detail", bffclient.BFFTargetDCH, 500), status: 502, wantErrorCode: bffclient.ErrCodeUpstreamInvalidResponse},
 		{name: "fallback also fails", upstreamErr: bffclient.NewServerUnavailableError(bffclient.BFFTargetDCH), secretErr: errors.New("secret unavailable"), status: 500, secretCalls: 1},
 		{name: "secret permission denied", disabled: true, secretErr: k8serrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "", errors.New("denied")), status: 403, secretCalls: 1},
 	} {
@@ -124,23 +120,18 @@ func TestConnectionsSourcePolicy(t *testing.T) {
 			factory := &connectionBFFFactory{}
 			if !tt.disabled {
 				client := bffmocks.NewMockBFFClient(bffclient.BFFTargetDCH)
-				if tt.upstreamErr != nil || tt.connectionsErr != nil || tt.connectionTypesErr != nil || tt.connectionTypesResponse != "" || tt.empty {
+				if tt.upstreamErr != nil || tt.connectionsErr != nil || tt.empty {
 					client.CallHandler = func(_ context.Context, _, path string, _ interface{}, response interface{}) error {
 						if tt.upstreamErr != nil {
 							return tt.upstreamErr
 						}
-						payload := connectionsResponse
-						if strings.HasPrefix(path, "/connection-types?") {
-							if tt.connectionTypesErr != nil {
-								return tt.connectionTypesErr
-							}
-							payload = connectionTypesResponse
-							if tt.connectionTypesResponse != "" {
-								payload = tt.connectionTypesResponse
-							}
-						} else if strings.HasPrefix(path, "/connections?") && tt.connectionsErr != nil {
+						if !strings.HasPrefix(path, "/connections?") || !strings.Contains(path, "resolve_connection_types=true") {
+							return bffclient.NewInvalidResponseError(bffclient.BFFTargetDCH, "unexpected DCH request")
+						}
+						if tt.connectionsErr != nil {
 							return tt.connectionsErr
 						}
+						payload := connectionsResponse
 						if tt.empty {
 							payload = `{"data":[]}`
 						}
@@ -160,6 +151,11 @@ func TestConnectionsSourcePolicy(t *testing.T) {
 			require.NotContains(t, w.Body.String(), "private upstream detail")
 			require.NotContains(t, logs.String(), "private upstream detail")
 			require.NotContains(t, logs.String(), "user-token")
+			if tt.wantErrorCode != "" {
+				var response HTTPError
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+				require.Equal(t, tt.wantErrorCode, response.Error.Code)
+			}
 			if !tt.disabled {
 				require.Equal(t, "user-token", factory.token)
 			}

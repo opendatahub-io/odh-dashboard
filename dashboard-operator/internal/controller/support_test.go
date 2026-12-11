@@ -19,26 +19,26 @@ import (
 
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/render"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/render/kustomize"
 
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
 
-func TestDefaultManifestInfo(t *testing.T) {
+func TestOpenShiftManifestInfo(t *testing.T) {
 	tests := []struct {
 		name       string
 		platform   cluster.Platform
 		wantSource string
 	}{
 		{name: "SelfManagedRhoai", platform: cluster.SelfManagedRhoai, wantSource: "/rhoai"},
-		{name: "ManagedRhoai", platform: cluster.ManagedRhoai, wantSource: "/not-supported"},
 		{name: "OpenDataHub", platform: cluster.OpenDataHub, wantSource: "/odh"},
-		{name: "unknown platform falls back to ODH", platform: cluster.XKS, wantSource: "/odh"},
+		{name: "Unknown falls back to OpenDataHub", platform: cluster.Platform("unknown"), wantSource: "/odh"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			info := defaultManifestInfo("/base", tt.platform)
+			info := openShiftManifestInfo("/base", tt.platform)
 			assert.Equal(t, "/base", info.Path)
 			assert.Equal(t, "", info.ContextDir)
 			assert.Equal(t, tt.wantSource, info.SourcePath)
@@ -159,7 +159,7 @@ func TestOCIBaseImageAppliedSeparatelyFromPlatformRender(t *testing.T) {
 			require.NoError(t, corev1.AddToScheme(scheme))
 			require.NoError(t, v1alpha1.AddToScheme(scheme))
 			r := &DashboardReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build(), Platform: tt.platform}
-			manifests := manifestSets(manifestRoot, tt.platform)
+			manifests := []render.ManifestInfo{openShiftManifestInfo(manifestRoot, tt.platform)}
 			for _, want := range []string{"mirror.example.com/library/busybox:1.0", ""} {
 				dashboard.Spec.ModelRegistryOCIBaseImage = want
 				require.NoError(t, applyKustomizeParams(dashboard, manifests, tt.platform))
@@ -270,6 +270,40 @@ func TestReadExistingParams(t *testing.T) {
 		got := readExistingParams("/nonexistent/params.env")
 		assert.Empty(t, got)
 	})
+}
+
+func TestCheckRelatedImages(t *testing.T) {
+	for _, name := range imagesMap {
+		t.Setenv(name, "")
+	}
+	const name = "RELATED_IMAGE_NGINX_126_IMAGE"
+	for _, tc := range []struct {
+		value             string
+		unpinned, invalid bool
+	}{
+		{},
+		{value: "quay.io/odh/dashboard:latest", unpinned: true},
+		{value: "mirror.test:5000/odh/nginx@sha256:" + strings.Repeat("a", 64)},
+		{value: "registry.redhat.io/rhoai/nginx:v1@sha256:" + strings.Repeat("b", 64)},
+		{value: "mirror.test/nginx@sha256:abc123", invalid: true},
+		{value: "mirror.test/nginx:v1\nother=value", invalid: true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			t.Setenv(name, tc.value)
+			warnings, err := checkRelatedImages()
+			if tc.invalid {
+				require.ErrorContains(t, err, name)
+				return
+			}
+			require.NoError(t, err)
+			if tc.unpinned {
+				assert.Equal(t, []string{name}, warnings)
+			} else {
+				assert.Empty(t, warnings)
+			}
+			assert.Equal(t, tc.value, resolveImageParams()["nginx-126-image"])
+		})
+	}
 }
 
 func TestResolveImageParams(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 
 	"github.com/opendatahub-io/eval-hub/bff/internal/config"
 	"github.com/opendatahub-io/eval-hub/bff/internal/constants"
@@ -53,6 +54,26 @@ func (f *crStatusK8sFactory) ValidateRequestIdentity(_ *kubernetes.RequestIdenti
 }
 
 var testLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+var (
+	testOpenAPIOnce    sync.Once
+	testOpenAPIHandler *OpenAPIHandler
+	testOpenAPIErr     error
+)
+
+func getTestOpenAPIHandler() *OpenAPIHandler {
+	testOpenAPIOnce.Do(func() {
+		testOpenAPIHandler, testOpenAPIErr = newOpenAPIHandlerAtPath(
+			testLogger,
+			"../../openapi/src/eval-hub.yaml",
+			"../../openapi/src",
+		)
+	})
+	if testOpenAPIErr != nil {
+		panic(fmt.Sprintf("failed to load test OpenAPI schema: %v", testOpenAPIErr))
+	}
+	return testOpenAPIHandler
+}
 
 // setupApiTestWithEvalHub exercises handlers that require an EvalHub client in context.
 func setupApiTestWithEvalHub[T any](method, url string, body interface{}, k8Factory kubernetes.KubernetesClientFactory, identity *kubernetes.RequestIdentity, ehClient evalhub.EvalHubClientInterface) (T, *http.Response, error) {
@@ -113,6 +134,7 @@ func newTestAppWithEvalHub(k8Factory kubernetes.KubernetesClientFactory, ehClien
 	return &App{
 		config:                  config.EnvConfig{AllowedOrigins: []string{"*"}, AuthMethod: config.AuthMethodInternal, MockEvalHubClient: true},
 		logger:                  testLogger,
+		openAPI:                 getTestOpenAPIHandler(),
 		kubernetesClientFactory: k8Factory,
 		evalHubClientFactory:    mockFactory,
 		repositories:            repositories.NewRepositories(),
@@ -163,6 +185,14 @@ func (c *testK8sClient) CanListEvalHubInstances(_ context.Context, _ *kubernetes
 	return true, nil
 }
 
+func (c *testK8sClient) CanCreateEvalHubResources(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+	return true, nil
+}
+
+func (c *testK8sClient) CanDeleteEvalHubResources(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (bool, error) {
+	return true, nil
+}
+
 func (c *testK8sClient) GetEvalHubServiceURL(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (string, error) {
 	return "http://mock-evalhub:8080", nil
 }
@@ -178,22 +208,6 @@ func (c *testK8sClient) GetEvalHubCRStatus(_ context.Context, _ *kubernetes.Requ
 		ReadyReplicas:   1,
 		Replicas:        1,
 	}, nil
-}
-
-func (c *testK8sClient) GetKueueAvailability(_ context.Context, _ *kubernetes.RequestIdentity, _ string) (*models.KueueAvailability, error) {
-	return &models.KueueAvailability{}, nil
-}
-
-func (c *testK8sClient) GetKueueWorkloadStatuses(_ context.Context, _ *kubernetes.RequestIdentity, _ string, _ []string) (*models.KueueWorkloadStatusesResponse, error) {
-	return &models.KueueWorkloadStatusesResponse{}, nil
-}
-
-func (c *testK8sClient) ListHardwareProfiles(_ context.Context, _ *kubernetes.RequestIdentity, _, _ string) (*models.HardwareProfilesResponse, error) {
-	return &models.HardwareProfilesResponse{}, nil
-}
-
-func (c *testK8sClient) GetMissingHardwareProfileLocalQueueName(_ context.Context, _ *kubernetes.RequestIdentity, _, _, _ string) (string, bool, error) {
-	return "", false, nil
 }
 
 // erroringEHClient is a minimal EvalHub client whose HealthCheck always returns an error.
@@ -233,6 +247,15 @@ func (e *erroringEHClient) ListCollections(_ context.Context, _ evalhub.ListColl
 func (e *erroringEHClient) CreateCollection(_ context.Context, _ string, _ evalhub.CreateCollectionRequest) (*evalhub.Collection, error) {
 	return nil, fmt.Errorf("erroring client")
 }
+func (e *erroringEHClient) CreateCollectionGeneration(_ context.Context, _ string, _ evalhub.CreateCollectionGenerationRequest) (*evalhub.CollectionGenerationResource, error) {
+	return nil, fmt.Errorf("erroring client")
+}
+func (e *erroringEHClient) GetCollectionGeneration(_ context.Context, _ string, _ string) (*evalhub.CollectionGenerationResource, error) {
+	return nil, fmt.Errorf("erroring client")
+}
+func (e *erroringEHClient) DeleteCollectionGeneration(_ context.Context, _ string, _ string) error {
+	return fmt.Errorf("erroring client")
+}
 func (e *erroringEHClient) ListProviders(_ context.Context, _ string, _, _ int) (evalhub.ProvidersResponse, error) {
 	return evalhub.ProvidersResponse{}, nil
 }
@@ -241,6 +264,9 @@ func (e *erroringEHClient) GetEvaluationJobLogs(_ context.Context, _ string, _ s
 }
 func (e *erroringEHClient) GetEvaluationJobBenchmarkLogs(_ context.Context, _ string, _ int, _ string, _ evalhub.GetJobLogsParams) (evalhub.EvaluationJobLogsResponse, error) {
 	return evalhub.EvaluationJobLogsResponse{}, fmt.Errorf("connection refused")
+}
+func (e *erroringEHClient) GetInfo(_ context.Context, _ string) (*evalhub.InfoResponse, error) {
+	return nil, fmt.Errorf("connection refused")
 }
 
 // setupApiTestWithEvalHubRaw exercises handlers that return plain text (not JSON).

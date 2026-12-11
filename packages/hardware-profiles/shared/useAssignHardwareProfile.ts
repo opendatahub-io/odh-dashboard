@@ -17,7 +17,7 @@ import {
   getExistingResources,
 } from './utils';
 
-export { useWatchHardwareProfiles } from '@odh-dashboard/internal/utilities/useWatchHardwareProfiles';
+export { useWatchHardwareProfiles } from '@odh-dashboard/ui-core/context/HardwareProfilesContext';
 
 export type UseAssignHardwareProfileResult<T extends K8sResourceCommon> = {
   podSpecOptionsState: HardwarePodSpecOptionsState<HardwarePodSpecOptions>;
@@ -60,10 +60,22 @@ export const useAssignHardwareProfile = <T extends K8sResourceCommon>(
         targetResource,
         hardwareProfileConfig.formData,
         resourcePaths || paths,
-        hardwareProfileConfig.existingBinding,
+        {
+          existingBinding: hardwareProfileConfig.existingBinding,
+          existingContainerResources,
+          existingTolerations,
+          existingNodeSelector,
+        },
       );
     },
-    [paths, hardwareProfileConfig.formData, hardwareProfileConfig.existingBinding],
+    [
+      paths,
+      hardwareProfileConfig.formData,
+      hardwareProfileConfig.existingBinding,
+      existingContainerResources,
+      existingTolerations,
+      existingNodeSelector,
+    ],
   );
 
   const validateHardwareProfileForm = React.useCallback(

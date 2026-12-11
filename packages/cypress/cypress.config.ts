@@ -1,6 +1,7 @@
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { timingSafeEqual } from 'crypto';
 
 // @ts-expect-error: Types are not available for this third-party library
 import registerCypressGrep from '@cypress/grep/src/plugin';
@@ -14,6 +15,7 @@ import cypressHighResolution from 'cypress-high-resolution';
 import { beforeRunHook, afterRunHook } from 'cypress-mochawesome-reporter/lib';
 import { mergeFiles } from 'junit-report-merger';
 import { getModuleFederationConfigs } from '@odh-dashboard/app-config';
+import { cleanupPortalResources, PortalResourceCleanup } from './scripts/maas-portal-cleanup';
 import { interceptSnapshotFile } from './cypress/utils/snapshotUtils';
 import { setup as setupWebsockets } from './cypress/support/websockets';
 import { env, cypressEnv, BASE_URL } from './cypress/utils/testConfig';
@@ -21,6 +23,9 @@ import { extractHttpsUrlsWithLocation } from './cypress/utils/urlExtractor';
 import { validateHttpsUrls } from './cypress/utils/urlValidator';
 import { logToConsole, LogLevel } from './cypress/utils/logger';
 import { getCypressTestPatterns } from './cypress/utils/discoverTestPatterns';
+import { setupDataRegistryTasks } from './cypress/utils/api/dataRegistryNodeTask';
+import { setupMaaSPortalE2E } from './scripts/maas-portal-e2e';
+import type { MaaSPortalSetupResult } from './cypress/types';
 
 const getCyEnvVariables = (envVars: Record<string, string | undefined>) => {
   return Object.fromEntries(
@@ -30,9 +35,75 @@ const getCyEnvVariables = (envVars: Record<string, string | undefined>) => {
   );
 };
 
-const resultsDir = `${env.CY_RESULTS_DIR || 'results'}/${env.CY_MOCK ? 'mocked' : 'e2e'}`;
+const constantTimeEqual = (left: string, right: string): boolean => {
+  const leftBuffer = Buffer.from(left, 'utf8');
+  const rightBuffer = Buffer.from(right, 'utf8');
+  const comparisonLength = Math.max(leftBuffer.length, rightBuffer.length, 1);
+  const paddedLeft = Buffer.alloc(comparisonLength);
+  const paddedRight = Buffer.alloc(comparisonLength);
+
+  leftBuffer.copy(paddedLeft);
+  rightBuffer.copy(paddedRight);
+
+  return timingSafeEqual(paddedLeft, paddedRight) && leftBuffer.length === rightBuffer.length;
+};
+
+const resultsDir = path.resolve(
+  __dirname,
+  env.CY_RESULTS_DIR || 'results',
+  env.CY_MOCK ? 'mocked' : 'e2e',
+);
 
 const isCI = !!env.CI;
+
+const requiredPortalSetupValue = (value: string | undefined, name: string): string => {
+  if (!value?.trim()) {
+    throw new Error(`[MaaS Portal E2E setup] Missing ${name}.`);
+  }
+  return value;
+};
+
+const buildMaaSPortalSetupResult = (
+  prepared: ReturnType<typeof setupMaaSPortalE2E>,
+): MaaSPortalSetupResult => ({
+  kubeconfig: prepared.kubeconfig,
+  portalUrl: prepared.portalUrl,
+  tenantName: prepared.tenantName,
+  tenantControlPlaneNamespace: prepared.tenantControlPlaneNamespace,
+  tenantNamespace: prepared.tenantNamespace,
+  apiGatewayName: prepared.apiGatewayName,
+  apiGatewayNamespace: prepared.apiGatewayNamespace,
+  organizationId: requiredPortalSetupValue(
+    prepared.environment.MAAS_PORTAL_ORGANIZATION_ID,
+    'MAAS_PORTAL_ORGANIZATION_ID',
+  ),
+  userGroups: requiredPortalSetupValue(
+    prepared.environment.MAAS_PORTAL_USER_GROUPS,
+    'MAAS_PORTAL_USER_GROUPS',
+  ).split(','),
+  adminUser: {
+    AUTH_TYPE: '',
+    USERNAME: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_ADMIN_USER_USERNAME,
+      'MAAS_PORTAL_ADMIN_USER_USERNAME',
+    ),
+    PASSWORD: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_ADMIN_USER_PASSWORD,
+      'MAAS_PORTAL_ADMIN_USER_PASSWORD',
+    ),
+  },
+  portalUser: {
+    AUTH_TYPE: '',
+    USERNAME: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_USER_USERNAME,
+      'MAAS_PORTAL_USER_USERNAME',
+    ),
+    PASSWORD: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_USER_PASSWORD,
+      'MAAS_PORTAL_USER_PASSWORD',
+    ),
+  },
+});
 
 export default defineConfig({
   experimentalMemoryManagement: true,
@@ -44,6 +115,7 @@ export default defineConfig({
     reporterEnabled: 'cypress-mochawesome-reporter, mocha-junit-reporter',
     mochaJunitReporterReporterOptions: {
       mochaFile: `${resultsDir}/junit/junit-[hash].xml`,
+      includePending: true,
     },
     cypressMochawesomeReporterReporterOptions: {
       charts: true,
@@ -82,6 +154,16 @@ export default defineConfig({
   defaultCommandTimeout: 10000,
   requestTimeout: 10000,
   e2e: {
+    // Keep the application's Content-Security-Policy instead of stripping it.
+    // Cypress always removes the directives it needs for its own instrumentation
+    // (frame-ancestors, navigate-to, require-trusted-types-for, sandbox, trusted-types)
+    // and, with this option enabled, removes or rewrites the six it can be told to allow
+    // (child-src, default-src, frame-src, form-action, script-src, script-src-elem). Every other
+    // directive is enforced as in production, so frame-src, form-action and
+    // frame-ancestors coverage comes from the policy parity tests, not from here.
+    // Violations fail the spec via cypress/support/cspViolations.ts, which also checks
+    // that the document carried a policy.
+    experimentalCspAllowList: true,
     injectDocumentDomain: true,
     baseUrl: BASE_URL,
     userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0',
@@ -93,10 +175,54 @@ export default defineConfig({
     experimentalInteractiveRunEvents: true,
     setupNodeEvents(on, config) {
       const ociSecretFiles = new Set<string>();
+      const secureTempFiles = new Set<string>();
+      let portalCleanup: (() => void) | undefined;
+      let portalSetupResult: MaaSPortalSetupResult | undefined;
+      const originalKubeconfig = process.env.KUBECONFIG;
+      const cleanupPortal = (): void => {
+        if (!portalCleanup) {
+          return;
+        }
+        const cleanup = portalCleanup;
+        portalSetupResult = undefined;
+        try {
+          cleanup();
+          portalCleanup = undefined;
+        } finally {
+          if (originalKubeconfig === undefined) {
+            delete process.env.KUBECONFIG;
+          } else {
+            process.env.KUBECONFIG = originalKubeconfig;
+          }
+        }
+      };
+      process.once('exit', () => {
+        try {
+          cleanupPortal();
+        } catch (error) {
+          console.error('[MaaS Portal E2E] Cleanup failed while Cypress was exiting.', error);
+        }
+      });
+      const cleanupOnSignal = (signal: 'SIGINT' | 'SIGTERM'): void => {
+        try {
+          cleanupPortal();
+        } catch (error) {
+          console.error(`[MaaS Portal E2E] Cleanup failed after ${signal}.`, error);
+        }
+        process.exit(signal === 'SIGINT' ? 130 : 143);
+      };
+      process.once('SIGINT', () => cleanupOnSignal('SIGINT'));
+      process.once('SIGTERM', () => cleanupOnSignal('SIGTERM'));
       const deleteOCISecretFile = (filePath: string): void => {
         if (ociSecretFiles.has(filePath)) {
           fs.rmSync(path.dirname(filePath), { recursive: true, force: true });
           ociSecretFiles.delete(filePath);
+        }
+      };
+      const deleteSecureTempFile = (filePath: string): void => {
+        if (secureTempFiles.has(filePath)) {
+          fs.rmSync(path.dirname(filePath), { recursive: true, force: true });
+          secureTempFiles.delete(filePath);
         }
       };
 
@@ -130,6 +256,7 @@ export default defineConfig({
       );
       /* eslint-enable @typescript-eslint/consistent-type-assertions */
       setupWebsockets(on, config);
+      setupDataRegistryTasks(on, config);
 
       on('before:browser:launch', (browser, launchOptions) => {
         if (browser.family === 'chromium' && isCI) {
@@ -142,6 +269,50 @@ export default defineConfig({
       });
 
       on('task', {
+        compareSecretValues({ actual, expected }: { actual: unknown; expected: unknown }) {
+          if (typeof actual !== 'string' || typeof expected !== 'string') {
+            return false;
+          }
+          return constantTimeEqual(actual, expected);
+        },
+        createSecureTempFile(content: string) {
+          const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cypress-secret-'));
+          const filePath = path.join(directory, 'manifest.yaml');
+          try {
+            fs.chmodSync(directory, 0o700);
+            fs.writeFileSync(filePath, content, { flag: 'wx', mode: 0o600 });
+            secureTempFiles.add(filePath);
+            return filePath;
+          } catch (error) {
+            fs.rmSync(directory, { recursive: true, force: true });
+            throw error;
+          }
+        },
+        deleteSecureTempFile(filePath: string) {
+          deleteSecureTempFile(filePath);
+          return null;
+        },
+        maasPortalSetup() {
+          if (portalSetupResult) {
+            return portalSetupResult;
+          }
+          if (portalCleanup) {
+            throw new Error('MaaS Portal cleanup must succeed before starting another setup.');
+          }
+          const prepared = setupMaaSPortalE2E();
+          portalCleanup = prepared.cleanup;
+          process.env.KUBECONFIG = prepared.environment.KUBECONFIG;
+          portalSetupResult = buildMaaSPortalSetupResult(prepared);
+          return portalSetupResult;
+        },
+        maasPortalCleanup() {
+          cleanupPortal();
+          portalSetupResult = undefined;
+          return null;
+        },
+        maasPortalResourceCleanup(input: PortalResourceCleanup) {
+          return cleanupPortalResources(input);
+        },
         createOCISecretFile(content: Record<string, unknown>) {
           const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'oci-data-connection-secret-'));
           const filePath = path.join(directory, 'secret.json');
@@ -211,9 +382,15 @@ export default defineConfig({
       }
 
       // Delete videos for specs without failing or retried tests
-      on('after:spec', (_, results) => {
+      on('after:spec', (spec, results) => {
+        if (spec.relative.includes('e2e/maasPortal/')) {
+          cleanupPortal();
+        }
         for (const filePath of ociSecretFiles) {
           deleteOCISecretFile(filePath);
+        }
+        for (const filePath of secureTempFiles) {
+          deleteSecureTempFile(filePath);
         }
         if (results.video) {
           const failures =
@@ -246,8 +423,8 @@ export default defineConfig({
         }
 
         try {
-          const outputFile = path.join(__dirname, resultsDir, 'junit-report.xml');
-          const inputFiles = [`./${resultsDir}/junit/*.xml`];
+          const outputFile = path.join(resultsDir, 'junit-report.xml');
+          const inputFiles = [path.join(resultsDir, 'junit', '*.xml')];
           await mergeFiles(outputFile, inputFiles);
         } catch (e) {
           console.warn('junit report merge failed:', e);

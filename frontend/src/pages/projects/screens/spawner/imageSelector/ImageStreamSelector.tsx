@@ -8,6 +8,7 @@ import {
 } from '@patternfly/react-core';
 import * as React from 'react';
 import { upperFirst } from 'lodash-es';
+import { isCompatibleWithIdentifier } from '@odh-dashboard/k8s-core';
 import { useIsAreaAvailable, SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import TypeaheadSelect, {
   TypeaheadSelectOption,
@@ -25,7 +26,6 @@ import {
   checkImageStreamAvailability,
   getImageStreamDisplayName,
   getRelatedVersionDescription,
-  isCompatibleWithIdentifier,
 } from '#~/pages/projects/screens/spawner/spawnerUtils';
 import { ImageStreamKind } from '#~/k8sTypes';
 import { ImageStreamDropdownLabel } from '#~/pages/projects/screens/spawner/imageSelector/ImageStreamDropdownLabel';
@@ -42,6 +42,7 @@ type ImageStreamSelectorProps = {
   selectedImageStream?: ImageStreamKind;
   onImageStreamSelect: (selection: ImageStreamKind) => void;
   compatibleIdentifiers?: string[];
+  menuAppendTo?: 'inline' | HTMLElement | (() => HTMLElement);
 };
 
 const ImageStreamSelector: React.FC<ImageStreamSelectorProps> = ({
@@ -52,6 +53,7 @@ const ImageStreamSelector: React.FC<ImageStreamSelectorProps> = ({
   onImageStreamSelect,
   buildStatuses,
   compatibleIdentifiers,
+  menuAppendTo,
 }) => {
   const isProjectScopedAvailable = useIsAreaAvailable(SupportedArea.DS_PROJECT_SCOPED).status;
   const [searchImageStreamName, setSearchImageStreamName] = React.useState('');
@@ -178,6 +180,7 @@ const ImageStreamSelector: React.FC<ImageStreamSelectorProps> = ({
           projectGroupTestId="project-scoped-notebook-images"
           globalGroupTestId="global-scoped-notebook-images"
           isFullWidth
+          appendTo={menuAppendTo}
         />
       ) : (
         <>
@@ -199,7 +202,7 @@ const ImageStreamSelector: React.FC<ImageStreamSelectorProps> = ({
                 ),
               )
             }
-            popperProps={{ appendTo: 'inline' }}
+            popperProps={{ appendTo: menuAppendTo }}
             onSelect={(_event, key) => {
               if (key === selectedImageStream?.metadata.name) {
                 return;

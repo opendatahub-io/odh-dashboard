@@ -9,6 +9,7 @@ const markdown = require('./markdown');
 const node = require('./node');
 const yaml = require('./yaml');
 const prettier = require('./prettier');
+const featureAnalytics = require('./feature-analytics');
 
 const { merge } = require('./utils');
 
@@ -46,6 +47,7 @@ const recommended = {
           '@odh-dashboard/eslint-config/base',
           '@odh-dashboard/eslint-config/node',
           '@odh-dashboard/eslint-config/package-restrictions',
+          '@odh-dashboard/eslint-config/feature-analytics',
           '@odh-dashboard/eslint-config/markdown',
           // '@odh-dashboard/eslint-config/yaml',
           '@odh-dashboard/eslint-config/prettier',
@@ -61,6 +63,7 @@ const recommended = {
           '@odh-dashboard/eslint-config/base',
           '@odh-dashboard/eslint-config/node',
           '@odh-dashboard/eslint-config/package-restrictions',
+          '@odh-dashboard/eslint-config/feature-analytics',
           '@odh-dashboard/eslint-config/typescript',
           '@odh-dashboard/eslint-config/markdown',
           // '@odh-dashboard/eslint-config/yaml',
@@ -78,6 +81,7 @@ const recommended = {
           '@odh-dashboard/eslint-config/node',
           '@odh-dashboard/eslint-config/react',
           '@odh-dashboard/eslint-config/package-restrictions',
+          '@odh-dashboard/eslint-config/feature-analytics',
           '@odh-dashboard/eslint-config/typescript',
           '@odh-dashboard/eslint-config/markdown',
           // '@odh-dashboard/eslint-config/yaml',
@@ -107,6 +111,7 @@ module.exports = {
   markdown,
   node,
   yaml,
+  featureAnalytics,
 
   // always include prettier
   prettier,

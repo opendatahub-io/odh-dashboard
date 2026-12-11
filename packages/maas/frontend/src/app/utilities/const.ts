@@ -9,10 +9,12 @@ const KUBEFLOW_USERNAME = process.env.KUBEFLOW_USERNAME || 'user@example.com';
 const IMAGE_DIR = process.env.IMAGE_DIR || 'images';
 const LOGO_LIGHT = process.env.LOGO || 'logo-light-theme.svg';
 const MANDATORY_NAMESPACE = process.env.MANDATORY_NAMESPACE || undefined;
+const MAAS_MANDATORY_NAMESPACE = '__maas_grid__';
 const URL_PREFIX = '/maas';
 const API_URL_PREFIX = `${process.env.BASE_PATH || ''}${URL_PREFIX}`;
 const BFF_API_VERSION = 'v1';
 const COMPANY_URI = process.env.COMPANY_URI || 'oci://odh.io';
+const APP_VERSION = process.env.INTERNAL_DASHBOARD_VERSION || '';
 
 export {
   STYLE_THEME,
@@ -26,7 +28,9 @@ export {
   DEPLOYMENT_MODE,
   BFF_API_VERSION,
   MANDATORY_NAMESPACE,
+  MAAS_MANDATORY_NAMESPACE,
   COMPANY_URI,
+  APP_VERSION,
 };
 
 export const FindAdministratorOptions = [

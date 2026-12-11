@@ -28,6 +28,46 @@ import (
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
 
+// persesTimeoutReader injects one service lookup failure. All other reads and
+// every status write go to the envtest API server.
+type persesTimeoutReader struct {
+	client.Reader
+	failed bool
+}
+
+func (r *persesTimeoutReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, service := obj.(*corev1.Service); service && key.Name == "data-science-perses" && !r.failed {
+		r.failed = true
+		return apierrors.NewTimeoutError("temporary Perses lookup timeout", 1)
+	}
+	return r.Reader.Get(ctx, key, obj, opts...)
+}
+
+func TestIntegration_Observability_DetectionRetriesBeforePeriodicRequeue(t *testing.T) {
+	ctx := context.Background()
+	r := newManifestReconciler(createIntegrationManifests(t, nil))
+	config := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "dashboard-operator-config", Namespace: r.Namespace}, Data: map[string]string{"reconcileInterval": "1h"}}
+	require.NoError(t, k8sClient.Create(ctx, config))
+	t.Cleanup(func() { deleteIgnoreNotFound(t, config) })
+	dashboard := newDashboard(v1alpha1.DashboardSpec{Gateway: &v1alpha1.GatewaySpec{Domain: "test.example.com"}, Modules: disableAllModulesExcept()})
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() { deleteDashboard(t); cleanupModuleResources(t) })
+	reconcile(t, r)
+	establishDashboardAvailability(t, r, odhDashboardName)
+	r.APIReader = &persesTimeoutReader{Reader: r.APIReader}
+	result := reconcile(t, r)
+	condition := conditions.FindStatusCondition(getDashboard(t), conditionObservabilityAvailable)
+	require.NotNil(t, condition)
+	assert.Equal(t, metav1.ConditionUnknown, condition.Status)
+	assert.Equal(t, "DetectionFailed", condition.Reason)
+	assert.Contains(t, condition.Message, "temporary Perses lookup timeout")
+	assert.Equal(t, 30*time.Second, result.RequeueAfter)
+
+	result = reconcile(t, r)
+	assert.Equal(t, "Disabled", conditionReason(getDashboard(t), conditionObservabilityAvailable))
+	assert.Equal(t, time.Hour, result.RequeueAfter)
+}
+
 func TestIntegration_Observability_DisablePreservesOperatorResources(t *testing.T) {
 	installPersesCRD(t)
 	ctx := context.Background()
@@ -257,7 +297,7 @@ func TestIntegration_Observability_Deployed(t *testing.T) {
 
 // writeObservabilityOverlay writes a minimal observability kustomize overlay at
 // <base>/observability/odh producing a perses-dashboard-config ConfigMap — the
-// path observabilityManifestInfo resolves for the OpenDataHub platform.
+// path openShiftObservabilityManifestInfo resolves for the OpenDataHub platform.
 func writeObservabilityOverlay(t *testing.T, base string) {
 	t.Helper()
 

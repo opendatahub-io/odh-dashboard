@@ -21,13 +21,12 @@ import {
 } from '@patternfly/react-core';
 import { SearchIcon } from '@patternfly/react-icons';
 import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
-import { TrackingOutcome } from '@odh-dashboard/ui-core';
-import { fireFormTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTracking/errorTrackingUtils';
-import { searchApiKeys, searchTenantApiKeys, bulkRevokeApiKeys } from '~/app/api/api-keys';
+import { searchApiKeysForCurrentHost, bulkRevokeApiKeys } from '~/app/api/api-keys';
 import { useNotification } from '~/app/hooks/useNotification';
 import { isKeyInactive } from '~/app/utilities/apiKeys';
-import { useGridFeatureFlag } from '~/app/utilities/gridFeatureFlag';
 import type { APIKey, SubscriptionDetail } from '~/app/types/api-key';
 import ApiKeyStatusLabel from '~/app/pages/keys-and-subs/apiKeys/ApiKeyStatusLabel';
 import {
@@ -50,7 +49,7 @@ type AdminRevokeAllApiKeysModalProps = {
 };
 
 const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({ onClose }) => {
-  const isGridEnabled = useGridFeatureFlag();
+  const trackEvent = useTrackEvent();
   const notification = useNotification();
   const [username, setUsername] = React.useState('');
   const [searchedUsername, setSearchedUsername] = React.useState('');
@@ -72,7 +71,7 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
         return;
       }
       if (!revoked) {
-        fireFormTrackingEvent(MaaSEvents.API_KEYS_BULK_REVOKED, {
+        trackEvent(MaaSEvents.API_KEYS_BULK_REVOKED, {
           outcome: TrackingOutcome.cancel,
           bulkMode: ApiKeyBulkRevokeMode.ALL_FOR_USER,
           keyCount: activeKeys.length,
@@ -81,7 +80,7 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
       }
       onClose(revoked);
     },
-    [activeKeys.length, onClose, revoking],
+    [activeKeys.length, onClose, revoking, trackEvent],
   );
 
   const handleSearch = React.useCallback(async () => {
@@ -97,10 +96,7 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
     setHasSearched(true);
 
     try {
-      const response = await (isGridEnabled ? searchTenantApiKeys : searchApiKeys)()(
-        {},
-        { filters: { username: trimmed } },
-      );
+      const response = await searchApiKeysForCurrentHost()({}, { filters: { username: trimmed } });
       setApiKeys(response.data);
       setSubscriptionDetails(response.subscriptionDetails);
     } catch (err) {
@@ -110,7 +106,7 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
     } finally {
       setSearching(false);
     }
-  }, [isGridEnabled, username]);
+  }, [username]);
 
   const handleRevoke = React.useCallback(async () => {
     setRevoking(true);
@@ -118,7 +114,7 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
 
     try {
       await bulkRevokeApiKeys()({}, searchedUsername);
-      fireFormTrackingEvent(MaaSEvents.API_KEYS_BULK_REVOKED, {
+      trackEvent(MaaSEvents.API_KEYS_BULK_REVOKED, {
         outcome: TrackingOutcome.submit,
         success: true,
         bulkMode: ApiKeyBulkRevokeMode.ALL_FOR_USER,
@@ -129,7 +125,7 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
       onClose(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to revoke API keys';
-      fireFormTrackingEvent(MaaSEvents.API_KEYS_BULK_REVOKED, {
+      trackEvent(MaaSEvents.API_KEYS_BULK_REVOKED, {
         outcome: TrackingOutcome.submit,
         success: false,
         error: errorCategory(err),
@@ -140,7 +136,7 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
       setRevokeError(err instanceof Error ? err : new Error(message));
       setRevoking(false);
     }
-  }, [notification, onClose, searchedUsername, activeKeys.length]);
+  }, [notification, onClose, searchedUsername, activeKeys.length, trackEvent]);
 
   return (
     <Modal

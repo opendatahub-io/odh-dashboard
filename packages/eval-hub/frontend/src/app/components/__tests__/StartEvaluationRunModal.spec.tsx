@@ -1,12 +1,15 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+
+import { TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
-  fireFormTrackingEvent,
-  fireMiscTrackingEvent,
-} from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
-import { TrackingOutcome } from '@odh-dashboard/ui-core';
+  useWorkingProject,
+  WorkingProjectProvider,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest';
 import { mockEvaluationJob } from '~/__tests__/unit/testUtils/mockEvaluationData';
 import { createEvaluationJob } from '~/app/api/k8s';
 import StartEvaluationRunModal from '~/app/components/StartEvaluationRunModal';
@@ -14,20 +17,27 @@ import { EVAL_HUB_EVENTS } from '~/app/tracking/evalhubTrackingConstants';
 import type {
   Collection,
   CollectionResolution,
-  HardwareProfile,
+  HardwareProfileInfo,
   KueueAvailability,
   SourceMode,
 } from '~/app/types';
+
+const { mockTrackEvent, render } = setupTrackingTest();
 
 const mockNavigate = jest.fn();
 const mockMlflowSelectorMounted = jest.fn();
 const mockMlflowSelectorUnmounted = jest.fn();
 const mockUseHardwareProfiles = jest.fn();
 const mockUseKueueAvailability = jest.fn();
+let workingProject: ReturnType<typeof useWorkingProject>;
+const ProjectObserver: React.FC = () => {
+  workingProject = useWorkingProject();
+  return null;
+};
 
-jest.mock('@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils', () => ({
-  fireFormTrackingEvent: jest.fn(),
-  fireMiscTrackingEvent: jest.fn(),
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
+  useIsAreaAvailable: jest.fn(),
 }));
 
 jest.mock('@odh-dashboard/internal/concepts/mlflow', () => {
@@ -104,7 +114,6 @@ jest.mock('~/app/hooks/useNotification', () => ({
 }));
 
 const mockCreateEvaluationJob = jest.mocked(createEvaluationJob);
-const mockFireFormTrackingEvent = jest.mocked(fireFormTrackingEvent);
 
 const collection: Collection = {
   resource: { id: 'source-suite' },
@@ -125,17 +134,14 @@ const clonedCollectionResolution: CollectionResolution = {
 const kueueAvailability: KueueAvailability = {
   enabled: true,
   scheduling_ready: true,
-  cluster_enabled: true,
-  namespace_managed: true,
-  local_queues_available: true,
-  local_queue_names: ['default'],
 };
 
-const hardwareProfile: HardwareProfile = {
+const hardwareProfile: HardwareProfileInfo = {
   name: 'default-profile',
   display_name: 'Default profile',
-  enabled: true,
-  local_queue_name: 'default',
+  scheduling_type: 'queue',
+  queue_name: 'default',
+  identifiers: [],
 };
 
 type Deferred<T> = {
@@ -166,6 +172,8 @@ const renderModal = (
     collection?: Collection;
     defaultSourceMode?: SourceMode;
     omitCollection?: boolean;
+    prerequisite?: string;
+    hasUnsavedParentChanges?: boolean;
   } = {},
 ) => {
   const onClose = jest.fn();
@@ -173,18 +181,27 @@ const renderModal = (
 
   render(
     <MemoryRouter>
-      <StartEvaluationRunModal
-        isOpen
-        onClose={onClose}
-        namespace="test-namespace"
-        collection={modalCollection}
-        isCollectionFlow
-        defaultEvaluationName="Copied suite"
-        defaultSourceMode={options.defaultSourceMode}
-        trackingSource="copy_suite"
-        resolveCollection={resolveCollection}
-        onClonePendingChange={onClonePendingChange}
-      />
+      <WorkingProjectProvider
+        projects={[{ name: 'test-namespace' }, { name: 'other-project' }]}
+        activeProject={{ name: 'test-namespace' }}
+        onProjectChange={jest.fn()}
+      >
+        <ProjectObserver />
+        <StartEvaluationRunModal
+          isOpen
+          hasUnsavedParentChanges={options.hasUnsavedParentChanges}
+          onClose={onClose}
+          namespace="test-namespace"
+          collection={modalCollection}
+          isCollectionFlow
+          defaultEvaluationName="Copied suite"
+          defaultSourceMode={options.defaultSourceMode}
+          trackingSource="copy_suite"
+          resolveCollection={resolveCollection}
+          onClonePendingChange={onClonePendingChange}
+          prerequisite={options.prerequisite}
+        />
+      </WorkingProjectProvider>
     </MemoryRouter>,
   );
 
@@ -210,6 +227,9 @@ const selectClusterModel = async () => {
 describe('StartEvaluationRunModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest
+      .mocked(useIsAreaAvailable)
+      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
     mockUseHardwareProfiles.mockReturnValue({
       profiles: [],
       loaded: true,
@@ -223,21 +243,118 @@ describe('StartEvaluationRunModal', () => {
     mockCreateEvaluationJob.mockReturnValue(() => Promise.resolve(mockEvaluationJob()));
   });
 
+  it('should leave a pristine standalone run modal unprotected', () => {
+    renderModal();
+    expect(workingProject.hasProjectChangeHandler).toBe(false);
+  });
+
+  it('should protect unsaved editor changes even when the run modal is pristine', async () => {
+    const { onClose } = renderModal(undefined, undefined, { hasUnsavedParentChanges: true });
+    expect(workingProject.hasProjectChangeHandler).toBe(true);
+    act(() => {
+      void workingProject.requestProjectChange?.({ name: 'other-project' });
+    });
+    await act(async () => {
+      await workingProject.confirmProjectChange?.();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('should preserve modal input on cancellation and discard it on confirmation', async () => {
+    const { onClose } = renderModal();
+    fireEvent.change(screen.getByTestId('evaluation-name-input'), {
+      target: { value: 'Unsaved run' },
+    });
+    act(() => {
+      void workingProject.requestProjectChange?.({ name: 'other-project' });
+    });
+    act(() => workingProject.cancelProjectChange?.());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('evaluation-name-input')).toHaveValue('Unsaved run');
+
+    act(() => {
+      void workingProject.requestProjectChange?.({ name: 'other-project' });
+    });
+    await act(async () => {
+      await workingProject.confirmProjectChange?.();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenLastCalledWith('/evaluation/other-project', {
+      replace: true,
+      state: null,
+    });
+  });
+
   it('should track job create opened when the modal opens', () => {
     renderModal();
 
-    expect(jest.mocked(fireMiscTrackingEvent)).toHaveBeenCalledTimes(1);
-    expect(jest.mocked(fireMiscTrackingEvent)).toHaveBeenCalledWith(
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent).toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.JOB_CREATE_OPENED,
       expect.objectContaining({
         surface: 'copy_suite',
         collection_type: 'custom',
         provider_type: 'provider-a',
       }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
   });
 
-  it('shows a required HardwareProfile before collapsed advanced configuration for Kueue', () => {
+  it('should render the prerequisite alert when a prerequisite is provided', () => {
+    renderModal(undefined, undefined, {
+      prerequisite: 'The model you are evaluating must support multiple tool/function calls.',
+    });
+
+    const alert = screen.getByTestId('start-evaluation-run-prerequisite');
+    expect(alert).toHaveTextContent(
+      'The model you are evaluating must support multiple tool/function calls.',
+    );
+  });
+
+  it('should not render the prerequisite alert without a prerequisite', () => {
+    renderModal();
+
+    expect(screen.queryByTestId('start-evaluation-run-prerequisite')).not.toBeInTheDocument();
+  });
+
+  it('should replace the form with skeletons while the LocalQueue request is in flight', () => {
+    mockUseHardwareProfiles.mockReturnValue({
+      profiles: [],
+      loaded: false,
+      error: undefined,
+    });
+    mockUseKueueAvailability.mockReturnValue({
+      availability: undefined,
+      loaded: false,
+      error: undefined,
+    });
+    renderModal();
+
+    expect(screen.getByTestId('start-evaluation-form-skeleton')).toBeInTheDocument();
+    expect(screen.queryByTestId('start-evaluation-form')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hardware-profile-skeleton')).not.toBeInTheDocument();
+    expect(screen.getByTestId('start-evaluation-run-collection-name')).toBeInTheDocument();
+    expect(screen.getByTestId('start-evaluation-submit')).toBeDisabled();
+  });
+
+  it('should replace the skeletons with the form when the request errors', () => {
+    mockUseHardwareProfiles.mockReturnValue({
+      profiles: [],
+      loaded: true,
+      error: new Error('info request failed'),
+    });
+    mockUseKueueAvailability.mockReturnValue({
+      availability: undefined,
+      loaded: true,
+      error: undefined,
+    });
+    renderModal();
+
+    expect(screen.queryByTestId('start-evaluation-form-skeleton')).not.toBeInTheDocument();
+    expect(screen.getByTestId('start-evaluation-form')).toBeInTheDocument();
+  });
+
+  it('shows the HardwareProfile with its default option before collapsed advanced configuration for Kueue', () => {
     mockUseKueueAvailability.mockReturnValue({
       availability: kueueAvailability,
       loaded: true,
@@ -255,9 +372,7 @@ describe('StartEvaluationRunModal', () => {
     const advancedToggle = screen.getByTestId('start-evaluation-run-advanced-toggle');
 
     expect(hardwareProfileToggle).toBeInTheDocument();
-    expect(
-      screen.queryByText('Select a hardware profile to schedule this evaluation through Kueue.'),
-    ).not.toBeInTheDocument();
+    expect(hardwareProfileToggle).toHaveTextContent('Default (no hardware profile)');
     expect(
       hardwareProfileToggle.compareDocumentPosition(advancedToggle) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -274,7 +389,7 @@ describe('StartEvaluationRunModal', () => {
     expect(screen.getByTestId('model-picker-toggle')).toBeInTheDocument();
   });
 
-  it('should not render benchmark parameters in any modal view', () => {
+  it('should not render benchmark parameters for a collection run', () => {
     renderModal();
 
     expect(screen.queryByTestId('show-additional-args')).not.toBeInTheDocument();
@@ -331,13 +446,14 @@ describe('StartEvaluationRunModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(cloneSignal?.aborted).toBe(true);
     expect(onClonePendingChange).toHaveBeenLastCalledWith(false);
-    expect(mockFireFormTrackingEvent).toHaveBeenCalledWith(
+    expect(mockTrackEvent).toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.EVALUATION_RUN_STARTED,
       expect.objectContaining({
         source: 'copy_suite',
         evaluationName: 'Copied suite',
         outcome: TrackingOutcome.cancel,
       }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
 
     await act(async () => {
@@ -391,9 +507,10 @@ describe('StartEvaluationRunModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(mockFireFormTrackingEvent).toHaveBeenCalledWith(
+    expect(mockTrackEvent).toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.EVALUATION_RUN_STARTED,
       expect.objectContaining({ outcome: TrackingOutcome.cancel }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
 
     await act(async () => {
@@ -402,6 +519,44 @@ describe('StartEvaluationRunModal', () => {
     });
 
     expect(mockCreateEvaluationJob).not.toHaveBeenCalled();
+  });
+
+  it('should submit without hardware_config after clearing a selection retained by a failed info refetch', async () => {
+    let infoFailed = false;
+    mockUseKueueAvailability.mockReturnValue({
+      availability: kueueAvailability,
+      loaded: true,
+      error: undefined,
+    });
+    mockUseHardwareProfiles.mockImplementation(() => ({
+      profiles: [hardwareProfile],
+      loaded: true,
+      error: infoFailed ? new Error('info request failed') : undefined,
+    }));
+
+    renderModal();
+
+    fireEvent.click(screen.getByTestId('hardware-profile-toggle'));
+    fireEvent.click(within(screen.getByRole('listbox')).getByText('Default profile'));
+
+    infoFailed = true;
+    // Any form-value change re-renders the form so the failed refetch state propagates.
+    fireEvent.change(screen.getByTestId('evaluation-name-input'), {
+      target: { value: 'Retained selection run' },
+    });
+
+    expect(screen.getByTestId('hardware-profile-toggle')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('hardware-profile-clear-selection'));
+
+    await selectClusterModel();
+    fireEvent.click(screen.getByTestId('start-evaluation-submit'));
+
+    await waitFor(() => expect(mockCreateEvaluationJob).toHaveBeenCalledTimes(1));
+    expect(mockCreateEvaluationJob).toHaveBeenCalledWith(
+      '',
+      'test-namespace',
+      expect.not.objectContaining({ hardware_config: expect.anything() }),
+    );
   });
 
   it('should submit the evaluation using the cloned collection', async () => {
@@ -486,9 +641,10 @@ describe('StartEvaluationRunModal', () => {
     });
 
     expect(mockNavigate).not.toHaveBeenCalled();
-    expect(mockFireFormTrackingEvent).not.toHaveBeenCalledWith(
+    expect(mockTrackEvent).not.toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.EVALUATION_RUN_STARTED,
       expect.objectContaining({ outcome: TrackingOutcome.submit, success: true }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
   });
 });

@@ -36,29 +36,18 @@ describe('EvalHub API Contract Tests', () => {
     });
   });
 
-  describe('Kueue and HardwareProfile endpoints', () => {
-    it('should return the documented Kueue availability response', async () => {
-      const result = await apiClient.get('/eval-hub/api/v1/kueue/availability?namespace=default');
+  describe('Queue and HardwareProfile endpoints', () => {
+    it('should return the documented info response with tenant hardware profiles', async () => {
+      const result = await apiClient.get('/eval-hub/api/v1/info?namespace=default');
 
       expect(result).toMatchContract(apiSchema, {
-        ref: '#/paths/~1eval-hub~1api~1v1~1kueue~1availability/get/responses/200/content/application~1json/schema',
+        ref: '#/paths/~1eval-hub~1api~1v1~1info/get/responses/200/content/application~1json/schema',
         status: 200,
       });
     });
 
-    it('should return the documented Kueue Workload statuses response', async () => {
-      const result = await apiClient.get(
-        '/eval-hub/api/v1/kueue/workloads?namespace=default&evaluation_ids=evaluation-001',
-      );
-
-      expect(result).toMatchContract(apiSchema, {
-        ref: '#/paths/~1eval-hub~1api~1v1~1kueue~1workloads/get/responses/200/content/application~1json/schema',
-        status: 200,
-      });
-    });
-
-    it('should return a BadRequest error when evaluation_ids are missing', async () => {
-      const result = await apiClient.get('/eval-hub/api/v1/kueue/workloads?namespace=default');
+    it('should return a BadRequest error when the namespace is missing', async () => {
+      const result = await apiClient.get('/eval-hub/api/v1/info');
 
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -70,15 +59,6 @@ describe('EvalHub API Contract Tests', () => {
           },
         );
       }
-    });
-
-    it('should return the documented compatible HardwareProfiles response', async () => {
-      const result = await apiClient.get('/eval-hub/api/v1/hardwareprofiles?namespace=default');
-
-      expect(result).toMatchContract(apiSchema, {
-        ref: '#/paths/~1eval-hub~1api~1v1~1hardwareprofiles/get/responses/200/content/application~1json/schema',
-        status: 200,
-      });
     });
 
     it('should return the documented HardwareProfile validation response', async () => {
@@ -173,6 +153,110 @@ describe('EvalHub API Contract Tests', () => {
       expect(result.success).toBe(true);
       if (result.success) {
         expect(result.response.status).toBe(204);
+      }
+    });
+  });
+
+  describe('Collection Generation Endpoint', () => {
+    it('should create and retrieve a tenant-scoped generation resource', async () => {
+      const request = {
+        // eslint-disable-next-line camelcase -- Eval Hub API contract field name.
+        evaluation_goal: 'Assess reasoning and factual accuracy',
+        model: {
+          name: 'my-model',
+          url: 'https://models.example.com/v1',
+          auth: {
+            // eslint-disable-next-line camelcase -- Eval Hub API contract field name.
+            secret_ref: 'model-credentials',
+          },
+        },
+        // eslint-disable-next-line camelcase -- Eval Hub API contract field name.
+        max_benchmarks: 100,
+        strictness: 'strict',
+        // eslint-disable-next-line camelcase -- Eval Hub API contract field name.
+        generation_effort: 'high',
+      };
+      const created = await apiClient.post(
+        '/eval-hub/api/v1/evaluations/collections/generation?namespace=default',
+        request,
+      );
+
+      expect(created).toMatchContract(apiSchema, {
+        ref: '#/components/responses/CollectionGenerationAcceptedResponse/content/application~1json/schema',
+        status: 202,
+      });
+      if (!created.success) {
+        return;
+      }
+
+      const { location } = created.response.headers;
+      // The contract matcher validates the body, but does not narrow its unknown TypeScript type.
+      const createdGeneration = (created.response.data as { data: { resource: { id: string } } })
+        .data;
+      expect(location).toBe(
+        `/eval-hub/api/v1/evaluations/collections/generation/${createdGeneration.resource.id}?namespace=default`,
+      );
+      const polled = await apiClient.get(location);
+      expect(polled).toMatchContract(apiSchema, {
+        ref: '#/components/responses/CollectionGenerationResponse/content/application~1json/schema',
+        status: 200,
+      });
+      if (polled.success) {
+        expect(polled.response.data).toMatchObject({
+          data: {
+            resource: { id: createdGeneration.resource.id, tenant: 'default' },
+            request: {
+              // eslint-disable-next-line camelcase -- Eval Hub API contract field name.
+              evaluation_goal: request.evaluation_goal,
+              // eslint-disable-next-line camelcase -- Eval Hub API contract field name.
+              max_benchmarks: request.max_benchmarks,
+              strictness: request.strictness,
+              // eslint-disable-next-line camelcase -- Eval Hub API contract field name.
+              generation_effort: request.generation_effort,
+            },
+            status: { state: 'completed' },
+            result: {
+              collection: {
+                benchmarks: expect.arrayContaining([
+                  expect.objectContaining({ id: 'truthfulqa_mc1' }),
+                ]),
+              },
+            },
+          },
+        });
+      }
+
+      const deleted = await apiClient.delete(location);
+      expect(deleted.success).toBe(true);
+      if (deleted.success) {
+        expect(deleted.response.status).toBe(204);
+      }
+
+      const deletedUnknown = await apiClient.delete(location);
+      expect(deletedUnknown.success).toBe(false);
+      if (!deletedUnknown.success) {
+        expect({
+          status: deletedUnknown.error.status,
+          data: deletedUnknown.error.data,
+        }).toMatchContract(apiSchema, {
+          ref: '#/components/responses/NotFound/content/application~1json/schema',
+          status: 404,
+        });
+      }
+    });
+
+    it('should expose the completed fixture only to its seeded tenant', async () => {
+      const fixturePath =
+        '/eval-hub/api/v1/evaluations/collections/generation/generation-fixture-001';
+      const fixture = await apiClient.get(`${fixturePath}?namespace=default`);
+      expect(fixture).toMatchContract(apiSchema, {
+        ref: '#/components/responses/CollectionGenerationResponse/content/application~1json/schema',
+        status: 200,
+      });
+      const otherTenant = await apiClient.get(`${fixturePath}?namespace=other-ns`);
+      expect(otherTenant.success).toBe(false);
+      if (!otherTenant.success) {
+        expect(otherTenant.error.status).toBe(404);
       }
     });
   });
@@ -371,6 +455,98 @@ describe('EvalHub API Contract Tests', () => {
           },
         );
       }
+    });
+  });
+
+  describe('Import Collection Endpoint', () => {
+    it('should import a collection from YAML content with warnings', async () => {
+      const content = [
+        'id: shipped-collection',
+        'curation_order: 10',
+        'name: Imported Collection',
+        'description: Imported from a shipped collection YAML.',
+        'domains:',
+        '  - knowledge_and_reasoning',
+        'benchmarks:',
+        '  - id: arc_easy',
+        '    provider_id: lm_evaluation_harness',
+        '    weight: 0.6',
+      ].join('\n');
+      const result = await apiClient.post(
+        '/eval-hub/api/v1/evaluations/collection-imports?namespace=default',
+        { content },
+      );
+
+      expect(result).toMatchContract(apiSchema, {
+        ref: '#/components/responses/CollectionImportResponse/content/application~1json/schema',
+        status: 201,
+      });
+      if (result.success) {
+        expect(result.response.data).toMatchObject({
+          data: {
+            collection: {
+              name: 'Imported Collection',
+              // eslint-disable-next-line camelcase -- Eval Hub API contract field name.
+              benchmarks: [{ id: 'arc_easy', provider_id: 'lm_evaluation_harness' }],
+            },
+          },
+        });
+        expect(result.response.data).toMatchObject({
+          data: {
+            warnings: expect.arrayContaining([expect.stringContaining('managed by the server')]),
+          },
+        });
+      }
+    });
+
+    it('should import a collection from JSON content', async () => {
+      const result = await apiClient.post(
+        '/eval-hub/api/v1/evaluations/collection-imports?namespace=default',
+        {
+          content: JSON.stringify({
+            name: 'JSON Imported Collection',
+            domains: ['software'],
+            // eslint-disable-next-line camelcase -- Eval Hub API contract field name.
+            benchmarks: [{ id: 'quality', provider_id: 'garak' }],
+          }),
+        },
+      );
+
+      expect(result).toMatchContract(apiSchema, {
+        ref: '#/components/responses/CollectionImportResponse/content/application~1json/schema',
+        status: 201,
+      });
+    });
+
+    it('should return a BadRequest error for empty content', async () => {
+      const result = await apiClient.post(
+        '/eval-hub/api/v1/evaluations/collection-imports?namespace=default',
+        { content: '# only a comment\n' },
+      );
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          apiSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
+    });
+  });
+
+  describe('Import Collection Access Endpoint', () => {
+    it('should report whether the user may import collections', async () => {
+      const result = await apiClient.get(
+        '/eval-hub/api/v1/evaluations/collection-imports/access?namespace=default',
+      );
+
+      expect(result).toMatchContract(apiSchema, {
+        ref: '#/components/responses/CollectionImportAccessResponse/content/application~1json/schema',
+        status: 200,
+      });
     });
   });
 

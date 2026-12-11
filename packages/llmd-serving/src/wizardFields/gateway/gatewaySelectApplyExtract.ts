@@ -1,6 +1,6 @@
 import { GatewaySelectFieldData } from './GatewaySelectField';
+import { isGatewayOption } from '../../api/gatewayDiscovery';
 import { LLMdDeployment } from '../../types';
-import { isGatewayOption } from '../../api/services/gatewayDiscovery';
 
 /**
  * Applies gateway selections to an LLMInferenceService deployment.

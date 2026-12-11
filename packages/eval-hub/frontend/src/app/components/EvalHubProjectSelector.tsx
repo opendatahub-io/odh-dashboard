@@ -1,6 +1,11 @@
 import * as React from 'react';
 import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
 
 type EvalHubProjectSelectorProps = {
@@ -18,12 +23,26 @@ const EvalHubProjectSelector: React.FC<EvalHubProjectSelectorProps> = ({
   const navigate = useNavigate();
   const { namespaces, updatePreferredNamespace, namespacesLoaded } =
     useNamespaceSelectorWithPersistence();
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const { projects, status } = useWorkingProject();
+  const selectorNamespaces = isUnifiedProjectSelectorEnabled
+    ? projects.map(({ name, displayName }) => ({ name, displayName: displayName || name }))
+    : namespaces;
 
   return (
     <div data-testid="eval-hub-project-selector">
       <ProjectSelector
         {...projectSelectorProps}
         onSelection={(projectName) => {
+          if (isUnifiedProjectSelectorEnabled) {
+            if (projects.some(({ name }) => name === projectName)) {
+              // The route-sync hook selects the shared project after navigation.
+              navigate({ pathname: getRedirectPath(projectName), search });
+            }
+            return;
+          }
           const match = projectName
             ? // eslint-disable-next-line prettier/prettier
               (namespaces.find((n) => n.name === projectName) ?? undefined)
@@ -32,8 +51,12 @@ const EvalHubProjectSelector: React.FC<EvalHubProjectSelectorProps> = ({
           navigate({ pathname: getRedirectPath(projectName), search });
         }}
         namespace={namespace ?? ''}
-        isLoading={!namespacesLoaded}
-        namespacesOverride={namespaces}
+        isLoading={
+          isUnifiedProjectSelectorEnabled
+            ? status === WorkingProjectStatusValue.Loading
+            : !namespacesLoaded
+        }
+        namespacesOverride={selectorNamespaces}
       />
     </div>
   );

@@ -1,6 +1,6 @@
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import * as React from 'react';
 import { ChatbotWelcomePrompt, WelcomePrompt } from '@patternfly/chatbot';
-import { fireMiscTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
 import { DocumentAttachment, MCPServerFromAPI, TokenInfo } from '~/app/types';
 import { ServerStatusInfo } from '~/app/hooks/useMCPServerStatuses';
 import useIsProfileDirty from '~/app/agentProfile/useIsProfileDirty';
@@ -78,6 +78,7 @@ export const ChatbotConfigInstance: React.FC<ChatbotConfigInstanceProps> = ({
   onViewDocument,
   documentAttachments,
 }) => {
+  const trackEvent = useTrackEvent();
   const systemInstruction = useChatbotConfigStore(selectSystemInstruction(configId));
   const variableValues = useChatbotConfigStore(selectVariableValues(configId));
   const resolvedInstruction = React.useMemo(
@@ -211,20 +212,24 @@ export const ChatbotConfigInstance: React.FC<ChatbotConfigInstanceProps> = ({
             onClick: () => {
               if (prompt.message) {
                 onWelcomePromptClick(prompt.message);
-                fireMiscTrackingEvent('Playground Welcome Prompt Selected', {
+                trackEvent('Playground Welcome Prompt Selected', {
                   promptTitle: prompt.title,
                 });
               }
             },
           }))
         : sampleWelcomePrompts,
-    [onWelcomePromptClick],
+    [onWelcomePromptClick, trackEvent],
   );
 
   return (
     // MessageBox always renders jump buttons, which duplicate the visible scrollbar.
+    // The --outer-scroll modifier restores the full-width layout that
+    // @patternfly/chatbot >= 6.9 only applies with this class — without it the
+    // shrink-to-fit box gets centered by .pf-chatbot__content's justify-content
+    // and chat responses drift toward the middle of the pane
     <div
-      className="pf-chatbot__messagebox"
+      className="pf-chatbot__messagebox pf-chatbot__messagebox--outer-scroll"
       role="region"
       tabIndex={0}
       aria-label="Scrollable message log"

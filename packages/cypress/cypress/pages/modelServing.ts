@@ -4,10 +4,10 @@ import { Modal } from './components/Modal';
 import { TableRow } from './components/table';
 import { K8sNameDescriptionField } from './components/subComponents/K8sNameDescriptionField';
 import { NIMWizardFields } from './modelServing/NIMWizardFields';
+import { DeploymentWizardYaml } from './modelServing/DeploymentWizardYaml';
 import { Contextual } from './components/Contextual';
 import { Wizard } from './components/Wizard';
 import { DeleteModal } from './components/DeleteModal';
-import { DashboardCodeEditor } from './components/DashboardCodeEditor';
 import { mixin } from '../utils/mixin';
 import { ModelLocationSelectOption } from '../utils/modelServingConstants';
 import { OOTBConnectionTypes } from '../types';
@@ -31,6 +31,23 @@ class ModelServingToolbar extends Contextual<HTMLElement> {
   }
 }
 class ModelServingGlobal {
+  openDeploymentStatusModal(name: string) {
+    this.getModelRow(name).findByTestId('model-status-text').click();
+    return this.findDeploymentStatusModal();
+  }
+
+  findDeploymentStatusModal() {
+    return cy.findByTestId('deployment-status-modal');
+  }
+
+  findDeploymentStatusResourcesTab() {
+    return this.findDeploymentStatusModal().findByTestId('deployment-status-resources-tab');
+  }
+
+  findDeploymentKueueAlert() {
+    return this.findDeploymentStatusModal().findByTestId('deployment-status-kueue-alert');
+  }
+
   visit(project?: string) {
     cy.visitWithLogin(`/ai-hub/models/deployments${project ? `/${project}` : ''}`);
     this.wait();
@@ -71,6 +88,10 @@ class ModelServingGlobal {
 
   findSelectAProjectButton() {
     return cy.findByRole('button', { name: 'Select a project' });
+  }
+
+  findNoPlatformsMessage() {
+    return cy.findByTestId('empty-state-no-platforms-message');
   }
 
   findDeployModelButton() {
@@ -984,6 +1005,8 @@ class ModelServingSection {
 class ModelServingWizard extends Wizard {
   nim = new NIMWizardFields();
 
+  yaml = new DeploymentWizardYaml();
+
   constructor(private edit = false) {
     super('Deploy a model', edit ? 'Update deployment' : 'Deploy model');
   }
@@ -1448,32 +1471,32 @@ class ModelServingWizard extends Wizard {
     );
   }
 
-  findServiceAccountNameInput() {
+  findSecretNameInput() {
     return cy.findByTestId('service-account-form-name');
   }
 
-  findAddServiceAccountButton() {
+  findAddSecretButton() {
     return cy.findByTestId('add-service-account-button');
   }
 
-  findAllServiceAccountInputs() {
+  findAllSecretNameInputs() {
     return cy.findAllByTestId('service-account-form-name');
   }
 
-  findServiceAccountByIndex(index: number) {
-    return this.findAllServiceAccountInputs().eq(index);
+  findSecretNameByIndex(index: number) {
+    return this.findAllSecretNameInputs().eq(index);
   }
 
-  findServiceNameAlert() {
+  findSecretNameAlert() {
     return cy.findByText('Duplicates are invalid');
   }
 
-  findAllRemoveServiceAccountButtons() {
+  findAllRemoveSecretButtons() {
     return cy.findAllByTestId('remove-service-account-button');
   }
 
-  findRemoveServiceAccountByIndex(index: number) {
-    return this.findAllRemoveServiceAccountButtons().eq(index);
+  findRemoveSecretByIndex(index: number) {
+    return this.findAllRemoveSecretButtons().eq(index);
   }
 
   findNumReplicasInput() {
@@ -1740,6 +1763,10 @@ class ModelServingWizard extends Wizard {
     return cy.findByTestId('review-step-model-details');
   }
 
+  findReviewStepModelDeploymentSection() {
+    return cy.findByTestId('review-step-model-deployment');
+  }
+
   findReviewHuggingFaceApiKey() {
     return cy.findByTestId('review-item-huggingFaceApiKey');
   }
@@ -1748,24 +1775,12 @@ class ModelServingWizard extends Wizard {
     return cy.findByTestId('review-item-huggingFaceApiKey-value');
   }
 
-  findYAMLViewerToggle(toggle: string) {
-    return cy.findByRole('button', { name: toggle });
+  findReviewTokenSecrets() {
+    return cy.findByTestId('review-item-tokenAuthentication-serviceAccounts');
   }
 
-  findYAMLCodeEditor() {
-    return new DashboardCodeEditor(() => cy.findByTestId('yaml-editor'));
-  }
-
-  findYAMLEditorEmptyState() {
-    return cy.findByTestId('yaml-editor-empty-state');
-  }
-
-  findManualEditModeButton() {
-    return cy.findByTestId('manual-edit-mode-button');
-  }
-
-  findSwitchToYAMLEditorConfirmButton() {
-    return cy.findByTestId('switch-to-manual-yaml-editor');
+  findReviewTokenSecretsValue() {
+    return cy.findByTestId('review-item-tokenAuthentication-serviceAccounts-value');
   }
 
   findDeploymentMethodRadio(key: DeploymentMethodKey) {
@@ -1817,10 +1832,6 @@ class ModelServingWizard extends Wizard {
         cy.wrap(radios.first()).click();
       }
     });
-  }
-
-  findYAMLEditFallbackAlert() {
-    return cy.findByTestId('yaml-fallback-alert');
   }
 
   navigateToAdvancedSettings() {

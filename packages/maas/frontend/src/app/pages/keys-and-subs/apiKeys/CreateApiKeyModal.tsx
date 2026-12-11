@@ -2,13 +2,10 @@ import {
   Alert,
   Button,
   Checkbox,
-  ClipboardCopy,
   ClipboardCopyButton,
   CodeBlock,
   CodeBlockAction,
   CodeBlockCode,
-  Content,
-  ContentVariants,
   DatePicker,
   DescriptionList,
   DescriptionListDescription,
@@ -33,7 +30,6 @@ import {
   ModalFooter,
   ModalHeader,
   ModalVariant,
-  Popover,
   Select,
   SelectList,
   SelectOption,
@@ -47,17 +43,14 @@ import {
 import TypeaheadSelect, {
   TypeaheadSelectOption,
 } from '@odh-dashboard/ui-core/components/TypeaheadSelect';
-import { EyeIcon, EyeSlashIcon, OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
+import { EyeIcon, EyeSlashIcon } from '@patternfly/react-icons';
 import React from 'react';
 import { z } from 'zod';
 import { APIOptions, FetchStateCallbackPromise, useFetchState } from 'mod-arch-core';
 import { useZodFormValidation } from '@odh-dashboard/ui-core/hooks/useZodFormValidation';
 import TruncatedText from '@odh-dashboard/ui-core/components/TruncatedText';
-import { TrackingOutcome } from '@odh-dashboard/ui-core';
-import {
-  fireFormTrackingEvent,
-  fireMiscTrackingEvent,
-} from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTracking/errorTrackingUtils';
 import {
   EXPIRATION_MODE_VALUES,
@@ -96,6 +89,13 @@ import { MaaSModel } from '~/app/types/maas-model';
 import MaasModelsSection from '~/app/shared/MaasModelsSection';
 import {
   ApiKeyCreateInitiatedFrom,
+  ApiKeyAccessDetailCopiedField,
+  ApiKeyAccessDetailCopiedProperties,
+  ApiKeyAccessDetailsToggledProperties,
+  ApiKeyAccessInitiatedFrom,
+  ApiKeyAccessModalClosedProperties,
+  ApiKeyAccessModalClosedVia,
+  ApiKeyAccessModelSelectedProperties,
   ApiKeyCopiedProperties,
   ApiKeyCreatedProperties,
   ApiKeyCreationSubscriptionBrowsedProperties,
@@ -103,6 +103,7 @@ import {
 } from '~/app/types/event-tracking';
 import { useKeysAndSubsContext } from '~/app/context/KeysAndSubsContext';
 import CopyableDisabledField from '~/app/shared/CopyableDisabledField';
+import SubscriptionInfoPopover from './SubscriptionInfoPopover';
 
 const createApiKeySchema = (maxDays: number) =>
   z
@@ -162,56 +163,6 @@ type CreateApiKeyModalProps = {
   apiKeyConfigError?: Error;
 };
 
-const SubscriptionInfoPopover: React.FC<{
-  displayName: string;
-  subscriptionId: string;
-  description?: string;
-}> = ({ displayName, subscriptionId, description }) => (
-  <Popover
-    headerContent={displayName}
-    bodyContent={
-      <div data-testid="api-key-subscription-info-popover-body">
-        <Content
-          component={ContentVariants.small}
-          className="pf-v6-u-mb-0 pf-v6-u-font-weight-bold"
-        >
-          Subscription ID
-        </Content>
-        <ClipboardCopy
-          isReadOnly
-          hoverTip="Copy"
-          clickTip="Copied"
-          data-testid="api-key-subscription-id-copy"
-        >
-          {subscriptionId}
-        </ClipboardCopy>
-        {description ? (
-          <>
-            <Content
-              component={ContentVariants.small}
-              className="pf-v6-u-mt-sm pf-v6-u-mb-0 pf-v6-u-font-weight-bold"
-            >
-              Description
-            </Content>
-            <Content component={ContentVariants.p} className="pf-v6-u-mt-0">
-              {description}
-            </Content>
-          </>
-        ) : null}
-      </div>
-    }
-  >
-    <Button
-      variant="plain"
-      aria-label={`More info about ${displayName}`}
-      className="pf-v6-u-p-0"
-      data-testid="api-key-subscription-info-button"
-    >
-      <OutlinedQuestionCircleIcon />
-    </Button>
-  </Popover>
-);
-
 const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
   onClose,
   initialSubscription,
@@ -219,6 +170,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
   maxExpirationDays,
   apiKeyConfigError,
 }) => {
+  const trackEvent = useTrackEvent();
   const canLockSubscription = Boolean(initialSubscription);
   // When config fails (or returns a non-positive max), skip max enforcement and hide "max" mode.
   const hasKnownMaxExpiration = !apiKeyConfigError && maxExpirationDays > 0;
@@ -342,6 +294,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
         name: ref.name,
         namespace: ref.namespace ?? '',
         tokenRateLimits: ref.token_rate_limits ?? [],
+        unlimited: ref.unlimited,
       })) ?? [],
     [selectedSubscription],
   );
@@ -409,6 +362,36 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
   const [hasAcknowledgedKeyCopy, setHasAcknowledgedKeyCopy] = React.useState(false);
   const [copiedFieldId, setCopiedFieldId] = React.useState<string | undefined>();
   const hasCopiedKey = React.useRef(false);
+  const createdModalOpenedAtRef = React.useRef<number | undefined>(undefined);
+  const createdModalClosedTrackedRef = React.useRef(false);
+
+  const fireAccessDetailsToggled = (isExpanded: boolean) => {
+    trackEvent(MaaSEvents.API_KEY_ACCESS_DETAILS_TOGGLED, {
+      isExpanded,
+    } satisfies ApiKeyAccessDetailsToggledProperties);
+  };
+
+  const fireAccessDetailCopied = (copiedField: ApiKeyAccessDetailCopiedField) => {
+    trackEvent(MaaSEvents.API_KEY_ACCESS_DETAIL_COPIED, {
+      copied: copiedField,
+      initiatedFrom: ApiKeyAccessInitiatedFrom.KEY_CREATED,
+    } satisfies ApiKeyAccessDetailCopiedProperties);
+  };
+
+  const fireAccessModalClosed = (closedVia: ApiKeyAccessModalClosedVia) => {
+    if (createdModalOpenedAtRef.current === undefined || createdModalClosedTrackedRef.current) {
+      return;
+    }
+    createdModalClosedTrackedRef.current = true;
+    trackEvent(MaaSEvents.API_KEY_ACCESS_MODAL_CLOSED, {
+      closedVia,
+      confirmationChecked: hasAcknowledgedKeyCopy,
+      keyCopied: hasCopiedKey.current,
+      detailsExpanded: isAccessDetailsExpanded,
+      secondsOpen: Math.round((Date.now() - createdModalOpenedAtRef.current) / 1000),
+      initiatedFrom: ApiKeyAccessInitiatedFrom.KEY_CREATED,
+    } satisfies ApiKeyAccessModalClosedProperties);
+  };
 
   const modelsCallback = React.useCallback<FetchStateCallbackPromise<MaaSModel[]>>(
     (opts: APIOptions) => {
@@ -422,7 +405,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
   const [maasModels] = useFetchState(modelsCallback, []);
 
   const fireKeyCopiedEvent = (copied: boolean) => {
-    fireMiscTrackingEvent(MaaSEvents.API_KEY_COPIED, {
+    trackEvent(MaaSEvents.API_KEY_COPIED, {
       copied,
       initiatedFrom,
     } satisfies ApiKeyCopiedProperties);
@@ -435,19 +418,25 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
       hasCopiedKey.current = true;
       fireKeyCopiedEvent(true);
     }
+    if (id === 'api-key-usage-example') {
+      fireAccessDetailCopied(ApiKeyAccessDetailCopiedField.USAGE_EXAMPLE);
+    }
   };
 
-  const handleClose = (created?: boolean) => {
+  const handleClose = (
+    created?: boolean,
+    closedVia: ApiKeyAccessModalClosedVia = ApiKeyAccessModalClosedVia.CLOSE_BUTTON,
+  ) => {
     if (createdToken && !hasAcknowledgedKeyCopy) {
       return;
     }
     if (!createdToken) {
-      fireFormTrackingEvent(
-        MaaSEvents.API_KEY_CREATED,
-        getCreateTrackingProps(TrackingOutcome.cancel),
-      );
-    } else if (!hasCopiedKey.current) {
-      fireKeyCopiedEvent(false);
+      trackEvent(MaaSEvents.API_KEY_CREATED, getCreateTrackingProps(TrackingOutcome.cancel));
+    } else {
+      fireAccessModalClosed(closedVia);
+      if (!hasCopiedKey.current) {
+        fireKeyCopiedEvent(false);
+      }
     }
     onClose(created ?? Boolean(createdToken));
   };
@@ -460,7 +449,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
         (s) => s.subscription_id_header === subscriptionId,
       );
       if (subscriptionIndex >= 0) {
-        fireMiscTrackingEvent(MaaSEvents.API_KEY_CREATION_SUBSCRIPTION_BROWSED, {
+        trackEvent(MaaSEvents.API_KEY_CREATION_SUBSCRIPTION_BROWSED, {
           subscriptionIndex,
           modelCount: sortedSubscriptions[subscriptionIndex].model_refs.length,
           initiatedFrom,
@@ -484,15 +473,14 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
         },
       );
 
-      fireFormTrackingEvent(
-        MaaSEvents.API_KEY_CREATED,
-        getCreateTrackingProps(TrackingOutcome.submit, true),
-      );
+      trackEvent(MaaSEvents.API_KEY_CREATED, getCreateTrackingProps(TrackingOutcome.submit, true));
       setCreatedToken(response.key);
+      createdModalOpenedAtRef.current = Date.now();
+      createdModalClosedTrackedRef.current = false;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create API key';
       const formatted = formatApiKeyError(msg);
-      fireFormTrackingEvent(
+      trackEvent(
         MaaSEvents.API_KEY_CREATED,
         getCreateTrackingProps(TrackingOutcome.submit, false, errorCategory(err)),
       );
@@ -570,7 +558,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
       {...(createdToken
         ? {
             onEscapePress: () => {
-              handleClose(true);
+              handleClose(true, ApiKeyAccessModalClosedVia.ESCAPE_KEY);
             },
           }
         : { onClose: () => handleClose() })}
@@ -690,7 +678,10 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
               <ExpandableSection
                 toggleText="Access details"
                 isExpanded={isAccessDetailsExpanded}
-                onToggle={(_event, expanded) => setIsAccessDetailsExpanded(expanded)}
+                onToggle={(_event, expanded) => {
+                  setIsAccessDetailsExpanded(expanded);
+                  fireAccessDetailsToggled(expanded);
+                }}
                 data-testid="api-key-access-details"
               >
                 <Form>
@@ -700,6 +691,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
                       label="Base URL"
                       value={usageExampleBaseUrl}
                       helperText="Universal MaaS gateway base URL (shared across models)."
+                      onCopy={() => fireAccessDetailCopied(ApiKeyAccessDetailCopiedField.BASE_URL)}
                     />
                   )}
                   <FormGroup label="Available models" fieldId="api-key-available-models">
@@ -709,8 +701,13 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
                       onOpenChange={(open) => setIsModelSelectOpen(open)}
                       selected={effectiveSelectedModel}
                       onSelect={(_event, value) => {
-                        if (typeof value === 'string') {
+                        if (typeof value === 'string' && value !== effectiveSelectedModel) {
                           setSelectedModel(value);
+                          trackEvent(MaaSEvents.API_KEY_ACCESS_MODEL_SELECTED, {
+                            hasMultipleModels: availableModelOptions.length > 1,
+                            modelCount: availableModelOptions.length,
+                            initiatedFrom: ApiKeyAccessInitiatedFrom.KEY_CREATED,
+                          } satisfies ApiKeyAccessModelSelectedProperties);
                         }
                         setIsModelSelectOpen(false);
                       }}
@@ -753,6 +750,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
                       id="api-key-model-id"
                       label="Model ID"
                       value={usageExampleModelId}
+                      onCopy={() => fireAccessDetailCopied(ApiKeyAccessDetailCopiedField.MODEL_ID)}
                     />
                   )}
                   {usageExampleDisplay && (
@@ -945,6 +943,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
                       <MaasModelsSection
                         modelRefSummaries={modelRefSummaries}
                         modelRefsWithRateLimits={subscriptionModelRefs}
+                        tokenLimitsLabel="Token rate limit"
                         hideColumns={['project', 'status']}
                         titleHeadingLevel="h3"
                         titleSize="md"

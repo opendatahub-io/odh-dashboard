@@ -46,54 +46,44 @@ export type EvalHubHealthResponse = {
   available: boolean;
 };
 
-export type KueueAvailability = {
-  enabled: boolean;
-  scheduling_ready: boolean;
-  cluster_enabled: boolean;
-  namespace_managed: boolean;
-  local_queues_available: boolean;
-  local_queue_names: string[];
-};
-
-export type KueueWorkloadState = 'queued' | 'admitted' | 'finished' | 'preempted' | 'inadmissible';
-
-export type KueueWorkloadStatus = {
-  evaluation_id: string;
-  queue_name: string;
-  state: KueueWorkloadState;
+export type QueueAvailability = {
+  status: 'active' | 'inactive' | 'unknown';
+  reason?: string;
   message?: string;
-  queue_position?: number;
 };
 
-export type KueueWorkloadStatusesResponse = {
-  items: KueueWorkloadStatus[];
-};
-
-export type HardwareProfileResource = {
-  display_name?: string;
+export type HardwareProfileIdentifier = {
   identifier: string;
+  display_name?: string;
   resource_type?: string;
-  default?: string;
-  minimum?: string;
-  maximum?: string;
+  min_count?: string;
+  default_count?: string;
+  max_count?: string;
 };
 
-export type HardwareProfile = {
+export type HardwareProfileInfo = {
   name: string;
-  display_name: string;
+  display_name?: string;
   description?: string;
-  enabled: boolean;
-  scheduling_type?: string;
-  local_queue_name?: string;
-  cluster_queue_name?: string;
-  priority_class?: string;
-  resources?: HardwareProfileResource[];
+  scheduling_type?: 'node' | 'queue';
+  identifiers: HardwareProfileIdentifier[];
+  queue_name?: string;
+  priority_class_name?: string;
+  queue_availability?: QueueAvailability;
   compatibility?: HardwareProfileValidationResult;
 };
 
-export type HardwareProfilesResponse = {
-  items: HardwareProfile[];
-  warning?: string;
+export type InfoResponse = {
+  version?: string;
+  build?: string;
+  build_date?: string;
+  git_hash?: string;
+  hardware_profiles: HardwareProfileInfo[];
+};
+
+export type KueueAvailability = {
+  enabled: boolean;
+  scheduling_ready: boolean;
 };
 
 // ---------------------------------------------------------------------------
@@ -172,6 +162,8 @@ export type BenchmarkState = {
 
 type BenchmarkTestResult = {
   primary_score?: number;
+  primary_score_metric?: string;
+  lower_is_better?: boolean;
   threshold?: number;
   pass?: boolean;
 };
@@ -482,6 +474,155 @@ export type CreateCollectionRequest = {
   benchmarks: CollectionBenchmark[];
 };
 
+export type CollectionGenerationRequest = {
+  evaluation_goal: string;
+  model: {
+    name: string;
+    url: string;
+    parameters?: Record<string, unknown>;
+    auth?: {
+      secret_ref?: string;
+    };
+  };
+  provider_filter?: string;
+  max_benchmarks?: number;
+  strictness?: 'lenient' | 'moderate' | 'strict';
+  generation_effort?: 'low' | 'standard' | 'high';
+};
+
+export type CollectionGenerationRequestSummary = CollectionGenerationRequest & {
+  max_benchmarks: number;
+  strictness: 'lenient' | 'moderate' | 'strict';
+  generation_effort: 'low' | 'standard' | 'high';
+};
+
+export type CollectionGenerationState =
+  'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+export type CollectionGenerationProgressActionName =
+  | 'guardrails_check'
+  | 'search_benchmarks'
+  | 'get_provider_details'
+  | 'list_collections'
+  | 'validate_proposal'
+  | 'calibrate_proposal'
+  | 'finalize_proposal';
+
+export type CollectionGenerationProgressAction = {
+  name: CollectionGenerationProgressActionName;
+  completed_at: string;
+};
+
+export type CollectionGenerationProgress = {
+  phase: 'guardrails' | 'catalog_discovery' | 'model_generation' | 'validation' | 'finalization';
+  updated_at: string;
+  last_completed_action?: CollectionGenerationProgressAction;
+};
+
+export type CollectionGenerationErrorCode =
+  | 'guardrails_rejected'
+  | 'guardrails_unavailable'
+  | 'no_relevant_benchmarks'
+  | 'model_failed'
+  | 'tool_failed'
+  | 'validation_failed'
+  | 'timeout'
+  | 'launch_failed'
+  | 'workload_failed';
+
+export type CollectionGenerationErrorCategory =
+  'prompt_injection' | 'exfiltration' | 'topic_relevance' | 'unsupported_capability';
+
+export type CollectionGenerationStatusError =
+  | {
+      code: 'guardrails_rejected';
+      message: string;
+      category: CollectionGenerationErrorCategory;
+    }
+  | {
+      code: Exclude<CollectionGenerationErrorCode, 'guardrails_rejected'>;
+      message: string;
+      category?: never;
+    };
+
+type CollectionGenerationStatusTimestamps = {
+  started_at?: string;
+  completed_at?: string;
+};
+
+export type CollectionGenerationStatus =
+  | (CollectionGenerationStatusTimestamps & { state: 'pending' })
+  | (CollectionGenerationStatusTimestamps & {
+      state: 'running';
+      progress?: CollectionGenerationProgress;
+    })
+  | (CollectionGenerationStatusTimestamps & { state: 'completed' })
+  | (CollectionGenerationStatusTimestamps & {
+      state: 'failed';
+      error: CollectionGenerationStatusError;
+    })
+  | (CollectionGenerationStatusTimestamps & { state: 'cancelled' });
+
+export type CollectionGenerationBenchmarkReason = {
+  provider_id: string;
+  id: string;
+  reason: string;
+};
+
+export type CollectionGenerationExplanation = {
+  selected_benchmarks: CollectionGenerationBenchmarkReason[];
+  rejected_benchmarks: CollectionGenerationBenchmarkReason[];
+};
+
+export type CollectionGenerationAction = {
+  name: string;
+  outcome: 'success' | 'error';
+  summary: string;
+};
+
+export type CollectionGenerationBenchmark = Omit<
+  CollectionBenchmark,
+  'provider_id' | 'weight' | 'parameters'
+> & {
+  provider_id?: string | null;
+  weight?: number | null;
+  parameters?: Record<string, unknown> | null;
+};
+
+export type CollectionGenerationResult = {
+  collection: Omit<CreateCollectionRequest, 'benchmarks'> & {
+    benchmarks: CollectionGenerationBenchmark[];
+  };
+  yaml: string;
+  rationale: string;
+  explanation: CollectionGenerationExplanation;
+  actions: CollectionGenerationAction[];
+  actions_truncated?: boolean;
+};
+
+export type CollectionGenerationResourceMetadata = {
+  id: string;
+  tenant: string;
+  owner: string;
+  created_at: string;
+  updated_at: string;
+};
+
+type CollectionGenerationResourceFields = {
+  resource: CollectionGenerationResourceMetadata;
+  request: CollectionGenerationRequestSummary;
+};
+
+export type CollectionGenerationResource =
+  | (CollectionGenerationResourceFields & {
+      status: Extract<CollectionGenerationStatus, { state: 'completed' }>;
+      result: CollectionGenerationResult;
+    })
+  | (CollectionGenerationResourceFields & {
+      status: Exclude<CollectionGenerationStatus, { state: 'completed' }>;
+      result?: never;
+    });
+
 export type ListCollectionsParams = CollectionFilterParams & {
   namespace?: string;
   limit?: number;
@@ -493,10 +634,21 @@ export type ListCollectionsParams = CollectionFilterParams & {
   sortBy?: CollectionSortBy;
 };
 
+export type ImportCollectionResponse = {
+  collection: Collection;
+  warnings?: string[];
+};
+
+export type ImportCollectionAccessResponse = {
+  allowed: boolean;
+};
+
 export type CollectionsListResponse = {
   items: Collection[];
   total_count?: number;
   limit?: number;
+  /** Fetch-all mode only: true when the BFF aggregate hit its item cap. */
+  truncated?: boolean;
 };
 
 // ---------------------------------------------------------------------------

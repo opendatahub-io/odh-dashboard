@@ -29,6 +29,7 @@
   },
   "exports": {
     "./extensions": "./extensions/index.ts",
+    "./extensions/deployments": "./extensions/deployments.ts",
     "./extension-points": "./extension-points/index.ts",
     "./extension-points/deployment-wizard": "./extension-points/deployment-wizard.ts",
     "./extension-points/runtime-image-install-target": "./extension-points/runtime-image-install-target.ts",
@@ -92,6 +93,11 @@
     "./concepts/useStopModalPreference": "./src/concepts/useStopModalPreference.ts",
     "./hooks/useServingPlatformStatuses": "./src/hooks/useServingPlatformStatuses.ts",
     "./hooks/useIsNIMAvailable": "./src/hooks/useIsNIMAvailable.ts",
+    "./shared/api/models": "./src/shared/api/models.ts",
+    "./shared/utils/deploymentKey": "./src/shared/utils/deploymentKey.ts",
+    "./shared/utils/parseDroppingInvalid": "./src/shared/utils/parseDroppingInvalid.ts",
+    "./shared/utils/kubernetesSchemas": "./src/shared/utils/kubernetesSchemas.ts",
+    "./shared/api/servingRuntimes": "./src/shared/api/servingRuntimes.ts",
     "./api/prometheus/kservePerformanceMetrics": "./src/api/prometheus/kservePerformanceMetrics.ts",
     "./__mocks__/mockInferenceServiceK8sResource": "./src/__mocks__/mockInferenceServiceK8sResource.ts",
     "./__mocks__/mockServingRuntimeK8sResource": "./src/__mocks__/mockServingRuntimeK8sResource.ts",
@@ -102,19 +108,30 @@
     "./__mocks__/mockMetricsRequests": "./src/__mocks__/mockMetricsRequests.ts",
     "./shared/types/deploy-prefill": "./src/shared/types/deploy-prefill.ts",
     "./__mocks__/mockValidatedConfigurations": "./__mocks__/mockValidatedConfigurations.ts",
-    "./__mocks__/mockPrometheusQueryResponse": "./__mocks__/mockPrometheusQueryResponse.ts"
+    "./__mocks__/mockPrometheusQueryResponse": "./__mocks__/mockPrometheusQueryResponse.ts",
+    "./shared/kueue/workloads": "./src/shared/kueue/workloads.ts",
+    "./shared/kueue/useKueueStatusForDeployments": "./src/shared/kueue/useKueueStatusForDeployments.ts",
+    "./shared/kueue/useKueueStatusWithQueuePositions": "./src/shared/kueue/useKueueStatusWithQueuePositions.ts",
+    "./shared/kueue/useQueuePositionsForDeployments": "./src/shared/kueue/useQueuePositionsForDeployments.ts",
+    "./shared/contexts/ModelServingDataContext": "./src/shared/contexts/ModelServingDataContext.tsx",
+    "./shared/utils/connectedResources": "./src/shared/utils/connectedResources.ts"
   },
   "dependencies": {
+    "@monaco-editor/react": "^4.7.0",
+    "@odh-dashboard/analytics": "workspace:*",
     "@odh-dashboard/foundation": "workspace:*",
     "@odh-dashboard/hardware-profiles": "workspace:*",
     "@odh-dashboard/k8s-core": "workspace:*",
     "@odh-dashboard/plugin-core": "workspace:*",
     "@odh-dashboard/trustyai": "workspace:*",
     "@odh-dashboard/ui-core": "workspace:*",
+    "@patternfly/react-log-viewer": "~6.5.0",
+    "axios": "^1.17.0",
     "lodash-es": "^4.18.1",
+    "monaco-editor": "^0.56.0",
+    "monaco-yaml": "^5.5.1",
     "yaml": "^2.9.0",
-    "zod": "^3.25.76",
-    "axios": "^1.17.0"
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@odh-dashboard/app-config": "workspace:*",
@@ -133,5 +150,8 @@
     "react-dom": "^18",
     "react-router": "^7",
     "react-router-dom": "^7.18.3"
-  }
+  },
+  "module-federation-shared": [
+    "./shared/contexts/ModelServingDataContext"
+  ]
 }

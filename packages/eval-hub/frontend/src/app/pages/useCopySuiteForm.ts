@@ -4,16 +4,15 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import isEqual from 'lodash-es/isEqual';
 import { useForm, useWatch } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
-import { TrackingOutcome } from '@odh-dashboard/ui-core';
+import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { sortBenchmarksByName } from '~/app/utilities/benchmarkListFilters';
 import {
   getThresholdInputValue,
   getThresholdRequestValue,
   isPercentageMetric,
-  normalizeThreshold,
 } from '~/app/utilities/evaluationUtils';
 import { weightsToPercentages } from '~/app/utilities/weightDistributionUtils';
-import { evaluationBenchmarkSuitesRoute, evaluationsBaseRoute } from '~/app/routes';
+import { evaluationEvaluateRoute, evaluationsBaseRoute } from '~/app/routes';
 import { useNotification } from '~/app/hooks/useNotification';
 import { useCollectionsContext } from '~/app/context/CollectionsContext';
 import { hasCuratedIndex } from '~/app/components/BenchmarkSuitesGallery';
@@ -22,7 +21,7 @@ import {
   EVAL_HUB_EVENTS,
   type CollectionSavedProperties,
 } from '~/app/tracking/evalhubTrackingConstants';
-import { trackEvalHubEvent } from '~/app/tracking/evalhubTracking';
+import { useEvalHubTracking } from '~/app/tracking/useEvalHubTracking';
 import { getCuratedCollectionConfig } from '~/app/curatedSuiteConfig';
 // TEMP: Keep model-only behavior until EvalHub supports more evaluation_targets; restore this code when support is added.
 // import { isSuiteEvaluatesOption, type SuiteEvaluatesOption } from '~/app/pages/const';
@@ -34,7 +33,7 @@ import {
 import {
   copySuiteDefaultValues,
   getCopySuiteSchema,
-  isSameAsSourceCollectionName,
+  getCopySuiteSettingsSchema,
   type CopySuiteBenchmarkParameter,
   type CopySuiteFormValues,
 } from '~/app/schemas/copySuite.schema';
@@ -52,9 +51,8 @@ import type {
   ProviderBenchmark,
 } from '~/app/types';
 
-const DEFAULT_SUITE_THRESHOLD = 70;
+const DEFAULT_BENCHMARK_THRESHOLD = 70;
 const MIN_WEIGHT_PERCENT = 5;
-export const MAX_BENCHMARKS = 20;
 const EDIT_AFTER_RUN_ERROR = 'Collections cannot be edited after they have been run.';
 
 export type CopySuiteBenchmark = CopySuiteFormValues['benchmarks'][number];
@@ -66,7 +64,6 @@ type CollectionSavedFormState = Pick<
   | 'suiteModalities'
   | 'suiteIndustries'
   | 'suiteEvaluates'
-  | 'suiteThreshold'
   | 'benchmarkCount'
   | 'benchmarks'
   | 'benchmarkParameterKeys'
@@ -87,7 +84,6 @@ export const serializeCollectionSavedFormState = (
   suiteModalities: JSON.stringify(values.suiteModalities),
   suiteIndustries: JSON.stringify(values.suiteIndustries),
   suiteEvaluates: JSON.stringify(values.suiteEvaluates),
-  suiteThreshold: values.suiteThreshold,
   benchmarkCount: values.benchmarks.length,
   benchmarks: values.benchmarks
     .map((benchmark) => benchmark.name)
@@ -275,7 +271,6 @@ type BuildPendingCollectionParams = {
   suiteModalities: string[];
   suiteIndustries: string[];
   suiteEvaluates: SuiteEvaluatesOption[];
-  suiteThreshold: number;
   benchmarks: CopySuiteBenchmark[];
 };
 
@@ -289,7 +284,6 @@ export const buildPendingCollection = ({
   suiteIndustries,
   // TEMP: Keep model-only behavior until EvalHub supports more evaluation_targets; restore this code when support is added.
   // suiteEvaluates,
-  suiteThreshold,
   benchmarks,
 }: BuildPendingCollectionParams): Collection => {
   const baseCollection = sourceCollection ?? { resource: { id: '' }, name: '' };
@@ -324,8 +318,6 @@ export const buildPendingCollection = ({
     // eslint-disable-next-line camelcase
     evaluation_targets: [...MODEL_EVALUATION_TARGETS],
     custom: buildCustomMetadata(baseCollection.custom),
-    // eslint-disable-next-line camelcase
-    pass_criteria: { threshold: suiteThreshold / 100 },
     benchmarks: normalizedBenchmarks,
   };
 };
@@ -474,7 +466,7 @@ const buildBenchmarkFromProvider = (
           providerBenchmark.pass_criteria.threshold,
           providerBenchmark.primary_score?.metric ?? providerBenchmark.metrics?.[0],
         )
-      : DEFAULT_SUITE_THRESHOLD,
+      : DEFAULT_BENCHMARK_THRESHOLD,
     availableMetrics: providerBenchmark.metrics ?? [],
     testDataRef: { ...testDataRefDefaultValues },
   };
@@ -524,7 +516,7 @@ const buildInitialBenchmarks = (
         additionalParameters: parameterState.additionalParameters,
         threshold: cb.pass_criteria
           ? getThresholdInputValue(cb.pass_criteria.threshold, primaryScore?.metric)
-          : DEFAULT_SUITE_THRESHOLD,
+          : DEFAULT_BENCHMARK_THRESHOLD,
         availableMetrics: pb?.metrics ?? [],
         testDataRef: parseTestDataRef(cb.test_data_ref),
       };
@@ -630,9 +622,6 @@ const buildInitialFormValues = (
   // TEMP: Keep model-only behavior until EvalHub supports more evaluation_targets; restore this code when support is added.
   // suiteEvaluates: resolveInitialEvaluates(sourceCollection, providers),
   suiteEvaluates: resolveInitialEvaluates(),
-  suiteThreshold: sourceCollection.pass_criteria
-    ? normalizeThreshold(sourceCollection.pass_criteria.threshold)
-    : DEFAULT_SUITE_THRESHOLD,
   benchmarks: buildInitialBenchmarks(sourceCollection, providers),
 });
 
@@ -644,7 +633,6 @@ type EditableCollectionRequest = {
   modalities?: string[];
   industries?: string[];
   evaluation_targets?: string[];
-  pass_criteria?: { threshold: number };
   benchmarks?: CollectionBenchmark[];
 };
 
@@ -667,17 +655,10 @@ export const buildCollectionPatchOperations = (
       // value: request.evaluation_targets ?? [],
       value: [...MODEL_EVALUATION_TARGETS],
     },
-    {
-      op: 'add',
-      // eslint-disable-next-line camelcase
-      path: '/pass_criteria',
-      // eslint-disable-next-line camelcase
-      value: request.pass_criteria ?? { threshold: 0 },
-    },
   ];
 
   if (request.benchmarks !== undefined) {
-    operations.push({ op: 'add', path: '/benchmarks', value: request.benchmarks });
+    operations.push({ op: 'replace', path: '/benchmarks', value: request.benchmarks });
   }
 
   return operations;
@@ -693,6 +674,8 @@ export function useCopySuiteForm({
   onSaveAndRunRequest,
   cancelRoute,
 }: UseCopySuiteFormParams) {
+  const { trackEvalHubEvent } = useEvalHubTracking();
+
   const navigate = useNavigate();
   const notification = useNotification();
   const { refresh: refreshCollections } = useCollectionsContext();
@@ -717,13 +700,17 @@ export function useCopySuiteForm({
       ),
     [mode, sourceCollection?.name, requiredParameterKeys],
   );
+  const settingsValidationSchema = React.useMemo(
+    () => getCopySuiteSettingsSchema(mode === 'copy' ? sourceCollection?.name : undefined),
+    [mode, sourceCollection?.name],
+  );
 
   const form = useForm<CopySuiteFormValues>({
     mode: 'onChange',
     resolver: zodResolver(validationSchema),
     defaultValues: copySuiteDefaultValues,
   });
-  const { isValid: isFormValid } = form.formState;
+  const { isValid: isFormValid, isDirty } = form.formState;
 
   const initializedRef = React.useRef(false);
   const initialBenchmarksRef = React.useRef<CopySuiteBenchmark[]>([]);
@@ -750,7 +737,6 @@ export function useCopySuiteForm({
     suiteModalities,
     suiteIndustries,
     suiteEvaluates,
-    suiteThreshold,
     benchmarks,
   ] = useWatch({
     control: form.control,
@@ -762,7 +748,6 @@ export function useCopySuiteForm({
       'suiteModalities',
       'suiteIndustries',
       'suiteEvaluates',
-      'suiteThreshold',
       'benchmarks',
     ],
   });
@@ -787,11 +772,13 @@ export function useCopySuiteForm({
   );
 
   const setSuiteName = React.useCallback(
-    (value: string) => form.setValue('suiteName', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('suiteName', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setSuiteDescription = React.useCallback(
-    (value: string) => form.setValue('suiteDescription', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('suiteDescription', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   // TEMP: Keep model-only behavior until EvalHub supports more evaluation_targets; restore this code when support is added.
@@ -810,11 +797,6 @@ export function useCopySuiteForm({
     },
     [form],
   );
-  const handleSuiteThresholdChange = React.useCallback(
-    (value: number) => form.setValue('suiteThreshold', value, { shouldValidate: true }),
-    [form],
-  );
-
   const updateBenchmark = React.useCallback(
     (index: number, field: keyof CopySuiteBenchmark, value: unknown) => {
       const currentBenchmarks = form.getValues('benchmarks');
@@ -833,12 +815,12 @@ export function useCopySuiteForm({
             updatedBenchmark.threshold = providerBenchmark?.pass_criteria
               ? getThresholdInputValue(providerBenchmark.pass_criteria.threshold, value)
               : isPercentageMetric(value)
-                ? DEFAULT_SUITE_THRESHOLD
+                ? DEFAULT_BENCHMARK_THRESHOLD
                 : 0;
           }
           return updatedBenchmark;
         }),
-        { shouldValidate: true },
+        { shouldDirty: true, shouldValidate: true },
       );
     },
     [form, providers],
@@ -847,6 +829,9 @@ export function useCopySuiteForm({
   const applyBenchmarkSelection = React.useCallback(
     (selectedKeys: string[]) => {
       if (selectedKeys.length === 0) {
+        if (form.getValues('benchmarks').length > 0) {
+          form.setValue('benchmarks', [], { shouldDirty: true, shouldValidate: true });
+        }
         return;
       }
 
@@ -874,10 +859,12 @@ export function useCopySuiteForm({
         .filter((benchmark): benchmark is CopySuiteBenchmark => benchmark !== undefined);
 
       if (nextBenchmarks.length === 0) {
+        form.setValue('benchmarks', [], { shouldDirty: true, shouldValidate: true });
         return;
       }
 
       form.setValue('benchmarks', rebalanceWeights(sortBenchmarksByName(nextBenchmarks)), {
+        shouldDirty: true,
         shouldValidate: true,
       });
     },
@@ -893,15 +880,13 @@ export function useCopySuiteForm({
         currentBenchmarks.map((b, i) =>
           i < normalizedWeights.length ? { ...b, weight: normalizedWeights[i] } : b,
         ),
-        { shouldValidate: true },
+        { shouldDirty: true, shouldValidate: true },
       );
     },
     [form],
   );
 
-  const isSettingsValid =
-    suiteName.trim() !== '' &&
-    !isSameAsSourceCollectionName(suiteName, mode === 'copy' ? sourceCollection?.name : undefined);
+  const isSettingsValid = settingsValidationSchema.safeParse({ suiteName, suiteDomains }).success;
 
   const isValid = isSettingsValid && benchmarks.length > 0 && isFormValid;
 
@@ -948,11 +933,15 @@ export function useCopySuiteForm({
       // eslint-disable-next-line camelcase
       evaluation_targets: [...MODEL_EVALUATION_TARGETS],
       custom: buildCustomMetadata(sourceCollection?.custom),
-      // eslint-disable-next-line camelcase
-      pass_criteria: { threshold: values.suiteThreshold / 100 },
+      ...(mode === 'copy' && sourceCollection?.pass_criteria !== undefined
+        ? {
+            // eslint-disable-next-line camelcase
+            pass_criteria: sourceCollection.pass_criteria,
+          }
+        : {}),
       benchmarks: normalizedBenchmarks,
     };
-  }, [form, sourceCollection]);
+  }, [form, mode, sourceCollection]);
 
   const buildCreateRequest = React.useCallback(
     (): CreateCollectionRequest => ({
@@ -982,7 +971,7 @@ export function useCopySuiteForm({
 
   const getPendingCollection = React.useCallback((): Collection | undefined => {
     const values = form.getValues();
-    return buildPendingCollection({
+    const pending = buildPendingCollection({
       sourceCollection,
       suiteName: values.suiteName,
       suiteDescription: values.suiteDescription,
@@ -991,10 +980,19 @@ export function useCopySuiteForm({
       suiteModalities: values.suiteModalities,
       suiteIndustries: values.suiteIndustries,
       suiteEvaluates: values.suiteEvaluates,
-      suiteThreshold: values.suiteThreshold,
       benchmarks: values.benchmarks,
     });
-  }, [sourceCollection, form]);
+    if (!isEditMode || !sourceCollection) {
+      return pending;
+    }
+    const patchedBenchmarks = buildEditBenchmarksPatch({
+      sourceCollection,
+      initialBenchmarks: initialBenchmarksRef.current,
+      currentBenchmarks: values.benchmarks,
+      requestBenchmarks: pending.benchmarks ?? [],
+    });
+    return { ...pending, benchmarks: patchedBenchmarks ?? sourceCollection.benchmarks };
+  }, [sourceCollection, form, isEditMode]);
 
   // Curated gallery collections are system collections with curation_order > 0; clones reset it to 0.
   const isSourceCollectionCurated =
@@ -1023,7 +1021,7 @@ export function useCopySuiteForm({
         { collectionType: 'custom' },
       );
     },
-    [isCreateMode, isEditMode, isSourceCollectionCurated, sourceCollection],
+    [trackEvalHubEvent, isCreateMode, isEditMode, isSourceCollectionCurated, sourceCollection],
   );
 
   const cloneCollectionForRun = React.useCallback(
@@ -1112,6 +1110,7 @@ export function useCopySuiteForm({
       }
     },
     [
+      trackEvalHubEvent,
       sourceCollection,
       namespace,
       form,
@@ -1196,6 +1195,7 @@ export function useCopySuiteForm({
       }
     },
     [
+      trackEvalHubEvent,
       isCreateMode,
       namespace,
       form,
@@ -1267,7 +1267,7 @@ export function useCopySuiteForm({
           : `"${savedCollection.name}" has been added to your collections.`,
       );
       refreshCollections();
-      navigate(evaluationBenchmarkSuitesRoute(namespace));
+      navigate(evaluationEvaluateRoute(namespace));
     } catch (e) {
       if (controller && !controller.signal.aborted) {
         const message = e instanceof Error ? e.message : 'An unknown error occurred.';
@@ -1313,6 +1313,7 @@ export function useCopySuiteForm({
 
   return {
     form,
+    isDirty,
     suiteName,
     setSuiteName,
     suiteDescription,
@@ -1323,8 +1324,6 @@ export function useCopySuiteForm({
     suiteIndustries,
     suiteEvaluates,
     setSuiteEvaluates,
-    suiteThreshold,
-    handleSuiteThresholdChange,
     benchmarks,
     selectedBenchmarkKeys,
     totalWeight,

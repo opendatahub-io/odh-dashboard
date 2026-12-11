@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React, { act } from 'react';
 import { useCreateSecretMutation } from '@odh-dashboard/autox-core/ui/hooks';
 import MaaSConnectionModal from '~/app/components/common/MaaSConnectionModal';
@@ -35,18 +35,22 @@ describe('MaaSConnectionModal', () => {
   it('should render MaaS fields', () => {
     renderModal();
 
-    expect(screen.getByRole('heading', { name: 'Add MaaS connection' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add a MaaS connection' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Provide credentials for accessing an external Models as a Service (MaaS) server. The generation and embedding models registered in the MaaS server will be considered when generating RAG patterns.',
+        'Connect to a Model-as-a-Service endpoint. Models available through this connection will appear in the model list.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByTestId('maas-connection-name')).toBeInTheDocument();
     expect(screen.getByTestId('maas-connection-base-url')).toBeInTheDocument();
     expect(screen.getByTestId('maas-connection-api-key')).toBeInTheDocument();
     expect(screen.getByText('Connection name')).toBeInTheDocument();
-    expect(screen.getByText('Base URL')).toBeInTheDocument();
+    expect(screen.getByText('Endpoint URL')).toBeInTheDocument();
     expect(screen.getByText('API key')).toBeInTheDocument();
+    expect(
+      screen.getByText('Use a name you will recognize when selecting model access.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('API key used to access this endpoint.')).toBeInTheDocument();
   });
 
   it('should require the base URL and API key', async () => {
@@ -70,7 +74,57 @@ describe('MaaSConnectionModal', () => {
       });
     });
     expect(addButton).toBeEnabled();
-    expect(screen.getByText('The base URL of the MaaS connection.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Enter the HTTPS MaaS gateway origin without /maas-api.'),
+    ).toBeInTheDocument();
+  });
+
+  it.each(['https://maas.example.com/maas-api', 'https://maas.example.com/maas-api/'])(
+    'should reject a MaaS management path in the endpoint URL: %s',
+    async (baseUrl) => {
+      renderModal();
+
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('maas-connection-name'), {
+          target: { value: 'MaaS connection' },
+        });
+        fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
+          target: { value: baseUrl },
+        });
+        fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
+          target: { value: 'test-key' },
+        });
+        fireEvent.blur(screen.getByTestId('maas-connection-base-url'));
+      });
+
+      expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
+      expect(
+        screen.getByText('Enter the HTTPS MaaS gateway origin without /maas-api.'),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    'https://maas.example.com/?region=west',
+    'https://maas.example.com/#details',
+    'https://user:password@maas.example.com',
+  ])('should reject a non-origin endpoint URL: %s', async (baseUrl) => {
+    renderModal();
+
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('maas-connection-name'), {
+        target: { value: 'MaaS connection' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
+        target: { value: baseUrl },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
+        target: { value: 'test-key' },
+      });
+      fireEvent.blur(screen.getByTestId('maas-connection-base-url'));
+    });
+
+    expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
   });
 
   it('should create a MaaS Secret and submit its name', async () => {
@@ -81,7 +135,7 @@ describe('MaaSConnectionModal', () => {
         target: { value: 'MaaS connection' },
       });
       fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
-        target: { value: 'https://maas.example.com' },
+        target: { value: 'https://maas.example.com/' },
       });
       fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
         target: { value: 'test-key' },
@@ -100,6 +154,77 @@ describe('MaaSConnectionModal', () => {
     );
     expect(onSubmitMock).toHaveBeenCalledWith('maas-connection');
     expect(onCloseMock).toHaveBeenCalled();
+  });
+
+  it('should freeze connection fields while Secret creation is pending', async () => {
+    let resolveCreate: () => void = () => undefined;
+    createSecretMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveCreate = resolve;
+      }),
+    );
+    renderModal();
+
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('maas-connection-name'), {
+        target: { value: 'MaaS connection' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
+        target: { value: 'https://maas.example.com' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
+        target: { value: 'test-key' },
+      });
+      screen.getByRole('button', { name: 'Add connection' }).click();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('maas-connection-name')).toHaveAttribute('aria-readonly', 'true');
+      expect(screen.getByTestId('maas-connection-base-url')).toBeDisabled();
+      expect(screen.getByTestId('maas-connection-api-key')).toBeDisabled();
+    });
+
+    await act(async () => {
+      resolveCreate();
+    });
+  });
+
+  it('should explain how to retry selection after the Secret is created', async () => {
+    onSubmitMock.mockRejectedValueOnce(new Error('connection list refresh failed'));
+    renderModal();
+
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('maas-connection-name'), {
+        target: { value: 'MaaS connection' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-base-url'), {
+        target: { value: 'https://maas.example.com' },
+      });
+      fireEvent.change(screen.getByTestId('maas-connection-api-key'), {
+        target: { value: 'test-key' },
+      });
+      screen.getByRole('button', { name: 'Add connection' }).click();
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'The connection was added, but AutoRAG could not select it. Retry selection.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry selection' })).toBeEnabled();
+    });
+    expect(screen.getByTestId('maas-connection-base-url')).toBeDisabled();
+    expect(screen.getByTestId('maas-connection-api-key')).toBeDisabled();
+    expect(screen.getByTestId('maas-connection-name')).toHaveAttribute('aria-readonly', 'true');
+    expect(createSecretMock).toHaveBeenCalledTimes(1);
+    expect(onCloseMock).not.toHaveBeenCalled();
+
+    onSubmitMock.mockResolvedValueOnce(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry selection' }));
+    await waitFor(() => expect(onCloseMock).toHaveBeenCalledTimes(1));
+    expect(onSubmitMock).toHaveBeenNthCalledWith(2, 'maas-connection');
+    expect(createSecretMock).toHaveBeenCalledTimes(1);
   });
 
   it('should reject an invalid URL', async () => {
@@ -140,15 +265,13 @@ describe('MaaSConnectionModal', () => {
 
       expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
       expect(
-        screen.getByText(
-          'Enter a valid HTTPS URL or a local HTTP URL (for example, https://example.com or http://localhost:8080).',
-        ),
+        screen.getByText('Enter the HTTPS MaaS gateway origin without /maas-api.'),
       ).toBeInTheDocument();
     },
   );
 
   it.each(['http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080'])(
-    'should allow local HTTP URL %s',
+    'should reject local HTTP URL %s',
     async (url) => {
       renderModal();
 
@@ -164,7 +287,7 @@ describe('MaaSConnectionModal', () => {
         });
       });
 
-      expect(screen.getByRole('button', { name: 'Add connection' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
     },
   );
 });

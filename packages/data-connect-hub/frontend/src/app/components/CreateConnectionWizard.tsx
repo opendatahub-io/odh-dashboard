@@ -1,10 +1,12 @@
 import React from 'react';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { Link } from 'react-router-dom';
 import {
   ActionList,
   ActionListGroup,
   ActionListItem,
   Alert,
+  Badge,
   Button,
   Content,
   ContentVariants,
@@ -29,13 +31,16 @@ import {
   ModalFooter,
   ModalHeader,
   ModalVariant,
+  Popover,
   Select,
   SelectList,
   SelectOption,
   Spinner,
   Stack,
   StackItem,
+  TextArea,
   TextInput,
+  Tooltip,
   Wizard,
   WizardFooterWrapper,
   WizardHeader,
@@ -45,21 +50,39 @@ import {
 import { EyeIcon, EyeSlashIcon, MinusCircleIcon, PlusCircleIcon } from '@patternfly/react-icons';
 import { Tearsheet } from '@patternfly/react-component-groups';
 import DashboardModalFooter from '@odh-dashboard/ui-core/components/DashboardModalFooter';
-import { TrackingOutcome } from '@odh-dashboard/ui-core';
+import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { testCredentials } from '~/app/api/dch';
 import ConnectionTypesGallery from '~/app/components/ConnectionTypesGallery';
+import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
 import PasswordInput from '~/app/components/PasswordInput';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
+import { useConnectionNameAvailability } from '~/app/hooks/useConnectionNameAvailability';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
+import { useEmbeddedConnectionWizard } from '~/app/context/EmbeddedConnectionWizardContext';
 import { useNotification } from '~/app/hooks/useNotification';
+import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNamespaces';
+import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import { connectionDetailsRoute, projectHomeRoute } from '~/app/routes';
-import { SENSITIVE_CREDENTIAL_MASK, isSensitiveCredentialField } from '~/app/utilities/credentials';
+import { getConnectionAccessTooltip } from '~/app/utilities/connectionAccess';
+import { getConnectionNameConflictMessage } from '~/app/utilities/connectionName';
+import {
+  SENSITIVE_CREDENTIAL_MASK,
+  getCredentialEnumDisplayValue,
+  getCredentialEnumValues,
+  hasCredentialFieldValue,
+  isEnumCredentialField,
+  isSensitiveCredentialField,
+  normalizeCredentialFieldValue,
+  serializeCredentialEnumValues,
+} from '~/app/utilities/credentials';
+import type { ConnectionWizardCloseOutcome } from '~/types/embeddable-create-connection-wizard';
 import type {
   ConnectionType,
   ConnectionTypeCredentialField,
   CreateConnectionRequest,
   Connection,
   NamespaceKind,
+  UpdateConnectionRequest,
 } from '~/app/types';
 import {
   DATA_CONNECT_HUB_EVENT_NAMES,
@@ -74,10 +97,13 @@ import './CreateConnectionWizard.scss';
 
 export type CreateConnectionFormData = CreateConnectionRequest;
 
-export type CreateConnectionWizardProps = {
+/** Outcomes produced by the internal combined wizard implementation. */
+export type ConnectionWizardInternalCloseOutcome = ConnectionWizardCloseOutcome | 'updated';
+export type ConnectionWizardEditCloseOutcome = 'updated' | 'cancelled';
+
+type CreateConnectionWizardBaseProps = {
   isOpen: boolean;
   namespace: string;
-  onClose: () => void;
   onCreate?: (
     data: CreateConnectionFormData,
     selectedNamespace: string,
@@ -85,10 +111,28 @@ export type CreateConnectionWizardProps = {
   initialFormData?: Partial<CreateConnectionFormData>;
 };
 
+export type CreateConnectionWizardProps =
+  | (CreateConnectionWizardBaseProps & {
+      mode?: 'create';
+      onClose: (outcome: ConnectionWizardCloseOutcome) => void;
+      connectionId?: never;
+      onUpdate?: never;
+    })
+  | (CreateConnectionWizardBaseProps & {
+      mode: 'edit';
+      onClose: (outcome: ConnectionWizardEditCloseOutcome) => void;
+      connectionId: string;
+      onUpdate: (
+        data: UpdateConnectionRequest,
+        selectedNamespace: string,
+        connectionId: string,
+      ) => Connection | void | Promise<Connection | void>;
+    });
+
 const INITIAL_FORM_DATA: CreateConnectionFormData = {
   name: '',
   data_connection_type_id: '',
-  format: 'tabular',
+  format: 'tabular', // TODO [ Gustavo + Matthew ] Needs to support binary. We will need to get this from the API that informs the UI on the input fields
   credentials: {
     secret: '',
     properties: {},
@@ -118,10 +162,32 @@ const K8S_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const isValidConnectionName = (name: string): boolean =>
   name.length > 0 && name.length <= K8S_NAME_MAX_LENGTH && K8S_NAME_PATTERN.test(name);
 
-const hasCredentialValue = (value?: string): boolean => Boolean(value?.trim());
+const getConnectionTypeDefaults = (
+  connectionType?: ConnectionTypeInstance,
+): Record<string, string> =>
+  Object.fromEntries(
+    (connectionType?.resource.credentials_fields ?? [])
+      .filter((field) => field.default_value !== undefined)
+      .map((field) => [field.name, normalizeCredentialFieldValue(field, field.default_value)]),
+  );
+
+const normalizeCredentialProperties = (
+  connectionType: ConnectionTypeInstance | undefined,
+  properties: Record<string, string>,
+): Record<string, string> => {
+  const fields = new Map(
+    (connectionType?.resource.credentials_fields ?? []).map((field) => [field.name, field]),
+  );
+  return Object.fromEntries(
+    Object.entries(properties).map(([name, value]) => {
+      const field = fields.get(name);
+      return [name, field ? normalizeCredentialFieldValue(field, value) : value];
+    }),
+  );
+};
 
 type ConnectionTypeStepProps = {
-  connectionTypes: ConnectionType[];
+  connectionTypes: ConnectionTypeInstance[];
   selectedConnectionTypeId: string;
   connectionTypesLoaded: boolean;
   connectionTypesError?: Error;
@@ -161,14 +227,21 @@ type ConnectionDetailsStepProps = {
   namespaces: NamespaceKind[];
   selectedNamespace: string;
   connectionName: string;
+  description: string;
+  hasNameConflict: boolean;
   properties: PropertyRow[];
   propertyErrors: Record<number, string>;
   touchedProperties: Set<number>;
   namespacesLoaded: boolean;
   namespacesError?: Error;
+  isNamespaceSelectable: boolean;
+  nameConflictMessage?: string;
   connectionTypeWarning?: { connectionTypeName: string; namespace: string };
+  unavailableConnectionTypeId?: string;
   onNamespaceChange: (namespace: string) => void;
   onConnectionNameChange: (name: string) => void;
+  onDescriptionChange: (description: string) => void;
+  onDescriptionBlur: () => void;
   onPropertyAdd: () => void;
   onPropertyChange: (id: number, field: 'key' | 'value', value: string) => void;
   onPropertyBlur: (id: number) => void;
@@ -179,14 +252,21 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
   namespaces,
   selectedNamespace,
   connectionName,
+  description,
+  hasNameConflict,
   properties,
   propertyErrors,
   touchedProperties,
   namespacesLoaded,
   namespacesError,
+  isNamespaceSelectable,
+  nameConflictMessage,
   connectionTypeWarning,
+  unavailableConnectionTypeId,
   onNamespaceChange,
   onConnectionNameChange,
+  onDescriptionChange,
+  onDescriptionBlur,
   onPropertyAdd,
   onPropertyChange,
   onPropertyBlur,
@@ -195,6 +275,24 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
   const [isNamespaceSelectOpen, setIsNamespaceSelectOpen] = React.useState(false);
   const { goToStepById } = useWizardContext();
   const hasInvalidName = connectionName.length > 0 && !isValidConnectionName(connectionName);
+  const hasNameError = hasInvalidName || hasNameConflict;
+
+  if (unavailableConnectionTypeId) {
+    return (
+      <Form className="dch-connection-wizard-step-form">
+        <StepHeader title="Details" />
+        <Alert
+          variant="danger"
+          isInline
+          title="Connection type not available"
+          data-testid="connection-type-unavailable-alert"
+        >
+          This connection cannot be edited because its connection type is not available in this
+          project. Contact your administrator if this is unexpected.
+        </Alert>
+      </Form>
+    );
+  }
 
   return (
     <Form className="dch-connection-wizard-step-form">
@@ -225,38 +323,67 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
               Select a different type or switch back to that project.
             </Alert>
           ) : null}
-          <FormGroup label="Project" isRequired fieldId="connection-project">
-            <Select
-              isOpen={isNamespaceSelectOpen}
-              maxMenuHeight="12.5rem"
-              isScrollable
-              selected={selectedNamespace}
-              onSelect={(_event, selection) => {
-                onNamespaceChange(String(selection));
-                setIsNamespaceSelectOpen(false);
-              }}
-              onOpenChange={setIsNamespaceSelectOpen}
-              toggle={(toggleRef) => (
-                <MenuToggle
-                  ref={toggleRef}
-                  onClick={() => setIsNamespaceSelectOpen((open) => !open)}
-                  isExpanded={isNamespaceSelectOpen}
-                  isFullWidth
-                  data-testid="connection-project-select"
-                >
-                  {namespaces.find((item) => item.name === selectedNamespace)?.displayName ??
-                    selectedNamespace}
-                </MenuToggle>
-              )}
-            >
-              <SelectList>
-                {namespaces.map((project) => (
-                  <SelectOption key={project.name} value={project.name}>
-                    {project.displayName ?? project.name}
-                  </SelectOption>
-                ))}
-              </SelectList>
-            </Select>
+          <FormGroup
+            label="Project"
+            isRequired={isNamespaceSelectable}
+            fieldId="connection-project"
+          >
+            {isNamespaceSelectable ? (
+              <Flex alignItems={{ default: 'alignItemsCenter' }}>
+                <FlexItem grow={{ default: 'grow' }}>
+                  <Select
+                    isOpen={isNamespaceSelectOpen}
+                    maxMenuHeight="12.5rem"
+                    isScrollable
+                    selected={selectedNamespace}
+                    onSelect={(_event, selection) => {
+                      onNamespaceChange(String(selection));
+                      setIsNamespaceSelectOpen(false);
+                    }}
+                    onOpenChange={setIsNamespaceSelectOpen}
+                    toggle={(toggleRef) => (
+                      <MenuToggle
+                        ref={toggleRef}
+                        onClick={() => setIsNamespaceSelectOpen((open) => !open)}
+                        isExpanded={isNamespaceSelectOpen}
+                        isFullWidth
+                        data-testid="connection-project-select"
+                      >
+                        {namespaces.find((item) => item.name === selectedNamespace)?.displayName ??
+                          selectedNamespace}
+                      </MenuToggle>
+                    )}
+                  >
+                    <SelectList>
+                      {namespaces.map((project) => (
+                        <SelectOption key={project.name} value={project.name}>
+                          {project.displayName ?? project.name}
+                        </SelectOption>
+                      ))}
+                    </SelectList>
+                  </Select>
+                </FlexItem>
+                <FlexItem>
+                  <Popover
+                    aria-label="Project list permissions"
+                    bodyContent="This list includes only projects in which you have permission to create connections and read connection types. To request changes to your permissions, contact your administrator."
+                  >
+                    <Button
+                      variant="link"
+                      isInline
+                      data-testid="connection-project-access-popover-link"
+                    >
+                      Not seeing what you're looking for?
+                    </Button>
+                  </Popover>
+                </FlexItem>
+              </Flex>
+            ) : (
+              <Content component={ContentVariants.p} data-testid="connection-project-value">
+                {namespaces.find((item) => item.name === selectedNamespace)?.displayName ??
+                  selectedNamespace}
+              </Content>
+            )}
           </FormGroup>
           <FormGroup label="Connection name" isRequired fieldId="connection-name">
             <TextInput
@@ -264,19 +391,30 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
               id="connection-name"
               value={connectionName}
               onChange={(_event, value) => onConnectionNameChange(value)}
-              validated={hasInvalidName ? 'error' : 'default'}
+              validated={hasNameError ? 'error' : 'default'}
               data-testid="connection-name-input"
             />
-            {hasInvalidName ? (
+            {hasNameError ? (
               <FormHelperText>
                 <HelperText>
                   <HelperTextItem variant="error">
-                    Use lowercase letters, numbers, and hyphens. Start and end with a letter or
-                    number, and use no more than 63 characters.
+                    {hasNameConflict
+                      ? nameConflictMessage
+                      : 'Use lowercase letters, numbers, and hyphens. Start and end with a letter or number, and use no more than 63 characters.'}
                   </HelperTextItem>
                 </HelperText>
               </FormHelperText>
             ) : null}
+          </FormGroup>
+          <FormGroup label="Description" fieldId="connection-description">
+            <TextArea
+              id="connection-description"
+              value={description}
+              onChange={(_event, value) => onDescriptionChange(value)}
+              onBlur={onDescriptionBlur}
+              resizeOrientation="vertical"
+              data-testid="connection-description-input"
+            />
           </FormGroup>
           <FormGroup label="Key-value pairs" fieldId="properties">
             <KeyValueInput
@@ -303,18 +441,35 @@ type CredentialFieldProps = {
 
 const CredentialField: React.FC<CredentialFieldProps> = ({ field, value, onChange }) => {
   const [isOpen, setIsOpen] = React.useState(false);
-  const hasOptions = Boolean(field.enum_values?.length);
+  const isEnum = isEnumCredentialField(field);
   const isSensitive = isSensitiveCredentialField(field);
+  const isMultiEnum = isEnum && field.multiple === true;
+  const selectedEnumValues = isEnum ? getCredentialEnumValues(field, value) : [];
+  const selectedEnumLabels = selectedEnumValues.map(
+    (selectedValue) =>
+      field.enum_values?.find((option) => option.value === selectedValue)?.label ?? selectedValue,
+  );
+  const selectPrompt = `Select ${field.label.toLocaleLowerCase()}`;
+  const toggleLabel = isMultiEnum ? selectPrompt : (selectedEnumLabels[0] ?? selectPrompt);
 
   return (
     <FormGroup label={field.label} isRequired={field.required} fieldId={`credential-${field.name}`}>
-      {hasOptions ? (
+      {isEnum ? (
         <Select
+          role={isMultiEnum ? 'menu' : 'listbox'}
           isOpen={isOpen}
-          selected={value}
+          shouldFocusToggleOnSelect={!isMultiEnum}
           onSelect={(_event, selection) => {
-            onChange(String(selection));
-            setIsOpen(false);
+            const selectedValue = String(selection);
+            const nextValues = selectedEnumValues.includes(selectedValue)
+              ? selectedEnumValues.filter((currentValue) => currentValue !== selectedValue)
+              : isMultiEnum
+                ? [...selectedEnumValues, selectedValue]
+                : [selectedValue];
+            onChange(serializeCredentialEnumValues(nextValues));
+            if (!isMultiEnum) {
+              setIsOpen(false);
+            }
           }}
           onOpenChange={setIsOpen}
           toggle={(toggleRef) => (
@@ -325,14 +480,21 @@ const CredentialField: React.FC<CredentialFieldProps> = ({ field, value, onChang
               isFullWidth
               data-testid={`credential-${field.name}`}
             >
-              {field.enum_values?.find((option) => option.value === value)?.label ??
-                `Select ${field.label}`}
+              {toggleLabel}
+              {isMultiEnum ? (
+                <Badge className="pf-v6-u-ml-xs">{selectedEnumValues.length} selected</Badge>
+              ) : null}
             </MenuToggle>
           )}
         >
-          <SelectList>
+          <SelectList isAriaMultiselectable={isMultiEnum}>
             {field.enum_values?.map((option) => (
-              <SelectOption key={option.value} value={option.value}>
+              <SelectOption
+                key={option.value}
+                value={option.value}
+                hasCheckbox={isMultiEnum}
+                isSelected={selectedEnumValues.includes(option.value)}
+              >
                 {option.label}
               </SelectOption>
             ))}
@@ -367,6 +529,8 @@ const CredentialField: React.FC<CredentialFieldProps> = ({ field, value, onChang
 
 type ConfigurationStepProps = {
   connectionType?: ConnectionType;
+  canVerifyConnection: boolean;
+  verifyAccessLoaded: boolean;
   credentials: Record<string, string>;
   onCredentialChange: (name: string, value: string) => void;
   onVerify: () => void;
@@ -379,17 +543,45 @@ type VerificationSectionProps = Omit<ConfigurationStepProps, 'onCredentialChange
 
 const VerifyConnectionSection: React.FC<VerificationSectionProps> = ({
   connectionType,
+  canVerifyConnection,
+  verifyAccessLoaded,
   credentials,
   onVerify,
   isVerifying,
   isVerified,
   verificationError,
 }) => {
-  if (!connectionType?.status?.flight_ready) {
+  const { enableCredentialVerification } = useEmbeddedConnectionWizard();
+
+  if (!enableCredentialVerification || !connectionType?.status?.flight_ready) {
     return null;
   }
 
   const fields = connectionType?.resource.credentials_fields ?? [];
+  const isVerifyAccessDisabled = !canVerifyConnection || !verifyAccessLoaded;
+  const hasRequiredCredentialValues = fields.every(
+    (field) => !field.required || hasCredentialFieldValue(field, credentials[field.name]),
+  );
+  const isVerifyDisabled = isVerifyAccessDisabled || isVerifying || !hasRequiredCredentialValues;
+  const verifyTooltipContent = isVerifyAccessDisabled
+    ? verifyAccessLoaded
+      ? getConnectionAccessTooltip('create')
+      : 'Checking access...'
+    : isVerifying
+      ? 'Verifying connection...'
+      : 'Enter all required credentials before verifying.';
+  const verifyButton = (
+    <Button
+      variant="tertiary"
+      onClick={onVerify}
+      isLoading={isVerifying}
+      isAriaDisabled={isVerifyDisabled}
+      className="pf-v6-u-mb-md"
+      data-testid="verify-connection-button"
+    >
+      Verify
+    </Button>
+  );
 
   return (
     <div className="pf-v6-u-mt-xl">
@@ -397,19 +589,11 @@ const VerifyConnectionSection: React.FC<VerificationSectionProps> = ({
       <Content component={ContentVariants.p}>
         Verify that the credentials are accurate and the endpoint can be reached.
       </Content>
-      <Button
-        variant="tertiary"
-        onClick={onVerify}
-        isLoading={isVerifying}
-        isDisabled={
-          isVerifying ||
-          fields.some((field) => field.required && !hasCredentialValue(credentials[field.name]))
-        }
-        className="pf-v6-u-mb-md"
-        data-testid="verify-connection-button"
-      >
-        Verify
-      </Button>
+      {isVerifyDisabled ? (
+        <Tooltip content={verifyTooltipContent}>{verifyButton}</Tooltip>
+      ) : (
+        verifyButton
+      )}
       {isVerified ? <Alert variant="success" isInline title="Connection verified" /> : null}
       {verificationError ? (
         <Alert variant="danger" isInline title="Connection verification failed">
@@ -440,7 +624,7 @@ const ConfigurationStep: React.FC<ConfigurationStepProps> = (props) => {
         <CredentialField
           key={field.name}
           field={field}
-          value={credentials[field.name] ?? field.default_value ?? ''}
+          value={credentials[field.name] ?? ''}
           onChange={(value) => onCredentialChange(field.name, value)}
         />
       ))}
@@ -451,6 +635,7 @@ const ConfigurationStep: React.FC<ConfigurationStepProps> = (props) => {
 
 type ReviewStepProps = {
   name: string;
+  description?: string | null;
   namespace: string;
   connectionType?: ConnectionType;
   credentials: Record<string, string>;
@@ -463,7 +648,12 @@ const ReviewCredentialValue: React.FC<{
 }> = ({ field, value }) => {
   const [isVisible, setIsVisible] = React.useState(false);
   const isSensitive = isSensitiveCredentialField(field);
-  const displayValue = value?.trim() ? value : '-';
+  const isEnum = isEnumCredentialField(field);
+  const displayValue = isEnum
+    ? (getCredentialEnumDisplayValue(field, value) ?? '-')
+    : value?.trim()
+      ? value
+      : '-';
   const isHidden = isSensitive && !isVisible && displayValue !== '-';
 
   return (
@@ -505,13 +695,14 @@ const ReviewCredentialValue: React.FC<{
 
 const ReviewStep: React.FC<ReviewStepProps> = ({
   name,
+  description,
   namespace,
   connectionType,
   credentials,
   properties,
 }) => {
   const fields = connectionType?.resource.credentials_fields ?? [];
-  const valueOrDash = (value?: string): string => (value?.trim() ? value : '-');
+  const valueOrDash = (value?: string | null): string => (value?.trim() ? value : '-');
 
   return (
     <Grid hasGutter>
@@ -527,15 +718,25 @@ const ReviewStep: React.FC<ReviewStepProps> = ({
       >
         <DescriptionListGroup>
           <DescriptionListTerm>Connection name</DescriptionListTerm>
-          <DescriptionListDescription>{valueOrDash(name)}</DescriptionListDescription>
+          <DescriptionListDescription data-testid="review-connection-name">
+            {valueOrDash(name)}
+          </DescriptionListDescription>
+        </DescriptionListGroup>
+        <DescriptionListGroup>
+          <DescriptionListTerm>Description</DescriptionListTerm>
+          <DescriptionListDescription style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {valueOrDash(description)}
+          </DescriptionListDescription>
         </DescriptionListGroup>
         <DescriptionListGroup>
           <DescriptionListTerm>Project</DescriptionListTerm>
-          <DescriptionListDescription>{valueOrDash(namespace)}</DescriptionListDescription>
+          <DescriptionListDescription data-testid="review-project">
+            {valueOrDash(namespace)}
+          </DescriptionListDescription>
         </DescriptionListGroup>
         <DescriptionListGroup>
           <DescriptionListTerm>Connection type</DescriptionListTerm>
-          <DescriptionListDescription>
+          <DescriptionListDescription data-testid="review-connection-type">
             {valueOrDash(connectionType?.resource.name)}
             {connectionType && !connectionType.metadata.tenant_id ? (
               <Label variant="outline" color="grey" isCompact className="pf-v6-u-ml-sm">
@@ -547,11 +748,8 @@ const ReviewStep: React.FC<ReviewStepProps> = ({
         {fields.map((field) => (
           <DescriptionListGroup key={field.name}>
             <DescriptionListTerm>{field.label}</DescriptionListTerm>
-            <DescriptionListDescription>
-              <ReviewCredentialValue
-                field={field}
-                value={credentials[field.name] ?? field.default_value}
-              />
+            <DescriptionListDescription data-testid={`review-credential-${field.name}`}>
+              <ReviewCredentialValue field={field} value={credentials[field.name]} />
             </DescriptionListDescription>
           </DescriptionListGroup>
         ))}
@@ -581,6 +779,20 @@ type PropertyRow = { id: number; key: string; value: string };
 const createPropertyRows = (properties: Record<string, string>): PropertyRow[] =>
   Object.entries(properties).map(([key, value], index) => ({ id: index + 1, key, value }));
 
+export const arePropertyRowsEqual = (curr: PropertyRow[], orig: PropertyRow[]): boolean => {
+  if (curr.length !== orig.length) {
+    return false;
+  }
+  // Keys are trimmed when building the request and when validating duplicates,
+  // so compare trimmed keys here too. Otherwise whitespace-only key changes mark
+  // the form dirty and enable a no-op save.
+  const toComparable = (rows: PropertyRow[]) =>
+    rows.map((row) => `${row.key.trim()}\u0000${row.value}`).sort();
+  const currRows = toComparable(curr);
+  const origRows = toComparable(orig);
+  return currRows.every((row, index) => row === origRows[index]);
+};
+
 const arePropertyValuesEqual = (curr: Record<string, string>, orig: Record<string, string>) =>
   Object.keys(curr).length === Object.keys(orig).length &&
   Object.entries(curr).every(([key, value]) => orig[key] === value);
@@ -590,6 +802,7 @@ const isConnectionFormDataEqual = (
   orig: CreateConnectionFormData,
 ) =>
   curr.name === orig.name &&
+  (curr.description ?? '') === (orig.description ?? '') &&
   curr.data_connection_type_id === orig.data_connection_type_id &&
   curr.format === orig.format &&
   curr.credentials.secret === orig.credentials.secret &&
@@ -714,7 +927,13 @@ const KeyValueInput: React.FC<KeyValueInputProps> = ({
           </Grid>
         );
       })}
-      <Button variant="link" isInline icon={<PlusCircleIcon />} onClick={onAdd}>
+      <Button
+        variant="link"
+        isInline
+        icon={<PlusCircleIcon />}
+        onClick={onAdd}
+        data-testid="add-connection-property-button"
+      >
         Add key-value pair
       </Button>
     </StackItem>
@@ -722,34 +941,41 @@ const KeyValueInput: React.FC<KeyValueInputProps> = ({
 );
 
 type CreateConnectionWizardFooterProps = {
-  onCreate: () => void;
+  onSubmit: () => void;
   onCancel: () => void;
-  isCreating: boolean;
+  isSubmitting: boolean;
   hasSelectedConnectionType: boolean;
   hasValidDetails: boolean;
   hasValidConfiguration: boolean;
+  hasChanges: boolean;
+  submitLabel: string;
+  submitTestId: string;
 };
 
 const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> = ({
-  onCreate,
+  onSubmit,
   onCancel,
-  isCreating,
+  isSubmitting,
   hasSelectedConnectionType,
   hasValidDetails,
   hasValidConfiguration,
+  hasChanges,
+  submitLabel,
+  submitTestId,
 }) => {
   const { activeStep, steps, goToNextStep, goToPrevStep } = useWizardContext();
-  const isFirstStep = activeStep.index === 1;
+  const firstVisibleStep = steps.find((step) => !step.isHidden);
+  const isFirstStep = activeStep.index === firstVisibleStep?.index;
   const isLastStep = activeStep.index === steps.length;
   const isNextDisabled = (() => {
-    switch (activeStep.index) {
-      case 1:
+    switch (activeStep.id) {
+      case 'connection-type-step':
         return !hasSelectedConnectionType;
-      case 2:
+      case 'connection-details-step':
         return !hasValidDetails;
-      case 3:
+      case 'configuration-step':
         return !hasValidConfiguration;
-      case 4:
+      case 'review-step':
         return true;
       default:
         return true;
@@ -764,7 +990,8 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
             <Button
               variant="secondary"
               onClick={goToPrevStep}
-              isDisabled={isFirstStep || isCreating}
+              isDisabled={isFirstStep || isSubmitting}
+              data-testid="connection-wizard-back"
             >
               Back
             </Button>
@@ -773,18 +1000,19 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
             {isLastStep ? (
               <Button
                 variant="primary"
-                onClick={onCreate}
-                isLoading={isCreating}
-                isDisabled={isCreating || !hasValidConfiguration}
-                data-testid="create-connection-submit"
+                onClick={onSubmit}
+                isLoading={isSubmitting}
+                isDisabled={isSubmitting || !hasValidConfiguration || !hasChanges}
+                data-testid={submitTestId}
               >
-                Create connection
+                {submitLabel}
               </Button>
             ) : (
               <Button
                 variant="primary"
                 onClick={goToNextStep}
-                isDisabled={isCreating || isNextDisabled}
+                isDisabled={isSubmitting || isNextDisabled}
+                data-testid="connection-wizard-next"
               >
                 Next
               </Button>
@@ -796,7 +1024,7 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
             <Button
               variant="link"
               onClick={onCancel}
-              isDisabled={isCreating}
+              isDisabled={isSubmitting}
               data-testid="cancel-connection-wizard-button"
             >
               Cancel
@@ -808,13 +1036,21 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
   );
 };
 
-const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
-  isOpen,
-  namespace,
-  onClose,
-  onCreate,
-  initialFormData: propInitialFormData,
-}) => {
+const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = (props) => {
+  const { isOpen, namespace, onCreate, initialFormData: propInitialFormData } = props;
+  const mode = props.mode ?? 'create';
+  const connectionId = props.mode === 'edit' ? props.connectionId : undefined;
+  const onUpdate = props.mode === 'edit' ? props.onUpdate : undefined;
+  const onClose = props.onClose as (outcome: ConnectionWizardInternalCloseOutcome) => void;
+  const isEditing = mode === 'edit';
+  const trackEvent = useTrackEvent();
+  const {
+    isEmbedded,
+    isNamespaceSelectable,
+    enableCredentialVerification,
+    tearsheetStackLevel,
+    connectionTypeProviders,
+  } = useEmbeddedConnectionWizard();
   let initialFormData = INITIAL_FORM_DATA;
   if (propInitialFormData) {
     initialFormData = { ...initialFormData, ...propInitialFormData };
@@ -825,7 +1061,9 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const [activeStepIndex, setActiveStepIndex] = React.useState(1);
   const [isOpenSessionReady, setIsOpenSessionReady] = React.useState(false);
   const [selectedNamespace, setSelectedNamespace] = React.useState(namespace);
-  const [isCreating, setIsCreating] = React.useState(false);
+  const [baselineFormData, setBaselineFormData] =
+    React.useState<CreateConnectionFormData>(initialFormData);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isDiscardModalOpen, setIsDiscardModalOpen] = React.useState(false);
   const [discardModalCancelMethod, setDiscardModalCancelMethod] =
     React.useState<DataConnectHubCancelMethod>('cancel_button');
@@ -845,72 +1083,108 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const verificationRequestRef = React.useRef(0);
   const verificationAbortRef = React.useRef<AbortController>();
   const wasOpenRef = React.useRef(false);
+  const openSessionRef = React.useRef(0);
   const lastTrackedConnectionTypeIdRef = React.useRef<string>();
-  const [connectionTypes, connectionTypesLoaded, connectionTypesError] = useConnectionTypes(
+  const hasNotifiedNameAvailabilityFailureRef = React.useRef(false);
+  const hasNotifiedConnectionTypesFailureRef = React.useRef(false);
+  const resendFieldsRef = React.useRef<Set<keyof UpdateConnectionRequest>>(new Set());
+  const [allConnectionTypes, connectionTypesLoaded, connectionTypesError] = useConnectionTypes(
     selectedNamespace,
     isOpen,
   );
-  const [namespaces, namespacesLoaded, namespacesError] = useNamespaces(isOpen);
-  const notification = useNotification();
-  const availableNamespaces = namespaces.some((item) => item.name === namespace)
-    ? namespaces
-    : [{ name: namespace }, ...namespaces];
-  const selectedNamespaceDisplayName = availableNamespaces.find(
-    (item) => item.name === selectedNamespace,
-  )?.displayName;
+  const connectionTypes = React.useMemo(
+    () =>
+      connectionTypeProviders
+        ? allConnectionTypes.filter((connectionType) =>
+            connectionTypeProviders.includes(connectionType.resource.provider),
+          )
+        : allConnectionTypes,
+    [allConnectionTypes, connectionTypeProviders],
+  );
+  const [namespaces, namespacesLoaded, namespacesError] = useNamespaces(
+    isOpen && isNamespaceSelectable && !isEditing,
+  );
+  const { isAllowed: canVerifyConnection, loaded: verifyAccessLoaded } = useConnectionAccess(
+    selectedNamespace,
+    'create',
+  );
+  const namespacesForAccess = React.useMemo(
+    () =>
+      isNamespaceSelectable
+        ? namespaces.some((item) => item.name === namespace)
+          ? namespaces
+          : [{ name: namespace }, ...namespaces]
+        : [{ name: namespace }],
+    [isNamespaceSelectable, namespace, namespaces],
+  );
+  const [accessibleNamespaces, accessibleNamespacesLoaded, accessibleNamespacesError] =
+    useCreateConnectionNamespaces(namespacesForAccess, isOpen && !isEditing);
+  const availableNamespaces = isEditing ? [{ name: namespace }] : accessibleNamespaces;
+  const availableNamespacesLoaded = isEditing ? true : accessibleNamespacesLoaded;
+  const availableNamespacesError = isEditing ? undefined : accessibleNamespacesError;
   const selectedConnectionType = connectionTypes.find(
     (connectionType) => connectionType.metadata.id === formData.data_connection_type_id,
   );
-  const initialConnectionType = connectionTypes.find(
-    (connectionType) => connectionType.metadata.id === initialFormData.data_connection_type_id,
-  );
   const hasConnectionType = Boolean(formData.data_connection_type_id);
   const hasConnectionTypesReady = connectionTypesLoaded && !connectionTypesError;
+  const hasSingleConnectionType = hasConnectionTypesReady && connectionTypes.length === 1;
   const hasSelectedConnectionType = hasConnectionTypesReady && Boolean(selectedConnectionType);
+  const isNameValid = isValidConnectionName(formData.name);
+  // Skip the availability check when the form name is the session baseline name
+  // (no rename in this session) or already matches the current connection name
+  // (e.g. a failed save renamed it upstream). A background refresh can change
+  // initialFormData.name while the form keeps its opening value, so comparing
+  // against the baseline avoids checking a name the user never changed.
+  const isKeepingExistingName =
+    isEditing &&
+    (formData.name === baselineFormData.name || formData.name === initialFormData.name);
+  const [nameAvailability, nameAvailabilityLoaded, nameAvailabilityError] =
+    useConnectionNameAvailability(
+      selectedNamespace,
+      formData.name,
+      isOpen && hasSelectedConnectionType && isNameValid && !isKeepingExistingName,
+      !isEditing,
+    );
+  const nameConflicts = isKeepingExistingName ? [] : (nameAvailability?.conflicts_with ?? []);
+  const hasNameConflict = nameConflicts.length > 0;
+  const nameConflictMessage = hasNameConflict
+    ? getConnectionNameConflictMessage(nameConflicts)
+    : undefined;
+  const hasResolvedNameAvailability =
+    isKeepingExistingName || nameAvailabilityLoaded || Boolean(nameAvailabilityError);
+  const notification = useNotification();
+  const selectedNamespaceDisplayName = availableNamespaces.find(
+    (item) => item.name === selectedNamespace,
+  )?.displayName;
   const defaultCredentials = React.useMemo(
-    () =>
-      Object.fromEntries(
-        (selectedConnectionType?.resource.credentials_fields ?? [])
-          .filter((field) => field.default_value !== undefined)
-          .map((field) => [field.name, field.default_value ?? '']),
-      ),
+    () => getConnectionTypeDefaults(selectedConnectionType),
     [selectedConnectionType],
   );
-  const initialDefaultCredentials = React.useMemo(
-    () =>
-      Object.fromEntries(
-        (initialConnectionType?.resource.credentials_fields ?? [])
-          .filter((field) => field.default_value !== undefined)
-          .map((field) => [field.name, field.default_value ?? '']),
-      ),
-    [initialConnectionType],
-  );
+  // Derive the baseline rows from the session baseline (baselineFormData), not the
+  // live initialFormData: a background refresh can replace the connection's
+  // properties while the wizard is open, and that must not look like a user edit.
   const baselinePropertyRows = React.useMemo(
-    () => createPropertyRows(initialFormData.properties),
-    [initialFormData],
-  );
-  const baselineFormData = React.useMemo(
-    () => ({
-      ...initialFormData,
-      credentials: {
-        ...initialFormData.credentials,
-        properties: {
-          ...initialDefaultCredentials,
-          ...initialFormData.credentials.properties,
-        },
-      },
-    }),
-    [initialDefaultCredentials, initialFormData],
+    () => createPropertyRows(baselineFormData.properties),
+    [baselineFormData],
   );
   const hasMissingCredentialDefaults = Object.keys(defaultCredentials).some(
     (name) => !(name in formData.credentials.properties),
   );
-  const hasNamespacesReady = namespacesLoaded && !namespacesError;
+  const projectLoadError =
+    !isEditing && isNamespaceSelectable
+      ? (namespacesError ?? availableNamespacesError)
+      : availableNamespacesError;
+  const hasNamespacesReady =
+    (isEditing || !isNamespaceSelectable || namespacesLoaded) &&
+    availableNamespacesLoaded &&
+    !projectLoadError;
   const hasValidDetails =
     hasSelectedConnectionType &&
     hasNamespacesReady &&
     Boolean(selectedNamespace) &&
-    isValidConnectionName(formData.name);
+    isNameValid &&
+    hasResolvedNameAvailability &&
+    !hasNameConflict;
   const propertyErrors = getPropertyErrors(propertyRows);
   const hasValidProperties = Object.keys(propertyErrors).length === 0;
   const hasValidDetailsWithProperties = hasValidDetails && hasValidProperties;
@@ -919,83 +1193,42 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const hasValidConfiguration =
     hasValidDetailsWithProperties &&
     requiredCredentialFields.every((field) =>
-      hasCredentialValue(formData.credentials.properties[field.name]),
+      hasCredentialFieldValue(field, formData.credentials.properties[field.name]),
     );
   const needsInitialValidationData =
-    hasConnectionType &&
-    Boolean(selectedNamespace) &&
-    isValidConnectionName(formData.name) &&
-    hasValidProperties;
+    hasConnectionType && Boolean(selectedNamespace) && isNameValid && hasValidProperties;
   const canResolveStartIndex =
     isOpenSessionReady &&
     (!hasSelectedConnectionType || !hasMissingCredentialDefaults) &&
-    (!hasConnectionType || connectionTypesLoaded || Boolean(connectionTypesError)) &&
-    (!needsInitialValidationData || namespacesLoaded || Boolean(namespacesError));
-  const calculatedStartIndex = hasValidConfiguration
-    ? 4
-    : hasValidDetailsWithProperties
-      ? 3
-      : hasSelectedConnectionType
-        ? 2
+    (connectionTypesLoaded || Boolean(connectionTypesError)) &&
+    (!hasSingleConnectionType || hasSelectedConnectionType) &&
+    (!needsInitialValidationData || hasNamespacesReady || Boolean(projectLoadError)) &&
+    (!hasSelectedConnectionType || !isNameValid || hasResolvedNameAvailability);
+  const calculatedStartIndex = isEditing
+    ? 2
+    : hasValidConfiguration
+      ? 4
+      : hasValidDetailsWithProperties
+        ? 3
+        : hasSelectedConnectionType
+          ? 2
+          : 1;
+  const unavailableEditConnectionTypeId =
+    isEditing && hasConnectionTypesReady && !selectedConnectionType
+      ? formData.data_connection_type_id
+      : undefined;
+  const startIndex = isEditing
+    ? 2
+    : hasResolvedSessionStartIndex
+      ? sessionStartIndex
+      : canResolveStartIndex
+        ? calculatedStartIndex
         : 1;
-  const startIndex = hasResolvedSessionStartIndex
-    ? sessionStartIndex
-    : canResolveStartIndex
-      ? calculatedStartIndex
-      : 1;
   const isFormDirty =
     selectedNamespace !== namespace ||
     !isConnectionFormDataEqual(formData, baselineFormData) ||
-    propertyRows.length !== baselinePropertyRows.length ||
-    propertyRows.some(
-      (row, index) =>
-        row.key !== baselinePropertyRows[index]?.key ||
-        row.value !== baselinePropertyRows[index]?.value,
-    );
-
-  React.useEffect(() => {
-    if (isOpen && !wasOpenRef.current) {
-      const initialPropertyRows = createPropertyRows(initialFormData.properties);
-      setFormData(initialFormData);
-      setSelectedNamespace(namespace);
-      setPropertyRows(initialPropertyRows);
-      setTouchedProperties(new Set());
-      propertyIdRef.current = initialPropertyRows.length;
-      setIsOpenSessionReady(true);
-      setActiveStepIndex(1);
-      lastTrackedConnectionTypeIdRef.current = undefined;
-    } else if (!isOpen && wasOpenRef.current) {
-      setIsOpenSessionReady(false);
-      setHasResolvedSessionStartIndex(false);
-      setSessionStartIndex(1);
-      setActiveStepIndex(1);
-    }
-    wasOpenRef.current = isOpen;
-  }, [initialFormData, isOpen, namespace]);
-  React.useEffect(() => {
-    if (isOpen && isOpenSessionReady && hasSelectedConnectionType && hasMissingCredentialDefaults) {
-      setFormData((current) => ({
-        ...current,
-        credentials: {
-          ...current.credentials,
-          properties: { ...defaultCredentials, ...current.credentials.properties },
-        },
-      }));
-    }
-  }, [
-    defaultCredentials,
-    hasMissingCredentialDefaults,
-    hasSelectedConnectionType,
-    isOpen,
-    isOpenSessionReady,
-  ]);
-  React.useEffect(() => {
-    if (isOpen && !hasResolvedSessionStartIndex && canResolveStartIndex) {
-      setSessionStartIndex(calculatedStartIndex);
-      setActiveStepIndex(calculatedStartIndex);
-      setHasResolvedSessionStartIndex(true);
-    }
-  }, [calculatedStartIndex, canResolveStartIndex, hasResolvedSessionStartIndex, isOpen]);
+    !arePropertyRowsEqual(propertyRows, baselinePropertyRows);
+  const hasFormChanges = !isEditing || isFormDirty || resendFieldsRef.current.size > 0;
 
   const invalidateVerification = React.useCallback(() => {
     verificationRequestRef.current += 1;
@@ -1005,12 +1238,124 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     setIsVerified(false);
     setVerificationError(undefined);
   }, []);
+
+  React.useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      openSessionRef.current += 1;
+      const initialPropertyRows = createPropertyRows(initialFormData.properties);
+      setFormData(initialFormData);
+      setBaselineFormData(initialFormData);
+      setSelectedNamespace(namespace);
+      setPropertyRows(initialPropertyRows);
+      setTouchedProperties(new Set());
+      propertyIdRef.current = initialPropertyRows.length;
+      setIsOpenSessionReady(true);
+      setActiveStepIndex(1);
+      lastTrackedConnectionTypeIdRef.current = undefined;
+      hasNotifiedNameAvailabilityFailureRef.current = false;
+      hasNotifiedConnectionTypesFailureRef.current = false;
+      resendFieldsRef.current = new Set();
+    } else if (!isOpen && wasOpenRef.current) {
+      openSessionRef.current += 1;
+      setIsOpenSessionReady(false);
+      setHasResolvedSessionStartIndex(false);
+      setSessionStartIndex(1);
+      setActiveStepIndex(1);
+      setIsSubmitting(false);
+    }
+    wasOpenRef.current = isOpen;
+  }, [initialFormData, isOpen, namespace]);
+
+  React.useEffect(
+    () => () => {
+      openSessionRef.current += 1;
+    },
+    [],
+  );
+  React.useEffect(() => {
+    if (
+      isOpen &&
+      !isEditing &&
+      isOpenSessionReady &&
+      hasSelectedConnectionType &&
+      hasMissingCredentialDefaults
+    ) {
+      const formDataWithDefaults = (current: CreateConnectionFormData) => ({
+        ...current,
+        credentials: {
+          ...current.credentials,
+          properties: { ...defaultCredentials, ...current.credentials.properties },
+        },
+      });
+      setFormData(formDataWithDefaults);
+      setBaselineFormData(formDataWithDefaults);
+    }
+  }, [
+    defaultCredentials,
+    hasMissingCredentialDefaults,
+    hasSelectedConnectionType,
+    isEditing,
+    isOpen,
+    isOpenSessionReady,
+  ]);
+  React.useEffect(() => {
+    if (isOpen && !isEditing && hasSingleConnectionType && !hasSelectedConnectionType) {
+      const autoSelectedConnectionType = connectionTypes[0];
+      const defaultsForType = getConnectionTypeDefaults(autoSelectedConnectionType);
+      const formDataWithAutoSelection = (current: CreateConnectionFormData) => ({
+        ...current,
+        data_connection_type_id: autoSelectedConnectionType.metadata.id,
+        credentials: { ...current.credentials, properties: defaultsForType },
+      });
+      setFormData(formDataWithAutoSelection);
+      setBaselineFormData(formDataWithAutoSelection);
+      invalidateVerification();
+      setConnectionTypeWarning(undefined);
+    }
+  }, [
+    connectionTypes,
+    hasSelectedConnectionType,
+    hasSingleConnectionType,
+    invalidateVerification,
+    isEditing,
+    isOpen,
+  ]);
+  React.useEffect(() => {
+    if (isOpen && !hasResolvedSessionStartIndex && canResolveStartIndex) {
+      setSessionStartIndex(calculatedStartIndex);
+      setActiveStepIndex(calculatedStartIndex);
+      setHasResolvedSessionStartIndex(true);
+    }
+  }, [calculatedStartIndex, canResolveStartIndex, hasResolvedSessionStartIndex, isOpen]);
+
   React.useEffect(() => {
     if (!isOpen) {
       invalidateVerification();
       setIsDiscardModalOpen(false);
     }
   }, [invalidateVerification, isOpen]);
+  React.useEffect(() => {
+    if (
+      !isOpen ||
+      !isEditing ||
+      !connectionTypesError ||
+      hasNotifiedConnectionTypesFailureRef.current
+    ) {
+      return;
+    }
+    hasNotifiedConnectionTypesFailureRef.current = true;
+    notification.error('Unable to load connection types', connectionTypesError.message);
+  }, [connectionTypesError, isEditing, isOpen, notification]);
+  React.useEffect(() => {
+    if (!isOpen || !nameAvailabilityError || hasNotifiedNameAvailabilityFailureRef.current) {
+      return;
+    }
+    hasNotifiedNameAvailabilityFailureRef.current = true;
+    notification.warning(
+      'Unable to check connection name',
+      'Connection creation will fail if this name is already in use. Continue with a unique name.',
+    );
+  }, [isOpen, nameAvailabilityError, notification]);
   React.useEffect(() => {
     if (!isDiscardModalOpen) {
       return;
@@ -1029,7 +1374,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     );
     if (selectedType && lastTrackedConnectionTypeIdRef.current !== connectionTypeId) {
       lastTrackedConnectionTypeIdRef.current = connectionTypeId;
-      fireDataConnectHubTrackEvent({
+      fireDataConnectHubTrackEvent(trackEvent, {
         eventName: DATA_CONNECT_HUB_EVENT_NAMES.typeSelected,
         properties: {
           connectionTypeProvider: getConnectionTypeProvider(selectedType) ?? connectionTypeId,
@@ -1038,11 +1383,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         },
       });
     }
-    const defaultsForType = Object.fromEntries(
-      (selectedType?.resource.credentials_fields ?? [])
-        .filter((field) => field.default_value !== undefined)
-        .map((field) => [field.name, field.default_value ?? '']),
-    );
+    const defaultsForType = getConnectionTypeDefaults(selectedType);
     setFormData((current) => ({
       ...current,
       data_connection_type_id: connectionTypeId,
@@ -1054,8 +1395,29 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     setFormData((current) => ({
       ...current,
       name,
-      credentials: { ...current.credentials, secret: name },
+      // The credentials secret is created with the connection name when a
+      // connection is created. Renaming a connection does not rename the
+      // referenced secret, so keep the existing reference while editing.
+      credentials: {
+        ...current.credentials,
+        secret: isEditing ? current.credentials.secret : name,
+      },
     }));
+  };
+  const handleDescriptionChange = (description: string) => {
+    setFormData((current) => ({
+      ...current,
+      description: description.trim() === '' ? undefined : description,
+    }));
+  };
+  const handleDescriptionBlur = () => {
+    setFormData((current) => {
+      const trimmed = current.description?.trim();
+      return {
+        ...current,
+        description: trimmed === '' ? undefined : trimmed,
+      };
+    });
   };
   const handleNamespaceChange = (nextNamespace: string) => {
     invalidateVerification();
@@ -1115,7 +1477,13 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     });
   };
   const handleVerify = async () => {
-    if (!selectedConnectionType || !hasValidConfiguration) {
+    if (
+      !enableCredentialVerification ||
+      !canVerifyConnection ||
+      !verifyAccessLoaded ||
+      !selectedConnectionType ||
+      !hasValidConfiguration
+    ) {
       return;
     }
     verificationAbortRef.current?.abort();
@@ -1128,7 +1496,10 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     try {
       await testCredentials('')({ signal: abortController.signal }, selectedNamespace, {
         data_connection_type_id: selectedConnectionType.metadata.id,
-        credentials: formData.credentials.properties,
+        credentials: normalizeCredentialProperties(
+          selectedConnectionType,
+          formData.credentials.properties,
+        ),
       });
       if (requestId !== verificationRequestRef.current || abortController.signal.aborted) {
         return;
@@ -1158,7 +1529,8 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     setHasResolvedSessionStartIndex(false);
     setSessionStartIndex(1);
     setSelectedNamespace(namespace);
-    setIsCreating(false);
+    setIsSubmitting(false);
+    resendFieldsRef.current = new Set();
     invalidateVerification();
     setPropertyRows(initialPropertyRows);
     setTouchedProperties(new Set());
@@ -1166,48 +1538,52 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   }, [invalidateVerification, namespace, initialFormData]);
   const handleClose = React.useCallback(
     (cancelMethod: DataConnectHubCancelMethod) => {
-      if (!isCreating) {
-        const tagCount = Object.keys(formData.properties).length;
-        fireDataConnectHubTrackEvent({
-          eventName: DATA_CONNECT_HUB_EVENT_NAMES.createCanceled,
-          properties: {
-            cancelMethod,
-            abandonStep: getCreateConnectionAbandonStep(activeStepIndex),
-            project: selectedNamespace,
-            connectionTypeProvider: selectedConnectionType
-              ? getConnectionTypeProvider(selectedConnectionType)
-              : undefined,
-          },
-        });
-        fireDataConnectHubTrackEvent({
-          eventName: DATA_CONNECT_HUB_EVENT_NAMES.connectionCreated,
-          properties: {
-            outcome: TrackingOutcome.cancel,
-            connectionTypeProvider: selectedConnectionType
-              ? getConnectionTypeProvider(selectedConnectionType)
-              : undefined,
-            hasTags: tagCount > 0,
-            tagCount,
-            project: selectedNamespace,
-          },
-        });
+      if (!isSubmitting) {
+        if (!isEditing) {
+          const tagCount = Object.keys(formData.properties).length;
+          fireDataConnectHubTrackEvent(trackEvent, {
+            eventName: DATA_CONNECT_HUB_EVENT_NAMES.createCanceled,
+            properties: {
+              cancelMethod,
+              abandonStep: getCreateConnectionAbandonStep(activeStepIndex),
+              project: selectedNamespace,
+              connectionTypeProvider: selectedConnectionType
+                ? getConnectionTypeProvider(selectedConnectionType)
+                : undefined,
+            },
+          });
+          fireDataConnectHubTrackEvent(trackEvent, {
+            eventName: DATA_CONNECT_HUB_EVENT_NAMES.connectionCreated,
+            properties: {
+              outcome: TrackingOutcome.cancel,
+              connectionTypeProvider: selectedConnectionType
+                ? getConnectionTypeProvider(selectedConnectionType)
+                : undefined,
+              hasTags: tagCount > 0,
+              tagCount,
+              project: selectedNamespace,
+            },
+          });
+        }
         resetForm();
-        onClose();
+        onClose('cancelled');
       }
     },
     [
       activeStepIndex,
       formData.properties,
-      isCreating,
+      isSubmitting,
+      isEditing,
       onClose,
       resetForm,
       selectedConnectionType,
       selectedNamespace,
+      trackEvent,
     ],
   );
   const requestClose = React.useCallback(
     (cancelMethod: DataConnectHubCancelMethod) => {
-      if (!isCreating) {
+      if (!isSubmitting) {
         if (!isFormDirty) {
           handleClose(cancelMethod);
           return;
@@ -1216,7 +1592,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         setDiscardModalCancelMethod(cancelMethod);
       }
     },
-    [handleClose, isCreating, isFormDirty],
+    [handleClose, isSubmitting, isFormDirty],
   );
   const handleTearsheetEscape = React.useCallback(() => {
     if (!isDiscardModalOpen) {
@@ -1228,13 +1604,99 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     handleClose(discardModalCancelMethod);
   }, [handleClose, discardModalCancelMethod]);
 
-  const handleCreate = async () => {
+  const handleSubmit = React.useCallback(async () => {
     if (!hasValidConfiguration) {
       return;
     }
 
+    const creationOpenSession = openSessionRef.current;
+
+    if (isEditing) {
+      if (!onUpdate || !connectionId) {
+        resetForm();
+        onClose('updated');
+        return;
+      }
+      setIsSubmitting(true);
+      const submittedFields = new Set<keyof UpdateConnectionRequest>();
+      const shouldResend = (field: keyof UpdateConnectionRequest) =>
+        resendFieldsRef.current.has(field);
+      try {
+        const updateRequest: UpdateConnectionRequest = {};
+        if (shouldResend('name') || formData.name !== baselineFormData.name) {
+          updateRequest.name = formData.name;
+          submittedFields.add('name');
+        }
+        if (
+          shouldResend('description') ||
+          (formData.description ?? null) !== (baselineFormData.description ?? null)
+        ) {
+          updateRequest.description = formData.description ?? null;
+          submittedFields.add('description');
+        }
+        if (
+          shouldResend('properties') ||
+          !arePropertyValuesEqual(formData.properties, baselineFormData.properties)
+        ) {
+          updateRequest.properties = formData.properties;
+          submittedFields.add('properties');
+        }
+        if (
+          shouldResend('credentials') ||
+          !arePropertyValuesEqual(
+            formData.credentials.properties,
+            baselineFormData.credentials.properties,
+          )
+        ) {
+          updateRequest.credentials = normalizeCredentialProperties(
+            selectedConnectionType,
+            formData.credentials.properties,
+          );
+          submittedFields.add('credentials');
+        }
+        const updatedConnection = await onUpdate(updateRequest, selectedNamespace, connectionId);
+        if (openSessionRef.current !== creationOpenSession) {
+          return;
+        }
+        resendFieldsRef.current = new Set();
+        const connectionName = updatedConnection?.resource.name ?? formData.name;
+        notification.success(
+          'Connection updated',
+          `"${connectionName}" was updated.`,
+          isEmbedded || !updatedConnection
+            ? undefined
+            : {
+                linkLabel: 'View connection details',
+                linkUrl: connectionDetailsRoute(updatedConnection.metadata.id, selectedNamespace),
+              },
+        );
+        resetForm();
+        onClose('updated');
+      } catch (error) {
+        if (openSessionRef.current !== creationOpenSession) {
+          return;
+        }
+        if (submittedFields.size > 0) {
+          // The backend may have committed some fields before returning an
+          // error, and rollback is best effort. Resend the fields from the
+          // failed submission on retry so the UI cannot report success over
+          // uncertain persisted state.
+          resendFieldsRef.current = submittedFields;
+        }
+        notification.error(
+          'Unable to update connection',
+          error instanceof Error ? error.message : 'Unable to update connection',
+        );
+      } finally {
+        if (openSessionRef.current === creationOpenSession) {
+          setIsSubmitting(false);
+        }
+      }
+      return;
+    }
+
     if (!onCreate) {
-      fireDataConnectHubTrackEvent({
+      fireDataConnectHubTrackEvent(trackEvent, {
         eventName: DATA_CONNECT_HUB_EVENT_NAMES.connectionCreated,
         properties: {
           outcome: TrackingOutcome.submit,
@@ -1248,18 +1710,33 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         },
       });
       resetForm();
-      onClose();
+      onClose('created');
       return;
     }
 
-    setIsCreating(true);
+    setIsSubmitting(true);
     try {
-      const createdConnection = await onCreate(formData, selectedNamespace);
+      const createdConnection = await onCreate(
+        {
+          ...formData,
+          credentials: {
+            ...formData.credentials,
+            properties: normalizeCredentialProperties(
+              selectedConnectionType,
+              formData.credentials.properties,
+            ),
+          },
+        },
+        selectedNamespace,
+      );
+      if (openSessionRef.current !== creationOpenSession) {
+        return;
+      }
       const connectionName = createdConnection?.resource.name ?? formData.name;
       const projectName = selectedNamespaceDisplayName ?? selectedNamespace;
-      const projectHomePath = projectHomeRoute(selectedNamespace);
+      const projectHomePath = isEmbedded ? undefined : projectHomeRoute(selectedNamespace);
       const tagCount = Object.keys(formData.properties).length;
-      fireDataConnectHubTrackEvent({
+      fireDataConnectHubTrackEvent(trackEvent, {
         eventName: DATA_CONNECT_HUB_EVENT_NAMES.connectionCreated,
         properties: {
           outcome: TrackingOutcome.submit,
@@ -1276,9 +1753,11 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         'Connection created',
         <>
           "{connectionName}" was created in{' '}
-          {projectHomePath ? (
+          {isEmbedded ? (
+            projectName
+          ) : projectHomePath ? (
             <Button
-              component={(props) => <Link {...props} to={projectHomePath} />}
+              component={(linkProps) => <Link {...linkProps} to={projectHomePath} />}
               variant="link"
               isInline
             >
@@ -1288,20 +1767,23 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
             projectName
           )}
         </>,
-        createdConnection
-          ? {
+        isEmbedded || !createdConnection
+          ? undefined
+          : {
               linkLabel: 'View connection details',
               linkUrl: connectionDetailsRoute(createdConnection.metadata.id, selectedNamespace),
-            }
-          : undefined,
+            },
       );
       resetForm();
-      onClose();
+      onClose('created');
     } catch (error) {
+      if (openSessionRef.current !== creationOpenSession) {
+        return;
+      }
       const creationError =
         error instanceof Error ? error : new Error('Unable to create connection');
       const tagCount = Object.keys(formData.properties).length;
-      fireDataConnectHubTrackEvent({
+      fireDataConnectHubTrackEvent(trackEvent, {
         eventName: DATA_CONNECT_HUB_EVENT_NAMES.connectionCreated,
         properties: {
           outcome: TrackingOutcome.submit,
@@ -1317,13 +1799,32 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       });
       notification.error('Unable to create connection', creationError.message);
     } finally {
-      setIsCreating(false);
+      if (openSessionRef.current === creationOpenSession) {
+        setIsSubmitting(false);
+      }
     }
-  };
+  }, [
+    baselineFormData,
+    connectionId,
+    formData,
+    hasValidConfiguration,
+    isEditing,
+    isEmbedded,
+    notification,
+    onClose,
+    onCreate,
+    onUpdate,
+    resetForm,
+    selectedConnectionType,
+    selectedNamespace,
+    selectedNamespaceDisplayName,
+    trackEvent,
+  ]);
 
   return isOpen ? (
     <>
       <Tearsheet
+        stackLevel={tearsheetStackLevel}
         isOpen
         onEscapePress={handleTearsheetEscape}
         id="create-connection-tearsheet-modal"
@@ -1338,8 +1839,12 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
           onClose={() => requestClose('close_x')}
           header={
             <WizardHeader
-              title="Create connection"
-              description="Configure a connection to an external resource."
+              title={isEditing ? 'Edit connection' : 'Create connection'}
+              description={
+                isEditing
+                  ? 'Update your connection configuration.'
+                  : 'Configure a connection to an external resource.'
+              }
               titleId="create-connection-wizard-title"
               onClose={() => requestClose('close_x')}
               closeButtonAriaLabel="Close wizard"
@@ -1347,16 +1852,23 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
           }
           footer={
             <CreateConnectionWizardFooter
-              onCreate={handleCreate}
+              onSubmit={handleSubmit}
               onCancel={() => requestClose('cancel_button')}
-              isCreating={isCreating}
+              isSubmitting={isSubmitting}
               hasSelectedConnectionType={hasSelectedConnectionType}
               hasValidDetails={hasValidDetailsWithProperties}
               hasValidConfiguration={hasValidConfiguration}
+              hasChanges={hasFormChanges}
+              submitLabel={isEditing ? 'Save' : 'Create connection'}
+              submitTestId={isEditing ? 'save-connection-submit' : 'create-connection-submit'}
             />
           }
         >
-          <WizardStep name="Connection type" id="connection-type-step">
+          <WizardStep
+            name="Connection type"
+            id="connection-type-step"
+            isHidden={isEditing || (hasSingleConnectionType && hasSelectedConnectionType)}
+          >
             <ConnectionTypeStep
               connectionTypes={connectionTypes}
               connectionTypesLoaded={connectionTypesLoaded}
@@ -1370,20 +1882,27 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
           <WizardStep
             name="Connection details"
             id="connection-details-step"
-            isDisabled={!hasSelectedConnectionType}
+            isDisabled={!hasSelectedConnectionType && !unavailableEditConnectionTypeId}
           >
             <ConnectionDetailsStep
               namespaces={availableNamespaces}
               selectedNamespace={selectedNamespace}
               connectionName={formData.name}
+              description={formData.description ?? ''}
+              hasNameConflict={hasNameConflict}
               properties={propertyRows}
               propertyErrors={propertyErrors}
               touchedProperties={touchedProperties}
-              namespacesLoaded={namespacesLoaded}
-              namespacesError={namespacesError}
+              namespacesLoaded={hasNamespacesReady}
+              namespacesError={projectLoadError}
+              isNamespaceSelectable={isEditing ? false : isNamespaceSelectable}
+              nameConflictMessage={nameConflictMessage}
               connectionTypeWarning={connectionTypeWarning}
+              unavailableConnectionTypeId={unavailableEditConnectionTypeId}
               onNamespaceChange={handleNamespaceChange}
               onConnectionNameChange={handleConnectionNameChange}
+              onDescriptionChange={handleDescriptionChange}
+              onDescriptionBlur={handleDescriptionBlur}
               onPropertyAdd={handleAddProperty}
               onPropertyChange={handlePropertyChange}
               onPropertyBlur={handlePropertyBlur}
@@ -1397,6 +1916,8 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
           >
             <ConfigurationStep
               connectionType={selectedConnectionType}
+              canVerifyConnection={canVerifyConnection}
+              verifyAccessLoaded={verifyAccessLoaded}
               credentials={formData.credentials.properties}
               onCredentialChange={handleCredentialChange}
               onVerify={() => void handleVerify()}
@@ -1408,6 +1929,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
           <WizardStep name="Review" id="review-step" isDisabled={!hasValidConfiguration}>
             <ReviewStep
               name={formData.name}
+              description={formData.description}
               namespace={selectedNamespace}
               connectionType={selectedConnectionType}
               credentials={formData.credentials.properties}

@@ -79,6 +79,7 @@ Used for forecasting future values in time series data.
 - `top_n`: Number of top models to consider (default: 3)
 - `prediction_length`: Number of timesteps to forecast (default: 1)
 - `known_covariates_names`: List of covariate columns that are known in the future
+- `preset`: Training quality tier: `speed` (default), `balanced`, or `quality`
 
 ## Authentication
 
@@ -406,6 +407,8 @@ The request body schema varies based on the `task_type` field. The API uses a di
 | `train_data_secret_name` | string | Yes | Name of the K8s secret containing S3 credentials |
 | `train_data_bucket_name` | string | Yes | S3 bucket name containing the training data |
 | `train_data_file_key` | string | Yes | S3 object key for the training data file |
+| `test_data_bucket_name` | string | No | S3 bucket containing test data. Must match `train_data_bucket_name` and be supplied together with a non-empty `test_data_file_key`. Uses the credentials from `train_data_secret_name`. |
+| `test_data_file_key` | string | No | S3 object key for the test data file. Must be non-empty, differ from `train_data_file_key`, and be supplied together with `test_data_bucket_name`. Omit both test-data fields for automatic splitting. |
 | `task_type` | string | Yes | Type of task (discriminator): `binary`, `multiclass`, `regression`, or `timeseries` |
 | `top_n` | integer | No | Number of top models to consider (default: 3) |
 
@@ -428,6 +431,7 @@ Additional required fields for timeseries forecasting pipelines:
 | `timestamp_column` | string | Yes | Name of the timestamp/datetime column |
 | `prediction_length` | integer | No | Forecast horizon (number of timesteps, default: 1) |
 | `known_covariates_names` | array of strings | No | Optional list of known covariate column names |
+| `preset` | string | No | Training quality tier: `speed` (default), `balanced`, or `quality` |
 
 **Notes:**
 - `task_type` is required in all requests and determines which pipeline type to use
@@ -512,6 +516,7 @@ curl -X POST "http://localhost:4003/api/v1/pipeline-runs?namespace=my-namespace"
     "target": "sales",
     "id_column": "store_id",
     "timestamp_column": "date",
+    "preset": "quality",
     "prediction_length": 7,
     "known_covariates_names": ["temperature", "is_holiday"],
     "top_n": 3

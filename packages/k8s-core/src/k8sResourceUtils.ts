@@ -30,8 +30,32 @@ export const getDisplayNameFromK8sResource = (resource: K8sDSGResource): string 
   resource.metadata.annotations?.['openshift.io/display-name'] || resource.metadata.name;
 export const getResourceNameFromK8sResource = (resource: K8sDSGResource): string =>
   resource.metadata.name;
+/**
+ * Case-insensitive substring match against both the resource name and the display name, so users
+ * can search by the name they see in the UI or the name they use with `oc`.
+ */
+export const matchesNameOrDisplayName = (
+  search: string,
+  name: string,
+  displayName?: string,
+): boolean => {
+  const query = search.trim().toLowerCase();
+  return (
+    !query || name.toLowerCase().includes(query) || !!displayName?.toLowerCase().includes(query)
+  );
+};
 export const getDescriptionFromK8sResource = (resource: K8sDSGResource): string =>
   resource.metadata.annotations?.['openshift.io/description'] || '';
+
+export const PreInstalledName = 'Pre-installed';
+
+export const isOOTB = (resource: K8sResourceCommon): boolean =>
+  !!resource.metadata?.labels?.['platform.opendatahub.io/part-of'];
+
+export const getCreatorFromK8sResource = (resource: K8sDSGResource): string =>
+  isOOTB(resource)
+    ? PreInstalledName
+    : resource.metadata.annotations?.['opendatahub.io/username'] || 'unknown';
 
 type AdditionalCriteriaForTranslation = {
   /**

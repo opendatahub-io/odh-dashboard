@@ -60,7 +60,7 @@ export const getHumanReadableKueueMessage = (
 
 /**
  * Returns a human-readable message for Requeued status including attempt count and next retry time.
- * e.g. "Waiting for quota in my-queue (attempt 3, next retry at 10:20:43)"
+ * e.g. "Waiting for quota in my-queue (Attempt 3, next retry at 07/28/2026, 22:44)"
  */
 export const getRequeuedMessage = (info: KueueWorkloadStatusWithMessage): string => {
   const count = info.requeueInfo?.count ?? 0;
@@ -71,13 +71,20 @@ export const getRequeuedMessage = (info: KueueWorkloadStatusWithMessage): string
   if (requeueAt) {
     const date = new Date(requeueAt);
     if (!Number.isNaN(date.getTime())) {
-      const formatted = date.toLocaleString();
+      const formatted = date.toLocaleString('en-US', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
       return count > 0
-        ? `${base} (attempt ${count}, next retry at ${formatted})`
-        : `${base} (next retry at ${formatted})`;
+        ? `${base} (Attempt ${count}, next retry at ${formatted})`
+        : `${base} (Next retry at ${formatted})`;
     }
   }
-  return count > 0 ? `${base} (attempt ${count})` : base;
+  return count > 0 ? `${base} (Attempt ${count})` : base;
 };
 
 const getQueuedMessage = (rawMessage: string | undefined, queue: string): string => {
@@ -164,6 +171,26 @@ const PENDING_QUEUE_POSITION_STATUSES: KueueWorkloadStatus[] = [
   KueueWorkloadStatus.Inadmissible,
 ];
 
+export const isQueuePositionStatus = (status: KueueWorkloadStatus): boolean =>
+  PENDING_QUEUE_POSITION_STATUSES.includes(status);
+
+export const getQueuePosition = (
+  kueueStatus: KueueWorkloadStatusWithMessage,
+): { position: number; queue: string } | undefined => {
+  if (
+    kueueStatus.queuePosition == null ||
+    !kueueStatus.queueName ||
+    !isQueuePositionStatus(kueueStatus.status)
+  ) {
+    return undefined;
+  }
+
+  return {
+    position: kueueStatus.queuePosition,
+    queue: kueueStatus.queueName,
+  };
+};
+
 /** Appends Visibility API queue position when populated (mirrors NotebookStateStatus subtitle). */
 export const appendQueuePositionToKueueMessage = (
   message: string,
@@ -172,7 +199,7 @@ export const appendQueuePositionToKueueMessage = (
   if (
     kueueStatus.queuePosition != null &&
     kueueStatus.queueName &&
-    PENDING_QUEUE_POSITION_STATUSES.includes(kueueStatus.status)
+    isQueuePositionStatus(kueueStatus.status)
   ) {
     return `${message} (${formatQueuePosition(kueueStatus.queuePosition, kueueStatus.queueName)})`;
   }
@@ -195,9 +222,6 @@ export const getModelDeploymentKueueDetailMessage = (
     return formatQueuePosition(queuePosition, queueName);
   }
 
-  const displayQueueName =
-    queueName && !queueName.endsWith('queue') ? `${queueName} queue` : queueName;
-
   const rawMessage = message?.trim() || undefined;
   const isQuotaShaped =
     (status === KueueWorkloadStatus.Failed || status === KueueWorkloadStatus.Inadmissible) &&
@@ -207,33 +231,18 @@ export const getModelDeploymentKueueDetailMessage = (
   if (isQuotaShaped) {
     return rawMessage;
   }
+  const isQueueNotFound =
+    (status === KueueWorkloadStatus.Failed || status === KueueWorkloadStatus.Inadmissible) &&
+    rawMessage != null &&
+    QUEUE_NOT_FOUND_REGEX.test(rawMessage);
+  const displayQueueName =
+    queueName && !queueName.endsWith('queue') && !isQueueNotFound
+      ? `${queueName} queue`
+      : queueName;
   if (status === KueueWorkloadStatus.Requeued) {
     return getRequeuedMessage(kueueStatus);
   }
   return getHumanReadableKueueMessage(status, message, displayQueueName);
-};
-
-/**
- * Formats the multi-Pod partial-admission breakdown for model deployments, e.g. (3, 5) →
- * "3 of 5 pods admitted". Only meaningful when `total > 1` (see podAdmissionCounts on
- * KueueWorkloadStatusWithMessage) — callers should gate on that before using this.
- */
-export const formatPodAdmissionCounts = (admitted: number, total: number): string =>
-  `${admitted} of ${total} pods admitted`;
-
-/** Appends partial-admission suffix when multi-replica podAdmissionCounts are present. */
-export const appendModelDeploymentPodAdmissionSuffix = (
-  detail: string,
-  kueueStatus: KueueWorkloadStatusWithMessage,
-): string => {
-  const { podAdmissionCounts } = kueueStatus;
-  if (!podAdmissionCounts || podAdmissionCounts.total <= 1) {
-    return detail;
-  }
-  return `${detail} (${formatPodAdmissionCounts(
-    podAdmissionCounts.admitted,
-    podAdmissionCounts.total,
-  )})`;
 };
 
 /**
@@ -326,34 +335,13 @@ export const getKueueAnalyticsSubState = (
   }
 };
 
-const DEPLOYMENT_SUBSTEP_PREFIX: Partial<Record<KueueWorkloadStatus, string>> = {
-  [KueueWorkloadStatus.Queued]: 'Queued',
-  [KueueWorkloadStatus.Requeued]: 'Requeued',
-  [KueueWorkloadStatus.Inadmissible]: 'Inadmissible',
-  [KueueWorkloadStatus.Failed]: 'Failed',
-  [KueueWorkloadStatus.Preempted]: 'Preempted',
-  [KueueWorkloadStatus.Evicted]: 'Evicted',
-  [KueueWorkloadStatus.BlockedOnPreemptionGates]: 'Blocked',
-  [KueueWorkloadStatus.AdmissionCheck]: 'Admission check',
-};
-
 export const getDeploymentKueueSubStepMessage = (
   kueueStatus: KueueWorkloadStatusWithMessage,
 ): string => {
-  const { status } = kueueStatus;
-  const prefix = DEPLOYMENT_SUBSTEP_PREFIX[status];
-
-  if (status === KueueWorkloadStatus.Preempted) {
-    return appendModelDeploymentPodAdmissionSuffix(
-      'Preempted: Deployment re-queued, waiting for resource',
-      kueueStatus,
-    );
+  if (kueueStatus.status === KueueWorkloadStatus.Preempted) {
+    return 'Deployment re-queued, waiting for resource';
   }
-
-  const body = getModelDeploymentKueueDetailMessage(kueueStatus);
-  const message = prefix ? `${prefix}: ${body}` : body;
-
-  return appendModelDeploymentPodAdmissionSuffix(message, kueueStatus);
+  return getModelDeploymentKueueDetailMessage(kueueStatus);
 };
 
 /**
@@ -377,13 +365,16 @@ export const getKueueSubStepInfo = (
   }
 
   const raw = getHumanReadableKueueMessage(status, message, queueName);
+  const shouldShowRecoveryPrefix = isRecovery && status === KueueWorkloadStatus.Queued;
 
-  const withRecovery =
-    isRecovery && status === KueueWorkloadStatus.Queued ? `Re-queued: ${raw}` : raw;
+  const withRecovery = shouldShowRecoveryPrefix ? `Re-queued: ${raw}` : raw;
 
   const label =
-    status === KueueWorkloadStatus.Queued && queuePosition != null && queueName
-      ? `${withRecovery} (${formatQueuePosition(queuePosition, queueName)})`
+    PENDING_QUEUE_POSITION_STATUSES.includes(status) && queuePosition != null && queueName
+      ? `${shouldShowRecoveryPrefix ? 'Re-queued: ' : ''}${formatQueuePosition(
+          queuePosition,
+          queueName,
+        )}`
       : withRecovery;
 
   return { label };

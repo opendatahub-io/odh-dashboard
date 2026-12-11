@@ -3,8 +3,11 @@ import { BFF_API_VERSION, URL_PREFIX } from '~/app/utilities/const';
 import {
   Connection,
   ConnectionType,
+  ConnectionNameAvailability,
   CreateConnectionRequest,
+  ConnectionCredentials,
   TestCredentialsRequest,
+  UpdateConnectionRequest,
 } from '~/app/types';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -27,7 +30,7 @@ const getResponseErrorMessage = (body: string, status: number): string => {
   return body || `Request failed with status ${status}`;
 };
 
-class ConnectionApiError extends Error {
+export class ConnectionApiError extends Error {
   readonly status: number;
 
   constructor(message: string, status: number) {
@@ -36,6 +39,9 @@ class ConnectionApiError extends Error {
     this.status = status;
   }
 }
+
+export const isConnectionAccessForbidden = (error?: Error): error is ConnectionApiError =>
+  error instanceof ConnectionApiError && error.status === 403;
 
 const requireNoContent = async (response: Response): Promise<void> => {
   if (response.status === 204) {
@@ -61,7 +67,12 @@ const isConnection = (value: unknown): value is Connection => {
     (value.metadata.created_at === undefined || typeof value.metadata.created_at === 'string') &&
     (value.metadata.updated_at === undefined || typeof value.metadata.updated_at === 'string') &&
     typeof value.resource.name === 'string' &&
+    (value.resource.description === undefined ||
+      value.resource.description === null ||
+      typeof value.resource.description === 'string') &&
     typeof value.resource.data_connection_type_id === 'string' &&
+    (value.resource.data_connection_type === undefined ||
+      isConnectionType(value.resource.data_connection_type)) &&
     (value.resource.format === 'tabular' || value.resource.format === 'binary') &&
     isRecord(value.resource.credentials_ref) &&
     typeof value.resource.credentials_ref.secret === 'string' &&
@@ -86,7 +97,10 @@ const isConnectionTypeField = (value: unknown): boolean =>
   typeof value.type === 'string' &&
   (value.description === undefined || typeof value.description === 'string') &&
   (value.default_value === undefined || typeof value.default_value === 'string') &&
+  (value.sensitive === undefined || typeof value.sensitive === 'boolean') &&
+  (value.multiple === undefined || typeof value.multiple === 'boolean') &&
   (value.enum_values === undefined ||
+    value.enum_values === null ||
     (Array.isArray(value.enum_values) &&
       value.enum_values.every(
         (item) =>
@@ -109,19 +123,88 @@ const isConnectionType = (value: unknown): value is ConnectionType =>
 
 export const getConnections =
   (hostPath: string) =>
-  (opts: APIOptions, namespace: string): Promise<Connection[]> =>
-    handleRestFailures(
-      restGET(hostPath, `${URL_PREFIX}/api/${BFF_API_VERSION}/connections`, { namespace }, opts),
-    ).then((response) => {
-      if (
-        isModArchResponse<unknown>(response) &&
-        Array.isArray(response.data) &&
-        response.data.every(isConnection)
-      ) {
-        return response.data;
-      }
+  async (
+    opts: APIOptions,
+    namespace: string,
+    options?: { resolveConnectionTypes: boolean },
+  ): Promise<Connection[]> => {
+    const searchParams = new URLSearchParams({ namespace });
+    if (options?.resolveConnectionTypes) {
+      searchParams.set('resolve_connection_types', 'true');
+    }
+    const response = await fetch(
+      `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections?${searchParams.toString()}`,
+      {
+        method: 'GET',
+        headers: opts.headers,
+        signal: opts.signal,
+      },
+    );
+    const body = await response.text();
+
+    if (!response.ok) {
+      throw new ConnectionApiError(getResponseErrorMessage(body, response.status), response.status);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
       throw new Error('Invalid response format');
-    });
+    }
+    if (
+      isModArchResponse<unknown>(parsed) &&
+      Array.isArray(parsed.data) &&
+      parsed.data.every(isConnection)
+    ) {
+      return parsed.data;
+    }
+    throw new Error('Invalid response format');
+  };
+
+export const getConnectionNameAvailability =
+  (hostPath: string) =>
+  async (
+    opts: APIOptions,
+    namespace: string,
+    name: string,
+    checkSecretNames = true,
+  ): Promise<ConnectionNameAvailability> => {
+    const searchParams = new URLSearchParams({ namespace, name });
+    if (!checkSecretNames) {
+      searchParams.set('check_secret_names', 'false');
+    }
+    const response = await fetch(
+      `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connection-name-availability?${searchParams.toString()}`,
+      {
+        method: 'GET',
+        headers: opts.headers,
+        signal: opts.signal,
+      },
+    );
+    const body = await response.text();
+
+    if (!response.ok) {
+      throw new ConnectionApiError(getResponseErrorMessage(body, response.status), response.status);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      throw new Error('Invalid response format');
+    }
+    if (
+      isModArchResponse<unknown>(parsed) &&
+      isRecord(parsed.data) &&
+      typeof parsed.data.available === 'boolean' &&
+      Array.isArray(parsed.data.conflicts_with) &&
+      parsed.data.conflicts_with.every((conflict) => typeof conflict === 'string')
+    ) {
+      return parsed.data as ConnectionNameAvailability;
+    }
+    throw new Error('Invalid response format');
+  };
 
 export const getConnection =
   (hostPath: string) =>
@@ -158,26 +241,84 @@ export const getConnection =
     throw new Error('Invalid response format');
   };
 
+export const getConnectionCredentials =
+  (hostPath: string) =>
+  async (
+    opts: APIOptions,
+    namespace: string,
+    connectionId: string,
+  ): Promise<ConnectionCredentials> => {
+    const searchParams = new URLSearchParams({ namespace });
+    const response = await fetch(
+      `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections/${encodeURIComponent(
+        connectionId,
+      )}/credentials?${searchParams.toString()}`,
+      {
+        method: 'GET',
+        headers: opts.headers,
+        signal: opts.signal,
+        cache: 'no-store',
+      },
+    );
+    const body = await response.text();
+
+    if (!response.ok) {
+      throw new ConnectionApiError(getResponseErrorMessage(body, response.status), response.status);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      throw new Error('Invalid response format');
+    }
+    if (
+      isModArchResponse<unknown>(parsed) &&
+      isRecord(parsed.data) &&
+      isRecord(parsed.data.credentials) &&
+      !Array.isArray(parsed.data.credentials) &&
+      Object.entries(parsed.data.credentials).every(
+        ([key, value]) => typeof key === 'string' && typeof value === 'string',
+      )
+    ) {
+      return { credentials: parsed.data.credentials as Record<string, string> };
+    }
+    throw new Error('Invalid response format');
+  };
+
 export const getConnectionTypes =
   (hostPath: string) =>
-  (opts: APIOptions, namespace: string): Promise<ConnectionType[]> =>
-    handleRestFailures(
-      restGET(
-        hostPath,
-        `${URL_PREFIX}/api/${BFF_API_VERSION}/connection-types`,
-        { namespace },
-        opts,
-      ),
-    ).then((response) => {
-      if (
-        isModArchResponse<unknown>(response) &&
-        Array.isArray(response.data) &&
-        response.data.every(isConnectionType)
-      ) {
-        return response.data;
-      }
+  async (opts: APIOptions, namespace: string): Promise<ConnectionType[]> => {
+    const searchParams = new URLSearchParams({ namespace });
+    const response = await fetch(
+      `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connection-types?${searchParams.toString()}`,
+      {
+        method: 'GET',
+        headers: opts.headers,
+        signal: opts.signal,
+      },
+    );
+    const body = await response.text();
+
+    if (!response.ok) {
+      throw new ConnectionApiError(getResponseErrorMessage(body, response.status), response.status);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
       throw new Error('Invalid response format');
-    });
+    }
+    if (
+      isModArchResponse<unknown>(parsed) &&
+      Array.isArray(parsed.data) &&
+      parsed.data.every(isConnectionType)
+    ) {
+      return parsed.data;
+    }
+    throw new Error('Invalid response format');
+  };
 
 export const createConnection =
   (hostPath: string) =>
@@ -191,6 +332,47 @@ export const createConnection =
       `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections?${searchParams.toString()}`,
       {
         method: 'POST',
+        headers: {
+          ...opts.headers,
+          'Content-Type': 'application/json;charset=UTF-8',
+        },
+        body: JSON.stringify(request),
+        signal: opts.signal,
+      },
+    );
+    const body = await response.text();
+
+    if (!response.ok) {
+      throw new ConnectionApiError(getResponseErrorMessage(body, response.status), response.status);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      throw new Error('Invalid response format');
+    }
+    if (isModArchResponse<unknown>(parsed) && isConnection(parsed.data)) {
+      return parsed.data;
+    }
+    throw new Error('Invalid response format');
+  };
+
+export const updateConnection =
+  (hostPath: string) =>
+  async (
+    opts: APIOptions,
+    namespace: string,
+    connectionId: string,
+    request: UpdateConnectionRequest,
+  ): Promise<Connection> => {
+    const searchParams = new URLSearchParams({ namespace });
+    const response = await fetch(
+      `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections/${encodeURIComponent(
+        connectionId,
+      )}?${searchParams.toString()}`,
+      {
+        method: 'PATCH',
         headers: {
           ...opts.headers,
           'Content-Type': 'application/json;charset=UTF-8',

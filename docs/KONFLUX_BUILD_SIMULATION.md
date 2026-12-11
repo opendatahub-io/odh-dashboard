@@ -71,6 +71,11 @@ Runs BEFORE Docker build to catch issues in <1 minute:
   - Output: Saved as an artifact and loaded into the Phase 4 Kind cluster
   - Why: Keeps the simulator independent of the mutable published Core BFF `:main` image
 
+- ✅ **RHAII PR image build** (`distributions/rhaii/Dockerfile`)
+  - Builds: The RHAII frontend shell, embedded Core BFF, and Model Serving federated remote from the PR checkout
+  - Output: Saved as the `rhaii-dashboard-image` artifact for its dedicated image smoke-test cluster
+  - Why: Catches image-build and packaged-asset regressions independently of the ODH dashboard/operator integration scenario
+
 ### Phase 2: Runtime Validation
 - ✅ **Container startup health**
   - Starts container and waits 30 seconds
@@ -99,6 +104,19 @@ Runs BEFORE Docker build to catch issues in <1 minute:
   - Container runs as user 1001 (non-root)
   - Catches: Permission denied errors on logs, temp files
 
+#### RHAII image runtime smoke validation
+- ✅ **Dedicated Kind cluster deployment**
+  - Loads: The Phase 1 RHAII image artifact into a fresh Kind cluster
+  - Deploys: A CI-only harness based on the Core BFF manifest in the `opendatahub` namespace
+  - Why: Keeps image startup validation isolated from the ODH dashboard and operator integration test
+
+- ✅ **PR-image smoke checks**
+  - Waits: For the RHAII deployment rollout
+  - Tests: `/healthcheck`, the root HTML shell, and the Model Serving `/_mf/modelServing/remoteEntry.js` response
+  - Catches: BFF startup failures, missing static assets, and a broken same-origin federated remote in the PR-built image
+
+> **Scope**: This is image-level validation only. It does not validate RHAII/XKS production manifests, Gateway or HTTPRoute behavior, dashboard-operator reconciliation, related-image injection, Quay publication, or Konflux component onboarding.
+
 ### Phase 3: Module Federation Validation
 - ✅ **remoteEntry.js presence and size**
   - Validates: File exists and is not empty
@@ -126,6 +144,25 @@ Runs BEFORE Docker build to catch issues in <1 minute:
   - Reports: Total size per module
   - Helps: Track bundle bloat over time
 
+- ✅ **CSS logical-properties lowering guard** (RHOAIENG-100835)
+  - Scans: Emitted production CSS from the ODH host image's `frontend/public`,
+    each changed module image's `/static` output (BFF Build Shards run only for
+    modules the PR touches), and model-serving's standalone federated build when
+    it changes (`model-serving-css-guard` job — model-serving has no
+    `Dockerfile.workspace`, so the module shard never builds it). The RHOAI-mode
+    image is built but not scanned; its frontend uses the same shared
+    production config as the ODH build
+  - Detects: `:lang(ae...)` RTL fallback selectors that LightningCSS emits when
+    it lowers CSS logical properties — bare `:lang(ae)` under the default es6
+    targets, comma-separated lists like `:lang(ae,ar,...)` under older targets
+    (e.g. safari 14) — the production-only lowering that beats PatternFly
+    contextual-override specificity
+  - Local invocation: `bash scripts/check-css-lowering.sh <dist-dir>` after any
+    production build (e.g. `make -C packages/model-serving frontend-build-federated`,
+    then scan `packages/model-serving/frontend/dist`)
+  - Fails: On offending selectors, on scan errors (unreadable output), and on
+    empty scan targets (missing build output) — a missing check never passes
+
 **Note:** This does NOT test runtime proxy endpoints (`/_mf/*` routes) — those proxy to K8s services and require a cluster.
 
 ### Phase 4: Operator Integration (Kind Cluster)
@@ -142,6 +179,7 @@ Runs BEFORE Docker build to catch issues in <1 minute:
 - ✅ **Deployment validation**
   - Waits: Up to 5 minutes for pod to be ready
   - Checks: Pod status, logs, health endpoints
+  - Checks: The dashboard's `/usr/src/app/logs` audit-log volume is writable
 
 - ✅ **Operator CRD + RBAC deployment**
   - Applies: The `Dashboard` CRD (`components.platform.opendatahub.io`) and waits for the `Established` condition
@@ -149,10 +187,12 @@ Runs BEFORE Docker build to catch issues in <1 minute:
   - Catches: CRD schema regressions, RBAC manifest errors that only surface on `kubectl apply`
 
 - ✅ **Operator reconciliation smoke test**
-  - Deploys: A minimal operator Deployment (no cert-manager webhook/metrics TLS — Kind-friendly)
+  - Deploys: A minimal operator Deployment with the production-style `stage-manifests` init container and a read-only manager root filesystem (no cert-manager webhook/metrics TLS — Kind-friendly)
   - Creates: A minimal `Dashboard` CR and polls for reconciliation evidence
-  - Asserts: The finalizer (`components.platform.opendatahub.io/cleanup`) and `status.observedGeneration` are set, with **0 operator restarts**
+  - Asserts: The finalizer (`components.platform.opendatahub.io/cleanup`) and a persisted `ProvisioningSucceeded` condition are set, with **0 operator restarts**
+  - Asserts: The staged `/var/lib/odh-dashboard/manifests/odh/params.env` exists and remains writable by the manager identity
   - Catches: Controller panics on startup, scheme/registration errors, reconcile crashes that unit + envtest tests can miss on a real API server
+  - Catches: Broken writable-volume mounts, read-only manifest roots, or staging regressions that prevent operand reconciliation
   - Note: The operand cannot fully provision on Kind (no OpenShift Routes/Ingress), so the test validates that the controller *starts reconciling cleanly*, not that the operand reaches Ready
 
 ### BFF Module Validation
@@ -183,7 +223,7 @@ Runs only when a PR changes files in a package that has a `Dockerfile.workspace`
 Runs independently of the Docker build (no image needed), so it fails fast on manifest regressions.
 
 - ✅ **Kustomize build testing**
-  - Builds: The set the `dashboard-operator` actually renders — the platform overlays (`manifests/base`, `manifests/odh`, `manifests/rhoai`), the observability overlays (`manifests/observability/{odh,rhoai}`), the MaaS Portal distribution (`manifests/distributions/maas-portal`), and every module overlay under `manifests/modules/<slug>` (discovered automatically, so a new module needs no workflow edit). The ConsoleLink overlays are covered transitively through the platform overlays.
+  - Builds: The set the `dashboard-operator` actually renders — the platform overlays (`manifests/base`, `manifests/odh`, `manifests/rhoai`), the observability overlays (`manifests/observability/{odh,rhoai}`), the MaaS Portal and standalone RHAII/XKS distributions (`manifests/distributions/{maas-portal,rhaii}`), and every module overlay under `manifests/modules/<slug>` (discovered automatically, so a new module needs no workflow edit). The ConsoleLink overlays are covered transitively through the platform overlays.
   - Validates: YAML syntax, kustomization references, resource generation
   - Catches: Missing files, broken `resources:`/`patches:` paths, ConfigMapGenerator errors
 
@@ -248,8 +288,8 @@ Local testing is not yet available. The validation currently only runs in GitHub
 
 ### GitHub Actions (Parallel)
 - Phase 0: 1-2 minutes
-- Phase 1 (ODH + RHOAI + operator): 8-12 minutes (parallel)
-- Phase 2-3 (ODH + RHOAI): 3-5 minutes (parallel, after Phase 1)
+- Phase 1 (ODH + RHOAI + Core BFF + RHAII + operator): 8-12 minutes (parallel)
+- Phase 2-3 (ODH + RHOAI + RHAII): 3-5 minutes (parallel, after Phase 1)
 - Phase 4 (dashboard + operator CRD/CR reconciliation): 6-10 minutes
 - Phase 5 (manifest validation): 1-2 minutes (parallel, independent of Docker build)
 

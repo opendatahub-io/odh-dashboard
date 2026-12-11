@@ -1,20 +1,24 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { EvaluationJobsResult } from '~/app/types';
+import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest';
+import { EvaluationJob, EvaluationJobsResult, HardwareProfileInfo } from '~/app/types';
 import { mockEvaluationJob } from '~/__tests__/unit/testUtils/mockEvaluationData';
+import { evaluationCreateCollectionEntryRoute } from '~/app/routes';
 import {
   mockBenchmarkSuiteCollections,
   mockCuratedBenchmarkSuiteCollections,
 } from '~/app/mockBenchmarkSuiteCollections';
 import EvaluationsPage from '~/app/pages/EvaluationsPage';
-import { trackEvalHubEvent } from '~/app/tracking/evalhubTracking';
+
 import { EVAL_HUB_EVENTS } from '~/app/tracking/evalhubTrackingConstants';
 
+const { mockTrackEvent, render } = setupTrackingTest();
+
 const mockRefresh = jest.fn();
-const mockTrackEventOnce = jest.fn();
+
 const mockUseCollectionsQuery = jest.fn();
 const mockUseDeleteCollectionMutation = jest.fn();
 const mockDeleteCollection = jest.fn();
@@ -24,18 +28,12 @@ const mockUseEvaluationJobs = jest.fn<
   [EvaluationJobsResult, boolean, Error | undefined, jest.Mock],
   []
 >();
+const mockUseCanCreateCollections = jest.fn();
 
 const mockUseEvalHubHealth = jest.fn<
   { isHealthy: boolean; loaded: boolean; error: Error | undefined },
   []
 >();
-
-jest.mock('~/app/tracking/evalhubTracking', () => ({
-  createEvalHubTrackingScope: () => ({ trackEventOnce: mockTrackEventOnce, clear: jest.fn() }),
-  trackEvalHubEvent: jest.fn(),
-}));
-
-const mockTrackEvalHubEvent = jest.mocked(trackEvalHubEvent);
 
 jest.mock('~/app/hooks/useEvaluationJobs', () => ({
   useEvaluationJobs: () => mockUseEvaluationJobs(),
@@ -44,6 +42,30 @@ jest.mock('~/app/hooks/useEvaluationJobs', () => ({
 jest.mock('~/app/hooks/useEvalHubHealth', () => ({
   __esModule: true,
   default: () => mockUseEvalHubHealth(),
+}));
+
+const mockUseEvaluationJobDetailPolling = jest.fn<
+  { polledJobDataMap: Map<string, EvaluationJob>; isWarning: boolean },
+  []
+>();
+
+jest.mock('~/app/hooks/useEvaluationJobDetailPolling', () => ({
+  __esModule: true,
+  default: () => mockUseEvaluationJobDetailPolling(),
+}));
+
+const mockUseHardwareProfiles = jest.fn<
+  {
+    profiles: HardwareProfileInfo[];
+    loaded: boolean;
+    error: Error | undefined;
+    compatibilityError: Error | undefined;
+  },
+  []
+>();
+
+jest.mock('~/app/hooks/useHardwareProfiles', () => ({
+  useHardwareProfiles: () => mockUseHardwareProfiles(),
 }));
 
 const mockUseUser = jest.fn<{ clusterAdmin: boolean }, []>();
@@ -80,8 +102,22 @@ jest.mock('mod-arch-core', () => ({
 
 jest.mock('~/app/components/EvaluationStatusModal', () => ({
   __esModule: true,
-  default: ({ job, namespace }: { job: unknown; namespace: string }) =>
-    job ? <div data-testid="evaluation-status-modal" data-namespace={namespace} /> : null,
+  default: ({
+    job,
+    namespace,
+    polledJobData,
+  }: {
+    job?: unknown;
+    namespace: string;
+    polledJobData?: { hardware_config?: { queue?: { name?: string } } };
+  }) =>
+    job ? (
+      <div
+        data-testid="evaluation-status-modal"
+        data-namespace={namespace}
+        data-queue={polledJobData?.hardware_config?.queue?.name ?? 'none'}
+      />
+    ) : null,
 }));
 
 jest.mock('~/app/components/StartEvaluationRunModal', () => ({
@@ -134,10 +170,24 @@ jest.mock('~/app/context/CollectionsContext', () => ({
 jest.mock('~/app/hooks/collections', () => ({
   useCollectionsQuery: (...args: unknown[]) => mockUseCollectionsQuery(...args),
   useDeleteCollectionMutation: (...args: unknown[]) => mockUseDeleteCollectionMutation(...args),
+  useCanCreateCollections: (...args: unknown[]) => mockUseCanCreateCollections(...args),
+  useImportCollectionMutation: () => ({
+    isPending: false,
+    reset: jest.fn(),
+    mutate: jest.fn(),
+  }),
 }));
 
 jest.mock('~/app/hooks/useProviders', () => ({
   useProviders: () => ({ providers: [], loaded: true, loadError: undefined }),
+}));
+
+// Monaco cannot run in jsdom; the import dialog's code editor is stubbed.
+jest.mock('monaco-editor', () => ({ __esModule: true, editor: {} }), { virtual: true });
+jest.mock('@monaco-editor/react', () => ({ loader: { config: jest.fn() } }));
+jest.mock('@patternfly/react-code-editor', () => ({
+  ...jest.requireActual('@patternfly/react-code-editor'),
+  CodeEditor: () => null,
 }));
 
 jest.mock('~/app/hooks/useNotification', () => ({
@@ -182,6 +232,8 @@ describe('EvaluationsPage', () => {
           <LocationDisplay />
           <Routes>
             <Route path="/:namespace" element={<EvaluationsPage />} />
+            <Route path="/evaluation/:namespace/create-suite" element={<div />} />
+            <Route path="/evaluation/:namespace/create/collections/new" element={<div />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -206,6 +258,17 @@ describe('EvaluationsPage', () => {
       mockRefresh,
     ]);
     mockUseUser.mockReturnValue({ clusterAdmin: true });
+    mockUseCanCreateCollections.mockReturnValue({ data: true, isError: false, isPending: false });
+    mockUseEvaluationJobDetailPolling.mockReturnValue({
+      polledJobDataMap: new Map(),
+      isWarning: false,
+    });
+    mockUseHardwareProfiles.mockReturnValue({
+      profiles: [],
+      loaded: true,
+      error: undefined,
+      compatibilityError: undefined,
+    });
     mockDeleteCollection.mockResolvedValue(undefined);
     mockUseDeleteCollectionMutation.mockReturnValue({
       error: null,
@@ -244,6 +307,9 @@ describe('EvaluationsPage', () => {
     expect(screen.getByText('Evaluations')).toBeInTheDocument();
     expect(screen.getByTestId('gallery-tab')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('gallery-tab-content')).toBeInTheDocument();
+    expect(screen.getByTestId('gallery-tab-description')).toHaveTextContent(
+      'Browse and run benchmark collections curated by Red Hat. Collections that you run are saved to the Custom collections tab for easy access.',
+    );
     expect(screen.queryByTestId('create-suite-card')).not.toBeInTheDocument();
     expect(screen.getByTestId('benchmark-suite-card-clawbench')).toBeInTheDocument();
     expect(
@@ -277,13 +343,31 @@ describe('EvaluationsPage', () => {
       ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
     expect(screen.queryByTestId('benchmark-suites-pagination-top')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('benchmark-suites-sort-toggle')).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('Search collections')).toBeInTheDocument();
     expect(screen.getByTestId('page-description')).toHaveTextContent(
       'Evaluate models using curated benchmark collections. Start with a curated collection, customize it, or create your own. Add a collection to your project to use it in your evaluations.',
     );
   });
 
-  it('should show prerequisites and customize-only actions for mapped Gallery suites', () => {
+  it('should navigate to collection creation from the page header', () => {
+    renderPage('test-project');
+
+    fireEvent.click(screen.getByTestId('create-suite-header-button'));
+
+    expect(screen.getByTestId('location-pathname')).toHaveTextContent(
+      evaluationCreateCollectionEntryRoute('test-project'),
+    );
+  });
+
+  it('disables the create entry point when collection creation permission is denied', () => {
+    mockUseCanCreateCollections.mockReturnValue({ data: false, isError: false, isPending: false });
+    renderPage('test-project');
+
+    expect(screen.getByTestId('create-suite-header-button')).toBeDisabled();
+  });
+
+  it('should show prerequisites and gate only judge-model suites behind customization', () => {
     const ids = ['trustworthiness-v1', 'tool-use-v1', 'multimodal-v1', 'unmapped-suite'];
     const collections = mockCuratedBenchmarkSuiteCollections()
       .slice(0, ids.length)
@@ -316,13 +400,21 @@ describe('EvaluationsPage', () => {
       'Requires a vision-language model that supports image inputs.',
     );
 
-    ['trustworthiness-v1', 'tool-use-v1', 'multimodal-v1'].forEach((collectionId) => {
+    const judgeModelAction = screen.getByTestId(
+      'benchmark-suite-card-primary-action-trustworthiness-v1',
+    );
+    expect(judgeModelAction).toHaveTextContent('Customize');
+    expect(judgeModelAction).toHaveClass('pf-m-secondary');
+    expect(
+      screen.queryByTestId('benchmark-suite-card-dropdown-toggle-trustworthiness-v1'),
+    ).not.toBeInTheDocument();
+
+    ['tool-use-v1', 'multimodal-v1'].forEach((collectionId) => {
       const action = screen.getByTestId(`benchmark-suite-card-primary-action-${collectionId}`);
-      expect(action).toHaveTextContent('Customize');
-      expect(action).toHaveClass('pf-m-secondary');
+      expect(action).toHaveTextContent('Run');
       expect(
-        screen.queryByTestId(`benchmark-suite-card-dropdown-toggle-${collectionId}`),
-      ).not.toBeInTheDocument();
+        screen.getByTestId(`benchmark-suite-card-dropdown-toggle-${collectionId}`),
+      ).toBeInTheDocument();
     });
 
     expect(
@@ -338,18 +430,23 @@ describe('EvaluationsPage', () => {
     );
   });
 
-  it('should rely on the Benchmark suites view event after navigating from the Runs empty state', () => {
+  it('should navigate to the Gallery from the Runs empty state and emit the gallery view event', () => {
     renderPage('test-project', '?tab=runs');
 
-    fireEvent.click(screen.getByTestId('create-evaluation-button'));
+    fireEvent.click(screen.getByTestId('view-gallery-button'));
 
-    expect(mockTrackEventOnce).toHaveBeenCalledWith(
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?tab=gallery');
+    expect(mockTrackEvent).toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.COLLECTION_GALLERY_VIEWED,
-      'test-project:tenant:all',
-      { surface: 'my_benchmark_suites' },
-      { collectionType: 'custom' },
+      {
+        event_source: 'evalhub_ui',
+        collection_type: 'system',
+        provider_type: 'unknown',
+        surface: 'collection_gallery',
+      },
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
-    expect(mockTrackEvalHubEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
   });
 
   it('should open the suite details drawer when selecting a Gallery suite name', () => {
@@ -512,57 +609,67 @@ describe('EvaluationsPage', () => {
   it('should track collection filter values and ignore empty values', () => {
     renderPage('test-project');
 
+    mockTrackEvent.mockClear();
     const searchInput = screen.getByPlaceholderText('Search collections');
     fireEvent.change(searchInput, { target: { value: '  suite  ' } });
-    expect(mockTrackEvalHubEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
 
     fireEvent.keyDown(searchInput, { key: 'Enter' });
-    expect(mockTrackEvalHubEvent).toHaveBeenCalledWith(
+    expect(mockTrackEvent).toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.BENCHMARK_COLLECTION_FILTER_APPLIED,
       {
+        event_source: 'evalhub_ui',
+        collection_type: 'system',
+        provider_type: 'unknown',
         filterType: 'search',
         value: '5',
         surface: 'collection_gallery',
       },
-      expect.objectContaining({ collectionType: 'system' }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
 
-    mockTrackEvalHubEvent.mockClear();
+    mockTrackEvent.mockClear();
     fireEvent.change(searchInput, { target: { value: '' } });
     fireEvent.keyDown(searchInput, { key: 'Enter' });
-    expect(mockTrackEvalHubEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('benchmark-suites-category-filter'));
     clickFilterOption('benchmark-suites-category-filter-option-trustworthiness');
     clickFilterOption('benchmark-suites-category-filter-option-code');
-    expect(mockTrackEvalHubEvent).toHaveBeenLastCalledWith(
+    expect(mockTrackEvent).toHaveBeenLastCalledWith(
       EVAL_HUB_EVENTS.BENCHMARK_COLLECTION_FILTER_APPLIED,
       {
+        event_source: 'evalhub_ui',
+        collection_type: 'system',
+        provider_type: 'unknown',
         filterType: 'category',
         value: 'code, trustworthiness',
         surface: 'collection_gallery',
       },
-      expect.objectContaining({ collectionType: 'system' }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
 
-    mockTrackEvalHubEvent.mockClear();
+    mockTrackEvent.mockClear();
     clickFilterOption('benchmark-suites-category-filter-option-code');
-    expect(mockTrackEvalHubEvent).toHaveBeenCalledWith(
+    expect(mockTrackEvent).toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.BENCHMARK_COLLECTION_FILTER_APPLIED,
       {
+        event_source: 'evalhub_ui',
+        collection_type: 'system',
+        provider_type: 'unknown',
         filterType: 'category',
         value: 'trustworthiness',
         surface: 'collection_gallery',
       },
-      expect.objectContaining({ collectionType: 'system' }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
 
-    mockTrackEvalHubEvent.mockClear();
+    mockTrackEvent.mockClear();
     clickFilterOption('benchmark-suites-category-filter-option-trustworthiness');
-    expect(mockTrackEvalHubEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
-  it('should not gate the Evaluate tab on the Runs request', () => {
+  it('should not gate the Custom collections tab on the Runs request', () => {
     mockUseEvaluationJobs.mockReturnValue([
       { jobs: [], totalCount: 0, truncated: false },
       false,
@@ -575,23 +682,63 @@ describe('EvaluationsPage', () => {
     expect(screen.getByTestId('evaluate-tab')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('evaluate-tab')).toHaveAttribute(
       'aria-label',
-      'Benchmark collections tab',
+      'Custom collections tab',
     );
-    expect(screen.getByTestId('create-suite-card')).toBeInTheDocument();
+    expect(screen.getByTestId('benchmark-suites-gallery')).toBeInTheDocument();
+    expect(screen.getByTestId('benchmark-suites-filter-toolbar')).toBeInTheDocument();
+    expect(screen.getByTestId('benchmark-suites-sort-toggle')).toHaveTextContent(
+      'Date created (newest first)',
+    );
+    expect(
+      screen
+        .getByTestId('benchmark-suites-name-filter')
+        .compareDocumentPosition(screen.getByTestId('benchmark-suites-sort-toggle')),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByTestId('benchmark-suites-pagination-top')).toBeInTheDocument();
     expect(screen.queryByTestId('evalhub-load-error-admin-empty-state')).not.toBeInTheDocument();
   });
 
-  it('should track create-suite opens from the tenant gallery surface', () => {
-    renderPage('test-project', '?tab=evaluate');
+  it('should render the evaluation tabs in the new order', () => {
+    renderPage('test-project');
 
-    fireEvent.click(screen.getByTestId('create-suite-button'));
-
-    expect(mockTrackEvalHubEvent).toHaveBeenCalledWith(EVAL_HUB_EVENTS.COLLECTION_CREATE_OPENED, {
-      surface: 'my_benchmark_suites',
-    });
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      'Gallery',
+      'Custom collections',
+      'Individual benchmarks',
+      'Runs',
+    ]);
   });
 
-  it('should keep the create-suite card visible while tenant suites are loading', () => {
+  it('should render the collections empty state with the design copy and actions', () => {
+    mockUseCollectionsQuery.mockImplementation((_namespace: string, scope?: string) => ({
+      data: {
+        items: scope === 'system' ? mockCuratedBenchmarkSuiteCollections() : [],
+      },
+      isLoading: false,
+      error: null,
+    }));
+
+    renderPage('test-project', '?tab=evaluate');
+
+    expect(screen.getByTestId('eval-hub-collections-empty-state')).toBeInTheDocument();
+    expect(screen.getByTestId('eval-hub-collections-empty-state-body')).toHaveTextContent(
+      'Create a benchmark collection to group benchmarks and pass criteria, or start with a curated collection in the gallery.',
+    );
+    const primary = screen.getByTestId('collections-empty-state-primary-action');
+    expect(primary).toHaveTextContent('View gallery');
+    expect(screen.getByTestId('collections-empty-state-create-button')).toHaveTextContent(
+      'Create collection',
+    );
+    expect(screen.getByTestId('collections-empty-state-import-button')).toHaveTextContent(
+      'Import collection',
+    );
+
+    fireEvent.click(primary);
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?tab=gallery');
+  });
+
+  it('should keep the collections gallery visible while tenant suites are loading', () => {
     mockUseCollectionsQuery.mockReturnValue({
       data: undefined,
       isLoading: true,
@@ -601,13 +748,40 @@ describe('EvaluationsPage', () => {
 
     renderPage('test-project', '?tab=evaluate');
 
-    expect(screen.getByTestId('create-suite-card')).toBeInTheDocument();
     const loadingCards = screen.getAllByTestId('benchmark-suite-card-loading');
-    expect(loadingCards).toHaveLength(2);
-    expect(screen.getByTestId('benchmark-suites-gallery').children).toHaveLength(3);
+    expect(loadingCards).toHaveLength(6);
+    expect(screen.getByTestId('benchmark-suites-gallery').children).toHaveLength(6);
     expect(
       loadingCards[0].querySelectorAll('.evalhub-benchmark-suite-card__loading-title'),
     ).toHaveLength(1);
+  });
+
+  it('should not render the removed recent collections hero or browse benchmarks card', () => {
+    renderPage('test-project', '?tab=evaluate');
+
+    expect(
+      screen.queryByRole('heading', { name: 'Recent benchmark collections' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View all' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('browse-all-benchmarks')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('browse-all-benchmarks-explore')).not.toBeInTheDocument();
+  });
+
+  it('should track create-suite opens from the tenant gallery surface', () => {
+    renderPage('test-project', '?tab=evaluate');
+
+    fireEvent.click(screen.getByTestId('create-suite-header-button'));
+
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      EVAL_HUB_EVENTS.COLLECTION_CREATE_OPENED,
+      {
+        event_source: 'evalhub_ui',
+        collection_type: 'unknown',
+        provider_type: 'unknown',
+        surface: 'my_benchmark_suites',
+      },
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
+    );
   });
 
   it('should show the suite contextual actions and delete confirmation modal', () => {
@@ -627,10 +801,10 @@ describe('EvaluationsPage', () => {
     fireEvent.click(screen.getByTestId('benchmark-suite-delete-cancel'));
 
     expect(screen.queryByTestId('benchmark-suite-delete-modal')).not.toBeInTheDocument();
-    expect(mockTrackEvalHubEvent).not.toHaveBeenCalledWith(
+    expect(mockTrackEvent).not.toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.COLLECTION_DELETED,
       expect.anything(),
-      expect.anything(),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
   });
 
@@ -644,16 +818,12 @@ describe('EvaluationsPage', () => {
       '/evaluation/test-project/create/collections/model-suite-2/copy',
     );
     expect(screen.getByTestId('location-state')).toHaveTextContent('{"source":"evaluate"}');
-    expect(mockTrackEvalHubEvent).toHaveBeenCalledWith(
+    expect(mockTrackEvent).toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.COLLECTION_CUSTOMIZE_CLICKED,
       expect.objectContaining({
-        collectionName: 'Model suite 2',
         surface: 'my_benchmark_suites',
       }),
-      expect.objectContaining({
-        collectionType: 'custom',
-        providerType: expect.any(String),
-      }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
   });
 
@@ -667,18 +837,16 @@ describe('EvaluationsPage', () => {
       '/evaluation/test-project/create/collections/model-suite-2/edit',
     );
     expect(screen.getByTestId('location-state')).toHaveTextContent('{"source":"evaluate"}');
-    expect(mockTrackEvalHubEvent).toHaveBeenCalledWith(
+    expect(mockTrackEvent).toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.COLLECTION_EDIT_OPENED,
       expect.objectContaining({
-        collectionName: 'Model suite 2',
         surface: 'my_benchmark_suites',
       }),
-      expect.objectContaining({
-        collectionType: 'custom',
-        providerType: expect.any(String),
-      }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
-    expect(mockTrackEvalHubEvent).toHaveBeenCalledTimes(1);
+    expect(
+      mockTrackEvent.mock.calls.filter(([name]) => name === EVAL_HUB_EVENTS.COLLECTION_EDIT_OPENED),
+    ).toHaveLength(1);
   });
 
   it('should show a success notification after deleting a benchmark suite', async () => {
@@ -693,42 +861,34 @@ describe('EvaluationsPage', () => {
       'Collection deleted',
       '"Model suite 2" has been deleted.',
     );
-    expect(mockTrackEvalHubEvent).toHaveBeenCalledWith(
+    expect(mockTrackEvent).toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.COLLECTION_DELETED,
       {
-        collectionName: 'Model suite 2',
+        event_source: 'evalhub_ui',
+        collection_type: 'custom',
+        provider_type: 'mock_eval_suite',
+
         outcome: 'success',
       },
-      expect.objectContaining({
-        collectionType: 'custom',
-        providerType: expect.any(String),
-      }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
   });
 
-  it('should render the tenant benchmark suites in newest-first order on the preview', () => {
-    const suiteIds = [
-      'agent-safety-suite',
-      'code-quality-suite',
-      'model-suite-2',
-      'model-suite-7',
-      'trace-evaluation-suite',
-    ];
-    const createdAtBySuiteId: Record<string, string> = {
-      'agent-safety-suite': '2026-10-01T12:00:00Z',
-      'code-quality-suite': '2026-10-04T12:00:00Z',
-      'model-suite-2': '2026-10-03T12:00:00Z',
-      'model-suite-7': '2026-10-05T12:00:00Z',
-      'trace-evaluation-suite': '2026-10-02T12:00:00Z',
+  it('should render the tenant benchmark suites most recent first on the Custom collections tab', () => {
+    const createdAtById: Record<string, string> = {
+      'trace-evaluation-suite': '2026-05-01T00:00:00Z',
+      'model-suite-7': '2026-04-01T00:00:00Z',
+      'model-suite-2': '2026-03-01T00:00:00Z',
+      'code-quality-suite': '2026-02-01T00:00:00Z',
+      'agent-safety-suite': '2026-01-01T00:00:00Z',
     };
     const collections = mockBenchmarkSuiteCollections()
-      .filter(({ resource }) => suiteIds.includes(resource.id))
+      .filter(({ resource }) => resource.id in createdAtById)
       .map((collection) => ({
         ...collection,
         resource: {
           ...collection.resource,
-          // eslint-disable-next-line camelcase
-          created_at: createdAtBySuiteId[collection.resource.id],
+          created_at: createdAtById[collection.resource.id],
         },
       }))
       .toReversed();
@@ -741,15 +901,11 @@ describe('EvaluationsPage', () => {
 
     renderPage('test-project', '?tab=evaluate');
 
-    expect(
-      screen.getByRole('heading', { name: 'Recent benchmark collections' }),
-    ).toBeInTheDocument();
-
     const expectedOrder = [
-      'model-suite-7',
-      'code-quality-suite',
-      'model-suite-2',
       'trace-evaluation-suite',
+      'model-suite-7',
+      'model-suite-2',
+      'code-quality-suite',
       'agent-safety-suite',
     ];
     expectedOrder.slice(0, -1).forEach((suiteId, index) => {
@@ -761,39 +917,16 @@ describe('EvaluationsPage', () => {
           ),
       ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
+    expect(screen.getByTestId('benchmark-suites-sort-toggle')).toHaveTextContent(
+      'Date created (newest first)',
+    );
     expect(mockUseCollectionsQuery).toHaveBeenCalledWith(
       'test-project',
       'tenant',
-      200,
       undefined,
       undefined,
       undefined,
-    );
-  });
-
-  it('should always show the recent collections heading while keeping View all', () => {
-    const collections = mockBenchmarkSuiteCollections().slice(0, 5);
-    mockUseCollectionsQuery.mockReturnValue({
-      // eslint-disable-next-line camelcase
-      data: { items: collections, total_count: collections.length },
-      isLoading: false,
-      error: null,
-    });
-
-    renderPage('test-project', '?tab=evaluate');
-
-    expect(
-      screen.getByRole('heading', { name: 'Recent benchmark collections' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View all' })).toBeInTheDocument();
-  });
-
-  it('should link to the tenant benchmark collections page from the section header', () => {
-    renderPage('test-project', '?tab=evaluate');
-
-    expect(screen.getByRole('link', { name: 'View all' })).toHaveAttribute(
-      'href',
-      '/evaluation/test-project/collections',
+      undefined,
     );
   });
 
@@ -802,28 +935,107 @@ describe('EvaluationsPage', () => {
 
     expect(screen.queryByTestId('start-single-benchmark-button')).not.toBeInTheDocument();
     expect(screen.queryByTestId('curated-suite-categories')).not.toBeInTheDocument();
-    expect(screen.getByTestId('browse-all-benchmarks')).toBeInTheDocument();
-    expect(screen.getByTestId('browse-all-benchmarks-explore')).toHaveAttribute(
-      'href',
-      '/evaluation/test-project/create/benchmarks',
+  });
+
+  it('should render the individual benchmarks tab with the benchmark catalog', () => {
+    renderPage('test-project', '?tab=individual-benchmarks');
+
+    expect(screen.getByTestId('individual-benchmarks-tab')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByTestId('individual-benchmarks-tab-content')).toBeInTheDocument();
+    expect(screen.getByTestId('individual-benchmarks-description')).toHaveTextContent(
+      'Select a benchmark to run on your model, agent, or dataset.',
+    );
+    expect(screen.getByPlaceholderText('Search benchmarks')).toBeInTheDocument();
+    expect(screen.getByTestId('benchmarks-filter-toolbar')).toBeInTheDocument();
+    expect(screen.getByTestId('benchmarks-empty-state')).toBeInTheDocument();
+    expect(screen.getByTestId('page-title')).toHaveTextContent('Evaluations');
+    expect(screen.queryByRole('heading', { name: 'Select benchmark' })).not.toBeInTheDocument();
+  });
+
+  it('should switch to the individual benchmarks tab and record it in the URL', () => {
+    renderPage('test-project');
+
+    fireEvent.click(screen.getByTestId('individual-benchmarks-tab'));
+
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?tab=individual-benchmarks');
+    expect(screen.getByTestId('individual-benchmarks-tab-content')).toBeInTheDocument();
+  });
+
+  it('should track opening the benchmark catalog when the individual benchmarks tab is active', () => {
+    renderPage('test-project', '?tab=individual-benchmarks');
+
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      EVAL_HUB_EVENTS.BENCHMARK_CATALOG_OPENED,
+      {
+        event_source: 'evalhub_ui',
+        collection_type: 'unknown',
+        provider_type: 'unknown',
+        surface: 'my_benchmark_suites',
+      },
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
   });
 
-  it('should render the browse-all-benchmarks card as a default white card', () => {
+  it('should open the import dialog from the page header', async () => {
     renderPage('test-project', '?tab=evaluate');
 
-    // RHAI-15138: keep the box on the plain white card (no grey secondary variant).
-    expect(screen.getByTestId('browse-all-benchmarks')).not.toHaveClass('pf-m-secondary');
+    fireEvent.click(screen.getByTestId('import-collection-button'));
+
+    expect(await screen.findByTestId('import-collection-modal')).toBeInTheDocument();
   });
 
-  it('should track opening the benchmark catalog from the browse benchmarks section', () => {
+  it('should disable the header import button when the user cannot import collections', () => {
+    mockUseCanCreateCollections.mockReturnValue({
+      data: false,
+      isPending: false,
+      isError: false,
+    });
+
     renderPage('test-project', '?tab=evaluate');
 
-    fireEvent.click(screen.getByTestId('browse-all-benchmarks-explore'));
+    expect(screen.getByTestId('import-collection-button')).toBeDisabled();
+  });
 
-    expect(mockTrackEvalHubEvent).toHaveBeenCalledWith(EVAL_HUB_EVENTS.BENCHMARK_CATALOG_OPENED, {
-      surface: 'my_benchmark_suites',
-    });
+  it('should navigate to the create collection flow from the header with the Evaluate origin', () => {
+    renderPage('test-project', '?tab=evaluate');
+
+    fireEvent.click(screen.getByTestId('create-suite-header-button'));
+
+    expect(screen.getByTestId('location-pathname')).toHaveTextContent(
+      '/evaluation/test-project/create/collections/new',
+    );
+    expect(screen.getByTestId('location-state')).toHaveTextContent('"source":"evaluate"');
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      EVAL_HUB_EVENTS.COLLECTION_CREATE_OPENED,
+      {
+        event_source: 'evalhub_ui',
+        collection_type: 'unknown',
+        provider_type: 'unknown',
+        surface: 'my_benchmark_suites',
+      },
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
+    );
+  });
+
+  it('should use the Gallery origin when creating a collection from the Gallery tab', () => {
+    renderPage('test-project');
+
+    fireEvent.click(screen.getByTestId('create-suite-header-button'));
+
+    expect(screen.getByTestId('location-state')).toHaveTextContent('"source":"gallery"');
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      EVAL_HUB_EVENTS.COLLECTION_CREATE_OPENED,
+      {
+        event_source: 'evalhub_ui',
+        collection_type: 'unknown',
+        provider_type: 'unknown',
+        surface: 'collection_gallery',
+      },
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
+    );
   });
 
   it('should open the start evaluation run modal for a suite', () => {
@@ -946,6 +1158,175 @@ describe('EvaluationsPage', () => {
     expect(screen.queryByTestId('evaluations-truncated-alert')).not.toBeInTheDocument();
   });
 
+  describe('hardware profile queue derivation', () => {
+    const profileModeJob = mockEvaluationJob({
+      id: 'job-profile',
+      name: 'Profile Evaluation',
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default' },
+    });
+    const queueBackedProfiles: HardwareProfileInfo[] = [
+      {
+        name: 'gpu-default',
+        scheduling_type: 'queue',
+        queue_name: 'tenant-gpu-queue',
+        identifiers: [],
+      },
+    ];
+
+    it('should show Queued for a pending profile-mode job when its hardware profile is queue-backed', () => {
+      mockUseEvaluationJobs.mockReturnValue([
+        { jobs: [profileModeJob], totalCount: 1, truncated: false },
+        true,
+        undefined,
+        mockRefresh,
+      ]);
+      mockUseHardwareProfiles.mockReturnValue({
+        profiles: queueBackedProfiles,
+        loaded: true,
+        error: undefined,
+        compatibilityError: undefined,
+      });
+      renderPage('test-project', '?tab=runs');
+
+      const row = screen.getByText('Profile Evaluation').closest('tr');
+      expect(row).not.toBeNull();
+      expect(within(row!).getByTestId('evaluation-status-button')).toHaveTextContent('Queued');
+
+      fireEvent.click(screen.getByTestId('filter-type-toggle'));
+      fireEvent.click(screen.getByRole('option', { name: 'Status' }));
+      fireEvent.click(screen.getByTestId('filter-status-toggle'));
+      fireEvent.click(screen.getByRole('option', { name: 'Queued' }));
+
+      expect(screen.getByText('Profile Evaluation')).toBeInTheDocument();
+    });
+
+    it('should show Pending for a pending profile-mode job when hardware profiles are unavailable', () => {
+      mockUseEvaluationJobs.mockReturnValue([
+        { jobs: [profileModeJob], totalCount: 1, truncated: false },
+        true,
+        undefined,
+        mockRefresh,
+      ]);
+      renderPage('test-project', '?tab=runs');
+
+      const row = screen.getByText('Profile Evaluation').closest('tr');
+      expect(row).not.toBeNull();
+      expect(within(row!).getByTestId('evaluation-status-button')).toHaveTextContent('Pending');
+    });
+
+    it('should show Pending for a pending profile-mode job when the /info request fails', () => {
+      mockUseEvaluationJobs.mockReturnValue([
+        { jobs: [profileModeJob], totalCount: 1, truncated: false },
+        true,
+        undefined,
+        mockRefresh,
+      ]);
+      mockUseHardwareProfiles.mockReturnValue({
+        profiles: [],
+        loaded: true,
+        error: new Error('info request failed'),
+        compatibilityError: undefined,
+      });
+      renderPage('test-project', '?tab=runs');
+
+      const row = screen.getByText('Profile Evaluation').closest('tr');
+      expect(row).not.toBeNull();
+      expect(within(row!).getByTestId('evaluation-status-button')).toHaveTextContent('Pending');
+    });
+
+    it('should queue-enrich an already-open status modal when profile info arrives after opening', async () => {
+      mockUseEvaluationJobs.mockReturnValue([
+        { jobs: [profileModeJob], totalCount: 1, truncated: false },
+        true,
+        undefined,
+        mockRefresh,
+      ]);
+      // /info has not resolved yet — no queue-backed profiles available when the modal opens.
+      renderPage('test-project', '?tab=runs');
+
+      const row = screen.getByText('Profile Evaluation').closest('tr');
+      expect(row).not.toBeNull();
+      expect(within(row!).getByTestId('evaluation-status-button')).toHaveTextContent('Pending');
+
+      const statusLabel = within(row!).getByTestId('evaluation-status-button');
+      fireEvent.click(within(statusLabel).getByRole('button'));
+      await waitFor(() =>
+        expect(screen.getByTestId('evaluation-status-modal')).toBeInTheDocument(),
+      );
+      expect(screen.getByTestId('evaluation-status-modal')).toHaveAttribute('data-queue', 'none');
+
+      // /info resolves with queue-backed profiles after the modal is already open.
+      mockUseHardwareProfiles.mockReturnValue({
+        profiles: queueBackedProfiles,
+        loaded: true,
+        error: undefined,
+        compatibilityError: undefined,
+      });
+      // Re-render the page; switching tabs preserves the open modal.
+      fireEvent.click(screen.getByTestId('gallery-tab'));
+      fireEvent.click(screen.getByTestId('runs-tab'));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('evaluation-status-modal')).toHaveAttribute(
+          'data-queue',
+          'tenant-gpu-queue',
+        ),
+      );
+    });
+
+    it('should queue-enrich an open status modal when a newer detail snapshot omits the profile', async () => {
+      // Detail polling returns a newer snapshot that omits hardware_config entirely —
+      // the profile name only exists on the raw list job.
+      const detailJob = mockEvaluationJob({
+        id: 'job-profile',
+        name: 'Profile Evaluation',
+        state: 'pending',
+        createdAt: '2026-02-20T10:05:00Z',
+      });
+      mockUseEvaluationJobs.mockReturnValue([
+        { jobs: [profileModeJob], totalCount: 1, truncated: false },
+        true,
+        undefined,
+        mockRefresh,
+      ]);
+      mockUseEvaluationJobDetailPolling.mockReturnValue({
+        polledJobDataMap: new Map([['job-profile', detailJob]]),
+        isWarning: false,
+      });
+      // /info has not resolved yet — no queue-backed profiles available when the modal opens.
+      renderPage('test-project', '?tab=runs');
+
+      const row = screen.getByText('Profile Evaluation').closest('tr');
+      expect(row).not.toBeNull();
+
+      const statusLabel = within(row!).getByTestId('evaluation-status-button');
+      fireEvent.click(within(statusLabel).getByRole('button'));
+      await waitFor(() =>
+        expect(screen.getByTestId('evaluation-status-modal')).toBeInTheDocument(),
+      );
+      expect(screen.getByTestId('evaluation-status-modal')).toHaveAttribute('data-queue', 'none');
+
+      // /info resolves with queue-backed profiles after the modal is already open.
+      mockUseHardwareProfiles.mockReturnValue({
+        profiles: queueBackedProfiles,
+        loaded: true,
+        error: undefined,
+        compatibilityError: undefined,
+      });
+      // Re-render the page; switching tabs preserves the open modal.
+      fireEvent.click(screen.getByTestId('gallery-tab'));
+      fireEvent.click(screen.getByTestId('runs-tab'));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('evaluation-status-modal')).toHaveAttribute(
+          'data-queue',
+          'tenant-gpu-queue',
+        ),
+      );
+    });
+  });
+
   it('should persist tab selection in the URL when switching tabs', () => {
     renderPage('test-project');
     selectRunsTab();
@@ -971,6 +1352,7 @@ describe('EvaluationsPage', () => {
       it('should show the admin unavailable empty state', () => {
         renderPage('test-project');
         expect(screen.getByTestId('evalhub-unavailable-empty-state')).toBeInTheDocument();
+        expect(screen.queryByTestId('create-suite-header-button')).not.toBeInTheDocument();
       });
 
       it('should display the correct admin unavailable message', () => {

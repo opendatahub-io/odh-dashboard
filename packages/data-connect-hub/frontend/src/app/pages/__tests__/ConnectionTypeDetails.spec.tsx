@@ -1,22 +1,18 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { mockConnectionType } from '~/__mocks__/mockConnectionType';
 import { createConnection } from '~/app/api/dch';
 import CreateConnectionWizard from '~/app/components/CreateConnectionWizard';
 import { useConnectionType } from '~/app/hooks/useConnectionType';
-import * as trackingUtilities from '~/app/utilities/tracking';
+import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
+import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
 import ConnectionTypeDetails from '~/app/pages/ConnectionTypeDetails';
 import type { CreateConnectionRequest } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnectionType');
-jest.mock('~/app/utilities/tracking', () => ({
-  DATA_CONNECT_HUB_EVENT_NAMES: {
-    addStarted: 'Connections Add Started',
-  },
-  fireDataConnectHubTrackEvent: jest.fn(),
-}));
+jest.mock('~/app/hooks/useConnectionAccess');
 jest.mock('~/app/api/dch', () => ({
   createConnection: jest.fn(),
 }));
@@ -26,10 +22,15 @@ jest.mock('~/app/components/CreateConnectionWizard', () => ({
 }));
 
 const mockUseConnectionType = jest.mocked(useConnectionType);
+const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
 const mockCreateConnection = jest.mocked(createConnection);
 const mockCreateConnectionWizard = jest.mocked(CreateConnectionWizard);
 const mockCreateRequest = jest.fn();
 const mockTrackEvent = jest.fn();
+const TrackingWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+  <TrackingProvider trackEvent={mockTrackEvent}>{children}</TrackingProvider>
+);
+const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: TrackingWrapper });
 
 const createRequest: CreateConnectionRequest = {
   name: 'warehouse',
@@ -54,12 +55,12 @@ const renderDetails = (
 describe('ConnectionTypeDetails', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.mocked(trackingUtilities.fireDataConnectHubTrackEvent).mockImplementation(mockTrackEvent);
+    mockUseConnectionAccess.mockReturnValue({ isAllowed: true, loaded: true });
     mockCreateConnection.mockReturnValue(mockCreateRequest);
     mockCreateConnectionWizard.mockImplementation(({ isOpen, onClose, onCreate }) =>
       isOpen ? (
         <div data-testid="mock-create-connection-wizard">
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={() => onClose('cancelled')}>
             Close mocked wizard
           </button>
           <button type="button" onClick={() => void onCreate?.(createRequest, 'new-project')}>
@@ -86,7 +87,7 @@ describe('ConnectionTypeDetails', () => {
     expect(
       screen.getByTestId('connection-type-details').getAttribute('data-connection-type-id'),
     ).toBe('550e8400-e29b-41d4-a716-446655440003');
-    expect(screen.getAllByText('Full integration')).toHaveLength(2);
+    expect(screen.getAllByText('Ingestion supported')).toHaveLength(2);
   });
 
   it('should open a wizard preselected with the displayed connection type', async () => {
@@ -96,9 +97,9 @@ describe('ConnectionTypeDetails', () => {
     renderDetails();
     await user.click(screen.getByTestId('connection-type-details-create-connection'));
 
-    expect(mockTrackEvent).toHaveBeenCalledWith({
-      eventName: 'Connections Add Started',
-      properties: { project: 'test-project', source: 'connection_type_catalog' },
+    expect(mockTrackEvent).toHaveBeenCalledWith('Connections Add Started', {
+      project: 'test-project',
+      source: 'connection_type_catalog',
     });
 
     expect(screen.getByTestId('mock-create-connection-wizard')).toBeTruthy();
@@ -130,6 +131,55 @@ describe('ConnectionTypeDetails', () => {
     });
   });
 
+  it('should disable creating a connection when the user has read-only access', async () => {
+    const user = userEvent.setup();
+    mockUseConnectionType.mockReturnValue([mockConnectionType(), true, undefined]);
+    mockUseConnectionAccess.mockReturnValue({ isAllowed: false, loaded: true });
+
+    renderDetails();
+    const button = screen.getByTestId('connection-type-details-create-connection');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+
+    await user.hover(button);
+    expect(
+      screen.getByText(
+        'This action requires the create permission. To request permission, contact your administrator.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(button);
+    expect(mockTrackEvent).not.toHaveBeenCalledWith('Connections Add Started', {
+      project: 'test-project',
+      source: 'connection_type_catalog',
+    });
+    expect(screen.queryByTestId('mock-create-connection-wizard')).toBeNull();
+  });
+
+  it('should disable creating a connection when connection types cannot be read', async () => {
+    const user = userEvent.setup();
+    mockUseConnectionType.mockReturnValue([mockConnectionType(), true, undefined]);
+    mockUseConnectionAccess.mockImplementation(
+      (_namespace: string, verb: string, resource = 'data-connections') => ({
+        isAllowed: verb === 'create' && resource === 'data-connections',
+        loaded: true,
+      }),
+    );
+
+    renderDetails();
+    const button = screen.getByTestId('connection-type-details-create-connection');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+
+    await user.hover(button);
+    expect(
+      screen.getByText(
+        'This action requires the get permission on data-connection-types. To request permission, contact your administrator.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(button);
+    expect(screen.queryByTestId('mock-create-connection-wizard')).toBeNull();
+  });
+
   it('should preserve the query string in the breadcrumb link', () => {
     mockUseConnectionType.mockReturnValue([mockConnectionType(), true, undefined]);
 
@@ -148,7 +198,7 @@ describe('ConnectionTypeDetails', () => {
   });
 
   it('should render the loading state', () => {
-    mockUseConnectionType.mockReturnValue([undefined, false, undefined]);
+    mockUseConnectionType.mockReturnValue([null, false, undefined]);
 
     renderDetails();
 
@@ -159,7 +209,7 @@ describe('ConnectionTypeDetails', () => {
   });
 
   it('should render the load error', () => {
-    mockUseConnectionType.mockReturnValue([undefined, false, new Error('request failed')]);
+    mockUseConnectionType.mockReturnValue([null, false, new Error('request failed')]);
 
     renderDetails();
 
@@ -170,7 +220,7 @@ describe('ConnectionTypeDetails', () => {
   });
 
   it('should render the not-found state for an empty successful response', () => {
-    mockUseConnectionType.mockReturnValue([undefined, true, undefined]);
+    mockUseConnectionType.mockReturnValue([null, true, undefined]);
 
     renderDetails('/connection-types/missing?project=test-project');
 

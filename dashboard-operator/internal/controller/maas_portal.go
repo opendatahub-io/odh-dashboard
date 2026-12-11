@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -79,40 +80,47 @@ func maasPortalURL(domain string) (string, bool) {
 	return fmt.Sprintf("https://%s%s", domain, maasPortalBasePath), true
 }
 
-// reconcileMaaSPortalOperand applies federation configuration before
+// reconcileMaaSPortalOperandWithError applies federation configuration before
 // reconciling the portal bundle and availability in either core management state.
 // If observability detection failed, preserve only the existing Perses entry.
-func (r *DashboardReconciler) reconcileMaaSPortalOperand(
+func (r *DashboardReconciler) reconcileMaaSPortalOperandWithError(
 	ctx context.Context,
 	dashboard *v1alpha1.Dashboard,
 	cm *conditions.Manager,
 	statuses map[string]v1alpha1.ModuleStatus,
 	observabilityKnown bool,
-) time.Duration {
+) (time.Duration, error) {
+	var operationErr error
 	if err := r.deployMaaSPortalFederationConfigMap(ctx, dashboard, statuses, observabilityKnown); err != nil {
 		r.markMaaSPortalFederationConfigMapFailed(cm, err)
 		log.FromContext(ctx).Error(err, "Failed to deploy MaaS Portal federation ConfigMap")
+		operationErr = errors.Join(operationErr, fmt.Errorf("deploy MaaS Portal federation ConfigMap: %w", err))
 	}
-	return r.reconcileMaaSPortal(ctx, dashboard, cm, statuses)
+	retryAfter, portalErr := r.reconcileMaaSPortalWithError(ctx, dashboard, cm, statuses)
+	operationErr = errors.Join(operationErr, portalErr)
+	if operationErr != nil && retryAfter == 0 {
+		retryAfter = maasPortalRetryInterval
+	}
+	return retryAfter, operationErr
 }
 
-// reconcileMaaSPortal independently manages the portal bundle. Its resources
-// are deliberately labeled separately from the dashboard so core teardown cannot prune
-// a portal that remains desired.
-func (r *DashboardReconciler) reconcileMaaSPortal(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager, statuses map[string]v1alpha1.ModuleStatus) time.Duration {
+// reconcileMaaSPortalWithError independently manages the portal bundle. Its
+// resources are deliberately labeled separately from the dashboard so core
+// teardown cannot prune a portal that remains desired.
+func (r *DashboardReconciler) reconcileMaaSPortalWithError(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager, statuses map[string]v1alpha1.ModuleStatus) (time.Duration, error) {
 	portal := effectiveMaaSPortal(dashboard.Spec)
 	backfillMaaSPortalURL(&dashboard.Status)
 	if portal == nil || portal.ManagementState != "Managed" {
-		return r.reconcileRemovedMaaSPortal(ctx, dashboard, cm)
+		return r.reconcileRemovedMaaSPortalWithError(ctx, dashboard, cm)
 	}
 	if !maasPortalSupportedPlatform(r.Platform) {
-		return r.reconcileUnsupportedMaaSPortal(ctx, dashboard, cm)
+		return r.reconcileUnsupportedMaaSPortalWithError(ctx, dashboard, cm)
 	}
 	gatewayDomain := portalGatewayDomain(dashboard)
 	url, ok := maasPortalURL(gatewayDomain)
 	if !ok {
 		cm.MarkFalse(conditionMaaSPortalAvailable, conditions.WithReason(reasonMaaSPortalDomainRequired), conditions.WithMessage("MaaS Portal is enabled but gateway domain is not set"))
-		return maasPortalRetryInterval
+		return maasPortalRetryInterval, nil
 	}
 	migration, err := r.deployMaaSPortalBundle(ctx, dashboard)
 	if err != nil {
@@ -121,19 +129,19 @@ func (r *DashboardReconciler) reconcileMaaSPortal(ctx context.Context, dashboard
 		// bundle-apply failure, while still applying the portal's desired bundle.
 		if maasPortalUnavailable(cm) {
 			log.FromContext(ctx).Error(err, "MaaS Portal bundle deploy failed (prior condition takes precedence)")
-			return maasPortalRetryInterval
+			return maasPortalRetryInterval, fmt.Errorf("deploy MaaS Portal bundle: %w", err)
 		}
 		cm.MarkFalse(conditionMaaSPortalAvailable,
 			conditions.WithReason(reasonMaaSPortalDeployFailed),
 			conditions.WithMessage("MaaS Portal deployment failed: %s", err))
-		return maasPortalRetryInterval
+		return maasPortalRetryInterval, fmt.Errorf("deploy MaaS Portal bundle: %w", err)
 	}
 	if migration.Pending {
 		if !maasPortalUnavailable(cm) {
 			cm.MarkFalse(conditionMaaSPortalAvailable, conditions.WithReason(reasonMaaSPortalMigrationPending),
 				conditions.WithMessage("Waiting for the updated MaaS Portal rollout or legacy HTTPRoute deletion"))
 		}
-		return maasPortalRetryInterval
+		return maasPortalRetryInterval, nil
 	}
 	// Do not publish a newly derived URL until all portal readiness checks pass.
 	// This preserves the previous endpoint while an update is still unavailable.
@@ -149,7 +157,7 @@ func (r *DashboardReconciler) reconcileMaaSPortal(ctx context.Context, dashboard
 			cm.MarkFalse(conditionMaaSPortalAvailable,
 				conditions.WithReason(reasonMaaSPortalMigrationCleanupFailed),
 				conditions.WithMessage("Legacy MaaS Portal cleanup failed: %s", err))
-			return maasPortalRetryInterval
+			return maasPortalRetryInterval, fmt.Errorf("cleanup legacy MaaS Portal resources: %w", err)
 		}
 		// Serving readiness has passed. Asynchronous legacy deletion must not
 		// hide the available portal or delay publishing its current URL.
@@ -157,13 +165,18 @@ func (r *DashboardReconciler) reconcileMaaSPortal(ctx context.Context, dashboard
 		if migration.Pending || legacyDeployment {
 			// Re-render shared policies without temporary legacy peers even if
 			// the old Deployment had no owner reference to trigger a watch.
-			return maasPortalRetryInterval
+			return maasPortalRetryInterval, nil
 		}
 	}
-	return retryAfter
+	return retryAfter, nil
 }
 
 func (r *DashboardReconciler) reconcileRemovedMaaSPortal(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager) time.Duration {
+	retryAfter, _ := r.reconcileRemovedMaaSPortalWithError(ctx, dashboard, cm)
+	return retryAfter
+}
+
+func (r *DashboardReconciler) reconcileRemovedMaaSPortalWithError(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager) (time.Duration, error) {
 	backfillMaaSPortalURL(&dashboard.Status)
 	cleanup, err := r.deleteMaaSPortalResources(ctx)
 	if err != nil {
@@ -171,20 +184,25 @@ func (r *DashboardReconciler) reconcileRemovedMaaSPortal(ctx context.Context, da
 			conditions.WithReason(reasonMaaSPortalCleanupFailed),
 			conditions.WithMessage("MaaS Portal cleanup failed: %s", err),
 			conditions.WithSeverity(common.ConditionSeverityInfo))
-		return maasPortalRetryInterval
+		return maasPortalRetryInterval, fmt.Errorf("cleanup MaaS Portal resources: %w", err)
 	}
 	if cleanup.Pending {
 		cm.MarkFalse(conditionMaaSPortalAvailable, conditions.WithReason(reasonMaaSPortalCleanupPending),
-			conditions.WithMessage("Waiting for deletion of legacy MaaS Portal resources"),
+			conditions.WithMessage("Waiting for deletion of MaaS Portal resources"),
 			conditions.WithSeverity(common.ConditionSeverityInfo))
-		return maasPortalRetryInterval
+		return maasPortalRetryInterval, nil
 	}
 	setMaaSPortalURL(&dashboard.Status, "")
 	cm.MarkFalse(conditionMaaSPortalAvailable, conditions.WithReason(reasonMaaSPortalDisabled), conditions.WithMessage("MaaS Portal is not enabled"), conditions.WithSeverity(common.ConditionSeverityInfo))
-	return 0
+	return 0, nil
 }
 
 func (r *DashboardReconciler) reconcileUnsupportedMaaSPortal(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager) time.Duration {
+	retryAfter, _ := r.reconcileUnsupportedMaaSPortalWithError(ctx, dashboard, cm)
+	return retryAfter
+}
+
+func (r *DashboardReconciler) reconcileUnsupportedMaaSPortalWithError(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager) (time.Duration, error) {
 	backfillMaaSPortalURL(&dashboard.Status)
 	cleanup, err := r.deleteMaaSPortalResources(ctx)
 	if err != nil {
@@ -192,20 +210,20 @@ func (r *DashboardReconciler) reconcileUnsupportedMaaSPortal(ctx context.Context
 			conditions.WithReason(reasonMaaSPortalCleanupFailed),
 			conditions.WithMessage("MaaS Portal cleanup failed: %s", err),
 			conditions.WithSeverity(common.ConditionSeverityInfo))
-		return maasPortalRetryInterval
+		return maasPortalRetryInterval, fmt.Errorf("cleanup MaaS Portal resources: %w", err)
 	}
 	if cleanup.Pending {
 		cm.MarkFalse(conditionMaaSPortalAvailable, conditions.WithReason(reasonMaaSPortalCleanupPending),
-			conditions.WithMessage("Waiting for deletion of legacy MaaS Portal resources"),
+			conditions.WithMessage("Waiting for deletion of MaaS Portal resources"),
 			conditions.WithSeverity(common.ConditionSeverityInfo))
-		return maasPortalRetryInterval
+		return maasPortalRetryInterval, nil
 	}
 	setMaaSPortalURL(&dashboard.Status, "")
 	cm.MarkFalse(conditionMaaSPortalAvailable,
 		conditions.WithReason(reasonMaaSPortalUnsupportedPlatform),
 		conditions.WithMessage("%s", ErrMaaSPortalUnsupportedPlatform),
 		conditions.WithSeverity(common.ConditionSeverityInfo))
-	return 0
+	return 0, nil
 }
 
 func (r *DashboardReconciler) reconcileMaaSPortalAvailability(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager, statuses map[string]v1alpha1.ModuleStatus) time.Duration {
@@ -220,7 +238,7 @@ func (r *DashboardReconciler) reconcileMaaSPortalAvailability(ctx context.Contex
 			conditions.WithMessage("getting MaaS Portal HTTPRoute: %s", err))
 		return maasPortalRetryInterval
 	}
-	if !portalRouteReady(&route) {
+	if !httpRouteAvailable(&route) {
 		cm.MarkFalse(conditionMaaSPortalAvailable,
 			conditions.WithReason(reasonMaaSPortalRouteNotReady),
 			conditions.WithMessage("MaaS Portal HTTPRoute is not accepted and resolved by Gateway %q", maasPortalGatewayName))
@@ -250,40 +268,21 @@ func (r *DashboardReconciler) maasPortalManaged(dashboard *v1alpha1.Dashboard) b
 		maasPortalSupportedPlatform(r.Platform)
 }
 
+// markMaaSPortalUnsupported preserves the projected-CR validation contract
+// without granting ODH ownership of MaaS Portal resources.
+func markMaaSPortalUnsupported(dashboard *v1alpha1.Dashboard, cm *conditions.Manager) {
+	setMaaSPortalURL(&dashboard.Status, "")
+	cm.MarkFalse(conditionMaaSPortalAvailable,
+		conditions.WithReason(reasonMaaSPortalUnsupportedPlatform),
+		conditions.WithMessage("%s", ErrMaaSPortalUnsupportedPlatform),
+		conditions.WithSeverity(common.ConditionSeverityInfo))
+}
+
 func portalGatewayDomain(d *v1alpha1.Dashboard) string {
 	if d.Spec.Gateway != nil {
 		return d.Spec.Gateway.Domain
 	}
 	return ""
-}
-
-func deploymentAvailable(dep *appsv1.Deployment) bool {
-	if dep.Status.ObservedGeneration != dep.Generation {
-		return false
-	}
-	for _, c := range dep.Status.Conditions {
-		if c.Type == appsv1.DeploymentAvailable && c.Status == corev1.ConditionTrue {
-			return true
-		}
-	}
-	return false
-}
-func portalRouteReady(route *gatewayv1.HTTPRoute) bool {
-	for _, p := range route.Status.Parents {
-		accepted, resolved := false, false
-		for _, c := range p.Conditions {
-			if c.Type == string(gatewayv1.RouteConditionAccepted) && c.Status == metav1.ConditionTrue && c.ObservedGeneration == route.Generation {
-				accepted = true
-			}
-			if c.Type == string(gatewayv1.RouteConditionResolvedRefs) && c.Status == metav1.ConditionTrue && c.ObservedGeneration == route.Generation {
-				resolved = true
-			}
-		}
-		if accepted && resolved {
-			return true
-		}
-	}
-	return false
 }
 
 func (r *DashboardReconciler) deployMaaSPortalBundle(ctx context.Context, dashboard *v1alpha1.Dashboard) (maasPortalMigrationResult, error) {
@@ -357,9 +356,16 @@ func (r *DashboardReconciler) maasPortalPersesNamespace(dashboard *v1alpha1.Dash
 	return r.monitoringNamespace()
 }
 
-// setMaaSPortalPersesIngressNamespace updates only the portal peer;
-// the policy itself remains in the Perses namespace.
-func setMaaSPortalPersesIngressNamespace(resources []unstructured.Unstructured, applicationsNamespace string) error {
+func isPersesAccessApplicationsPeer(partOf string) bool {
+	return partOf == maasPortalPartOf ||
+		partOf == rhoaiDashboardPartOf ||
+		partOf == odhDashboardPartOf
+}
+
+// setPersesAccessApplicationsNamespace rewrites dashboard-perses-access peers that
+// select in-cluster consumers (dashboard / MaaS portal) so a custom
+// applicationsNamespace can reach Perses. Gateway peers are left unchanged.
+func setPersesAccessApplicationsNamespace(resources []unstructured.Unstructured, applicationsNamespace string) error {
 	if applicationsNamespace == "" {
 		return fmt.Errorf("observability applications namespace must not be empty")
 	}
@@ -372,15 +378,20 @@ func setMaaSPortalPersesIngressNamespace(resources []unstructured.Unstructured, 
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(resource.Object, &policy); err != nil {
 			return err
 		}
-		for _, ingress := range policy.Spec.Ingress {
-			for _, peer := range ingress.From {
-				if peer.PodSelector != nil && peer.NamespaceSelector != nil &&
-					peer.PodSelector.MatchLabels["app.kubernetes.io/part-of"] == maasPortalDeploymentName {
-					if peer.NamespaceSelector.MatchLabels == nil {
-						peer.NamespaceSelector.MatchLabels = make(map[string]string)
-					}
-					peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] = applicationsNamespace
+		for ii := range policy.Spec.Ingress {
+			for pi := range policy.Spec.Ingress[ii].From {
+				peer := &policy.Spec.Ingress[ii].From[pi]
+				if peer.PodSelector == nil || peer.NamespaceSelector == nil {
+					continue
 				}
+				partOf := peer.PodSelector.MatchLabels["app.kubernetes.io/part-of"]
+				if !isPersesAccessApplicationsPeer(partOf) {
+					continue
+				}
+				if peer.NamespaceSelector.MatchLabels == nil {
+					peer.NamespaceSelector.MatchLabels = make(map[string]string)
+				}
+				peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] = applicationsNamespace
 			}
 		}
 		object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&policy)
@@ -392,91 +403,68 @@ func setMaaSPortalPersesIngressNamespace(resources []unstructured.Unstructured, 
 	return nil
 }
 
-func (r *DashboardReconciler) deleteMaaSPortalResources(ctx context.Context) (maasPortalMigrationResult, error) {
-	result, err := r.deleteLegacyMaaSPortalResources(ctx)
-	return result, errors.Join(
-		err,
-		r.deleteLabeledMaaSPortalNamespacedResources(ctx),
-		r.deleteLabeledMaaSPortalRBACResources(ctx),
-		r.deleteMaaSPortalServingCertificate(ctx),
-		r.deleteLabeledMaaSPortalCustomResources(ctx),
-	)
+// maasPortalCleanup tracks current resource deletion across independent sweeps.
+type maasPortalCleanup struct {
+	maasPortalMigrationResult
+	errs []error
 }
 
-func (r *DashboardReconciler) deleteLabeledMaaSPortalNamespacedResources(ctx context.Context) error {
-	var errs []error
+func (r *DashboardReconciler) deleteMaaSPortalResources(ctx context.Context) (maasPortalMigrationResult, error) {
+	result, err := r.deleteLegacyMaaSPortalResources(ctx)
+	cleanup := maasPortalCleanup{maasPortalMigrationResult: result, errs: []error{err}}
+
+	inApplicationsNamespace := client.InNamespace(r.ApplicationsNamespace)
 	for _, list := range []client.ObjectList{
 		&appsv1.DeploymentList{},
 		&corev1.ServiceList{},
-		// ServiceAccounts are cached as metadata-only; use the metadata informer.
-		newMetadataList(serviceAccountListGVK),
 		&networkingv1.NetworkPolicyList{},
 	} {
-		errs = append(errs, r.deleteLabeledMaaSPortalResourceList(ctx, r, list, client.InNamespace(r.ApplicationsNamespace)))
+		r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, list, inApplicationsNamespace)
 	}
-	errs = append(errs, r.deleteLabeledMaaSPortalResourceList(
-		ctx, r.apiReader(), &corev1.ConfigMapList{}, client.InNamespace(r.ApplicationsNamespace),
-	))
-	return errors.Join(errs...)
-}
+	// ServiceAccounts are cached as metadata-only; use the metadata informer.
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, newMetadataList(serviceAccountListGVK), inApplicationsNamespace)
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r.apiReader(), &corev1.ConfigMapList{}, inApplicationsNamespace)
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, &rbacv1.ClusterRoleList{})
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, &rbacv1.ClusterRoleBindingList{})
+	r.cleanupMaaSPortalSubscriptionRBAC(ctx, &cleanup)
 
-func (r *DashboardReconciler) deleteLabeledMaaSPortalRBACResources(ctx context.Context) error {
-	return errors.Join(
-		r.deleteLabeledMaaSPortalResourceList(ctx, r, &rbacv1.ClusterRoleList{}),
-		r.deleteLabeledMaaSPortalResourceList(ctx, r, &rbacv1.ClusterRoleBindingList{}),
-		r.deleteLabeledMaaSPortalOperatorSubscriptionRBACResources(ctx),
-	)
-}
-
-func (r *DashboardReconciler) deleteMaaSPortalServingCertificate(ctx context.Context) error {
 	// service-ca creates this Secret without an owner reference or portal labels.
-	// Delete it explicitly rather than relying on label selection or garbage collection.
-	return r.deleteMaaSPortalObjects(ctx,
-		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{
-			Name:      maasPortalDeploymentName + "-tls",
-			Namespace: r.ApplicationsNamespace,
-		}},
-	)
-}
+	certificate := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name: maasPortalDeploymentName + "-tls", Namespace: r.ApplicationsNamespace,
+	}}
+	r.cleanupMaaSPortalObjects(ctx, &cleanup, certificate)
 
-func (r *DashboardReconciler) deleteLabeledMaaSPortalCustomResources(ctx context.Context) error {
-	var errs []error
 	routes := &unstructured.UnstructuredList{}
-	routes.SetAPIVersion("gateway.networking.k8s.io/v1")
-	routes.SetKind("HTTPRouteList")
-	if err := r.apiReader().List(ctx, routes, client.MatchingLabels{labels.PlatformPartOf: maasPortalPartOf}, client.InNamespace(r.ApplicationsNamespace)); err != nil {
-		if !meta.IsNoMatchError(err) {
-			errs = append(errs, err)
-		}
-	} else {
-		errs = append(errs, r.deleteMaaSPortalUnstructuredItems(ctx, routes.Items))
-	}
-	return errors.Join(errs...)
+	routes.SetGroupVersionKind(gatewayv1.SchemeGroupVersion.WithKind("HTTPRouteList"))
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r.apiReader(), routes, inApplicationsNamespace)
+
+	return cleanup.maasPortalMigrationResult, errors.Join(cleanup.errs...)
 }
 
-func (r *DashboardReconciler) deleteLabeledMaaSPortalResourceList(ctx context.Context, reader client.Reader, list client.ObjectList, options ...client.ListOption) error {
+func (r *DashboardReconciler) cleanupMaaSPortalResourceList(ctx context.Context, cleanup *maasPortalCleanup, reader client.Reader, list client.ObjectList, options ...client.ListOption) {
 	if err := reader.List(ctx, list, append(options, client.MatchingLabels{labels.PlatformPartOf: maasPortalPartOf})...); err != nil {
-		return err
-	}
-	return r.deleteMaaSPortalObjects(ctx, extractItems(list)...)
-}
-
-func (r *DashboardReconciler) deleteMaaSPortalUnstructuredItems(ctx context.Context, items []unstructured.Unstructured) error {
-	objects := make([]client.Object, 0, len(items))
-	for i := range items {
-		objects = append(objects, &items[i])
-	}
-	return r.deleteMaaSPortalObjects(ctx, objects...)
-}
-
-func (r *DashboardReconciler) deleteMaaSPortalObjects(ctx context.Context, objects ...client.Object) error {
-	var errs []error
-	for _, obj := range objects {
-		if err := r.Delete(ctx, obj); client.IgnoreNotFound(err) != nil {
-			errs = append(errs, err)
+		if _, isRouteList := list.(*unstructured.UnstructuredList); !isRouteList || !meta.IsNoMatchError(err) {
+			cleanup.errs = append(cleanup.errs, fmt.Errorf("listing MaaS Portal resources (%T): %w", list, err))
 		}
+		return
 	}
-	return errors.Join(errs...)
+	objects := extractItems(list)
+	// Portal cluster RBAC has a single reserved name for each kind.
+	switch list.(type) {
+	case *rbacv1.ClusterRoleList, *rbacv1.ClusterRoleBindingList:
+		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
+			return obj.GetName() != maasPortalDeploymentName
+		})
+	}
+	r.cleanupMaaSPortalObjects(ctx, cleanup, objects...)
+}
+
+func (r *DashboardReconciler) cleanupMaaSPortalObjects(ctx context.Context, cleanup *maasPortalCleanup, objects ...client.Object) {
+	for _, obj := range objects {
+		remaining, err := r.deleteMaaSPortalObjectAndWait(ctx, obj)
+		cleanup.Pending = cleanup.Pending || remaining
+		cleanup.errs = append(cleanup.errs, err)
+	}
 }
 
 // maasPortalUnavailable reports whether an earlier reconciliation step

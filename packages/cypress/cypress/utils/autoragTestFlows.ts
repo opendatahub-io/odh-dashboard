@@ -507,10 +507,8 @@ export const openAutoragConfigureForInputData = (
   testData: AutoragTestData,
   projectName: string,
   maasFixture: AutoragMaaSFixture,
-  connectionOwnership: AutoragConnectionOwnership,
   environment?: AutoragEnvironment,
 ): void => {
-  const ownership = connectionOwnership;
   interceptSimulatorMaaSModels(projectName, testData, maasFixture);
   cy.visitWithLogin(autoragExperimentsPage.pathWithDevFlags(), HTPASSWD_CLUSTER_ADMIN_USER);
   if (!environment?.ready) {
@@ -522,16 +520,7 @@ export const openAutoragConfigureForInputData = (
   autoragConfigurePage.findNameInput({ timeout: 30000 }).type(testData.runName);
   autoragConfigurePage.findDescriptionInput().type(testData.runDescription);
 
-  // The dashboard creates only the MaaS Secret here. Database service
-  // provisioning remains provider-specific and is never done for Milvus/Neo4j.
   resetAutoragConnections(projectName, testData.maasSecretName, testData.vectorDbSecretName);
-  createMaaSConnection(testData, maasFixture);
-  ownership.maasSecretCreated = true;
-  autoragConfigurePage.findMaasSecretSelector({ timeout: 60000 }).should('not.be.disabled');
-  autoragConfigurePage
-    .findMaasSecretSelector()
-    .find('input')
-    .should('have.value', testData.maasSecretName);
   autoragConfigurePage.findNextButton().click();
   autoragConfigurePage.findConfigureStepSubtitle().should('contain.text', testData.runName);
   autoragConfigurePage.findSecretSelector().click();
@@ -623,30 +612,8 @@ export const configureAutoragRun = (
 
   if (options.createConnections) {
     resetAutoragConnections(projectName, testData.maasSecretName, testData.vectorDbSecretName);
-    cy.step('Create MaaS connection through the dashboard');
-    createMaaSConnection(testData, maasFixture);
-    if (connectionOwnership) {
-      connectionOwnership.maasSecretCreated = true;
-    }
   }
 
-  cy.step('Select MaaS secret');
-  // SecretSelector renders a skeleton until type=maas secrets load.
-  autoragConfigurePage.findMaasSecretSelector({ timeout: 60000 }).should('not.be.disabled');
-  if (options.createConnections) {
-    autoragConfigurePage
-      .findMaasSecretSelector()
-      .find('input')
-      .should('have.value', testData.maasSecretName);
-  } else {
-    autoragConfigurePage.findMaasSecretSelector().click();
-    autoragConfigurePage
-      .findMaasSecretSelector()
-      .find('input')
-      .clear()
-      .type(testData.maasSecretName);
-    autoragConfigurePage.findSelectOption(testData.maasSecretName).click();
-  }
   cy.step('Click Next to go to Configure step');
   autoragConfigurePage.findNextButton().click();
 
@@ -817,7 +784,19 @@ export const configureAutoragRun = (
   cy.step('Select the configured hosted generation and embedding models');
   autoragConfigurePage.findSelectModelsButton().click();
   autoragConfigurePage.findExperimentSettingsModal().should('be.visible');
-  autoragConfigurePage.findFoundationModelsTab().click();
+  if (options.createConnections) {
+    cy.step('Create MaaS connection through the model access tear sheet');
+    createMaaSConnection(testData, maasFixture);
+    if (connectionOwnership) {
+      connectionOwnership.maasSecretCreated = true;
+    }
+  } else {
+    cy.step('Select MaaS connection through the model access tear sheet');
+    autoragConfigurePage.findModelAccessSelect().click();
+    autoragConfigurePage.findModelAccessOption('secret', testData.maasSecretName).click();
+  }
+  autoragConfigurePage.findGenerationModelsPanel().should('be.visible');
+  autoragConfigurePage.findEmbeddingModelsPanel().should('be.visible');
   const selectModel = (
     modelType: 'llm' | 'embedding',
     modelId: string,
@@ -840,7 +819,6 @@ export const configureAutoragRun = (
     });
 
   selectModel('llm', maasFixture.generationModelId).then(() => {
-    autoragConfigurePage.findEmbeddingModelsTab().click();
     return selectModel('embedding', maasFixture.embeddingModelId);
   });
   autoragConfigurePage.findExperimentSettingsSaveButton().click();

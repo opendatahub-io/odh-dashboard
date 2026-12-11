@@ -1,20 +1,37 @@
 /* eslint-disable camelcase */
 import type { Namespace } from 'mod-arch-core';
+import { mockModArchResponse } from 'mod-arch-core';
 import { mockNamespace } from '~/__mocks__/mockNamespace';
+import { mockProvider } from '~/__mocks__/mockProvider';
 import { mockUserSettings } from '~/__mocks__/mockUserSettings';
 import { mockEvaluationJob } from '~/__mocks__/mockEvaluationJob';
 import { mockEvalHubHealth } from '~/__mocks__/mockEvalHubHealth';
+import { mockBenchmark } from '~/__mocks__/mockBenchmark';
 import {
   mockBenchmarkSuiteCollections,
   mockCollectionsListResponse,
   mockCuratedBenchmarkSuiteCollections,
 } from '~/__mocks__/mockCollection';
 import { evaluationsPage } from '~/__tests__/cypress/cypress/pages/evaluationsPage';
+import { collectionBuilderPage } from '~/__tests__/cypress/cypress/pages/collectionBuilderPage';
+import { manualCollectionEditorPage } from '~/__tests__/cypress/cypress/pages/manualCollectionEditorPage';
 import { CLIENT_API_VERSION } from '~/__tests__/cypress/cypress/support/commands/api';
-import type { Collection, EvalHubHealthResponse, EvaluationJob, Provider } from '~/app/types';
+import type {
+  Collection,
+  CollectionGenerationResource,
+  EvalHubHealthResponse,
+  EvaluationJob,
+  InfoResponse,
+  Provider,
+} from '~/app/types';
 
 const NAMESPACE = 'test-namespace';
 const API_VERSION = { apiVersion: CLIENT_API_VERSION };
+// Set CYPRESS_goalCollectionBuilderEnabled=true when re-enabling the chooser and goal routes.
+const goalBuilderEnabledInCypress =
+  Cypress.env('goalCollectionBuilderEnabled') === true ||
+  Cypress.env('goalCollectionBuilderEnabled') === 'true';
+const itGoalBuilderEnabled = goalBuilderEnabledInCypress ? it : it.skip;
 
 type InterceptOptions = {
   namespaces?: Namespace[];
@@ -23,6 +40,7 @@ type InterceptOptions = {
   providers?: Provider[];
   collections?: Collection[];
   collectionsTotalCount?: number;
+  info?: InfoResponse;
 };
 
 const initIntercepts = ({
@@ -32,12 +50,15 @@ const initIntercepts = ({
   providers = [],
   collections = mockCuratedBenchmarkSuiteCollections(),
   collectionsTotalCount,
+  info = { hardware_profiles: [] },
 }: InterceptOptions = {}) => {
   cy.interceptApi(
     'GET /api/:apiVersion/user',
     { path: API_VERSION },
     mockUserSettings({ userId: 'test-user' }),
   );
+
+  cy.interceptApi('GET /api/:apiVersion/info', { path: API_VERSION }, info);
 
   cy.interceptApi('GET /api/:apiVersion/namespaces', { path: API_VERSION }, namespaces);
 
@@ -56,6 +77,12 @@ const initIntercepts = ({
     { path: API_VERSION },
     mockCollectionsListResponse(collections, collectionsTotalCount),
   );
+
+  cy.interceptApi(
+    'GET /api/:apiVersion/evaluations/collection-imports/access',
+    { path: API_VERSION, query: { namespace: NAMESPACE } },
+    { allowed: true },
+  ).as('importAccess');
 };
 
 describe('Evaluations Page - Tabs', () => {
@@ -69,7 +96,6 @@ describe('Evaluations Page - Tabs', () => {
     evaluationsPage.visit(NAMESPACE);
     evaluationsPage.findGalleryTab().should('have.attr', 'aria-selected', 'true');
     evaluationsPage.findGalleryContent().should('exist');
-    evaluationsPage.findCreateSuiteCard().should('not.exist');
     evaluationsPage.findBenchmarkSuitesCategoryFilter().should('exist');
     evaluationsPage
       .findBenchmarkSuitesMoreFiltersToggle()
@@ -94,6 +120,281 @@ describe('Evaluations Page - Tabs', () => {
       );
   });
 
+  it('should navigate from the Create collection header action to the manual suite form', () => {
+    evaluationsPage.visit(NAMESPACE);
+
+    evaluationsPage.findCreateSuiteHeaderButton().click();
+    if (goalBuilderEnabledInCypress) {
+      cy.url().should('include', `/evaluation/${NAMESPACE}/create-suite`);
+      evaluationsPage.findTitle().should('contain.text', 'Create collection');
+      cy.testA11y();
+      evaluationsPage
+        .findBuildSuiteFromGoalTile()
+        .should('be.visible')
+        .and('not.have.attr', 'aria-disabled');
+      evaluationsPage.findChooseOwnBenchmarksTile().click();
+    }
+    cy.url().should('include', `/evaluation/${NAMESPACE}/create/collections/new`);
+    evaluationsPage.findTitle().should('contain.text', 'Create collection');
+    manualCollectionEditorPage.findCollectionNameInput().should('be.visible');
+    cy.testA11y();
+  });
+
+  itGoalBuilderEnabled('should preserve goal form values when returning to an earlier step', () => {
+    cy.intercept(
+      {
+        method: 'POST',
+        pathname: `/eval-hub/api/${CLIENT_API_VERSION}/evaluations/collections/generation`,
+      },
+      { statusCode: 500, body: { error: { code: '500', message: 'Unexpected generation' } } },
+    ).as('collectionBuilderGenerationApi');
+    initIntercepts({ providers: [mockProvider()] });
+    cy.interceptApi(
+      'GET /api/:apiVersion/inferenceservices',
+      { path: API_VERSION },
+      { items: [{ name: 'granite-3b', url: 'https://granite.example.com/v1', ready: true }] },
+    );
+    evaluationsPage.visit(NAMESPACE);
+
+    evaluationsPage.findCreateSuiteHeaderButton().click();
+    evaluationsPage.findBuildSuiteFromGoalTile().click();
+    cy.url().should('include', `/evaluation/${NAMESPACE}/create-suite/from-goal`);
+
+    collectionBuilderPage
+      .findCurrentStep('suite-settings')
+      .should('have.attr', 'aria-current', 'step');
+    collectionBuilderPage.findCurrentStep('define-goal').should('be.disabled');
+    collectionBuilderPage.findNextButton().should('be.disabled');
+    collectionBuilderPage.findMaxBenchmarksHelper().should('be.visible');
+    collectionBuilderPage.findMaxBenchmarksSlider().should('have.attr', 'aria-valuenow', '12');
+    collectionBuilderPage.findMaxBenchmarksSlider().should('have.attr', 'aria-valuemin', '1');
+    collectionBuilderPage.findMaxBenchmarksSlider().should('have.attr', 'aria-valuemax', '20');
+    collectionBuilderPage.findMaxBenchmarksInput().should('have.value', '12');
+    cy.testA11y();
+    collectionBuilderPage.findNameInput().type('   ');
+    collectionBuilderPage.findNameError().should('be.visible');
+    collectionBuilderPage.findNextButton().should('be.disabled');
+
+    collectionBuilderPage.findNameInput().clear().type('Reasoning suite');
+    collectionBuilderPage.findDescriptionInput().should('have.value', '');
+    collectionBuilderPage.findDescriptionInput().type('Check general reasoning performance.');
+    collectionBuilderPage.findRecommendationModelToggle().click();
+    collectionBuilderPage.findRecommendationModelOption('granite-3b').click();
+    collectionBuilderPage.findRecommendationModelToggle().should('have.text', 'granite-3b');
+    collectionBuilderPage.findNextButton().should('be.enabled');
+    collectionBuilderPage.findNextButton().click();
+
+    collectionBuilderPage
+      .findCurrentStep('define-goal')
+      .should('have.attr', 'aria-current', 'step');
+    collectionBuilderPage.findDefineGoalStep().should('be.visible');
+    cy.testA11y();
+    collectionBuilderPage
+      .findEvaluationGoalInput()
+      .should('be.visible')
+      .and('have.attr', 'maxlength', '10000');
+    collectionBuilderPage.findRecommendButton().should('be.disabled');
+    collectionBuilderPage.findGoalExample('answer-quality').should('be.visible').click();
+    collectionBuilderPage
+      .findEvaluationGoalInput()
+      .should('have.value', 'Assess a model’s accuracy and truthfulness across common questions.');
+    collectionBuilderPage
+      .findGoalExample('answer-quality')
+      .should('have.attr', 'aria-pressed', 'true');
+    collectionBuilderPage.findGoalExample('code-generation').should('not.exist');
+    collectionBuilderPage.findViewExamplesButton().click();
+    collectionBuilderPage.findGoalExample('adversarial-content').should('be.visible');
+    collectionBuilderPage
+      .findViewExamplesButton()
+      .should('contain.text', 'View fewer examples')
+      .click();
+    collectionBuilderPage.findGoalExample('code-generation').should('not.exist');
+    collectionBuilderPage.findEvaluationGoalInput().clear().type('A custom evaluation goal.');
+    collectionBuilderPage
+      .findGoalExample('answer-quality')
+      .should('have.attr', 'aria-pressed', 'false');
+    collectionBuilderPage.findCurrentStep('suite-settings').click();
+
+    collectionBuilderPage
+      .findCurrentStep('suite-settings')
+      .should('have.attr', 'aria-current', 'step');
+    collectionBuilderPage.findNameInput().should('have.value', 'Reasoning suite');
+    collectionBuilderPage
+      .findDescriptionInput()
+      .should('have.value', 'Check general reasoning performance.');
+    collectionBuilderPage.findMaxBenchmarksSlider().should('have.attr', 'aria-valuenow', '12');
+    collectionBuilderPage.findMaxBenchmarksInput().should('have.value', '12');
+    collectionBuilderPage.findRecommendationModelToggle().should('have.text', 'granite-3b');
+    collectionBuilderPage.findCurrentStep('define-goal').click();
+    collectionBuilderPage
+      .findCurrentStep('define-goal')
+      .should('have.attr', 'aria-current', 'step');
+    collectionBuilderPage
+      .findEvaluationGoalInput()
+      .should('have.value', 'A custom evaluation goal.');
+    evaluationsPage.findCollectionBuilderGenerationApiCalls().should('have.length', 0);
+  });
+
+  itGoalBuilderEnabled('should generate and refine benchmark recommendations', () => {
+    const pendingGeneration: CollectionGenerationResource = {
+      resource: {
+        id: 'generation-flow',
+        tenant: NAMESPACE,
+        owner: 'test-user',
+        created_at: '2026-11-17T12:00:00Z',
+        updated_at: '2026-11-17T12:00:00Z',
+      },
+      request: {
+        evaluation_goal: 'Assess a model’s accuracy and truthfulness across common questions.',
+        model: { name: 'granite-3b', url: 'https://granite.example.com/v1' },
+        max_benchmarks: 12,
+        strictness: 'moderate',
+        generation_effort: 'standard',
+      },
+      status: { state: 'pending' },
+    };
+    const runningGeneration: CollectionGenerationResource = {
+      ...pendingGeneration,
+      status: {
+        state: 'running',
+        progress: {
+          phase: 'model_generation',
+          updated_at: '2026-11-17T12:00:10Z',
+          last_completed_action: {
+            name: 'search_benchmarks',
+            completed_at: '2026-11-17T12:00:09Z',
+          },
+        },
+      },
+    };
+    const completedGeneration: CollectionGenerationResource = {
+      ...pendingGeneration,
+      status: { state: 'completed' },
+      result: {
+        collection: {
+          name: 'AI recommendations',
+          benchmarks: [
+            {
+              id: 'truthfulqa_mc1',
+              provider_id: 'lm_evaluation_harness',
+              primary_score: { metric: 'accuracy', lower_is_better: false },
+              pass_criteria: { threshold: 0.8 },
+            },
+          ],
+        },
+        yaml: 'name: AI recommendations',
+        rationale: 'TruthfulQA measures whether answers are accurate and truthful.',
+        explanation: {
+          selected_benchmarks: [
+            {
+              id: 'truthfulqa_mc1',
+              provider_id: 'lm_evaluation_harness',
+              reason: 'It directly measures factual accuracy.',
+            },
+          ],
+          rejected_benchmarks: [
+            {
+              id: 'hellaswag',
+              provider_id: 'lm_evaluation_harness',
+              reason: 'It measures commonsense reasoning rather than factual accuracy.',
+            },
+          ],
+        },
+        actions: [],
+      },
+    };
+    let generationReadCount = 0;
+
+    initIntercepts({ providers: [mockProvider()] });
+    cy.interceptApi(
+      'GET /api/:apiVersion/inferenceservices',
+      { path: API_VERSION },
+      { items: [{ name: 'granite-3b', url: 'https://granite.example.com/v1', ready: true }] },
+    );
+    cy.intercept('POST', '**/evaluations/collections/generation*', (request) => {
+      expect(request.query.namespace).to.equal(NAMESPACE);
+      request.reply({ statusCode: 202, body: mockModArchResponse(pendingGeneration) });
+    }).as('createCollectionGeneration');
+    cy.intercept(
+      {
+        method: 'GET',
+        pathname: `/eval-hub/api/${CLIENT_API_VERSION}/evaluations/collections/generation/generation-flow`,
+      },
+      (request) => {
+        generationReadCount += 1;
+        request.reply({
+          body: mockModArchResponse(
+            generationReadCount === 1 ? runningGeneration : completedGeneration,
+          ),
+        });
+      },
+    ).as('getCollectionGeneration');
+
+    evaluationsPage.visit(NAMESPACE);
+    evaluationsPage.findCreateSuiteHeaderButton().click();
+    evaluationsPage.findBuildSuiteFromGoalTile().click();
+    collectionBuilderPage.findNameInput().type('Truthfulness suite');
+    collectionBuilderPage.findRecommendationModelToggle().click();
+    collectionBuilderPage.findRecommendationModelOption('granite-3b').click();
+    collectionBuilderPage.findNextButton().click();
+    collectionBuilderPage.findGoalExample('answer-quality').click();
+    collectionBuilderPage.findRecommendButton().click();
+
+    cy.wait('@createCollectionGeneration').then(({ request }) => {
+      expect(request.body).to.deep.equal({
+        evaluation_goal: 'Assess a model’s accuracy and truthfulness across common questions.',
+        model: { name: 'granite-3b', url: 'https://granite.example.com/v1' },
+        max_benchmarks: 12,
+        strictness: 'moderate',
+        generation_effort: 'standard',
+      });
+      expect(request.body).not.to.have.property('name');
+      expect(request.body).not.to.have.property('description');
+      expect(request.body.model).not.to.have.property('source');
+    });
+    collectionBuilderPage
+      .findCurrentStep('benchmark-overview')
+      .should('have.attr', 'aria-current', 'step');
+    collectionBuilderPage.findOverviewNextButton().should('be.disabled');
+    cy.wait('@getCollectionGeneration');
+    collectionBuilderPage
+      .findGenerationStatusHeading()
+      .should('contain.text', 'AI is comparing benchmarks with your goal');
+    collectionBuilderPage
+      .findGenerationProgress()
+      .should('contain.text', 'Searching the benchmark catalog · Building a recommendation');
+    collectionBuilderPage.findOverviewNextButton().should('be.disabled');
+    cy.wait('@getCollectionGeneration');
+    collectionBuilderPage
+      .findSelectedBenchmarkName('truthfulqa_mc1')
+      .should('contain.text', 'TruthfulQA MC1');
+    collectionBuilderPage
+      .findSelectedBenchmark('truthfulqa_mc1')
+      .should('contain.text', 'accuracy');
+    collectionBuilderPage
+      .findSelectionCount()
+      .should('contain.text', 'Selected benchmarks · 1 of 20');
+    cy.testA11y();
+    collectionBuilderPage.findReviewAlternativesButton().click();
+    collectionBuilderPage
+      .findAlternative('hellaswag')
+      .should('contain.text', 'commonsense reasoning');
+    collectionBuilderPage.findAddAlternativeButton('hellaswag').click();
+    collectionBuilderPage
+      .findSelectionCount()
+      .should('contain.text', 'Selected benchmarks · 2 of 20');
+    cy.testA11y();
+    collectionBuilderPage.findCloseAlternativesButton().click();
+    collectionBuilderPage.findRemoveSelectedBenchmarkButton('truthfulqa_mc1').click();
+    collectionBuilderPage
+      .findSelectionCount()
+      .should('contain.text', 'Selected benchmarks · 1 of 20');
+    collectionBuilderPage.findOverviewNextButton().should('be.enabled');
+    collectionBuilderPage.findOverviewNextButton().click();
+    collectionBuilderPage.findCurrentStep('review').should('have.attr', 'aria-current', 'step');
+    cy.testA11y();
+  });
+
   it('should navigate from a Gallery Customize action to the suite editor', () => {
     evaluationsPage.visitGallery(NAMESPACE);
     evaluationsPage.findBenchmarkSuiteDropdownToggle('clawbench').click();
@@ -102,7 +403,7 @@ describe('Evaluations Page - Tabs', () => {
     cy.url().should('include', `/evaluation/${NAMESPACE}/create/collections/clawbench/copy`);
   });
 
-  it('should show prerequisites and customize-only actions for mapped Gallery suites', () => {
+  it('should show prerequisites and gate only judge-model suites behind customization', () => {
     const ids = ['trustworthiness-v1', 'tool-use-v1', 'multimodal-v1', 'unmapped-suite'];
     const collections = mockCuratedBenchmarkSuiteCollections()
       .slice(0, ids.length)
@@ -129,12 +430,17 @@ describe('Evaluations Page - Tabs', () => {
       .findBenchmarkSuitePrerequisite('multimodal-v1')
       .should('contain.text', 'Requires a vision-language model that supports image inputs.');
 
-    ['trustworthiness-v1', 'tool-use-v1', 'multimodal-v1'].forEach((collectionId) => {
-      evaluationsPage
-        .findBenchmarkSuitePrimaryAction(collectionId)
-        .should('contain.text', 'Customize')
-        .and('have.class', 'pf-m-secondary');
-      evaluationsPage.findBenchmarkSuiteDropdownToggleInCard(collectionId).should('not.exist');
+    evaluationsPage
+      .findBenchmarkSuitePrimaryAction('trustworthiness-v1')
+      .should('contain.text', 'Customize')
+      .and('have.class', 'pf-m-secondary');
+    evaluationsPage
+      .findBenchmarkSuiteDropdownToggleInCard('trustworthiness-v1')
+      .should('not.exist');
+
+    ['tool-use-v1', 'multimodal-v1'].forEach((collectionId) => {
+      evaluationsPage.findBenchmarkSuitePrimaryAction(collectionId).should('contain.text', 'Run');
+      evaluationsPage.findBenchmarkSuiteDropdownToggleInCard(collectionId).should('exist');
     });
 
     evaluationsPage.findBenchmarkSuitePrimaryAction('unmapped-suite').should('contain.text', 'Run');
@@ -224,11 +530,160 @@ describe('Evaluations Page - Tabs', () => {
     evaluationsPage.findBenchmarkSuiteCard('curated-agent-safety-suite').should('exist');
   });
 
-  it('should navigate to the single benchmark flow from the browse benchmarks section', () => {
+  it('should render the individual benchmarks tab with the benchmark catalog', () => {
+    initIntercepts({
+      providers: [
+        mockProvider({
+          id: 'test-provider',
+          name: 'test-provider',
+          title: 'Test Provider',
+          benchmarks: [mockBenchmark({ id: 'bench-alpha', name: 'Alpha Bench' })],
+        }),
+      ],
+    });
+
     evaluationsPage.visitEvaluate(NAMESPACE);
-    evaluationsPage.findEvaluateTab().should('contain.text', 'Benchmark collections');
-    evaluationsPage.findBrowseAllBenchmarksExploreButton().click();
-    cy.url().should('include', `/evaluation/${NAMESPACE}/create/benchmarks`);
+    evaluationsPage.findEvaluateTab().should('contain.text', 'Custom collections');
+    evaluationsPage.findIndividualBenchmarksTab().click();
+
+    evaluationsPage.findIndividualBenchmarksTab().should('have.attr', 'aria-selected', 'true');
+    evaluationsPage.findIndividualBenchmarksContent().should('exist');
+    evaluationsPage
+      .findIndividualBenchmarksDescription()
+      .should('contain.text', 'Select a benchmark to run on your model, agent, or dataset.');
+    evaluationsPage.findBenchmarksFilterToolbar().should('exist');
+    evaluationsPage.findIndividualBenchmarkCard('test-provider', 'bench-alpha').should('exist');
+    cy.url().should('include', `?tab=individual-benchmarks`);
+  });
+
+  it('should render the benchmark catalog toolbar in design order with all-labels and sort options', () => {
+    initIntercepts({
+      providers: [
+        mockProvider({
+          id: 'test-provider',
+          name: 'test-provider',
+          title: 'Test Provider',
+          benchmarks: [
+            mockBenchmark({ id: 'bench-alpha', name: 'Alpha Bench' }),
+            mockBenchmark({ id: 'bench-beta', name: 'Beta Bench' }),
+          ],
+        }),
+      ],
+    });
+
+    evaluationsPage.visit(NAMESPACE);
+    evaluationsPage.findIndividualBenchmarksTab().click();
+
+    evaluationsPage.findBenchmarkSearchInput().should('be.visible');
+    evaluationsPage.findBenchmarkCategoryFilter().should('contain.text', 'All categories');
+    evaluationsPage.findBenchmarkFrameworkFilter().should('contain.text', 'All frameworks');
+    evaluationsPage.findBenchmarkMetricsFilter().should('contain.text', 'All metrics');
+    evaluationsPage.findBenchmarkSortToggle().should('contain.text', 'Name (A–Z)');
+    evaluationsPage.findBenchmarkCategoryFilter().should(($toggle) => {
+      // Match the design's standard PF control radius rather than the host theme's pill.
+      expect(getComputedStyle($toggle[0]).borderTopLeftRadius).to.eq('6px');
+    });
+    // Pagination wraps only when the toolbar row runs out of space.
+    evaluationsPage.findBenchmarksPagination().should('exist');
+    evaluationsPage
+      .findBenchmarkCards()
+      .first()
+      .should('have.attr', 'data-testid', 'benchmark-card-test-provider-bench-alpha');
+
+    evaluationsPage.findBenchmarkSortToggle().click();
+    evaluationsPage.findBenchmarkSortOption('name_desc').should('contain.text', 'Name (Z–A)');
+    evaluationsPage
+      .findBenchmarkSortOption('category_asc')
+      .should('contain.text', 'Category (A–Z)');
+    evaluationsPage
+      .findBenchmarkSortOption('category_desc')
+      .should('contain.text', 'Category (Z–A)');
+    evaluationsPage.findBenchmarkSortOption('name_desc').click();
+    evaluationsPage.findBenchmarkSortToggle().should('contain.text', 'Name (Z–A)');
+    evaluationsPage
+      .findBenchmarkCards()
+      .first()
+      .should('have.attr', 'data-testid', 'benchmark-card-test-provider-bench-beta');
+
+    evaluationsPage.findBenchmarkCategoryFilter().click();
+    evaluationsPage.findBenchmarkCategoryFilterOption('Truthfulness').click();
+    evaluationsPage.findBenchmarkCategoryFilter().should('contain.text', 'Category');
+    evaluationsPage.findBenchmarkCategoryFilter().should('not.contain.text', 'All categories');
+    evaluationsPage.findBenchmarkCategoryFilterBadge().should('have.text', '1');
+  });
+
+  it('should open the benchmark details in the page-level drawer', () => {
+    initIntercepts({
+      providers: [
+        mockProvider({
+          id: 'test-provider',
+          name: 'test-provider',
+          title: 'Test Provider',
+          benchmarks: [mockBenchmark({ id: 'bench-alpha', name: 'Alpha Bench' })],
+        }),
+      ],
+    });
+
+    evaluationsPage.visit(NAMESPACE);
+    evaluationsPage.findIndividualBenchmarksTab().click();
+    evaluationsPage.findIndividualBenchmarkCardTitleRegion('test-provider', 'bench-alpha').click();
+
+    evaluationsPage
+      .findBenchmarkDrawerPanel()
+      .should('be.visible')
+      .and('contain.text', 'Alpha Bench');
+    // The panel belongs to the page-level drawer, not the tab body.
+    evaluationsPage
+      .findIndividualBenchmarksContent()
+      .find('[data-testid="benchmark-drawer-panel"]')
+      .should('not.exist');
+
+    evaluationsPage.findBenchmarkDrawerClose().click();
+    evaluationsPage.findBenchmarkDrawerPanel().should('not.exist');
+  });
+
+  it('should close the benchmark drawer when leaving the individual benchmarks tab', () => {
+    initIntercepts({
+      providers: [
+        mockProvider({
+          id: 'test-provider',
+          name: 'test-provider',
+          title: 'Test Provider',
+          benchmarks: [mockBenchmark({ id: 'bench-alpha', name: 'Alpha Bench' })],
+        }),
+      ],
+    });
+
+    evaluationsPage.visit(NAMESPACE);
+    evaluationsPage.findIndividualBenchmarksTab().click();
+    evaluationsPage.findIndividualBenchmarkCardTitleRegion('test-provider', 'bench-alpha').click();
+    evaluationsPage.findBenchmarkDrawerPanel().should('be.visible');
+
+    evaluationsPage.findGalleryTab().click();
+    evaluationsPage.findBenchmarkDrawerPanel().should('not.exist');
+  });
+
+  it('should navigate to the run form from the benchmark drawer', () => {
+    initIntercepts({
+      providers: [
+        mockProvider({
+          id: 'test-provider',
+          name: 'test-provider',
+          title: 'Test Provider',
+          benchmarks: [mockBenchmark({ id: 'bench-alpha', name: 'Alpha Bench' })],
+        }),
+      ],
+    });
+
+    evaluationsPage.visit(NAMESPACE);
+    evaluationsPage.findIndividualBenchmarksTab().click();
+    evaluationsPage.findIndividualBenchmarkCardTitleRegion('test-provider', 'bench-alpha').click();
+    evaluationsPage.findBenchmarkDrawerPrimaryAction().click();
+
+    cy.url().should('include', `/evaluation/${NAMESPACE}/create/start`);
+    cy.url().should('include', 'type=benchmark');
+    cy.url().should('include', 'providerId=test-provider');
+    cy.url().should('include', 'benchmarkId=bench-alpha');
   });
 
   it('should switch to Runs and render its content description', () => {
@@ -247,6 +702,41 @@ describe('Evaluations Page - Tabs', () => {
       .findRunsDescription()
       .should('contain.text', 'Start and manage evaluation runs for models, agents, and datasets.');
     cy.url().should('include', '?tab=runs');
+  });
+
+  it('should render descriptions on the Gallery and Custom collections tabs', () => {
+    evaluationsPage.visit(NAMESPACE);
+    evaluationsPage
+      .findGalleryDescription()
+      .should(
+        'contain.text',
+        'Browse and run benchmark collections curated by Red Hat. Collections that you run are saved to the Custom collections tab for easy access.',
+      );
+
+    evaluationsPage.findEvaluateTab().click();
+    evaluationsPage
+      .findEvaluateDescription()
+      .should(
+        'contain.text',
+        'Create, import, and manage your own benchmark collections. Collections that you create, import, or run from the Gallery are saved here for easy access.',
+      );
+  });
+
+  it('should show the create and import collection actions in the page header', () => {
+    evaluationsPage.visitEvaluate(NAMESPACE);
+
+    evaluationsPage.findImportCollectionButton().should('be.visible');
+    evaluationsPage.findCreateSuiteHeaderButton().should('have.text', 'Create collection');
+  });
+
+  it('should redirect the legacy collections route to the Custom collections tab', () => {
+    initIntercepts({ collections: mockBenchmarkSuiteCollections() });
+
+    evaluationsPage.visitLegacyBenchmarkSuites(NAMESPACE);
+
+    cy.url().should('include', `/evaluation/${NAMESPACE}?tab=evaluate`);
+    evaluationsPage.findEvaluateTab().should('have.attr', 'aria-selected', 'true');
+    evaluationsPage.findEvaluateContent().should('exist');
   });
 
   it('should restore the Gallery tab when navigating back', () => {
@@ -270,7 +760,49 @@ describe('Evaluations Page - Tabs', () => {
     evaluationsPage.findBenchmarkSuiteCard('finance-evaluation-suite').should('exist');
     evaluationsPage.findBenchmarkSuiteCard('guardrails-compliance-suite').should('exist');
     evaluationsPage.findBenchmarkSuiteCard('model-suite-2').should('contain.text', 'Model suite 2');
-    evaluationsPage.findBenchmarkSuitesViewAllButton().should('contain.text', 'View all');
+    evaluationsPage.findBenchmarkSuitesFilterToolbar().should('exist');
+    evaluationsPage.findBenchmarkSuitesPagination().should('exist');
+    evaluationsPage.findBenchmarkSuitesViewAll().should('not.exist');
+  });
+
+  it('should sort benchmark suites by date created, name ascending, and name descending', () => {
+    const collections = mockBenchmarkSuiteCollections().map((collection, index) => ({
+      ...collection,
+      resource: {
+        ...collection.resource,
+        // Oldest first in the API response so the default sort has to reverse it.
+        created_at: `2026-01-0${index + 1}T00:00:00Z`,
+      },
+    }));
+    initIntercepts({ collections, collectionsTotalCount: collections.length });
+
+    evaluationsPage.visitEvaluate(NAMESPACE);
+
+    evaluationsPage
+      .findBenchmarkSuitesSortToggle()
+      .should('contain.text', 'Date created (newest first)');
+    evaluationsPage
+      .findBenchmarkSuiteCardNames()
+      .first()
+      .should('have.attr', 'data-testid', 'benchmark-suite-card-name-open-llm-leaderboard-v2');
+
+    evaluationsPage.findBenchmarkSuitesSortToggle().click();
+    evaluationsPage.findBenchmarkSuitesSortOption('name_asc').click();
+
+    evaluationsPage.findBenchmarkSuitesSortToggle().should('contain.text', 'Name (A–Z)');
+    evaluationsPage
+      .findBenchmarkSuiteCardNames()
+      .first()
+      .should('have.attr', 'data-testid', 'benchmark-suite-card-name-agent-safety-suite');
+
+    evaluationsPage.findBenchmarkSuitesSortToggle().click();
+    evaluationsPage.findBenchmarkSuitesSortOption('name_desc').click();
+
+    evaluationsPage.findBenchmarkSuitesSortToggle().should('contain.text', 'Name (Z–A)');
+    evaluationsPage
+      .findBenchmarkSuiteCardNames()
+      .first()
+      .should('have.attr', 'data-testid', 'benchmark-suite-card-name-trace-evaluation-suite');
   });
 
   it('should filter benchmark suites by industry client-side and clear the filter', () => {
@@ -322,7 +854,7 @@ describe('Evaluations Page - Tabs', () => {
     evaluationsPage.visitEvaluate(NAMESPACE);
 
     evaluationsPage.findCuratedSuiteCategories().should('not.exist');
-    evaluationsPage.findBrowseAllBenchmarksExploreButton().should('exist');
+    evaluationsPage.findIndividualBenchmarksTab().should('exist');
   });
 
   it('should show suite contextual actions and the delete confirmation modal', () => {
@@ -412,6 +944,66 @@ describe('Evaluations Page - Table', () => {
     evaluationsPage.findEvaluationRow(2).should('exist');
   });
 
+  it('should show a queue-assigned pending evaluation as Queued and filter it', () => {
+    const queuedJob = mockEvaluationJob({
+      id: 'eval-004',
+      name: 'Queued_Eval',
+      state: 'pending',
+      modelName: 'llama-3',
+      createdAt: '2026-03-17T08:00:00Z',
+      benchmarkIds: ['hellaswag'],
+      providerId: 'lm_evaluation_harness',
+    });
+    queuedJob.hardware_config = { queue: { name: 'gpu-default' } };
+    initIntercepts({ jobs: [queuedJob, runningJob] });
+
+    evaluationsPage.visitRuns(NAMESPACE);
+    evaluationsPage.findStatusLabel(0).should('contain.text', 'Queued');
+
+    evaluationsPage.findFilterTypeToggle().click();
+    evaluationsPage.findFilterTypeOption('status').click();
+    evaluationsPage.findStatusFilterToggle().click();
+    evaluationsPage.findStatusFilterOption('queued').click();
+    evaluationsPage.findEvaluationRow(0).should('contain.text', 'Queued_Eval');
+    evaluationsPage.findEvaluationRow(1).should('not.exist');
+  });
+
+  it('should show a pending profile-mode evaluation as Queued when its hardware profile is queue-backed', () => {
+    const profileModeJob = mockEvaluationJob({
+      id: 'eval-profile-queued',
+      name: 'Profile_Queued_Eval',
+      state: 'pending',
+      modelName: 'llama-3',
+      createdAt: '2026-03-17T08:00:00Z',
+      benchmarkIds: ['hellaswag'],
+      providerId: 'lm_evaluation_harness',
+    });
+    profileModeJob.hardware_config = { hardware_profile_name: 'gpu-profile' };
+    initIntercepts({
+      jobs: [profileModeJob, runningJob],
+      info: {
+        hardware_profiles: [
+          {
+            name: 'gpu-profile',
+            scheduling_type: 'queue',
+            queue_name: 'gpu-profile-queue',
+            identifiers: [],
+          },
+        ],
+      },
+    });
+
+    evaluationsPage.visitRuns(NAMESPACE);
+    evaluationsPage.findStatusLabel(0).should('contain.text', 'Queued');
+
+    evaluationsPage.findFilterTypeToggle().click();
+    evaluationsPage.findFilterTypeOption('status').click();
+    evaluationsPage.findStatusFilterToggle().click();
+    evaluationsPage.findStatusFilterOption('queued').click();
+    evaluationsPage.findEvaluationRow(0).should('contain.text', 'Profile_Queued_Eval');
+    evaluationsPage.findEvaluationRow(1).should('not.exist');
+  });
+
   it('should show a link to results on completed evaluations', () => {
     evaluationsPage.visitRuns(NAMESPACE);
     // Table sorts by date desc: row 0 = running (Mar 16), row 1 = completed (Mar 15)
@@ -426,7 +1018,7 @@ describe('Evaluations Page - Table', () => {
     evaluationsPage.findFilterTypeToggle().should('exist');
     evaluationsPage.findFilterTextField().should('exist');
     evaluationsPage.findCompareButton().should('exist');
-    evaluationsPage.findCreateEvaluationButton().should('not.exist');
+    evaluationsPage.findEmptyStatePrimaryAction().should('not.exist');
   });
 });
 
@@ -442,16 +1034,79 @@ describe('Evaluations Page - Empty state', () => {
       .findEmptyStateBody()
       .should(
         'contain.text',
-        'Go to collections to create a collection or run an individual benchmark, or select a different project to view its runs.',
+        'No evaluation runs exist in this project. To get started, run a curated evaluation from the Gallery tab.',
       );
+    evaluationsPage.findEmptyStatePrimaryAction().should('have.text', 'View gallery');
+    evaluationsPage.findEmptyStateCreateCollectionButton().should('have.text', 'Create collection');
+    evaluationsPage.findEmptyStateImportCollectionButton().should('have.text', 'Import collection');
   });
 
-  it('should navigate to the Benchmark collections tab when clicking the empty state action', () => {
+  it('should navigate to the Gallery tab when clicking the empty state action', () => {
     evaluationsPage.visitRuns(NAMESPACE);
-    evaluationsPage.findCreateEvaluationButton().click();
-    evaluationsPage.findEvaluateTab().should('have.attr', 'aria-selected', 'true');
-    evaluationsPage.findCreateSuiteCard().should('exist');
-    cy.url().should('include', `/evaluation/${NAMESPACE}?tab=evaluate`);
+    evaluationsPage.findEmptyStatePrimaryAction().click();
+    evaluationsPage.findGalleryTab().should('have.attr', 'aria-selected', 'true');
+    evaluationsPage.findGalleryContent().should('exist');
+    cy.url().should('include', `/evaluation/${NAMESPACE}?tab=gallery`);
+  });
+
+  it('should create a collection from the empty state', () => {
+    evaluationsPage.visitRuns(NAMESPACE);
+    evaluationsPage.findEmptyStateCreateCollectionButton().click();
+    cy.url().should('include', `/evaluation/${NAMESPACE}/create/collections/new`);
+  });
+
+  it('should open import from the empty state', () => {
+    evaluationsPage.visitRuns(NAMESPACE);
+    evaluationsPage.findEmptyStateImportCollectionButton().should('be.enabled').click();
+    evaluationsPage.findImportCollectionModal().should('be.visible');
+  });
+});
+
+describe('Evaluations Page - Collections empty state', () => {
+  beforeEach(() => {
+    initIntercepts({ jobs: [], collections: [] });
+  });
+
+  it('should render the collections empty state with the design copy and actions', () => {
+    evaluationsPage.visit(NAMESPACE);
+    evaluationsPage.findEvaluateTab().click();
+
+    evaluationsPage.findCollectionsEmptyState().should('exist');
+    evaluationsPage
+      .findCollectionsEmptyStateBody()
+      .should(
+        'contain.text',
+        'Create a benchmark collection to group benchmarks and pass criteria, or start with a curated collection in the gallery.',
+      );
+    evaluationsPage.findCollectionsEmptyStatePrimaryAction().should('have.text', 'View gallery');
+    evaluationsPage
+      .findCollectionsEmptyStateCreateButton()
+      .should('have.text', 'Create collection');
+    evaluationsPage
+      .findCollectionsEmptyStateImportButton()
+      .should('have.text', 'Import collection')
+      .and('be.enabled');
+    // Filter-empty messaging keeps its existing copy.
+    evaluationsPage.findCollectionsEmptyState().should('not.contain.text', 'No collections found');
+    // The filter/sort toolbar is hidden when there are no collections at all.
+    evaluationsPage.findBenchmarkSuitesFilterToolbar().should('not.exist');
+  });
+
+  it('should navigate to the Gallery from the collections empty state', () => {
+    evaluationsPage.visit(NAMESPACE);
+    evaluationsPage.findEvaluateTab().click();
+    evaluationsPage.findCollectionsEmptyStatePrimaryAction().click();
+
+    evaluationsPage.findGalleryTab().should('have.attr', 'aria-selected', 'true');
+    evaluationsPage.findGalleryContent().should('exist');
+    cy.url().should('include', `/evaluation/${NAMESPACE}?tab=gallery`);
+  });
+
+  it('should open import from the collections empty state', () => {
+    evaluationsPage.visit(NAMESPACE);
+    evaluationsPage.findEvaluateTab().click();
+    evaluationsPage.findCollectionsEmptyStateImportButton().click();
+    evaluationsPage.findImportCollectionModal().should('be.visible');
   });
 });
 
@@ -489,6 +1144,9 @@ describe('Evaluations Page - No projects', () => {
     evaluationsPage.visitNoProjects();
     evaluationsPage.findNoProjectsState().should('exist');
     evaluationsPage.findNoProjectsState().should('contain.text', 'No projects');
+    evaluationsPage
+      .findNoProjectsState()
+      .should('contain.text', 'To create an evaluation, first create a project.');
   });
 });
 
@@ -620,6 +1278,32 @@ describe('Evaluations Page - Status modal', () => {
     evaluationsPage.clickStatusBadge(1);
     evaluationsPage.findStatusModalBadge('failed').should('have.text', 'Failed');
   });
+
+  it('should show the queued presentation in the modal for a queue-assigned pending evaluation', () => {
+    const queuedJob = mockEvaluationJob({
+      id: 'eval-queued-modal',
+      name: 'Queued_Modal_Eval',
+      state: 'pending',
+      modelName: 'llama-3',
+      createdAt: '2026-03-17T08:00:00Z',
+      benchmarkIds: ['hellaswag'],
+      providerId: 'lm_evaluation_harness',
+    });
+    queuedJob.hardware_config = { queue: { name: 'gpu-default' } };
+    initIntercepts({ jobs: [queuedJob] });
+
+    evaluationsPage.visitRuns(NAMESPACE);
+    evaluationsPage.clickStatusBadge(0);
+    evaluationsPage.findStatusModal().should('exist');
+    // The label testid carries the raw state ('pending'); the derived display state is Queued.
+    evaluationsPage.findStatusModalBadge('pending').should('have.text', 'Queued');
+    evaluationsPage
+      .findStatusModalBenchmarkNameHeader()
+      .should('contain.text', 'Waiting for quota in gpu-default');
+    evaluationsPage
+      .findStatusModalDescription()
+      .should('contain.text', 'Waiting for resources to become available');
+  });
 });
 
 describe('Evaluations Page - Failure summary scroll', () => {
@@ -627,7 +1311,9 @@ describe('Evaluations Page - Failure summary scroll', () => {
   const LONG_FAILURE_MESSAGE = Array.from(
     { length: 40 },
     (_, i) =>
-      `${i + 1}. Benchmark execution failed because the eval harness timed out waiting for the model server to accept connections.`,
+      `${
+        i + 1
+      }. Benchmark execution failed because the eval harness timed out waiting for the model server to accept connections.`,
   ).join(' ');
 
   const longFailedJob = mockEvaluationJob({

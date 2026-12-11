@@ -10,7 +10,8 @@ import {
 } from '@patternfly/react-core';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
-import { ApplicationsPage, TrackingOutcome } from '@odh-dashboard/ui-core';
+import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import {
   PermissionsContextProvider,
@@ -133,6 +134,9 @@ const ProjectPermissionsAssignRolesForm: React.FC = () => {
       loaded
       loadError={error}
       empty={false}
+      footer={
+        <AssignRolesFooterActions hasChanges={hasChanges} onSave={() => setIsConfirmOpen(true)} />
+      }
       breadcrumb={
         <Breadcrumb>
           <BreadcrumbItem
@@ -183,9 +187,6 @@ const ProjectPermissionsAssignRolesForm: React.FC = () => {
             onToggle={toggleSelection}
           />
         </Form>
-      </PageSection>
-      <PageSection hasBodyWrapper={false} stickyOnBreakpoint={{ default: 'bottom' }}>
-        <AssignRolesFooterActions hasChanges={hasChanges} onSave={() => setIsConfirmOpen(true)} />
       </PageSection>
       {isConfirmOpen && (
         <RoleAssignmentChangesModal

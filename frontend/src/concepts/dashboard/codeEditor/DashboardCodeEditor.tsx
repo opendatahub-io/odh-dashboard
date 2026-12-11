@@ -1,18 +1,16 @@
 import * as React from 'react';
 import { CodeEditor, CodeEditorProps } from '@patternfly/react-code-editor';
-import * as monaco from 'monaco-editor';
-import { loader } from '@monaco-editor/react';
 
 import './DashboardCodeEditor.scss';
 import { useThemeContext } from '#~/app/ThemeContext';
+import { ensureMonacoEnvironment } from '#~/concepts/dashboard/codeEditor/ensureMonacoEnvironment';
 
-loader.config({ monaco });
-// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-(window as any).monaco = monaco; // eslint-disable-line @typescript-eslint/no-explicit-any
+ensureMonacoEnvironment();
 
 type DashboardCodeEditorProps = Omit<CodeEditorProps, 'ref'> & {
   testId?: string;
   codeEditorHeight?: string;
+  hasDefaultWrapperStyles?: boolean;
 };
 
 const DashboardCodeEditor: React.FC<Partial<DashboardCodeEditorProps>> = ({
@@ -20,11 +18,15 @@ const DashboardCodeEditor: React.FC<Partial<DashboardCodeEditorProps>> = ({
   // calculate the div height to avoid container scrolling
   height = 'calc(100% - 38px)',
   codeEditorHeight = '400px',
+  hasDefaultWrapperStyles = true,
   ...props
 }) => {
   const { theme } = useThemeContext();
   return (
-    <div data-testid={props.testId} style={{ height, padding: '14px' }}>
+    <div
+      data-testid={props.testId}
+      style={hasDefaultWrapperStyles ? { height, padding: '14px' } : undefined}
+    >
       <CodeEditor
         height={codeEditorHeight}
         className="odh-dashboard__code-editor"

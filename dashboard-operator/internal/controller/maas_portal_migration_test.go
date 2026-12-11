@@ -24,6 +24,7 @@ import (
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/metadata/labels"
 )
 
@@ -62,6 +63,8 @@ func TestLegacyMaaSPortalCleanupIsScopedAndIdempotent(t *testing.T) {
 	ctx := context.Background()
 	legacy := legacyPortalTestObjects()
 	preserved := []client.Object{
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-role", Labels: map[string]string{labels.PlatformPartOf: legacyMaaSPortalName}}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-binding", Labels: map[string]string{labels.PlatformPartOf: legacyMaaSPortalName}}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: maasPortalFederationConfigMapName, Namespace: maasPortalTestNamespace, Labels: map[string]string{labels.PlatformPartOf: maasPortalPartOf}}},
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace, Labels: map[string]string{"app.kubernetes.io/part-of": legacyMaaSPortalName}}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "core-config", Namespace: maasPortalTestNamespace, Labels: map[string]string{labels.PlatformPartOf: "dashboard", "app.kubernetes.io/part-of": legacyMaaSPortalName}}},
@@ -227,9 +230,25 @@ func TestMaaSPortalTeardownWaitsForLegacyFinalizers(t *testing.T) {
 			if lifecycle == "finalizer" {
 				dashboard.Finalizers = []string{dashboardFinalizer}
 				dashboard.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+				dashboard.Status.Conditions = []common.Condition{
+					{Type: conditionDashboardAvailable, Status: metav1.ConditionTrue, Reason: "ResourcesAvailable"},
+					{Type: string(common.ConditionTypeDegraded), Status: metav1.ConditionTrue, Reason: "FederationConfigMapFailed"},
+				}
 			}
 			route := &gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Name: legacyMaaSPortalName, Namespace: maasPortalTestNamespace, Finalizers: []string{"test/hold-route"}}}
-			cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, route).Build()
+			builder := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, route).
+				WithStatusSubresource(dashboard)
+			gatewayGrant := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{
+				Name: rayDataScienceGatewayRBACName, Namespace: dataScienceGatewayNamespace,
+			}}
+			observability := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+				Name: "shared-observability", Namespace: maasPortalTestNamespace,
+				Labels: map[string]string{labels.PlatformPartOf: "dashboard", moduleComponentLabel: observabilityComponent},
+			}}
+			if lifecycle == "finalizer" {
+				builder.WithObjects(gatewayGrant, observability)
+			}
+			cli := builder.Build()
 			r := &DashboardReconciler{Client: cli, ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
 			cm := maasPortalTestManager(t, dashboard)
 			if lifecycle == "finalizer" {
@@ -238,6 +257,18 @@ func TestMaaSPortalTeardownWaitsForLegacyFinalizers(t *testing.T) {
 				assert.Equal(t, maasPortalRetryInterval, result.RequeueAfter)
 				require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(dashboard), dashboard))
 				assert.Contains(t, dashboard.Finalizers, dashboardFinalizer, "retain the Dashboard finalizer until legacy resources are gone")
+				assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(gatewayGrant), gatewayGrant)))
+				require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(observability), observability))
+				for _, conditionType := range []string{
+					string(common.ConditionTypeReady), string(common.ConditionTypeProvisioningSucceeded),
+					string(common.ConditionTypeDegraded), conditionDashboardAvailable,
+				} {
+					condition := conditions.FindStatusCondition(dashboard, conditionType)
+					require.NotNil(t, condition, conditionType)
+					assert.Equal(t, metav1.ConditionFalse, condition.Status, conditionType)
+					assert.Equal(t, "FinalizationInProgress", condition.Reason, conditionType)
+				}
+				assert.Equal(t, common.PhaseNotReady, dashboard.Status.Phase)
 			} else {
 				var retry time.Duration
 				if lifecycle == "removed" {
@@ -262,6 +293,7 @@ func TestMaaSPortalTeardownWaitsForLegacyFinalizers(t *testing.T) {
 				require.NoError(t, err)
 				assert.Zero(t, result.RequeueAfter)
 				assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(dashboard), dashboard)))
+				assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(observability), observability)))
 			} else {
 				if lifecycle == "removed" {
 					assert.Zero(t, r.reconcileRemovedMaaSPortal(ctx, dashboard, cm))
@@ -326,7 +358,7 @@ func TestMaaSPortalTeardownRetriesServiceAccountDeletion(t *testing.T) {
 					return delegate.Delete(ctx, obj, opts...)
 				},
 			}).Build()
-			r := &DashboardReconciler{Client: cli, ApplicationsNamespace: maasPortalTestNamespace}
+			r := &DashboardReconciler{Client: cli, ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
 			cm := maasPortalTestManager(t, dashboard)
 			cleanup := func() (time.Duration, error) {
 				switch lifecycle {
@@ -423,7 +455,7 @@ func TestMaaSPortalTeardownHandlesBothResourceIdentities(t *testing.T) {
 				shared := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "maas-ui", Namespace: maasPortalTestNamespace}}
 				objects := append([]client.Object{dashboard, shared}, operands...)
 				cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(objects...).Build()
-				r := &DashboardReconciler{Client: cli, Namespace: "configured-operator", ApplicationsNamespace: maasPortalTestNamespace}
+				r := &DashboardReconciler{Client: cli, Namespace: "configured-operator", ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
 				if lifecycle == "finalizer" {
 					_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
 					require.NoError(t, err)

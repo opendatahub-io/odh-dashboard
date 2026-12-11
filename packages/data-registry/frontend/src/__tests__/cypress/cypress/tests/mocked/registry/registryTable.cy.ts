@@ -183,6 +183,8 @@ describe('Registry Table', () => {
     visitWithData();
     cy.findByTestId('registry-kebab').click();
     cy.findByTestId('manage-collections-action').click();
+    cy.wait('@getAssets');
+    cy.wait('@getVolumes');
     cy.findByTestId('manage-collections-modal').should('exist');
     cy.findByTestId('create-collection-button').should('exist');
   });
@@ -312,24 +314,46 @@ describe('Registry Table', () => {
     });
   });
 
-  it('should disable delete when collection has assets', () => {
+  it('should warn before deleting a collection that has assets', () => {
     visitWithData();
     cy.findByTestId('registry-kebab').click();
     cy.findByTestId('manage-collections-action').click();
-    cy.findByTestId('collection-delete-analytics').should('be.disabled');
-    cy.findByTestId('manage-collections-modal').should('exist');
-    cy.findByTestId('delete-collection-modal').should('not.exist');
+    cy.findByTestId('collection-delete-analytics').should('be.enabled').click();
+    cy.findByTestId('delete-collection-modal').should('exist');
+    cy.contains('Delete analytics and its assets?').should('exist');
+    cy.contains(
+      'This permanently removes the collection and its registry records, though your storage files will remain.',
+    ).should('exist');
+    cy.findByTestId('confirm-delete-button').should('be.disabled');
+    cy.findByTestId('confirm-delete-input').type('DELETE');
+    cy.findByTestId('confirm-delete-button').should('be.enabled');
   });
 
   it('should delete an empty collection without confirmation text', () => {
-    cy.intercept('DELETE', `${REGISTRY_API}/test-project/namespaces/empty-collection`, {
-      statusCode: 204,
+    let collectionDeleted = false;
+    let deletedCollectionDetailRequests = 0;
+    cy.intercept('DELETE', `${REGISTRY_API}/test-project/namespaces/empty-collection`, (req) => {
+      collectionDeleted = true;
+      req.reply({ statusCode: 204 });
     }).as('deleteCollection');
-    cy.intercept('GET', `${REGISTRY_API}/test-project/namespaces`, {
-      body: { namespaces: [['analytics'], ['default'], ['empty-collection']] },
+    cy.intercept('GET', `${REGISTRY_API}/test-project/namespaces`, (req) => {
+      req.reply({
+        body: {
+          namespaces: collectionDeleted
+            ? [['analytics'], ['default']]
+            : [['analytics'], ['default'], ['empty-collection']],
+        },
+      });
     });
-    cy.intercept('GET', `${REGISTRY_API}/test-project/namespaces/empty-collection`, {
-      body: { namespace: ['empty-collection'], properties: { description: 'Empty' } },
+    cy.intercept('GET', `${REGISTRY_API}/test-project/namespaces/empty-collection`, (req) => {
+      if (collectionDeleted) {
+        deletedCollectionDetailRequests += 1;
+        req.reply({ statusCode: 404, body: { detail: 'Collection not found' } });
+        return;
+      }
+      req.reply({
+        body: { namespace: ['empty-collection'], properties: { description: 'Empty' } },
+      });
     });
     cy.intercept('GET', `${REGISTRY_API}/test-project/namespaces/empty-collection/generic-tables`, {
       body: { assets: [] },
@@ -349,6 +373,11 @@ describe('Registry Table', () => {
     ).should('exist');
     cy.findByTestId('confirm-delete-button').should('be.enabled').click();
     cy.wait('@deleteCollection');
+    cy.findByTestId('delete-collection-modal').should('not.exist');
+    cy.findByTestId('manage-collections-modal').should('exist');
+    cy.findByTestId('collection-delete-empty-collection').should('not.exist');
+    cy.findByText('Error loading data').should('not.exist');
+    cy.then(() => expect(deletedCollectionDetailRequests).to.equal(0));
   });
 });
 
@@ -405,13 +434,88 @@ describe('Register Volume', () => {
     initIntercepts();
   });
 
-  it('should open register data modal', () => {
+  const openRegisterDataModal = () => {
     visitWithData();
-    cy.findByTestId('register-data-button').click();
-    cy.findByTestId('register-data-modal').should('exist');
+    cy.findByTestId('register-data-button').should('be.enabled').click();
+    cy.findByTestId('register-data-modal').should('be.visible');
+  };
+
+  it('should open register data modal', () => {
+    openRegisterDataModal();
     cy.contains('Register data').should('exist');
+    cy.findByRole('heading', { name: 'Data asset details' }).should('exist');
+    cy.findByTestId('data-project-input')
+      .should('have.value', 'test-project')
+      .and('have.attr', 'readonly');
     cy.contains(
       'A data asset is a metadata record that helps users discover and understand external data. It stores information like location, format, and schema, but not the data itself.',
+    ).should('exist');
+  });
+
+  it('should explain the generated resource name', () => {
+    openRegisterDataModal();
+    cy.findByTestId('data-name-input').type('Claims Déjà Vu');
+    cy.contains('The resource name will be').should('contain.text', 'claims-deja-vu');
+    cy.findByTestId('data-edit-resource-name').click();
+    cy.findByTestId('data-resource-name-input').should('have.value', 'claims-deja-vu');
+    cy.findByRole('button', { name: 'Resource name help' }).click();
+    cy.contains(
+      'The resource name is the immutable technical identifier used in API paths and integrations. It is generated from the data asset name and cannot be changed after registration.',
+    ).should('be.visible');
+  });
+
+  it('should validate the resource name while typing', () => {
+    openRegisterDataModal();
+    cy.findByTestId('data-name-input').type('Claims Déjà Vu');
+    cy.findByTestId('data-edit-resource-name').click();
+    cy.findByTestId('data-resource-name-input').clear();
+    cy.findByTestId('data-resource-name-input').type('a'.repeat(31));
+    cy.findByTestId('data-resource-name-input')
+      .should('have.value', 'a'.repeat(31))
+      .and('have.focus')
+      .and('have.attr', 'aria-invalid', 'true');
+    cy.findByTestId('data-resource-name-input').type('{backspace}');
+    cy.findByTestId('data-resource-name-input')
+      .should('have.value', 'a'.repeat(30))
+      .and('not.have.attr', 'aria-invalid', 'true');
+    cy.contains('Cannot exceed 30 characters.').should('exist');
+    cy.contains(
+      'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).',
+    ).should('exist');
+    cy.findByRole('button', { name: 'Hide resource name' }).click();
+    cy.findByTestId('data-resource-name-input').should('not.exist');
+  });
+
+  it('should preserve a custom resource name after managing collections', () => {
+    visitWithData();
+    cy.findByTestId('register-data-button').click();
+    cy.findByTestId('data-name-input').type('Claims Déjà Vu');
+    cy.findByTestId('data-edit-resource-name').click();
+    cy.findByTestId('data-resource-name-input').clear();
+    cy.findByTestId('data-resource-name-input').type('custom-claims');
+
+    cy.findByRole('button', { name: 'Manage collections' }).click();
+    cy.findByTestId('manage-collections-close-button').click();
+
+    cy.findByTestId('data-resource-name-input').should('have.value', 'custom-claims');
+  });
+
+  it('should reveal a hidden invalid resource name when registration is attempted', () => {
+    visitWithData();
+    cy.findByTestId('register-data-button').click();
+    cy.findByTestId('data-name-input').type('Claims Déjà Vu');
+    cy.findByTestId('data-edit-resource-name').click();
+    cy.findByTestId('data-resource-name-input').clear();
+    cy.findByTestId('data-resource-name-input').type('invalid_name');
+    cy.findByRole('button', { name: 'Hide resource name' }).click();
+
+    cy.findByRole('button', { name: 'Manage collections' }).click();
+    cy.findByTestId('manage-collections-close-button').click();
+    cy.findByTestId('register-data-submit').click();
+
+    cy.findByTestId('data-resource-name-input').should('have.value', 'invalid_name');
+    cy.contains(
+      'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).',
     ).should('exist');
   });
 
@@ -421,7 +525,7 @@ describe('Register Volume', () => {
 
     cy.findByTestId('register-data-submit').click();
 
-    cy.contains('Asset name is required').should('exist');
+    cy.contains('Data asset name is required').should('exist');
     cy.contains('Collection is required').should('exist');
   });
 
@@ -484,6 +588,7 @@ describe('Register Volume', () => {
     cy.wait('@createVolume').then((interception) => {
       expect(interception.request.body).to.deep.include({
         name: 'new-volume',
+        display_name: 'new-volume',
         format: 'documents',
         description: 'Test volume',
         storage_location: '/data/docs',
@@ -1075,5 +1180,38 @@ describe('Create Collection', () => {
         owner: 'test-user',
       });
     });
+  });
+
+  it('lets a viewer browse and focus an explanation for a denied action', () => {
+    cy.intercept('GET', `${REGISTRY_API}/registry-access*`, {
+      body: { data: { create: false, patch: false, delete: false } },
+    }).as('viewerAccess');
+
+    visitWithData();
+    cy.wait('@viewerAccess');
+    cy.contains('claims-data').should('exist');
+    cy.findByTestId('register-data-button').should('have.attr', 'aria-disabled', 'true').focus();
+    cy.contains('To register this data asset, contact your administrator.').should('exist');
+  });
+
+  it('keeps a plain-text forbidden delete open without a success toast', () => {
+    cy.intercept(
+      'DELETE',
+      `${REGISTRY_API}/test-project/namespaces/analytics/generic-tables/claims-data`,
+      { statusCode: 403, body: 'Forbidden', headers: { 'content-type': 'text/plain' } },
+    ).as('forbiddenDelete');
+
+    visitWithData();
+    cy.findByTestId('asset-actions-table-analytics-claims-data').click();
+    cy.findByTestId('asset-delete-table-analytics-claims-data').click();
+    cy.findByTestId('delete-asset-confirmation').type('claims-data');
+    cy.findByTestId('delete-asset-confirm').click();
+    cy.wait('@forbiddenDelete');
+    cy.findByTestId('delete-asset-modal').should('exist');
+    cy.findByTestId('delete-asset-confirmation').should('have.value', 'claims-data');
+    cy.contains(
+      'You don’t have permission to delete this data asset in this project. Contact your administrator for access.',
+    ).should('exist');
+    cy.contains('was deleted successfully').should('not.exist');
   });
 });

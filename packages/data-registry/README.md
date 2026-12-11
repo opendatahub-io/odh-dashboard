@@ -35,10 +35,24 @@ The UI has a standalone local-development mode and a federated supported deploym
 
 ## Project Discovery And Authorization
 
-The project selector uses the same project context as the rest of the dashboard. When a project
-was selected in another section, Data Registry carries that selection forward; otherwise it uses
-the user's preferred project. If the user has no accessible projects, the UI shows the standard
-empty state with a **Create project** action.
+Data Registry supports both the Unified Project Selector (UPS) and the legacy project selector.
+
+### Project selection
+
+Data Registry supports both UPS and legacy project selection.
+
+- **UPS enabled**
+  - The shared working project is authoritative.
+  - A valid `project` query parameter synchronizes with the working project.
+  - Project changes update the URL while preserving other query parameters and the hash.
+  - Missing or invalid projects use explicit selection and recovery states.
+  - Project-scoped deep links stay synchronized when the active project changes.
+
+- **UPS disabled**
+  - Resolve the project from the `project` query parameter, persisted preference, or first accessible project, in that order.
+  - The legacy selector updates both the persisted project and the query parameter.
+
+If the user has no accessible projects, the UI shows the standard empty state with a **Create project** action.
 
 Project discovery is performed by the BFF through `/api/v1/namespaces` while preserving the
 requesting user's identity:
@@ -52,16 +66,28 @@ federated development configuration use the same user-token authentication path.
 
 ## Connection Lookup
 
-Data Registry uses DCH connections when the DCH BFF is configured and both its connection
-and connection-type lookups succeed. An unconfigured or unavailable DCH integration falls back
-to the existing project Secret lookup; a 404 from either DCH collection endpoint is treated as
-unavailable so clusters can fall back while the DCH backend API is absent. An empty DCH list is a
-successful result. Authorization denials, other 4xx responses and malformed responses remain
-errors; unresolved connector types produce a warning and omit only the affected connections.
+Data Registry uses DCH connections when the DCH BFF is configured and its single resolved
+connections lookup succeeds. The BFF sends one `GET /connections` request with
+`resolve_connection_types=true` and reads each connection's provider from the embedded
+connection type. An unconfigured or unavailable DCH integration falls back to the existing
+project Secret lookup; a 404 from the DCH connections endpoint is treated as unavailable so
+clusters can fall back while the DCH backend API is absent. An empty DCH list is a successful
+result. DCH authorization denials also fall back because the DCH BFF can return 403 when its
+backing API and RBAC resources are not installed. The Secret lookup independently checks the
+current user's project access. Other 4xx responses and malformed responses remain errors. A
+DCH 5xx response carrying `UPSTREAM_INVALID_RESPONSE` is returned as a 502 with that code and
+does not fall back. Connections without a resolved connector type produce a warning and are
+omitted; other connections are still returned.
 
 Names and provider labels are temporary display information. Asset requests contain only
 the source and stable identifier. Existing references are preserved when unavailable,
 and unrelated edits omit `connection_ref` so they can proceed without a successful lookup.
+
+When DCH is available, the registration form can open DCH's embedded connection-creation
+wizard without unmounting the form. On success, the returned connection is selected
+immediately and the picker refreshes in the background. When the DCH lookup falls back to
+Secret-backed RHOAI connections, inline creation is hidden and those existing connections
+remain selectable.
 
 See [BFF connection configuration](bff/README.md#dch-connection-lookup) for setup and local
 mock testing. Production deployment requires the DCH onboarding changes that use port 9243. Volume connection replacement additionally requires a Data Registry server implementing

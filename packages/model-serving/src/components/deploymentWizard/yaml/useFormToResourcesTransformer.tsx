@@ -8,6 +8,7 @@ import {
 } from '../../../../extension-points/deployment-wizard';
 import type { WizardFormData } from '../../../shared/types/form-data';
 import { useWizardFieldApply } from '../useWizardFieldApply';
+import { getConnectionSecret } from '../utils';
 
 /**
  * Based on the formData, return the assemble function that will be used to assemble the deployment.
@@ -37,14 +38,18 @@ const useAssembleDeploymentFn = (
 /**
  * Based on the formData, return the resources (only LLMInferenceService for now).
  * @param formData The form in any state
- * @param existingDeployment When editing an existing deployment
+ * @param latestResourcesFromYamlOrEdit The existing deployment, or the latest resources from YAML, so unmanaged
+ * properties (e.g. added via YAML) are kept when the form is assembled
  * @returns The resources (only LLMInferenceService for now) that will be used to create the deployment
  */
 export const useFormToResourcesTransformer = (
   formData: WizardFormData,
-  existingDeployment?: Deployment,
-  connectionSecretName?: string, // todo remove
-): { resources: DeploymentAssemblyResources<Deployment>; loaded: boolean; errors?: Error[] } => {
+  latestResourcesFromYamlOrEdit?: DeploymentAssemblyResources,
+): {
+  resources: DeploymentAssemblyResources<Deployment>;
+  loaded: boolean;
+  errors?: Error[];
+} => {
   // As of now, the assembleFn is what creates the Deployment / model resource with most form data applied.
   // applyFieldData is then used to apply the field data to the deployment.
   const [assembleDeploymentFn, assembleDeploymentFnLoaded, assembleDeploymentFnErrors] =
@@ -60,33 +65,26 @@ export const useFormToResourcesTransformer = (
     return [...assembleDeploymentFnErrors, ...applyExtensionErrors];
   }, [assembleDeploymentFnErrors, applyExtensionErrors]);
 
-  return React.useMemo(() => {
+  const formResources: DeploymentAssemblyResources<Deployment> = React.useMemo(() => {
     if (!assembleDeploymentFn) {
-      return { resources: {}, loaded, errors };
+      return {};
     }
     let deployment = assembleDeploymentFn(
       formData,
-      existingDeployment,
+      latestResourcesFromYamlOrEdit,
       undefined,
-      connectionSecretName,
+      getConnectionSecret(formData.state),
     );
     deployment = applyFieldData(deployment);
 
     return {
-      resources: {
-        model: deployment.model,
-        ...(deployment.server ? { server: deployment.server } : {}),
-      },
-      loaded,
-      errors,
+      model: deployment.model,
+      ...(deployment.server ? { server: deployment.server } : {}),
     };
-  }, [
-    assembleDeploymentFn,
-    formData,
-    existingDeployment,
-    applyFieldData,
-    loaded,
-    errors,
-    connectionSecretName,
-  ]);
+  }, [applyFieldData, assembleDeploymentFn, latestResourcesFromYamlOrEdit, formData]);
+
+  return React.useMemo(
+    () => ({ resources: formResources, loaded, errors }),
+    [formResources, loaded, errors],
+  );
 };

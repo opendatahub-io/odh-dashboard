@@ -121,7 +121,6 @@ describe(
           baseTestData,
           environment.projectName,
           getMaaSFixture(),
-          environment.connectionOwnership,
           environment,
         );
         autoragConfigurePage.findUploadFileToggle().click();
@@ -144,7 +143,6 @@ describe(
           baseTestData,
           environment.projectName,
           getMaaSFixture(),
-          environment.connectionOwnership,
           environment,
         );
         const validKnowledgeFileName = `valid-${suiteSuffix}.txt`;

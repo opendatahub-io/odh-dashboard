@@ -51,7 +51,8 @@ const StorageTable: React.FC<StorageTableProps> = ({
   const workbenchEnabled = useIsAreaAvailable(SupportedArea.WORKBENCHES).status;
 
   const { currentProject } = React.useContext(ProjectDetailsContext);
-  // Feature packages (e.g. KServe) contribute resources that may be connected to a PVC. The hook
+  // Feature packages (e.g. KServe and LLM-d) contribute resources that may be connected to a PVC.
+  // The hook
   // owns the extension resolution, per-hook fetching, and loaded-state short-circuits.
   const {
     hasExtensions: hasConnectedResourceExtensions,
@@ -134,6 +135,8 @@ const StorageTable: React.FC<StorageTableProps> = ({
       {deleteStorage ? (
         <DeletePVCModal
           pvcToDelete={deleteStorage}
+          getConnectedResourceLabels={getConnectedResourceLabels}
+          connectedResourcesLoaded={connectedResourcesLoaded}
           onClose={(deleted) => {
             if (deleted) {
               refresh();

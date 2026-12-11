@@ -23,6 +23,7 @@ export type ModelSubscriptionRef = {
   namespace: string;
   displayName?: string;
   description?: string;
+  unlimited?: boolean;
   tokenRateLimits: TokenRateLimit[];
   billingRate?: BillingRate;
   objectiveName?: string;
@@ -49,9 +50,11 @@ export type GroupReference = {
   name: string;
 };
 
+// All fields are optional per the BFF OpenAPI TokenMetadata schema; e.g. an
+// auth policy may carry only labels for metering.
 export type TokenMetadata = {
-  organizationId: string;
-  costCenter: string;
+  organizationId?: string;
+  costCenter?: string;
   labels?: Record<string, string>;
 };
 
@@ -91,12 +94,21 @@ export type SubjectSpec = {
   groups?: GroupReference[];
 };
 
+export type ModelSubscriptionRefRequest = Pick<
+  ModelSubscriptionRef,
+  'name' | 'namespace' | 'billingRate'
+> &
+  (
+    | { unlimited: true; tokenRateLimits?: never }
+    | { tokenRateLimits: TokenRateLimit[]; unlimited?: never }
+  );
+
 export type CreateSubscriptionRequest = {
   name: string;
   displayName?: string;
   description?: string;
   owner: OwnerSpec;
-  modelRefs: ModelSubscriptionRef[];
+  modelRefs: ModelSubscriptionRefRequest[];
   inferencePriority?: number;
   createAuthPolicy: boolean;
 };
@@ -105,7 +117,7 @@ export type UpdateSubscriptionRequest = {
   displayName?: string;
   description?: string;
   owner: OwnerSpec;
-  modelRefs: ModelSubscriptionRef[];
+  modelRefs: ModelSubscriptionRefRequest[];
   tokenMetadata?: TokenMetadata;
   inferencePriority?: number;
   resourceVersion?: string;
@@ -143,6 +155,7 @@ export type SubscriptionInfoResponse = {
 
 export type SubscriptionModelEntry = {
   modelRefSummary: MaaSModelRefSummary;
+  unlimited?: boolean;
   tokenRateLimits: TokenRateLimit[];
 };
 
@@ -162,6 +175,7 @@ export type ModelRefInfo = {
   source?: string;
   description?: string;
   namespace?: string;
+  unlimited?: boolean;
   token_rate_limits?: TokenRateLimitInfo[];
   billing_rate?: BillingRateInfo;
 };
@@ -171,7 +185,6 @@ export type UserSubscription = {
   subscription_description: string;
   display_name?: string;
   priority?: number;
-  /** @deprecated Legacy fixture compatibility; new BFF responses use priority. */
   inference_priority?: number;
   key_count?: number;
   model_refs: ModelRefInfo[];
@@ -198,6 +211,7 @@ export type ModelOverviewSubscription = {
   conditionType?: string;
   lastTransitionTime?: string;
   groups?: string[];
+  unlimited?: boolean;
   tokenRateLimits?: TokenRateLimit[];
 };
 
@@ -233,3 +247,24 @@ export type ModelOverviewItem = {
 };
 
 export const SYSTEM_AUTHENTICATED_GROUP = 'system:authenticated';
+
+/** Registered metadata kept searchable when a model ref supplies its own label. */
+export type GroupModelRefAliases = {
+  searchAliases?: string[];
+};
+
+/** Subscription as shown in a group row; carries model refs for model/project filtering. */
+export type GroupOverviewSubscription = ModelOverviewSubscription & {
+  modelRefs: Array<ModelSubscriptionRef & GroupModelRefAliases>;
+};
+
+/** Authorization policy as shown in a group row; carries model refs for model/project filtering. */
+export type GroupOverviewPolicy = ModelOverviewPolicy & {
+  modelRefs: Array<ModelRef & GroupModelRefAliases>;
+};
+
+export type GroupOverviewItem = {
+  name: string;
+  subscriptions: GroupOverviewSubscription[];
+  authPolicies: GroupOverviewPolicy[];
+};

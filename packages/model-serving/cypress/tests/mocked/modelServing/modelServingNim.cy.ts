@@ -7,7 +7,11 @@ import {
 } from '@odh-dashboard/model-serving/__mocks__/mockLegacyNimResource';
 import type { Volume } from '@odh-dashboard/k8s-core';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
-import { mock200Status, mock500Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
+import {
+  mock200Status,
+  mock404Error,
+  mock500Error,
+} from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { mockCustomSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { mockClusterSettings } from '@odh-dashboard/internal/__mocks__/mockClusterSettings';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
@@ -164,6 +168,62 @@ describe('NIM Models Deployments', () => {
     cy.wait('@deleteNIMPVC').then((interception) => {
       expect(interception.request.url).not.to.include('?dryRun=All');
     });
+  });
+
+  it('should delete a NIM deployment when its associated PVC is already missing', () => {
+    initInterceptsToEnableNim({ nimWizard: true });
+    cy.interceptK8sList(InferenceServiceModel, mockK8sResourceList([mockNimInferenceService()]));
+    cy.interceptK8sList(
+      ServingRuntimeModel,
+      mockK8sResourceList([mockNimServingRuntime({ pvcName: 'nim-cache' })]),
+    );
+    cy.interceptK8sList({ model: PVCModel, ns: 'test-project' }, mockK8sResourceList([]));
+    cy.interceptK8s(
+      'DELETE',
+      { model: InferenceServiceModel, ns: 'test-project', name: 'test-name' },
+      mock200Status({}),
+    ).as('deleteInferenceService');
+    cy.interceptK8s(
+      'DELETE',
+      { model: ServingRuntimeModel, ns: 'test-project', name: 'test-name' },
+      mock200Status({}),
+    ).as('deleteServingRuntime');
+    cy.interceptK8s(
+      'DELETE',
+      { model: PVCModel, ns: 'test-project', name: 'nim-cache' },
+      { statusCode: 404, body: mock404Error({}) },
+    ).as('deleteMissingNIMPVC');
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getDeploymentRow('Test Name').findKebabAction('Delete').click();
+    deleteModelServingModal.shouldBeOpen();
+    deleteModelServingModal.findInput().type('Test Name');
+    deleteModelServingModal.findPVCCheckbox().check();
+    deleteModelServingModal.findPVCDependentsAlert().should('contain.text', 'PVC is not shared');
+    cy.testA11y();
+    deleteModelServingModal.findSubmitButton().should('be.enabled').click();
+
+    cy.wait('@deleteMissingNIMPVC').then(({ request, response }) => {
+      expect(request.url).to.include('?dryRun=All');
+      expect(response?.statusCode).to.equal(404);
+    });
+    cy.wait('@deleteInferenceService').then(({ request }) => {
+      expect(request.url).to.include('?dryRun=All');
+    });
+    cy.wait('@deleteInferenceService').then(({ request }) => {
+      expect(request.url).not.to.include('?dryRun=All');
+    });
+    cy.wait('@deleteServingRuntime').then(({ request }) => {
+      expect(request.url).to.include('?dryRun=All');
+    });
+    cy.wait('@deleteServingRuntime').then(({ request }) => {
+      expect(request.url).not.to.include('?dryRun=All');
+    });
+    cy.wait('@deleteMissingNIMPVC').then(({ request, response }) => {
+      expect(request.url).not.to.include('?dryRun=All');
+      expect(response?.statusCode).to.equal(404);
+    });
+    deleteModelServingModal.shouldBeOpen(false);
   });
 
   it('should confirm deletion when the NIM cache PVC has no other dependents', () => {
@@ -623,6 +683,7 @@ describe('NIM Models Deployments', () => {
       // Carry the hardware profile annotations so the wizard prefills the saved profile on edit
       mockK8sResourceList([
         mockNimInferenceService({
+          isExistingResource: true,
           hardwareProfileName: 'default-profile',
           hardwareProfileNamespace: 'opendatahub',
           hardwareProfileResourceVersion: '1309350',
@@ -650,8 +711,11 @@ describe('NIM Models Deployments', () => {
     cy.interceptK8sList(
       { model: PVCModel, ns: 'test-project' },
       mockK8sResourceList([
-        mockNimModelPVC({ name: 'my-nim-wizard-pvc' }),
-        mockNimModelPVC({ name: 'updated-nim-wizard-pvc' }),
+        mockNimModelPVC({ name: 'my-nim-wizard-pvc', displayName: 'My NIM Wizard PVC' }),
+        mockNimModelPVC({
+          name: 'updated-nim-wizard-pvc',
+          displayName: 'Updated NIM Wizard PVC',
+        }),
       ]),
     );
     cy.interceptK8s(
@@ -725,9 +789,9 @@ describe('NIM Models Deployments', () => {
     modelServingWizardEdit.nim
       .findStorageModeSelect()
       .should('contain.text', 'Use existing cluster storage');
-    modelServingWizardEdit.nim.findExistingPVCInput().should('have.value', 'my-nim-wizard-pvc');
+    modelServingWizardEdit.nim.findExistingPVCInput().should('have.value', 'My NIM Wizard PVC');
     modelServingWizardEdit.nim.findSubPathInput().should('have.value', 'arctic-embed-l');
-    modelServingWizardEdit.nim.selectExistingPVC('updated-nim-wizard-pvc');
+    modelServingWizardEdit.nim.selectExistingPVC('Updated NIM Wizard PVC');
     modelServingWizardEdit.nim
       .findSubPathInput()
       .type('{selectall}updated-cache-path')
@@ -740,7 +804,7 @@ describe('NIM Models Deployments', () => {
     modelServingWizardEdit.findAdvancedOptionsStep().should('be.enabled');
     modelServingWizardEdit.findExternalRouteCheckbox().should('be.checked');
     modelServingWizardEdit.findTokenAuthenticationCheckbox().should('be.checked');
-    modelServingWizardEdit.findServiceAccountNameInput().should('have.value', 'my-existing-sa');
+    modelServingWizardEdit.findSecretNameInput().should('have.value', 'my-existing-sa');
     modelServingWizardEdit
       .findRuntimeArgsTextBox()
       .should('contain.value', '--verbose\n--log-level=debug');

@@ -1,18 +1,19 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { fireMiscTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest';
+
 import StartEvaluationRunPage from '~/app/pages/StartEvaluationRunPage';
 import { EVAL_HUB_EVENTS } from '~/app/tracking/evalhubTrackingConstants';
 import type { Collection, FlatBenchmark } from '~/app/types';
 import type { ReconfigureFormData } from '~/app/utils/extractReconfigureData';
 import { testDataRefDefaultValues } from '~/app/schemas/testDataRef.schema';
 
+const { mockTrackEvent, render } = setupTrackingTest();
+
 type SelectionResult = {
   benchmark: FlatBenchmark | undefined;
-  collection: Collection | undefined;
-  isCollectionFlow: boolean;
   dataLoaded: boolean;
   loadError: Error | undefined;
 };
@@ -81,17 +82,10 @@ jest.mock('~/app/api/k8s', () => ({
   createEvaluationJob: jest.fn(() => () => Promise.resolve({})),
 }));
 
-jest.mock('@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils', () => ({
-  fireFormTrackingEvent: jest.fn(),
-  fireMiscTrackingEvent: jest.fn(),
-}));
-
 jest.mock('@odh-dashboard/ui-core', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core'),
   ...require('~/__tests__/unit/testUtils/mocks').mockApplicationsPageModule(),
 }));
-
-const mockFireMiscTrackingEvent = jest.mocked(fireMiscTrackingEvent);
 
 const benchmark: FlatBenchmark = {
   id: 'benchmark-a',
@@ -149,71 +143,58 @@ describe('StartEvaluationRunPage', () => {
     jest.clearAllMocks();
     mockUseEvaluationSelection.mockReturnValue({
       benchmark,
-      collection: undefined,
-      isCollectionFlow: false,
       dataLoaded: true,
       loadError: undefined,
     });
   });
 
+  it('should prefill the evaluation name with the benchmark name and date/time', () => {
+    renderPage();
+
+    expect((screen.getByTestId('evaluation-name-input') as HTMLInputElement).value).toMatch(
+      /^Benchmark A - .+/,
+    );
+  });
+
+  it('should prefill the evaluation name from reconfigure values', () => {
+    renderPage({ initialValues: reconfigureValues, sourceJobId: 'job-123' });
+
+    expect(screen.getByTestId('evaluation-name-input')).toHaveValue('Reconfigured eval');
+  });
+
   it('should track job create opened when the full-page create form loads', () => {
     renderPage();
 
-    expect(mockFireMiscTrackingEvent).toHaveBeenCalledTimes(1);
-    expect(mockFireMiscTrackingEvent).toHaveBeenCalledWith(
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent).toHaveBeenCalledWith(
       EVAL_HUB_EVENTS.JOB_CREATE_OPENED,
       expect.objectContaining({
         surface: 'create_run_page',
         collection_type: 'unknown',
         provider_type: 'provider-a',
       }),
-    );
-  });
-
-  it('should track job create opened with collection context in the collection flow', () => {
-    mockUseEvaluationSelection.mockReturnValue({
-      benchmark: undefined,
-      collection,
-      isCollectionFlow: true,
-      dataLoaded: true,
-      loadError: undefined,
-    });
-
-    renderPage();
-
-    expect(mockFireMiscTrackingEvent).toHaveBeenCalledTimes(1);
-    expect(mockFireMiscTrackingEvent).toHaveBeenCalledWith(
-      EVAL_HUB_EVENTS.JOB_CREATE_OPENED,
-      expect.objectContaining({
-        surface: 'create_run_page',
-        collection_type: 'custom',
-        provider_type: 'provider-b',
-      }),
+      expect.objectContaining({ pageContextPolicy: expect.any(Function) }),
     );
   });
 
   it('should track job create opened only once per page opening', () => {
     const { rerender } = renderPage();
-    expect(mockFireMiscTrackingEvent).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
 
     // A new selection object identity on a later render must not re-emit.
     mockUseEvaluationSelection.mockReturnValue({
       benchmark: { ...benchmark },
-      collection: undefined,
-      isCollectionFlow: false,
       dataLoaded: true,
       loadError: undefined,
     });
     rerender(getPageTree());
 
-    expect(mockFireMiscTrackingEvent).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
   });
 
   it('should not track job create opened while the selection is loading', () => {
     mockUseEvaluationSelection.mockReturnValue({
       benchmark: undefined,
-      collection: undefined,
-      isCollectionFlow: false,
       dataLoaded: false,
       loadError: undefined,
     });
@@ -221,14 +202,24 @@ describe('StartEvaluationRunPage', () => {
     renderPage();
 
     expect(screen.getByLabelText('Loading evaluation data')).toBeInTheDocument();
-    expect(mockFireMiscTrackingEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  it('should not track job create opened when a direct URL visit has no benchmark selection', () => {
+    mockUseEvaluationSelection.mockReturnValue({
+      benchmark: undefined,
+      dataLoaded: true,
+      loadError: undefined,
+    });
+
+    renderPage();
+
+    expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
   it('should not track job create opened when the selection fails to load', () => {
     mockUseEvaluationSelection.mockReturnValue({
       benchmark: undefined,
-      collection: undefined,
-      isCollectionFlow: false,
       dataLoaded: true,
       loadError: new Error('Selection load failed'),
     });
@@ -236,13 +227,58 @@ describe('StartEvaluationRunPage', () => {
     renderPage();
 
     expect(screen.getByTestId('start-evaluation-load-error')).toBeInTheDocument();
-    expect(mockFireMiscTrackingEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
   it('should not track job create opened for the reconfigure flow', () => {
     renderPage({ initialValues: reconfigureValues, sourceJobId: 'job-123' });
 
     expect(screen.getByTestId('start-evaluation-form')).toBeInTheDocument();
-    expect(mockFireMiscTrackingEvent).not.toHaveBeenCalled();
+    expect(screen.getByText('Benchmark threshold')).toBeInTheDocument();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  it('should retain collection data when reconfiguring a collection evaluation', () => {
+    renderPage({
+      initialValues: {
+        ...reconfigureValues,
+        benchmark: undefined,
+        collection,
+        isCollectionFlow: true,
+      },
+      sourceJobId: 'job-collection',
+    });
+
+    expect(screen.getByText('Collection')).toBeInTheDocument();
+    expect(screen.getByText('My collection')).toBeInTheDocument();
+    expect(screen.queryByText('Collection threshold')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('benchmark-threshold')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('primary-scorer-metric-toggle')).not.toBeInTheDocument();
+  });
+
+  it('should not show a collection threshold for GuideLLM throughput', () => {
+    renderPage({
+      initialValues: {
+        ...reconfigureValues,
+        benchmark: undefined,
+        collection: {
+          ...collection,
+          benchmarks: [
+            {
+              id: 'throughput',
+              provider_id: 'guidellm',
+              primary_score: { metric: 'accuracy', lower_is_better: false },
+            },
+          ],
+        },
+        isCollectionFlow: true,
+      },
+      sourceJobId: 'job-guidellm',
+    });
+
+    expect(
+      screen.queryByRole('spinbutton', { name: 'Collection threshold' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
   });
 });

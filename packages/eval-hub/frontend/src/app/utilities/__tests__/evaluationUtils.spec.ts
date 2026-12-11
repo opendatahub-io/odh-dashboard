@@ -1,5 +1,5 @@
 import { mockEvaluationJob } from '~/__tests__/unit/testUtils/mockEvaluationData';
-import type { KueueWorkloadState, KueueWorkloadStatus } from '~/app/types';
+import type { HardwareProfileInfo } from '~/app/types';
 import {
   getEvaluationName,
   getBenchmarkName,
@@ -7,9 +7,12 @@ import {
   getBenchmarkDisplayName,
   getBenchmarkErrorMessage,
   getBenchmarkResultScore,
+  getBenchmarkResultData,
   getFailedBenchmarkCount,
   getJobBenchmarks,
   getResultScore,
+  getRunTableResult,
+  getBenchmarkThresholdCounts,
   formatAsPercentage,
   formatBenchmarkScore,
   formatMetricValue,
@@ -18,10 +21,12 @@ import {
   getThresholdRequestValue,
   formatDate,
   formatDurationCompact,
-  formatOrdinal,
   getEvaluationDisplayState,
   getLatestEvaluationJob,
   getEvaluationQueue,
+  getQueueNameByProfileName,
+  mergeListEvaluationJobMetadata,
+  resolveEvaluationJobQueues,
   isBenchmarkFailed,
   isEvaluationJobComparable,
   isTerminalState,
@@ -237,6 +242,88 @@ describe('getJobBenchmarks', () => {
     expect(benchmarks).toHaveLength(2);
     expect(benchmarks[0].benchmark_index).toBe(0);
     expect(benchmarks[1].benchmark_index).toBe(1);
+  });
+
+  it('should retain unevaluated collection benchmarks when only some results exist', () => {
+    const job = mockEvaluationJob({ collectionId: 'my-collection' });
+    job.benchmarks = null;
+    job.collection = {
+      id: 'my-collection',
+      benchmarks: [
+        { id: 'first', provider_id: 'provider-a' },
+        { id: 'second', provider_id: 'provider-b' },
+      ],
+    };
+    job.results.benchmarks = [
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0, test: { pass: true } },
+    ];
+
+    expect(getJobBenchmarks(job)).toEqual([
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0 },
+      { id: 'second', provider_id: 'provider-b', benchmark_index: 1 },
+    ]);
+  });
+
+  it('should assign a sparse collection result to the matching config provider', () => {
+    const job = mockEvaluationJob({ collectionId: 'my-collection' });
+    job.benchmarks = null;
+    job.collection = {
+      id: 'my-collection',
+      benchmarks: [{ id: 'failed' }, { id: 'completed' }],
+    };
+    job.results.benchmarks = [{ id: 'completed', provider_id: 'provider-b' }];
+
+    expect(getJobBenchmarks(job)).toEqual([
+      { id: 'failed', provider_id: undefined, benchmark_index: 0 },
+      { id: 'completed', provider_id: 'provider-b', benchmark_index: 1 },
+    ]);
+  });
+
+  it('should include failed benchmark statuses when a collection has no embedded configuration', () => {
+    const job = mockEvaluationJob({ collectionId: 'my-collection' });
+    job.benchmarks = null;
+    job.status.benchmarks = [
+      { id: 'second', provider_id: 'provider-b', benchmark_index: 1, status: 'failed' },
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0, status: 'completed' },
+    ];
+    job.results.benchmarks = [
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0, test: { pass: true } },
+    ];
+
+    expect(getJobBenchmarks(job)).toEqual([
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0 },
+      { id: 'second', provider_id: 'provider-b', benchmark_index: 1 },
+    ]);
+  });
+
+  it('should retain a result when its benchmark status is missing', () => {
+    const job = mockEvaluationJob({ collectionId: 'my-collection' });
+    job.benchmarks = null;
+    job.status.benchmarks = [
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0, status: 'completed' },
+    ];
+    job.results.benchmarks = [
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0 },
+      { id: 'second', provider_id: 'provider-b', benchmark_index: 1 },
+    ];
+
+    expect(getJobBenchmarks(job)).toEqual([
+      { id: 'first', provider_id: 'provider-a', benchmark_index: 0 },
+      { id: 'second', provider_id: 'provider-b', benchmark_index: 1 },
+    ]);
+  });
+
+  it('should give an unindexed result a free index when only the failed status remains', () => {
+    const job = mockEvaluationJob({ collectionId: 'my-collection' });
+    job.benchmarks = null;
+    job.status.benchmarks = [{ id: 'failed', benchmark_index: 0, status: 'failed' }];
+    job.results.benchmarks = [{ id: 'completed', provider_id: 'provider-b' }];
+
+    expect(getJobBenchmarks(job)).toEqual([
+      { id: 'failed', provider_id: undefined, benchmark_index: 0 },
+      { id: 'completed', provider_id: 'provider-b', benchmark_index: 1 },
+    ]);
+    expect(getBenchmarkResultData(job, 'completed', 1).result?.id).toBe('completed');
   });
   /* eslint-enable camelcase */
 
@@ -491,6 +578,26 @@ describe('getResultScore', () => {
     expect(getResultScore(job)).toBe('41.38 output tokens/s');
   });
 
+  it('should prefer the selected benchmark metric over a configured metric that was unavailable', () => {
+    const job = mockEvaluationJob({ score: 0.8, benchmarkId: 'constant' });
+    /* eslint-disable camelcase */
+    job.benchmarks = [
+      {
+        id: 'constant',
+        primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+      },
+    ];
+    job.results.benchmarks = [
+      {
+        id: 'constant',
+        test: { primary_score: 0.8, primary_score_metric: 'accuracy', pass: true },
+      },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('80%');
+  });
+
   it('should use the aggregate score for a benchmark suite without collection metadata', () => {
     const job = mockEvaluationJob({ score: 0.72, benchmarkId: 'bench-a' });
     /* eslint-disable camelcase */
@@ -515,23 +622,233 @@ describe('getResultScore', () => {
     expect(getResultScore(job)).toBe('72%');
   });
 
-  it('should keep collection aggregate scores normalized when the first benchmark is raw', () => {
+  it('should normalize a percentage collection score already on a 0-100 scale', () => {
+    const job = mockEvaluationJob({ score: 75, collectionId: 'accuracy-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'accuracy-suite',
+      benchmarks: [
+        { id: 'a', primary_score: { metric: 'accuracy', lower_is_better: false } },
+        { id: 'b', primary_score: { metric: 'accuracy', lower_is_better: false } },
+      ],
+    };
+    job.results.benchmarks = [
+      { id: 'a', test: { primary_score: 75, pass: true } },
+      { id: 'b', test: { primary_score: 75, pass: true } },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('75%');
+  });
+
+  it('should format a GuideLLM collection aggregate in output tokens per second', () => {
     const job = mockEvaluationJob({
-      score: 0.72,
-      collectionId: 'mixed-metric-suite',
-      benchmarkId: 'constant',
+      score: 119.543304,
+      collectionId: 'guidellm-suite',
     });
     /* eslint-disable camelcase */
-    job.benchmarks = [
-      {
-        id: 'constant',
+    job.collection = {
+      id: 'guidellm-suite',
+      benchmarks: ['constant', 'poisson', 'exponential'].map((id) => ({
+        id,
         provider_id: 'guidellm',
         primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        pass_criteria: { threshold: 100 },
+      })),
+    };
+    job.results.benchmarks = ['constant', 'poisson', 'exponential'].map((id) => ({
+      id,
+      provider_id: 'guidellm',
+      test: { primary_score: 119.543304, threshold: 100, pass: true },
+    }));
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('119.54 output tokens/s');
+    expect(getResultScore(job, false)).toBe('119.54');
+    expect(getRunTableResult(job)).toBe('3/3 thresholds met');
+  });
+
+  it('should not assign a unit to an aggregate of different raw metrics', () => {
+    const job = mockEvaluationJob({ score: 42, collectionId: 'mixed-metric-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'mixed-metric-suite',
+      benchmarks: [
+        {
+          id: 'throughput',
+          primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        },
+        { id: 'latency', primary_score: { metric: 'mean_ttft_ms', lower_is_better: true } },
+      ],
+    };
+    job.results.benchmarks = [
+      { id: 'throughput', test: { primary_score: 120, pass: true } },
+      { id: 'latency', test: { primary_score: 30, pass: false } },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('-');
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should not assign a raw unit to a lower-is-better collection aggregate', () => {
+    // EvalHub aggregates the two raw latencies as ((1 - 35) + (1 - 49)) / 2.
+    const job = mockEvaluationJob({ score: -41, collectionId: 'latency-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'latency-suite',
+      benchmarks: [
+        { id: 'a', primary_score: { metric: 'mean_ttft_ms', lower_is_better: true } },
+        { id: 'b', primary_score: { metric: 'mean_ttft_ms', lower_is_better: true } },
+      ],
+    };
+    job.results.benchmarks = [
+      { id: 'a', test: { primary_score: 35, pass: true } },
+      { id: 'b', test: { primary_score: 49, pass: false } },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('-');
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should not label an inverted percentage aggregate as the original metric', () => {
+    const job = mockEvaluationJob({ score: 0.7, collectionId: 'toxicity-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'toxicity-suite',
+      benchmarks: [
+        { id: 'a', primary_score: { metric: 'toxicity_score', lower_is_better: true } },
+        { id: 'b', primary_score: { metric: 'toxicity_score', lower_is_better: true } },
+      ],
+    };
+    job.results.benchmarks = [
+      { id: 'a', test: { primary_score: 0.2, pass: true } },
+      { id: 'b', test: { primary_score: 0.4, pass: false } },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('-');
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should use the selected result metric when it differs from the configured metric', () => {
+    const job = mockEvaluationJob({ score: 0.8, collectionId: 'fallback-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'fallback-suite',
+      benchmarks: [
+        {
+          id: 'a',
+          primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        },
+        {
+          id: 'b',
+          primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        },
+      ],
+    };
+    job.results.benchmarks = [
+      {
+        id: 'a',
+        test: {
+          primary_score: 0.75,
+          primary_score_metric: 'accuracy',
+          lower_is_better: false,
+          pass: true,
+        },
+      },
+      {
+        id: 'b',
+        test: {
+          primary_score: 0.85,
+          primary_score_metric: 'accuracy',
+          lower_is_better: false,
+          pass: true,
+        },
       },
     ];
     /* eslint-enable camelcase */
 
-    expect(getResultScore(job)).toBe('72%');
+    expect(getResultScore(job)).toBe('80%');
+  });
+
+  it('should show a raw unit from result metadata when the collection omits primary scores', () => {
+    const job = mockEvaluationJob({ score: 40, collectionId: 'provider-suite' });
+    job.collection = { id: 'provider-suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    /* eslint-disable camelcase */
+    job.results.benchmarks = [
+      {
+        id: 'a',
+        test: {
+          primary_score: 38,
+          primary_score_metric: 'requests_per_second',
+          lower_is_better: false,
+          pass: true,
+        },
+      },
+      {
+        id: 'b',
+        test: {
+          primary_score: 42,
+          primary_score_metric: 'requests_per_second',
+          lower_is_better: false,
+          pass: true,
+        },
+      },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('40 requests/s');
+    expect(getRunTableResult(job)).toBe('2/2 thresholds met');
+  });
+
+  it('should use the selected result direction when it differs from the configured direction', () => {
+    const job = mockEvaluationJob({ score: -41, collectionId: 'fallback-suite' });
+    /* eslint-disable camelcase */
+    job.collection = {
+      id: 'fallback-suite',
+      benchmarks: [
+        { id: 'a', primary_score: { metric: 'output_tokens_per_second', lower_is_better: false } },
+        { id: 'b', primary_score: { metric: 'output_tokens_per_second', lower_is_better: false } },
+      ],
+    };
+    job.results.benchmarks = [
+      {
+        id: 'a',
+        test: {
+          primary_score: 35,
+          primary_score_metric: 'mean_ttft_ms',
+          lower_is_better: true,
+          pass: true,
+        },
+      },
+      {
+        id: 'b',
+        test: {
+          primary_score: 49,
+          primary_score_metric: 'mean_ttft_ms',
+          lower_is_better: true,
+          pass: false,
+        },
+      },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getResultScore(job)).toBe('-');
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should use thresholds when metric metadata is absent for a score above one', () => {
+    const job = mockEvaluationJob({ score: 119.543304, collectionId: 'guidellm-suite' });
+    job.results.benchmarks = [
+      { id: 'a', test: { pass: true } },
+      { id: 'b', test: { pass: true } },
+      { id: 'c', test: { pass: true } },
+    ];
+
+    expect(getResultScore(job)).toBe('-');
+    expect(getRunTableResult(job)).toBe('3/3 thresholds met');
   });
 
   it('should omit the raw metric unit when explicitly requested', () => {
@@ -750,6 +1067,194 @@ describe('getResultScore', () => {
   });
 });
 
+describe('getRunTableResult', () => {
+  it('should retain a percentage result', () => {
+    expect(getRunTableResult(mockEvaluationJob({ score: 0.78 }))).toBe('78%');
+  });
+
+  it('should count benchmark thresholds for a raw metric result', () => {
+    const job = mockEvaluationJob();
+    /* eslint-disable camelcase */
+    job.benchmarks = [
+      {
+        id: 'throughput',
+        primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+      },
+      { id: 'latency' },
+      { id: 'quality' },
+    ];
+    job.results.benchmarks = [
+      { id: 'throughput', test: { primary_score: 86, pass: true } },
+      { id: 'latency', test: { primary_score: 20, pass: false } },
+      { id: 'quality', test: { primary_score: 0.9, pass: true } },
+    ];
+    /* eslint-enable camelcase */
+
+    expect(getRunTableResult(job)).toBe('2/3 thresholds met');
+  });
+
+  it('should not show a partial result while a suite is running', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'running' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.results.benchmarks = [{ id: 'a', test: { pass: true } }];
+
+    expect(getRunTableResult(job)).toBe('-');
+  });
+
+  it('should use the configured benchmark count for a partially failed suite', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    job.results.benchmarks = [{ id: 'a', test: { pass: true } }];
+
+    expect(getRunTableResult(job)).toBe('1/3 thresholds met');
+  });
+
+  it('should count all benchmarks when the configured and status arrays differ', () => {
+    const job = mockEvaluationJob({ state: 'partially_failed' });
+    job.status.benchmarks = [
+      { id: 'a', status: 'completed' },
+      { id: 'b', status: 'failed' },
+    ];
+    job.results.benchmarks = [{ id: 'a', test: { pass: true } }];
+
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should count benchmarks present in only one of the status and result arrays', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
+    /* eslint-disable camelcase -- API field name. */
+    job.status.benchmarks = [{ id: 'failed', benchmark_index: 0, status: 'failed' }];
+    job.results.benchmarks = [{ id: 'completed', benchmark_index: 1, test: { pass: true } }];
+    /* eslint-enable camelcase */
+
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should show zero passes when a failed suite has evaluated benchmarks without pass flags', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'partially_failed' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    job.status.benchmarks = [
+      { id: 'a', status: 'completed' },
+      { id: 'b', status: 'failed' },
+      { id: 'c', status: 'failed' },
+    ];
+    job.results.benchmarks = [{ id: 'a', metrics: { 'all.em': 0.4 } }, { id: 'b' }, { id: 'c' }];
+
+    expect(getRunTableResult(job)).toBe('0/3 thresholds met');
+  });
+
+  it('should not show a result for a failure before any benchmark was evaluated', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'failed' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.status.benchmarks = [
+      { id: 'a', status: 'pending' },
+      { id: 'b', status: 'pending' },
+    ];
+    job.results.benchmarks = [{ id: 'a' }];
+
+    expect(getRunTableResult(job)).toBe('-');
+  });
+
+  it('should not show a stale score when a run failed before evaluating a benchmark', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'failed', score: 0.8 });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.status.benchmarks = [
+      // eslint-disable-next-line camelcase -- API field name
+      { id: 'a', status: 'failed', started_at: '2026-03-10T14:30:01Z' },
+      { id: 'b', status: 'pending' },
+    ];
+    job.results.benchmarks = [{ id: 'a', metrics: { accuracy: null } }];
+
+    expect(getRunTableResult(job)).toBe('-');
+  });
+
+  it('should show zero thresholds met when a failed run completed benchmark work', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', state: 'failed' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.status.benchmarks = [
+      { id: 'a', status: 'completed' },
+      { id: 'b', status: 'failed' },
+    ];
+
+    expect(getRunTableResult(job)).toBe('0/2 thresholds met');
+  });
+
+  it('should use a job-level pass outcome for a single benchmark without a result entry', () => {
+    const job = mockEvaluationJob();
+    job.results.test = { pass: true };
+
+    expect(getRunTableResult(job)).toBe('1/1 thresholds met');
+  });
+
+  it('should not count a suite-level pass as one passed benchmark', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.status.benchmarks = [
+      { id: 'a', status: 'completed' },
+      { id: 'b', status: 'completed' },
+    ];
+    job.results.test = { pass: true };
+
+    expect(getRunTableResult(job)).toBe('-');
+  });
+
+  it('should count benchmark results when a collection has no aggregate score', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.results.benchmarks = [
+      { id: 'a', test: { pass: false } },
+      { id: 'b', test: { pass: false } },
+    ];
+
+    expect(getRunTableResult(job)).toBe('0/2 thresholds met');
+  });
+
+  it('should include an evaluated benchmark without a pass flag in the total', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.results.benchmarks = [{ id: 'a', test: { pass: true } }, { id: 'b' }];
+
+    expect(getRunTableResult(job)).toBe('1/2 thresholds met');
+  });
+
+  it('should show no result when no benchmark was evaluated', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.results.benchmarks = [{ id: 'a' }];
+
+    expect(getRunTableResult(job)).toBe('-');
+  });
+});
+
+describe('getBenchmarkThresholdCounts', () => {
+  it('should count only explicit benchmark passes, including when the collection aggregate passed', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', score: 0.9, scorePass: true });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    job.results.benchmarks = [
+      { id: 'a', test: { pass: true } },
+      { id: 'b', test: { pass: false } },
+    ];
+
+    expect(getBenchmarkThresholdCounts(job)).toEqual({ passed: 1, evaluated: 2, total: 3 });
+  });
+
+  it('should keep the result unavailable when no benchmark has a pass outcome', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', score: 0.9, scorePass: true });
+    job.collection = { id: 'suite', benchmarks: [{ id: 'a' }, { id: 'b' }] };
+    job.results.benchmarks = [{ id: 'a' }];
+
+    expect(getBenchmarkThresholdCounts(job)).toEqual({ passed: 0, evaluated: 0, total: 2 });
+  });
+
+  it('should count benchmarks present in either status or results when config is absent', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite' });
+    job.benchmarks = null;
+    /* eslint-disable camelcase */
+    job.status.benchmarks = [{ id: 'first', benchmark_index: 0, status: 'failed' }];
+    job.results.benchmarks = [{ id: 'second', benchmark_index: 1, test: { pass: true } }];
+    /* eslint-enable camelcase */
+
+    expect(getBenchmarkThresholdCounts(job)).toEqual({ passed: 1, evaluated: 1, total: 2 });
+  });
+});
+
 describe('getBenchmarkResultScore', () => {
   /* eslint-disable camelcase */
   it('should return score for a specific benchmark by id', () => {
@@ -762,6 +1267,28 @@ describe('getBenchmarkResultScore', () => {
     };
     expect(getBenchmarkResultScore(job, 'arc_easy')).toBe('70%');
     expect(getBenchmarkResultScore(job, 'hellaswag_ar')).toBe('45%');
+  });
+
+  it('should format the primary metric actually selected by EvalHub', () => {
+    const job = mockEvaluationJob({ benchmarkId: 'a' });
+    job.benchmarks = [
+      {
+        id: 'a',
+        primary_score: { metric: 'accuracy', lower_is_better: false },
+      },
+    ];
+    job.results.benchmarks = [
+      {
+        id: 'a',
+        test: {
+          primary_score: 42,
+          primary_score_metric: 'requests_per_second',
+          lower_is_better: false,
+        },
+      },
+    ];
+
+    expect(getBenchmarkResultScore(job, 'a')).toBe('42 requests/s');
   });
   /* eslint-enable camelcase */
 
@@ -893,6 +1420,81 @@ describe('getBenchmarkResultScore', () => {
     expect(getBenchmarkResultScore(job, 'arc_easy', 0)).toBe('85%');
     expect(getBenchmarkResultScore(job, 'arc_easy', 1)).toBe('92%');
   });
+
+  it('should keep a sparse unindexed result with its configured benchmark', () => {
+    const job = mockEvaluationJob();
+    job.benchmarks = [
+      { id: 'failed', provider_id: 'provider-a' },
+      { id: 'completed', provider_id: 'provider-b' },
+    ];
+    job.status.benchmarks = [
+      { id: 'failed', benchmark_index: 0, status: 'failed' },
+      { id: 'completed', benchmark_index: 1, status: 'completed' },
+    ];
+    job.results.benchmarks = [
+      {
+        id: 'completed',
+        provider_id: 'provider-b',
+        mlflow_run_id: 'run-completed',
+        test: { primary_score: 0.85, pass: true },
+      },
+    ];
+
+    expect(getBenchmarkResultScore(job, 'failed', 0)).toBe('-');
+    expect(getBenchmarkResultScore(job, 'completed', 1)).toBe('85%');
+    expect(getBenchmarkResultData(job, 'completed', 1).result?.mlflow_run_id).toBe('run-completed');
+  });
+
+  it('should use explicit indices before provider and status for repeated IDs', () => {
+    const job = mockEvaluationJob();
+    job.benchmarks = [
+      { id: 'shared', provider_id: 'provider-a' },
+      { id: 'shared', provider_id: 'provider-b' },
+    ];
+    job.status.benchmarks = [
+      { id: 'shared', benchmark_index: 0, status: 'completed' },
+      { id: 'shared', benchmark_index: 1, status: 'completed' },
+    ];
+    job.results.benchmarks = [
+      { id: 'shared', provider_id: 'provider-b', test: { primary_score: 0.9 } },
+      { id: 'shared', provider_id: 'provider-a', benchmark_index: 0, test: { primary_score: 0.2 } },
+    ];
+
+    expect(getBenchmarkResultScore(job, 'shared', 0)).toBe('20%');
+    expect(getBenchmarkResultScore(job, 'shared', 1)).toBe('90%');
+  });
+
+  it('should assign an unindexed duplicate result to the completed occurrence', () => {
+    const job = mockEvaluationJob();
+    job.benchmarks = [
+      { id: 'shared', provider_id: 'provider-a' },
+      { id: 'shared', provider_id: 'provider-a' },
+    ];
+    job.status.benchmarks = [
+      { id: 'shared', benchmark_index: 0, status: 'failed' },
+      { id: 'shared', benchmark_index: 1, status: 'completed' },
+    ];
+    job.results.benchmarks = [{ id: 'shared', test: { primary_score: 0.75, pass: true } }];
+
+    expect(getBenchmarkResultScore(job, 'shared', 0)).toBe('-');
+    expect(getBenchmarkResultScore(job, 'shared', 1)).toBe('75%');
+  });
+
+  it('should keep unindexed duplicate results in order when both occurrences have entries', () => {
+    const job = mockEvaluationJob();
+    job.benchmarks = [{ id: 'shared' }, { id: 'shared' }];
+    job.status.benchmarks = [
+      { id: 'shared', benchmark_index: 0, status: 'failed' },
+      { id: 'shared', benchmark_index: 1, status: 'completed' },
+    ];
+    job.results.benchmarks = [
+      { id: 'shared', mlflow_run_id: 'failed-run' },
+      { id: 'shared', mlflow_run_id: 'completed-run', test: { primary_score: 0.75 } },
+    ];
+
+    expect(getBenchmarkResultData(job, 'shared', 0).result?.mlflow_run_id).toBe('failed-run');
+    expect(getBenchmarkResultData(job, 'shared', 1).result?.mlflow_run_id).toBe('completed-run');
+  });
   /* eslint-enable camelcase */
 });
 
@@ -955,83 +1557,25 @@ describe('isTerminalState', () => {
   );
 });
 
-const makeKueueWorkloadStatus = (state: KueueWorkloadState): KueueWorkloadStatus => ({
-  // eslint-disable-next-line camelcase -- API payload uses OpenAPI field names.
-  evaluation_id: 'evaluation-1',
-  // eslint-disable-next-line camelcase -- API payload uses OpenAPI field names.
-  queue_name: 'default',
-  state,
-});
-
 describe('getEvaluationDisplayState', () => {
-  it.each([
-    ['queued', 'queued'],
-    ['preempted', 'queued'],
-  ] as const)('should show the Kueue "%s" resource wait as "%s"', (state, expected) => {
-    expect(
-      getEvaluationDisplayState('pending', {
-        kueueWorkloadStatus: makeKueueWorkloadStatus(state),
-      }),
-    ).toBe(expected);
+  it('should show a queue-assigned pending evaluation as queued', () => {
+    expect(getEvaluationDisplayState('pending', { isQueued: true })).toBe('queued');
   });
 
-  it('should show an inadmissible Kueue workload as inadmissible', () => {
-    expect(
-      getEvaluationDisplayState('pending', {
-        kueueWorkloadStatus: makeKueueWorkloadStatus('inadmissible'),
-      }),
-    ).toBe('inadmissible');
+  it('should show a pending evaluation without a queue as pending', () => {
+    expect(getEvaluationDisplayState('pending', { isQueued: false })).toBe('pending');
   });
 
-  it('should preserve EvalHub Running after Kueue admits the evaluation', () => {
-    expect(
-      getEvaluationDisplayState('running', {
-        kueueWorkloadStatus: makeKueueWorkloadStatus('admitted'),
-      }),
-    ).toBe('running');
-  });
-
-  it.each(['queued', 'preempted', 'inadmissible'] as const)(
-    'should preserve stopping when Kueue reports "%s"',
-    (state) => {
-      expect(
-        getEvaluationDisplayState('stopping', {
-          kueueWorkloadStatus: makeKueueWorkloadStatus(state),
-        }),
-      ).toBe('stopping');
-    },
-  );
-
-  it('should preserve the EvalHub state when Kueue has finished the workload', () => {
-    expect(
-      getEvaluationDisplayState('pending', {
-        kueueWorkloadStatus: makeKueueWorkloadStatus('finished'),
-      }),
-    ).toBe('pending');
-  });
-
-  it('should show a Kueue resource wait over a stale EvalHub running status', () => {
-    expect(
-      getEvaluationDisplayState('running', {
-        kueueWorkloadStatus: makeKueueWorkloadStatus('queued'),
-      }),
-    ).toBe('queued');
+  it('should preserve stopping regardless of the queue assignment', () => {
+    expect(getEvaluationDisplayState('stopping', { isQueued: true })).toBe('stopping');
   });
 
   it.each(['completed', 'failed', 'cancelled'] as const)(
-    'should preserve terminal EvalHub state "%s" over a stale Kueue admission',
+    'should preserve terminal EvalHub state "%s"',
     (state) => {
-      expect(
-        getEvaluationDisplayState(state, {
-          kueueWorkloadStatus: makeKueueWorkloadStatus('admitted'),
-        }),
-      ).toBe(state);
+      expect(getEvaluationDisplayState(state, { isQueued: true })).toBe(state);
     },
   );
-
-  it('should preserve the existing queued status when no Kueue Workload is available', () => {
-    expect(getEvaluationDisplayState('pending', { isQueued: true })).toBe('queued');
-  });
 });
 
 describe('getEvaluationQueue', () => {
@@ -1060,6 +1604,195 @@ describe('getEvaluationQueue', () => {
   });
 });
 
+/* eslint-disable camelcase -- API field names. */
+describe('getQueueNameByProfileName', () => {
+  it('should map queue-scheduled profiles to their queue names', () => {
+    const profiles: HardwareProfileInfo[] = [
+      { name: 'gpu-default', scheduling_type: 'queue', queue_name: 'gpu-queue', identifiers: [] },
+      { name: 'cpu-small', scheduling_type: 'queue', queue_name: 'cpu-queue', identifiers: [] },
+    ];
+
+    expect(getQueueNameByProfileName(profiles)).toEqual(
+      new Map([
+        ['gpu-default', 'gpu-queue'],
+        ['cpu-small', 'cpu-queue'],
+      ]),
+    );
+  });
+
+  it('should skip node-scheduled profiles and profiles without a queue name', () => {
+    const profiles: HardwareProfileInfo[] = [
+      {
+        name: 'node-profile',
+        scheduling_type: 'node',
+        queue_name: 'node-queue',
+        identifiers: [],
+      },
+      { name: 'queue-no-name', scheduling_type: 'queue', identifiers: [] },
+      { name: 'gpu-default', scheduling_type: 'queue', queue_name: 'gpu-queue', identifiers: [] },
+    ];
+
+    expect(getQueueNameByProfileName(profiles)).toEqual(new Map([['gpu-default', 'gpu-queue']]));
+  });
+
+  it('should return an empty map for an empty profile list', () => {
+    expect(getQueueNameByProfileName([])).toEqual(new Map());
+  });
+});
+
+describe('resolveEvaluationJobQueues', () => {
+  const queueNameByProfileName = new Map([['gpu-default', 'tenant-gpu-queue']]);
+
+  it('should inject the profile queue name into a pending profile-mode job', () => {
+    const job = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default' },
+    });
+
+    const [enriched] = resolveEvaluationJobQueues([job], queueNameByProfileName);
+
+    expect(enriched.hardware_config?.queue).toEqual({ name: 'tenant-gpu-queue' });
+  });
+
+  it('should not mutate the input job', () => {
+    const job = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default' },
+    });
+
+    resolveEvaluationJobQueues([job], queueNameByProfileName);
+
+    expect(job.hardware_config?.queue).toBeUndefined();
+  });
+
+  it('should keep an explicitly echoed queue assignment untouched', () => {
+    const job = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default', queue: { name: 'echoed-queue' } },
+    });
+
+    const [resolved] = resolveEvaluationJobQueues([job], queueNameByProfileName);
+
+    expect(resolved).toBe(job);
+    expect(resolved.hardware_config?.queue).toEqual({ name: 'echoed-queue' });
+  });
+
+  it('should leave a pending job unchanged when the profile is not queue-backed', () => {
+    const job = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'node-profile' },
+    });
+
+    const [resolved] = resolveEvaluationJobQueues([job], queueNameByProfileName);
+
+    expect(resolved).toBe(job);
+  });
+
+  it('should leave non-pending jobs unchanged', () => {
+    const job = mockEvaluationJob({
+      state: 'running',
+      hardwareConfig: { hardware_profile_name: 'gpu-default' },
+    });
+
+    const [resolved] = resolveEvaluationJobQueues([job], queueNameByProfileName);
+
+    expect(resolved).toBe(job);
+  });
+
+  it('should leave jobs without hardware config unchanged', () => {
+    const job = mockEvaluationJob({ state: 'pending' });
+
+    const [resolved] = resolveEvaluationJobQueues([job], queueNameByProfileName);
+
+    expect(resolved).toBe(job);
+  });
+
+  it('should pass all jobs through unchanged when no profiles are available', () => {
+    const job = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default' },
+    });
+
+    const [resolved] = resolveEvaluationJobQueues([job], new Map());
+
+    expect(resolved).toBe(job);
+  });
+
+  it('should enrich a pending job whose echoed queue object has an empty name', () => {
+    const job = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default', queue: { name: '' } },
+    });
+
+    const [resolved] = resolveEvaluationJobQueues([job], queueNameByProfileName);
+
+    expect(resolved.hardware_config?.queue).toEqual({ name: 'tenant-gpu-queue' });
+  });
+});
+
+/* eslint-disable camelcase -- API field names. */
+describe('mergeListEvaluationJobMetadata', () => {
+  it('should recover the profile name and explicit queue from the list job', () => {
+    const job = mockEvaluationJob({ state: 'pending' });
+    const listJob = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default', queue: { name: 'server-queue' } },
+    });
+
+    const merged = mergeListEvaluationJobMetadata(job, listJob);
+
+    expect(merged.hardware_config?.hardware_profile_name).toBe('gpu-default');
+    expect(merged.hardware_config?.queue).toEqual({ name: 'server-queue' });
+  });
+
+  it('should carry an explicit list queue into a newer snapshot that omits it', () => {
+    const job = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default' },
+    });
+    job.resource.updated_at = '2026-02-20T10:02:00Z';
+    const listJob = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default', queue: { name: 'server-queue' } },
+    });
+    listJob.resource.updated_at = '2026-02-20T10:01:00Z';
+
+    const merged = mergeListEvaluationJobMetadata(job, listJob);
+
+    expect(merged.hardware_config?.queue).toEqual({ name: 'server-queue' });
+  });
+
+  it('should keep the snapshot queue when both snapshots carry one', () => {
+    const job = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default', queue: { name: 'snapshot-queue' } },
+    });
+    const listJob = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default', queue: { name: 'server-queue' } },
+    });
+
+    const merged = mergeListEvaluationJobMetadata(job, listJob);
+
+    expect(merged.hardware_config?.queue).toEqual({ name: 'snapshot-queue' });
+  });
+
+  it('should return the job unchanged by reference when there is nothing to merge', () => {
+    const job = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default', queue: { name: 'snapshot-queue' } },
+    });
+    const listJob = mockEvaluationJob({
+      state: 'pending',
+      hardwareConfig: { hardware_profile_name: 'gpu-default', queue: { name: 'server-queue' } },
+    });
+
+    expect(mergeListEvaluationJobMetadata(job, listJob)).toBe(job);
+    expect(mergeListEvaluationJobMetadata(job, undefined)).toBe(job);
+  });
+});
+/* eslint-enable camelcase */
+
 describe('getLatestEvaluationJob', () => {
   it('should prefer refreshed job data only when it is newer', () => {
     const currentJob = mockEvaluationJob({ state: 'pending' });
@@ -1069,21 +1802,6 @@ describe('getLatestEvaluationJob', () => {
 
     expect(getLatestEvaluationJob(currentJob, refreshedJob)).toBe(refreshedJob);
     expect(getLatestEvaluationJob(refreshedJob, currentJob)).toBe(refreshedJob);
-  });
-});
-
-describe('formatOrdinal', () => {
-  it.each([
-    [1, '1st'],
-    [2, '2nd'],
-    [3, '3rd'],
-    [4, '4th'],
-    [11, '11th'],
-    [12, '12th'],
-    [13, '13th'],
-    [21, '21st'],
-  ])('should format queue position %s as %s', (position, expected) => {
-    expect(formatOrdinal(position)).toBe(expected);
   });
 });
 

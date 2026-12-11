@@ -7,26 +7,33 @@ type YamlViewSessionResult = {
   isAutoFallback?: boolean;
   viewMode: ModelDeploymentWizardViewMode;
   switchToForm: () => void;
-  switchToYaml: (edit?: boolean) => void;
+  switchToYaml: (edit?: boolean, canEnterYAMLEditMode?: boolean) => void;
+  lastUpdatedSource: ModelDeploymentWizardViewMode;
+  setLastUpdatedSource: React.Dispatch<React.SetStateAction<ModelDeploymentWizardViewMode>>;
 };
 
 export const useYamlViewSession = (
   initialViewMode: ModelDeploymentWizardViewMode,
-  canEnterYAMLEditMode?: boolean,
 ): YamlViewSessionResult => {
   const isYAMLViewerEnabled = useIsAreaAvailable(SupportedArea.YAML_VIEWER).status;
   const isBidirectionalYamlWizardGaEnabled = useIsAreaAvailable('bidirectionalYamlWizardGa').status;
 
   const [viewMode, setViewMode] = React.useState<ModelDeploymentWizardViewMode>(initialViewMode);
 
+  const isAutoFallback = initialViewMode === 'yaml-edit';
+
+  const [lastUpdatedSource, setLastUpdatedSource] = React.useState<ModelDeploymentWizardViewMode>(
+    isAutoFallback ? 'yaml-edit' : 'form',
+  );
+
   return {
     isYAMLViewerEnabled,
-    isAutoFallback: initialViewMode === 'yaml-edit',
+    isAutoFallback,
     viewMode,
     switchToForm: () => {
       setViewMode('form');
     },
-    switchToYaml: (edit?: boolean) => {
+    switchToYaml: (edit?: boolean, canEnterYAMLEditMode?: boolean) => {
       if (viewMode !== 'form' && !edit) {
         return;
       }
@@ -39,5 +46,7 @@ export const useYamlViewSession = (
         setViewMode('yaml-preview');
       }
     },
+    lastUpdatedSource,
+    setLastUpdatedSource,
   };
 };

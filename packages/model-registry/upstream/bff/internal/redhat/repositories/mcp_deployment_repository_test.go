@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -9,6 +10,15 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
+
+func TestMcpServerAPIVersion_IsV1(t *testing.T) {
+	if want := "mcp.x-k8s.io/v1"; mcpServerAPIVersion != want {
+		t.Fatalf("expected apiVersion %q, got %q", want, mcpServerAPIVersion)
+	}
+	if got := mcpServerGVR.GroupVersion().String(); got != mcpServerAPIVersion {
+		t.Fatalf("expected GroupVersionResource group/version %q, got %q", mcpServerAPIVersion, got)
+	}
+}
 
 // buildMcpServerFromCreateRequest
 func TestBuildMcpServerFromCreateRequest_MinimalRequest(t *testing.T) {
@@ -1360,6 +1370,92 @@ runtime:
 	}
 	if !strings.Contains(deployment.YAML, "serviceAccountName: mcp-viewer") {
 		t.Fatalf("expected YAML to contain 'serviceAccountName: mcp-viewer', got:\n%s", deployment.YAML)
+	}
+}
+
+const typedResourcesYAML = `config:
+  port: 9090
+runtime:
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi`
+
+var typedResources = map[string]interface{}{
+	"requests": map[string]interface{}{"cpu": "250m", "memory": "512Mi"},
+	"limits":   map[string]interface{}{"cpu": "1", "memory": "1Gi"},
+}
+
+func TestRoundTrip_KeepsTypedRuntimeResources(t *testing.T) {
+	server, err := buildMcpServerFromCreateRequest("my-ns", models.McpDeploymentCreateRequest{
+		Name:  "sized",
+		Image: "quay.io/mcp/feast:1.0",
+		YAML:  typedResourcesYAML,
+	})
+	if err != nil {
+		t.Fatalf("build error: %v", err)
+	}
+
+	u, err := convertMcpServerToUnstructured(server)
+	if err != nil {
+		t.Fatalf("unstructured conversion error: %v", err)
+	}
+	created, _, err := unstructured.NestedMap(u.Object, "spec", "runtime", "resources")
+	if err != nil {
+		t.Fatalf("unexpected error reading spec.runtime.resources: %v", err)
+	}
+	if !reflect.DeepEqual(created, typedResources) {
+		t.Fatalf("expected resources %v, got %v", typedResources, created)
+	}
+
+	deployment, err := convertUnstructuredToMcpDeployment(u)
+	if err != nil {
+		t.Fatalf("deployment conversion error: %v", err)
+	}
+	readBack, err := parseSpecYAML(deployment.YAML)
+	if err != nil {
+		t.Fatalf("unexpected error parsing the YAML read back: %v", err)
+	}
+	if readBack.Runtime == nil {
+		t.Fatalf("expected the YAML read back to have a runtime, got:\n%s", deployment.YAML)
+	}
+	if !reflect.DeepEqual(readBack.Runtime.Resources, server.Spec.Runtime.Resources) {
+		t.Fatalf("expected resources %v, got %v", server.Spec.Runtime.Resources, readBack.Runtime.Resources)
+	}
+	if !strings.Contains(deployment.YAML, "cpu: 250m") {
+		t.Fatalf("expected YAML to contain 'cpu: 250m', got:\n%s", deployment.YAML)
+	}
+	if !strings.Contains(deployment.YAML, "memory: 1Gi") {
+		t.Fatalf("expected YAML to contain 'memory: 1Gi', got:\n%s", deployment.YAML)
+	}
+}
+
+func TestBuildMcpDeploymentPatch_KeepsTypedRuntimeResources(t *testing.T) {
+	yamlStr := typedResourcesYAML
+	patch, err := buildMcpDeploymentPatch(models.McpDeploymentUpdateRequest{YAML: &yamlStr})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	resources, _, err := unstructured.NestedMap(patch, "spec", "runtime", "resources")
+	if err != nil {
+		t.Fatalf("unexpected error reading spec.runtime.resources: %v", err)
+	}
+	if !reflect.DeepEqual(resources, typedResources) {
+		t.Fatalf("expected resources %v, got %v", typedResources, resources)
+	}
+}
+
+func TestBuildMcpServerFromCreateRequest_RejectsAnInvalidResourceQuantity(t *testing.T) {
+	_, err := buildMcpServerFromCreateRequest("my-ns", models.McpDeploymentCreateRequest{
+		Image: "quay.io/mcp/feast:1.0",
+		YAML:  "runtime:\n  resources:\n    requests:\n      cpu: plenty\n",
+	})
+	if !errors.Is(err, ErrMcpDeploymentValidation) {
+		t.Fatalf("expected ErrMcpDeploymentValidation, got %v", err)
 	}
 }
 

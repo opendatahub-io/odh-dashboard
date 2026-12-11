@@ -7,11 +7,13 @@ import React from 'react';
 import { FormProvider, useForm, type UseFormReturn } from 'react-hook-form';
 import AutoragExperimentSettings from '~/app/components/configure/AutoragExperimentSettings';
 import { createConfigureSchema, type ConfigureSchema } from '~/app/schemas/configure.schema';
+import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 
-jest.mock('@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils', () => ({
-  fireFormTrackingEvent: jest.fn(),
-  fireMiscTrackingEvent: jest.fn(),
-}));
+const trackEventMock = jest.fn();
+const TrackingWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+  <TrackingProvider trackEvent={trackEventMock}>{children}</TrackingProvider>
+);
+const renderWithTracking = (ui: React.ReactElement) => render(ui, { wrapper: TrackingWrapper });
 
 jest.mock('mod-arch-shared', () => ({
   DashboardPopupIconButton: (props: Record<string, unknown>) => <button {...props} />,
@@ -69,22 +71,23 @@ describe('AutoragExperimentSettings Escape handling', () => {
     const onClose = jest.fn();
     const revertChanges = jest.fn();
 
-    render(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
+    renderWithTracking(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
 
     await user.click(screen.getByTestId('llm-model-checkbox-model-c'));
-    await user.click(screen.getByTestId('embedding-models-tab'));
+    await user.click(screen.getByTestId('embedding-models'));
 
     const tooltipTrigger = screen.getByTestId('embedding-disabled-model-tooltip-model-a');
+    expect(tooltipTrigger).toHaveAttribute('tabindex', '0');
     tooltipTrigger.focus();
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'This model is already selected as a foundation model.',
+      'This model is already selected as a generation model. A model can be selected in only one category.',
     );
 
     await user.keyboard('{Escape}');
 
     expect(onClose).not.toHaveBeenCalled();
     expect(revertChanges).not.toHaveBeenCalled();
-    expect(screen.getByTestId('experiment-settings-modal')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByTestId('llm-model-checkbox-model-c')).toBeChecked();
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
 
@@ -93,7 +96,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(revertChanges).toHaveBeenCalledTimes(1);
-      expect(screen.queryByTestId('experiment-settings-modal')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     await user.click(screen.getByTestId('reopen-modal'));
@@ -107,16 +110,17 @@ describe('AutoragExperimentSettings Escape handling', () => {
     const onClose = jest.fn();
     const revertChanges = jest.fn();
 
-    render(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
+    renderWithTracking(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
 
-    await user.click(screen.getByTestId('embedding-models-tab'));
+    await user.click(screen.getByTestId('embedding-models'));
     await user.click(screen.getByTestId('embedding-model-checkbox-model-c'));
-    await user.click(screen.getByTestId('foundation-models-tab'));
+    await user.click(screen.getByTestId('generation-models'));
 
     const tooltipTrigger = screen.getByTestId('llm-disabled-model-tooltip-model-c');
+    expect(tooltipTrigger).toHaveAttribute('tabindex', '0');
     tooltipTrigger.focus();
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'This model is already selected as an embedding model.',
+      'This model is already selected as an embedding model. A model can be selected in only one category.',
     );
 
     await user.keyboard('{Escape}');
@@ -130,7 +134,7 @@ describe('AutoragExperimentSettings Escape handling', () => {
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(revertChanges).toHaveBeenCalledTimes(1);
-      expect(screen.queryByTestId('experiment-settings-modal')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     await user.click(screen.getByTestId('reopen-modal'));
@@ -144,25 +148,25 @@ describe('AutoragExperimentSettings Escape handling', () => {
     const onClose = jest.fn();
     const revertChanges = jest.fn();
 
-    render(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
+    renderWithTracking(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
 
     await user.click(screen.getByTestId('llm-model-checkbox-model-c'));
-    await user.click(screen.getByTestId('embedding-models-tab'));
+    await user.click(screen.getByTestId('embedding-models'));
 
     const tooltipTrigger = screen.getByTestId('embedding-disabled-model-tooltip-model-a');
     await user.hover(tooltipTrigger);
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip).toHaveTextContent('This model is already selected as a foundation model.');
+    expect(tooltip).toHaveTextContent(
+      'This model is already selected as a generation model. A model can be selected in only one category.',
+    );
     expect(tooltipTrigger).toHaveAttribute('aria-describedby');
     await user.hover(screen.getByTestId('embedding-disabled-model-tooltip-model-a-content'));
     expect(screen.getByRole('tooltip')).toBeInTheDocument();
-    screen.getByTestId('models-to-test-help').focus();
-
     await user.keyboard('{Escape}');
 
     expect(onClose).not.toHaveBeenCalled();
     expect(revertChanges).not.toHaveBeenCalled();
-    expect(screen.getByTestId('experiment-settings-modal')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
 
     await user.keyboard('{Escape}');
@@ -170,7 +174,42 @@ describe('AutoragExperimentSettings Escape handling', () => {
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(revertChanges).toHaveBeenCalledTimes(1);
-      expect(screen.queryByTestId('experiment-settings-modal')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('should close model help without discarding the draft', async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    const revertChanges = jest.fn();
+
+    renderWithTracking(<EscapeHarness onClose={onClose} revertChanges={revertChanges} />);
+
+    await user.click(screen.getByTestId('embedding-model-checkbox-model-c'));
+    await user.click(
+      screen.getByRole('button', { name: 'More information about embedding models' }),
+    );
+    await waitFor(() => expect(screen.getAllByText('Embedding models')).toHaveLength(2));
+    expect(
+      screen.getByText('Convert documents and queries into vectors for retrieval.'),
+    ).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(revertChanges).not.toHaveBeenCalled();
+    expect(screen.getByTestId('embedding-model-checkbox-model-c')).toBeChecked();
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Convert documents and queries into vectors for retrieval.'),
+      ).not.toBeInTheDocument(),
+    );
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(revertChanges).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -39,6 +39,7 @@
     "start:default": "STYLE_THEME=patternfly-theme pnpm run start:dev"
   },
   "devDependencies": {
+    "@odh-dashboard/app-config": "workspace:*",
     "@odh-dashboard/jest-config": "workspace:*",
     "@eslint/js": "^9.18.0",
     "@eslint/markdown": "^6.3.0",
@@ -89,12 +90,12 @@
     "url-loader": "^4.1.1"
   },
   "dependencies": {
-    "@patternfly/patternfly": "~6.6.1",
-    "@patternfly/react-core": "~6.6.1",
-    "@patternfly/react-icons": "~6.6.1",
-    "@patternfly/react-styles": "~6.6.1",
-    "@patternfly/react-table": "~6.6.1",
-    "@patternfly/react-templates": "~6.6.1",
+    "@patternfly/patternfly": "~6.7.0",
+    "@patternfly/react-core": "~6.7.0",
+    "@patternfly/react-icons": "~6.7.0",
+    "@patternfly/react-styles": "~6.7.0",
+    "@patternfly/react-table": "~6.7.0",
+    "@patternfly/react-templates": "~6.7.0",
     "classnames": "^2.5.1",
     "dompurify": "^3.4.16",
     "lodash-es": "^4.18.1",

@@ -6,11 +6,12 @@ import {
   type FetchStateCallbackPromise,
 } from 'mod-arch-core';
 import { fetchCollectionDetails, fetchAssets, fetchVolumes } from '~/app/api/dataRegistry';
-import type { AssetResponse } from '~/app/types';
+import type { StructuredAssetResponse, UnstructuredAssetResponse } from '~/app/types';
 import { parseCollectionDescription } from '~/app/utilities/collectionUtils';
 
 export type CollectionAsset = {
   name: string;
+  resourceName: string;
   assetType: 'table' | 'volume';
   format: string;
 };
@@ -26,14 +27,16 @@ export type CollectionDetail = {
   unstructuredCount: number;
 };
 
-const mapTableToAsset = (asset: AssetResponse): CollectionAsset => ({
-  name: asset.name,
+const mapTableToAsset = (asset: StructuredAssetResponse): CollectionAsset => ({
+  name: asset.display_name || asset.name,
+  resourceName: asset.name,
   assetType: asset.asset_type,
   format: asset.format,
 });
 
-const mapVolumeToAsset = (volume: AssetResponse): CollectionAsset => ({
-  name: volume.name,
+const mapVolumeToAsset = (volume: UnstructuredAssetResponse): CollectionAsset => ({
+  name: volume.display_name || volume.name,
+  resourceName: volume.name,
   assetType: volume.asset_type,
   format: volume.format,
 });

@@ -167,6 +167,9 @@ module.exports = merge(
             COMMON_DIR,
             path.resolve(RELATIVE_DIRNAME, 'node_modules/@patternfly'),
             path.resolve(ROOT_NODE_MODULES, '@patternfly'),
+            // Match dependencies whose real paths may be under pnpm's virtual store.
+            /[\\/]node_modules[\\/]@patternfly[\\/]react-log-viewer[\\/]/,
+            /[\\/]monaco-editor[\\/]/,
           ],
           use: ['style-loader', 'css-loader'],
         },

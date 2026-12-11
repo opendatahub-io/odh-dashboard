@@ -1,21 +1,30 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
 
 const mockCreateProject = jest.fn();
-const mockTrackEvent = jest.fn();
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
   useHostApi: jest.fn(() => ({
     createProject: mockCreateProject,
   })),
-  useTrackEvent: jest.fn(() => mockTrackEvent),
+}));
+
+jest.mock('@odh-dashboard/plugin-core/host-api', () => ({
+  useAccessReview: jest.fn(() => [true, true]),
 }));
 
 jest.mock('@patternfly/react-core', () => ({
   ...jest.requireActual('@patternfly/react-core'),
 }));
 
+import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import NewProjectButton from '../NewProjectButton';
+import { createTrackingRender } from '../../../__tests__/TrackingProvider';
+
+const mockUseAccessReview = jest.mocked(useAccessReview);
+
+const mockTrackEvent = jest.fn();
+const render = createTrackingRender(mockTrackEvent);
 
 describe('NewProjectButton', () => {
   let resolveCreate: (value: string) => void = () => undefined;
@@ -23,6 +32,7 @@ describe('NewProjectButton', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseAccessReview.mockReturnValue([true, true]);
     mockCreateProject.mockImplementation(
       () =>
         new Promise<string>((resolve, reject) => {
@@ -35,6 +45,13 @@ describe('NewProjectButton', () => {
   it('should render the Create project button', () => {
     render(<NewProjectButton />);
     expect(screen.getByTestId('create-project')).toBeInTheDocument();
+  });
+
+  it('should show administrator help when the user cannot create projects', () => {
+    mockUseAccessReview.mockReturnValue([false, true]);
+    render(<NewProjectButton />);
+    expect(screen.queryByTestId('create-project')).not.toBeInTheDocument();
+    expect(screen.getByTestId('create-project-admin-help')).toBeInTheDocument();
   });
 
   it('should open the modal when clicking Create project', () => {

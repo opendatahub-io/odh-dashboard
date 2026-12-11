@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { Alert, Button, Split, SplitItem, Stack, StackItem } from '@patternfly/react-core';
 import { useNavigate } from 'react-router-dom';
-import { type FormTrackingEventProperties, TrackingOutcome } from '@odh-dashboard/ui-core';
+import { type FormTrackingEventProperties, TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { RunFormData, RunTypeOption } from '#~/concepts/pipelines/content/createRun/types';
 import { isFilledRunFormData } from '#~/concepts/pipelines/content/createRun/utils';
 import { handleSubmit } from '#~/concepts/pipelines/content/createRun/submitUtils';
@@ -17,12 +18,32 @@ type RunPageFooterProps = {
 
 const eventName = 'Pipeline Run Triggered';
 const RunPageFooter: React.FC<RunPageFooterProps> = ({ data, contextPath }) => {
-  const { api } = usePipelinesAPI();
+  const { api, namespace } = usePipelinesAPI();
   const { available: isMlflowAvailable } = useIsMlflowPipelinesAvailable();
   const runType = data.runType.type;
   const navigate = useNavigate();
   const [isSubmitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error | null>(null);
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  // A project change unmounts the form or moves the route first; a submit that resolves afterwards
+  // belongs to the previous project and would navigate with its context path.
+  const isMountedRef = React.useRef(true);
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+  const activeNamespaceRef = React.useRef(namespace);
+  React.useEffect(() => {
+    activeNamespaceRef.current = namespace;
+  }, [namespace]);
+  const submitNamespaceRef = React.useRef(namespace);
+  const isStaleResult = () =>
+    unifiedProjectSelectorEnabled &&
+    (!isMountedRef.current || submitNamespaceRef.current !== activeNamespaceRef.current);
 
   const canSubmit = isFilledRunFormData(data, isMlflowAvailable);
 
@@ -45,6 +66,7 @@ const RunPageFooter: React.FC<RunPageFooterProps> = ({ data, contextPath }) => {
               onClick={() => {
                 setSubmitting(true);
                 setError(null);
+                submitNamespaceRef.current = namespace;
                 const properties: FormTrackingEventProperties = {
                   outcome: TrackingOutcome.submit,
                   success: true,
@@ -57,6 +79,10 @@ const RunPageFooter: React.FC<RunPageFooterProps> = ({ data, contextPath }) => {
 
                 handleSubmit(data, api, isMlflowAvailable)
                   .then((resource) => {
+                    if (isStaleResult()) {
+                      return;
+                    }
+
                     const detailsPath = isRunSchedule(resource)
                       ? resource.recurring_run_id
                       : resource.run_id;
@@ -69,6 +95,10 @@ const RunPageFooter: React.FC<RunPageFooterProps> = ({ data, contextPath }) => {
                     navigate(`${contextPath}/${detailsPath}`);
                   })
                   .catch((e) => {
+                    if (isStaleResult()) {
+                      return;
+                    }
+
                     setSubmitting(false);
                     setError(e);
                     properties.success = false;

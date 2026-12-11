@@ -12,12 +12,7 @@ describe('create', () => {
   beforeEach(() => {
     asProductAdminUser();
 
-    cy.interceptOdh(
-      'GET /api/config',
-      mockDashboardConfig({
-        disableConnectionTypes: false,
-      }),
-    );
+    cy.interceptOdh('GET /api/config', mockDashboardConfig({}));
     cy.interceptOdh('GET /api/connection-types', [
       mockConnectionTypeConfigMap({
         displayName: 'URI - v1',
@@ -118,6 +113,65 @@ describe('create', () => {
     createConnectionTypePage.findFooterError().should('not.contain.text', 'configmaps');
   });
 
+  it('portals page-level menus outside the form scroll region', () => {
+    cy.viewport(1280, 400);
+    cy.interceptOdh('GET /api/connection-types', [
+      mockConnectionTypeConfigMap({
+        displayName: 'URI - v1',
+        name: 'uri-v1',
+        fields: [{ type: 'uri', name: 'URI field', envVar: 'URI', required: true, properties: {} }],
+      }),
+      mockConnectionTypeConfigMap({
+        displayName: 'S3',
+        name: 's3',
+        fields: [
+          {
+            type: 'short-text',
+            name: 'Access key',
+            envVar: 'AWS_ACCESS_KEY_ID',
+            required: true,
+            properties: {},
+          },
+        ],
+      }),
+      mockConnectionTypeConfigMap({
+        displayName: 'OCI - v1',
+        name: 'oci-v1',
+        fields: [
+          {
+            type: 'short-text',
+            name: 'Registry host',
+            envVar: 'OCI_HOST',
+            required: true,
+            properties: {},
+          },
+        ],
+      }),
+    ]);
+    createConnectionTypePage.visitCreatePage();
+
+    createConnectionTypePage.positionModelServingCompatibleTypeDropdownNearScrollBoundary();
+    createConnectionTypePage
+      .findModelServingCompatibleTypeDropdown()
+      .click({ scrollBehavior: false });
+
+    createConnectionTypePage.shouldBeOutsideScrollContainer(
+      createConnectionTypePage
+        .findModelServingCompatibleTypeOption('OCI compliant registry')
+        .should('be.visible'),
+    );
+    createConnectionTypePage.findModelServingCompatibleTypeOption('OCI compliant registry').click();
+
+    createConnectionTypePage.positionCategorySelectorNearScrollBoundary();
+    createConnectionTypePage.getCategorySection().findCategoryTable();
+    createConnectionTypePage.shouldBeOutsideScrollContainer(
+      createConnectionTypePage
+        .getCategorySection()
+        .findMultiGroupSelectButton('URI')
+        .should('be.visible'),
+    );
+  });
+
   it('redirect from v2 to v3 route', () => {
     cy.visitWithLogin('/connectionTypes/create');
     cy.findAllByText('Create connection type').should('exist');
@@ -131,12 +185,7 @@ describe('duplicate', () => {
   beforeEach(() => {
     asProductAdminUser();
 
-    cy.interceptOdh(
-      'GET /api/config',
-      mockDashboardConfig({
-        disableConnectionTypes: false,
-      }),
-    );
+    cy.interceptOdh('GET /api/config', mockDashboardConfig({}));
     cy.interceptOdh(
       'GET /api/connection-types/:name',
       { path: { name: 'existing' } },
@@ -224,12 +273,7 @@ describe('edit', () => {
   beforeEach(() => {
     asProductAdminUser();
 
-    cy.interceptOdh(
-      'GET /api/config',
-      mockDashboardConfig({
-        disableConnectionTypes: false,
-      }),
-    );
+    cy.interceptOdh('GET /api/config', mockDashboardConfig({}));
   });
 
   it('should duplicate connection into create page', () => {

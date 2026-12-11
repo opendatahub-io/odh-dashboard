@@ -16,7 +16,7 @@ func TestHTTPBFFClient_Call_Success(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "application/json", r.Header.Get("Accept"))
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(expected)
+		assert.NoError(t, json.NewEncoder(w).Encode(expected))
 	}))
 	defer server.Close()
 
@@ -33,10 +33,10 @@ func TestHTTPBFFClient_Call_WithBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 		var body map[string]string
-		json.NewDecoder(r.Body).Decode(&body)
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 		assert.Equal(t, "test-value", body["key"])
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(map[string]string{"created": "true"})
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"created": "true"}))
 	}))
 	defer server.Close()
 
@@ -110,7 +110,8 @@ func TestHTTPBFFClient_Call_ErrorCodes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(tt.statusCode)
-				w.Write([]byte("error message"))
+				_, err := w.Write([]byte("error message"))
+				assert.NoError(t, err)
 			}))
 			defer server.Close()
 
@@ -159,7 +160,8 @@ func TestHTTPBFFClient_Call_ContextCanceled(t *testing.T) {
 func TestHTTPBFFClient_Call_InvalidResponseJSON(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte("not-json"))
+		_, err := w.Write([]byte("not-json"))
+		assert.NoError(t, err)
 	}))
 	defer server.Close()
 

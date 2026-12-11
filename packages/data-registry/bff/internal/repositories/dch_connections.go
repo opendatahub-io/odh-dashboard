@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 
 	"github.com/google/uuid"
 	"github.com/opendatahub-io/data-registry/bff/internal/integrations/bffclient"
@@ -42,8 +41,9 @@ type dchConnection struct {
 		TenantID json.RawMessage `json:"tenant_id"`
 	} `json:"metadata"`
 	Resource struct {
-		Name   string `json:"name"`
-		TypeID string `json:"data_connection_type_id"`
+		Name               string             `json:"name"`
+		TypeID             string             `json:"data_connection_type_id"`
+		DataConnectionType *dchConnectionType `json:"data_connection_type"`
 	} `json:"resource"`
 }
 
@@ -56,8 +56,11 @@ type dchConnectionType struct {
 	} `json:"resource"`
 }
 
-// DCHFallbackAllowed deliberately uses error codes, not HTTP status alone: a locally
-// detected malformed response has status 502 but must not trigger Secret fallback.
+// DCHFallbackAllowed deliberately uses error codes, not HTTP status alone: locally detected
+// malformed responses and upstream UPSTREAM_INVALID_RESPONSE errors must not trigger Secret
+// fallback. DCH can return Forbidden when its backing API and RBAC resources are not installed
+// or the caller cannot read connection types, so that error falls back to the independently
+// authorized project Secret lookup.
 func DCHFallbackAllowed(err error) bool {
 	var upstream *bffclient.BFFClientError
 	if !errors.As(err, &upstream) {
@@ -67,6 +70,7 @@ func DCHFallbackAllowed(err error) bool {
 	case bffclient.ErrCodeConnectionFailed,
 		bffclient.ErrCodeTimeout,
 		bffclient.ErrCodeServerUnavailable,
+		bffclient.ErrCodeForbidden,
 		errCodeDCHListEndpointNotFound:
 		return true
 	default:
@@ -74,10 +78,9 @@ func DCHFallbackAllowed(err error) bool {
 	}
 }
 
-// A 404 from either DCH collection endpoint means the configured DCH integration cannot serve
-// connection lists (for example, when the DCH backend/API is not installed yet). Keep this
-// fallback scoped to these two list requests; other 4xx responses and malformed contracts remain
-// errors.
+// A 404 from the DCH connections endpoint means the configured integration cannot serve
+// connection lists (for example, when the DCH backend/API is not installed yet). Other 4xx
+// responses and malformed contracts remain errors.
 func reclassifyDCHListNotFound(err error) error {
 	var upstream *bffclient.BFFClientError
 	if !errors.As(err, &upstream) {
@@ -95,20 +98,6 @@ func reclassifyDCHListNotFound(err error) error {
 		),
 		cause: err,
 	}
-}
-
-func dchErrorPriority(err error) int {
-	if err == nil {
-		return 0
-	}
-	var upstream *bffclient.BFFClientError
-	if errors.As(err, &upstream) && (upstream.StatusCode == http.StatusUnauthorized || upstream.StatusCode == http.StatusForbidden) {
-		return 3
-	}
-	if DCHFallbackAllowed(err) {
-		return 1
-	}
-	return 2
 }
 
 func invalidDCHResponse() error {
@@ -142,73 +131,36 @@ func (r *ConnectionRepository) GetDCHConnections(ctx context.Context, client bff
 	var connections struct {
 		Data []dchConnection `json:"data"`
 	}
-	var types struct {
-		Data []dchConnectionType `json:"data"`
+	query := "?" + url.Values{
+		"namespace":                {namespace},
+		"resolve_connection_types": {"true"},
+	}.Encode()
+	if err := client.Call(ctx, http.MethodGet, "/connections"+query, nil, &connections); err != nil {
+		return nil, nil, reclassifyDCHListNotFound(err)
 	}
-	var connectionErr, typeErr error
-	query := "?" + url.Values{"namespace": {namespace}}.Encode()
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		connectionErr = client.Call(ctx, http.MethodGet, "/connections"+query, nil, &connections)
-		if connectionErr != nil {
-			connectionErr = reclassifyDCHListNotFound(connectionErr)
-			return
-		}
-		if connections.Data == nil {
-			connectionErr = invalidDCHResponse()
-			return
-		}
-		seen := make(map[string]bool, len(connections.Data))
-		for _, connection := range connections.Data {
-			if !validDCHConnectionID(connection.Metadata.ID) || seen[connection.Metadata.ID] ||
-				!validDCHTypeID(connection.Resource.TypeID) || strings.TrimSpace(connection.Resource.Name) == "" ||
-				!validDCHTenantID(connection.Metadata.TenantID, namespace) {
-				connectionErr = invalidDCHResponse()
-				return
-			}
-			seen[connection.Metadata.ID] = true
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		typeErr = client.Call(ctx, http.MethodGet, "/connection-types"+query, nil, &types)
-		if typeErr != nil {
-			typeErr = reclassifyDCHListNotFound(typeErr)
-			return
-		}
-		if types.Data == nil {
-			typeErr = invalidDCHResponse()
-			return
-		}
-		seen := make(map[string]bool, len(types.Data))
-		for _, connectionType := range types.Data {
-			if !validDCHTypeID(connectionType.Metadata.ID) || seen[connectionType.Metadata.ID] || strings.TrimSpace(connectionType.Resource.Provider) == "" {
-				typeErr = invalidDCHResponse()
-				return
-			}
-			seen[connectionType.Metadata.ID] = true
-		}
-	}()
-	wg.Wait()
-	// Inspect both results: a fallback-eligible error must never mask a denial or contract error.
-	if dchErrorPriority(typeErr) > dchErrorPriority(connectionErr) {
-		connectionErr = typeErr
-	}
-	if connectionErr != nil {
-		return nil, nil, connectionErr
-	}
-	providers := make(map[string]string, len(types.Data))
-	for _, connectionType := range types.Data {
-		providers[connectionType.Metadata.ID] = connectionType.Resource.Provider
+	if connections.Data == nil {
+		return nil, nil, invalidDCHResponse()
 	}
 	result := make([]models.ConnectionModel, 0, len(connections.Data))
 	var metadata *models.ConnectionsMetadata
 	unresolvedTypeWarningAdded := false
+	seen := make(map[string]bool, len(connections.Data))
 	for _, connection := range connections.Data {
-		provider, ok := providers[connection.Resource.TypeID]
-		if !ok {
+		// Contract violations fail the whole list; an absent embedded type only omits that connection.
+		if !validDCHConnectionID(connection.Metadata.ID) || seen[connection.Metadata.ID] ||
+			!validDCHTypeID(connection.Resource.TypeID) || strings.TrimSpace(connection.Resource.Name) == "" ||
+			!validDCHTenantID(connection.Metadata.TenantID, namespace) {
+			return nil, nil, invalidDCHResponse()
+		}
+		seen[connection.Metadata.ID] = true
+		connectionType := connection.Resource.DataConnectionType
+		if connectionType != nil &&
+			(!validDCHTypeID(connectionType.Metadata.ID) ||
+				!strings.EqualFold(connectionType.Metadata.ID, connection.Resource.TypeID) ||
+				strings.TrimSpace(connectionType.Resource.Provider) == "") {
+			return nil, nil, invalidDCHResponse()
+		}
+		if connectionType == nil {
 			logger.Warn("DCH connection type could not be resolved", "namespace", namespace, "connection_id", connection.Metadata.ID, "type_id", connection.Resource.TypeID)
 			if !unresolvedTypeWarningAdded {
 				if metadata == nil {
@@ -221,6 +173,7 @@ func (r *ConnectionRepository) GetDCHConnections(ctx context.Context, client bff
 			}
 			continue
 		}
+		provider := connectionType.Resource.Provider
 		result = append(result, models.ConnectionModel{Type: "dch", ID: connection.Metadata.ID, Name: connection.Resource.Name, ConnectionType: &provider})
 	}
 	return result, metadata, nil

@@ -18,7 +18,8 @@ import {
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { getDisplayNameFromK8sResource, translateDisplayNameForK8s } from '@odh-dashboard/k8s-core';
 import { useK8sNameDescriptionFieldData } from '@odh-dashboard/ui-core/components/K8sNameDescriptionField';
-import { ApplicationsPage, TrackingOutcome } from '@odh-dashboard/ui-core';
+import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { createRole } from '@odh-dashboard/k8s-core/api/roles';
 import { ProjectDetailsContext } from '#~/pages/projects/ProjectDetailsContext';
@@ -427,6 +428,16 @@ const CreateRolePage: React.FC<CreateRolePageProps> = ({ existingRole, duplicate
         }
         loaded
         empty={false}
+        footer={
+          <CreateRoleFooter
+            namespace={namespace}
+            isSubmitDisabled={isSubmitDisabled}
+            isEdit={isEdit}
+            onSubmit={handleSubmit}
+            onCancel={handleCancel}
+            submitError={submitError}
+          />
+        }
       >
         <Divider />
         <PageSection hasBodyWrapper={false} isFilled data-testid="create-role-page">
@@ -475,16 +486,6 @@ const CreateRolePage: React.FC<CreateRolePageProps> = ({ existingRole, duplicate
               />
             </>
           )}
-        </PageSection>
-        <PageSection hasBodyWrapper={false} stickyOnBreakpoint={{ default: 'bottom' }}>
-          <CreateRoleFooter
-            namespace={namespace}
-            isSubmitDisabled={isSubmitDisabled}
-            isEdit={isEdit}
-            onSubmit={handleSubmit}
-            onCancel={handleCancel}
-            submitError={submitError}
-          />
         </PageSection>
       </ApplicationsPage>
       {showNoRulesConfirm && (

@@ -86,6 +86,7 @@ const ModelParameterFormGroup: React.FunctionComponent<ModelParameterFormGroupPr
           max={max}
           step={step}
           data-testid={`${fieldId}-input`}
+          style={{ minWidth: '73px' }}
           isDisabled={isDisabled}
         />
       </GridItem>

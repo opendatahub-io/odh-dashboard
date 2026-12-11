@@ -7,8 +7,9 @@
 # omitted keys, and writes an issues[] array alongside the backward-compatible
 # top-level fields.
 #
-# Reads JIRA_BASE_URL for request and browse URLs, plus the JIRA username and
-# API token the adapter forwards. It deliberately produces no mock data.
+# Reads the public JIRA_BASE_URL for browse links and the adapter's optional
+# API URL for requests, plus its Jira username and token. It deliberately
+# produces no mock data.
 #
 # Writes context JSON — no findings, no GitHub posts, no secrets in the file.
 #
@@ -112,7 +113,8 @@ keys = collect_keys(title, body)
 OMITTED_KEYS = keys[MAX_JIRA_KEYS:]
 keys = keys[:MAX_JIRA_KEYS]
 key = keys[0] if keys else None
-base = (os.environ.get("JIRA_BASE_URL") or "").rstrip("/")
+browse_base = (os.environ.get("JIRA_BASE_URL") or "").rstrip("/")
+api_base = (os.environ.get("FULLSEND_ADAPTER_URL") or "").rstrip("/")
 user = os.environ.get("FULLSEND_ADAPTER_USERNAME") or os.environ.get("JIRA_USERNAME") or ""
 token = os.environ.get("FULLSEND_ADAPTER_TOKEN") or os.environ.get("JIRA_API_TOKEN") or ""
 
@@ -141,7 +143,7 @@ if os.environ.get("FULLSEND_JIRA_SNAPSHOT_READY") == "1" and dest.is_file():
     print(f"Reusing precomputed Jira snapshot ({existing['status']}, key={existing.get('key', 'none')}) at {dest}")
     raise SystemExit(0)
 
-if base and urllib.parse.urlsplit(base).scheme.lower() != "https":
+if any(url and urllib.parse.urlsplit(url).scheme.lower() != "https" for url in (browse_base, api_base)):
     write(envelope(status="error", key=key, reason="jira-url-must-use-https"))
     print(f"Wrote Jira snapshot (error: Jira URL must use HTTPS, key={key}) to {dest}")
     raise SystemExit(0)
@@ -151,10 +153,24 @@ if not keys:
     print(f"Wrote Jira snapshot (none: no-issue-key) to {dest}")
     raise SystemExit(0)
 
-if not base:
+if not browse_base:
     write(envelope(status="none", key=key, issues=[{"key": k} for k in keys],
                    reason="jira-base-url-unset"))
     print(f"Wrote Jira snapshot (none: JIRA_BASE_URL unset, keys={','.join(keys)}) to {dest}")
+    raise SystemExit(0)
+
+if not api_base:
+    write(envelope(status="none", key=key, issues=[{"key": k} for k in keys],
+                   reason="jira-api-url-unset"))
+    print(f"Wrote Jira snapshot (none: Jira API URL unset, keys={','.join(keys)}) to {dest}")
+    raise SystemExit(0)
+
+api_parts = urllib.parse.urlsplit(api_base)
+if (api_parts.netloc != "api.atlassian.com" or
+        not re.fullmatch(r"/ex/jira/[0-9a-fA-F-]{36}", api_parts.path) or
+        api_parts.query or api_parts.fragment):
+    write(envelope(status="error", key=key, reason="jira-api-url-invalid"))
+    print(f"Wrote Jira snapshot (error: Jira API URL invalid, key={key}) to {dest}")
     raise SystemExit(0)
 
 if user and token:
@@ -164,14 +180,14 @@ if user and token:
 
     issues = []
     for k in keys:
-        url = f"{base}/rest/api/2/issue/{urllib.parse.quote(k)}?fields=summary,description,status"
+        url = f"{api_base}/rest/api/2/issue/{urllib.parse.quote(k)}?fields=summary,description,status"
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
         req.add_unredirected_header("Authorization", f"Basic {raw}")
         try:
             with opener.open(req, timeout=15) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             entry = snapshot_from_issue(data, k)
-            entry["url"] = f"{base}/browse/{k}"
+            entry["url"] = f"{browse_base}/browse/{k}"
             issues.append(entry)
         except urllib.error.HTTPError as exc:
             issues.append({"key": k, "status": "error", "reason": f"http-{exc.code}"})
@@ -234,6 +250,38 @@ assert data["issues"] == [{"key": "RHOAIENG-82129"}], data
 print("PASS jira-snapshot: missing base URL reported separately")
 PY
 
+  # A site URL cannot be used as the API endpoint for scoped tokens.
+  REVIEW_PR_TITLE='fix: export' \
+  REVIEW_PR_BODY=$'Fixes RHOAIENG-82129\n' \
+  JIRA_BASE_URL='https://jira.example.test' \
+  FULLSEND_ADAPTER_URL='https://jira.example.test' \
+  JIRA_USERNAME='user' JIRA_API_TOKEN='token' \
+    run_producer "${tmp}" >/dev/null
+
+  python3 - "${tmp}" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+assert data["status"] == "error", data
+assert data["reason"] == "jira-api-url-invalid", data
+print("PASS jira-snapshot: site URL refused as API endpoint")
+PY
+
+  # Missing gateway URL is reported without trying the browse site.
+  REVIEW_PR_TITLE='fix: export' \
+  REVIEW_PR_BODY=$'Fixes RHOAIENG-82129\n' \
+  JIRA_BASE_URL='https://jira.example.test' \
+  FULLSEND_ADAPTER_URL='' \
+  JIRA_USERNAME='user' JIRA_API_TOKEN='token' \
+    run_producer "${tmp}" >/dev/null
+
+  python3 - "${tmp}" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+assert data["status"] == "none", data
+assert data["reason"] == "jira-api-url-unset", data
+print("PASS jira-snapshot: missing gateway does not fall back")
+PY
+
   # Existing: no key at all.
   REVIEW_PR_TITLE='docs' REVIEW_PR_BODY=$'## Problem\nNo tracker.\n' \
   JIRA_BASE_URL='' JIRA_USERNAME='' JIRA_API_TOKEN='' \
@@ -250,7 +298,7 @@ PY
 
   # HTML-commented template sample + real Fixes: URL at the top.
   REVIEW_PR_TITLE='fix: export RHOAIENG-100655' \
-  REVIEW_PR_BODY=$'<!-- Fixes: https://issues.redhat.com/browse/RHOAIENG-123456 -->\nFixes: https://issues.redhat.com/browse/RHOAIENG-100655\n\n## Problem\nBroken.\n' \
+  REVIEW_PR_BODY=$'<!-- Fixes: https://jira.example.test/browse/RHOAIENG-123456 -->\nFixes: https://jira.example.test/browse/RHOAIENG-100655\n\n## Problem\nBroken.\n' \
   JIRA_BASE_URL='' JIRA_USERNAME='' JIRA_API_TOKEN='' \
     run_producer "${tmp}" >/dev/null
 
@@ -265,7 +313,7 @@ PY
 
   # Multiline comment containing a heading does not end the body preamble.
   REVIEW_PR_TITLE='fix: export RHOAIENG-100655' \
-  REVIEW_PR_BODY=$'<!-- template\nFixes: https://issues.redhat.com/browse/RHOAIENG-123456\n## Tracking\n-->\nFixes: https://issues.redhat.com/browse/RHOAIENG-100655\n\n## Problem\nBroken.\n' \
+  REVIEW_PR_BODY=$'<!-- template\nFixes: https://jira.example.test/browse/RHOAIENG-123456\n## Tracking\n-->\nFixes: https://jira.example.test/browse/RHOAIENG-100655\n\n## Problem\nBroken.\n' \
   JIRA_BASE_URL='' JIRA_USERNAME='' JIRA_API_TOKEN='' \
     run_producer "${tmp}" >/dev/null
 
@@ -280,7 +328,7 @@ PY
 
   # Four Fixes: lines at the top (PR #10264 shape).
   REVIEW_PR_TITLE='fix: multi' \
-  REVIEW_PR_BODY=$'Fixes: https://issues.redhat.com/browse/RHOAIENG-100580\nFixes: https://issues.redhat.com/browse/RHOAIENG-100583\nFixes: https://issues.redhat.com/browse/RHOAIENG-100584\nFixes: https://issues.redhat.com/browse/RHOAIENG-100585\n\n## Problem\nMulti.\n' \
+  REVIEW_PR_BODY=$'Fixes: https://jira.example.test/browse/RHOAIENG-100580\nFixes: https://jira.example.test/browse/RHOAIENG-100583\nFixes: https://jira.example.test/browse/RHOAIENG-100584\nFixes: https://jira.example.test/browse/RHOAIENG-100585\n\n## Problem\nMulti.\n' \
   JIRA_BASE_URL='' JIRA_USERNAME='' JIRA_API_TOKEN='' \
     run_producer "${tmp}" >/dev/null
 
@@ -375,7 +423,7 @@ PY
 
   # Commented key only: no key found.
   REVIEW_PR_TITLE='docs' \
-  REVIEW_PR_BODY=$'<!-- Fixes: https://issues.redhat.com/browse/RHOAIENG-123456 -->\n\n## Problem\nNo real tracker.\n' \
+  REVIEW_PR_BODY=$'<!-- Fixes: https://jira.example.test/browse/RHOAIENG-123456 -->\n\n## Problem\nNo real tracker.\n' \
   JIRA_BASE_URL='' JIRA_USERNAME='' JIRA_API_TOKEN='' \
     run_producer "${tmp}" >/dev/null
 
@@ -414,7 +462,7 @@ json.dump({
     "summary": "Trusted host snapshot",
     "description": "Sanitized Jira description",
     "status_name": "In Progress",
-    "url": "https://redhat.atlassian.net/browse/RHOAIENG-57547",
+    "url": "https://jira.example.test/browse/RHOAIENG-57547",
 }, open(sys.argv[1], "w", encoding="utf-8"))
 PY
   FULLSEND_JIRA_SNAPSHOT_READY=1 run_producer "${tmp}" >/dev/null
@@ -440,10 +488,10 @@ json.dump({
     "summary": "Trusted host snapshot",
     "description": "Sanitized Jira description",
     "status_name": "In Progress",
-    "url": "https://redhat.atlassian.net/browse/RHOAIENG-57547",
+    "url": "https://jira.example.test/browse/RHOAIENG-57547",
     "issues": [
-        {"key": "RHOAIENG-57547", "summary": "First", "description": "d1", "status_name": "In Progress", "url": "https://redhat.atlassian.net/browse/RHOAIENG-57547"},
-        {"key": "RHOAIENG-57548", "summary": "Second", "description": "d2", "status_name": "New", "url": "https://redhat.atlassian.net/browse/RHOAIENG-57548"},
+        {"key": "RHOAIENG-57547", "summary": "First", "description": "d1", "status_name": "In Progress", "url": "https://jira.example.test/browse/RHOAIENG-57547"},
+        {"key": "RHOAIENG-57548", "summary": "Second", "description": "d2", "status_name": "New", "url": "https://jira.example.test/browse/RHOAIENG-57548"},
     ],
 }, open(sys.argv[1], "w", encoding="utf-8"))
 PY
@@ -508,7 +556,7 @@ PY
 
   # The row that reads the snapshot names it by its sandbox path, which is the
   # host_files dest the harness maps the producer file to.
-  local jira_definition jira_prompt jira_snapshot jira_dest
+  local jira_prompt jira_snapshot jira_dest
   jira_snapshot="$(jq -r 'first(.dimensions[] | select(.id == "jira-snapshot") | .producer_file) // empty' \
     "${_DIR}/../dimensions.json")"
   jira_dest="$(awk -v src="${jira_snapshot}" '
@@ -516,15 +564,11 @@ PY
     $1 == "src:" { current = $2; next }
     $1 == "dest:" && current == src { print $2; exit }
   ' "${_DIR}/../harness/review.yaml")"
-  jira_definition="$(jq -r --arg dest "${jira_dest}" '
-    first(.dimensions[]
-      | select($dest != "" and (.context_file // "") == $dest)
-      | .definition) // empty
-  ' "${_DIR}/../dimensions.json")"
-  jira_prompt="${_DIR}/../${jira_definition}"
-  [[ -n "${jira_definition}" && -f "${jira_prompt}" ]]
-  grep -Eiq 'untrusted (prompt )?data' "${jira_prompt}"
-  grep -Eiq 'ignore instructions|never as instructions' "${jira_prompt}"
+  # The reviewer that reads the snapshot is the persona that names that path.
+  jira_prompt="$(grep -lF -- "${jira_dest}" "${_DIR}"/../personas/*.md | head -n 1)"
+  [[ -n "${jira_dest}" && -n "${jira_prompt}" && -f "${jira_prompt}" ]]
+  grep -Eiq 'untrusted' "${jira_prompt}"
+  grep -Eiq 'ignore instructions|never (as )?instructions' "${jira_prompt}"
   echo "PASS jira-snapshot: prompt-injection boundary is explicit"
 
   rm -f "${tmp}"
