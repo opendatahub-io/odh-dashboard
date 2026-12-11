@@ -1,23 +1,14 @@
-import * as React from 'react';
-import { useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
+import React, { type FC, type PropsWithChildren } from 'react';
 import {
   IntegrationsContext,
   type IntegrationsStatusContextType,
 } from '@odh-dashboard/plugin-core/integrations';
-import {
-  AreaContext,
-  SupportedArea,
-  type IsAreaAvailableStatus,
-} from '@odh-dashboard/plugin-core/areas';
-import { DashboardNamespaceProvider } from './DashboardNamespaceContext';
+import ToastNotificationProvider from '@odh-dashboard/ui-core/contexts/ToastNotificationProvider';
+import AppBootstrapProvider from './AppBootstrapProvider';
 import HardwareProfilesContextProvider from './HardwareProfilesContextProvider';
 import HostApiProvider from './HostApiProvider';
 import ProjectsContextProvider from './ProjectsContextProvider';
-import TiltFixturesProvider from '../development/tilt/TiltFixturesProvider';
-
-type RhaiiAppProviderProps = {
-  children: React.ReactNode;
-};
+import RhaiiAreaProvider from './RhaiiAreaProvider';
 
 const integrationsContextValue: IntegrationsStatusContextType = {
   integrationStatus: {},
@@ -26,55 +17,20 @@ const integrationsContextValue: IntegrationsStatusContextType = {
   refresh: () => Promise.resolve(undefined),
 };
 
-const availableAreaStatus: IsAreaAvailableStatus = {
-  status: true,
-  devFlags: null,
-  featureFlags: null,
-  reliantAreas: null,
-  requiredCapabilities: null,
-  requiredComponents: null,
-};
-
-const getAreasStatus = (unifiedProjectSelectorEnabled: boolean) => ({
-  [SupportedArea.MODEL_SERVING]: availableAreaStatus,
-  [SupportedArea.K_SERVE]: availableAreaStatus,
-  [SupportedArea.LLMD_SERVING]: availableAreaStatus,
-  [SupportedArea.UNIFIED_PROJECT_SELECTOR]: {
-    ...availableAreaStatus,
-    status: unifiedProjectSelectorEnabled,
-  },
-});
-
-const RhaiiAppProvider: React.FC<RhaiiAppProviderProps> = ({ children }) => {
-  const [unifiedProjectSelectorEnabled] = useFeatureFlag('unified-project-selector');
-  const areaContextValue = React.useMemo(
-    () => ({
-      dscStatus: null,
-      dsciStatus: null,
-      areasStatus: getAreasStatus(unifiedProjectSelectorEnabled === true),
-    }),
-    [unifiedProjectSelectorEnabled],
-  );
-  const appContent =
-    process.env.RHAII_TILT_FIXTURES === 'true' ? (
-      <TiltFixturesProvider>{children}</TiltFixturesProvider>
-    ) : (
-      children
-    );
-
-  return (
-    <IntegrationsContext.Provider value={integrationsContextValue}>
-      <AreaContext.Provider value={areaContextValue}>
-        <DashboardNamespaceProvider>
-          <HardwareProfilesContextProvider>
-            <ProjectsContextProvider>
-              <HostApiProvider>{appContent}</HostApiProvider>
-            </ProjectsContextProvider>
-          </HardwareProfilesContextProvider>
-        </DashboardNamespaceProvider>
-      </AreaContext.Provider>
-    </IntegrationsContext.Provider>
-  );
-};
+const RhaiiAppProvider: FC<PropsWithChildren> = ({ children }) => (
+  <IntegrationsContext.Provider value={integrationsContextValue}>
+    <AppBootstrapProvider>
+      <RhaiiAreaProvider>
+        <HardwareProfilesContextProvider>
+          <ProjectsContextProvider>
+            <HostApiProvider>
+              <ToastNotificationProvider>{children}</ToastNotificationProvider>
+            </HostApiProvider>
+          </ProjectsContextProvider>
+        </HardwareProfilesContextProvider>
+      </RhaiiAreaProvider>
+    </AppBootstrapProvider>
+  </IntegrationsContext.Provider>
+);
 
 export default RhaiiAppProvider;

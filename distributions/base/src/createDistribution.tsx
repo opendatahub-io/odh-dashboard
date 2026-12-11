@@ -41,6 +41,8 @@ export interface DistributionConfig {
    * Distributions use this to mount host-only providers without forking the shell.
    */
   AppWrapper?: React.ComponentType<{ children: React.ReactNode }>;
+  /** Optional banner in the shell's main content, rendered within AppWrapper when provided. */
+  PageBanner?: React.ComponentType;
 }
 
 const DistributionApp: React.FC<{ config: DistributionConfig }> = ({ config }) => {
@@ -52,10 +54,14 @@ const DistributionApp: React.FC<{ config: DistributionConfig }> = ({ config }) =
     return s;
   }, [config]);
 
-  const { AppWrapper, PluginStoreWrapper } = config;
+  const { AppWrapper, PageBanner, PluginStoreWrapper } = config;
 
   const shellContent = (
-    <Shell masthead={<ShellHeader />} sidebar={<ShellNav />}>
+    <Shell
+      masthead={<ShellHeader />}
+      sidebar={<ShellNav />}
+      banner={PageBanner ? <PageBanner /> : undefined}
+    >
       <ShellRoutes />
     </Shell>
   );

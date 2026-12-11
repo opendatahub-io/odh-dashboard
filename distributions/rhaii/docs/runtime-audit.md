@@ -35,7 +35,7 @@ This repeats both production builds and exits with status 1 if either contains f
 
 | Build | Configuration | Image settings |
 | --- | --- | --- |
-| Host | [RHAII production config](../config/rspack.prod.js) | `MODEL_SERVING_REMOTE_ENTRY=/_mf/modelServing/remoteEntry.js`, Tilt fixtures disabled |
+| Host | [RHAII production config](../config/rspack.prod.js) | `MODEL_SERVING_REMOTE_ENTRY=/_mf/modelServing/remoteEntry.js` |
 | Model Serving | [Remote production config](../../../packages/model-serving/frontend/config/rspack.prod.js) | `DEPLOYMENT_MODE=federated`, `PUBLIC_PATH=/_mf/modelServing/`, `MODEL_SERVING_EXTENSION_PROFILE=deployments` |
 
 Each configuration runs in its own process and workspace directory so dotenv loading and federation discovery use the correct context. Outputs go to the audit directory. The host retains the production remote registration and extension-loading branch; the remote's exposed extensions and lazy chunks are included in the inventory.
@@ -52,7 +52,7 @@ The audit includes modules in initial and lazy chunks, recursively includes cons
 
 The forbidden owners are `frontend/` (`@odh-dashboard/internal`) and `packages/kserve/` (`@odh-dashboard/kserve`). Workspace packages resolved through `node_modules` and federation references to those packages are also checked. Shared dependencies may remain when they do not introduce forbidden runtime modules.
 
-Unknown external runtime modules fail the strict check because the local build cannot establish their contents. Leave `MODEL_SERVING_REMOTE_ENTRY` unset to use the image default, or set it to exactly `/_mf/modelServing/remoteEntry.js`. Other URLs and enabled Tilt fixtures are rejected. Same-origin URLs are not automatically trusted: only the exact Model Serving binding backed by the freshly audited local build is verified.
+Unknown external runtime modules fail the strict check because the local build cannot establish their contents. Leave `MODEL_SERVING_REMOTE_ENTRY` unset to use the image default, or set it to exactly `/_mf/modelServing/remoteEntry.js`. Other URLs are rejected. Same-origin URLs are not automatically trusted: only the exact Model Serving binding backed by the freshly audited local build is verified.
 
 The JSON report includes all audited modules and violations. Each violation records its chunks and one shortest active importer path where Rspack records an entry path. Missing importer paths do not exempt modules whose chunk membership proves emission. The boundary-edge table identifies active imports from allowed owners into forbidden owners, including reasons attached to concatenation containers.
 

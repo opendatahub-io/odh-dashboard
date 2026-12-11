@@ -1,15 +1,23 @@
 import { loadRemote } from '@module-federation/runtime';
 import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import { createDistribution } from '@odh-dashboard/base-distribution';
+import { withRhaiiDeploymentWizardDefaults } from './components/RhaiiDeploymentWizardRoute';
+import { withRhaiiDeploymentsDiscovery } from './components/RhaiiDeploymentsDiscovery';
+import RhaiiPageBanner from './components/RhaiiPageBanner';
 import pluginExtensions, { featureFlags } from './distribution-extensions';
 import K8sSdkProvider from './context/K8sSdkProvider';
 import RhaiiAppProvider from './context/RhaiiAppProvider';
+import { withRhaiiKServeDirectUri } from './withRhaiiKServeDirectUri';
 
 const remoteEntry = process.env.MODEL_SERVING_REMOTE_ENTRY;
 const REMOTE_LOAD_TIMEOUT_MS = 10_000;
 
 const start = async () => {
-  const extensions: Record<string, Extension[]> = { ...pluginExtensions };
+  const extensions: Record<string, Extension[]> = {
+    ...pluginExtensions,
+    '@odh-dashboard/kserve':
+      pluginExtensions['@odh-dashboard/kserve'].map(withRhaiiKServeDirectUri),
+  };
   const resolvedFeatureFlags = { ...featureFlags };
 
   if (remoteEntry) {
@@ -29,7 +37,9 @@ const start = async () => {
         }
       });
       if (remote?.default) {
-        extensions.modelServing = remote.default;
+        extensions.modelServing = remote.default
+          .map(withRhaiiDeploymentWizardDefaults)
+          .map(withRhaiiDeploymentsDiscovery);
         resolvedFeatureFlags['model-serving-shell'] = true;
       } else {
         // eslint-disable-next-line no-console
@@ -50,6 +60,7 @@ const start = async () => {
     extensions,
     featureFlags: resolvedFeatureFlags,
     AppWrapper: RhaiiAppProvider,
+    PageBanner: RhaiiPageBanner,
     PluginStoreWrapper: K8sSdkProvider,
   });
 };

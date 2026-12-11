@@ -17,9 +17,16 @@ import {
   getSecretsByLabel,
 } from '@odh-dashboard/k8s-core/api/secrets';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
-import type { K8sResourceCommon, SecretKind } from '@odh-dashboard/k8s-core';
+import type {
+  K8sResourceCommon,
+  K8sWatchResult,
+  SecretKind,
+  TemplateKind,
+} from '@odh-dashboard/k8s-core';
 import { DashboardNamespaceContext } from './DashboardNamespaceContext';
 import { checkAccess } from './checkAccess';
+import { useWatchConnectionTypes } from './useWatchConnectionTypes';
+import UriConnectionFormFields from '../components/UriConnectionFormFields';
 
 const ProjectDetailsContext = React.createContext(null);
 const MODEL_SERVING_CONTEXT_VALUE = {
@@ -129,16 +136,22 @@ const infraApi: HostApiInfraServices = {
   getDashboardPvcs: () => Promise.resolve([]),
 };
 
+const EMPTY_TEMPLATES_RESULT: K8sWatchResult<TemplateKind[]> = [[], true, undefined];
+
 const hostApi: HostApiServices = {
-  useTemplates: () => [[], true, undefined],
+  useTemplates: () => EMPTY_TEMPLATES_RESULT,
   setProjectServingPlatform: (name) => Promise.resolve(name),
-  useWatchConnectionTypes: () => [[], true, undefined, () => Promise.resolve([])],
+  useWatchConnectionTypes,
+  // Keep "Existing connection" hidden until the wizard clears the selection on project changes.
+  // Otherwise, the saved name can point to a missing or different Secret in the new project.
+  // https://github.com/opendatahub-io/odh-dashboard/pull/10937 preserves the deployed LLM-d URI
+  // during extraction. Prefilling the URI input still requires finding the Secret in this list.
   useServingConnections: () => [[], true, undefined, () => Promise.resolve([])],
   getDashboardConfigTemplateOrder: () => Promise.resolve([]),
   getDashboardConfigTemplateDisablement: () => Promise.resolve([]),
   isProjectNIMSupported: () => false,
   createProject: unsupportedCreateProject,
-  ConnectionTypeFormFields: () => null,
+  ConnectionTypeFormFields: UriConnectionFormFields,
   contexts: {
     ProjectDetailsContext,
     ModelServingContext,
