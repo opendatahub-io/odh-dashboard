@@ -21,6 +21,8 @@ var (
 func pngFile(extra byte) []byte { return append(bytes.Clone(specPNGSignature), extra) }
 func icoFile(extra byte) []byte { return append(bytes.Clone(specICOHeader), extra) }
 
+// The table writes the slot contract out on purpose: form names and ConfigMap keys are shared with the operator
+// and the UI. A test that read its expectations from Slots() would still pass after a rename.
 func TestFileSlots(t *testing.T) {
 	for _, tc := range []struct {
 		formName   string

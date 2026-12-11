@@ -1,6 +1,7 @@
 package branding
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -102,7 +103,7 @@ func slotFiles(data map[string]string, binaryData map[string][]byte) (map[string
 		for _, ext := range slot.extensions {
 			key := slot.Key(ext)
 			if b, ok := binaryData[key]; ok {
-				found = append(found, storedFile{key: key, data: b})
+				found = append(found, storedFile{key: key, data: bytes.Clone(b)})
 			}
 			if d, ok := data[key]; ok {
 				found = append(found, storedFile{key: key, data: []byte(d)})
@@ -152,17 +153,17 @@ func (s *Stored) For(ui UI) *Brand {
 		return nil
 	}
 	b := &Brand{ui: ui}
-	light, dark, favicon := "logoLight", "logoDark", "favicon"
+	light, dark, favicon := slotLogoLight, slotLogoDark, slotFavicon
 	switch ui {
 	case UIDashboard:
 		b.Name, b.AboutText = s.ProductName, s.AboutText
 	case UIPortal:
 		b.Name = cmp.Or(s.PortalName, s.ProductName)
-		if s.has("portalLogoLight") || s.has("portalLogoDark") {
-			light, dark = "portalLogoLight", "portalLogoDark"
+		if s.has(slotPortalLogoLight) || s.has(slotPortalLogoDark) {
+			light, dark = slotPortalLogoLight, slotPortalLogoDark
 		}
-		if s.has("portalFavicon") {
-			favicon = "portalFavicon"
+		if s.has(slotPortalFavicon) {
+			favicon = slotPortalFavicon
 		}
 	default:
 		return nil
@@ -191,7 +192,7 @@ func (s *Stored) asset(name, slot string) *Asset {
 	}
 	ext := path.Ext(f.key)
 	sum := sha256.Sum256(f.data)
-	return &Asset{Name: name + ext, ContentType: contentTypes[ext], Hash: hex.EncodeToString(sum[:])[:16], Data: f.data}
+	return &Asset{Name: name + ext, ContentType: contentTypes[ext], Hash: hex.EncodeToString(sum[:])[:16], Data: bytes.Clone(f.data)}
 }
 
 // Assets enumerates unique files the brand exposes; one logo file reused for both themes appears once.

@@ -252,6 +252,24 @@ func TestParseStoredRefuses(t *testing.T) {
 	}
 }
 
+// Stored keeps its own copy of each file and hands out copies, so changing the caller's binaryData or a returned
+// Asset.Data leaves the stored file as it was.
+func TestStoredFilesCannotBeChangedFromOutside(t *testing.T) {
+	logo := pngFile(1)
+	s := parse(t, map[string]string{KeyProductName: "Acme"}, map[string][]byte{"logo-light.png": logo})
+	wantHash := s.For(UIDashboard).LogoLight.Hash
+
+	logo[len(logo)-1] = 9
+	got := s.For(UIDashboard).LogoLight
+	assert.Equal(t, pngFile(1), got.Data, "changing the caller's binaryData does not change the stored file")
+	assert.Equal(t, wantHash, got.Hash)
+
+	got.Data[len(got.Data)-1] = 9
+	again := s.For(UIDashboard).LogoLight
+	assert.Equal(t, pngFile(1), again.Data, "changing a returned asset does not change the stored file")
+	assert.Equal(t, wantHash, again.Hash)
+}
+
 func TestParseStoredRefusalNeverRepeatsTheStoredValue(t *testing.T) {
 	const canary = "CANARY-7f3a"
 	for _, tc := range []struct {

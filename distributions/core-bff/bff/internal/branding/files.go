@@ -20,15 +20,25 @@ type Slot struct {
 	extensions []string
 }
 
+// FormName of each file slot.
+const (
+	slotLogoLight       = "logoLight"
+	slotLogoDark        = "logoDark"
+	slotFavicon         = "favicon"
+	slotPortalLogoLight = "portalLogoLight"
+	slotPortalLogoDark  = "portalLogoDark"
+	slotPortalFavicon   = "portalFavicon"
+)
+
 // slots holds the six file slots in contract order; validation walks them in the same sequence.
 // SVG support is absent for now—without a validator, .svg keys are treated as unrecognized.
 var slots = []Slot{
-	{FormName: "logoLight", Base: "logo-light", extensions: []string{".png"}},
-	{FormName: "logoDark", Base: "logo-dark", extensions: []string{".png"}},
-	{FormName: "favicon", Base: "favicon", extensions: []string{".png", ".ico"}},
-	{FormName: "portalLogoLight", Base: "portal-logo-light", extensions: []string{".png"}},
-	{FormName: "portalLogoDark", Base: "portal-logo-dark", extensions: []string{".png"}},
-	{FormName: "portalFavicon", Base: "portal-favicon", extensions: []string{".png", ".ico"}},
+	{FormName: slotLogoLight, Base: "logo-light", extensions: []string{".png"}},
+	{FormName: slotLogoDark, Base: "logo-dark", extensions: []string{".png"}},
+	{FormName: slotFavicon, Base: "favicon", extensions: []string{".png", ".ico"}},
+	{FormName: slotPortalLogoLight, Base: "portal-logo-light", extensions: []string{".png"}},
+	{FormName: slotPortalLogoDark, Base: "portal-logo-dark", extensions: []string{".png"}},
+	{FormName: slotPortalFavicon, Base: "portal-favicon", extensions: []string{".png", ".ico"}},
 }
 
 // Slots hands back a clone of all six slots, preserving order. The returned slice is independent of the built-in list.
