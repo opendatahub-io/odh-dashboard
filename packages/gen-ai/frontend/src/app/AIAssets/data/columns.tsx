@@ -17,7 +17,6 @@ export const aiModelColumns: SortableData<AIModel>[] = [
     info: {
       popover: modelColumnPopover,
       popoverProps: {
-        headerContent: 'Model',
         minWidth: '400px',
         position: 'right',
       },
