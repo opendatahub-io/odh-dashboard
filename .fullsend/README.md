@@ -161,6 +161,10 @@ under the reviewer category the relay gave them (`dimension: coderabbit`). A
 CodeRabbit finding still in its own `coderabbit` category, because the relay
 dropped it or failed, is left out: the stock validator rejects that
 category.
+An open prior finding the review neither restated nor resolved stays open in
+the ledger, so the comment lists it under Findings, in "Still open from an
+earlier review", with its location and severity; a high or critical one
+keeps the review from approving.
 When a finding cannot be represented or a reviewer failed, the payload is a
 withheld sentinel and the next run is a first review. This needs
 the marker on the first line, which is where the host writes it.

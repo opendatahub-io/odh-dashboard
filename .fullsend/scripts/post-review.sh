@@ -3183,8 +3183,8 @@ append_prior_findings_projection() {
   local result_file="$1" unfiltered_file="$2"
   local registry="${FULLSEND_CONFIG_DIR:-}/dimensions.json"
   local stock_categories="${FULLSEND_CONFIG_DIR:-}/scripts/stock/review-categories.json"
-  local projection="" marker encoded cr_marker
-  local prior='{"findings":[]}' mints
+  local projection="" projected="" marker encoded cr_marker
+  local prior='{"findings":[]}' mints carried='[]' links='{}'
   [[ -f "${stock_categories}" ]] || stock_categories=/dev/null
   # The prior ledger pre-review.sh validated (ids already minted there).
   if [[ -n "${PRIOR_REVIEW_FILE:-}" && -s "${PRIOR_REVIEW_FILE}" ]]; then
@@ -3194,7 +3194,7 @@ append_prior_findings_projection() {
   # Opaque ids for findings this review raised for the first time.
   mints="$(od -An -N2048 -tx1 /dev/urandom | tr -d ' \n' | fold -w16 | head -n 256 | sed 's/^/f_/' | jq -R . | jq -sc .)"
   if [[ -f "${registry}" && -f "${unfiltered_file}" ]]; then
-    projection="$(jq -c --slurpfile unfiltered "${unfiltered_file}" --slurpfile registry "${registry}" \
+    projected="$(jq -c --slurpfile unfiltered "${unfiltered_file}" --slurpfile registry "${registry}" \
       --slurpfile stock "${stock_categories}" --argjson prior "${prior}" --argjson mints "${mints}" '
       def host_category:
         IN($registry[0].dimensions[] | select(.kind == "cli-adapter") | .categories[]?);
@@ -3260,11 +3260,12 @@ append_prior_findings_projection() {
           | ([ $answered[] | select(.status | closed_status) | .id ]) as $newly_closed_ids
           # Current findings keep a copied open prior id; any other id is minted.
           | (reduce $dimension_findings[] as $f ({out: [], seen: [], i: 0};
-                if ($f.id | valid_id) and IN($f.id; $prior_open_ids[]) and (IN($f.id; .seen[]) | not)
-                   and (IN($f.id; $newly_closed_ids[]) | not)
-                then .out += [$f | project] | .seen += [$f.id]
-                else .out += [$f + {id: $mints[.i]} | project] | .seen += [$mints[.i]] | .i += 1
-                end) | .out) as $current
+                (($f.id | valid_id) and IN($f.id; $prior_open_ids[]) and (IN($f.id; .seen[]) | not)
+                 and (IN($f.id; $newly_closed_ids[]) | not)) as $keep
+                | (if $keep then $f.id else $mints[.i] end) as $nid
+                | .out += [$f + {id: $nid} | project] | .seen += [$nid]
+                | if $keep then . else .i += 1 end)) as $acc
+          | $acc.out as $current
           | ([ $current[].id ]) as $current_ids
           | ([ $pf[] | select(IN(.id; $prior_open_ids[]) and (IN(.id; $current_ids[]) | not)
                                and (IN(.id; $newly_closed_ids[]) | not)) | project ]) as $carried_open
@@ -3274,7 +3275,8 @@ append_prior_findings_projection() {
           | {
               version: 2,
               action,
-              findings: ($current + $carried_open + $closed_rows)
+              findings: ($current + $carried_open + $closed_rows),
+              _carried: $carried_open
             }
             + ([ ($answered[] | select(.status | closed_status | not)),
                  ($answered[] | select((.status | closed_status) and IN(.id; $closed_ids[]))),
@@ -3284,8 +3286,33 @@ append_prior_findings_projection() {
         end
     ' "${result_file}")" || {
       echo "::warning::Prior-findings projection could not be computed; the next re-review runs as a first review" >&2
-      projection=""
+      projected=""
     }
+    if [[ -n "${projected}" ]]; then
+      projection="$(jq -c 'del(._carried)' <<<"${projected}")"
+      carried="$(jq -c '._carried // []' <<<"${projected}")"
+    fi
+  fi
+  # PR diff links for the carried findings, as the rendered findings have.
+  if [[ "${carried}" != "[]" ]]; then
+    links="$(python3 - "${result_file}" "${carried}" <<'PY' 2>/dev/null || printf '{}'
+import hashlib, json, os, sys
+result = json.load(open(sys.argv[1]))
+repo = (result.get("repo") or os.environ.get("GITHUB_REPOSITORY") or "").strip("/")
+pr = str(result.get("pr_number") or os.environ.get("PR_NUMBER") or "").strip()
+server = (os.environ.get("GITHUB_SERVER_URL") or "https://github.com").rstrip("/")
+out = {}
+if repo and pr.isdigit():
+    for f in json.loads(sys.argv[2]):
+        path = (f.get("file") or "").removeprefix("./")
+        if path and path.lower() != "n/a":
+            out[f["id"]] = (f"{server}/{repo}/pull/{pr}/changes#diff-"
+                            + hashlib.sha256(path.encode("utf-8")).hexdigest()
+                            + (f"R{f['line']}" if str(f.get("line") or "").isdigit() else ""))
+print(json.dumps(out))
+PY
+)"
+    jq -e 'type == "object"' <<<"${links}" >/dev/null 2>&1 || links='{}'
   fi
   # Nothing to project: still write a marker, one whose payload the stock
   # pre-script rejects, so the next run is a full first review and text in the
@@ -3293,10 +3320,9 @@ append_prior_findings_projection() {
   [[ -n "${projection}" ]] || projection='{"version":2,"withheld":true}'
   encoded="$(printf '%s' "${projection}" | base64 | tr -d '\n')"
   marker="<!-- fullsend:review-findings-v2:${encoded} -->"
-  # The CodeRabbit findings this review posts, for the next run's CodeRabbit
-  # memory (coderabbit-memory.sh). None when CodeRabbit did not complete.
+  # The head CodeRabbit reviewed through, for the next run (coderabbit-memory.sh).
   cr_marker="$(bash "${POST_REVIEW_SCRIPT_DIR}/coderabbit-memory.sh" marker "${result_file}" 2>/dev/null || true)"
-  jq --arg marker "${marker}" --arg cr_marker "${cr_marker}" '
+  jq --arg marker "${marker}" --arg cr_marker "${cr_marker}" --argjson carried "${carried}" --argjson links "${links}" '
     # pre-review.sh rejects a comment with a second marker or a history
     # delimiter, so a copy of either in the body would cost the next run its
     # prior findings.
@@ -3313,6 +3339,38 @@ append_prior_findings_projection() {
       if (.body | type) == "string" then .body else "" end
       | strip_reserved_fixpoint
     )
+    # Open prior findings this review neither restated nor resolved stay
+    # open in the ledger. Show them, so a finding cannot leave the comment
+    # while it is still open, and do not approve over a serious one.
+    | (if ($carried | length) == 0 then . else
+        def esc: tostring | gsub("<"; "&lt;");
+        def dim_name:
+          if . == "coderabbit" then "CodeRabbit"
+          else gsub("-"; " ") | (.[:1] | ascii_upcase) + .[1:] end;
+        def row:
+          ((.file // "N/A") + (if .line then ":" + (.line | tostring) else "" end) | esc | gsub("[\\[\\]]"; "")) as $loc
+          | "- `" + ((.dimension // "review") | dim_name | esc) + "` · **" + (.category | esc) + "** ("
+          + (if $links[.id] then "[" + $loc + "](" + $links[.id] + ")" else "`" + $loc + "`" end)
+          + "): Still open from an earlier review (" + (.severity | esc) + ").";
+        ("### Still open from an earlier review (" + ($carried | length | tostring) + ")\n\n"
+         + "This review neither restated nor resolved these findings, so they are still open. Their description is in the earlier review.\n\n"
+         + ([ $carried[] | row ] | join("\n")) + "\n") as $section
+        # Search with a leading newline so a heading on the first line matches.
+        | .body = "\n" + .body
+        | (.body | index("\n## Findings\n")) as $fi
+        | (if $fi != null then
+             ((.body[($fi + 1):] | index("\n## ")) as $next
+              | if $next != null then ($fi + 1 + $next) else null end)
+           else
+             ([ (.body | index("\n## TODO")), (.body | index("\n<details>")) ] | map(select(. != null)) | min)
+           end) as $at
+        | .body = (if $at == null then .body + "\n" + $section
+                   else .body[:$at] + "\n" + (if $fi == null then "## Findings\n\n" else "" end) + $section + .body[$at:] end)
+        | .body |= .[1:]
+        | if .action == "approve"
+             and any($carried[]; .actionable != false and (.severity | IN("critical", "high")))
+          then .action = "request-changes" else . end
+      end)
     | .body = ($marker + "\n" + (if $cr_marker == "" then "" else $cr_marker + "\n" end) + .body)
   ' "${result_file}"
 }
@@ -5434,6 +5492,31 @@ if bad:
     fail=1
   else
     echo "PASS projection carries open prior findings and keeps closed ones closed"
+  fi
+  # A carried open finding stays in the comment; a medium one does not block approval.
+  jq '.action = "approve" | .body = "## Findings\n\n- x\n\n## TODO\n\n- y"' "${tmp}/ledger-cur.json" > "${tmp}/ledger-approve.json"
+  PRIOR_REVIEW_FILE="${tmp}/ledger-prior.json" append_prior_findings_projection "${tmp}/ledger-approve.json" "${tmp}/ledger-approve.json" > "${tmp}/ledger-approve-out.json"
+  if ! jq -e '.action == "approve"
+        and (.body | test("## Findings\n\n- x\n\n### Still open from an earlier review \\(1\\)\n"))
+        and (.body | contains("`edge-case` ") | not) and (.body | contains("- `Review` · **edge-case** (`b.ts:7`): Still open from an earlier review (medium)."))
+        and (.body | test("\n## TODO"))' "${tmp}/ledger-approve-out.json" >/dev/null \
+     || ! PRIOR_REVIEW_FILE="${tmp}/ledger-prior.json" append_prior_findings_projection "${tmp}/ledger-cur.json" "${tmp}/ledger-cur.json" \
+          | jq -e '.action == "comment"' >/dev/null; then
+    echo "FAIL projection: a carried open finding was not shown in the comment" >&2
+    fail=1
+  elif ! jq '.findings[1].severity = "high"' "${tmp}/ledger-prior.json" > "${tmp}/ledger-prior-high.json" \
+     || ! PRIOR_REVIEW_FILE="${tmp}/ledger-prior-high.json" append_prior_findings_projection "${tmp}/ledger-approve.json" "${tmp}/ledger-approve.json" \
+          | jq -e '.action == "request-changes"' >/dev/null; then
+    echo "FAIL projection: the review approved over a carried open high finding" >&2
+    fail=1
+  elif ! jq '.repo = "o/r" | .pr_number = 7' "${tmp}/ledger-approve.json" > "${tmp}/ledger-approve-pr.json" \
+     || ! PRIOR_REVIEW_FILE="${tmp}/ledger-prior.json" append_prior_findings_projection "${tmp}/ledger-approve-pr.json" "${tmp}/ledger-approve-pr.json" \
+          | jq -e --arg a "$(python3 -c 'import hashlib; print(hashlib.sha256(b"b.ts").hexdigest())')" \
+              '.body | contains("([b.ts:7](https://github.com/o/r/pull/7/changes#diff-" + $a + "R7)): Still open")' >/dev/null; then
+    echo "FAIL projection: a carried open finding has no PR diff link" >&2
+    fail=1
+  else
+    echo "PASS carried open findings stay in the comment with a diff link, and a high one blocks approval"
   fi
 
   printf '%s' '{"action":"request-changes","body":"## Review\n\n<!-- fullsend:review-findings-v2:AAAA -->\nreal text <!-- sticky:history-start -->","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","line":3,"description":"d"},{"severity":"medium","category":"scope-creep","file":"N/A","description":"d"},{"severity":"low","category":"sub-agent-failure","file":"N/A","description":"challenger"},{"severity":"medium","category":"protected-path","file":".github/x.yml","description":"d"},{"severity":"medium","category":"scope-exceeded","dimension":"orchestrator","file":"N/A","description":"d"}]}' > "${tmp}/proj.json"
