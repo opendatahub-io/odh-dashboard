@@ -10,14 +10,14 @@ import (
 	"slices"
 )
 
-// Stored represents branding that made it through ParseStored. Name-related and About fields hold
-// normalized values matching what a successful persist operation would place in storage.
+// Stored is branding that survives ParseStored successfully. Fields for names and About carry values
+// already normalized to what storage would contain after a successful write.
 type Stored struct {
 	ProductName string
-	// An empty PortalName causes the UI to fall back to ProductName instead of a distinct portal label.
+	// When PortalName is blank, the UI uses ProductName rather than showing a separate portal title.
 	PortalName string
 	AboutText  string
-	// Each slot accepts a single file; FormName identifies how slots are looked up.
+	// Slots allow one file each; FormName is how each slot is resolved.
 	files map[string]storedFile
 }
 
@@ -26,13 +26,13 @@ type storedFile struct {
 	data []byte
 }
 
-// ParseStored reads string entries and binaryData from a brand ConfigMap and returns Stored.
-// Nil or entirely empty maps imply no brand: (nil, nil). The first validation error invalidates the entire brand.
-// Validation runs in this sequence: unrecognized keys, text keys present in binaryData, multiple files in one slot,
-// product name, portal name, About text, then per-slot file constraints.
+// ParseStored consumes string data and binaryData from a brand ConfigMap and produces Stored.
+// Missing maps or maps with no entries mean no brand: (nil, nil). Any validation failure rejects the whole brand.
+// Checks run in order: stray keys, text keys wrongly placed in binaryData, more than one file per slot,
+// product name, portal name, About text, then file rules per slot.
 //
-// Messages identify the failing field or slot where that helps (not for unknown-key cases) and omit
-// stored content from the text. Key names appear only on the duplicate-file path, and only for the colliding slot keys.
+// Errors name the field or slot when useful (not for unknown keys) and never echo stored values.
+// Key strings show up only on duplicate-file errors, and only for the keys that conflict within a slot.
 func ParseStored(data map[string]string, binaryData map[string][]byte) (*Stored, error) {
 	if len(data) == 0 && len(binaryData) == 0 {
 		return nil, nil
@@ -62,7 +62,7 @@ func ParseStored(data map[string]string, binaryData map[string][]byte) (*Stored,
 	if s.AboutText, err = checkAboutText(data[KeyAboutText]); err != nil {
 		return nil, fmt.Errorf("%s: %w", KeyAboutText, err)
 	}
-	for _, slot := range Slots {
+	for _, slot := range slots {
 		f, ok := files[slot.FormName]
 		if !ok {
 			continue
@@ -93,13 +93,13 @@ func countUnknownKeys(data map[string]string, binaryData map[string][]byte) int 
 	return len(unknown)
 }
 
-// slotFiles gathers at most one file per slot and errors when multiple keys map to the same slot. Payload may
-// live in binaryData or as string values under data.
+// slotFiles collects zero or one file per slot and fails if several keys target the same slot. Bytes may
+// sit in binaryData or as strings in data.
 func slotFiles(data map[string]string, binaryData map[string][]byte) (map[string]storedFile, error) {
 	files := map[string]storedFile{}
-	for _, slot := range Slots {
+	for _, slot := range slots {
 		var found []storedFile
-		for _, ext := range slot.Extensions {
+		for _, ext := range slot.extensions {
 			key := slot.Key(ext)
 			if b, ok := binaryData[key]; ok {
 				found = append(found, storedFile{key: key, data: b})
@@ -119,21 +119,21 @@ func slotFiles(data map[string]string, binaryData map[string][]byte) (map[string
 	return files, nil
 }
 
-// Asset is a single branding file the client loads from <publicPath>branding/<Name>?v=<Hash>.
+// Asset is one branding file fetched at <publicPath>branding/<Name>?v=<Hash>.
 type Asset struct {
-	// Public names are logo-light, logo-dark, or favicon with the extension taken from the stored key; portal
-	// branding reuses those same served names under the portal public path.
+	// Served filenames are logo-light, logo-dark, or favicon plus the extension from the stored key; portal
+	// surfaces expose the same names under the portal public path.
 	Name        string
 	ContentType string
-	// Hash uses the first 16 hex digits of SHA-256(Data); the ?v= query lets caches drop stale content.
+	// Hash is the leading 16 hex characters of SHA-256(Data); caches invalidate via the ?v= query parameter.
 	Hash string
 	Data []byte
 }
 
-// Brand is branding materialized for one UI surface; nil means fall back to built-in defaults.
+// Brand holds branding ready for a given UI; nil tells callers to use built-in defaults.
 type Brand struct {
 	Name string
-	// About appears on the dashboard only, not in the portal UI.
+	// About is shown on the dashboard surface only, not in portal chrome.
 	AboutText string
 	LogoLight *Asset
 	LogoDark  *Asset
@@ -142,11 +142,11 @@ type Brand struct {
 	ui UI
 }
 
-// For projects a Stored value into a Brand for the given ui, or nil when s is nil or ui is UINone.
+// For maps Stored into a Brand for ui, or returns nil when s is nil or ui is UINone.
 //
-// The dashboard surface receives product name, About, and dashboard slots. The portal picks portal name when
-// configured, otherwise product name; portal logo pair when any portal logo is present, otherwise dashboard logos;
-// portal favicon when present, otherwise dashboard favicon. Either surface may use one stored file for both light and dark.
+// Dashboard gets product name, About, and dashboard asset slots. Portal uses portal name when set, else product name;
+// portal logo pair when any portal logo exists, else dashboard logos; portal favicon when set, else dashboard favicon.
+// Light and dark on either surface can share a single stored file.
 func (s *Stored) For(ui UI) *Brand {
 	if s == nil {
 		return nil
@@ -194,7 +194,7 @@ func (s *Stored) asset(name, slot string) *Asset {
 	return &Asset{Name: name + ext, ContentType: contentTypes[ext], Hash: hex.EncodeToString(sum[:])[:16], Data: f.data}
 }
 
-// Assets returns the distinct files the brand serves; a logo stored once and bound to both themes is listed once.
+// Assets enumerates unique files the brand exposes; one logo file reused for both themes appears once.
 func (b *Brand) Assets() []*Asset {
 	if b == nil {
 		return nil
@@ -208,7 +208,7 @@ func (b *Brand) Assets() []*Asset {
 	return out
 }
 
-// FindByName locates the asset whose public Name equals the argument, or nil if no match.
+// FindByName returns the asset whose public Name matches name, or nil when none does.
 func (b *Brand) FindByName(name string) *Asset {
 	for _, a := range b.Assets() {
 		if a.Name == name {

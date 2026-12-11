@@ -8,10 +8,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// pngFile and icoFile assemble the smallest []byte blobs that clear validation: magic bytes for the format, then a single appended byte.
-// That last byte keeps fixtures distinct so the two helpers cannot produce the same bytes when tests hash them.
-func pngFile(extra byte) []byte { return append(bytes.Clone(pngSignature), extra) }
-func icoFile(extra byte) []byte { return append(bytes.Clone(icoHeader), extra) }
+// pngFile and icoFile construct minimal []byte payloads that still satisfy validation: leading magic for the format, then one extra byte.
+// That suffix separates fixtures so neither helper emits identical bytes when tests hash outputs.
+// Magic sequences are encoded from the format specs instead of importing package constants, which means regressions in constants surface in tests.
+// PNG: eight-byte signature 137 80 78 71 13 10 26 10 per the PNG specification, section 5.2.
+// ICO: ICONDIR reserved word 0 and image type 1, encoded as little-endian 16-bit values.
+var (
+	specPNGSignature = []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+	specICOHeader    = []byte{0x00, 0x00, 0x01, 0x00}
+)
+
+func pngFile(extra byte) []byte { return append(bytes.Clone(specPNGSignature), extra) }
+func icoFile(extra byte) []byte { return append(bytes.Clone(specICOHeader), extra) }
 
 func TestFileSlots(t *testing.T) {
 	for _, tc := range []struct {
@@ -30,7 +38,7 @@ func TestFileSlots(t *testing.T) {
 			slot, ok := SlotByFormName(tc.formName)
 			require.True(t, ok)
 			assert.Equal(t, tc.base, slot.Base)
-			assert.Equal(t, tc.extensions, slot.Extensions)
+			assert.Equal(t, tc.extensions, slot.Extensions())
 			for _, ext := range tc.extensions {
 				got, ok := SlotForKey(tc.base + ext)
 				require.True(t, ok, tc.base+ext)
@@ -38,7 +46,35 @@ func TestFileSlots(t *testing.T) {
 			}
 		})
 	}
-	assert.Len(t, Slots, 6, "there are six slots")
+	assert.Len(t, Slots(), 6, "there are six slots")
+}
+
+func TestSlotsCannotBeChangedFromOutside(t *testing.T) {
+	logo := map[string]string{KeyProductName: "Acme"}
+	accepted := func() bool {
+		s, err := ParseStored(logo, map[string][]byte{"logo-light.png": pngFile(0)})
+		return err == nil && s != nil
+	}
+	require.True(t, accepted())
+	before := Slots()
+
+	got := Slots()
+	got[0].FormName, got[0].Base = "changed", "changed"
+	got = append(got[:0], got[1:]...)
+	exts := got[0].Extensions()
+	exts[0] = ".gif"
+	bySlot, _ := SlotByFormName("logoLight")
+	bySlot.Base = "changed"
+	byKey, _ := SlotForKey("favicon.ico")
+	byKey.Extensions()[1] = ".gif"
+
+	assert.Equal(t, before, Slots(), "the slots are unchanged")
+	assert.Equal(t, []string{".png"}, Slots()[1].Extensions())
+	assert.True(t, accepted(), "a light logo is still accepted")
+	_, err := ParseStored(logo, map[string][]byte{"changed.png": pngFile(0)})
+	assert.EqualError(t, err, "the ConfigMap has 1 key(s) that are not brand settings")
+	_, ok := SlotForKey("favicon.ico")
+	assert.True(t, ok, "the tab icon still takes .ico")
 }
 
 func TestSlotLookups(t *testing.T) {
@@ -105,11 +141,36 @@ func TestFileRules(t *testing.T) {
 	}
 }
 
-// Slots need a content check per allowed extension; otherwise any bytes would be accepted. Hook up the SVG verifier
-// once .svg lands in Slots—if you skip that step, this test fails on purpose.
+func TestFileSignaturesFromTheSpecifications(t *testing.T) {
+	for _, tc := range []struct {
+		ext   string
+		magic []byte
+		want  string
+	}{
+		{".png", specPNGSignature, "the file is not a PNG image"},
+		{".ico", specICOHeader, "the file is not an ICO icon"},
+	} {
+		t.Run(tc.ext+" with the specified magic bytes is accepted", func(t *testing.T) {
+			assert.Empty(t, fileProblem(tc.ext, append(bytes.Clone(tc.magic), 0)))
+		})
+		for i := range tc.magic {
+			t.Run(tc.ext+" with one magic byte off is refused", func(t *testing.T) {
+				data := append(bytes.Clone(tc.magic), 0)
+				data[i]++
+				assert.Equal(t, tc.want, fileProblem(tc.ext, data), "byte %d", i)
+			})
+		}
+		t.Run(tc.ext+" with only part of the magic bytes is refused", func(t *testing.T) {
+			assert.Equal(t, tc.want, fileProblem(tc.ext, tc.magic[:len(tc.magic)-1]))
+		})
+	}
+}
+
+// Every permitted extension on a slot must run a content check; lacking one, arbitrary byte strings would be admitted.
+// Attach the SVG validator after Slots list .svg—deliberately leaving it unwired should cause this test to fail.
 func TestEveryAllowedTypeHasAContentCheck(t *testing.T) {
-	for _, slot := range Slots {
-		for _, ext := range slot.Extensions {
+	for _, slot := range Slots() {
+		for _, ext := range slot.Extensions() {
 			assert.NotEmpty(t, fileProblem(ext, []byte("not an image")), "%s %s", slot.FormName, ext)
 		}
 	}

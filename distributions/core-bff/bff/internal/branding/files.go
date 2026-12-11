@@ -4,40 +4,47 @@ import (
 	"bytes"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 )
 
-// MaxFileBytes limits how large an individual branding asset may be.
+// MaxFileBytes sets an upper bound on the size of any one branding asset.
 const MaxFileBytes = 128 * 1024
 
-// Slot identifies a storage location for a branding file. A ConfigMap key joins the slot's Base field with an entry from
-// Extensions; logo-light.png is a typical example.
+// Slot names where a branding file is stored. ConfigMap keys are built from the slot Base plus an allowed extension;
+// logo-light.png illustrates the pattern. Slots are values—mutating a clone leaves the canonical definitions untouched.
 type Slot struct {
-	// FormName is the label the settings API and Branding page use for this slot.
+	// FormName is what the settings API and Branding UI call this slot.
 	FormName   string
 	Base       string
-	Extensions []string
+	extensions []string
 }
 
-// Slots lists all six file slots in the order required by the contract, and validation follows that order.
-// SVG is not wired yet: without an SVG checker, keys ending in .svg count as unknown.
-var Slots = []Slot{
-	{FormName: "logoLight", Base: "logo-light", Extensions: []string{".png"}},
-	{FormName: "logoDark", Base: "logo-dark", Extensions: []string{".png"}},
-	{FormName: "favicon", Base: "favicon", Extensions: []string{".png", ".ico"}},
-	{FormName: "portalLogoLight", Base: "portal-logo-light", Extensions: []string{".png"}},
-	{FormName: "portalLogoDark", Base: "portal-logo-dark", Extensions: []string{".png"}},
-	{FormName: "portalFavicon", Base: "portal-favicon", Extensions: []string{".png", ".ico"}},
+// slots holds the six file slots in contract order; validation walks them in the same sequence.
+// SVG support is absent for now—without a validator, .svg keys are treated as unrecognized.
+var slots = []Slot{
+	{FormName: "logoLight", Base: "logo-light", extensions: []string{".png"}},
+	{FormName: "logoDark", Base: "logo-dark", extensions: []string{".png"}},
+	{FormName: "favicon", Base: "favicon", extensions: []string{".png", ".ico"}},
+	{FormName: "portalLogoLight", Base: "portal-logo-light", extensions: []string{".png"}},
+	{FormName: "portalLogoDark", Base: "portal-logo-dark", extensions: []string{".png"}},
+	{FormName: "portalFavicon", Base: "portal-favicon", extensions: []string{".png", ".ico"}},
 }
+
+// Slots hands back a clone of all six slots, preserving order. The returned slice is independent of the built-in list.
+func Slots() []Slot { return slices.Clone(slots) }
+
+// Extensions yields a cloned list of suffixes this slot accepts, ordered the same way paired files would be keyed.
+func (s Slot) Extensions() []string { return slices.Clone(s.extensions) }
 
 var contentTypes = map[string]string{
 	".png": "image/png",
 	".ico": "image/x-icon",
 }
 
-// SlotByFormName returns the slot that matches the given settings API name.
+// SlotByFormName looks up the slot whose settings API name equals name.
 func SlotByFormName(name string) (Slot, bool) {
-	for _, s := range Slots {
+	for _, s := range slots {
 		if s.FormName == name {
 			return s, true
 		}
@@ -45,10 +52,10 @@ func SlotByFormName(name string) (Slot, bool) {
 	return Slot{}, false
 }
 
-// SlotForKey maps a ConfigMap key back to its slot.
+// SlotForKey resolves which slot owns a given ConfigMap key.
 func SlotForKey(key string) (Slot, bool) {
-	for _, s := range Slots {
-		for _, ext := range s.Extensions {
+	for _, s := range slots {
+		for _, ext := range s.extensions {
 			if key == s.Key(ext) {
 				return s, true
 			}
@@ -57,13 +64,13 @@ func SlotForKey(key string) (Slot, bool) {
 	return Slot{}, false
 }
 
-// Key returns the ConfigMap key for this slot given a file extension ext (".png", ".ico").
+// Key builds the ConfigMap key for ext on this slot (e.g. ".png", ".ico").
 func (s Slot) Key(ext string) string { return s.Base + ext }
 
-// ExtensionFor returns a lower-cased suffix from fileName only when that suffix is permitted for the slot.
+// ExtensionFor extracts a lower-case suffix from fileName when the slot allows it; otherwise it reports failure.
 func (s Slot) ExtensionFor(fileName string) (string, bool) {
 	ext := strings.ToLower(path.Ext(fileName))
-	for _, allowed := range s.Extensions {
+	for _, allowed := range s.extensions {
 		if ext == allowed {
 			return ext, true
 		}
@@ -71,7 +78,7 @@ func (s Slot) ExtensionFor(fileName string) (string, bool) {
 	return "", false
 }
 
-// ContentTypeFor returns the Content-Type for a branding file based on the extension in name.
+// ContentTypeFor maps the extension in name to an HTTP Content-Type for branding payloads.
 func ContentTypeFor(name string) (string, bool) {
 	ct, ok := contentTypes[strings.ToLower(path.Ext(name))]
 	return ct, ok
@@ -82,14 +89,14 @@ var (
 	icoHeader    = []byte{0, 0, 1, 0}
 )
 
-// fileProblem reports why data with extension ext failed validation, or "" if validation passed.
-// User-visible messages omit the file name.
+// fileProblem explains validation failure for data with suffix ext, or "" when checks succeed.
+// Messages shown to users deliberately exclude the file name.
 func fileProblem(ext string, data []byte) string {
 	if len(data) == 0 || len(data) > MaxFileBytes {
 		return fmt.Sprintf("the file must be 1 to %d bytes (%d KiB)", MaxFileBytes, MaxFileBytes/1024)
 	}
-	// Every extension listed in Slots needs a corresponding branch here. TestEveryAllowedTypeHasAContentCheck fails when
-	// a slot gains an extension but this switch is left unchanged.
+	// Each allowed extension in slots must have a case arm below; TestEveryAllowedTypeHasAContentCheck breaks if
+	// you add an extension to a slot without updating this switch.
 	switch ext {
 	case ".png":
 		if !bytes.HasPrefix(data, pngSignature) {
