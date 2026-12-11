@@ -96,8 +96,7 @@ describe('A user can deploy an LLMD model', () => {
     'Verify User Can Deploy an LLMD Model in Deployments',
     {
       tags: [
-        '@Smoke',
-        '@SmokeSet3',
+        '@Featureflagged',
         '@Dashboard',
         '@ModelServing',
         '@NonConcurrent',
