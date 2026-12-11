@@ -95,7 +95,7 @@ func (r *DashboardReconciler) ReconcileDegradedCondition(
 	cm *conditions.Manager,
 	statuses map[string]v1alpha1.ModuleStatus,
 ) {
-	r.reconcileDegradedCondition(cm, statuses)
+	r.reconcileDegradedCondition(cm, statuses, nil)
 }
 
 func (r *DashboardReconciler) SetNamespacedRBACTransitionCondition(dashboard *v1alpha1.Dashboard) {

@@ -18,7 +18,12 @@ const mockUseFetchState = jest.mocked(useFetchState);
 const mockGetConnectionNameAvailability = jest.mocked(getConnectionNameAvailability);
 const mockAvailabilityRequest =
   jest.fn<
-    (opts: APIOptions, namespace: string, name: string) => Promise<ConnectionNameAvailability>
+    (
+      opts: APIOptions,
+      namespace: string,
+      name: string,
+      checkSecretNames?: boolean,
+    ) => Promise<ConnectionNameAvailability>
   >();
 const requestOptions: APIOptions = { signal: new AbortController().signal };
 let fetchCallback: FetchStateCallbackPromise<ConnectionNameAvailability> | undefined;
@@ -71,6 +76,23 @@ describe('useConnectionNameAvailability', () => {
       requestOptions,
       'test-project',
       'warehouse',
+      true,
+    );
+  });
+
+  it('forwards the secret-name conflict option', async () => {
+    renderHook(() => useConnectionNameAvailability('test-project', 'warehouse', true, false));
+
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+
+    await fetchCallback?.(requestOptions);
+    expect(mockAvailabilityRequest).toHaveBeenCalledWith(
+      requestOptions,
+      'test-project',
+      'warehouse',
+      false,
     );
   });
 

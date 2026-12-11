@@ -30,7 +30,7 @@ import {
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { MenuToggleElement } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
-import { useNamespaceSelector } from 'mod-arch-core';
+import { useGuardrailsNamespace } from '~/app/hooks/useGuardrailsNamespace';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import {
   useGuardrailConfigurations,
@@ -66,7 +66,7 @@ const ServerDetailPage: React.FC = () => {
   const navigate = useNavigate();
 
   const urlNamespace = searchParams.get('namespace') ?? '';
-  const { preferredNamespace } = useNamespaceSelector({ storeLastNamespace: true });
+  const { preferredNamespace } = useGuardrailsNamespace();
   const namespace = urlNamespace || preferredNamespace?.name || '';
 
   // A named-get access review gates the page before the resource request:

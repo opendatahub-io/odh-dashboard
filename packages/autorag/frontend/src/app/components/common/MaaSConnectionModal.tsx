@@ -26,17 +26,29 @@ type Props = {
   onSubmit: (secretName: string) => void | Promise<void>;
 };
 
-const isValidUrl = (url: string): boolean => {
+const getValidOrigin = (url: string): string | undefined => {
   try {
     const parsed = new URL(url.trim());
-    if (parsed.protocol === 'https:') {
-      return true;
+    // New manual connections store the MaaS gateway origin. The `/maas-api`
+    // management path belongs to control-plane URLs and must not be persisted
+    // in the workload Secret created by this dialog.
+    if (
+      (parsed.pathname !== '' && parsed.pathname !== '/') ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return undefined;
     }
-    return (
-      parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
-    );
+    // New manual connections must use the same HTTPS gateway-origin contract
+    // as AutoRAG model discovery; existing stored Secrets are not rewritten.
+    if (parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+    return undefined;
   } catch {
-    return false;
+    return undefined;
   }
 };
 
@@ -48,9 +60,11 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
   const [isSaving, setIsSaving] = React.useState(false);
   const [baseUrlTouched, setBaseUrlTouched] = React.useState(false);
   const createdSecretRef = React.useRef<SecretKind>();
+  const [hasCreatedSecret, setHasCreatedSecret] = React.useState(false);
   const createSecretMutation = useCreateSecretMutation();
 
-  const baseUrlValid = React.useMemo(() => isValidUrl(baseUrl), [baseUrl]);
+  const validBaseUrl = React.useMemo(() => getValidOrigin(baseUrl), [baseUrl]);
+  const baseUrlValid = validBaseUrl !== undefined;
   const showBaseUrlError = baseUrlTouched && baseUrl.trim() !== '' && !baseUrlValid;
   const isFormValid =
     isK8sNameDescriptionDataValid(nameDescData) && baseUrlValid && apiKey.trim() !== '';
@@ -72,7 +86,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
         },
       },
       stringData: {
-        MAAS_BASE_URL: baseUrl.trim(),
+        MAAS_BASE_URL: validBaseUrl ?? '',
         MAAS_API_KEY: apiKey.trim(),
       },
     };
@@ -81,6 +95,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
       if (!createdSecretRef.current) {
         await createSecretMutation.mutateAsync(secret);
         createdSecretRef.current = secret;
+        setHasCreatedSecret(true);
       }
 
       await onSubmit(createdSecretRef.current.metadata.name);
@@ -88,9 +103,7 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
     } catch (e) {
       setSubmitError(
         createdSecretRef.current
-          ? new Error(
-              'The connection was created, but AutoRAG could not select it. Retry saving it.',
-            )
+          ? new Error('The connection was added, but AutoRAG could not select it. Retry selection.')
           : e instanceof Error
             ? e
             : new Error(String(e)),
@@ -103,19 +116,20 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
   return (
     <Modal isOpen onClose={isSaving ? undefined : onClose} variant="medium">
       <ModalHeader
-        title="Add MaaS connection"
-        description="Provide credentials for accessing an external Models as a Service (MaaS) server. The generation and embedding models registered in the MaaS server will be considered when generating RAG patterns."
+        title="Add a MaaS connection"
+        description="Connect to a Model-as-a-Service endpoint. Models available through this connection will appear in the model list."
       />
       <ModalBody>
         <Form>
           <K8sNameDescriptionField
             dataTestId="maas-connection"
             data={nameDescData}
-            onDataChange={setNameDescData}
+            onDataChange={isSaving || hasCreatedSecret ? undefined : setNameDescData}
             nameLabel="Connection name"
+            nameHelperText="Use a name you will recognize when selecting model access."
             hideDescription
           />
-          <FormGroup fieldId="maas-connection-base-url" label="Base URL" isRequired>
+          <FormGroup fieldId="maas-connection-base-url" label="Endpoint URL" isRequired>
             <TextInput
               id="maas-connection-base-url"
               data-testid="maas-connection-base-url"
@@ -127,14 +141,15 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
               }}
               maxLength={2048}
               validated={showBaseUrlError ? 'error' : 'default'}
+              isDisabled={isSaving || hasCreatedSecret}
               isRequired
             />
             <FormHelperText>
               <HelperText>
                 <HelperTextItem variant={showBaseUrlError ? 'error' : 'default'}>
                   {showBaseUrlError
-                    ? 'Enter a valid HTTPS URL or a local HTTP URL (for example, https://example.com or http://localhost:8080).'
-                    : 'The base URL of the MaaS connection.'}
+                    ? 'Enter the HTTPS MaaS gateway origin without /maas-api.'
+                    : 'Enter the HTTPS MaaS gateway origin without /maas-api.'}
                 </HelperTextItem>
               </HelperText>
             </FormHelperText>
@@ -145,22 +160,28 @@ const MaaSConnectionModal: React.FC<Props> = ({ namespace, onClose, onSubmit }) 
               data-testid="maas-connection-api-key"
               value={apiKey}
               onChange={(_e, val) => setApiKey(val)}
+              isDisabled={isSaving || hasCreatedSecret}
               ariaLabelShow="Show API key"
               ariaLabelHide="Hide API key"
             />
+            <FormHelperText>
+              <HelperText>
+                <HelperTextItem>API key used to access this endpoint.</HelperTextItem>
+              </HelperText>
+            </FormHelperText>
           </FormGroup>
         </Form>
       </ModalBody>
       <ModalFooter>
         <DashboardModalFooter
-          submitLabel="Add connection"
+          submitLabel={hasCreatedSecret ? 'Retry selection' : 'Add connection'}
           onCancel={onClose}
           onSubmit={handleSubmit}
           error={submitError}
-          isSubmitDisabled={!isFormValid || isSaving}
+          isSubmitDisabled={hasCreatedSecret ? isSaving : !isFormValid || isSaving}
           isCancelDisabled={isSaving}
           isSubmitLoading={isSaving}
-          alertTitle="Failed to create connection"
+          alertTitle={hasCreatedSecret ? 'Couldn’t select connection' : 'Couldn’t add connection'}
         />
       </ModalFooter>
     </Modal>

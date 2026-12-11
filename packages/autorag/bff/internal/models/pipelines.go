@@ -1,7 +1,10 @@
 package models
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	plsvc "github.com/opendatahub-io/odh-dashboard/packages/autox-core/services/pipelines"
 )
@@ -58,12 +61,48 @@ type CreateAutoRAGRunRequest struct {
 	InputDataBucketName        string   `json:"input_data_bucket_name"`
 	InputDataKeys              []string `json:"input_data_keys"`
 	MaaSSecretName             string   `json:"maas_secret_name"`
+	MaaSSubscription           string   `json:"maas_subscription"`
 	Preset                     *string  `json:"preset,omitempty"`
 	EmbeddingsModels           []string `json:"embedding_models"`
 	GenerationModels           []string `json:"generation_models"`
 	OptimizationMetric         string   `json:"optimization_metric,omitempty"`
 	DBSecretName               string   `json:"db_secret_name"`
 	OptimizationMaxRagPatterns *int     `json:"optimization_max_rag_patterns,omitempty"`
+	MaaSSecretNamePresent      bool     `json:"-"`
+	MaaSSubscriptionPresent    bool     `json:"-"`
+}
+
+// UnmarshalJSON preserves selector-property presence so the handler can enforce
+// the OpenAPI one-of contract even when one of the supplied selector values is
+// an empty string.
+func (r *CreateAutoRAGRunRequest) UnmarshalJSON(data []byte) error {
+	type requestAlias CreateAutoRAGRunRequest
+	var decoded requestAlias
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&decoded); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	for key := range fields {
+		switch {
+		case strings.EqualFold(key, "maas_secret_name") && key != "maas_secret_name":
+			return fmt.Errorf("field %q must use the canonical name %q", key, "maas_secret_name")
+		case strings.EqualFold(key, "maas_subscription") && key != "maas_subscription":
+			return fmt.Errorf("field %q must use the canonical name %q", key, "maas_subscription")
+		}
+	}
+	*r = CreateAutoRAGRunRequest(decoded)
+	_, r.MaaSSecretNamePresent = fields["maas_secret_name"]
+	_, r.MaaSSubscriptionPresent = fields["maas_subscription"]
+	return nil
+}
+
+func (r CreateAutoRAGRunRequest) HasBothMaaSSelectors() bool {
+	return r.MaaSSecretNamePresent && r.MaaSSubscriptionPresent
 }
 
 // CreateIndexingPipelineRunRequest is the BFF-level input for creating a documents-indexing-pipeline run.

@@ -42,16 +42,18 @@ func (l rhoaiDashboardLifecycle) Reconcile(ctx context.Context, dashboard *v1alp
 		return dashboardReconcileResult{}, errors.Join(fmt.Errorf("failed to reconcile RHOAI dashboard config defaults: %w", err), uploadConfigErr)
 	}
 	features, err := r.reconcileOpenShiftFeatures(ctx, dashboard, cm, observabilityConfigResolved, observabilityManifest)
+	outcome := dashboardReconcileResult{ModuleHealthRefreshed: features.statuses != nil}
 	if err != nil {
-		return dashboardReconcileResult{}, errors.Join(err, uploadConfigErr)
+		return outcome, errors.Join(err, uploadConfigErr)
 	}
 	r.setMaaSPortalModuleCondition(cm, dashboard, features.statuses)
 	portalRetryAfter, portalErr := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, features.statuses, observabilityConfigResolved)
-	result, reconcileErr := r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, minNonZeroDuration(portalRetryAfter, configRetryAfter), l.availabilityTarget())
+	outcome.Result, err = r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, minNonZeroDuration(portalRetryAfter, configRetryAfter), l.availabilityTarget())
 	// Portal operation failures have their own condition and fixed retry. Keep
 	// controller-runtime's normal requeue cadence while withholding generation
 	// acknowledgement until the independent portal operand succeeds.
-	return dashboardReconcileResult{Result: result, CanAcknowledgeGeneration: reconcileErr == nil && portalErr == nil}, reconcileErr
+	outcome.CanAcknowledgeGeneration = err == nil && portalErr == nil
+	return outcome, err
 }
 
 func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1.Dashboard, previousStatus *v1alpha1.DashboardStatus, cm *conditions.Manager) (dashboardRemovalResult, error) {
@@ -71,7 +73,7 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 
 	statuses, err := r.reconcileModuleDemand(ctx, dashboard)
 	if err != nil {
-		r.persistRemovedFailureStatus(ctx, dashboard, previousStatus, cm, "ModuleDeployFailed", err)
+		r.persistReconcileFailureStatus(ctx, dashboard, previousStatus, cm, "ModuleDeployFailed", err)
 		return dashboardRemovalResult{}, fmt.Errorf("failed to reconcile MaaS Portal-required modules: %w", err)
 	}
 	preserveModuleStatusTransitionTimes(dashboard.Status.ModuleStatuses, statuses)
@@ -90,7 +92,7 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 	preserveObservability := portalManaged && (!observabilityConfigResolved || (dashboard.Spec.Observability != nil && dashboard.Spec.Observability.Enabled))
 	teardown, err := r.teardownManagedResources(ctx, dashboard, statuses, preserveObservability, true)
 	if err != nil {
-		r.persistRemovedFailureStatus(ctx, dashboard, previousStatus, cm, "TeardownFailed", err)
+		r.persistReconcileFailureStatus(ctx, dashboard, previousStatus, cm, "TeardownFailed", err)
 		return dashboardRemovalResult{}, fmt.Errorf("failed to tear down RHOAI dashboard resources: %w", err)
 	}
 	if teardown.Pending {
@@ -128,15 +130,22 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 }
 
 func (l rhoaiDashboardLifecycle) Finalize(ctx context.Context, dashboard *v1alpha1.Dashboard) (ctrl.Result, error) {
-	cleanup, err := l.reconciler.deleteMaaSPortalResources(ctx)
+	r := l.reconciler
+	cleanup, portalErr := r.deleteMaaSPortalResources(ctx)
+	// Shared observability may still serve the portal while its removal is
+	// pending or has failed. Gateway RBAC cleanup can proceed independently.
+	err := r.cleanupCrossNamespaceResources(ctx, dashboard, cleanup.Pending || portalErr != nil)
+	if portalErr != nil {
+		portalErr = fmt.Errorf("failed to cleanup MaaS Portal resources: %w", portalErr)
+	}
 	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to cleanup MaaS Portal resources: %w", err)
+		err = fmt.Errorf("failed to cleanup RHOAI cross-namespace resources: %w", err)
+	}
+	if err := errors.Join(portalErr, err); err != nil {
+		return ctrl.Result{}, err
 	}
 	if cleanup.Pending {
 		return ctrl.Result{RequeueAfter: maasPortalRetryInterval}, nil
-	}
-	if err := l.reconciler.cleanupCrossNamespaceResources(ctx, dashboard, false); err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to cleanup RHOAI cross-namespace resources: %w", err)
 	}
 	return ctrl.Result{}, nil
 }

@@ -146,6 +146,11 @@ func TestTranslateK8sError(t *testing.T) {
 			sentinel: ErrConflict,
 		},
 		{
+			name:     "already exists",
+			k8sErr:   apierrors.NewAlreadyExists(schema.GroupResource{Resource: "secrets"}, "my-secret"),
+			sentinel: ErrConflict,
+		},
+		{
 			name: "invalid",
 			k8sErr: apierrors.NewInvalid(
 				schema.GroupKind{Kind: "Pod"}, "bad-pod", nil),
@@ -176,6 +181,17 @@ func TestTranslateK8sError(t *testing.T) {
 		}
 		if nfe.Name != "my-secret" {
 			t.Errorf("Name = %q, want %q", nfe.Name, "my-secret")
+		}
+	})
+
+	t.Run("already exists preserves the Kubernetes error chain", func(t *testing.T) {
+		k8sErr := apierrors.NewAlreadyExists(schema.GroupResource{Resource: "secrets"}, "my-secret")
+		got := TranslateK8sError(k8sErr, "secret", "create")
+		if !apierrors.IsAlreadyExists(got) {
+			t.Fatalf("expected Kubernetes AlreadyExists classification, got %v", got)
+		}
+		if !errors.Is(got, k8sErr) {
+			t.Fatalf("expected original Kubernetes error in chain, got %v", got)
 		}
 	})
 

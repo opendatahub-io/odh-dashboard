@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -81,12 +80,11 @@ func (r *DashboardReconciler) existingMaaSPortalOperatorNamespaces(ctx context.C
 	return existing, nil
 }
 
-func (r *DashboardReconciler) deleteLabeledMaaSPortalOperatorSubscriptionRBACResources(ctx context.Context) error {
-	var errs []error
+func (r *DashboardReconciler) cleanupMaaSPortalSubscriptionRBAC(ctx context.Context, cleanup *maasPortalCleanup) {
 	// Include grants in formerly configured namespaces during portal removal.
 	for _, list := range []client.ObjectList{&rbacv1.RoleList{}, &rbacv1.RoleBindingList{}} {
 		if err := r.List(ctx, list, client.MatchingLabels{labels.PlatformPartOf: maasPortalPartOf}); err != nil {
-			errs = append(errs, fmt.Errorf("listing MaaS Portal subscription RBAC: %w", err))
+			cleanup.errs = append(cleanup.errs, fmt.Errorf("listing MaaS Portal subscription RBAC: %w", err))
 			continue
 		}
 		for _, resource := range extractItems(list) {
@@ -94,10 +92,9 @@ func (r *DashboardReconciler) deleteLabeledMaaSPortalOperatorSubscriptionRBACRes
 				resource.GetName() != maasPortalOpenDataHubOperatorSubscriptionResourceName {
 				continue
 			}
-			errs = append(errs, r.deleteMaaSPortalObjects(ctx, resource))
+			r.cleanupMaaSPortalObjects(ctx, cleanup, resource)
 		}
 	}
-	return errors.Join(errs...)
 }
 
 func filterMaaSPortalResources(resources []unstructured.Unstructured, operatorNamespaces map[string]struct{}) []unstructured.Unstructured {

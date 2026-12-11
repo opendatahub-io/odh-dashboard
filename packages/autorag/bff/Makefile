@@ -10,6 +10,7 @@ AUTH_METHOD ?= user_token
 AUTH_TOKEN_HEADER ?= Authorization
 AUTH_TOKEN_PREFIX ?= Bearer
 INSECURE_SKIP_VERIFY ?= false
+BFF_MAAS_DEV_URL ?=
 BUNDLE_PATHS ?=
 #frontend static assets root directory
 STATIC_ASSETS_DIR ?= ./static
@@ -52,6 +53,11 @@ test: fmt vet envtest ## Runs the full test suite.
 	ENVTEST_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" \
 	go test ./...
 
+.PHONY: test-integration
+test-integration: fmt vet envtest ## Runs Kubernetes envtest integration coverage.
+	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" \
+	go test -tags=integration ./...
+
 .PHONY: test-v
 test-v: fmt vet envtest ## Runs the full test suite with verbose output (for local development).
 	ENVTEST_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" \
@@ -85,6 +91,7 @@ run: fmt vet envtest ## Runs the project.
 		--log-level="$(LOG_LEVEL)" \
 		--allowed-origins="$(ALLOWED_ORIGINS)" \
 		--insecure-skip-verify="$(INSECURE_SKIP_VERIFY)" \
+		--bff-maas-dev-url="$(BFF_MAAS_DEV_URL)" \
 		$(if $(BUNDLE_PATHS),--bundle-paths="$(BUNDLE_PATHS)")
 
 ##@ Dependencies

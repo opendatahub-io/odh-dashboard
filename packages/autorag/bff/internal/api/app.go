@@ -44,6 +44,7 @@ const (
 	S3FilePath               = ApiPathPrefix + "/s3/files/:key"
 	S3FilesPath              = ApiPathPrefix + "/s3/files"
 	MaaSModelsPath           = ApiPathPrefix + "/maas/models"
+	MaaSSubscriptionsPath    = ApiPathPrefix + "/maas/subscriptions"
 	PipelineRunsPath         = ApiPathPrefix + "/pipeline-runs"
 	IndexingPipelineRunsPath = ApiPathPrefix + "/indexing-pipeline-runs"
 	ManagedPipelinesListPath = ApiPathPrefix + "/managed-pipelines"
@@ -60,6 +61,12 @@ var newK8sClientset = func(restCfg *rest.Config) (k8sclient.Interface, error) {
 }
 var newPortForwardManager = k8s.NewPortForwardManager
 var newInClusterK8sClient = k8s.NewInClusterClient
+
+func shouldConfigureMaaSGatewayResolver(cfg config.EnvConfig) bool {
+	return cfg.PodNamespace != "" ||
+		cfg.BFFMaaSServiceName != "" ||
+		strings.TrimSpace(cfg.BFFMaaSDevURL) != ""
+}
 
 func initPortForwardManager(cfg config.EnvConfig, logger *slog.Logger) *k8s.PortForwardManager {
 	if !cfg.DevMode || cfg.MockK8sClient {
@@ -248,36 +255,62 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	s3Service := s3.NewService(s3.ServiceConfig{Logger: logger}, s3Client)
 
 	var maasClient maas.MaaSClientInterface
-	maasCfg := maas.MaaSClientConfig{
+	maasConnectionConfig := maas.ServiceConnectionConfig{
+		ServiceName:        cfg.BFFMaaSServiceName,
+		ServicePort:        cfg.BFFMaaSServicePort,
+		Namespace:          cfg.PodNamespace,
+		TLSEnabled:         cfg.BFFMaaSTLSEnabled,
+		DevOverrideURL:     cfg.BFFMaaSDevURL,
 		InsecureSkipVerify: cfg.InsecureSkipVerify,
+		AuthTokenHeader:    cfg.BFFMaaSAuthTokenHeader,
+		AuthTokenPrefix:    cfg.BFFMaaSAuthTokenPrefix,
 		RootCAs:            rootCAs,
 	}
 	if maasRootCAPool != nil {
-		maasCfg.RootCAPool = maasRootCAPool.Current
+		maasConnectionConfig.RootCAPool = maasRootCAPool.Current
 	}
 	if pfManager != nil {
-		maasCfg.WrapTransport = k8s.PortForwardWrapTransport(pfManager, logger)
+		maasConnectionConfig.WrapTransport = k8s.PortForwardWrapTransport(pfManager, logger)
 	}
-	maasHTTPClient := maas.NewDefaultHTTPClient(maasCfg)
+	maasHTTPClient := maas.NewDefaultHTTPClient(maasConnectionConfig.ClientConfig())
 	if cfg.MockMaaSClient {
 		maasClient = &fake.MaaSClient{}
 	} else {
 		maasClient = maas.NewMaaSClient(maasHTTPClient)
 	}
 
-	var gatewayResolver maas.GatewayHostResolver
-	if cfg.PodNamespace != "" && cfg.BFFMaaSServiceName != "" {
-		gatewayResolver = maas.NewCachedGatewayHostResolver(maas.NewHTTPGatewayHostResolver(maas.GatewayResolverConfig{
-			ServiceName:     cfg.BFFMaaSServiceName,
-			ServicePort:     cfg.BFFMaaSServicePort,
-			Namespace:       cfg.PodNamespace,
-			TLSEnabled:      cfg.BFFMaaSTLSEnabled,
-			AuthTokenHeader: cfg.BFFMaaSAuthTokenHeader,
-			AuthTokenPrefix: cfg.BFFMaaSAuthTokenPrefix,
-			RootCAs:         rootCAs,
-			RootCAPool:      rootCAPoolProvider(maasRootCAPool),
-		}))
+	var maasBFFClient maas.MaaSBFFClientInterface
+	if cfg.MockMaaSClient {
+		maasBFFClient = &fake.MaaSBFFClient{}
+	} else {
+		bffConfig := maasConnectionConfig.BFFClientConfig()
+		bffConfig.RootCAPool = rootCAPoolProvider(maasRootCAPool)
+		maasBFFClient = maas.NewMaaSBFFClient(bffConfig)
 	}
+
+	var gatewayResolver maas.GatewayHostResolver
+	// Local override mode has no downward-API namespace, but still needs the
+	// resolver so private MaaS gateway origins can be discovered and trusted.
+	if cfg.MockMaaSClient {
+		// The mock MaaS BFF advertises a subscription, so mock runs need the
+		// same resolver dependency as production subscription preparation.
+		gatewayResolver = &fake.GatewayHostResolver{
+			Origin: maas.MaaSOrigin{Host: "maas.example.com", Port: "443"},
+		}
+	} else if shouldConfigureMaaSGatewayResolver(cfg) {
+		gatewayConfig := maasConnectionConfig.GatewayResolverConfig()
+		gatewayConfig.RootCAPool = rootCAPoolProvider(maasRootCAPool)
+		gatewayResolver = maas.NewCachedGatewayHostResolver(maas.NewHTTPGatewayHostResolver(gatewayConfig))
+	}
+
+	maasRepository := repositories.NewMaaSRepositoryWithBFF(
+		logger,
+		maasClient,
+		k8sService,
+		gatewayResolver,
+		maasBFFClient,
+	)
+	maasConnection := maasRepository.MaaSConnectionService()
 
 	// The Responses repository uses the same configured MaaS transport as discovery.
 	responsesFactory := maas.NewClientFactoryWithHTTPClient(maasHTTPClient)
@@ -288,9 +321,22 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	}
 	var responsesRepo *repositories.ResponsesRepository
 	if pfManager != nil {
-		responsesRepo = repositories.NewResponsesRepositoryWithMaaSClientFactoryAndGatewayResolver(logger, k8sService, responsesFactory, gatewayResolver, pfManager)
+		responsesRepo = repositories.NewResponsesRepositoryWithMaaSConnectionService(
+			logger,
+			k8sService,
+			responsesFactory,
+			gatewayResolver,
+			maasConnection,
+			pfManager,
+		)
 	} else {
-		responsesRepo = repositories.NewResponsesRepositoryWithMaaSClientFactoryAndGatewayResolver(logger, k8sService, responsesFactory, gatewayResolver)
+		responsesRepo = repositories.NewResponsesRepositoryWithMaaSConnectionService(
+			logger,
+			k8sService,
+			responsesFactory,
+			gatewayResolver,
+			maasConnection,
+		)
 	}
 	if routerCARefreshEnabled {
 		routerCACancel = startRouterCARefresh(cfg.PodNamespace, maasRootCAPool, logger)
@@ -327,11 +373,12 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 				AutoRAGPipelineName:    cfg.AutoRAGPipelineNamePrefix,
 				IndexingPipelineName:   cfg.IndexingPipelineNamePrefix,
 				DefaultPipelineVersion: cfg.PipelineVersionSuffix,
+				MaaSConnection:         maasConnection,
 			}),
 		},
 		maas: &MaaSHandler{
 			logger: logger,
-			repo:   repositories.NewMaaSRepository(logger, maasClient, k8sService, gatewayResolver),
+			repo:   maasRepository,
 		},
 		responses: &ResponsesHandler{
 			logger: logger,
@@ -516,6 +563,7 @@ func (app *App) Routes() http.Handler {
 	apiRouter.POST(S3FilePath, app.mw.AttachNamespace(app.s3.rejectDeclaredOversizedS3Post(app.mw.RequireAccessToService(app.s3.PostS3FileHandler))))
 
 	apiRouter.GET(MaaSModelsPath, app.mw.AttachNamespace(app.mw.RequireAccessToService(app.maas.MaaSModelsHandler)))
+	apiRouter.GET(MaaSSubscriptionsPath, app.mw.AttachNamespace(app.mw.RequireAccessToService(app.maas.MaaSSubscriptionsHandler)))
 
 	// Managed pipelines — list discovered pipelines / enable AutoRAG pipeline definitions on an existing DSPA
 	apiRouter.GET(ManagedPipelinesListPath, app.mw.AttachNamespace(app.mw.RequireAccessToService(app.pipelines.ListManagedPipelinesHandler)))

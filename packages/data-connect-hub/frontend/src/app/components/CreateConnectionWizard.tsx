@@ -64,6 +64,7 @@ import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNa
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import { connectionDetailsRoute, projectHomeRoute } from '~/app/routes';
 import { getConnectionAccessTooltip } from '~/app/utilities/connectionAccess';
+import { getConnectionNameConflictMessage } from '~/app/utilities/connectionName';
 import {
   SENSITIVE_CREDENTIAL_MASK,
   getCredentialEnumDisplayValue,
@@ -81,6 +82,7 @@ import type {
   CreateConnectionRequest,
   Connection,
   NamespaceKind,
+  UpdateConnectionRequest,
 } from '~/app/types';
 import {
   DATA_CONNECT_HUB_EVENT_NAMES,
@@ -95,16 +97,37 @@ import './CreateConnectionWizard.scss';
 
 export type CreateConnectionFormData = CreateConnectionRequest;
 
-export type CreateConnectionWizardProps = {
+/** Outcomes produced by the internal combined wizard implementation. */
+export type ConnectionWizardInternalCloseOutcome = ConnectionWizardCloseOutcome | 'updated';
+export type ConnectionWizardEditCloseOutcome = 'updated' | 'cancelled';
+
+type CreateConnectionWizardBaseProps = {
   isOpen: boolean;
   namespace: string;
-  onClose: (outcome: ConnectionWizardCloseOutcome) => void;
   onCreate?: (
     data: CreateConnectionFormData,
     selectedNamespace: string,
   ) => Connection | void | Promise<Connection | void>;
   initialFormData?: Partial<CreateConnectionFormData>;
 };
+
+export type CreateConnectionWizardProps =
+  | (CreateConnectionWizardBaseProps & {
+      mode?: 'create';
+      onClose: (outcome: ConnectionWizardCloseOutcome) => void;
+      connectionId?: never;
+      onUpdate?: never;
+    })
+  | (CreateConnectionWizardBaseProps & {
+      mode: 'edit';
+      onClose: (outcome: ConnectionWizardEditCloseOutcome) => void;
+      connectionId: string;
+      onUpdate: (
+        data: UpdateConnectionRequest,
+        selectedNamespace: string,
+        connectionId: string,
+      ) => Connection | void | Promise<Connection | void>;
+    });
 
 const INITIAL_FORM_DATA: CreateConnectionFormData = {
   name: '',
@@ -212,7 +235,9 @@ type ConnectionDetailsStepProps = {
   namespacesLoaded: boolean;
   namespacesError?: Error;
   isNamespaceSelectable: boolean;
+  nameConflictMessage?: string;
   connectionTypeWarning?: { connectionTypeName: string; namespace: string };
+  unavailableConnectionTypeId?: string;
   onNamespaceChange: (namespace: string) => void;
   onConnectionNameChange: (name: string) => void;
   onDescriptionChange: (description: string) => void;
@@ -235,7 +260,9 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
   namespacesLoaded,
   namespacesError,
   isNamespaceSelectable,
+  nameConflictMessage,
   connectionTypeWarning,
+  unavailableConnectionTypeId,
   onNamespaceChange,
   onConnectionNameChange,
   onDescriptionChange,
@@ -249,6 +276,23 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
   const { goToStepById } = useWizardContext();
   const hasInvalidName = connectionName.length > 0 && !isValidConnectionName(connectionName);
   const hasNameError = hasInvalidName || hasNameConflict;
+
+  if (unavailableConnectionTypeId) {
+    return (
+      <Form className="dch-connection-wizard-step-form">
+        <StepHeader title="Details" />
+        <Alert
+          variant="danger"
+          isInline
+          title="Connection type not available"
+          data-testid="connection-type-unavailable-alert"
+        >
+          This connection cannot be edited because its connection type is not available in this
+          project. Contact your administrator if this is unexpected.
+        </Alert>
+      </Form>
+    );
+  }
 
   return (
     <Form className="dch-connection-wizard-step-form">
@@ -355,7 +399,7 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
                 <HelperText>
                   <HelperTextItem variant="error">
                     {hasNameConflict
-                      ? 'A connection or secret with this name already exists in this project. Choose a different name.'
+                      ? nameConflictMessage
                       : 'Use lowercase letters, numbers, and hyphens. Start and end with a letter or number, and use no more than 63 characters.'}
                   </HelperTextItem>
                 </HelperText>
@@ -580,7 +624,7 @@ const ConfigurationStep: React.FC<ConfigurationStepProps> = (props) => {
         <CredentialField
           key={field.name}
           field={field}
-          value={credentials[field.name] ?? field.default_value ?? ''}
+          value={credentials[field.name] ?? ''}
           onChange={(value) => onCredentialChange(field.name, value)}
         />
       ))}
@@ -705,10 +749,7 @@ const ReviewStep: React.FC<ReviewStepProps> = ({
           <DescriptionListGroup key={field.name}>
             <DescriptionListTerm>{field.label}</DescriptionListTerm>
             <DescriptionListDescription data-testid={`review-credential-${field.name}`}>
-              <ReviewCredentialValue
-                field={field}
-                value={credentials[field.name] ?? field.default_value}
-              />
+              <ReviewCredentialValue field={field} value={credentials[field.name]} />
             </DescriptionListDescription>
           </DescriptionListGroup>
         ))}
@@ -737,6 +778,20 @@ type PropertyRow = { id: number; key: string; value: string };
 
 const createPropertyRows = (properties: Record<string, string>): PropertyRow[] =>
   Object.entries(properties).map(([key, value], index) => ({ id: index + 1, key, value }));
+
+export const arePropertyRowsEqual = (curr: PropertyRow[], orig: PropertyRow[]): boolean => {
+  if (curr.length !== orig.length) {
+    return false;
+  }
+  // Keys are trimmed when building the request and when validating duplicates,
+  // so compare trimmed keys here too. Otherwise whitespace-only key changes mark
+  // the form dirty and enable a no-op save.
+  const toComparable = (rows: PropertyRow[]) =>
+    rows.map((row) => `${row.key.trim()}\u0000${row.value}`).sort();
+  const currRows = toComparable(curr);
+  const origRows = toComparable(orig);
+  return currRows.every((row, index) => row === origRows[index]);
+};
 
 const arePropertyValuesEqual = (curr: Record<string, string>, orig: Record<string, string>) =>
   Object.keys(curr).length === Object.keys(orig).length &&
@@ -886,21 +941,27 @@ const KeyValueInput: React.FC<KeyValueInputProps> = ({
 );
 
 type CreateConnectionWizardFooterProps = {
-  onCreate: () => void;
+  onSubmit: () => void;
   onCancel: () => void;
-  isCreating: boolean;
+  isSubmitting: boolean;
   hasSelectedConnectionType: boolean;
   hasValidDetails: boolean;
   hasValidConfiguration: boolean;
+  hasChanges: boolean;
+  submitLabel: string;
+  submitTestId: string;
 };
 
 const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> = ({
-  onCreate,
+  onSubmit,
   onCancel,
-  isCreating,
+  isSubmitting,
   hasSelectedConnectionType,
   hasValidDetails,
   hasValidConfiguration,
+  hasChanges,
+  submitLabel,
+  submitTestId,
 }) => {
   const { activeStep, steps, goToNextStep, goToPrevStep } = useWizardContext();
   const firstVisibleStep = steps.find((step) => !step.isHidden);
@@ -929,7 +990,7 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
             <Button
               variant="secondary"
               onClick={goToPrevStep}
-              isDisabled={isFirstStep || isCreating}
+              isDisabled={isFirstStep || isSubmitting}
               data-testid="connection-wizard-back"
             >
               Back
@@ -939,18 +1000,18 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
             {isLastStep ? (
               <Button
                 variant="primary"
-                onClick={onCreate}
-                isLoading={isCreating}
-                isDisabled={isCreating || !hasValidConfiguration}
-                data-testid="create-connection-submit"
+                onClick={onSubmit}
+                isLoading={isSubmitting}
+                isDisabled={isSubmitting || !hasValidConfiguration || !hasChanges}
+                data-testid={submitTestId}
               >
-                Create connection
+                {submitLabel}
               </Button>
             ) : (
               <Button
                 variant="primary"
                 onClick={goToNextStep}
-                isDisabled={isCreating || isNextDisabled}
+                isDisabled={isSubmitting || isNextDisabled}
                 data-testid="connection-wizard-next"
               >
                 Next
@@ -963,7 +1024,7 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
             <Button
               variant="link"
               onClick={onCancel}
-              isDisabled={isCreating}
+              isDisabled={isSubmitting}
               data-testid="cancel-connection-wizard-button"
             >
               Cancel
@@ -975,13 +1036,13 @@ const CreateConnectionWizardFooter: React.FC<CreateConnectionWizardFooterProps> 
   );
 };
 
-const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
-  isOpen,
-  namespace,
-  onClose,
-  onCreate,
-  initialFormData: propInitialFormData,
-}) => {
+const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = (props) => {
+  const { isOpen, namespace, onCreate, initialFormData: propInitialFormData } = props;
+  const mode = props.mode ?? 'create';
+  const connectionId = props.mode === 'edit' ? props.connectionId : undefined;
+  const onUpdate = props.mode === 'edit' ? props.onUpdate : undefined;
+  const onClose = props.onClose as (outcome: ConnectionWizardInternalCloseOutcome) => void;
+  const isEditing = mode === 'edit';
   const trackEvent = useTrackEvent();
   const {
     isEmbedded,
@@ -1001,8 +1062,8 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const [isOpenSessionReady, setIsOpenSessionReady] = React.useState(false);
   const [selectedNamespace, setSelectedNamespace] = React.useState(namespace);
   const [baselineFormData, setBaselineFormData] =
-    React.useState<CreateConnectionFormData>(INITIAL_FORM_DATA);
-  const [isCreating, setIsCreating] = React.useState(false);
+    React.useState<CreateConnectionFormData>(initialFormData);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isDiscardModalOpen, setIsDiscardModalOpen] = React.useState(false);
   const [discardModalCancelMethod, setDiscardModalCancelMethod] =
     React.useState<DataConnectHubCancelMethod>('cancel_button');
@@ -1025,6 +1086,8 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const openSessionRef = React.useRef(0);
   const lastTrackedConnectionTypeIdRef = React.useRef<string>();
   const hasNotifiedNameAvailabilityFailureRef = React.useRef(false);
+  const hasNotifiedConnectionTypesFailureRef = React.useRef(false);
+  const resendFieldsRef = React.useRef<Set<keyof UpdateConnectionRequest>>(new Set());
   const [allConnectionTypes, connectionTypesLoaded, connectionTypesError] = useConnectionTypes(
     selectedNamespace,
     isOpen,
@@ -1039,7 +1102,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     [allConnectionTypes, connectionTypeProviders],
   );
   const [namespaces, namespacesLoaded, namespacesError] = useNamespaces(
-    isOpen && isNamespaceSelectable,
+    isOpen && isNamespaceSelectable && !isEditing,
   );
   const { isAllowed: canVerifyConnection, loaded: verifyAccessLoaded } = useConnectionAccess(
     selectedNamespace,
@@ -1054,8 +1117,11 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         : [{ name: namespace }],
     [isNamespaceSelectable, namespace, namespaces],
   );
-  const [availableNamespaces, availableNamespacesLoaded, availableNamespacesError] =
-    useCreateConnectionNamespaces(namespacesForAccess, isOpen);
+  const [accessibleNamespaces, accessibleNamespacesLoaded, accessibleNamespacesError] =
+    useCreateConnectionNamespaces(namespacesForAccess, isOpen && !isEditing);
+  const availableNamespaces = isEditing ? [{ name: namespace }] : accessibleNamespaces;
+  const availableNamespacesLoaded = isEditing ? true : accessibleNamespacesLoaded;
+  const availableNamespacesError = isEditing ? undefined : accessibleNamespacesError;
   const selectedConnectionType = connectionTypes.find(
     (connectionType) => connectionType.metadata.id === formData.data_connection_type_id,
   );
@@ -1064,15 +1130,28 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   const hasSingleConnectionType = hasConnectionTypesReady && connectionTypes.length === 1;
   const hasSelectedConnectionType = hasConnectionTypesReady && Boolean(selectedConnectionType);
   const isNameValid = isValidConnectionName(formData.name);
+  // Skip the availability check when the form name is the session baseline name
+  // (no rename in this session) or already matches the current connection name
+  // (e.g. a failed save renamed it upstream). A background refresh can change
+  // initialFormData.name while the form keeps its opening value, so comparing
+  // against the baseline avoids checking a name the user never changed.
+  const isKeepingExistingName =
+    isEditing &&
+    (formData.name === baselineFormData.name || formData.name === initialFormData.name);
   const [nameAvailability, nameAvailabilityLoaded, nameAvailabilityError] =
     useConnectionNameAvailability(
       selectedNamespace,
       formData.name,
-      isOpen && hasSelectedConnectionType && isNameValid,
+      isOpen && hasSelectedConnectionType && isNameValid && !isKeepingExistingName,
+      !isEditing,
     );
-  const nameConflicts = nameAvailability?.conflicts_with ?? [];
+  const nameConflicts = isKeepingExistingName ? [] : (nameAvailability?.conflicts_with ?? []);
   const hasNameConflict = nameConflicts.length > 0;
-  const hasResolvedNameAvailability = nameAvailabilityLoaded || Boolean(nameAvailabilityError);
+  const nameConflictMessage = hasNameConflict
+    ? getConnectionNameConflictMessage(nameConflicts)
+    : undefined;
+  const hasResolvedNameAvailability =
+    isKeepingExistingName || nameAvailabilityLoaded || Boolean(nameAvailabilityError);
   const notification = useNotification();
   const selectedNamespaceDisplayName = availableNamespaces.find(
     (item) => item.name === selectedNamespace,
@@ -1081,18 +1160,24 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     () => getConnectionTypeDefaults(selectedConnectionType),
     [selectedConnectionType],
   );
+  // Derive the baseline rows from the session baseline (baselineFormData), not the
+  // live initialFormData: a background refresh can replace the connection's
+  // properties while the wizard is open, and that must not look like a user edit.
   const baselinePropertyRows = React.useMemo(
-    () => createPropertyRows(initialFormData.properties),
-    [initialFormData],
+    () => createPropertyRows(baselineFormData.properties),
+    [baselineFormData],
   );
   const hasMissingCredentialDefaults = Object.keys(defaultCredentials).some(
     (name) => !(name in formData.credentials.properties),
   );
-  const projectLoadError = isNamespaceSelectable
-    ? (namespacesError ?? availableNamespacesError)
-    : availableNamespacesError;
+  const projectLoadError =
+    !isEditing && isNamespaceSelectable
+      ? (namespacesError ?? availableNamespacesError)
+      : availableNamespacesError;
   const hasNamespacesReady =
-    (!isNamespaceSelectable || namespacesLoaded) && availableNamespacesLoaded && !projectLoadError;
+    (isEditing || !isNamespaceSelectable || namespacesLoaded) &&
+    availableNamespacesLoaded &&
+    !projectLoadError;
   const hasValidDetails =
     hasSelectedConnectionType &&
     hasNamespacesReady &&
@@ -1119,27 +1204,31 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     (!hasSingleConnectionType || hasSelectedConnectionType) &&
     (!needsInitialValidationData || hasNamespacesReady || Boolean(projectLoadError)) &&
     (!hasSelectedConnectionType || !isNameValid || hasResolvedNameAvailability);
-  const calculatedStartIndex = hasValidConfiguration
-    ? 4
-    : hasValidDetailsWithProperties
-      ? 3
-      : hasSelectedConnectionType
-        ? 2
+  const calculatedStartIndex = isEditing
+    ? 2
+    : hasValidConfiguration
+      ? 4
+      : hasValidDetailsWithProperties
+        ? 3
+        : hasSelectedConnectionType
+          ? 2
+          : 1;
+  const unavailableEditConnectionTypeId =
+    isEditing && hasConnectionTypesReady && !selectedConnectionType
+      ? formData.data_connection_type_id
+      : undefined;
+  const startIndex = isEditing
+    ? 2
+    : hasResolvedSessionStartIndex
+      ? sessionStartIndex
+      : canResolveStartIndex
+        ? calculatedStartIndex
         : 1;
-  const startIndex = hasResolvedSessionStartIndex
-    ? sessionStartIndex
-    : canResolveStartIndex
-      ? calculatedStartIndex
-      : 1;
   const isFormDirty =
     selectedNamespace !== namespace ||
     !isConnectionFormDataEqual(formData, baselineFormData) ||
-    propertyRows.length !== baselinePropertyRows.length ||
-    propertyRows.some(
-      (row, index) =>
-        row.key !== baselinePropertyRows[index]?.key ||
-        row.value !== baselinePropertyRows[index]?.value,
-    );
+    !arePropertyRowsEqual(propertyRows, baselinePropertyRows);
+  const hasFormChanges = !isEditing || isFormDirty || resendFieldsRef.current.size > 0;
 
   const invalidateVerification = React.useCallback(() => {
     verificationRequestRef.current += 1;
@@ -1164,13 +1253,15 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       setActiveStepIndex(1);
       lastTrackedConnectionTypeIdRef.current = undefined;
       hasNotifiedNameAvailabilityFailureRef.current = false;
+      hasNotifiedConnectionTypesFailureRef.current = false;
+      resendFieldsRef.current = new Set();
     } else if (!isOpen && wasOpenRef.current) {
       openSessionRef.current += 1;
       setIsOpenSessionReady(false);
       setHasResolvedSessionStartIndex(false);
       setSessionStartIndex(1);
       setActiveStepIndex(1);
-      setIsCreating(false);
+      setIsSubmitting(false);
     }
     wasOpenRef.current = isOpen;
   }, [initialFormData, isOpen, namespace]);
@@ -1182,7 +1273,13 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     [],
   );
   React.useEffect(() => {
-    if (isOpen && isOpenSessionReady && hasSelectedConnectionType && hasMissingCredentialDefaults) {
+    if (
+      isOpen &&
+      !isEditing &&
+      isOpenSessionReady &&
+      hasSelectedConnectionType &&
+      hasMissingCredentialDefaults
+    ) {
       const formDataWithDefaults = (current: CreateConnectionFormData) => ({
         ...current,
         credentials: {
@@ -1197,11 +1294,12 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     defaultCredentials,
     hasMissingCredentialDefaults,
     hasSelectedConnectionType,
+    isEditing,
     isOpen,
     isOpenSessionReady,
   ]);
   React.useEffect(() => {
-    if (isOpen && hasSingleConnectionType && !hasSelectedConnectionType) {
+    if (isOpen && !isEditing && hasSingleConnectionType && !hasSelectedConnectionType) {
       const autoSelectedConnectionType = connectionTypes[0];
       const defaultsForType = getConnectionTypeDefaults(autoSelectedConnectionType);
       const formDataWithAutoSelection = (current: CreateConnectionFormData) => ({
@@ -1219,6 +1317,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     hasSelectedConnectionType,
     hasSingleConnectionType,
     invalidateVerification,
+    isEditing,
     isOpen,
   ]);
   React.useEffect(() => {
@@ -1235,6 +1334,18 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       setIsDiscardModalOpen(false);
     }
   }, [invalidateVerification, isOpen]);
+  React.useEffect(() => {
+    if (
+      !isOpen ||
+      !isEditing ||
+      !connectionTypesError ||
+      hasNotifiedConnectionTypesFailureRef.current
+    ) {
+      return;
+    }
+    hasNotifiedConnectionTypesFailureRef.current = true;
+    notification.error('Unable to load connection types', connectionTypesError.message);
+  }, [connectionTypesError, isEditing, isOpen, notification]);
   React.useEffect(() => {
     if (!isOpen || !nameAvailabilityError || hasNotifiedNameAvailabilityFailureRef.current) {
       return;
@@ -1284,7 +1395,13 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     setFormData((current) => ({
       ...current,
       name,
-      credentials: { ...current.credentials, secret: name },
+      // The credentials secret is created with the connection name when a
+      // connection is created. Renaming a connection does not rename the
+      // referenced secret, so keep the existing reference while editing.
+      credentials: {
+        ...current.credentials,
+        secret: isEditing ? current.credentials.secret : name,
+      },
     }));
   };
   const handleDescriptionChange = (description: string) => {
@@ -1412,7 +1529,8 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     setHasResolvedSessionStartIndex(false);
     setSessionStartIndex(1);
     setSelectedNamespace(namespace);
-    setIsCreating(false);
+    setIsSubmitting(false);
+    resendFieldsRef.current = new Set();
     invalidateVerification();
     setPropertyRows(initialPropertyRows);
     setTouchedProperties(new Set());
@@ -1420,31 +1538,33 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   }, [invalidateVerification, namespace, initialFormData]);
   const handleClose = React.useCallback(
     (cancelMethod: DataConnectHubCancelMethod) => {
-      if (!isCreating) {
-        const tagCount = Object.keys(formData.properties).length;
-        fireDataConnectHubTrackEvent(trackEvent, {
-          eventName: DATA_CONNECT_HUB_EVENT_NAMES.createCanceled,
-          properties: {
-            cancelMethod,
-            abandonStep: getCreateConnectionAbandonStep(activeStepIndex),
-            project: selectedNamespace,
-            connectionTypeProvider: selectedConnectionType
-              ? getConnectionTypeProvider(selectedConnectionType)
-              : undefined,
-          },
-        });
-        fireDataConnectHubTrackEvent(trackEvent, {
-          eventName: DATA_CONNECT_HUB_EVENT_NAMES.connectionCreated,
-          properties: {
-            outcome: TrackingOutcome.cancel,
-            connectionTypeProvider: selectedConnectionType
-              ? getConnectionTypeProvider(selectedConnectionType)
-              : undefined,
-            hasTags: tagCount > 0,
-            tagCount,
-            project: selectedNamespace,
-          },
-        });
+      if (!isSubmitting) {
+        if (!isEditing) {
+          const tagCount = Object.keys(formData.properties).length;
+          fireDataConnectHubTrackEvent(trackEvent, {
+            eventName: DATA_CONNECT_HUB_EVENT_NAMES.createCanceled,
+            properties: {
+              cancelMethod,
+              abandonStep: getCreateConnectionAbandonStep(activeStepIndex),
+              project: selectedNamespace,
+              connectionTypeProvider: selectedConnectionType
+                ? getConnectionTypeProvider(selectedConnectionType)
+                : undefined,
+            },
+          });
+          fireDataConnectHubTrackEvent(trackEvent, {
+            eventName: DATA_CONNECT_HUB_EVENT_NAMES.connectionCreated,
+            properties: {
+              outcome: TrackingOutcome.cancel,
+              connectionTypeProvider: selectedConnectionType
+                ? getConnectionTypeProvider(selectedConnectionType)
+                : undefined,
+              hasTags: tagCount > 0,
+              tagCount,
+              project: selectedNamespace,
+            },
+          });
+        }
         resetForm();
         onClose('cancelled');
       }
@@ -1452,7 +1572,8 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     [
       activeStepIndex,
       formData.properties,
-      isCreating,
+      isSubmitting,
+      isEditing,
       onClose,
       resetForm,
       selectedConnectionType,
@@ -1462,7 +1583,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
   );
   const requestClose = React.useCallback(
     (cancelMethod: DataConnectHubCancelMethod) => {
-      if (!isCreating) {
+      if (!isSubmitting) {
         if (!isFormDirty) {
           handleClose(cancelMethod);
           return;
@@ -1471,7 +1592,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
         setDiscardModalCancelMethod(cancelMethod);
       }
     },
-    [handleClose, isCreating, isFormDirty],
+    [handleClose, isSubmitting, isFormDirty],
   );
   const handleTearsheetEscape = React.useCallback(() => {
     if (!isDiscardModalOpen) {
@@ -1483,12 +1604,96 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
     handleClose(discardModalCancelMethod);
   }, [handleClose, discardModalCancelMethod]);
 
-  const handleCreate = React.useCallback(async () => {
+  const handleSubmit = React.useCallback(async () => {
     if (!hasValidConfiguration) {
       return;
     }
 
     const creationOpenSession = openSessionRef.current;
+
+    if (isEditing) {
+      if (!onUpdate || !connectionId) {
+        resetForm();
+        onClose('updated');
+        return;
+      }
+      setIsSubmitting(true);
+      const submittedFields = new Set<keyof UpdateConnectionRequest>();
+      const shouldResend = (field: keyof UpdateConnectionRequest) =>
+        resendFieldsRef.current.has(field);
+      try {
+        const updateRequest: UpdateConnectionRequest = {};
+        if (shouldResend('name') || formData.name !== baselineFormData.name) {
+          updateRequest.name = formData.name;
+          submittedFields.add('name');
+        }
+        if (
+          shouldResend('description') ||
+          (formData.description ?? null) !== (baselineFormData.description ?? null)
+        ) {
+          updateRequest.description = formData.description ?? null;
+          submittedFields.add('description');
+        }
+        if (
+          shouldResend('properties') ||
+          !arePropertyValuesEqual(formData.properties, baselineFormData.properties)
+        ) {
+          updateRequest.properties = formData.properties;
+          submittedFields.add('properties');
+        }
+        if (
+          shouldResend('credentials') ||
+          !arePropertyValuesEqual(
+            formData.credentials.properties,
+            baselineFormData.credentials.properties,
+          )
+        ) {
+          updateRequest.credentials = normalizeCredentialProperties(
+            selectedConnectionType,
+            formData.credentials.properties,
+          );
+          submittedFields.add('credentials');
+        }
+        const updatedConnection = await onUpdate(updateRequest, selectedNamespace, connectionId);
+        if (openSessionRef.current !== creationOpenSession) {
+          return;
+        }
+        resendFieldsRef.current = new Set();
+        const connectionName = updatedConnection?.resource.name ?? formData.name;
+        notification.success(
+          'Connection updated',
+          `"${connectionName}" was updated.`,
+          isEmbedded || !updatedConnection
+            ? undefined
+            : {
+                linkLabel: 'View connection details',
+                linkUrl: connectionDetailsRoute(updatedConnection.metadata.id, selectedNamespace),
+              },
+        );
+        resetForm();
+        onClose('updated');
+      } catch (error) {
+        if (openSessionRef.current !== creationOpenSession) {
+          return;
+        }
+        if (submittedFields.size > 0) {
+          // The backend may have committed some fields before returning an
+          // error, and rollback is best effort. Resend the fields from the
+          // failed submission on retry so the UI cannot report success over
+          // uncertain persisted state.
+          resendFieldsRef.current = submittedFields;
+        }
+        notification.error(
+          'Unable to update connection',
+          error instanceof Error ? error.message : 'Unable to update connection',
+        );
+      } finally {
+        if (openSessionRef.current === creationOpenSession) {
+          setIsSubmitting(false);
+        }
+      }
+      return;
+    }
 
     if (!onCreate) {
       fireDataConnectHubTrackEvent(trackEvent, {
@@ -1509,7 +1714,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       return;
     }
 
-    setIsCreating(true);
+    setIsSubmitting(true);
     try {
       const createdConnection = await onCreate(
         {
@@ -1552,7 +1757,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
             projectName
           ) : projectHomePath ? (
             <Button
-              component={(props) => <Link {...props} to={projectHomePath} />}
+              component={(linkProps) => <Link {...linkProps} to={projectHomePath} />}
               variant="link"
               isInline
             >
@@ -1595,16 +1800,20 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
       notification.error('Unable to create connection', creationError.message);
     } finally {
       if (openSessionRef.current === creationOpenSession) {
-        setIsCreating(false);
+        setIsSubmitting(false);
       }
     }
   }, [
+    baselineFormData,
+    connectionId,
     formData,
     hasValidConfiguration,
+    isEditing,
     isEmbedded,
     notification,
     onClose,
     onCreate,
+    onUpdate,
     resetForm,
     selectedConnectionType,
     selectedNamespace,
@@ -1630,8 +1839,12 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
           onClose={() => requestClose('close_x')}
           header={
             <WizardHeader
-              title="Create connection"
-              description="Configure a connection to an external resource."
+              title={isEditing ? 'Edit connection' : 'Create connection'}
+              description={
+                isEditing
+                  ? 'Update your connection configuration.'
+                  : 'Configure a connection to an external resource.'
+              }
               titleId="create-connection-wizard-title"
               onClose={() => requestClose('close_x')}
               closeButtonAriaLabel="Close wizard"
@@ -1639,19 +1852,22 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
           }
           footer={
             <CreateConnectionWizardFooter
-              onCreate={handleCreate}
+              onSubmit={handleSubmit}
               onCancel={() => requestClose('cancel_button')}
-              isCreating={isCreating}
+              isSubmitting={isSubmitting}
               hasSelectedConnectionType={hasSelectedConnectionType}
               hasValidDetails={hasValidDetailsWithProperties}
               hasValidConfiguration={hasValidConfiguration}
+              hasChanges={hasFormChanges}
+              submitLabel={isEditing ? 'Save' : 'Create connection'}
+              submitTestId={isEditing ? 'save-connection-submit' : 'create-connection-submit'}
             />
           }
         >
           <WizardStep
             name="Connection type"
             id="connection-type-step"
-            isHidden={hasSingleConnectionType && hasSelectedConnectionType}
+            isHidden={isEditing || (hasSingleConnectionType && hasSelectedConnectionType)}
           >
             <ConnectionTypeStep
               connectionTypes={connectionTypes}
@@ -1666,7 +1882,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
           <WizardStep
             name="Connection details"
             id="connection-details-step"
-            isDisabled={!hasSelectedConnectionType}
+            isDisabled={!hasSelectedConnectionType && !unavailableEditConnectionTypeId}
           >
             <ConnectionDetailsStep
               namespaces={availableNamespaces}
@@ -1679,8 +1895,10 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = ({
               touchedProperties={touchedProperties}
               namespacesLoaded={hasNamespacesReady}
               namespacesError={projectLoadError}
-              isNamespaceSelectable={isNamespaceSelectable}
+              isNamespaceSelectable={isEditing ? false : isNamespaceSelectable}
+              nameConflictMessage={nameConflictMessage}
               connectionTypeWarning={connectionTypeWarning}
+              unavailableConnectionTypeId={unavailableEditConnectionTypeId}
               onNamespaceChange={handleNamespaceChange}
               onConnectionNameChange={handleConnectionNameChange}
               onDescriptionChange={handleDescriptionChange}

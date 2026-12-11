@@ -57,19 +57,24 @@ type GatewayHostResolver interface {
 }
 
 type GatewayResolverConfig struct {
-	ServiceName     string
-	ServicePort     int
-	Namespace       string
-	PathPrefix      string
-	TLSEnabled      bool
-	AuthTokenHeader string
-	AuthTokenPrefix string
-	RootCAs         *x509.CertPool
+	ServiceName string
+	ServicePort int
+	Namespace   string
+	PathPrefix  string
+	TLSEnabled  bool
+	// DevOverrideURL takes precedence over Kubernetes service discovery for
+	// local development. Production configuration rejects this override.
+	DevOverrideURL     string
+	InsecureSkipVerify bool
+	AuthTokenHeader    string
+	AuthTokenPrefix    string
+	RootCAs            *x509.CertPool
 	// RootCAPool provides immutable, atomically published pools for new TLS
 	// connections when the installation router CA can rotate.
-	RootCAPool  func() *x509.CertPool
-	HTTPClient  *http.Client
-	DialContext func(context.Context, string, string) (net.Conn, error)
+	RootCAPool    func() *x509.CertPool
+	HTTPClient    *http.Client
+	DialContext   func(context.Context, string, string) (net.Conn, error)
+	WrapTransport func(http.RoundTripper) http.RoundTripper
 }
 
 type HTTPGatewayHostResolver struct {
@@ -96,20 +101,27 @@ func NewHTTPGatewayHostResolver(cfg GatewayResolverConfig) *HTTPGatewayHostResol
 	if pathPrefix == "" {
 		pathPrefix = defaultMaaSBFFPathPrefix
 	}
-	scheme := "http"
-	if cfg.TLSEnabled {
-		scheme = "https"
-	}
+	baseURL := strings.TrimRight(strings.TrimSpace(cfg.DevOverrideURL), "/")
+	if baseURL == "" {
+		scheme := "http"
+		if cfg.TLSEnabled {
+			scheme = "https"
+		}
 
-	baseURL := (&url.URL{
-		Scheme: scheme,
-		Host:   net.JoinHostPort(fmt.Sprintf("%s.%s.svc.cluster.local", serviceName, namespace), strconv.Itoa(servicePort)),
-		Path:   pathPrefix,
-	}).String()
+		baseURL = (&url.URL{
+			Scheme: scheme,
+			Host:   net.JoinHostPort(fmt.Sprintf("%s.%s.svc.cluster.local", serviceName, namespace), strconv.Itoa(servicePort)),
+			Path:   pathPrefix,
+		}).String()
+	}
 
 	client := cfg.HTTPClient
 	if client == nil {
-		tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: cfg.RootCAs}
+		tlsConfig := &tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			RootCAs:            cfg.RootCAs,
+			InsecureSkipVerify: cfg.InsecureSkipVerify, // #nosec G402 -- validated as development-only by EnvConfig.
+		}
 		baseDialContext := cfg.DialContext
 		if baseDialContext == nil {
 			baseDialContext = (&net.Dialer{}).DialContext
@@ -121,9 +133,13 @@ func NewHTTPGatewayHostResolver(cfg GatewayResolverConfig) *HTTPGatewayHostResol
 		if cfg.RootCAPool != nil {
 			transport.DialTLSContext = dynamicTLSDialContext(baseDialContext, tlsConfig, cfg.RootCAPool)
 		}
+		var roundTripper http.RoundTripper = transport
+		if cfg.WrapTransport != nil {
+			roundTripper = cfg.WrapTransport(roundTripper)
+		}
 		client = &http.Client{
 			Timeout:   10 * time.Second,
-			Transport: transport,
+			Transport: roundTripper,
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
