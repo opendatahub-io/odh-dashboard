@@ -71,7 +71,8 @@ export const useModelDeploymentNotification = (
           // Kueue can reject the workload while the deployment itself remains Pending.
           if (
             kueueAlertsEnabled &&
-            currentStatus.kueueStatus?.status === KueueWorkloadStatus.Failed
+            (currentStatus.kueueStatus?.status === KueueWorkloadStatus.Failed ||
+              currentStatus.kueueStatus?.status === KueueWorkloadStatus.Inadmissible)
           ) {
             notifyKueueDeploymentStatus(
               deployment.model,

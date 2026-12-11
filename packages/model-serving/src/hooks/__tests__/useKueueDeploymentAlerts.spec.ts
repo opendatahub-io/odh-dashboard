@@ -9,6 +9,7 @@ import {
   KueueWorkloadStatus,
   type KueueWorkloadStatusWithMessage,
 } from '@odh-dashboard/k8s-core/kueue/types';
+import { getKueueWorkloadStatusWithMessage } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import type { Deployment } from '../../../extension-points';
 import { ModelDeploymentState } from '../../shared';
 import { mockInferenceServiceK8sResource } from '../../__mocks__/mockInferenceServiceK8sResource';
@@ -69,7 +70,7 @@ describe('useKueueDeploymentAlerts', () => {
     [
       KueueWorkloadStatus.Failed,
       'Model deployment failed',
-      'The myModel model deployment failed. Requested resources (8 GPUs) exceed queue quota (4 GPUs).',
+      'The myModel model deployment failed because its requested resources (8 GPUs) exceeded the maximum queue quota (4 GPUs).',
       ['redeploy', 'details'],
     ],
   ] as const)(
@@ -97,7 +98,11 @@ describe('useKueueDeploymentAlerts', () => {
       }
       actions.forEach((action, index) => {
         notify.mock.calls[0][2][index].onClick();
-        expect(navigate).toHaveBeenLastCalledWith(expect.stringContaining(`modelAction=${action}`));
+        expect(navigate).toHaveBeenLastCalledWith(
+          action === 'details'
+            ? `/ai-hub/models/deployments/${model.model.metadata.namespace}`
+            : expect.stringContaining('modelAction=redeploy'),
+        );
       });
     },
   );
@@ -159,5 +164,87 @@ describe('useKueueDeploymentAlerts', () => {
       true,
     );
     expect(error).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    ['Pending', 'podset request (8) > maximum capacity (4)', true],
+    ['Inadmissible', 'ClusterQueue does not exist', true],
+    ['Pending', 'insufficient unused quota for nvidia.com/gpu', false],
+  ] as const)('should handle raw quota condition %s: %s', (reason, message, shouldNotify) => {
+    const info = getKueueWorkloadStatusWithMessage({
+      apiVersion: 'kueue.x-k8s.io/v1beta2',
+      kind: 'Workload',
+      metadata: { name: 'model-workload', namespace: model.model.metadata.namespace },
+      spec: {
+        queueName: 'test-queue',
+        podSets: [{ name: 'main', count: 1, template: { metadata: {}, spec: { containers: [] } } }],
+      },
+      status: {
+        conditions: [
+          {
+            type: 'QuotaReserved',
+            status: 'False',
+            reason,
+            message,
+            lastTransitionTime: '2026-12-11T10:00:00Z',
+          },
+        ],
+      },
+    });
+    expect(info.status).toBe(
+      shouldNotify ? KueueWorkloadStatus.Inadmissible : KueueWorkloadStatus.Queued,
+    );
+    const hook = testHook(useKueueDeploymentAlerts)([model], true);
+    hook.rerender([withStatus(model, info)], true);
+    hook.rerender([withStatus(model, info)], true);
+    expect(error).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledTimes(shouldNotify ? 1 : 0);
+    if (shouldNotify) {
+      expect(warning.mock.calls[0].slice(0, 2)).toEqual([
+        'Model deployment is inadmissible',
+        `The myModel model deployment is inadmissible. ${message}`,
+      ]);
+      warning.mock.calls[0][2][0].onClick();
+      expect(navigate).toHaveBeenLastCalledWith(
+        `/ai-hub/models/deployments/${model.model.metadata.namespace}`,
+      );
+    }
+  });
+  it.each([KueueWorkloadStatus.Failed, KueueWorkloadStatus.Inadmissible])(
+    'should format raw GPU quota reasons for %s and preserve other reasons',
+    (status) => {
+      const prefix = `The myModel model deployment ${
+        status === KueueWorkloadStatus.Failed ? 'failed' : 'is inadmissible'
+      }`;
+      const message =
+        "couldn't assign flavors to pod set main: insufficient quota for nvidia.com/gpu in flavor default, previously considered podsets requests (0) + current podset request (12) > maximum capacity (6)";
+      const hook = testHook(useKueueDeploymentAlerts)([model], true);
+      const notify = status === KueueWorkloadStatus.Failed ? error : warning;
+      hook.rerender([withStatus(model, { status, message, timestamp: 'T1' })], true);
+      expect(notify.mock.calls[0][1]).toBe(
+        `${prefix} because its requested resources (12 GPUs) ${
+          status === KueueWorkloadStatus.Failed ? 'exceeded' : 'exceed'
+        } the maximum queue quota (6 GPUs).`,
+      );
+      const otherReason = message.replace('requests (0)', 'requests (2)');
+      hook.rerender([withStatus(model, { status, message: otherReason, timestamp: 'T2' })], true);
+      expect(notify.mock.calls[1][1]).toBe(`${prefix}. ${otherReason}`);
+      hook.rerender([withStatus(model, { status, timestamp: 'T3' })], true);
+      expect(notify.mock.calls[2][1]).toBe(`${prefix}. View details for more information.`);
+    },
+  );
+  it('should format CPU and memory capacity reasons without dropping unknown reasons', () => {
+    const message =
+      "couldn't assign flavors to pod set main: insufficient quota for cpu in flavor manual-lifecycle-flavor, previously considered podsets requests (0) + current podset request (2110m) > maximum capacity (0), insufficient quota for memory in flavor manual-lifecycle-flavor, previously considered podsets requests (0) + current podset request (4175Mi) > maximum capacity (0)";
+    const info = { status: KueueWorkloadStatus.Inadmissible, message, timestamp: 'T1' };
+    const hook = testHook(useKueueDeploymentAlerts)([model], true);
+    hook.rerender([withStatus(model, info)], true);
+    expect(warning.mock.calls[0][1]).toBe(
+      'The myModel model deployment is inadmissible because its requested resources (2110m CPU, 4175Mi memory) exceed the maximum queue quota (0 CPU, 0 memory).',
+    );
+    const unknown = `${message}, another scheduling restriction`;
+    hook.rerender([withStatus(model, { ...info, message: unknown, timestamp: 'T2' })], true);
+    expect(warning.mock.calls[1][1]).toBe(
+      `The myModel model deployment is inadmissible. ${unknown}`,
+    );
   });
 });

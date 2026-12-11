@@ -12,7 +12,6 @@ import {
 } from '@odh-dashboard/k8s-core/kueue/types';
 import { ProjectsContext, useNotification } from '@odh-dashboard/ui-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import { getModelDeploymentKueueDetailMessage } from '@odh-dashboard/k8s-core/kueue/messageUtils';
 import type { Deployment } from '../../extension-points';
 
 export const MODEL_NOTIFICATION_ACTION_PARAM = 'modelAction';
@@ -74,11 +73,39 @@ const getModelPreemptionToastBody = (name: string, timestamp?: string): string =
 };
 
 const getModelFailureToastBody = (name: string, info: KueueWorkloadStatusWithMessage): string => {
-  if (!info.message?.trim()) {
-    return `The ${name} model deployment failed. View details for more information.`;
+  const inadmissible = info.status === KueueWorkloadStatus.Inadmissible;
+  const summary = `The ${name} model deployment ${inadmissible ? 'is inadmissible' : 'failed'}`;
+  const message = info.message?.trim();
+  if (!message) {
+    return `${summary}. View details for more information.`;
   }
-  const reason = getModelDeploymentKueueDetailMessage(info);
-  return `The ${name} model deployment failed. ${reason}`;
+  const quota =
+    /^Requested resources \(([^()\r\n]+)\) exceed (?:the maximum )?queue quota \(([^()\r\n]+)\)\.?$/i.exec(
+      message,
+    );
+  // Format only complete capacity messages; preserve unfamiliar or combined-pod-set reasons.
+  const capacityMessage = /^couldn't assign flavors to pod set [^:]+: (.+)$/.exec(message);
+  const capacities = capacityMessage?.[1]
+    .split(/, (?=insufficient quota for )/)
+    .map((part) =>
+      /^insufficient quota for (cpu|memory|nvidia\.com\/gpu|amd\.com\/gpu) in flavor [^,]+, previously considered podsets requests \(0\) \+ current podset request \(([^()\s]+)\) > maximum capacity \(([^()\s]+)\)\.?$/.exec(
+        part,
+      ),
+    );
+  const resourceLabel = (resource: string) => {
+    if (resource === 'cpu') return 'CPU';
+    if (resource === 'memory') return 'memory';
+    return 'GPUs';
+  };
+  const parsed = capacities?.every((capacity) => capacity !== null) ? capacities : undefined;
+  const requested = quota?.[1] ?? parsed?.map((c) => `${c[2]} ${resourceLabel(c[1])}`).join(', ');
+  const maximum = quota?.[2] ?? parsed?.map((c) => `${c[3]} ${resourceLabel(c[1])}`).join(', ');
+  if (requested && maximum) {
+    return `${summary} because its requested resources (${requested}) ${
+      inadmissible ? 'exceed' : 'exceeded'
+    } the maximum queue quota (${maximum}).`;
+  }
+  return `${summary}. ${message}`;
 };
 
 export const notifyKueueDeploymentStatus = (
@@ -89,7 +116,10 @@ export const notifyKueueDeploymentStatus = (
 ): void => {
   if (!info || !isK8sDSGResource(model)) return;
 
-  const shouldTrack = Boolean(info.timestamp) || info.status === KueueWorkloadStatus.Failed;
+  const shouldTrack =
+    Boolean(info.timestamp) ||
+    info.status === KueueWorkloadStatus.Failed ||
+    info.status === KueueWorkloadStatus.Inadmissible;
   const eventKey = shouldTrack ? getEventKey(model, info) : undefined;
   if (eventKey && alertedKueueEvents.has(eventKey)) return;
 
@@ -97,12 +127,22 @@ export const notifyKueueDeploymentStatus = (
   const displayName = getDisplayNameFromK8sResource(model);
   const open = (action: ModelNotificationAction) =>
     navigate(getModelDeploymentNotificationRoute(namespace, uid, action));
-  const viewDetails = { title: 'View details', onClick: () => open('details') };
+  const viewDetails = {
+    title: 'View details',
+    onClick: () => navigate(`/ai-hub/models/deployments/${namespace}`),
+  };
 
   if (info.status === KueueWorkloadStatus.Preempted) {
     notification.warning(
       'Model deployment preempted',
       getModelPreemptionToastBody(displayName, info.timestamp),
+      [viewDetails],
+    );
+    if (eventKey) recordAlertedEvent(eventKey);
+  } else if (info.status === KueueWorkloadStatus.Inadmissible) {
+    notification.warning(
+      'Model deployment is inadmissible',
+      getModelFailureToastBody(displayName, info),
       [viewDetails],
     );
     if (eventKey) recordAlertedEvent(eventKey);
