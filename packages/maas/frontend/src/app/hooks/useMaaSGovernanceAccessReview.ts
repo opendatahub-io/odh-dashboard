@@ -1,0 +1,101 @@
+import * as React from 'react';
+import { checkAccess as k8sCheckAccess } from '@odh-dashboard/k8s-core/api/accessReview';
+import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
+import { DeploymentMode, ModularArchContext } from 'mod-arch-core';
+
+/**
+ * MaaS governance access review with fail-closed semantics.
+ *
+ * - Standalone: no host SelfSubjectAccessReview service; BFF owns auth. Allow mutations
+ *   (BFF + operator enforce). Keeps UI usable without pretending to gate.
+ * - Federated: call k8s SSAR with failureMode: 'reject' so request errors and
+ *   missing status.allowed deny rather than allow (host wrapper defaults to allow).
+ *
+ * Coalesces concurrent checks for the same {group,resource,name,namespace,verb} to
+ * avoid 160 calls on Expand all when models share subscriptions/policies.
+ */
+const pendingChecks = new Map<string, Promise<boolean>>();
+
+const cacheKey = (attrs: Required<AccessReviewResourceAttributes>): string =>
+  `${attrs.group}|${attrs.resource}|${attrs.subresource}|${attrs.verb}|${attrs.namespace}|${attrs.name}`;
+
+export const useMaaSGovernanceAccessReview = (
+  resourceAttributes: AccessReviewResourceAttributes,
+  shouldRunCheck = true,
+): [boolean, boolean] => {
+  const modularArch = React.useContext(ModularArchContext);
+  const isStandalone = modularArch?.config.deploymentMode === DeploymentMode.Standalone;
+
+  const {
+    group = '',
+    resource = '',
+    subresource = '',
+    verb,
+    name = '',
+    namespace = '',
+  } = resourceAttributes;
+
+  const attrs: Required<AccessReviewResourceAttributes> = React.useMemo(
+    () => ({
+      group,
+      resource,
+      subresource,
+      verb,
+      name,
+      namespace,
+    }),
+    [group, resource, subresource, verb, name, namespace],
+  );
+
+  const requestKey = React.useMemo(() => cacheKey(attrs), [attrs]);
+
+  const [result, setResult] = React.useState<{ key: string; allowed: boolean }>();
+
+  React.useEffect(() => {
+    if (!shouldRunCheck) {
+      return undefined;
+    }
+    if (isStandalone) {
+      setResult({ key: requestKey, allowed: true });
+      return undefined;
+    }
+
+    let active = true;
+
+    const doCheck = async () => {
+      let allowed = false;
+      try {
+        const cached = pendingChecks.get(requestKey);
+        const checkPromise =
+          cached ??
+          k8sCheckAccess(attrs, { failureMode: 'reject' }).finally(() => {
+            pendingChecks.delete(requestKey);
+          });
+
+        if (!cached) {
+          pendingChecks.set(requestKey, checkPromise);
+        }
+
+        allowed = (await checkPromise) === true;
+      } catch {
+        allowed = false;
+      }
+      if (active) {
+        setResult({ key: requestKey, allowed });
+      }
+    };
+
+    void doCheck();
+    return () => {
+      active = false;
+    };
+  }, [shouldRunCheck, isStandalone, requestKey, attrs]);
+
+  if (!shouldRunCheck) {
+    return [false, false];
+  }
+  if (isStandalone) {
+    return [true, true];
+  }
+  return result?.key === requestKey ? [result.allowed, true] : [false, false];
+};

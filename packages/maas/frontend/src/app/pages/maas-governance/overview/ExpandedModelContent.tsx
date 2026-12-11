@@ -31,7 +31,7 @@ import { ActionsColumn } from '@patternfly/react-table';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
-import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
+import { useMaaSGovernanceAccessReview } from '~/app/hooks/useMaaSGovernanceAccessReview';
 import {
   ModelOverviewSubscription,
   ModelOverviewPolicy,
@@ -128,7 +128,7 @@ const EntryActions: React.FC<EntryActionsProps> = ({
   onEdit,
   onDelete,
 }) => {
-  const [updateAllowed] = useAccessReview(
+  const [updateAllowed] = useMaaSGovernanceAccessReview(
     {
       group: 'maas.opendatahub.io',
       resource,
@@ -138,7 +138,7 @@ const EntryActions: React.FC<EntryActionsProps> = ({
     },
     shouldRunCheck,
   );
-  const [deleteAllowed] = useAccessReview(
+  const [deleteAllowed] = useMaaSGovernanceAccessReview(
     {
       group: 'maas.opendatahub.io',
       resource,

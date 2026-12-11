@@ -17,8 +17,8 @@ jest.mock('react-router-dom', () => ({
   useNavigate: () => mockNavigate,
 }));
 
-jest.mock('@odh-dashboard/plugin-core/host-api', () => ({
-  useAccessReview: (attributes: { verb: string }, shouldRunCheck = true) => {
+jest.mock('~/app/hooks/useMaaSGovernanceAccessReview', () => ({
+  useMaaSGovernanceAccessReview: (attributes: { verb: string }, shouldRunCheck = true) => {
     mockAccessReview(attributes, shouldRunCheck);
     return [shouldRunCheck && mockAllowedVerbs.has(attributes.verb), true];
   },
