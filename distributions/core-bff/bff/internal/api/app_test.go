@@ -502,8 +502,6 @@ func TestRoutes_OpenShiftRoutesReturn404OnNonOpenShift(t *testing.T) {
 
 	openShiftOnlyPaths := []string{
 		"/api/status/test-ns/allowedUsers",
-		"/api/integrations/nim",
-		"/api/nim-serving/apiKeySecret",
 	}
 
 	for _, path := range openShiftOnlyPaths {
@@ -514,6 +512,60 @@ func TestRoutes_OpenShiftRoutesReturn404OnNonOpenShift(t *testing.T) {
 
 			assert.Equal(t, http.StatusNotFound, resp.StatusCode,
 				"%s should return 404 on non-OpenShift platforms", path)
+		})
+	}
+}
+
+// The Go NIM endpoints were removed (RHAI-140368); NIM is served by the Node
+// backend on RHOAI and is not shipped on xKS. Guard against re-registration on
+// either platform, for every former method and for the /core-bff mounts.
+func TestRoutes_RemovedNIMRoutesReturn404(t *testing.T) {
+	removedRoutes := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, APIPathPrefix + "/integrations/nim"},
+		{http.MethodPost, APIPathPrefix + "/integrations/nim"},
+		{http.MethodDelete, APIPathPrefix + "/integrations/nim"},
+		{http.MethodGet, APIPathPrefix + "/nim-serving/apiKeySecret"},
+		{http.MethodGet, APIPathPrefix + "/nim-serving/nimPullSecret"},
+		{http.MethodGet, APIPathPrefix + "/nim-serving/nimConfig"},
+	}
+
+	for _, platform := range []config.PlatformType{config.PlatformOpenShift, config.PlatformXKS} {
+		t.Run(string(platform), func(t *testing.T) {
+			tmpDir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "index.html"), []byte("<html></html>"), 0600))
+
+			app := newTestApp(func(a *App) {
+				a.config.StaticAssetsDir = tmpDir
+				a.config.PlatformType = platform
+			})
+
+			ts := httptest.NewServer(app.Routes())
+			defer ts.Close()
+
+			for _, route := range removedRoutes {
+				for _, path := range []string{route.path, PathPrefix + route.path} {
+					t.Run(route.method+" "+path, func(t *testing.T) {
+						req, err := http.NewRequest(route.method, ts.URL+path, strings.NewReader("{}"))
+						require.NoError(t, err)
+						req.Header.Set("Content-Type", "application/json")
+
+						resp, err := http.DefaultClient.Do(req)
+						require.NoError(t, err)
+						defer resp.Body.Close()
+
+						assert.Equal(t, http.StatusNotFound, resp.StatusCode,
+							"%s %s should not be served after NIM endpoint removal", route.method, path)
+
+						var body map[string]any
+						require.NoError(t, json.NewDecoder(resp.Body).Decode(&body),
+							"%s %s should return the BFF JSON 404, not the SPA shell", route.method, path)
+						assert.Equal(t, "NOT_FOUND", body["code"])
+					})
+				}
+			}
 		})
 	}
 }

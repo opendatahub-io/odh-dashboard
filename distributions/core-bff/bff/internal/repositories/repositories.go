@@ -21,7 +21,6 @@ type Repositories struct {
 	ConnectionType             *ConnectionTypeRepository
 	AllowedUsers               *AllowedUsersRepository
 	ServingRuntime             *ServingRuntimeRepository
-	NIM                        *NIMRepository
 	NamespaceMutation          *NamespaceMutationRepository
 	Prometheus                 *PrometheusRepository
 	OperatorSubscriptionStatus *OperatorSubscriptionStatusRepository
@@ -89,7 +88,6 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 		ConnectionType:             connectionType,
 		AllowedUsers:               NewAllowedUsersRepository(cfg.SADynClient),
 		ServingRuntime:             servingRuntime,
-		NIM:                        NewNIMRepository(cfg.SADynClient, cfg.SAClientset),
 		NamespaceMutation:          namespaceMutation,
 		Prometheus:                 NewPrometheusRepository(cfg.Prometheus),
 		OperatorSubscriptionStatus: NewOperatorSubscriptionStatusRepository(cfg.SADynClient, cfg.OperatorNamespace),
