@@ -29,3 +29,15 @@ scripts/ci/
 Makefile
 OWNERS
 **/README.md
+
+# Build definitions and tooling the image builds never read, so editing them
+# doesn't invalidate the source layers. The builder reads the Dockerfile and a
+# <Dockerfile>.dockerignore outside the context, so excluding them is safe.
+# dashboard-operator/Dockerfile has its own Dockerfile.dockerignore, which takes
+# precedence over this file for the operator image.
+Dockerfile*
+**/Dockerfile*
+**/*.dockerignore
+.tekton/
+.claude/
+dashboard-operator/
