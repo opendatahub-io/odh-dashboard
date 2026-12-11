@@ -1,16 +1,14 @@
 import { SortableData, checkboxTableColumn } from '@odh-dashboard/ui-core';
-import { getFullArtifactPathLabel } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
-import { FullArtifactPathsAndConfig } from './types';
+import { getCompareArtifactLabel } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
+import { RocArtifactConfig } from './types';
 
-export const rocCurveColumns: SortableData<FullArtifactPathsAndConfig>[] = [
+export const rocCurveColumns: SortableData<RocArtifactConfig>[] = [
   checkboxTableColumn(),
   {
-    label: 'Execution name > Artifact name',
-    field: 'execution-name-artifact-name',
+    label: 'Task > Artifact',
+    field: 'task-artifact',
     sortable: (a, b) =>
-      getFullArtifactPathLabel(a.fullArtifactPath).localeCompare(
-        getFullArtifactPathLabel(b.fullArtifactPath),
-      ),
+      getCompareArtifactLabel(a.artifact).localeCompare(getCompareArtifactLabel(b.artifact)),
   },
   {
     label: 'Run name',

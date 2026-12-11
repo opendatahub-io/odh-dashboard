@@ -142,6 +142,7 @@ const CompareRunsRunList: React.FC = () => {
               error: mlflowExperimentsError,
             }}
             hasRowActions={false}
+            loadModelRegistration={false}
             onRunGroupClick={handleRunGroupClick}
             run={run}
           />

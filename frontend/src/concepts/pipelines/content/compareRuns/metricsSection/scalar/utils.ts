@@ -1,48 +1,45 @@
 import { SortableData } from '@odh-dashboard/ui-core';
-import {
-  getExecutionDisplayName,
-  getArtifactName,
-} from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
-import { RunArtifact } from '#~/concepts/pipelines/apiHooks/mlmd/types';
-import { getMlmdMetadataValue } from '#~/pages/pipelines/global/experiments/executions/utils';
+import { scalarMetricRows } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/metricArtifacts';
+import { CompareRunArtifacts } from '#~/concepts/pipelines/content/compareRuns/metricsSection/types';
+import { getCompareArtifactLabel } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
 import { ScalarTableProps, XParentLabel, ScalarRowData, ScalarTableData } from './types';
 
-export const generateTableStructure = (scalarMetricsArtifacts: RunArtifact[]): ScalarTableProps => {
+export const generateTableStructure = (runs: CompareRunArtifacts[]): ScalarTableProps => {
   const subColumnLabels: string[] = [];
   const columnLabels: XParentLabel[] = [];
-  const dataMap: { [key: string]: ScalarRowData } = {};
+  const dataMap = new Map<string, ScalarRowData>();
 
-  scalarMetricsArtifacts.forEach((runArtifact) => {
-    const runName = runArtifact.run.display_name || '-';
+  runs.forEach((runArtifacts) => {
+    const runName = runArtifacts.run.display_name || '-';
     const startArtifactIndex = subColumnLabels.length;
 
-    runArtifact.executionArtifacts.forEach((executionArtifact) => {
-      executionArtifact.linkedArtifacts.forEach((linkedArtifact) => {
-        const xLabel = `${getExecutionDisplayName(executionArtifact.execution) || '-'} > ${
-          getArtifactName(linkedArtifact) || '-'
-        }`;
-        subColumnLabels.push(xLabel);
+    runArtifacts.artifacts.forEach((compareArtifact) => {
+      subColumnLabels.push(getCompareArtifactLabel(compareArtifact));
+      const columnIndex = subColumnLabels.length - 1;
 
-        const customProperties = linkedArtifact.artifact.getCustomPropertiesMap();
-
-        customProperties.getEntryList().forEach(([key]) => {
-          if (key !== 'display_name') {
-            if (!(key in dataMap)) {
-              dataMap[key] = { row: Array(subColumnLabels.length).fill(''), dataCount: 0 };
-            }
-            dataMap[key].row[subColumnLabels.length - 1] = JSON.stringify(
-              getMlmdMetadataValue(customProperties.get(key)),
-            );
-            dataMap[key].dataCount++;
-          }
-        });
+      scalarMetricRows(compareArtifact.artifact).forEach((metric) => {
+        let rowData = dataMap.get(metric.name);
+        if (!rowData) {
+          rowData = { row: Array(subColumnLabels.length).fill(''), dataCount: 0 };
+          dataMap.set(metric.name, rowData);
+        }
+        rowData.row[columnIndex] = metric.value;
+        rowData.dataCount++;
       });
     });
 
     columnLabels.push({ label: runName, colSpan: subColumnLabels.length - startArtifactIndex });
   });
 
-  // Prepare columns and subColumns
+  const columnCount = subColumnLabels.length;
+  const paddedRows = [...dataMap.entries()].map(([key, entry]): [string, ScalarRowData] => [
+    key,
+    {
+      dataCount: entry.dataCount,
+      row: Array.from({ length: columnCount }, (_, index) => entry.row[index] ?? ''),
+    },
+  ]);
+
   const columns: SortableData<ScalarTableData>[] = [
     {
       label: 'Run name',
@@ -65,8 +62,8 @@ export const generateTableStructure = (scalarMetricsArtifacts: RunArtifact[]): S
 
   const subColumns: SortableData<ScalarTableData>[] = [
     {
-      label: 'Execution name > Artifact name',
-      field: 'execution-name-artifact-name',
+      label: 'Task > Artifact',
+      field: 'task-artifact',
       isStickyColumn: true,
       hasRightBorder: true,
       sortable: false,
@@ -82,14 +79,11 @@ export const generateTableStructure = (scalarMetricsArtifacts: RunArtifact[]): S
     ),
   ];
 
-  // Prepare data rows and sort them
-  const sortedDataList = Object.entries(dataMap).toSorted(
-    (a, b) => b[1].dataCount - a[1].dataCount,
-  );
+  const sortedDataList = paddedRows.toSorted((a, b) => b[1].dataCount - a[1].dataCount);
 
   return {
     columns,
     subColumns,
-    data: sortedDataList.map(([key]) => ({ key, values: dataMap[key].row })),
+    data: sortedDataList.map(([key, entry]) => ({ key, values: entry.row })),
   };
 };

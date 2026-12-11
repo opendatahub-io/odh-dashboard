@@ -128,10 +128,7 @@ class CompareRunsRocCurve extends Contextual<HTMLElement> {
 
   getRocCurveRowByName(name: string) {
     return new RocCurveFilterTableRow(() =>
-      this.find()
-        .find(`[data-label="Execution name > Artifact name"]`)
-        .contains(name)
-        .parents('tr'),
+      this.find().find(`[data-label="Task > Artifact"]`).contains(name).parents('tr'),
     );
   }
 

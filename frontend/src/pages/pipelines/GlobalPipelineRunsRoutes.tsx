@@ -45,6 +45,7 @@ const GlobalPipelineRunsRoutes: React.FC = () => (
           }
           description={pipelineRunsPageDescription}
           getInvalidRedirectPath={pipelineRunsBaseRoute}
+          preserveExecutionRedirect
         />
       }
     >
