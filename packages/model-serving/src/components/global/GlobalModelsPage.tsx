@@ -42,20 +42,28 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
 }) => {
   const availablePlatforms = useExtensions(isModelServingPlatformExtension);
   const globalPageExtensions = useExtensions(isModelServingPlatformGlobalModelsPage);
-  const { projects, loaded: projectsLoaded, preferredProject } = React.useContext(ProjectsContext);
+  const {
+    projects,
+    loaded: projectsLoaded,
+    preferredProject,
+    getProjectDeploymentActions,
+  } = React.useContext(ProjectsContext);
   const { namespace } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
 
   const projectsToShow = React.useMemo(() => {
-    if (preferredProject) {
-      return [preferredProject];
-    }
-    if (namespace) {
-      return projects.filter((project) => project.metadata.name === namespace);
-    }
-    return projects;
-  }, [preferredProject, projects, namespace]);
+    const selected = preferredProject
+      ? [preferredProject]
+      : namespace
+      ? projects.filter((project) => project.metadata.name === namespace)
+      : projects;
+    // A project the caller may select but not view deployments in is not
+    // watched: listing them would fail and put the page into its error state.
+    return selected.filter(
+      (project) => getProjectDeploymentActions?.(project.metadata.name)?.canView !== false,
+    );
+  }, [preferredProject, projects, namespace, getProjectDeploymentActions]);
 
   React.useEffect(() => {
     if (hasDeploymentSubTabs && isExternalDeploymentsPath(location.pathname)) {

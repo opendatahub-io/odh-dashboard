@@ -201,7 +201,7 @@ export {
   projectDisplayNameToNamespace,
 } from './projectUtils';
 export type { GetByName } from './projectUtils';
-export { isK8sStatus, K8sStatusError } from './errorUtils';
+export { isK8sStatus, isK8sStatusError, K8sStatusError } from './errorUtils';
 
 export { uriToModelLocation } from './modelLocationUtils';
 export type { ObjectStorageFields, ModelLocation } from './modelLocationUtils';

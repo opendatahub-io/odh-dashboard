@@ -189,6 +189,13 @@ export type WizardFormData = {
     huggingFaceApiKey: ReturnType<typeof useHuggingFaceApiKeyField>;
     requiresHuggingFaceApiKey: boolean;
     canCreateRoleBindings: boolean;
+    /**
+     * False when the host knows the caller may not set up (new deployment) or
+     * manage (edit) token authentication. When unset (older callers), only an
+     * edit applies the RoleBinding check; a new deployment keeps its default
+     * token whatever canCreateRoleBindings says.
+     */
+    canManageTokenAuth?: boolean;
     validatedConfigurationSelection: ValidatedConfigurationsFieldHook;
     devFeatureFlags?: {
       vLLMDeploymentOnMaaS: boolean;
