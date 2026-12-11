@@ -9,14 +9,11 @@ import {
 import { AWS_BUCKETS } from './s3Buckets';
 import { resolveAutoXS3Endpoint } from './autoXS3';
 import type { AutoragEnvironment } from './autoragEnvironment';
+import { AUTORAG_CANCELLATION_TIMEOUT_MS, AUTORAG_COMPLETION_TIMEOUT_MS } from './autoragTimeouts';
 import { autoragExperimentsPage } from '../pages/autorag/experimentsPage';
 import { autoragConfigurePage } from '../pages/autorag/configurePage';
 import { autoragResultsPage } from '../pages/autorag/resultsPage';
 import type { AutoragTestData } from '../types';
-import {
-  AUTORAG_CANCELLATION_TIMEOUT_MS,
-  AUTORAG_COMPLETION_TIMEOUT_MS,
-} from '../support/timeouts';
 
 const RESOURCES_PATH = 'resources/autorag';
 const DOCUMENT_KEYS_FIELD = 'correct_answer_document_keys';

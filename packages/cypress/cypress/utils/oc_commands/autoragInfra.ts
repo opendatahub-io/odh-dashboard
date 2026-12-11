@@ -82,6 +82,17 @@ const commandOutput = (result: CommandLineResult): string =>
     .trim()
     .slice(0, 500) || 'no output';
 
+const constantTimeStringEqual = (left: string, right: string): boolean => {
+  const comparisonLength = Math.max(left.length, right.length);
+  let difference = left.length ^ right.length;
+
+  for (let index = 0; index < comparisonLength; index += 1) {
+    difference |= (left.charCodeAt(index) || 0) ^ (right.charCodeAt(index) || 0);
+  }
+
+  return difference === 0;
+};
+
 const pgvectorResourceSelector = (owner: string): string =>
   `${PGVECTOR_RESOURCE_BASE_SELECTOR},${E2E_OWNER_LABEL}=${owner}`;
 
@@ -475,19 +486,13 @@ export const verifyAutoragVectorDatabaseConnectionSecret = (
           decodedConnection.db === connection.db &&
           decodedConnection.user === connection.user;
 
-        return cy
-          .task(
-            'compareSecretValues',
-            { actual: decodedConnection.password, expected: connection.password },
-            { log: false },
-          )
-          .then((passwordMatches) => {
-            if (!matchesNonPasswordConnection || passwordMatches !== true) {
-              throw new Error(
-                'AutoRAG PGVector connection secret does not match the ready database.',
-              );
-            }
-          });
+        if (
+          !matchesNonPasswordConnection ||
+          !constantTimeStringEqual(decodedConnection.password, connection.password)
+        ) {
+          throw new Error('AutoRAG PGVector connection secret does not match the ready database.');
+        }
+        return cy.wrap(undefined);
       })
       .then(() => undefined),
   ) as unknown as Cypress.Chainable<void>;
@@ -509,32 +514,10 @@ const deleteAutoragPgvectorNetworkCheck = (
   );
 };
 
-/**
- * Apply the PGVector fixture without exposing its generated Secret through command output.
- * The manifest includes the database password, so both the Cypress command log and shell output
- * are suppressed. Only the exit code is returned to the caller.
- */
 const applyAutoragPgvectorResources = (
   rendered: string,
   namespace: string,
-): Cypress.Chainable<CommandLineResult> =>
-  cy.task('createSecureTempFile', rendered, { log: false }).then((tempFileName) => {
-    if (typeof tempFileName !== 'string') {
-      throw new Error('Unable to create the temporary AutoRAG PGVector manifest.');
-    }
-
-    const cleanupCommand = `rm -f -- ${shellQuote(tempFileName)}`;
-    const ocCommand =
-      `trap ${shellQuote(cleanupCommand)} 0 1 2 15; ` +
-      `oc apply -n ${shellQuote(namespace)} -f ${shellQuote(tempFileName)} >/dev/null 2>&1`;
-    return cy
-      .exec(ocCommand, { failOnNonZeroExit: false, log: false, timeout: 60000 })
-      .then((result) =>
-        cy
-          .task('deleteSecureTempFile', tempFileName, { log: false })
-          .then((): CommandLineResult => ({ exitCode: result.exitCode, stdout: '', stderr: '' })),
-      );
-  });
+): Cypress.Chainable<CommandLineResult> => applyOpenShiftYaml(rendered, namespace);
 
 const applyAutoragPgvectorNetworkCheck = (
   namespace: string,
