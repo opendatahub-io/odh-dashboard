@@ -272,6 +272,9 @@ are in [Settings API](branding-settings.md#settings-api).
   `dashboard-brand-default` by name, granted by one rule in opendatahub-operator's data science admin
   group role. No `create`, `delete`, `list` or `watch`: `resourceNames` cannot restrict `create`, and the
   dashboard-operator creates this ConfigMap.
+- That rule covers saving from the Branding page only. It does not let an admin read the ConfigMap, so
+  `oc get`, `oc patch` and client-side `oc apply` are refused for a user who has only that rule.
+  Managing the brand with `oc` or GitOps needs that user's or tool's own permissions on the ConfigMap.
 - MaaS portal service account: `get` on that one ConfigMap, through the Role and RoleBinding
   `maas-portal-dashboard-brand`. The Role: apiGroups `""`, resources `configmaps`, resourceNames
   `dashboard-brand-default`, verbs `get`. The RoleBinding binds it to the `maas-portal` service account;
