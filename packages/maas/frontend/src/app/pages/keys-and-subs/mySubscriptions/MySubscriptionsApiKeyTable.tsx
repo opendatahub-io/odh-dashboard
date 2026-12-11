@@ -166,7 +166,7 @@ const MySubscriptionsApiKeyTable: React.FC<MySubscriptionsApiKeyTableProps> = ({
         <AccessDetailsModal
           apiKey={accessDetailsApiKey}
           subscription={subscription}
-          initiatedFrom={ApiKeyAccessModalInitiatedFrom.MODEL_ROW}
+          initiatedFrom={ApiKeyAccessModalInitiatedFrom.ACCESS_COLUMN}
           onClose={() => setAccessDetailsApiKey(undefined)}
         />
       )}
