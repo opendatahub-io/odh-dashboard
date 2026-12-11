@@ -34,10 +34,11 @@ describe('WorkingProjectSelector', () => {
     }
   });
 
-  it('should keep Select disabled until a project is selected during a normal open', () => {
+  it('should keep Select disabled while the active project is selected during a normal open', () => {
+    const otherProject = { name: 'project-y', displayName: 'Project Y' };
     render(
       <WorkingProjectProvider
-        projects={[project]}
+        projects={[project, otherProject]}
         activeProject={project}
         onProjectChange={jest.fn()}
       >
@@ -52,8 +53,13 @@ describe('WorkingProjectSelector', () => {
     expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
 
     fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
 
+    fireEvent.click(screen.getByTestId(`working-project-option-${otherProject.name}`));
     expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
   });
 
   it('should render the loading state without showing the project list', () => {
@@ -490,7 +496,7 @@ describe('WorkingProjectSelector', () => {
     expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
   });
 
-  it('should report a confirmed selection even when the selected project is already active', async () => {
+  it('should treat reselecting the active project as a no-op', async () => {
     const onProjectChange = jest.fn();
     const onProjectSelected = jest.fn();
 
@@ -509,15 +515,41 @@ describe('WorkingProjectSelector', () => {
 
     fireEvent.click(screen.getByTestId('working-project-selector'));
     fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
     await act(async () => fireEvent.click(screen.getByTestId('modal-submit-button')));
 
-    expect(onProjectChange).toHaveBeenCalledWith(project);
-    await waitFor(() => expect(onProjectSelected).toHaveBeenCalledWith(project));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(onProjectChange).not.toHaveBeenCalled();
+    expect(onProjectSelected).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('should disable Select when returning to a reviewed active project after selecting another', () => {
+    const otherProject = { name: 'project-y', displayName: 'Project Y' };
+    render(
+      <WorkingProjectProvider
+        projects={[project, otherProject]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectSelector
+          emptyListContent={<div>No projects</div>}
+          projectToReview={project.name}
+        />
+      </WorkingProjectProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId(`working-project-option-${otherProject.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
   });
 
   it.each(['success', 'failure'])(
-    'should use the direct selection path for the active project when a change handler is registered (%s)',
+    'should use the direct selection path for a reviewed active project when a change handler is registered (%s)',
     async (outcome) => {
       let resolveChange: (() => void) | undefined;
       let rejectChange: ((error: Error) => void) | undefined;
@@ -553,6 +585,7 @@ describe('WorkingProjectSelector', () => {
           <Handler />
           <WorkingProjectSelector
             emptyListContent={<div>No projects</div>}
+            projectToReview={project.name}
             onProjectSelected={onProjectSelected}
           />
         </WorkingProjectProvider>,
@@ -560,6 +593,7 @@ describe('WorkingProjectSelector', () => {
 
       fireEvent.click(screen.getByTestId('working-project-selector'));
       fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+      expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
 
       await act(async () => {
         fireEvent.click(screen.getByTestId('modal-submit-button'));
@@ -1357,9 +1391,10 @@ describe('WorkingProjectSelector', () => {
 
   it('should retain normal list-backed selection when the xKS opt-in is enabled', async () => {
     const onProjectChange = jest.fn();
+    const otherProject = { name: 'project-y', displayName: 'Project Y' };
     render(
       <WorkingProjectProvider
-        projects={[project]}
+        projects={[project, otherProject]}
         activeProject={project}
         onProjectChange={onProjectChange}
       >
@@ -1370,9 +1405,9 @@ describe('WorkingProjectSelector', () => {
     expect(screen.getByRole('dialog', { name: 'Project selector' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add project' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('working-project-empty-image')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    fireEvent.click(screen.getByTestId(`working-project-option-${otherProject.name}`));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Select' })));
-    expect(onProjectChange).toHaveBeenCalledWith(project);
+    expect(onProjectChange).toHaveBeenCalledWith(otherProject);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByTestId('working-project-updated-notification')).not.toBeInTheDocument();
   });
