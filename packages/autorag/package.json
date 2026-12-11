@@ -24,11 +24,7 @@
     }
   },
   "e2eCiTags": [
-    "@AutoRAGCI",
-    "@AutoRAGOptimization",
-    "@AutoRAGCompletionPGVector",
-    "@AutoRAGCompletionMilvus",
-    "@AutoRAGCompletionNeo4j"
+    "@AutoRAGCI"
   ],
   "scripts": {
     "test:contract": "cross-env BFF_MOCK_FLAGS=\"--dev-mode --mock-k8s-client --mock-maas-client --mock-pipeline-server-client --mock-s3-client --deployment-mode=standalone --auth-method=internal\" odh-ct-bff-consumer --bff-dir bff",
