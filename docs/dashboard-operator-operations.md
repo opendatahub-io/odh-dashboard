@@ -40,8 +40,10 @@ hash-triggered rollout as built-in modules. See [Community Plugin
 Registration](community-plugin-registration.md) for its schema and ownership.
 
 `dashboard-operator-config` is optional. Its `reconcileInterval` duration
-defaults to `0` (no periodic requeue); a missing or malformed ConfigMap does
-not block reconciliation.
+enables periodic requeue when set. Durations are clamped to 5s–1h, and
+malformed values use 5m. Inspect the ConfigMap events for
+`InvalidReconcileInterval` to see the effective duration. Omitting the key
+disables this optional requeue.
 
 The operator validates configured related-image references at startup. An invalid
 reference prevents startup and identifies the environment variable in the error.

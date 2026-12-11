@@ -39,6 +39,7 @@ func SetupWithManager(mgr ctrl.Manager, opts Options) error {
 		mgr.GetLogger().Info("Related images without digest pins may change between pulls", "environmentVariables", unpinned)
 	}
 	r := &DashboardReconciler{
+		eventRecorder:                  mgr.GetEventRecorder("dashboard-operator"),
 		Client:                         mgr.GetClient(),
 		APIReader:                      mgr.GetAPIReader(),
 		Scheme:                         mgr.GetScheme(),
