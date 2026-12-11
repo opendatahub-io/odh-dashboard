@@ -308,6 +308,62 @@ func TestMcpDeploymentCreateAndUpdateValidationErrors(t *testing.T) {
 	}
 }
 
+func TestMcpDeploymentKubernetesValidationErrorsByRequestMethod(t *testing.T) {
+	validationErrors := []struct {
+		name        string
+		err         error
+		wantMessage string
+	}{
+		{
+			name: "invalid MCPServer",
+			err: apierrors.NewInvalid(
+				schema.GroupKind{Group: "mcp.x-k8s.io", Kind: "MCPServer"},
+				"test-mcp",
+				field.ErrorList{field.Invalid(field.NewPath("spec", "config", "port"), -1, "must be between 1 and 65535")},
+			),
+			wantMessage: "spec.config.port",
+		},
+		{
+			name:        "bad request",
+			err:         apierrors.NewBadRequest("admission webhook denied the request"),
+			wantMessage: "admission webhook denied the request",
+		},
+	}
+	requestMethods := []struct {
+		name       string
+		method     string
+		wantStatus int
+	}{
+		{name: "GET remains a server error", method: http.MethodGet, wantStatus: http.StatusInternalServerError},
+		{name: "DELETE preserves validation details", method: http.MethodDelete, wantStatus: http.StatusBadRequest},
+	}
+
+	for _, requestMethod := range requestMethods {
+		t.Run(requestMethod.name, func(t *testing.T) {
+			for _, validationErr := range validationErrors {
+				t.Run(validationErr.name, func(t *testing.T) {
+					app := newRedHatTestApp(&fakeKubeFactory{})
+					req := httptest.NewRequest(requestMethod.method, api.McpDeploymentPath, nil)
+					rr := httptest.NewRecorder()
+
+					handleMcpDeploymentError(app, rr, req, fmt.Errorf("Kubernetes rejected MCPServer request: %w", validationErr.err))
+
+					if rr.Code != requestMethod.wantStatus {
+						t.Fatalf("expected status %d, got %d: %s", requestMethod.wantStatus, rr.Code, rr.Body.String())
+					}
+					if requestMethod.wantStatus == http.StatusBadRequest {
+						var response api.ErrorEnvelope
+						decodeResponse(t, rr, &response)
+						if response.Error == nil || !strings.Contains(response.Error.Message, validationErr.wantMessage) {
+							t.Fatalf("expected validation message containing %q, got %+v", validationErr.wantMessage, response.Error)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestMcpDeploymentCreateReturnsCreated(t *testing.T) {
 	factory := &fakeKubeFactory{}
 	app := newRedHatTestApp(factory)
