@@ -66,6 +66,12 @@ import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import DeploymentResourcesTab from './DeploymentResourcesTab';
 import DeploymentEventsTabContainer from './events/DeploymentEventsTabContainer';
 import DeploymentLogsTab from './logs/DeploymentLogsTab';
+import {
+  DeploymentDiagnosticsEvent,
+  fireDeploymentDiagnosticsEvent,
+  getDiagnosticsTabProperties,
+  type DiagnosticsTrackingPayloads,
+} from '../../shared/tracking/deploymentDiagnosticsTracking';
 import { isModelServingEventsDiscovery } from '../../../extension-points';
 import { isModelDeploymentStarting } from '../../shared/components/ModelStatusIcon';
 import {
@@ -384,9 +390,22 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
           DeploymentTrackingEvent.STATUS_RESOURCES_TAB_SELECTED,
           deployment,
         );
+      } else if (nextTab !== activeTab && (nextTab === EVENTS_TAB || nextTab === LOGS_TAB)) {
+        const event =
+          nextTab === EVENTS_TAB
+            ? DeploymentDiagnosticsEvent.EVENTS_TAB_SELECTED
+            : DeploymentDiagnosticsEvent.LOGS_TAB_SELECTED;
+        fireDeploymentDiagnosticsEvent(
+          trackEvent,
+          event,
+          getDiagnosticsTabProperties(
+            deployment.model.kind,
+            deployment.status?.state,
+          ) satisfies DiagnosticsTrackingPayloads[typeof event],
+        );
       }
     },
-    [deployment, trackEvent],
+    [activeTab, deployment, trackEvent],
   );
 
   React.useEffect(() => {

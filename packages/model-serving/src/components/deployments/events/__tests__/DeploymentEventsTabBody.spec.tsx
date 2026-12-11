@@ -1,7 +1,18 @@
 import * as React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
+import { TrackingProvider } from '../../../../__tests__/TrackingProvider';
 import DeploymentEventsTabBody from '../DeploymentEventsTabBody';
+
+const track = jest.fn();
+const render = (ui: React.ReactNode) =>
+  rtlRender(ui, {
+    wrapper: ({ children }) => <TrackingProvider trackEvent={track}>{children}</TrackingProvider>,
+  });
+
+beforeEach(() => {
+  track.mockClear();
+});
 
 const warning = {
   uid: 'warning',
@@ -66,6 +77,49 @@ it('should intersect severity with case-insensitive search and distinguish filte
   fireEvent.change(search, { target: { value: 'Creating Pod' } });
   expect(screen.getByText('No matching Events')).toBeVisible();
   expect(screen.queryByText(/^No Events found yet\./)).not.toBeInTheDocument();
+});
+
+it('should track explicit severity and auto-refresh changes, not search or reselects', () => {
+  const onChange = jest.fn();
+  const { rerender } = render(
+    <DeploymentEventsTabBody
+      {...initial}
+      rows={[warning]}
+      autoRefresh={{ enabled: true, onChange }}
+    />,
+  );
+  expect(track).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search Events' }), {
+    target: { value: 'private query' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Severity: All' }));
+  fireEvent.click(screen.getByRole('option', { name: 'All' }));
+  expect(track).not.toHaveBeenCalled();
+  for (const [oldSeverity, newSeverity] of [
+    ['All', 'Warning'],
+    ['Warning', 'Normal'],
+    ['Normal', 'All'],
+  ]) {
+    fireEvent.click(screen.getByRole('button', { name: `Severity: ${oldSeverity}` }));
+    fireEvent.click(screen.getByRole('option', { name: newSeverity }));
+  }
+  fireEvent.click(screen.getByRole('switch', { name: 'Auto-refresh' }));
+  rerender(
+    <DeploymentEventsTabBody
+      {...initial}
+      rows={[warning]}
+      autoRefresh={{ enabled: false, onChange }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('switch', { name: 'Auto-refresh' }));
+  expect(onChange.mock.calls).toEqual([[false], [true]]);
+  expect(track.mock.calls.map(([name, properties]) => [name, properties])).toEqual([
+    ['Model Serving Event Severity Filter Changed', { severity: 'warning' }],
+    ['Model Serving Event Severity Filter Changed', { severity: 'normal' }],
+    ['Model Serving Event Severity Filter Changed', { severity: 'all' }],
+    ['Model Serving Event Auto-refresh Toggled', { enabled: false }],
+    ['Model Serving Event Auto-refresh Toggled', { enabled: true }],
+  ]);
 });
 
 it.each([
