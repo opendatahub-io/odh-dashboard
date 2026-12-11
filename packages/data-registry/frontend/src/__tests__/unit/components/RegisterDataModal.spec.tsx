@@ -337,6 +337,30 @@ describe('RegisterDataModal', () => {
     });
   });
 
+  it('should validate a customized resource name while typing and explain the field', async () => {
+    const user = userEvent.setup();
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.type(screen.getByTestId('data-name-input'), 'Customer orders');
+    await user.click(screen.getByTestId('data-edit-resource-name'));
+    const resourceNameInput = screen.getByTestId('data-resource-name-input');
+
+    await user.clear(resourceNameInput);
+    await user.type(resourceNameInput, 'a'.repeat(31));
+    expect(resourceNameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(resourceNameInput).toHaveFocus();
+
+    await user.type(resourceNameInput, '{backspace}');
+    await waitFor(() => expect(resourceNameInput).not.toHaveAttribute('aria-invalid', 'true'));
+
+    await user.click(screen.getByRole('button', { name: 'Resource name help' }));
+    expect(
+      await screen.findByText(
+        'The resource name is the immutable technical identifier used in API paths and integrations. It is generated from the data asset name and cannot be changed after registration.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('should submit as volume when asset type is unstructured', async () => {
     const user = userEvent.setup();
     mockCreateVolume.mockResolvedValue(mockVolumeInfo({ name: 'test-volume' }));
@@ -544,10 +568,10 @@ describe('RegisterDataModal', () => {
 
     expect(await screen.findByTestId('data-resource-name-input')).toHaveValue('INVALID_NAME');
     expect(
-      screen.getAllByText(
+      screen.getByText(
         'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).',
       ),
-    ).toHaveLength(2);
+    ).toBeInTheDocument();
     expect(mockCreateGenericTable).not.toHaveBeenCalled();
   });
 

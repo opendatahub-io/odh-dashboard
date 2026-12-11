@@ -55,4 +55,24 @@ describe('MoveAssetModal', () => {
       );
     });
   });
+
+  it('should identify a destination conflict by resource name', async () => {
+    const user = userEvent.setup();
+    mockMoveAsset.mockRejectedValue(new Error('status code 409: Resource already exists'));
+    render(<MoveAssetModal {...defaultProps} />);
+
+    await user.selectOptions(screen.getByTestId('move-asset-destination'), 'default');
+    await user.click(screen.getByTestId('confirm-move-button'));
+
+    expect(
+      await screen.findByText(
+        'An asset with the resource name "customer-orders" already exists in "default". The asset was not moved.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'An asset named "Customer orders" already exists in "default". The asset was not moved.',
+      ),
+    ).not.toBeInTheDocument();
+  });
 });

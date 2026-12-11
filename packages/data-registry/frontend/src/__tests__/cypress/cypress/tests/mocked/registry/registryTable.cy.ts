@@ -424,6 +424,18 @@ describe('Register Volume', () => {
     cy.contains('The resource name will be').should('contain.text', 'claims-deja-vu');
     cy.findByTestId('data-edit-resource-name').click();
     cy.findByTestId('data-resource-name-input').should('have.value', 'claims-deja-vu');
+    cy.findByRole('button', { name: 'Resource name help' }).click();
+    cy.contains(
+      'The resource name is the immutable technical identifier used in API paths and integrations. It is generated from the data asset name and cannot be changed after registration.',
+    ).should('exist');
+    cy.findByRole('button', { name: 'Resource name help' }).click();
+    cy.findByTestId('data-resource-name-input').clear();
+    cy.findByTestId('data-resource-name-input').type('a'.repeat(31));
+    cy.findByTestId('data-resource-name-input')
+      .should('have.focus')
+      .and('have.attr', 'aria-invalid', 'true');
+    cy.findByTestId('data-resource-name-input').type('{backspace}');
+    cy.findByTestId('data-resource-name-input').should('not.have.attr', 'aria-invalid', 'true');
     cy.contains('Cannot exceed 30 characters.').should('exist');
     cy.contains(
       'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).',

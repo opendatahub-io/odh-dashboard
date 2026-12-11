@@ -72,7 +72,7 @@ const MoveAssetModal: React.FC<MoveAssetModalProps> = ({
     } catch (err) {
       if (isConflictError(err)) {
         setError(
-          `An asset named "${assetDisplayName}" already exists in "${destination}". The asset was not moved.`,
+          `An asset with the resource name "${assetResourceName}" already exists in "${destination}". The asset was not moved.`,
         );
       } else if (isMissingRouteError(err)) {
         setError('This registry does not support moving assets yet. Nothing was changed.');

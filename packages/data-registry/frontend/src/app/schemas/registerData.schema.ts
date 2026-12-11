@@ -1,7 +1,8 @@
 import * as z from 'zod';
 import { LICENSE_VALUES, MATURITY_VALUES, PII_STATUS_VALUES } from '~/app/types';
 
-const ASSET_NAME_REGEX = /^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/;
+export const RESOURCE_NAME_MAX_LENGTH = 30;
+export const RESOURCE_NAME_REGEX = /^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/;
 
 const schemaFieldSchema = z.object({
   id: z.number(),
@@ -30,9 +31,9 @@ const registerDataBaseSchema = z.object({
     .string()
     .trim()
     .min(1, 'Resource name is required')
-    .max(30, 'Cannot exceed 30 characters')
+    .max(RESOURCE_NAME_MAX_LENGTH, 'Cannot exceed 30 characters')
     .regex(
-      ASSET_NAME_REGEX,
+      RESOURCE_NAME_REGEX,
       'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).',
     ),
   description: z.string().max(500, 'Description must be 500 characters or fewer'),

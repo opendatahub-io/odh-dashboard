@@ -25,7 +25,11 @@ import TypeaheadSelect, {
   TypeaheadSelectOption,
 } from '@odh-dashboard/ui-core/components/TypeaheadSelect';
 import { EditAssetFormData } from '~/app/schemas/editAsset.schema';
-import { RegisterDataFormData } from '~/app/schemas/registerData.schema';
+import {
+  RegisterDataFormData,
+  RESOURCE_NAME_MAX_LENGTH,
+  RESOURCE_NAME_REGEX,
+} from '~/app/schemas/registerData.schema';
 import { useLabels } from '~/app/hooks/useLabels';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
 import { GuardedButton } from '~/app/components/AccessAction';
@@ -55,6 +59,12 @@ type RegistrationIdentitySectionProps = EditModeProps & {
   onEditingResourceNameChange?: (isEditing: boolean) => void;
 };
 
+const ResourceNameLabelHelp: React.FC = () => (
+  <Popover bodyContent="The resource name is the immutable technical identifier used in API paths and integrations. It is generated from the data asset name and cannot be changed after registration.">
+    <FormGroupLabelHelp aria-label="Resource name help" />
+  </Popover>
+);
+
 export const toResourceName = (value: string): string => {
   if (!value.trim()) {
     return '';
@@ -78,6 +88,16 @@ export const RegistrationIdentitySection: React.FC<RegistrationIdentitySectionPr
 }) => {
   const form = useFormContext<AssetFormData>();
   const isResourceNameCustomized = !!form.formState.dirtyFields.name;
+  const resourceName = form.watch('name').trim();
+  const resourceNameError = form.formState.errors.name?.message;
+  const isResourceNameTooLong = resourceName.length > RESOURCE_NAME_MAX_LENGTH;
+  const isResourceNameFormatInvalid =
+    resourceName.length > 0 && !RESOURCE_NAME_REGEX.test(resourceName);
+  const hasStandaloneResourceNameError =
+    resourceNameError &&
+    resourceNameError !== 'Cannot exceed 30 characters' &&
+    resourceNameError !==
+      'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).';
 
   return (
     <FormSection title="Data asset details" titleElement="h2">
@@ -124,7 +144,11 @@ export const RegistrationIdentitySection: React.FC<RegistrationIdentitySectionPr
       </FormGroup>
 
       {isEditMode ? (
-        <FormGroup label="Resource name" fieldId="data-resource-name">
+        <FormGroup
+          label="Resource name"
+          fieldId="data-resource-name"
+          labelHelp={<ResourceNameLabelHelp />}
+        >
           <TextInput
             id="data-resource-name"
             value={form.getValues('name')}
@@ -140,25 +164,32 @@ export const RegistrationIdentitySection: React.FC<RegistrationIdentitySectionPr
             name="name"
             control={form.control}
             render={({ field }) => (
-              <FormGroup label="Resource name" isRequired fieldId="data-resource-name">
+              <FormGroup
+                label="Resource name"
+                isRequired
+                fieldId="data-resource-name"
+                labelHelp={<ResourceNameLabelHelp />}
+              >
                 <TextInput
                   id="data-resource-name"
                   {...field}
                   isRequired
                   validated={form.formState.errors.name ? 'error' : 'default'}
                   data-testid="data-resource-name-input"
-                  onChange={(_event, value) => field.onChange(value)}
+                  onChange={(_event, value) =>
+                    form.setValue('name', value, { shouldDirty: true, shouldValidate: true })
+                  }
                 />
                 <HelperText>
-                  <HelperTextItem>Cannot exceed 30 characters.</HelperTextItem>
-                  <HelperTextItem>
+                  <HelperTextItem variant={isResourceNameTooLong ? 'error' : 'default'}>
+                    Cannot exceed 30 characters.
+                  </HelperTextItem>
+                  <HelperTextItem variant={isResourceNameFormatInvalid ? 'error' : 'default'}>
                     Must start and end with a letter or number. Valid characters include lowercase
                     letters, numbers, and hyphens (-).
                   </HelperTextItem>
-                  {form.formState.errors.name ? (
-                    <HelperTextItem variant="error">
-                      {form.formState.errors.name.message}
-                    </HelperTextItem>
+                  {hasStandaloneResourceNameError ? (
+                    <HelperTextItem variant="error">{resourceNameError}</HelperTextItem>
                   ) : null}
                   <HelperTextItem>
                     <Button
