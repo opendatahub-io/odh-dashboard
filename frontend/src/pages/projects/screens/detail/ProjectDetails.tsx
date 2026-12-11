@@ -13,7 +13,7 @@ import {
   List,
 } from '@patternfly/react-core';
 import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useExtensions } from '@odh-dashboard/plugin-core';
 import { isProjectDetailsSettingsCardExtension } from '@odh-dashboard/plugin-core/extension-points';
 import { ApplicationsPage, ResourceNameTooltip } from '@odh-dashboard/ui-core';
@@ -52,8 +52,10 @@ import ProjectActions from './ProjectActions';
 
 const ProjectDetails: React.FC = () => {
   const { currentProject } = React.useContext(ProjectDetailsContext);
-  const { activeProject, selectProject } = useWorkingProject();
+  const { activeProject } = useWorkingProject();
   const notification = useNotification();
+  const location = useLocation();
+  const navigate = useNavigate();
   const unifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
@@ -91,6 +93,27 @@ const ProjectDetails: React.FC = () => {
   const handleKueueAlertClose = React.useCallback(() => {
     setIsKueueAlertDismissed(true);
   }, []);
+
+  const handleSwitchWorkingProject = React.useCallback(() => {
+    if (!activeProject) {
+      return;
+    }
+
+    const projectName = activeProject.name;
+    navigate(
+      {
+        pathname: `/projects/${projectName}`,
+        search: location.search,
+      },
+      { replace: true },
+    );
+    notification.info(
+      'Project details updated',
+      <>
+        You&apos;re now viewing <strong>{activeProject.displayName || projectName}</strong>.
+      </>,
+    );
+  }, [activeProject, location.search, navigate, notification]);
 
   return (
     <ApplicationsPage
@@ -136,19 +159,7 @@ const ProjectDetails: React.FC = () => {
                 </span>
               }
             >
-              <Button
-                variant="link"
-                isInline
-                onClick={() => {
-                  selectProject({ name: currentProject.metadata.name });
-                  notification.info(
-                    'Working project updated',
-                    <>
-                      You&apos;re now working in <strong>{displayName}</strong>.
-                    </>,
-                  );
-                }}
-              >
+              <Button variant="link" isInline onClick={handleSwitchWorkingProject}>
                 Switch working project
               </Button>
             </Alert>

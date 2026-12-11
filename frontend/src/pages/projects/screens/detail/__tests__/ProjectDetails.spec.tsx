@@ -1,7 +1,7 @@
 import * as React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
@@ -20,6 +20,8 @@ import {
   useProjectRolesTabVisible,
 } from '#~/concepts/projects/accessChecks';
 import useNotification from '#~/utilities/useNotification';
+
+const mockNavigate = jest.fn();
 
 jest.mock('@odh-dashboard/ui-core', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core'),
@@ -43,6 +45,12 @@ jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
 }));
 
 jest.mock('#~/utilities/useNotification', () => ({ __esModule: true, default: jest.fn() }));
+
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useLocation: jest.fn(),
+  useNavigate: jest.fn(),
+}));
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
   useExtensions: jest.fn().mockReturnValue([]),
@@ -69,6 +77,8 @@ const mockUseKueueConfiguration = jest.mocked(useKueueConfiguration);
 const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const mockUseNotification = jest.mocked(useNotification);
+const mockUseLocation = jest.mocked(useLocation);
+const mockUseNavigate = jest.mocked(useNavigate);
 const mockUseDeploymentsTab = jest.mocked(useDeploymentsTab);
 const mockUseProjectPermissionsTabVisible = jest.mocked(useProjectPermissionsTabVisible);
 const mockUseProjectRolesTabVisible = jest.mocked(useProjectRolesTabVisible);
@@ -98,6 +108,14 @@ const renderProjectDetails = () =>
 describe('ProjectDetails', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseLocation.mockReturnValue({
+      pathname: '/projects/test-project',
+      search: '?section=overview',
+      hash: '',
+      state: null,
+      key: 'default',
+    });
+    mockUseNavigate.mockReturnValue(mockNavigate);
     mockUseIsAreaAvailable.mockReturnValue(defaultAreaAvailability);
     mockUseWorkingProject.mockReturnValue({
       status: 'provider-absent',
@@ -154,12 +172,21 @@ describe('ProjectDetails', () => {
       );
       expect(screen.getByText('Another project')).toHaveClass('pf-v6-u-font-weight-bold');
       fireEvent.click(screen.getByRole('button', { name: 'Switch working project' }));
-      expect(selectProject).toHaveBeenCalledWith({ name: 'test-project' });
-      expect(info).toHaveBeenCalledWith('Working project updated', expect.anything());
+      expect(mockNavigate).toHaveBeenCalledWith(
+        {
+          pathname: '/projects/another-project',
+          search: '?section=overview',
+        },
+        { replace: true },
+      );
+      expect(info).toHaveBeenCalledWith('Project details updated', expect.anything());
       const message = info.mock.calls[0][1] as React.ReactNode;
-      render(<>{message}</>);
-      expect(screen.getByText(/You're now working in/)).toBeInTheDocument();
-      expect(screen.getByText('Test Project')).toHaveProperty('tagName', 'STRONG');
+      const notification = render(<>{message}</>);
+      expect(within(notification.container).getByText(/You're now viewing/)).toBeInTheDocument();
+      expect(within(notification.container).getByText('Another project')).toHaveProperty(
+        'tagName',
+        'STRONG',
+      );
 
       mockUseWorkingProject.mockReturnValue({
         status: 'listed',
