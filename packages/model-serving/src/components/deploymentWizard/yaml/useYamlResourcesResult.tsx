@@ -30,6 +30,8 @@ type UseFormYamlResourcesResult = {
   yaml?: YamlParseResult;
   /** The YAML generated from the form when entering YAML mode; compare with `isYamlDirty`. */
   yamlAtEntry?: string;
+  /** The form's model when entering YAML mode. An existing deployment used for fallback has no form snapshot. */
+  modelAtYamlEntry?: Deployment['model'];
   setYaml: (yaml: YamlParseResult) => void;
   reinitYamlFromResources: (newResourcesFromForm: DeploymentAssemblyResources) => void;
   /**
@@ -157,6 +159,7 @@ export const useFormYamlResources = ({
     return {
       yaml: editorYaml,
       yamlAtEntry,
+      modelAtYamlEntry: yamlAtEntry === undefined ? undefined : formResources.model,
       setYaml: setEditorYaml,
       reinitYamlFromResources,
       // Until a platform accepts the YAML there's no model: never fall back to the form's

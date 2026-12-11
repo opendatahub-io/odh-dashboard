@@ -223,6 +223,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
     jest.mocked(useFormYamlResources).mockReturnValue({
       yaml: { yaml: stringify(yamlModel) },
       yamlAtEntry: stringify(existingModel),
+      modelAtYamlEntry: existingModel,
       setYaml: jest.fn(),
       reinitYamlFromResources: jest.fn(),
       resources: { model: yamlModel, server },
@@ -280,6 +281,33 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
     mockYamlResources();
   });
 
+  it.each(['form', 'yaml-edit'] as const)(
+    'should submit the resource last updated by %s even in the YAML editor',
+    (lastUpdatedSource) => {
+      jest.mocked(useYamlViewSession).mockReturnValue({
+        isYAMLViewerEnabled: true,
+        viewMode: 'yaml-edit',
+        lastUpdatedSource,
+        setLastUpdatedSource: jest.fn(),
+        switchToForm: jest.fn(),
+        switchToYaml: jest.fn(),
+      });
+      jest.mocked(useFormToResourcesTransformer).mockReturnValue({
+        resources: { model: existingModel },
+        loaded: true,
+        errors: [],
+      });
+
+      renderWizard();
+
+      const submitArgs = jest.mocked(useModelDeploymentSubmit).mock.calls.at(-1);
+      expect(submitArgs?.[2].model).toBe(lastUpdatedSource === 'form' ? existingModel : yamlModel);
+      expect(submitArgs?.[10]).toEqual(
+        lastUpdatedSource === 'yaml-edit' ? { modelAtEntry: existingModel } : undefined,
+      );
+    },
+  );
+
   it('should remount the form with YAML-derived data on top of navigation data after a YAML edit', () => {
     renderWizard();
     expect(mockToggle.mounts).toBe(1);
@@ -335,7 +363,11 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
   });
 
   it('should remount when the editor was seeded from the deployment instead of the form', () => {
-    mockYamlResources({ yaml: { yaml: stringify(existingModel) }, yamlAtEntry: undefined });
+    mockYamlResources({
+      yaml: { yaml: stringify(existingModel) },
+      yamlAtEntry: undefined,
+      modelAtYamlEntry: undefined,
+    });
     renderWizard();
 
     switchToForm();

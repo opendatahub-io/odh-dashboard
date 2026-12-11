@@ -23,7 +23,7 @@ const llmInferenceServiceSchema: z.ZodType<LLMInferenceServiceKind, z.ZodTypeDef
     spec: z
       .object({
         baseRefs: z.array(z.object({ name: z.string().optional() }).passthrough()).optional(),
-        model: z.object({ uri: z.string(), name: z.string().optional() }).passthrough(),
+        model: z.object({ uri: z.string(), name: z.string().optional() }).passthrough().optional(),
         replicas: z.number().optional(),
         router: z
           .object({
@@ -65,9 +65,8 @@ const llmInferenceServiceSchema: z.ZodType<LLMInferenceServiceKind, z.ZodTypeDef
 /**
  * Parses the LLMInferenceService from unchecked input (the YAML editor), so the extract functions
  * and form assembly only ever see the shape they rely on. Properties that fail the schema are
- * dropped and listed, next to what's wrong with them as written (the YAML isn't submitted without
- * them); it only fails when the resource can't do without them (e.g. the model URI). Only the
- * model is editable in YAML today.
+ * dropped for form extraction and reported as errors that block YAML submission. A model location
+ * can come from a connection or configuration reference, so spec.model can be omitted.
  */
 export const validateResources = ({
   model,

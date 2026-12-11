@@ -28,7 +28,9 @@ import {
   applyTokenAuthentication,
   applyDefaultScheduler,
   applyK8sNameAndNamespace,
+  getModelLocationConnectionName,
 } from './model';
+import { assertLLMdModelLocationShape, assertLLMdModelSource } from './validateModelLocation';
 import { applyConfigBaseRef } from './server';
 import { applyModelAvailabilityData } from '../wizardFields/modelAvailability';
 import { LLMD_DEPLOYMENT_METHOD_KEY } from '../wizardFields/deploymentMethodField';
@@ -328,6 +330,14 @@ export const deployLLMdDeployment = async (
   if (!modelResource || !isLLMInferenceService(modelResource)) {
     throw new Error('LLMInferenceService is required');
   }
+
+  assertLLMdModelLocationShape(modelResource);
+  // Dry runs carry the connection separately while the Secret may not exist yet.
+  const connectionName = getModelLocationConnectionName(
+    modelResource,
+    dryRun ? connectionSecretName : undefined,
+  );
+  assertLLMdModelSource(modelResource, !!connectionName);
 
   const deploymentK8sName =
     modelResource.metadata.name || wizardData.k8sNameDesc.data.k8sName.value || '';

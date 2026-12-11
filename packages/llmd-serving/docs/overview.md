@@ -14,6 +14,12 @@
 - **Logs Pod roles**: The existing Pod watch supplies optional role descriptions to the shared Logs selector by Pod UID. It prefers llm-d aliases on `app.kubernetes.io/component` or `component`, including **Prefill leader**, **Prefill worker**, and **EPP** (endpoint picker) for `llminferenceservice-router-scheduler`. If no alias matches, it uses `prefill` or `decode` from `llm-d.ai/role`. When llm-d supplies no description, the shared selector recognizes the generic `leader` and `worker` component values.
 - **API**: Group `serving.kserve.io`, resource `llminferenceservices`, version `v1alpha2`; shapes in `src/types.ts` as `LLMInferenceServiceKind`.
 
+## Wizard Model Locations
+
+The wizard preserves direct model URIs and PVC paths during unrelated edits. When YAML editing is enabled, deployments with an unannotated non-PVC URI open there with runtime image-pull Secrets separate from the model source. PVC deployments can be created directly from the form or YAML. When a saved S3 or URI connection changes, OpenShift admission resolves the new location.
+
+The wizard blocks edits that would remove an existing model connection and let admission clear a direct URI. [RHAI-149686](https://redhat.atlassian.net/browse/RHAI-149686) tracks support for the transition.
+
 ## Modular Dependency Boundaries
 
 - Follow the repository [package topology](../../../docs/package-topology.md): `llmd-serving` is a

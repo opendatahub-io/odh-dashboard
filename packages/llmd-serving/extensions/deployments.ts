@@ -194,6 +194,8 @@ export const lifecycleExtensions: LLMDServingExtension[] = [
         import('../src/wizardFields/modelAvailability').then((m) => m.extractModelAvailabilityData),
       extractModelLocationData: () =>
         import('../src/deployments/model').then((m) => m.extractModelLocationData),
+      extractCreateConnectionData: () =>
+        import('../src/deployments/model').then((m) => m.extractCreateConnectionData),
       extractModelServerTemplate: () =>
         import('../src/deployments/server').then((m) => m.extractModelServerTemplate),
       hardwareProfilePaths: () =>
@@ -229,6 +231,8 @@ export const lifecycleExtensions: LLMDServingExtension[] = [
       supportsOverwrite: true,
       supportsDRAHardwareProfiles: true,
       isActive: () => import('../src/formUtils').then((m) => m.isLLMInferenceServiceActive),
+      prepareDeployment: () =>
+        import('../src/deployments/prepareDeployment').then((m) => m.prepareLLMdDeployment),
       deploy: () => import('../src/deployments/deploy').then((m) => m.deployLLMdDeployment),
     },
     flags: {

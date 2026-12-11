@@ -11,6 +11,7 @@ import { Deployment } from '../../../../extension-points';
 import {
   DeploymentAssemblyResources,
   DeployMethodActivationInput,
+  type YamlSubmissionSource,
 } from '../../../../extension-points/deployment-wizard';
 import { InitialWizardFormData } from '../../../shared/types/form-data';
 import { WizardFormState } from '../useDeploymentWizardReducer';
@@ -34,6 +35,7 @@ export const useModelDeploymentSubmit = (
   initialWizardData?: InitialWizardFormData,
   existingDeployment?: Deployment,
   yamlErrors?: Error[],
+  yamlSource?: YamlSubmissionSource,
 ): {
   onSave: (overwrite?: boolean) => Promise<void>;
   onOverwrite?: () => Promise<void>;
@@ -134,6 +136,7 @@ export const useModelDeploymentSubmit = (
           applyAllFieldDataFn,
           runPreDeploy,
           runPostDeploy,
+          yamlSource,
         );
 
         try {
@@ -160,6 +163,7 @@ export const useModelDeploymentSubmit = (
       externalData,
       validation.isAllValid,
       yamlErrors,
+      yamlSource,
       resources.model,
       resources.server,
       isReady,

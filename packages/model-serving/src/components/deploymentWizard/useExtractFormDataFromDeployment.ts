@@ -178,6 +178,13 @@ export const useExtractFormDataFromDeployment = (
       const hardwareProfileResult =
         formDataExtension?.properties.extractHardwareProfileConfig(deployment);
       const replicasResult = formDataExtension?.properties.extractReplicas(deployment);
+      const modelLocationData =
+        formDataExtension?.properties.extractModelLocationData(deployment) ?? undefined;
+      const extractCreateConnectionData = formDataExtension?.properties.extractCreateConnectionData;
+      const createConnectionData: InitialWizardFormData['createConnectionData'] =
+        typeof extractCreateConnectionData === 'function'
+          ? extractCreateConnectionData(deployment)
+          : undefined;
 
       const formData: InitialWizardFormData = {
         modelTypeField:
@@ -202,8 +209,8 @@ export const useExtractFormDataFromDeployment = (
         numReplicas: replicasResult?.data ?? undefined,
 
         // Extract model location data (where the model is stored)
-        modelLocationData:
-          formDataExtension?.properties.extractModelLocationData(deployment) ?? undefined,
+        modelLocationData,
+        ...(createConnectionData && { createConnectionData }),
 
         // Determine if external route is enabled for this deployment
         externalRoute: getExternalRouteFromDeployment(deployment),

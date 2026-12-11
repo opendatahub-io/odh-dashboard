@@ -9,6 +9,8 @@ import {
   UseExtractFormDataFromDeploymentReturn,
 } from '../useExtractFormDataFromDeployment';
 import { useWizardFieldExtractors } from '../useWizardFieldExtractors';
+import { ModelLocationType } from '../../../shared/types/form-data';
+import { createConnectionDataSchema } from '../fields/CreateConnectionInputFields';
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
   useDashboardNamespace: jest.fn(),
@@ -27,16 +29,18 @@ const mockUseFetch = jest.mocked(useFetch);
 const mockUseResolvedDeploymentExtension = jest.mocked(useResolvedDeploymentExtension);
 const mockUseDeploymentAuthTokens = jest.mocked(useDeploymentAuthTokens);
 const mockUseWizardFieldExtractors = jest.mocked(useWizardFieldExtractors);
+const mockExtractModelLocationData = jest.fn();
+const mockExtractCreateConnectionData = jest.fn();
 
 const mockDeployment: Deployment = {
-  modelServingPlatformId: 'llmd-serving',
+  modelServingPlatformId: 'test-platform',
   model: {
-    apiVersion: 'llmd.ai/v1alpha1',
-    kind: 'LLMInferenceService',
+    apiVersion: 'serving.kserve.io/v1beta1',
+    kind: 'InferenceService',
     metadata: { name: 'test-model', namespace: 'test-ns' },
-    spec: { model: { uri: 'hf://test/model' } },
+    spec: {},
   },
-} as unknown as Deployment;
+};
 
 describe('useExtractFormDataFromDeployment', () => {
   beforeEach(() => {
@@ -52,7 +56,8 @@ describe('useExtractFormDataFromDeployment', () => {
         properties: {
           extractHardwareProfileConfig: () => ({ data: undefined }),
           extractReplicas: () => ({ data: undefined }),
-          extractModelLocationData: () => undefined,
+          extractModelLocationData: mockExtractModelLocationData,
+          extractCreateConnectionData: mockExtractCreateConnectionData,
           extractRuntimeArgs: () => undefined,
           extractEnvironmentVariables: () => undefined,
           extractModelAvailabilityData: () => undefined,
@@ -82,6 +87,24 @@ describe('useExtractFormDataFromDeployment', () => {
       loaded: true,
       errors: [],
     } satisfies UseExtractFormDataFromDeploymentReturn);
+  });
+
+  it('should use the platform connection defaults when extracting the form', () => {
+    const modelLocationData = {
+      type: ModelLocationType.NEW,
+      fieldValues: { URI: 'hf://test/model' },
+      additionalFields: {},
+    };
+    mockExtractModelLocationData.mockReturnValueOnce(modelLocationData);
+    mockExtractCreateConnectionData.mockReturnValueOnce({ saveConnection: false });
+
+    const { result } = testHook(useExtractFormDataFromDeployment)(mockDeployment);
+
+    expect(result.current.formData?.modelLocationData).toEqual(modelLocationData);
+    expect(mockExtractCreateConnectionData).toHaveBeenCalledWith(mockDeployment);
+    const connectionData = result.current.formData?.createConnectionData;
+    expect(connectionData).toEqual({ saveConnection: false });
+    expect(createConnectionDataSchema.safeParse(connectionData).success).toBe(true);
   });
 
   it('should report not loaded while deployment data is still fetching', () => {

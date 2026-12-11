@@ -127,6 +127,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
   const {
     yaml,
     yamlAtEntry,
+    modelAtYamlEntry,
     setYaml,
     reinitYamlFromResources,
     resources: yamlAsResources,
@@ -137,6 +138,10 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     existingDeployment: isAutoFallback ? existingDeployment : undefined,
     defaultNamespace: currentProjectName,
   });
+  const yamlSource = React.useMemo(
+    () => (lastUpdatedSource === 'yaml-edit' ? { modelAtEntry: modelAtYamlEntry } : undefined),
+    [lastUpdatedSource, modelAtYamlEntry],
+  );
 
   const handleSwitchToForm = (updateFormWithYaml: boolean) => {
     const formDataFromYaml = initialDataFromYaml?.formData;
@@ -159,7 +164,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     useModelDeploymentSubmit(
       wizardFormData.state,
       wizardFormData.deployMethodActivationInput,
-      lastUpdatedSource === 'form' ? formAsResources : yamlAsResources,
+      yamlSource ? yamlAsResources : formAsResources,
       validation,
       externalData,
       exitWizardOnSubmit,
@@ -167,6 +172,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
       wizardFormData.initialData,
       existingDeployment,
       yamlSubmitErrors,
+      yamlSource,
     );
 
   const externalDataReady = isExternalDataReady(externalData);

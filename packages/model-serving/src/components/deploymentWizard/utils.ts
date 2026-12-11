@@ -43,7 +43,11 @@ import type {
   DeploymentEndpoint,
   DeploymentHookPayload,
 } from '../../../extension-points';
-import { DeploymentAssemblyFn } from '../../../extension-points/deployment-wizard';
+import {
+  type DeploymentAssemblyFn,
+  type PrepareDeployment,
+  type YamlSubmissionSource,
+} from '../../../extension-points/deployment-wizard';
 import { isDeploymentAuthEnabled } from '../../concepts/auth';
 
 export const getDeploymentWizardRoute = (): string => {
@@ -116,6 +120,7 @@ export const deployModel = async (
   applyAllFieldDataFn?: DeploymentAssemblyFn,
   runPreDeploy?: RunPreDeployFns,
   runPostDeploy?: RunPostDeployFns,
+  yamlSource?: YamlSubmissionSource,
 ): Promise<Deployment> => {
   const projectName = wizardState.project.projectName || modelResource?.metadata.namespace;
   if (!projectName) {
@@ -132,25 +137,52 @@ export const deployModel = async (
     throw new Error('Deploy method is required. Model serving platform could be missing.');
   }
 
+  const { prepareDeployment } = deployMethod;
+  const connectionOverride: ReturnType<PrepareDeployment> =
+    typeof prepareDeployment === 'function'
+      ? prepareDeployment({
+          model: modelResourceWithNamespace,
+          existingDeployment,
+          yamlSource,
+          formLocation: wizardState.modelLocationData.data,
+          formConnectionName: secretName,
+          saveConnection: wizardState.createConnectionData.data.saveConnection,
+        })
+      : undefined;
+  const connectionLocation = connectionOverride ? undefined : wizardState.modelLocationData.data;
+  const requestedConnectionName = connectionOverride
+    ? connectionOverride.connectionName
+    : secretName;
+  const dryRunConnectionName = connectionOverride
+    ? connectionOverride.connectionName
+    : secretName ??
+      modelResourceWithNamespace?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+
   // ----- Dry Runs -----
 
-  // If connection name doesn't exist yet, it will fail the dry run
   const dryRunModelResource = structuredClone(modelResourceWithNamespace);
-  delete dryRunModelResource?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  // An explicit override names an existing Secret that admission can validate.
+  // Form-generated names may not exist yet, so those travel separately in the dry run.
+  if (!connectionOverride?.connectionName) {
+    delete dryRunModelResource?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  } else if (dryRunModelResource) {
+    dryRunModelResource.metadata.annotations ??= {};
+    dryRunModelResource.metadata.annotations[MetadataAnnotation.ConnectionName] =
+      connectionOverride.connectionName;
+  }
 
-  // Dry run order doesn't matter since they don't change cluster state
+  // Validate the connection first so generated names are available to the deployment dry run.
   const dryRuns: Promise<unknown>[] = [];
-  dryRuns.push(
-    handleConnectionCreation(
-      secretOps,
-      wizardState.createConnectionData.data,
-      projectName,
-      wizardState.modelLocationData.data,
-      secretName,
-      true,
-      wizardState.modelLocationData.selectedConnection,
-    ),
+  const connectionDryRun = handleConnectionCreation(
+    secretOps,
+    wizardState.createConnectionData.data,
+    projectName,
+    connectionLocation,
+    requestedConnectionName,
+    true,
+    wizardState.modelLocationData.selectedConnection,
   );
+  dryRuns.push(connectionDryRun);
   if (runPreDeploy) {
     dryRuns.push(
       runPreDeploy(
@@ -163,19 +195,21 @@ export const deployModel = async (
 
   if (!overwrite) {
     dryRuns.push(
-      deployMethod.deploy(
-        wizardState,
-        externalData,
-        projectName,
-        existingDeployment,
-        dryRunModelResource,
-        serverResource,
-        serverResourceTemplateName,
-        true,
-        undefined,
-        undefined,
-        initialWizardData,
-        applyAllFieldDataFn,
+      connectionDryRun.then((connection) =>
+        deployMethod.deploy(
+          wizardState,
+          externalData,
+          projectName,
+          existingDeployment,
+          dryRunModelResource,
+          serverResource,
+          serverResourceTemplateName,
+          true,
+          connection?.metadata.name ?? dryRunConnectionName,
+          undefined,
+          initialWizardData,
+          applyAllFieldDataFn,
+        ),
       ),
     );
   }
@@ -197,18 +231,21 @@ export const deployModel = async (
     secretOps,
     wizardState.createConnectionData.data,
     projectName,
-    wizardState.modelLocationData.data,
-    secretName,
+    connectionLocation,
+    requestedConnectionName,
     false,
     wizardState.modelLocationData.selectedConnection,
   );
 
   // newSecret.metadata.name is the name of the secret created during secret creation,
-  const createdSecretName = newSecret?.metadata.name ?? secretName;
+  const createdSecretName = newSecret?.metadata.name ?? requestedConnectionName;
 
   // Create deployment
   const modelResourceWithConnection = structuredClone(modelResourceWithNamespace);
-  if (createdSecretName && modelResourceWithConnection?.metadata.annotations) {
+  if (connectionOverride && !createdSecretName) {
+    delete modelResourceWithConnection?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+  } else if (createdSecretName && modelResourceWithConnection) {
+    modelResourceWithConnection.metadata.annotations ??= {};
     modelResourceWithConnection.metadata.annotations[MetadataAnnotation.ConnectionName] =
       createdSecretName;
   }
@@ -234,12 +271,12 @@ export const deployModel = async (
   );
 
   // Potentially skip this if YAML is used and model location is set directly in the YAML
-  if (newSecret && createdSecretName && wizardState.modelLocationData.data) {
+  if (newSecret && createdSecretName && connectionLocation) {
     await handleSecretOwnerReferencePatch(
       secretOps,
       wizardState.createConnectionData.data,
       deploymentResult.model,
-      wizardState.modelLocationData.data,
+      connectionLocation,
       createdSecretName,
       deploymentResult.model.metadata.uid ?? '',
       false,

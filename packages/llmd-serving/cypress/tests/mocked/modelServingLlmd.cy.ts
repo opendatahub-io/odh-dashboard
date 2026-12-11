@@ -29,6 +29,7 @@ import {
 import {
   mockCustomSecretK8sResource,
   mockSecretK8sResource,
+  mockURISecretK8sResource,
 } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { deleteModal } from '@odh-dashboard/cypress/cypress/pages/components/DeleteModal';
@@ -815,8 +816,6 @@ describe('Model Serving LLMD', () => {
         .findModelTypeSelect()
         .should('be.disabled')
         .should('have.text', ModelTypeLabel.GENERATIVE);
-      modelServingWizardEdit.findSaveConnectionCheckbox().should('be.checked');
-      modelServingWizardEdit.findSaveConnectionCheckbox().click();
       modelServingWizardEdit.findSaveConnectionCheckbox().should('not.be.checked');
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
@@ -854,6 +853,10 @@ describe('Model Serving LLMD', () => {
 
       cy.wait('@updateLLMInferenceService').then((interception) => {
         expect(interception.request.url).to.include('?dryRun=All');
+        expect(interception.request.body.spec.model.uri).to.equal('hf://updated-uri');
+        expect(interception.request.body.metadata.annotations).not.to.have.property(
+          'opendatahub.io/connections',
+        );
         expect(interception.request.body.metadata.annotations).to.containSubset({
           'openshift.io/display-name': 'test-llmd-model-2',
           'openshift.io/description': 'test-llmd-description-2',
@@ -872,6 +875,10 @@ describe('Model Serving LLMD', () => {
 
       cy.wait('@updateLLMInferenceService').then((interception) => {
         expect(interception.request.url).not.to.include('?dryRun=All');
+        expect(interception.request.body.spec.model.uri).to.equal('hf://updated-uri');
+        expect(interception.request.body.metadata.annotations).not.to.have.property(
+          'opendatahub.io/connections',
+        );
         // Verify complex scheduler yaml is preserved
         expect(interception.request.body.spec.router.scheduler).to.deep.equal(
           llmInferenceService.spec.router?.scheduler,
@@ -882,6 +889,52 @@ describe('Model Serving LLMD', () => {
         expect(interceptions).to.have.length(2);
       });
     });
+    it('should preserve the deployed URI when editing with the same saved connection', () => {
+      const connection = mockURISecretK8sResource({
+        name: 'saved-uri',
+        displayName: 'Saved URI',
+        uri: 'hf://facebook/opt-125m',
+      });
+      const deployment = mockLLMInferenceServiceK8sResource({
+        name: 'test-llmd-model',
+        displayName: 'Test LLM Inference Service',
+        isStopped: true,
+        modelUri: 'hf://facebook/opt-350m',
+        secretName: 'saved-uri',
+        additionalAnnotations: { 'security.opendatahub.io/enable-auth': 'false' },
+      });
+      initIntercepts({ llmInferenceServices: [deployment] });
+      cy.interceptK8sList(
+        { model: SecretModel, ns: 'test-project' },
+        mockK8sResourceList([connection]),
+      );
+      cy.intercept('PUT', '**/llminferenceservices/test-llmd-model*', (request) => {
+        request.reply({ statusCode: 200, body: request.body });
+      }).as('updateSavedUriDeployment');
+
+      modelServingGlobal.visit('test-project');
+      modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+      modelServingWizardEdit.findExistingConnectionValue().should('have.value', 'Saved URI');
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findModelDeploymentDescriptionInput().type('An unrelated edit');
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findSubmitButton().should('be.enabled').click();
+
+      cy.wait('@updateSavedUriDeployment').then(({ request }) => {
+        expect(request.url).to.include('dryRun=All');
+        expect(request.body.spec.model.uri).to.equal('hf://facebook/opt-350m');
+      });
+      cy.wait('@updateSavedUriDeployment').then(({ request }) => {
+        expect(request.url).not.to.include('dryRun=All');
+        expect(request.body.spec.model.uri).to.equal('hf://facebook/opt-350m');
+        expect(request.body.metadata.annotations).to.containSubset({
+          'opendatahub.io/connections': 'saved-uri',
+          'openshift.io/description': 'An unrelated edit',
+        });
+      });
+    });
+
     it('should stop/start an LLMD deployment', () => {
       initIntercepts({
         llmInferenceServices: [
@@ -1133,7 +1186,7 @@ describe('Model Serving LLMD', () => {
       // Step 1: Model source — switch to URI
       modelServingWizardEdit.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
       modelServingWizardEdit.findUrilocationInput().clear().type('hf://updated-uri');
-      modelServingWizardEdit.findSaveConnectionCheckbox().click();
+      modelServingWizardEdit.findSaveConnectionCheckbox().uncheck();
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
       // Step 2: Model deployment — select a compatible hardware profile for the deployment's resources
@@ -1307,8 +1360,8 @@ describe('Model Serving LLMD', () => {
 
       // Step 1: Model source — select URI, enter the model location, and proceed
       modelServingWizardEdit.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
-      modelServingWizardEdit.findUrilocationInput().type('hf://facebook/opt-125m');
-      modelServingWizardEdit.findSaveConnectionCheckbox().click();
+      modelServingWizardEdit.findUrilocationInput().clear().type('hf://facebook/opt-125m');
+      modelServingWizardEdit.findSaveConnectionCheckbox().uncheck();
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
       // Step 2: Verify the Serving runtime selector is pre-filled with the vLLM config name
@@ -1331,9 +1384,6 @@ describe('Model Serving LLMD', () => {
       row.findServingRuntimeVersionLabel().should('not.exist');
       modelServingGlobal.getModelRow('GPU vLLM Deployment').findKebabAction('Edit').click();
 
-      modelServingWizardEdit.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
-      modelServingWizardEdit.findUrilocationInput().type('hf://facebook/opt-125m');
-      modelServingWizardEdit.findSaveConnectionCheckbox().click();
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
       modelServingWizardEdit
@@ -1648,8 +1698,8 @@ describe('Model Serving LLMD', () => {
 
       // Step 1: Model source
       modelServingWizardEdit.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
-      modelServingWizardEdit.findUrilocationInput().type('hf://updated/model');
-      modelServingWizardEdit.findSaveConnectionCheckbox().click();
+      modelServingWizardEdit.findUrilocationInput().clear().type('hf://updated/model');
+      modelServingWizardEdit.findSaveConnectionCheckbox().uncheck();
       modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
       // Step 2: Verify the config selector is pre-filled with the existing config and disabled

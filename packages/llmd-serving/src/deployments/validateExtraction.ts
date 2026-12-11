@@ -1,5 +1,9 @@
-import { MetadataAnnotation } from '@odh-dashboard/k8s-core';
 import { isPVCUri } from '@odh-dashboard/model-serving/shared';
+import {
+  getModelLocationConnectionName,
+  getModelLocationUri,
+  hasNamedModelConfigReference,
+} from './model';
 import type { LLMdDeployment } from '../types';
 
 /**
@@ -19,15 +23,15 @@ export const validateExtraction = (deployment: LLMdDeployment): string[] => {
     );
   }
 
-  const { uri } = deployment.model.spec.model;
-  const hasPVC = !!uri && isPVCUri(uri);
-  const hasConnectionAnnotation =
-    !!deployment.model.metadata.annotations?.[MetadataAnnotation.ConnectionName];
-  const hasImagePullSecrets =
-    !!template?.imagePullSecrets?.length && template.imagePullSecrets.length > 0;
-
-  if (!hasPVC && !hasConnectionAnnotation && !hasImagePullSecrets) {
-    errors.push('No connection could be resolved for this deployment.');
+  const uri = getModelLocationUri(deployment.model);
+  if (!(uri && isPVCUri(uri)) && !getModelLocationConnectionName(deployment.model)) {
+    if (uri?.trim()) {
+      errors.push('A direct model URI without a connection can be edited in YAML.');
+    } else if (hasNamedModelConfigReference(deployment.model.spec.baseRefs)) {
+      errors.push('A model location inherited from a configuration can be edited in YAML.');
+    } else {
+      errors.push('No model location could be read from this deployment.');
+    }
   }
 
   return errors;
