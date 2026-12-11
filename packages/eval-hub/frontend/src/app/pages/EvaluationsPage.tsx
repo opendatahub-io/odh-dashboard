@@ -12,7 +12,6 @@ import {
   EmptyStateFooter,
   EmptyStateVariant,
   Flex,
-  FlexItem,
   PageSection,
   Spinner,
   Stack,
@@ -25,11 +24,8 @@ import {
 import { CogIcon } from '@patternfly/react-icons';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
-import { ProjectIconWithSize } from '@odh-dashboard/internal/concepts/projects/ProjectIconWithSize';
-import { IconSize } from '@odh-dashboard/internal/types';
 import { ApplicationsPage, WhosMyAdministrator } from '@odh-dashboard/ui-core';
 import SupportIcon from '~/app/icons/SupportIcon';
-import { evalHubEvaluationsRoute } from '~/app/utilities/routes';
 import {
   getLatestEvaluationJob,
   getQueueNameByProfileName,
@@ -51,7 +47,6 @@ import { useCollectionNameMap } from '~/app/hooks/useCollectionNameMap';
 import { useCanCreateCollections } from '~/app/hooks/collections';
 import useUser from '~/app/hooks/useUser';
 import EvalHubHeader from '~/app/components/EvalHubHeader';
-import EvalHubProjectSelector from '~/app/components/EvalHubProjectSelector';
 import {
   EvalHubCollectionsEmptyState,
   EvalHubEmptyState,
@@ -416,25 +411,7 @@ const EvaluationsPage: React.FC = () => {
           <DrawerContentBody className="evalhub-evaluations-drawer-body">
             <div className="evalhub-evaluations-page">
               <ApplicationsPage
-                title={
-                  <EvalHubHeader
-                    title="Evaluations"
-                    projectContent={
-                      <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-                        <ProjectIconWithSize size={IconSize.LG} />
-                        <FlexItem>
-                          <Content component="p">Project</Content>
-                        </FlexItem>
-                        <FlexItem>
-                          <EvalHubProjectSelector
-                            namespace={namespace}
-                            getRedirectPath={evalHubEvaluationsRoute}
-                          />
-                        </FlexItem>
-                      </Flex>
-                    }
-                  />
-                }
+                title={<EvalHubHeader title="Evaluations" />}
                 description={EVALUATE_DESCRIPTION}
                 headerAction={
                   showHeaderActions ? (

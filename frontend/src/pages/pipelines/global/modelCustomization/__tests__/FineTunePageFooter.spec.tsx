@@ -5,7 +5,6 @@ import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import type { SecretKind } from '@odh-dashboard/k8s-core';
 import { createSecret, deleteSecret } from '@odh-dashboard/k8s-core/api/secrets';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import useRunFormData from '#~/concepts/pipelines/content/createRun/useRunFormData';
 import { handleSubmit } from '#~/concepts/pipelines/content/createRun/submitUtils';
@@ -33,11 +32,6 @@ import {
 import { InferenceServiceStorageType } from '#~/pages/modelServing/screens/types';
 import type { ModelCustomizationFormData } from '#~/concepts/pipelines/content/modelCustomizationForm/modelCustomizationFormSchema/validationUtils';
 import { buildMockExperimentKF, buildMockPipeline, buildMockPipelineVersion } from '#~/__mocks__';
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
 
 jest.mock('#~/concepts/pipelines/context', () => ({
   usePipelinesAPI: jest.fn(),
@@ -76,7 +70,6 @@ jest.mock('#~/utilities/useNotification', () => ({
   default: jest.fn(() => ({ info: jest.fn(), error: jest.fn(), success: jest.fn() })),
 }));
 
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUsePipelinesAPI = jest.mocked(usePipelinesAPI);
 const mockUseRunFormData = jest.mocked(useRunFormData);
 const mockHandleSubmit = jest.mocked(handleSubmit);
@@ -254,12 +247,6 @@ const flushPromises = async (): Promise<void> => {
 };
 
 const setupMocks = () => {
-  mockUseIsAreaAvailable.mockImplementation(
-    (area) =>
-      ({
-        status: area === SupportedArea.UNIFIED_PROJECT_SELECTOR,
-      } as ReturnType<typeof useIsAreaAvailable>),
-  );
   mockUsePipelinesAPI.mockReturnValue({
     api: { getPipelineRun: jest.fn() },
     namespace: 'project-a',

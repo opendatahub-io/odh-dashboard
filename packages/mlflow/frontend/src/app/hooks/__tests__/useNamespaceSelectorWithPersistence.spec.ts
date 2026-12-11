@@ -1,15 +1,10 @@
 import { useNamespaceSelector } from 'mod-arch-core';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
 import { testHook } from '~/__tests__/unit/testUtils/hooks';
 
 jest.mock('mod-arch-core', () => ({
   useNamespaceSelector: jest.fn(),
-}));
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
 }));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   WorkingProjectStatusValue: {
@@ -22,7 +17,6 @@ jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
 }));
 
 const mockUseNamespaceSelector = jest.mocked(useNamespaceSelector);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 describe('useNamespaceSelectorWithPersistence', () => {
@@ -39,9 +33,6 @@ describe('useNamespaceSelectorWithPersistence', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseNamespaceSelector.mockReturnValue(mockReturn as ReturnType<typeof useNamespaceSelector>);
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({
       projects: [],
       activeProject: null,
@@ -50,20 +41,12 @@ describe('useNamespaceSelectorWithPersistence', () => {
     } as ReturnType<typeof useWorkingProject>);
   });
 
-  it('calls useNamespaceSelector with storeLastNamespace: true', () => {
+  it('calls useNamespaceSelector without storing the last namespace', () => {
     testHook(useNamespaceSelectorWithPersistence)();
-    expect(mockUseNamespaceSelector).toHaveBeenCalledWith({ storeLastNamespace: true });
+    expect(mockUseNamespaceSelector).toHaveBeenCalledWith({ storeLastNamespace: false });
   });
 
-  it('returns the result of useNamespaceSelector', () => {
-    const renderResult = testHook(useNamespaceSelectorWithPersistence)();
-    expect(renderResult.result.current).toBe(mockReturn);
-  });
-
-  it('uses the active working project as the preferred namespace when UPS is enabled', () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+  it('uses the active working project as the preferred namespace', () => {
     mockUseWorkingProject.mockReturnValue({
       projects: [{ name: 'project-a', displayName: 'Project A' }],
       activeProject: { name: 'project-a', displayName: 'Project A' },
@@ -73,7 +56,6 @@ describe('useNamespaceSelectorWithPersistence', () => {
 
     const renderResult = testHook(useNamespaceSelectorWithPersistence)();
 
-    expect(mockUseNamespaceSelector).toHaveBeenCalledWith({ storeLastNamespace: false });
     expect(renderResult.result.current.namespaces).toEqual([
       { name: 'project-a', displayName: 'Project A' },
     ]);
@@ -86,9 +68,6 @@ describe('useNamespaceSelectorWithPersistence', () => {
   it.each(['provider-absent', 'project-source-error', 'listing-unavailable'])(
     'reports the project source as loaded for %s',
     (status) => {
-      mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-        typeof useIsAreaAvailable
-      >);
       mockUseWorkingProject.mockReturnValue({
         projects: [],
         activeProject: null,
@@ -105,10 +84,7 @@ describe('useNamespaceSelectorWithPersistence', () => {
     },
   );
 
-  it('reports the project source as loading while UPS is loading', () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+  it('reports the project source as loading while the working project is loading', () => {
     mockUseWorkingProject.mockReturnValue({
       projects: [],
       activeProject: null,
@@ -119,19 +95,5 @@ describe('useNamespaceSelectorWithPersistence', () => {
     const renderResult = testHook(useNamespaceSelectorWithPersistence)();
 
     expect(renderResult.result.current.namespacesLoaded).toBe(false);
-  });
-
-  it('uses the legacy selector result when UPS is disabled regardless of working-project status', () => {
-    mockUseWorkingProject.mockReturnValue({
-      projects: [{ name: 'working-project' }],
-      activeProject: { name: 'working-project' },
-      selectProject: jest.fn(),
-      status: 'provider-absent',
-    } as ReturnType<typeof useWorkingProject>);
-
-    const renderResult = testHook(useNamespaceSelectorWithPersistence)();
-
-    expect(renderResult.result.current).toBe(mockReturn);
-    expect(mockUseNamespaceSelector).toHaveBeenCalledWith({ storeLastNamespace: true });
   });
 });

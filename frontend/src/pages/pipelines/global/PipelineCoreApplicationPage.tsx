@@ -2,10 +2,8 @@ import * as React from 'react';
 import { ButtonVariant } from '@patternfly/react-core';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import UnauthorizedError from '@odh-dashboard/ui-core/components/UnauthorizedError';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
 import NoPipelineServer from '#~/concepts/pipelines/NoPipelineServer';
-import PipelineCoreProjectSelector from '#~/pages/pipelines/global/PipelineCoreProjectSelector';
 import PipelineExperimentDeprecationAlert, {
   usePipelineExperimentDeprecationAlert,
 } from '#~/pages/pipelines/global/PipelineExperimentDeprecationAlert';
@@ -27,6 +25,8 @@ export type PipelineCoreApplicationPageProps = {
 
 const PipelineCoreApplicationPage: React.FC<PipelineCoreApplicationPageProps> = ({
   children,
+  // Accepted for API compatibility; the masthead selector navigates now.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   getRedirectPath,
   overrideChildPadding,
   overrideTimeout = false,
@@ -35,9 +35,6 @@ const PipelineCoreApplicationPage: React.FC<PipelineCoreApplicationPageProps> = 
   ...pageProps
 }) => {
   const { pipelinesServer, pipelineLoadError } = usePipelinesAPI();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   // No element and no header slot when the alert does not apply: an empty slot adds a gutter.
   const deprecationAlert = usePipelineExperimentDeprecationAlert(objectType) ? (
     <PipelineExperimentDeprecationAlert objectType={objectType} />
@@ -57,13 +54,7 @@ const PipelineCoreApplicationPage: React.FC<PipelineCoreApplicationPageProps> = 
       loadErrorPage={loadErrorPage}
       empty={!pipelinesServer.installed}
       emptyStatePage={<NoPipelineServer variant={ButtonVariant.primary} />}
-      headerContent={
-        isUnifiedProjectSelectorEnabled ? (
-          deprecationAlert
-        ) : (
-          <PipelineCoreProjectSelector getRedirectPath={getRedirectPath} objectType={objectType} />
-        )
-      }
+      headerContent={deprecationAlert}
       provideChildrenPadding={!overrideChildPadding}
     >
       {!overrideTimeout && pipelinesServer.timedOut && pipelinesServer.compatible ? (

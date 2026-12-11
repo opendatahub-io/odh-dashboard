@@ -957,7 +957,7 @@ describe('useWorkingProjectRouteSync', () => {
 
   const noNavigationCases: NoNavigationCase[] = [
     {
-      name: 'UPS is disabled',
+      name: 'route synchronization is disabled',
       activeProjectName: 'project-b',
       routeProjectName: 'project-a',
       enabled: false,
@@ -1023,7 +1023,7 @@ describe('useWorkingProjectRouteSync', () => {
 
   it.each([
     {
-      name: 'UPS disabled',
+      name: 'route synchronization is disabled',
       enabled: false,
       getProjectPath: (projectName: string) => `/assets/${projectName}`,
     },

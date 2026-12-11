@@ -43,13 +43,6 @@ const AssetRequestConsumer: React.FC = () => {
   );
 };
 
-const mockUseIsAreaAvailable = jest.fn();
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: () => mockUseIsAreaAvailable(),
-}));
-
 const Consumer: React.FC = () => {
   const { activeProject, selectProject, status } = useWorkingProject();
   const location = useLocation();
@@ -155,7 +148,6 @@ const Harness: React.FC<{
 describe('DataRegistryCoreLoader with the host working project provider', () => {
   beforeEach(() => {
     localStorage.clear();
-    mockUseIsAreaAvailable.mockReturnValue({ status: true });
     requestedAssetProjects.length = 0;
   });
 
@@ -277,37 +269,6 @@ describe('DataRegistryCoreLoader with the host working project provider', () => 
         '/ai-hub/data/browse?project=project-b',
       ),
     );
-  });
-
-  it('should preserve legacy child state when the query project changes with UPS disabled', async () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: false });
-    const LegacyChild: React.FC = () => {
-      const [value, setValue] = React.useState('');
-      return (
-        <input
-          data-testid="legacy-filter"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-      );
-    };
-
-    render(
-      <Harness initialEntry="/ai-hub/data/browse?project=project-a">
-        <LegacyChild />
-      </Harness>,
-    );
-
-    fireEvent.change(screen.getByTestId('legacy-filter'), { target: { value: 'keep-me' } });
-    fireEvent.click(screen.getByTestId('navigate-b'));
-
-    await waitFor(() =>
-      expect(screen.getByTestId('location')).toHaveTextContent('project=project-b'),
-    );
-    expect(screen.getByTestId('location')).toHaveTextContent(
-      '/ai-hub/data/browse?project=project-b',
-    );
-    expect(screen.getByTestId('legacy-filter')).toHaveValue('keep-me');
   });
 
   it('should recover an invalid asset route after the route-aware detail request starts', async () => {

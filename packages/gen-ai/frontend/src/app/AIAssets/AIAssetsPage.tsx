@@ -17,7 +17,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import { useExtensions, LazyCodeRefComponent } from '@odh-dashboard/plugin-core';
 import GenAiCoreHeader from '~/app/GenAiCoreHeader';
-import { genAiAiAssetsRoute, genAiAiAssetsTabRoute } from '~/app/utilities/routes';
+import { genAiAiAssetsTabRoute } from '~/app/utilities/routes';
 import AiAssetEndpointsIcon from '~/app/images/icons/AiAssetEndpointsIcon';
 import { isAIAssetsTabExtension } from '~/odh/extension-points';
 
@@ -36,13 +36,7 @@ export const AIAssetsPage: React.FC = () => {
 
   return (
     <ApplicationsPage
-      title={
-        <GenAiCoreHeader
-          title="AI asset endpoints"
-          getRedirectPath={genAiAiAssetsRoute}
-          icon={AiAssetEndpointsIcon}
-        />
-      }
+      title={<GenAiCoreHeader title="AI asset endpoints" icon={AiAssetEndpointsIcon} />}
       description="Browse endpoints for models and MCP servers that are available as AI assets."
       loaded
       empty={false}

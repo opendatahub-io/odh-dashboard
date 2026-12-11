@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { Navigate, Outlet, useParams } from 'react-router-dom';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
-import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import {
   requiresWorkingProjectSelection,
   useWorkingProject,
@@ -9,8 +8,6 @@ import {
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
 import EmptyStateErrorMessage from '@odh-dashboard/ui-core/components/EmptyStateErrorMessage';
-import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { ModelTrainingContextProvider } from './ModelTrainingContext';
 import ModelTrainingNoProjects from '../components/ModelTrainingNoProjects';
@@ -29,7 +26,6 @@ const ModelTrainingCoreLoader: React.FC<ModelTrainingCoreLoaderProps> = ({
   getInvalidRedirectPath,
 }) => {
   const { namespace } = useParams<{ namespace: string }>();
-  const { projects, preferredProject } = React.useContext(ProjectsContext);
   const {
     activeProject,
     projects: workingProjects,
@@ -37,33 +33,22 @@ const ModelTrainingCoreLoader: React.FC<ModelTrainingCoreLoaderProps> = ({
     registerProjectRouteSync,
     status: workingProjectStatus,
   } = useWorkingProject();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
-  const storedProject = getStoredPreferredProject(projects);
-  const routeProjects = isUnifiedProjectSelectorEnabled
-    ? workingProjects
-    : projects.map(({ metadata }) => ({ name: metadata.name }));
-
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: namespace,
     projects: workingProjects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: true,
     getProjectPath: getInvalidRedirectPath,
-    registerProjectRouteSync: isUnifiedProjectSelectorEnabled
-      ? registerProjectRouteSync
-      : undefined,
+    registerProjectRouteSync,
   });
 
   const hasInvalidWorkingProjectRoute =
-    isUnifiedProjectSelectorEnabled &&
     workingProjectStatus === WorkingProjectStatusValue.RouteInvalid;
 
   let renderStateProps: ApplicationPageRenderState & { children?: React.ReactNode };
-  if (namespace && (routeProjects.length > 0 || hasInvalidWorkingProjectRoute)) {
-    const foundProject = routeProjects.find(({ name }) => name === namespace);
+  if (namespace && (workingProjects.length > 0 || hasInvalidWorkingProjectRoute)) {
+    const foundProject = workingProjects.find(({ name }) => name === namespace);
     if (foundProject) {
       // Render the content
       return (
@@ -80,15 +65,12 @@ const ModelTrainingCoreLoader: React.FC<ModelTrainingCoreLoaderProps> = ({
         <InvalidProject namespace={namespace} getRedirectPath={getInvalidRedirectPath} />
       ),
     };
-  } else if (routeProjects.length === 0) {
+  } else if (workingProjects.length === 0) {
     renderStateProps = {
       empty: true,
       emptyStatePage: <ModelTrainingNoProjects />,
     };
-  } else if (
-    isUnifiedProjectSelectorEnabled &&
-    (requiresWorkingProjectSelection(workingProjectStatus) || !activeProject)
-  ) {
+  } else if (requiresWorkingProjectSelection(workingProjectStatus) || !activeProject) {
     renderStateProps = {
       empty: true,
       emptyStatePage: (
@@ -99,18 +81,7 @@ const ModelTrainingCoreLoader: React.FC<ModelTrainingCoreLoaderProps> = ({
       ),
     };
   } else {
-    const effectiveProjectName = isUnifiedProjectSelectorEnabled
-      ? activeProject?.name
-      : (storedProject ?? preferredProject)?.metadata.name;
-    if (effectiveProjectName) {
-      return <Navigate to={getInvalidRedirectPath(effectiveProjectName)} replace />;
-    }
-    // Go with All projects path
-    return (
-      <ModelTrainingContextProvider>
-        <Outlet />
-      </ModelTrainingContextProvider>
-    );
+    return <Navigate to={getInvalidRedirectPath(activeProject.name)} replace />;
   }
 
   return (

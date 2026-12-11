@@ -2,7 +2,6 @@ import * as React from 'react';
 import { Alert, Button, Split, SplitItem, Stack, StackItem } from '@patternfly/react-core';
 import { useNavigate } from 'react-router-dom';
 import { type FormTrackingEventProperties, TrackingOutcome } from '@odh-dashboard/analytics/types';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { RunFormData, RunTypeOption } from '#~/concepts/pipelines/content/createRun/types';
 import { isFilledRunFormData } from '#~/concepts/pipelines/content/createRun/utils';
 import { handleSubmit } from '#~/concepts/pipelines/content/createRun/submitUtils';
@@ -24,9 +23,6 @@ const RunPageFooter: React.FC<RunPageFooterProps> = ({ data, contextPath }) => {
   const navigate = useNavigate();
   const [isSubmitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error | null>(null);
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   // A project change unmounts the form or moves the route first; a submit that resolves afterwards
   // belongs to the previous project and would navigate with its context path.
   const isMountedRef = React.useRef(true);
@@ -42,8 +38,7 @@ const RunPageFooter: React.FC<RunPageFooterProps> = ({ data, contextPath }) => {
   }, [namespace]);
   const submitNamespaceRef = React.useRef(namespace);
   const isStaleResult = () =>
-    unifiedProjectSelectorEnabled &&
-    (!isMountedRef.current || submitNamespaceRef.current !== activeNamespaceRef.current);
+    !isMountedRef.current || submitNamespaceRef.current !== activeNamespaceRef.current;
 
   const canSubmit = isFilledRunFormData(data, isMlflowAvailable);
 

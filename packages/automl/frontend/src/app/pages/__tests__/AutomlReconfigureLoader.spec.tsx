@@ -27,11 +27,6 @@ jest.mock('mod-arch-core', () => ({
   }),
 }));
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn().mockReturnValue({ status: false }),
-}));
-
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn().mockReturnValue({
     projects: [],
@@ -174,14 +169,12 @@ describe('AutomlReconfigureLoader', () => {
     capturedProps = {};
     mockUseParams.mockReturnValue({ namespace: 'test-ns', runId: 'run-123' });
 
-    const { useIsAreaAvailable } = jest.requireMock('@odh-dashboard/plugin-core/areas');
     const { useWorkingProject } = jest.requireMock(
       '@odh-dashboard/ui-core/context/WorkingProjectContext',
     );
-    useIsAreaAvailable.mockReturnValue({ status: false });
     useWorkingProject.mockReturnValue({
-      projects: [],
-      activeProject: null,
+      projects: [{ name: 'test-ns', displayName: 'Test project' }],
+      activeProject: { name: 'test-ns', displayName: 'Test project' },
       selectProject: jest.fn(),
       status: 'listed',
     });
@@ -231,12 +224,14 @@ describe('AutomlReconfigureLoader', () => {
     });
 
     it('should show spinner while namespaces are loading', () => {
-      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: false,
-        namespacesLoadError: undefined,
+      const { useWorkingProject } = jest.requireMock(
+        '@odh-dashboard/ui-core/context/WorkingProjectContext',
+      );
+      useWorkingProject.mockReturnValue({
+        projects: [],
+        activeProject: null,
+        selectProject: jest.fn(),
+        status: 'loading',
       });
 
       mockUsePipelineRunQuery.mockReturnValue({
@@ -254,14 +249,12 @@ describe('AutomlReconfigureLoader', () => {
   });
 
   describe('empty states', () => {
-    it('should load reconfigure from a valid UPS project even when the legacy namespace hook has an error', async () => {
-      const { useIsAreaAvailable } = jest.requireMock('@odh-dashboard/plugin-core/areas');
+    it('should load reconfigure from a valid project even when the legacy namespace hook has an error', async () => {
       const { useWorkingProject } = jest.requireMock(
         '@odh-dashboard/ui-core/context/WorkingProjectContext',
       );
       const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
 
-      useIsAreaAvailable.mockReturnValue({ status: true });
       useWorkingProject.mockReturnValue({
         projects: [{ name: 'test-ns', displayName: 'Test project' }],
         activeProject: { name: 'test-ns', displayName: 'Test project' },
@@ -318,12 +311,14 @@ describe('AutomlReconfigureLoader', () => {
     });
 
     it('should render InvalidProject when namespace is invalid', () => {
-      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [{ name: 'other-ns' }],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
+      const { useWorkingProject } = jest.requireMock(
+        '@odh-dashboard/ui-core/context/WorkingProjectContext',
+      );
+      useWorkingProject.mockReturnValue({
+        projects: [{ name: 'other-ns' }],
+        activeProject: null,
+        selectProject: jest.fn(),
+        status: 'listed',
       });
 
       mockUsePipelineRunQuery.mockReturnValue({
@@ -340,12 +335,14 @@ describe('AutomlReconfigureLoader', () => {
     });
 
     it('should render InvalidProject when no namespaces exist', () => {
-      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
+      const { useWorkingProject } = jest.requireMock(
+        '@odh-dashboard/ui-core/context/WorkingProjectContext',
+      );
+      useWorkingProject.mockReturnValue({
+        projects: [],
+        activeProject: null,
+        selectProject: jest.fn(),
+        status: 'listed',
       });
 
       mockUsePipelineRunQuery.mockReturnValue({
@@ -363,12 +360,10 @@ describe('AutomlReconfigureLoader', () => {
   });
 
   describe('passing initialValues to AutomlConfigurePage', () => {
-    it('should pass the UPS route namespace and run ID to the configure page', async () => {
-      const { useIsAreaAvailable } = jest.requireMock('@odh-dashboard/plugin-core/areas');
+    it('should pass the route namespace and run ID to the configure page', async () => {
       const { useWorkingProject } = jest.requireMock(
         '@odh-dashboard/ui-core/context/WorkingProjectContext',
       );
-      useIsAreaAvailable.mockReturnValue({ status: true });
       useWorkingProject.mockReturnValue({
         projects: [{ name: 'test-ns' }],
         activeProject: { name: 'test-ns' },

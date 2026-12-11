@@ -23,7 +23,6 @@ import {
 /* eslint-enable no-restricted-imports */
 import { useAppearanceSwitcherFocus } from '@odh-dashboard/ui-core/hooks';
 import { QuestionCircleIcon, MoonIcon, SunIcon } from '@patternfly/react-icons';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import LightBulbIcon from '#~/images/icons/LightBulbIcon';
 import { COMMUNITY_LINK, DOC_LINK, SUPPORT_LINK, DEV_MODE, EXT_CLUSTER } from '#~/utilities/const';
 import useNotification from '#~/utilities/useNotification';
@@ -72,9 +71,6 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
   const { colorScheme, setColorScheme, contrastMode, setContrastMode } = useThemeContext();
   const notification = useNotification();
   const isGuidedTourAvailable = useIsGuidedTourAvailable();
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
 
   const newNotifications = React.useMemo(
     () => notifications.filter((currentNotification) => !currentNotification.read).length,
@@ -171,11 +167,9 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
   return (
     <Toolbar isFullHeight>
       <ToolbarContent>
-        {unifiedProjectSelectorEnabled && (
-          <ToolbarItem>
-            <MastheadProjectSelector />
-          </ToolbarItem>
-        )}
+        <ToolbarItem>
+          <MastheadProjectSelector />
+        </ToolbarItem>
         <ToolbarGroup variant="action-group-plain" align={{ default: 'alignEnd' }}>
           {isGuidedTourAvailable ? (
             <ToolbarItem>

@@ -4,7 +4,6 @@ import EmptyStateErrorMessage from '@odh-dashboard/ui-core/components/EmptyState
 import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
 import { EmptyState, EmptyStateBody } from '@patternfly/react-core';
 import { Navigate, Outlet, useParams } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   useWorkingProject,
@@ -113,9 +112,6 @@ const UnifiedProjectRoute: React.FC = () => {
   );
 };
 
-const AutoragProjectRoute: React.FC = () => {
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  return enabled ? <UnifiedProjectRoute /> : <Outlet />;
-};
+const AutoragProjectRoute: React.FC = () => <UnifiedProjectRoute />;
 
 export default AutoragProjectRoute;

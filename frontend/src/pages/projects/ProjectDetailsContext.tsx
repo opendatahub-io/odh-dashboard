@@ -103,9 +103,6 @@ const ProjectDetailsContextProvider: React.FC = () => {
   const location = useLocation();
   const hasMountedRef = React.useRef(false);
   const project = projects.find(byName(namespace)) ?? null;
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   useSyncPreferredProject(project, true);
   React.useEffect(() => {
     if (!unifiedProjectSelectorEnabled || !activeProject) {
@@ -281,7 +278,7 @@ const ProjectDetailsContextProvider: React.FC = () => {
             {pipelinesEnabled ? (
               <PipelineContextProvider
                 namespace={project.metadata.name}
-                syncPreferredProject={!unifiedProjectSelectorEnabled}
+                syncPreferredProject={false}
               >
                 <Outlet />
               </PipelineContextProvider>

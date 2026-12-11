@@ -1,7 +1,6 @@
 import React from 'react';
 import { EmptyState, EmptyStateBody } from '@patternfly/react-core';
 import { Navigate, Outlet, useParams } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   useWorkingProject,
@@ -80,9 +79,6 @@ const UnifiedProjectRoute: React.FC = () => {
   );
 };
 
-const AutomlCoreLoader: React.FC = () => {
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  return enabled ? <UnifiedProjectRoute /> : <Outlet />;
-};
+const AutomlCoreLoader: React.FC = () => <UnifiedProjectRoute />;
 
 export default AutomlCoreLoader;

@@ -2,8 +2,6 @@ import '@testing-library/jest-dom';
 import * as React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import type { McpDeploySpec, McpServer } from '~/app/types/mcpCatalogTypes';
 import {
   mockMcpDeploySpec,
@@ -24,7 +22,6 @@ import { useMcpServerToolList } from '~/app/hooks/useMcpServerCatalog';
 import McpRegisterModal from '~/odh/components/McpRegisterModal';
 
 type StubCodeEditorProps = { code: string; onCodeChange: (value: string) => void };
-type StubProjectSelectorProps = { onSelection: (namespace: string) => void };
 jest.mock('@patternfly/react-code-editor', () => ({
   CodeEditor: ({ code, onCodeChange }: StubCodeEditorProps) => (
     <textarea
@@ -35,21 +32,6 @@ jest.mock('@patternfly/react-code-editor', () => ({
   ),
   Language: { json: 'json' },
 }));
-jest.mock(
-  '~/odh/components/ProjectSelectorFieldWrapper',
-  () =>
-    function StubProjectSelector({ onSelection }: StubProjectSelectorProps) {
-      return (
-        <button
-          type="button"
-          data-testid="stub-select-namespace"
-          onClick={() => onSelection('test-project')}
-        >
-          Select namespace
-        </button>
-      );
-    },
-);
 jest.mock('~/odh/components/McpServerIconsField', () => {
   const { useEffect } = jest.requireActual('react');
   return function StubMcpServerIconsField({
@@ -91,13 +73,6 @@ jest.mock(
 jest.mock('@odh-dashboard/ui-core', () => ({
   useThemeContext: () => ({ theme: 'light' }),
 }));
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
-jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
-  useWorkingProject: jest.fn(),
-}));
 
 const mockNotificationSuccess = jest.fn();
 const mockNotificationWarning = jest.fn();
@@ -124,8 +99,6 @@ const mockRegisterMcpServer = jest.mocked(registerMcpServer);
 
 jest.mock('~/app/hooks/useMcpServerCatalog');
 const mockUseMcpServerToolList = jest.mocked(useMcpServerToolList);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
-const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 const mockServerWithSourceId = (sourceId: string) =>
   mockMcpServer({
@@ -137,13 +110,14 @@ const renderModal = (
   onClose: (saved?: boolean) => void = jest.fn(),
   server: McpServer = mockMcpServer(),
   deploySpec: McpDeploySpec | undefined = mockMcpDeploySpec(),
+  workspace = 'test-project',
 ) =>
   render(
     <McpRegisterModal
       server={server}
       registriesNamespace="test-namespace"
       deploySpec={deploySpec}
-      workspace="test-project"
+      workspace={workspace}
       onClose={onClose}
     />,
   );
@@ -167,15 +141,6 @@ describe('McpRegisterModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseMcpServerToolList.mockReturnValue([mockMcpToolList(), true, undefined, jest.fn()]);
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
-    mockUseWorkingProject.mockReturnValue({
-      activeProject: null,
-      projects: [],
-      selectProject: jest.fn(),
-      status: 'provider-absent',
-    });
   });
 
   it('should prefill server.json from the server prop', () => {
@@ -249,23 +214,21 @@ describe('McpRegisterModal', () => {
     expect(screen.getByTestId('stub-tag-0')).toHaveTextContent('=');
   });
 
-  it('should keep Register disabled until a project is entered, and enable it once one is', async () => {
-    const user = userEvent.setup();
-    renderModal();
+  it('should keep Register disabled when no workspace is available', () => {
+    renderModal(jest.fn(), mockMcpServer(), mockMcpDeploySpec(), '');
 
     expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
+  });
 
-    await user.click(screen.getByTestId('stub-select-namespace'));
+  it('should enable Register when a workspace is available', () => {
+    renderModal();
 
     expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
   });
 
-  it('should keep Register disabled while the tool list is still loading, even with a namespace selected', async () => {
+  it('should keep Register disabled while the tool list is still loading', () => {
     mockUseMcpServerToolList.mockReturnValue([mockMcpToolList(), false, undefined, jest.fn()]);
-    const user = userEvent.setup();
     renderModal();
-
-    await user.click(screen.getByTestId('stub-select-namespace'));
 
     expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
   });
@@ -277,10 +240,7 @@ describe('McpRegisterModal', () => {
       new Error('tools request failed'),
       jest.fn(),
     ]);
-    const user = userEvent.setup();
     renderModal();
-
-    await user.click(screen.getByTestId('stub-select-namespace'));
 
     expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
     expect(screen.getByTestId('mcp-register-tools-warning')).toHaveTextContent(
@@ -304,7 +264,6 @@ describe('McpRegisterModal', () => {
     const user = userEvent.setup();
 
     renderModal();
-    await user.click(screen.getByTestId('stub-select-namespace'));
     await user.click(screen.getByTestId('modal-submit-button'));
 
     await waitFor(() => expect(mockRegisterMcpServer).toHaveBeenCalled());
@@ -321,7 +280,6 @@ describe('McpRegisterModal', () => {
     const user = userEvent.setup();
 
     renderModal(jest.fn(), mockServerWithSourceId('community_mcp_servers'));
-    await user.click(screen.getByTestId('stub-select-namespace'));
     await user.click(screen.getByTestId('modal-submit-button'));
 
     await waitFor(() => expect(mockRegisterMcpServer).toHaveBeenCalled());
@@ -334,9 +292,7 @@ describe('McpRegisterModal', () => {
   });
 
   it('should keep Register disabled when server.json is not valid JSON', async () => {
-    const user = userEvent.setup();
     renderModal();
-    await user.click(screen.getByTestId('stub-select-namespace'));
 
     changeServerJson('{not valid json');
 
@@ -351,9 +307,7 @@ describe('McpRegisterModal', () => {
   });
 
   it('should keep Register disabled when server.json has no name', async () => {
-    const user = userEvent.setup();
     renderModal();
-    await user.click(screen.getByTestId('stub-select-namespace'));
 
     changeServerJson(JSON.stringify({ version: '1.0.0' }), { blur: true });
 
@@ -364,9 +318,7 @@ describe('McpRegisterModal', () => {
   });
 
   it('should keep Register disabled when server.json has no version', async () => {
-    const user = userEvent.setup();
     renderModal();
-    await user.click(screen.getByTestId('stub-select-namespace'));
 
     changeServerJson(JSON.stringify({ name: 'catalog/my-server' }), { blur: true });
 
@@ -377,9 +329,7 @@ describe('McpRegisterModal', () => {
   });
 
   it('should keep Register disabled when server.json name is not namespaced', async () => {
-    const user = userEvent.setup();
     renderModal();
-    await user.click(screen.getByTestId('stub-select-namespace'));
 
     changeServerJson(JSON.stringify({ name: 'my-server', version: '1.0.0' }), { blur: true });
 
@@ -390,9 +340,7 @@ describe('McpRegisterModal', () => {
   });
 
   it('should hide the server.json error while editing after blur', async () => {
-    const user = userEvent.setup();
     renderModal();
-    await user.click(screen.getByTestId('stub-select-namespace'));
 
     changeServerJson(JSON.stringify({ name: 'my-server', version: '1.0.0' }), { blur: true });
     expect(screen.getByTestId('mcp-register-server-json-error')).toBeInTheDocument();
@@ -402,9 +350,7 @@ describe('McpRegisterModal', () => {
   });
 
   it('should enable Register when server.json has a namespaced name and version', async () => {
-    const user = userEvent.setup();
     renderModal();
-    await user.click(screen.getByTestId('stub-select-namespace'));
 
     changeServerJson(JSON.stringify({ name: 'catalog/my-server', version: '1.0.0' }), {
       blur: true,
@@ -422,7 +368,6 @@ describe('McpRegisterModal', () => {
     const onClose = jest.fn();
 
     renderModal(onClose, mockMcpServer());
-    await user.click(screen.getByTestId('stub-select-namespace'));
     await user.click(screen.getByTestId('modal-submit-button'));
 
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
@@ -449,7 +394,6 @@ describe('McpRegisterModal', () => {
         logo: 'https://cdn.example.com/official.svg',
       }),
     );
-    await user.click(screen.getByTestId('stub-select-namespace'));
     await user.click(screen.getByTestId('modal-submit-button'));
 
     await waitFor(() => expect(mockRegisterMcpServer).toHaveBeenCalled());
@@ -472,7 +416,6 @@ describe('McpRegisterModal', () => {
         logo: 'data:image/png;base64,abc',
       }),
     );
-    await user.click(screen.getByTestId('stub-select-namespace'));
     await user.click(screen.getByTestId('modal-submit-button'));
 
     await waitFor(() => expect(mockRegisterMcpServer).toHaveBeenCalled());
@@ -498,7 +441,6 @@ describe('McpRegisterModal', () => {
     });
 
     renderModal(jest.fn(), mockMcpServer());
-    await user.click(screen.getByTestId('stub-select-namespace'));
     await user.click(screen.getByTestId('modal-submit-button'));
 
     await waitFor(() =>
@@ -517,7 +459,6 @@ describe('McpRegisterModal', () => {
     });
 
     renderModal(jest.fn(), mockMcpServer());
-    await user.click(screen.getByTestId('stub-select-namespace'));
     await user.click(screen.getByTestId('modal-submit-button'));
 
     await waitFor(() =>
@@ -534,7 +475,6 @@ describe('McpRegisterModal', () => {
     const onClose = jest.fn();
 
     renderModal(onClose, mockMcpServer());
-    await user.click(screen.getByTestId('stub-select-namespace'));
     await user.click(screen.getByTestId('modal-submit-button'));
 
     expect(await screen.findByTestId('error-message-alert')).toHaveTextContent('network error');
@@ -553,7 +493,6 @@ describe('McpRegisterModal', () => {
     );
 
     const { unmount } = renderModal(jest.fn(), mockMcpServer());
-    await user.click(screen.getByTestId('stub-select-namespace'));
     await user.click(screen.getByTestId('modal-submit-button'));
 
     expect(capturedSignal?.aborted).toBe(false);
@@ -564,15 +503,6 @@ describe('McpRegisterModal', () => {
   });
 
   it('should keep the workspace captured when the modal opens after the active project changes', async () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
-    mockUseWorkingProject.mockReturnValue({
-      activeProject: { name: 'project-a' },
-      projects: [{ name: 'project-a' }, { name: 'project-b' }],
-      selectProject: jest.fn(),
-      status: 'listed',
-    });
     mockRegisterMcpServer.mockResolvedValue({ version: mockMcpServerVersion() });
     const user = userEvent.setup();
     const { rerender } = renderModal(jest.fn(), mockMcpServer());
@@ -586,12 +516,6 @@ describe('McpRegisterModal', () => {
         onClose={jest.fn()}
       />,
     );
-    mockUseWorkingProject.mockReturnValue({
-      activeProject: { name: 'project-b' },
-      projects: [{ name: 'project-a' }, { name: 'project-b' }],
-      selectProject: jest.fn(),
-      status: 'listed',
-    });
     rerender(
       <McpRegisterModal
         server={mockMcpServer()}
@@ -620,7 +544,6 @@ describe('McpRegisterModal', () => {
     const onClose = jest.fn();
 
     renderModal(onClose, mockMcpServer());
-    await user.click(screen.getByTestId('stub-select-namespace'));
     await user.click(screen.getByTestId('modal-submit-button'));
 
     await waitFor(() => expect(mockRegisterMcpServer).toHaveBeenCalled());

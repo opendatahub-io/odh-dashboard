@@ -2,7 +2,6 @@ import * as React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
@@ -11,10 +10,6 @@ import * as ModArchCore from 'mod-arch-core';
 import EvalHubCoreLoader from '~/app/components/EvalHubCoreLoader';
 import { evalHubEvaluationsRoute } from '~/app/utilities/routes';
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
   useWorkingProject: jest.fn(),
@@ -84,87 +79,11 @@ const renderWithRouter = (path: string, getInvalidRedirectPath: (ns: string) => 
 describe('EvalHubCoreLoader', () => {
   const mockGetRedirectPath = (ns: string) => `/${ns}`;
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-    jest.mocked(useWorkingProject).mockReturnValue({
-      status: WorkingProjectStatusValue.ProviderAbsent,
-      projects: [],
-      activeProject: null,
-      selectProject: jest.fn(),
-    });
-  });
-
-  it('should show no projects state when namespaces array is empty', () => {
-    mockUseNamespaceSelector.mockReturnValue({
-      namespaces: [],
-      namespacesLoaded: true,
-      preferredNamespace: undefined,
-    } as unknown as ReturnType<typeof ModArchCore.useNamespaceSelector>);
-
-    renderWithRouter('/', mockGetRedirectPath);
-
-    expect(screen.getByTestId('eval-hub-no-projects')).toBeInTheDocument();
-  });
-
-  it('should redirect to preferred namespace when no namespace param is set', () => {
-    mockUseNamespaceSelector.mockReturnValue({
-      namespaces: [{ name: 'project-a' }, { name: 'project-b' }],
-      namespacesLoaded: true,
-      preferredNamespace: { name: 'project-b' },
-    } as unknown as ReturnType<typeof ModArchCore.useNamespaceSelector>);
-
-    renderWithRouter('/', mockGetRedirectPath);
-
-    expect(screen.getByTestId('outlet-content')).toBeInTheDocument();
-  });
-
-  it('should redirect to first namespace when no preferred namespace exists', () => {
-    mockUseNamespaceSelector.mockReturnValue({
-      namespaces: [{ name: 'project-a' }],
-      namespacesLoaded: true,
-      preferredNamespace: undefined,
-    } as unknown as ReturnType<typeof ModArchCore.useNamespaceSelector>);
-
-    renderWithRouter('/', mockGetRedirectPath);
-
-    expect(screen.getByTestId('outlet-content')).toBeInTheDocument();
-  });
-
-  it('should render Outlet when a valid namespace is selected', () => {
-    mockUseNamespaceSelector.mockReturnValue({
-      namespaces: [{ name: 'my-project' }],
-      namespacesLoaded: true,
-      preferredNamespace: undefined,
-    } as unknown as ReturnType<typeof ModArchCore.useNamespaceSelector>);
-
-    renderWithRouter('/my-project', mockGetRedirectPath);
-
-    expect(screen.getByTestId('outlet-content')).toHaveTextContent('Outlet rendered');
-  });
-
-  it('should show invalid project state for an unrecognized namespace', () => {
-    mockUseNamespaceSelector.mockReturnValue({
-      namespaces: [{ name: 'real-project' }],
-      namespacesLoaded: true,
-      preferredNamespace: undefined,
-    } as unknown as ReturnType<typeof ModArchCore.useNamespaceSelector>);
-
-    renderWithRouter('/bad-project', mockGetRedirectPath);
-
-    expect(screen.getByTestId('eval-hub-invalid-project')).toBeInTheDocument();
-  });
-
-  describe('UPS using the Gen AI routing pattern', () => {
+  describe('project routing', () => {
     const selectProject = jest.fn();
     const registerProjectRouteSync = jest.fn(() => jest.fn());
 
     beforeEach(() => {
-      jest
-        .mocked(useIsAreaAvailable)
-        .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
       jest.mocked(useWorkingProject).mockReturnValue({
         status: WorkingProjectStatusValue.Listed,
         projects: [{ name: 'project-a' }, { name: 'project-b' }],
@@ -246,22 +165,6 @@ describe('EvalHubCoreLoader', () => {
         }
       },
     );
-
-    it('should use the same loading state with UPS disabled while namespaces load', () => {
-      jest
-        .mocked(useIsAreaAvailable)
-        .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-      mockUseNamespaceSelector.mockReturnValue({
-        ...mockUseNamespaceSelector(),
-        namespaces: [],
-        namespacesLoaded: false,
-      });
-
-      renderWithRouter('/project-a', mockGetRedirectPath);
-
-      expect(screen.getByRole('heading', { name: 'Loading' })).toBeInTheDocument();
-      expect(screen.queryByTestId('eval-hub-no-projects')).not.toBeInTheDocument();
-    });
 
     it('should recover from an invalid project using the page selector with UPS enabled', async () => {
       const user = userEvent.setup();
@@ -371,21 +274,6 @@ describe('EvalHubCoreLoader', () => {
       renderWithRouter('/project-a', mockGetRedirectPath);
       expect(screen.getByTestId('eval-hub-no-projects')).toBeInTheDocument();
       expect(screen.queryByTestId('outlet-content')).not.toBeInTheDocument();
-    });
-
-    it('should retain legacy project validation when UPS is disabled and shared projects are empty', () => {
-      jest
-        .mocked(useIsAreaAvailable)
-        .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-      jest.mocked(useWorkingProject).mockReturnValue({
-        ...jest.mocked(useWorkingProject)(),
-        status: WorkingProjectStatusValue.EmptyList,
-        projects: [],
-        activeProject: null,
-      });
-      renderWithRouter('/project-a', mockGetRedirectPath);
-      expect(screen.getByTestId('outlet-content')).toBeInTheDocument();
-      expect(selectProject).not.toHaveBeenCalled();
     });
 
     it('should allow a host-validated project when UPS listing is unavailable', () => {
@@ -507,24 +395,6 @@ describe('EvalHubCoreLoader', () => {
       expect(location.hash).toBe('');
       expect(location.state).toBeNull();
       expect(screen.getByTestId('outlet-content')).toBeInTheDocument();
-    });
-
-    it('should leave the current route unchanged when UPS is disabled', () => {
-      jest
-        .mocked(useIsAreaAvailable)
-        .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-      const path = '/project-a/results/job-a?tab=runs#details';
-      const view = renderWithRouter(path, mockGetRedirectPath);
-      jest.mocked(useWorkingProject).mockReturnValue({
-        ...jest.mocked(useWorkingProject)(),
-        activeProject: { name: 'project-b' },
-      });
-      view.rerender(getRouterTree(path, mockGetRedirectPath));
-
-      expect(location.pathname).toBe('/project-a/results/job-a');
-      expect(location.search).toBe('?tab=runs');
-      expect(location.hash).toBe('#details');
-      expect(selectProject).not.toHaveBeenCalled();
     });
 
     it('should reconcile a project URL reached through browser navigation', async () => {

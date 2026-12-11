@@ -5,7 +5,6 @@ import '@testing-library/jest-dom';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   ProjectsContext,
   type ProjectsContextType,
@@ -23,11 +22,6 @@ import {
   modelCustomizationFineTunePath,
 } from '#~/routes/pipelines/modelCustomization';
 import { buildMockPipeline, buildMockPipelineVersion } from '#~/__mocks__';
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
 
 jest.mock('#~/concepts/pipelines/context', () => ({
   usePipelinesAPI: jest.fn(),
@@ -65,7 +59,6 @@ jest.mock('#~/pages/pipelines/global/modelCustomization/FineTunePage', () => ({
   ),
 }));
 
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUsePipelinesAPI = jest.mocked(usePipelinesAPI);
 const mockUseIlabPipeline = jest.mocked(useIlabPipeline);
 const mockUseDefaultStorageClass = jest.mocked(useDefaultStorageClass);
@@ -152,12 +145,6 @@ const requestProjectB = async (): Promise<void> => {
 describe('ModelCustomizationForm project change guard', () => {
   beforeEach(() => {
     localStorage.clear();
-    mockUseIsAreaAvailable.mockImplementation(
-      (area) =>
-        ({
-          status: area === SupportedArea.UNIFIED_PROJECT_SELECTOR,
-        } as ReturnType<typeof useIsAreaAvailable>),
-    );
     mockUsePipelinesAPI.mockReturnValue({
       api: {},
       namespace: projectA.metadata.name,

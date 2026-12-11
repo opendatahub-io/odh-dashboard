@@ -3,7 +3,6 @@ import { render, screen } from '@testing-library/react';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import MlflowMcpRegistryTabContent from '../MlflowMcpRegistryTabContent';
@@ -18,11 +17,6 @@ jest.mock('react-router-dom', () => ({
     mockNavigate(to, replace);
     return <div data-testid="navigate" />;
   },
-}));
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
 }));
 
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
@@ -52,37 +46,23 @@ jest.mock('@odh-dashboard/ui-core/components/InvalidProject', () => ({
 jest.mock('@odh-dashboard/plugin-core', () => ({
   LazyCodeRefComponent: () => <div data-testid="lazy-wrapper" />,
 }));
-jest.mock('@odh-dashboard/internal/concepts/projects/ProjectIconWithSize', () => ({
-  ProjectIconWithSize: () => <div />,
-}));
-jest.mock('@odh-dashboard/ui-core/components/projectSelector/ProjectSelectorNavigator', () => ({
-  __esModule: true,
-  default: () => <div data-testid="legacy-project-selector" />,
-}));
-
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const mockUseWorkingProjectRouteSync = jest.mocked(useWorkingProjectRouteSync);
 
 const project = (name: string): ProjectKind => mockProjectK8sResource({ k8sName: name });
 
 const renderTab = ({
-  upsEnabled,
   workspace,
   projects = [project('project-a')],
   activeProject,
   workingProjects = activeProject ? [{ name: activeProject.name }] : [],
 }: {
-  upsEnabled: boolean;
   workspace?: string;
   projects?: ReturnType<typeof project>[];
   activeProject?: { name: string };
   workingProjects?: { name: string }[];
 }) => {
   mockSearchParams = new URLSearchParams(workspace ? { workspace } : {});
-  mockUseIsAreaAvailable.mockReturnValue({ status: upsEnabled } as ReturnType<
-    typeof useIsAreaAvailable
-  >);
   mockUseWorkingProject.mockReturnValue({
     activeProject: activeProject ?? null,
     projects: workingProjects,
@@ -115,15 +95,13 @@ describe('MlflowMcpRegistryTabContent', () => {
     mockSearchParams = new URLSearchParams();
   });
 
-  it('should enable UPS route synchronization and mount the registry for a valid workspace', () => {
+  it('should enable route synchronization and mount the registry for a valid workspace', () => {
     renderTab({
-      upsEnabled: true,
       workspace: 'project-a',
       activeProject: { name: 'project-a' },
     });
 
     expect(screen.getByTestId('lazy-wrapper')).toBeInTheDocument();
-    expect(screen.queryByTestId('legacy-project-selector')).not.toBeInTheDocument();
     expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
       expect.objectContaining({
         activeProjectName: 'project-a',
@@ -135,22 +113,8 @@ describe('MlflowMcpRegistryTabContent', () => {
     );
   });
 
-  it('should disable UPS route synchronization and show the legacy selector when UPS is disabled', () => {
-    renderTab({ upsEnabled: false, workspace: 'project-a' });
-
-    expect(screen.getByTestId('lazy-wrapper')).toBeInTheDocument();
-    expect(screen.getByTestId('legacy-project-selector')).toBeInTheDocument();
-    expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
-      expect.objectContaining({
-        enabled: false,
-        getProjectPath: undefined,
-        preserveRouteState: false,
-      }),
-    );
-  });
-
-  it('should redirect a missing UPS workspace to the active project', () => {
-    renderTab({ upsEnabled: true, activeProject: { name: 'project-a' } });
+  it('should redirect a missing workspace to the active project', () => {
+    renderTab({ activeProject: { name: 'project-a' } });
 
     expect(mockNavigate).toHaveBeenCalledWith(
       '/ai-hub/mcp-servers/registry?workspace=project-a',
@@ -161,7 +125,6 @@ describe('MlflowMcpRegistryTabContent', () => {
 
   it('should render the invalid-project state for a workspace that is not available', () => {
     renderTab({
-      upsEnabled: true,
       workspace: 'missing-project',
       activeProject: { name: 'project-a' },
       workingProjects: [{ name: 'project-a' }],
@@ -177,7 +140,6 @@ describe('MlflowMcpRegistryTabContent', () => {
 
   it('should show the no-projects state before validating a stale workspace', () => {
     renderTab({
-      upsEnabled: true,
       workspace: 'deleted-project',
       projects: [],
       workingProjects: [],

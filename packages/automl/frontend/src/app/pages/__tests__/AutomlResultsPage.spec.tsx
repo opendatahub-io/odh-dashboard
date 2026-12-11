@@ -46,14 +46,22 @@ jest.mock('react-router', () => ({
   ),
 }));
 
+// The unified project selector derives namespaces from WorkingProjectContext; the legacy hook
+// only contributes the remaining fields, so it reports no namespaces on purpose.
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
   useNamespaceSelector: jest.fn().mockReturnValue({
-    namespaces: [{ name: 'test-ns' }],
+    namespaces: [],
     updatePreferredNamespace: jest.fn(),
     namespacesLoaded: true,
     namespacesLoadError: undefined,
   }),
+}));
+
+const mockUseWorkingProject = jest.fn();
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
+  useWorkingProject: () => mockUseWorkingProject(),
 }));
 
 const mockUsePipelineRunQuery = jest.fn();
@@ -263,13 +271,12 @@ describe('AutomlResultsPage', () => {
     mockUseParams.mockReturnValue({ namespace: 'test-ns', runId: 'run-123' });
     mockUseLocation.mockReturnValue({ state: null });
 
-    // Reset useNamespaceSelector mock to default state
-    const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-    useNamespaceSelector.mockReturnValue({
-      namespaces: [{ name: 'test-ns' }],
-      updatePreferredNamespace: jest.fn(),
-      namespacesLoaded: true,
-      namespacesLoadError: undefined,
+    // Reset the unified project source to a listed project that matches the route
+    mockUseWorkingProject.mockReturnValue({
+      projects: [{ name: 'test-ns', displayName: 'test-ns' }],
+      activeProject: { name: 'test-ns', displayName: 'test-ns' },
+      selectProject: jest.fn(),
+      status: 'listed',
     });
 
     // Reset mutation mocks to default state
@@ -587,12 +594,11 @@ describe('AutomlResultsPage', () => {
     });
 
     it('should render InvalidProject for invalid namespace', () => {
-      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [{ name: 'other-ns' }],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
+      mockUseWorkingProject.mockReturnValue({
+        projects: [{ name: 'other-ns', displayName: 'other-ns' }],
+        activeProject: { name: 'other-ns', displayName: 'other-ns' },
+        selectProject: jest.fn(),
+        status: 'listed',
       });
 
       mockUsePipelineRunQuery.mockReturnValue({
@@ -609,13 +615,12 @@ describe('AutomlResultsPage', () => {
       expect(screen.queryByTestId('automl-results')).not.toBeInTheDocument();
     });
 
-    it('should render InvalidProject for no namespaces', () => {
-      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
+    it('should render InvalidProject for no projects', () => {
+      mockUseWorkingProject.mockReturnValue({
+        projects: [],
+        activeProject: null,
+        selectProject: jest.fn(),
+        status: 'empty-list',
       });
 
       mockUsePipelineRunQuery.mockReturnValue({
@@ -634,13 +639,12 @@ describe('AutomlResultsPage', () => {
   });
 
   describe('loading states', () => {
-    it('should not render AutomlResults when namespaces not loaded', () => {
-      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: false,
-        namespacesLoadError: undefined,
+    it('should not render AutomlResults while the project source is loading', () => {
+      mockUseWorkingProject.mockReturnValue({
+        projects: [],
+        activeProject: null,
+        selectProject: jest.fn(),
+        status: 'loading',
       });
 
       mockUsePipelineRunQuery.mockReturnValue({
@@ -679,14 +683,6 @@ describe('AutomlResultsPage', () => {
 
   describe('parameters with different configurations', () => {
     it('should handle tabular parameters (binary)', () => {
-      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [{ name: 'test-ns' }],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
-      });
-
       const mockPipelineRun = createMockPipelineRun(undefined, {
         task_type: 'binary',
         train_data_secret_name: 'secret',
@@ -717,14 +713,6 @@ describe('AutomlResultsPage', () => {
     });
 
     it('should handle timeseries parameters', () => {
-      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [{ name: 'test-ns' }],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
-      });
-
       const mockPipelineRun = createMockPipelineRun(undefined, {
         task_type: 'timeseries',
         train_data_secret_name: 'secret',
@@ -765,14 +753,6 @@ describe('AutomlResultsPage', () => {
 
   describe('breadcrumb', () => {
     it('should display experiment context breadcrumb with the run name as the final item', () => {
-      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
-      useNamespaceSelector.mockReturnValue({
-        namespaces: [{ name: 'test-ns' }],
-        updatePreferredNamespace: jest.fn(),
-        namespacesLoaded: true,
-        namespacesLoadError: undefined,
-      });
-
       const mockPipelineRun = createMockPipelineRun({
         display_name: 'My Custom Run Name',
       });

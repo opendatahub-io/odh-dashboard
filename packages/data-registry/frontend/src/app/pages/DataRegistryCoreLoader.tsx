@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { parsePath, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   updateProjectQueryParam,
   useWorkingProjectRouteSync,
@@ -25,9 +24,6 @@ const DataRegistryCoreLoader: React.FC<DataRegistryCoreLoaderProps> = ({ childre
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedProject = searchParams.get('project') || '';
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const {
     activeProject,
     projects: workingProjects,
@@ -56,10 +52,10 @@ const DataRegistryCoreLoader: React.FC<DataRegistryCoreLoaderProps> = ({ childre
 
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
-    routeProjectName: isUnifiedProjectSelectorEnabled ? routeProjectName : undefined,
+    routeProjectName,
     projects: workingProjects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: true,
     getProjectPath: getDataRegistryBrowsePath,
     getProjectLocation,
     registerProjectRouteSync,
@@ -67,7 +63,6 @@ const DataRegistryCoreLoader: React.FC<DataRegistryCoreLoaderProps> = ({ childre
 
   React.useEffect(() => {
     if (
-      !isUnifiedProjectSelectorEnabled ||
       !activeProject ||
       routeProject ||
       requestedProject ||
@@ -86,7 +81,6 @@ const DataRegistryCoreLoader: React.FC<DataRegistryCoreLoaderProps> = ({ childre
     );
   }, [
     activeProject,
-    isUnifiedProjectSelectorEnabled,
     location.hash,
     location.pathname,
     location.search,
@@ -99,11 +93,7 @@ const DataRegistryCoreLoader: React.FC<DataRegistryCoreLoaderProps> = ({ childre
   if (routeProject && workingProjectStatus === WorkingProjectStatusValue.RouteInvalid) {
     return <InvalidDataRegistryProject projectName={routeProject} showHeader />;
   }
-  return (
-    <React.Fragment key={isUnifiedProjectSelectorEnabled ? routeProjectName : undefined}>
-      {children}
-    </React.Fragment>
-  );
+  return <React.Fragment key={routeProjectName}>{children}</React.Fragment>;
 };
 
 export default DataRegistryCoreLoader;

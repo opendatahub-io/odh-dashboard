@@ -366,18 +366,6 @@ describe('isAreaAvailable', () => {
         expect(isAvailable.devFlags).toEqual({ [testDevFlag]: 'on' });
       });
 
-      it('should disable Unified Project Selector by default', () => {
-        const isAvailable = isAreaAvailable(
-          SupportedArea.UNIFIED_PROJECT_SELECTOR,
-          mockDashboardConfig({}).spec,
-          null,
-          null,
-        );
-
-        expect(isAvailable.status).toBe(false);
-        expect(isAvailable.devFlags).toEqual({ unifiedProjectSelector: 'off' });
-        expect(isAvailable.featureFlags).toBe(null);
-      });
     });
 
     describe('customCondition', () => {

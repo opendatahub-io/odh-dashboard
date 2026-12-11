@@ -2,29 +2,18 @@ import { Button, Flex, FlexItem } from '@patternfly/react-core';
 import { NoProjects } from '@odh-dashboard/autox-core/ui/components/feature';
 import { ApplicationsPage } from 'mod-arch-shared';
 import React from 'react';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useNavigate, useParams } from 'react-router';
 import AutoragHeader from '~/app/components/common/AutoragHeader/AutoragHeader';
-import ProjectSelectorNavigator from '~/app/components/common/ProjectSelectorNavigator';
 import AutoragExperiments, {
   type AutoragExperimentsListStatus,
 } from '~/app/components/experiments/AutoragExperiments';
 import InvalidProject from '~/app/components/empty-states/InvalidProject';
 import NoProjectsIcon from '~/app/components/empty-states/NoProjectsIcon';
 import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
-import { usePreferredNamespaceRedirect } from '~/app/hooks/usePreferredNamespaceRedirect';
 import { autoragConfigurePathname, autoragExperimentsPathname } from '~/app/utilities/routes';
-
-const LegacyProjectRedirect: React.FC = () => {
-  usePreferredNamespaceRedirect();
-  return null;
-};
 
 function AutoragExperimentsPage(): React.JSX.Element {
   const navigate = useNavigate();
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const { namespace } = useParams();
   const { namespaces, namespacesLoaded, namespacesLoadError } =
     useNamespaceSelectorWithPersistence();
@@ -61,15 +50,6 @@ function AutoragExperimentsPage(): React.JSX.Element {
       alignItems={{ default: 'alignItemsCenter' }}
       className="pf-v6-u-w-100"
     >
-      {!unifiedProjectSelectorEnabled && (
-        <FlexItem>
-          <ProjectSelectorNavigator
-            namespace={namespace}
-            getRedirectPath={getRedirectPath}
-            showTitle
-          />
-        </FlexItem>
-      )}
       {showHeaderCreateRunButton ? (
         <FlexItem align={{ default: 'alignRight' }}>
           <Button
@@ -90,7 +70,6 @@ function AutoragExperimentsPage(): React.JSX.Element {
 
   return (
     <>
-      {!unifiedProjectSelectorEnabled && <LegacyProjectRedirect />}
       <ApplicationsPage
         title={<AutoragHeader />}
         headerContent={headerContent}
