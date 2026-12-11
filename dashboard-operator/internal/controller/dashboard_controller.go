@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -162,6 +163,7 @@ type Options struct {
 
 // DashboardReconciler reconciles a Dashboard object.
 type DashboardReconciler struct {
+	eventRecorder events.EventRecorder
 	client.Client
 	APIReader                      client.Reader
 	Scheme                         *runtime.Scheme
@@ -324,7 +326,7 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 	}
 
-	cfg := readOperatorConfig(ctx, r.apiReader(), r.Namespace)
+	cfg := readOperatorConfig(ctx, r.apiReader(), r.Namespace, r.eventRecorder)
 
 	distributionConfig, distErr := readDistributionConfig(ctx, r.apiReader(), r.Namespace)
 	if distErr != nil {

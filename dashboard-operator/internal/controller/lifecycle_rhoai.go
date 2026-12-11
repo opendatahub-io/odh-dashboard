@@ -82,7 +82,7 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 
 	var observabilityRetryAfter time.Duration
 	if observabilityConfigErr != nil {
-		observabilityRetryAfter = observabilityRetryInterval
+		observabilityRetryAfter = observabilityDetectionRetryInterval
 	} else if portalManaged {
 		observabilityRetryAfter = r.reconcileObservability(ctx, dashboard, cm, openShiftObservabilityManifestInfo(r.ManifestsBasePath, r.Platform))
 	}

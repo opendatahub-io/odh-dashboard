@@ -319,6 +319,25 @@ func TestDashboardChartRBACInSync(t *testing.T) {
 	}
 }
 
+func TestDashboardOperatorRBACAllowsWarningEvents(t *testing.T) {
+	rules, err := loadClusterRoleRules(filepath.Join("..", "config", "rbac", "role.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"create", "patch"} {
+		allowed := false
+		for _, rule := range rules {
+			if stringSliceContains(rule.APIGroups, "events.k8s.io") && stringSliceContains(rule.Resources, "events") && stringSliceContains(rule.Verbs, verb) && len(rule.ResourceNames) == 0 {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			t.Errorf("operator needs %s on events.events.k8s.io for ConfigMap warnings", verb)
+		}
+	}
+}
+
 func TestDashboardChartRBACAllowsCustomRouteHosts(t *testing.T) {
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("helm not installed")
