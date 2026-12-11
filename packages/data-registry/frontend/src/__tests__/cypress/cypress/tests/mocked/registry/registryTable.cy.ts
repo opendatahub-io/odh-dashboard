@@ -434,15 +434,26 @@ describe('Register Volume', () => {
     initIntercepts();
   });
 
-  it('should open register data modal', () => {
+  const openRegisterDataModal = () => {
     visitWithData();
-    cy.findByTestId('register-data-button').click();
-    cy.findByTestId('register-data-modal').should('exist');
+    cy.findByTestId('register-data-button').should('be.enabled').click();
+    cy.findByTestId('register-data-modal').should('be.visible');
+  };
+
+  it('should open register data modal', () => {
+    openRegisterDataModal();
     cy.contains('Register data').should('exist');
     cy.findByRole('heading', { name: 'Data asset details' }).should('exist');
     cy.findByTestId('data-project-input')
       .should('have.value', 'test-project')
       .and('have.attr', 'readonly');
+    cy.contains(
+      'A data asset is a metadata record that helps users discover and understand external data. It stores information like location, format, and schema, but not the data itself.',
+    ).should('exist');
+  });
+
+  it('should explain the generated resource name', () => {
+    openRegisterDataModal();
     cy.findByTestId('data-name-input').type('Claims Déjà Vu');
     cy.contains('The resource name will be').should('contain.text', 'claims-deja-vu');
     cy.findByTestId('data-edit-resource-name').click();
@@ -450,24 +461,29 @@ describe('Register Volume', () => {
     cy.findByRole('button', { name: 'Resource name help' }).click();
     cy.contains(
       'The resource name is the immutable technical identifier used in API paths and integrations. It is generated from the data asset name and cannot be changed after registration.',
-    ).should('exist');
-    cy.findByRole('button', { name: 'Resource name help' }).click();
+    ).should('be.visible');
+  });
+
+  it('should validate the resource name while typing', () => {
+    openRegisterDataModal();
+    cy.findByTestId('data-name-input').type('Claims Déjà Vu');
+    cy.findByTestId('data-edit-resource-name').click();
     cy.findByTestId('data-resource-name-input').clear();
     cy.findByTestId('data-resource-name-input').type('a'.repeat(31));
     cy.findByTestId('data-resource-name-input')
-      .should('have.focus')
+      .should('have.value', 'a'.repeat(31))
+      .and('have.focus')
       .and('have.attr', 'aria-invalid', 'true');
     cy.findByTestId('data-resource-name-input').type('{backspace}');
-    cy.findByTestId('data-resource-name-input').should('not.have.attr', 'aria-invalid', 'true');
+    cy.findByTestId('data-resource-name-input')
+      .should('have.value', 'a'.repeat(30))
+      .and('not.have.attr', 'aria-invalid', 'true');
     cy.contains('Cannot exceed 30 characters.').should('exist');
     cy.contains(
       'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).',
     ).should('exist');
     cy.findByRole('button', { name: 'Hide resource name' }).click();
     cy.findByTestId('data-resource-name-input').should('not.exist');
-    cy.contains(
-      'A data asset is a metadata record that helps users discover and understand external data. It stores information like location, format, and schema, but not the data itself.',
-    ).should('exist');
   });
 
   it('should preserve a custom resource name after managing collections', () => {
