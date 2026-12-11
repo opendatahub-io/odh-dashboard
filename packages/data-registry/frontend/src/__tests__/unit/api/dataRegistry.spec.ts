@@ -31,6 +31,18 @@ jest.mock('mod-arch-core', () => ({
 const mockRestGET = jest.mocked(modArchCore.restGET);
 
 describe('fetchGenericTable', () => {
+  it('should accept a legacy response without display_name', async () => {
+    const legacyAsset = mockAssetResponse({
+      name: 'legacy-table',
+    });
+    delete legacyAsset.display_name;
+    mockRestGET.mockResolvedValue(legacyAsset);
+
+    await expect(
+      fetchGenericTable('test-project', 'default', 'legacy-table'),
+    ).resolves.toMatchObject({ name: 'legacy-table' });
+  });
+
   it('should accept null columns for tables without a schema', async () => {
     mockRestGET.mockResolvedValue({
       ...mockAssetResponse({ name: 'schema-less-table' }),
@@ -158,8 +170,24 @@ describe('data registry mutations', () => {
   });
 
   it.each([
-    ['POST', () => createVolume('project', 'collection', { name: 'asset', format: 'other' })],
-    ['POST', () => createGenericTable('project', 'collection', { name: 'asset', format: 'other' })],
+    [
+      'POST',
+      () =>
+        createVolume('project', 'collection', {
+          name: 'asset',
+          display_name: 'Asset',
+          format: 'other',
+        }),
+    ],
+    [
+      'POST',
+      () =>
+        createGenericTable('project', 'collection', {
+          name: 'asset',
+          display_name: 'Asset',
+          format: 'other',
+        }),
+    ],
     ['PATCH', () => updateVolume('project', 'collection', 'asset', { description: 'next' })],
     ['PATCH', () => updateGenericTable('project', 'collection', 'asset', { description: 'next' })],
     ['DELETE', () => deleteVolume('project', 'collection', 'asset')],
@@ -212,12 +240,20 @@ describe('data registry mutations', () => {
   it('validates a successful create body and rejects a 2xx error envelope', async () => {
     fetchMock.mockResolvedValueOnce(httpResponse(201, JSON.stringify(mockVolumeInfo())));
     await expect(
-      createVolume('project', 'default', { name: 'test-volume', format: 'documents' }),
+      createVolume('project', 'default', {
+        name: 'test-volume',
+        display_name: 'Test volume',
+        format: 'documents',
+      }),
     ).resolves.toMatchObject({ name: 'test-volume' });
 
     fetchMock.mockResolvedValueOnce(httpResponse(200, '{"name":1}'));
     await expect(
-      createVolume('project', 'default', { name: 'test-volume', format: 'documents' }),
+      createVolume('project', 'default', {
+        name: 'test-volume',
+        display_name: 'Test volume',
+        format: 'documents',
+      }),
     ).rejects.toThrow('Data Registry response validation failed');
 
     fetchMock.mockResolvedValueOnce(

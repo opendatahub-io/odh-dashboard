@@ -1,7 +1,8 @@
 import * as z from 'zod';
 import { LICENSE_VALUES, MATURITY_VALUES, PII_STATUS_VALUES } from '~/app/types';
 
-const ASSET_NAME_REGEX = /^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/;
+export const RESOURCE_NAME_MAX_LENGTH = 30;
+export const RESOURCE_NAME_REGEX = /^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/;
 
 const schemaFieldSchema = z.object({
   id: z.number(),
@@ -21,12 +22,20 @@ const schemaFieldWithValidation = z.object({
 
 const registerDataBaseSchema = z.object({
   assetType: z.enum(['unstructured', 'structured']),
+  displayName: z
+    .string()
+    .trim()
+    .min(1, 'Data asset name is required')
+    .max(250, 'Data asset name must be 250 characters or fewer'),
   name: z
     .string()
     .trim()
-    .min(1, 'Asset name is required')
-    .max(63, 'Name must be 63 characters or fewer')
-    .regex(ASSET_NAME_REGEX, 'Name must contain only lowercase letters, numbers, and hyphens'),
+    .min(1, 'Resource name is required')
+    .max(RESOURCE_NAME_MAX_LENGTH, 'Cannot exceed 30 characters')
+    .regex(
+      RESOURCE_NAME_REGEX,
+      'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).',
+    ),
   description: z.string().max(500, 'Description must be 500 characters or fewer'),
   format: z.string(),
   collection: z.string().min(1, 'Collection is required'),
@@ -72,6 +81,7 @@ export type RegisterDataFormData = z.infer<typeof registerDataSchema>;
 
 export const registerDataDefaults: RegisterDataFormData = {
   assetType: 'structured',
+  displayName: '',
   name: '',
   description: '',
   format: 'other',
