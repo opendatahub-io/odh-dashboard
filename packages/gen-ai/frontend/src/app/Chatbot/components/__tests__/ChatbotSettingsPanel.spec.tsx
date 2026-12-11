@@ -235,6 +235,7 @@ describe('ChatbotSettingsPanel', () => {
     mockProfileDirty = false;
     useChatbotConfigStore.getState().resetConfiguration();
     mockDrawerPanelDefaultSize = undefined;
+    mockDrawerPanelStyle = undefined;
     mockDrawerHeadStyle = undefined;
     mockDrawerBodyStyle = undefined;
   });
@@ -566,6 +567,26 @@ describe('ChatbotSettingsPanel', () => {
       overflow: 'hidden',
       display: 'flex',
       flexDirection: 'column',
+    });
+  });
+
+  describe('Layout clipping (RHAI-60111)', () => {
+    it('should render tab content panels as scrollable flex columns so the body background spans the drawer', () => {
+      render(<ChatbotSettingsPanel {...defaultProps} />);
+
+      const modelPanel = screen.getByTestId('chatbot-settings-page-tab-content-model');
+      // toHaveStyle normalizes shorthand inconsistently across jsdom versions, so
+      // assert the individual inline style properties directly. The column layout
+      // itself comes from the PatternFly Flex component's classes
+      expect(modelPanel.className).toContain('pf-v6-l-flex');
+      expect(modelPanel.className).toContain('pf-m-column');
+      expect(modelPanel.style.flex).toBe('1 1 auto');
+      expect(modelPanel.style.minHeight).toBe('0');
+      expect(modelPanel.style.overflow).toBe('auto');
+
+      // Inactive panels are hidden but keep the same scrollable structure
+      const promptPanel = screen.getByTestId('chatbot-settings-page-tab-content-prompt');
+      expect(promptPanel.style.display).toBe('none');
     });
   });
 

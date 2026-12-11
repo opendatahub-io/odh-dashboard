@@ -303,7 +303,7 @@ const KnowledgeTabContent: React.FunctionComponent<KnowledgeTabContentProps> = (
 
   // --- Feature flag ON: radio mode selector ---
   const uploadLabel = (
-    <>
+    <span style={{ whiteSpace: 'nowrap' }}>
       Use uploaded documents{' '}
       <Popover
         bodyContent="Upload and use your own files as grounding knowledge. Files are chunked, embedded, and stored in a playground-local database."
@@ -317,11 +317,11 @@ const KnowledgeTabContent: React.FunctionComponent<KnowledgeTabContentProps> = (
           <OutlinedQuestionCircleIcon />
         </Button>
       </Popover>
-    </>
+    </span>
   );
 
   const externalLabel = (
-    <>
+    <span style={{ whiteSpace: 'nowrap' }}>
       Use an existing vector store{' '}
       <Popover
         bodyContent="Connect to a registered external vector store collection to provide the model with custom knowledge and context."
@@ -335,7 +335,7 @@ const KnowledgeTabContent: React.FunctionComponent<KnowledgeTabContentProps> = (
           <OutlinedQuestionCircleIcon />
         </Button>
       </Popover>
-    </>
+    </span>
   );
 
   const headerActions = (

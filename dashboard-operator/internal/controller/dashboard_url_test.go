@@ -24,17 +24,14 @@ func TestReconcileURLPreservesLastKnownGoodURL(t *testing.T) {
 	tests := []struct {
 		name   string
 		reader client.Reader
-		reason string
 	}{
 		{
 			name:   "legacy Route is not admitted",
 			reader: urlTestClient(t),
-			reason: "RouteNotReady",
 		},
 		{
 			name:   "legacy Route read fails",
 			reader: routeListFailingReader{Reader: urlTestClient(t), err: errors.New("API unavailable")},
-			reason: "Error",
 		},
 	}
 
@@ -42,17 +39,18 @@ func TestReconcileURLPreservesLastKnownGoodURL(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dashboard := &v1alpha1.Dashboard{Status: v1alpha1.DashboardStatus{URL: "https://last-known-good.example.com/"}}
 			cm := conditions.NewManager(dashboard, string(common.ConditionTypeReady), string(common.ConditionTypeDegraded))
+			cm.MarkTrue(string(common.ConditionTypeDegraded), conditions.WithReason("ModulesDegraded"))
 			reconciler := &DashboardReconciler{
 				APIReader:             tt.reader,
 				ApplicationsNamespace: urlTestNamespace,
 				Platform:              cluster.OpenDataHub,
 			}
 
-			url := reconciler.reconcileURL(context.Background(), dashboard, cm)
+			url := reconciler.reconcileURL(context.Background(), dashboard)
 
 			assert.Equal(t, "https://last-known-good.example.com/", url)
 			assert.Equal(t, "https://last-known-good.example.com/", dashboard.Status.URL)
-			assert.Equal(t, tt.reason, cm.GetCondition(string(common.ConditionTypeDegraded)).Reason)
+			assert.Equal(t, "ModulesDegraded", cm.GetCondition(string(common.ConditionTypeDegraded)).Reason)
 		})
 	}
 }
@@ -62,14 +60,12 @@ func TestReconcileURLReplacesLastKnownGoodURL(t *testing.T) {
 		Spec:   v1alpha1.DashboardSpec{Gateway: &v1alpha1.GatewaySpec{Domain: "current.example.com"}},
 		Status: v1alpha1.DashboardStatus{URL: "https://last-known-good.example.com/"},
 	}
-	cm := conditions.NewManager(dashboard, string(common.ConditionTypeReady), string(common.ConditionTypeDegraded))
 	reconciler := &DashboardReconciler{Platform: cluster.OpenDataHub}
 
-	url := reconciler.reconcileURL(context.Background(), dashboard, cm)
+	url := reconciler.reconcileURL(context.Background(), dashboard)
 
 	assert.Equal(t, "https://current.example.com/", url)
 	assert.Equal(t, "https://current.example.com/", dashboard.Status.URL)
-	assert.Equal(t, "NoDegradation", cm.GetCondition(string(common.ConditionTypeDegraded)).Reason)
 }
 
 type routeListFailingReader struct {

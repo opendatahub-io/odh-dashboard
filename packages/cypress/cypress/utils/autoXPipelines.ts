@@ -3,7 +3,8 @@ import { createDataConnection } from './oc_commands/dataConnection';
 import { assertAutoXDspaCABundleReference, createAutoXDspaCABundle } from './oc_commands/autoXDspa';
 import { createDSPASecret, createDSPA } from './oc_commands/dspa';
 import { AWS_BUCKETS, parseS3Endpoint } from './s3Buckets';
-import { createCleanProject } from './projectChecker';
+import { createAndVerifyProject, createCleanProject } from './projectChecker';
+import { createAutoXProject } from './oc_commands/autoXProject';
 import type {
   CommandLineResult,
   DataConnectionReplacements,
@@ -26,11 +27,15 @@ type AutoXDspaReplacements = DspaReplacements & {
  * @param projectName Project Name
  * @param dspaSecretName DSPA Secret Name
  * @param bucketKey Which S3 bucket config to use
+ * @param options Project creation behavior
+ * @param options.replaceExistingProject Whether to replace an existing project (default: true)
+ * @param options.onProjectCreated Called after a new project is created, before readiness checks
  */
 export const provisionProjectForAutoX = (
   projectName: string,
   dspaSecretName: string,
   bucketKey: 'BUCKET_2' | 'BUCKET_3',
+  options: { replaceExistingProject?: boolean; onProjectCreated?: () => void } = {},
 ): Cypress.Chainable<CommandLineResult> => {
   const bucketConfig = AWS_BUCKETS[bucketKey];
   // Use DSPA_S3_ENDPOINT for in-cluster AutoX connectivity (disconnected clusters),
@@ -67,7 +72,16 @@ export const provisionProjectForAutoX = (
 
   // RHAI-59341: keep the CA bundle in the shared AutoX path so AutoML and AutoRAG
   // receive identical TLS trust configuration, with project deletion owning cleanup.
-  return createCleanProject(projectName)
+  const projectCreation = options.onProjectCreated
+    ? createAutoXProject(
+        projectName,
+        options.replaceExistingProject !== false,
+        options.onProjectCreated,
+      )
+    : options.replaceExistingProject === false
+    ? createAndVerifyProject(projectName)
+    : createCleanProject(projectName);
+  return projectCreation
     .then(() => createAutoXDspaCABundle(projectName))
     .then(() => createDataConnection(dataConnectionReplacements))
     .then(() => assertAutoXDataConnectionEndpoint(projectName, s3Endpoint))

@@ -196,20 +196,21 @@ const initWorkloadsIntercepts = (
   );
 };
 
-const initHybridWorkloadsIntercepts = () => {
+const initHybridWorkloadsIntercepts = (canGetClusterQueue = true) => {
   initWorkloadsIntercepts(true, true, true);
 
-  cy.interceptK8s(
-    'POST',
-    SelfSubjectAccessReviewModel,
-    mockSelfSubjectAccessReview({
-      group: ClusterQueueModel.apiGroup,
-      resource: ClusterQueueModel.plural,
-      verb: 'get',
-      allowed: true,
-      namespace: PROJECT_A,
-    }),
-  );
+  cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+    const { resourceAttributes } = req.body.spec;
+    if (
+      resourceAttributes?.group === ClusterQueueModel.apiGroup &&
+      resourceAttributes.resource === ClusterQueueModel.plural &&
+      resourceAttributes.verb === 'get'
+    ) {
+      req.reply(
+        mockSelfSubjectAccessReview({ ...resourceAttributes, allowed: canGetClusterQueue }),
+      );
+    }
+  });
   cy.interceptK8s(
     { model: ClusterQueueModel, name: 'test-cluster-queue' },
     mockClusterQueueK8sResource({ name: 'test-cluster-queue' }),
@@ -363,7 +364,6 @@ describe('GPUaaS Infrastructure Workloads', () => {
     );
 
     infrastructurePage.visit(false);
-    infrastructurePage.findWorkloadsTab().click();
 
     infrastructurePage.selectProjectByName('Project-B');
     infrastructurePage.findProjectSelectorToggle().should('contain.text', 'Project-B');
@@ -372,7 +372,6 @@ describe('GPUaaS Infrastructure Workloads', () => {
   it('should open status modals for workbench, training, and inference workloads', () => {
     initHybridWorkloadsIntercepts();
     infrastructurePage.visit(false);
-    infrastructurePage.findWorkloadsTab().click();
     infrastructurePage.selectProjectByName('Project-A');
 
     infrastructurePage.findWorkloadsSection().should('be.visible');
@@ -404,21 +403,9 @@ describe('GPUaaS Infrastructure Workloads', () => {
   });
 
   it('should hide Workbench Resources tab when ClusterQueue access is denied', () => {
-    initHybridWorkloadsIntercepts();
-    cy.interceptK8s(
-      'POST',
-      SelfSubjectAccessReviewModel,
-      mockSelfSubjectAccessReview({
-        group: ClusterQueueModel.apiGroup,
-        resource: ClusterQueueModel.plural,
-        verb: 'get',
-        allowed: false,
-        namespace: PROJECT_A,
-      }),
-    );
+    initHybridWorkloadsIntercepts(false);
 
     infrastructurePage.visit(false);
-    infrastructurePage.findWorkloadsTab().click();
     infrastructurePage.selectProjectByName('Project-A');
     infrastructurePage.findWorkloadWorkbenchStatus('gpu-queued-workbench').click();
 
@@ -426,12 +413,12 @@ describe('GPUaaS Infrastructure Workloads', () => {
     infrastructurePage.findWorkbenchStatusResourcesTab().should('not.exist');
   });
 
-  it('should show the empty state when the selected project has no workloads', () => {
+  it('should show the empty state directly for a user with Workloads access only', () => {
     initWorkloadsIntercepts(false);
     infrastructurePage.visit(false);
-    infrastructurePage.findWorkloadsTab().click();
 
-    infrastructurePage.findWorkloadsEmptyState().should('exist');
+    infrastructurePage.findWorkloadsEmptyState().should('be.visible');
+    infrastructurePage.findTabs().should('not.exist');
   });
 
   it('should show an error when no workloads load after a source failure', () => {
@@ -440,7 +427,6 @@ describe('GPUaaS Infrastructure Workloads', () => {
       'rayJobsRequest',
     );
     infrastructurePage.visit(false);
-    infrastructurePage.findWorkloadsTab().click();
 
     cy.wait('@rayJobsRequest');
     infrastructurePage
@@ -459,7 +445,6 @@ describe('GPUaaS Infrastructure Workloads', () => {
       'rayJobsRequest',
     );
     infrastructurePage.visit(false);
-    infrastructurePage.findWorkloadsTab().click();
     infrastructurePage.selectProjectByName('Project-A');
 
     cy.wait('@rayJobsRequest');
@@ -494,7 +479,6 @@ describe('GPUaaS Infrastructure Workloads', () => {
     ).as('hardwareProfileRequest');
 
     infrastructurePage.visit(false);
-    infrastructurePage.findWorkloadsTab().click();
     infrastructurePage.selectProjectByName('Project-A');
 
     cy.wait('@infrastructureNotebooksRequest');
@@ -512,9 +496,13 @@ describe('GPUaaS Infrastructure Workloads', () => {
   it('should filter Kueue and non-Kueue workloads in a hybrid project', () => {
     initHybridWorkloadsIntercepts();
     infrastructurePage.visit(false);
-    infrastructurePage.findWorkloadsTab().click();
     infrastructurePage.selectProjectByName('Project-A');
 
+    infrastructurePage.findTabs().should('not.exist');
+    infrastructurePage.findWorkloadOverview().should('be.visible');
+    infrastructurePage.findWorkloadCount('waiting').should('be.visible');
+    infrastructurePage.findWorkloadCount('active').should('be.visible');
+    infrastructurePage.findAdmissionsTab().should('not.exist');
     infrastructurePage.findWorkloadRow('gpu-training-job').should('exist');
     infrastructurePage.findWorkloadRow('gpu-queued-job').should('exist');
     infrastructurePage.findWorkloadTrainingStatus('gpu-queued-job').click();
@@ -650,7 +638,7 @@ describe('GPUaaS Infrastructure Workloads', () => {
   });
 
   it('should hide Admissions when Kueue is disabled', () => {
-    initWorkloadsIntercepts(true, false, false, false, { isKueueInstalled: false });
+    initWorkloadsIntercepts(true, true, false, false, { isKueueInstalled: false }, true);
     infrastructurePage.visit(false);
     infrastructurePage.findWorkloadsTab().click();
     infrastructurePage.selectProjectByName('Project-A');
@@ -659,7 +647,7 @@ describe('GPUaaS Infrastructure Workloads', () => {
   });
 
   it('should hide Admissions for a project that is not Kueue-managed', () => {
-    initWorkloadsIntercepts(true, false);
+    initWorkloadsIntercepts(true, false, false, false, {}, true);
     infrastructurePage.visit(false);
     infrastructurePage.findWorkloadsTab().click();
     infrastructurePage.selectProjectByName('Project-A');

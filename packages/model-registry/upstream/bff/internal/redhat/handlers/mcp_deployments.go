@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/julienschmidt/httprouter"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -35,11 +36,20 @@ type mcpDeploymentRepository interface {
 	Create(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, req models.McpDeploymentCreateRequest) (models.McpDeployment, error)
 	Update(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string, req models.McpDeploymentUpdateRequest) (models.McpDeployment, error)
 	Delete(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, name string) error
+	PrerequisitesStatus(ctx context.Context, client k8s.KubernetesClientInterface, namespace string, names models.McpPrerequisiteNames) (models.McpDeployPrerequisitesStatus, error)
 }
+
+// One fake cluster for every handler in mock mode, so a created server shows in the list.
+var mockMcpDeploymentRepository = sync.OnceValue(func() mcpDeploymentRepository {
+	return redhatrepos.NewMockMcpDeploymentRepository()
+})
 
 var newMcpDeploymentRepository = func(app *api.App) mcpDeploymentRepository {
 	if app == nil {
 		return redhatrepos.NewMcpDeploymentRepository(nil)
+	}
+	if app.Config().MockK8Client {
+		return mockMcpDeploymentRepository()
 	}
 	return redhatrepos.NewMcpDeploymentRepository(app.Logger())
 }
@@ -53,7 +63,7 @@ func init() {
 }
 
 func overrideMcpDeploymentList(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -90,7 +100,7 @@ func overrideMcpDeploymentList(app *api.App, buildDefault func() httprouter.Hand
 }
 
 func overrideMcpDeploymentGet(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
@@ -132,28 +142,51 @@ func overrideMcpDeploymentGet(app *api.App, buildDefault func() httprouter.Handl
 	})
 }
 
-func handleMcpDeploymentError(app *api.App, w http.ResponseWriter, r *http.Request, err error) {
+func mcpDeploymentErrorStatus(err error) int {
 	switch {
-	case errors.Is(err, redhatrepos.ErrMcpDeploymentValidation):
-		app.BadRequest(w, r, err)
+	case errors.Is(err, redhatrepos.ErrMcpDeploymentValidation), apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
+		return http.StatusBadRequest
 	case errors.Is(err, redhatrepos.ErrMcpDeploymentNotFound):
-		app.NotFound(w, r)
+		return http.StatusNotFound
 	case errors.Is(err, redhatrepos.ErrMcpDeploymentConflict):
+		return http.StatusConflict
+	case apierrors.IsForbidden(err), apierrors.IsUnauthorized(err):
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func handleMcpDeploymentError(app *api.App, w http.ResponseWriter, r *http.Request, err error) {
+	switch mcpDeploymentErrorStatus(err) {
+	case http.StatusBadRequest:
+		app.BadRequest(w, r, errors.New(kubernetesStatusMessage(err)))
+	case http.StatusNotFound:
+		app.NotFound(w, r)
+	case http.StatusConflict:
 		app.Conflict(w, r, err.Error())
-	case apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err):
+	case http.StatusForbidden:
 		app.Forbidden(w, r, err.Error())
 	default:
 		app.ServerError(w, r, err)
 	}
 }
 
+var mcpPrerequisiteConfigMapTexts = mcpDeployConfigMapTexts{
+	kind:       redhatrepos.McpPrerequisiteConfigMapKind,
+	reason:     "Deploying this MCP server creates the ConfigMaps it requires that are missing from this project.",
+	notCreated: `ConfigMap "` + mcpDeployConfigMapName + `" could not be created in this project.`,
+	serverKept: `The MCP server was created without ConfigMap "` + mcpDeployConfigMapName + `". Delete the MCP server from the MCP deployments page before you deploy again.`,
+}
+
 func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Handle) httprouter.Handle {
-	if !shouldUseRedHatOverrides(app) {
+	if app == nil {
 		return buildDefault()
 	}
 
 	repo := newMcpDeploymentRepository(app)
 	gatewayReader := newMcpLifecycleOperatorReader(app)
+	configMapsChecker := newConfigMapsAccessChecker(app)
 
 	return app.AttachNamespace(func(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 		namespace, ok := namespaceFromContext(app, w, r)
@@ -176,6 +209,12 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 			return
 		}
 
+		// A malformed request is a 400 whatever the caller may do, so check its shape first.
+		if err := redhatrepos.ValidateMcpDeploymentCreateRequest(envelope.Data); err != nil {
+			handleMcpDeploymentError(app, w, r, err)
+			return
+		}
+
 		// Enforce the MCP gateway prerequisite here as well as on the Deploy buttons, so no
 		// deploy entry point (catalog, MCP registry, or a direct API call) can skip it.
 		if mcpImageRequiresGateway(envelope.Data.Image) { //nolint:staticcheck // Deprecated helper is used until catalog metadata exists.
@@ -190,10 +229,17 @@ func overrideMcpDeploymentCreate(app *api.App, buildDefault func() httprouter.Ha
 				return
 			}
 		}
+		var configMaps mcpDeployConfigMapKinds
+		if len(envelope.Data.ConfigMaps) > 0 {
+			configMaps = append(configMaps, mcpPrerequisiteConfigMapTexts)
+		}
+		if len(configMaps) > 0 && !requireConfigMapsCreateAccess(app, w, r, configMapsChecker, namespace, configMaps) {
+			return
+		}
 
 		result, err := repo.Create(r.Context(), client, namespace, envelope.Data)
 		if err != nil {
-			handleMcpDeploymentError(app, w, r, err)
+			writeMcpCreateError(app, w, r, client, configMapsChecker, namespace, configMaps, err)
 			return
 		}
 

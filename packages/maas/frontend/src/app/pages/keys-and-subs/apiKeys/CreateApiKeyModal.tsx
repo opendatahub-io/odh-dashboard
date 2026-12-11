@@ -89,6 +89,13 @@ import { MaaSModel } from '~/app/types/maas-model';
 import MaasModelsSection from '~/app/shared/MaasModelsSection';
 import {
   ApiKeyCreateInitiatedFrom,
+  ApiKeyAccessDetailCopiedField,
+  ApiKeyAccessDetailCopiedProperties,
+  ApiKeyAccessDetailsToggledProperties,
+  ApiKeyAccessInitiatedFrom,
+  ApiKeyAccessModalClosedProperties,
+  ApiKeyAccessModalClosedVia,
+  ApiKeyAccessModelSelectedProperties,
   ApiKeyCopiedProperties,
   ApiKeyCreatedProperties,
   ApiKeyCreationSubscriptionBrowsedProperties,
@@ -355,6 +362,36 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
   const [hasAcknowledgedKeyCopy, setHasAcknowledgedKeyCopy] = React.useState(false);
   const [copiedFieldId, setCopiedFieldId] = React.useState<string | undefined>();
   const hasCopiedKey = React.useRef(false);
+  const createdModalOpenedAtRef = React.useRef<number | undefined>(undefined);
+  const createdModalClosedTrackedRef = React.useRef(false);
+
+  const fireAccessDetailsToggled = (isExpanded: boolean) => {
+    trackEvent(MaaSEvents.API_KEY_ACCESS_DETAILS_TOGGLED, {
+      isExpanded,
+    } satisfies ApiKeyAccessDetailsToggledProperties);
+  };
+
+  const fireAccessDetailCopied = (copiedField: ApiKeyAccessDetailCopiedField) => {
+    trackEvent(MaaSEvents.API_KEY_ACCESS_DETAIL_COPIED, {
+      copied: copiedField,
+      initiatedFrom: ApiKeyAccessInitiatedFrom.KEY_CREATED,
+    } satisfies ApiKeyAccessDetailCopiedProperties);
+  };
+
+  const fireAccessModalClosed = (closedVia: ApiKeyAccessModalClosedVia) => {
+    if (createdModalOpenedAtRef.current === undefined || createdModalClosedTrackedRef.current) {
+      return;
+    }
+    createdModalClosedTrackedRef.current = true;
+    trackEvent(MaaSEvents.API_KEY_ACCESS_MODAL_CLOSED, {
+      closedVia,
+      confirmationChecked: hasAcknowledgedKeyCopy,
+      keyCopied: hasCopiedKey.current,
+      detailsExpanded: isAccessDetailsExpanded,
+      secondsOpen: Math.round((Date.now() - createdModalOpenedAtRef.current) / 1000),
+      initiatedFrom: ApiKeyAccessInitiatedFrom.KEY_CREATED,
+    } satisfies ApiKeyAccessModalClosedProperties);
+  };
 
   const modelsCallback = React.useCallback<FetchStateCallbackPromise<MaaSModel[]>>(
     (opts: APIOptions) => {
@@ -381,16 +418,25 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
       hasCopiedKey.current = true;
       fireKeyCopiedEvent(true);
     }
+    if (id === 'api-key-usage-example') {
+      fireAccessDetailCopied(ApiKeyAccessDetailCopiedField.USAGE_EXAMPLE);
+    }
   };
 
-  const handleClose = (created?: boolean) => {
+  const handleClose = (
+    created?: boolean,
+    closedVia: ApiKeyAccessModalClosedVia = ApiKeyAccessModalClosedVia.CLOSE_BUTTON,
+  ) => {
     if (createdToken && !hasAcknowledgedKeyCopy) {
       return;
     }
     if (!createdToken) {
       trackEvent(MaaSEvents.API_KEY_CREATED, getCreateTrackingProps(TrackingOutcome.cancel));
-    } else if (!hasCopiedKey.current) {
-      fireKeyCopiedEvent(false);
+    } else {
+      fireAccessModalClosed(closedVia);
+      if (!hasCopiedKey.current) {
+        fireKeyCopiedEvent(false);
+      }
     }
     onClose(created ?? Boolean(createdToken));
   };
@@ -429,6 +475,8 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
 
       trackEvent(MaaSEvents.API_KEY_CREATED, getCreateTrackingProps(TrackingOutcome.submit, true));
       setCreatedToken(response.key);
+      createdModalOpenedAtRef.current = Date.now();
+      createdModalClosedTrackedRef.current = false;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create API key';
       const formatted = formatApiKeyError(msg);
@@ -510,7 +558,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
       {...(createdToken
         ? {
             onEscapePress: () => {
-              handleClose(true);
+              handleClose(true, ApiKeyAccessModalClosedVia.ESCAPE_KEY);
             },
           }
         : { onClose: () => handleClose() })}
@@ -630,7 +678,10 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
               <ExpandableSection
                 toggleText="Access details"
                 isExpanded={isAccessDetailsExpanded}
-                onToggle={(_event, expanded) => setIsAccessDetailsExpanded(expanded)}
+                onToggle={(_event, expanded) => {
+                  setIsAccessDetailsExpanded(expanded);
+                  fireAccessDetailsToggled(expanded);
+                }}
                 data-testid="api-key-access-details"
               >
                 <Form>
@@ -640,6 +691,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
                       label="Base URL"
                       value={usageExampleBaseUrl}
                       helperText="Universal MaaS gateway base URL (shared across models)."
+                      onCopy={() => fireAccessDetailCopied(ApiKeyAccessDetailCopiedField.BASE_URL)}
                     />
                   )}
                   <FormGroup label="Available models" fieldId="api-key-available-models">
@@ -649,8 +701,13 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
                       onOpenChange={(open) => setIsModelSelectOpen(open)}
                       selected={effectiveSelectedModel}
                       onSelect={(_event, value) => {
-                        if (typeof value === 'string') {
+                        if (typeof value === 'string' && value !== effectiveSelectedModel) {
                           setSelectedModel(value);
+                          trackEvent(MaaSEvents.API_KEY_ACCESS_MODEL_SELECTED, {
+                            hasMultipleModels: availableModelOptions.length > 1,
+                            modelCount: availableModelOptions.length,
+                            initiatedFrom: ApiKeyAccessInitiatedFrom.KEY_CREATED,
+                          } satisfies ApiKeyAccessModelSelectedProperties);
                         }
                         setIsModelSelectOpen(false);
                       }}
@@ -693,6 +750,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
                       id="api-key-model-id"
                       label="Model ID"
                       value={usageExampleModelId}
+                      onCopy={() => fireAccessDetailCopied(ApiKeyAccessDetailCopiedField.MODEL_ID)}
                     />
                   )}
                   {usageExampleDisplay && (

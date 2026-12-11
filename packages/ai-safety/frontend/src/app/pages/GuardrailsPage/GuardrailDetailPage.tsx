@@ -26,7 +26,7 @@ import {
 } from '@patternfly/react-core';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { MenuToggleElement } from '@patternfly/react-core';
-import { useNamespaceSelector } from 'mod-arch-core';
+import { useGuardrailsNamespace } from '~/app/hooks/useGuardrailsNamespace';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import {
   useGuardrailConfiguration,
@@ -64,9 +64,7 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
 
   const isCatalog = source === 'catalog';
   const urlNamespace = searchParams.get('namespace') ?? '';
-  const { preferredNamespace } = useNamespaceSelector({
-    storeLastNamespace: true,
-  });
+  const { preferredNamespace } = useGuardrailsNamespace();
   const namespace = urlNamespace || preferredNamespace?.name || '';
 
   const [templateDetail, templateLoaded, templateError] = useGuardrailTemplate(
@@ -385,7 +383,7 @@ const GuardrailDetailPage: React.FC<GuardrailDetailPageProps> = ({ source }) => 
         // Creating from a template targets the user's namespace — the URL
         // namespace on catalog pages is the template's, not the user's.
         // The modal creates in this project; there is no project field.
-        defaultNamespace={isCatalog ? (preferredNamespace?.name ?? '') : namespace}
+        defaultNamespace={createDestinationNamespace}
         onClose={() => setManageTarget(null)}
         onSaved={() => {
           setManageTarget(null);

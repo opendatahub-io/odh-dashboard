@@ -167,6 +167,16 @@ paths:
             pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
           in: query
           required: true
+        - name: check_secret_names
+          description: >-
+            Whether to report existing secret names as conflicts. Defaults to true.
+            Edit flows that only rename the connection pass false because they do
+            not create or rename a secret.
+          schema:
+            type: boolean
+            default: true
+          in: query
+          required: false
       responses:
         '200':
           $ref: '#/components/responses/ConnectionNameAvailabilityResponse'
@@ -185,9 +195,10 @@ paths:
       operationId: getConnectionNameAvailability
       summary: Check data connection name availability
       description: >-
-        Returns whether a connection or secret already uses the requested name in
-        the selected project. An invalid upstream connection list returns 500 with
-        error.code UPSTREAM_INVALID_RESPONSE instead of reporting the name as available.
+        Returns whether a connection or, when check_secret_names is true, a secret
+        already uses the requested name in the selected project. An invalid upstream
+        connection list returns 500 with error.code UPSTREAM_INVALID_RESPONSE instead
+        of reporting the name as available.
   /api/v1/connection-types:
     summary: Path used to list connection types for a project.
     get:
@@ -274,7 +285,7 @@ paths:
       summary: Verify a data connection
       description: Checks the connection and updates its readiness status.
   /api/v1/connections/{id}:
-    summary: Path used to retrieve or delete a data connection.
+    summary: Path used to retrieve, update, or delete a data connection.
     get:
       tags:
         - DataOperation
@@ -307,6 +318,45 @@ paths:
         its original data_connection_type_id, omitting data_connection_type.
         An invalid upstream connection or resolved type fails the request with 500;
         no partial data is returned.
+    patch:
+      tags:
+        - DataOperation
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/namespace'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateConnectionRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ConflictResponse'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        default:
+          $ref: '#/components/responses/UpstreamErrorResponse'
+      operationId: updateConnection
+      summary: Update a data connection
+      description: |
+        Partially updates the editable fields of a data connection. The connection
+        type, format, and project cannot be changed. When credentials are supplied,
+        the values are written to the secret referenced by the connection using the
+        caller's Kubernetes identity. Credentials that cannot be represented as JSON
+        strings are rejected with 422 before any write occurs.
     delete:
       tags:
         - DataOperation
@@ -331,6 +381,38 @@ paths:
       operationId: deleteConnection
       summary: Delete a data connection
       description: Deletes a data connection from the selected project.
+  /api/v1/connections/{id}/credentials:
+    summary: Path used to read the credentials stored for a data connection.
+    get:
+      tags:
+        - DataOperation
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/namespace'
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectionCredentialsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        default:
+          $ref: '#/components/responses/UpstreamErrorResponse'
+      operationId: getConnectionCredentials
+      summary: Get data connection credentials
+      description: |
+        Returns the credential values stored in the Kubernetes secret referenced by
+        the data connection. Requires permission to read the secret in the project.
+        Returns 422 when the secret contains non-UTF-8 values that cannot be
+        represented losslessly as JSON strings.
   /api/v1/test/credentials:
     summary: Path used to test data connection credentials.
     post:
@@ -400,6 +482,48 @@ components:
               additionalProperties:
                 type: string
         properties:
+          type: object
+          additionalProperties:
+            type: string
+    UpdateConnectionRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: |
+        Partial update for a data connection. Omitted fields are left unchanged.
+        Set `description` to `null` to remove it. Credential values are written to
+        the secret referenced by the connection. Unknown fields, such as the
+        immutable connection type or project, are rejected.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+        description:
+          type: string
+          nullable: true
+        properties:
+          type: object
+          description: Connector properties. Keys omitted from this map are removed.
+          additionalProperties:
+            type: string
+        credentials:
+          type: object
+          description: >-
+            Credential values to write to the referenced secret. This map replaces
+            the complete Secret data set; keys omitted from the map are removed.
+            Callers must send the full credential map, and each key must be a valid
+            Kubernetes ConfigMap key.
+          minProperties: 1
+          additionalProperties:
+            type: string
+    ConnectionCredentials:
+      type: object
+      required:
+        - credentials
+      properties:
+        credentials:
           type: object
           additionalProperties:
             type: string
@@ -1037,6 +1161,20 @@ components:
                   status:
                     state: ready
       description: Retrieved or created data connection.
+
+    ConnectionCredentialsResponse:
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              metadata:
+                type: object
+              data:
+                $ref: '#/components/schemas/ConnectionCredentials'
+      description: Credential values for a data connection.
     ConnectionNameAvailabilityResponse:
       content:
         application/json:
