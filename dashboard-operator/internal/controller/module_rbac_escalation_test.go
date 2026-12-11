@@ -144,6 +144,7 @@ func TestModuleSecretRBACIsInstallerOwned(t *testing.T) {
 		}
 	}
 }
+
 func TestOperatorRoleDoesNotAllowImpersonation(t *testing.T) {
 	operatorRole := readClusterRole(t, filepath.Join("..", "..", "config", "rbac", "role.yaml"))
 

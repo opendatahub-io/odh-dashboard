@@ -161,10 +161,11 @@ The RoleBinding points to the controller ServiceAccount in the operator
 namespace. Module Secret bindings point to ServiceAccounts in the workload
 namespace.
 
-For standalone Helm installs, set the matching `notebooksNamespace` and
-`modelRegistryNamespace` values for any configured cross-namespace targets in
-the Dashboard CR. Create the target namespaces before applying the chart, and
-apply grants for new targets before updating the CR.
+For standalone Helm, set `notebooksNamespace` and `modelRegistryNamespace` to
+match the existing Dashboard CR. Helm upgrades require both values. Set a value
+to an explicit empty string when that target is disabled. Create the target
+namespaces, stage and verify the scoped Role and RoleBinding pairs, then upgrade
+the release. For new targets, apply their grants before updating the Dashboard CR.
 
 For standalone Kustomize installs, add the corresponding opt-in component
 under `components` and its wiring under `transformers` in the final overlay.
@@ -182,10 +183,12 @@ the manager's `APPLICATIONS_NAMESPACE` to a literal value and remove its
 
 For platform-managed ODH and RHOAI, the Dashboard module handler must pass
 the configured DSC target namespaces as `notebooksNamespace` and
-`modelRegistryNamespace`. The chart owns the applications and target Roles
-and RoleBindings. The operator gets `create`, `get`, and `update` for Secrets
-in the notebooks target and `create`, `delete`, `get`, `list`, and `patch`
-in the model-registry target.
+`modelRegistryNamespace`, including an explicit empty string for each disabled
+target. Rendering the platform-managed chart fails if either value is missing,
+which prevents an older installer from applying the narrowed ClusterRole. The
+chart owns the applications and target Roles and RoleBindings. The operator
+gets `create`, `get`, and `update` for Secrets in the notebooks target and
+`create`, `delete`, `get`, `list`, and `patch` in the model-registry target.
 
 On upgrades, the platform installer must apply and verify the scoped operator
 grants before applying the chart's narrowed ClusterRole. The grants can be

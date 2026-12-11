@@ -390,6 +390,65 @@ func TestDashboardChartOperatorSecretRoles(t *testing.T) {
 	assert.Equal(t, expected, actual)
 }
 
+func TestDashboardChartSecretRBACRequiresExplicitUpgradeTargets(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+
+	chart := filepath.Join("..", "charts", "dashboard")
+	tests := []struct {
+		name        string
+		release     string
+		args        []string
+		wantBlocked bool
+	}{
+		{
+			name: "older platform installer", release: "dashboard-operator",
+			args: []string{"--set", "namePrefix="}, wantBlocked: true,
+		},
+		{
+			name: "incomplete platform values", release: "dashboard-operator",
+			args: []string{"--set-string", "namePrefix=,notebooksNamespace=target-notebooks"}, wantBlocked: true,
+		},
+		{
+			name: "platform explicitly disables both targets", release: "dashboard-operator",
+			args: []string{"--set-string", "namePrefix=,notebooksNamespace=,modelRegistryNamespace="},
+		},
+		{
+			name: "platform sets both targets", release: "dashboard-operator",
+			args: []string{"--set-string", "namePrefix=,notebooksNamespace=target-notebooks,modelRegistryNamespace=target-registry"},
+		},
+		{
+			name: "XKS platform without DSC targets", release: "dashboard-operator",
+			args: []string{"--set", "namePrefix=,xks.enabled=true,applicationsNamespace=helm-applications"},
+		},
+		{
+			name: "standalone install", release: "dashboard",
+		},
+		{
+			name: "standalone upgrade without target values", release: "dashboard",
+			args: []string{"--is-upgrade"}, wantBlocked: true,
+		},
+		{
+			name: "standalone upgrade with explicit targets", release: "dashboard",
+			args: []string{"--is-upgrade", "--set-string", "notebooksNamespace=target-notebooks,modelRegistryNamespace="},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"template", tt.release, chart}, tt.args...)
+			cmd := exec.Command("helm", args...)
+			output, err := cmd.CombinedOutput()
+			if tt.wantBlocked {
+				require.Error(t, err)
+				assert.Contains(t, string(output), "requires explicit notebooksNamespace and modelRegistryNamespace")
+				return
+			}
+			require.NoError(t, err, "%s", output)
+		})
+	}
+}
+
 func TestDashboardChartInstallerSecretRBAC(t *testing.T) {
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("helm not installed")

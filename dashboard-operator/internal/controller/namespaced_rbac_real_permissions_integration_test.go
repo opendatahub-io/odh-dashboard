@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -135,6 +136,12 @@ func testRenderedSecretPermissions(t *testing.T, admin client.Client, installer 
 	var operatorSA corev1.ServiceAccount
 	require.NoError(t, admin.Get(ctx, installer.operator, &operatorSA))
 	restricted := clientForServiceAccount(t, installer.operator)
+	waitForEffectiveRBAC(t, restricted, authorizationv1.ResourceAttributes{
+		Group: v1alpha1.GroupVersion.Group, Resource: "dashboards",
+	}, "get")
+	waitForEffectiveRBAC(t, restricted, authorizationv1.ResourceAttributes{
+		Namespace: integrationNamespace, Resource: "secrets",
+	}, "get", "list", "create", "update", "patch", "delete")
 	dashboard := newDashboard(v1alpha1.DashboardSpec{
 		ManagementSpec:         common.ManagementSpec{ManagementState: "Managed"},
 		NotebooksNamespace:     realRBACNotebooksNS,
@@ -176,6 +183,12 @@ func testRenderedSecretPermissions(t *testing.T, admin client.Client, installer 
 		require.NoError(t, admin.Create(ctx, object))
 		t.Cleanup(func() { deleteIgnoreNotFound(t, object) })
 	}
+	waitForEffectiveRBAC(t, restricted, authorizationv1.ResourceAttributes{
+		Namespace: realRBACNotebooksNS, Resource: "secrets",
+	}, "create", "get", "update")
+	waitForEffectiveRBAC(t, restricted, authorizationv1.ResourceAttributes{
+		Namespace: realRBACRegistryNS, Resource: "secrets",
+	}, "create", "delete", "get", "list", "patch")
 	reconcile(t, r)
 	ready = conditions.FindStatusCondition(getDashboard(t), string(common.ConditionTypeReady))
 	require.NotNil(t, ready)
@@ -225,6 +238,23 @@ func testRenderedSecretPermissions(t *testing.T, admin client.Client, installer 
 		assert.Equal(t, tt.role, binding.RoleRef.Name)
 	}
 
+}
+
+func waitForEffectiveRBAC(t *testing.T, operator client.Client, resource authorizationv1.ResourceAttributes, verbs ...string) {
+	t.Helper()
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		for _, verb := range verbs {
+			attributes := resource
+			attributes.Verb = verb
+			review := &authorizationv1.SelfSubjectAccessReview{
+				Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &attributes},
+			}
+			if assert.NoError(collect, operator.Create(t.Context(), review)) {
+				assert.Empty(collect, review.Status.EvaluationError)
+				assert.True(collect, review.Status.Allowed, "%s %s in namespace %q", verb, resource.Resource, resource.Namespace)
+			}
+		}
+	}, 5*time.Second, 100*time.Millisecond)
 }
 
 func clientForServiceAccount(t *testing.T, account types.NamespacedName) client.Client {

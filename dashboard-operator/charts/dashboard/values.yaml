@@ -16,12 +16,12 @@ namespace: opendatahub
 # XKS runs the controller and its dashboard workload in separate namespaces.
 applicationsNamespace: ""
 
-# Optional Workbenches and model-registry namespaces. Use the same values as
-# the Dashboard spec. The platform installer supplies these from the DSC.
-# On upgrades, the operator-secret-rbac.yaml template can be rendered on its
-# own to stage scoped grants before applying the narrowed ClusterRole.
-notebooksNamespace: ""
-modelRegistryNamespace: ""
+# Workbenches and model-registry targets from the Dashboard spec. The platform
+# installer supplies both values from the DSC. For Helm upgrades, explicitly set
+# each value to its configured namespace or an empty string when disabled.
+# Render operator-secret-rbac.yaml separately to stage the grants before upgrading.
+notebooksNamespace: null
+modelRegistryNamespace: null
 
 commonLabels:
   app.kubernetes.io/part-of: odh-dashboard
