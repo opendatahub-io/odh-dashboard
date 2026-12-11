@@ -25,6 +25,7 @@ import (
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
 
+const observabilityDetectionRetryInterval = 30 * time.Second
 const observabilityRetryInterval = 5 * time.Minute
 
 // resolveObservabilityConfiguration resolves the effective observability
@@ -37,7 +38,7 @@ func (r *DashboardReconciler) resolveObservabilityConfiguration(ctx context.Cont
 		if dashboard.Spec.ManagementState == common.Removed {
 			severity = common.ConditionSeverityError
 		}
-		cm.MarkFalse(conditionObservabilityAvailable,
+		cm.MarkUnknown(conditionObservabilityAvailable,
 			conditions.WithError(err),
 			conditions.WithReason("DetectionFailed"),
 			conditions.WithSeverity(severity))

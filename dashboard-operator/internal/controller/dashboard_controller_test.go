@@ -393,11 +393,12 @@ func TestReconcile_ObservabilityDetectionFailureDoesNotBlockCore(t *testing.T) {
 	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)}
 	result, err := r.Reconcile(ctx, req)
 	require.NoError(t, err)
-	assert.Equal(t, ctrlpkg.ObservabilityRetryInterval, result.RequeueAfter)
+	assert.Equal(t, 30*time.Second, result.RequeueAfter)
 	updated := &v1alpha1.Dashboard{}
 	require.NoError(t, cli.Get(ctx, req.NamespacedName, updated))
 	condition := conditions.FindStatusCondition(updated, "ObservabilityAvailable")
 	require.NotNil(t, condition)
+	assert.Equal(t, metav1.ConditionUnknown, condition.Status)
 	assert.Equal(t, "DetectionFailed", condition.Reason)
 	assert.Equal(t, common.ConditionSeverityInfo, condition.Severity)
 	assert.True(t, conditions.IsStatusConditionTrue(updated, string(common.ConditionTypeProvisioningSucceeded)))

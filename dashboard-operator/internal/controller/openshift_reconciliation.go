@@ -172,7 +172,7 @@ func (r *DashboardReconciler) reconcileOpenShiftFeatures(ctx context.Context, da
 	preserveModuleStatusTransitionTimes(dashboard.Status.ModuleStatuses, statuses)
 	dashboard.Status.ModuleStatuses = statuses
 
-	state := openShiftFeatureState{statuses: statuses, observabilityRetryAfter: observabilityRetryInterval}
+	state := openShiftFeatureState{statuses: statuses, observabilityRetryAfter: observabilityDetectionRetryInterval}
 	if observabilityConfigResolved {
 		state.observabilityRetryAfter = r.reconcileObservability(ctx, dashboard, cm, observabilityManifest)
 	}

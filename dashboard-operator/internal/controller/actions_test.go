@@ -745,11 +745,12 @@ data:
 	result, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)})
 	require.NoError(t, err)
 	assert.Positive(t, result.RequeueAfter)
-	assert.LessOrEqual(t, result.RequeueAfter, observabilityRetryInterval)
+	assert.LessOrEqual(t, result.RequeueAfter, observabilityDetectionRetryInterval)
 	updated := &v1alpha1.Dashboard{}
 	require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(dashboard), updated))
 	condition := conditions.FindStatusCondition(updated, conditionObservabilityAvailable)
 	require.NotNil(t, condition)
+	assert.Equal(t, metav1.ConditionUnknown, condition.Status)
 	assert.Equal(t, "DetectionFailed", condition.Reason)
 	assert.Equal(t, common.ConditionSeverityError, condition.Severity, "portal-only observability failures must still block readiness")
 	assert.Equal(t, common.PhaseNotReady, updated.Status.Phase)
