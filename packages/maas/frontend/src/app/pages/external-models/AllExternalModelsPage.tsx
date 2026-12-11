@@ -20,9 +20,9 @@ import {
   deploymentsExternalPath,
 } from './const';
 import { ExternalModelsTable } from './ExternalModelsTable';
+import { filterExternalModelsByKeyword, getExternalModelsPageLoaded } from './utils';
 import ExternalModelsToolBar from './ExternalModelsToolBar';
 import MaaSExternalResourcesProjectSelector from './MaaSExternalResourcesProjectSelector';
-import { filterExternalModelsByKeyword } from './utils';
 import DeleteExternalModelModal from './DeleteExternalModelModal';
 
 const AllExternalModelsPage: React.FC = () => {
@@ -91,8 +91,11 @@ const AllExternalModelsPage: React.FC = () => {
   ) : undefined;
   const hasTerminalNamespaceState = noProjects || noProjectSelected || isRouteInvalid;
   const hasFinishedExternalModelsRequest = externalModelsLoaded || !!externalModelsError;
-  const pageLoaded =
-    namespacesLoaded && (hasTerminalNamespaceState || hasFinishedExternalModelsRequest);
+  const pageLoaded = getExternalModelsPageLoaded({
+    namespacesLoaded,
+    hasTerminalNamespaceState,
+    hasFinishedExternalModelsRequest,
+  });
 
   return (
     <>

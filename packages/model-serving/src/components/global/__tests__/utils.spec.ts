@@ -1,8 +1,11 @@
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
+import { WorkingProjectStatusValue } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import {
   getProjectsByName,
   getSelectedWorkingProject,
+  getWorkingProjectLoadError,
   isInvalidWorkingProjectRoute,
+  isWorkingProjectRouteSelectionPending,
 } from '../utils';
 
 describe('getProjectsByName', () => {
@@ -24,15 +27,92 @@ describe('getProjectsByName', () => {
 
 describe('isInvalidWorkingProjectRoute', () => {
   it('identifies an unknown project after project loading completes', () => {
-    expect(isInvalidWorkingProjectRoute(true, 'unknown', ['project-a'], 'listed')).toBe(true);
+    expect(
+      isInvalidWorkingProjectRoute(
+        true,
+        'unknown',
+        ['project-a'],
+        WorkingProjectStatusValue.Listed,
+      ),
+    ).toBe(true);
   });
 
   it('does not identify a route while projects are loading', () => {
-    expect(isInvalidWorkingProjectRoute(true, 'unknown', [], 'loading')).toBe(false);
+    expect(
+      isInvalidWorkingProjectRoute(true, 'unknown', [], WorkingProjectStatusValue.Loading),
+    ).toBe(false);
   });
 
   it('does not identify an unknown route when unified routing is disabled', () => {
-    expect(isInvalidWorkingProjectRoute(false, 'unknown', ['project-a'], 'listed')).toBe(false);
+    expect(
+      isInvalidWorkingProjectRoute(
+        false,
+        'unknown',
+        ['project-a'],
+        WorkingProjectStatusValue.Listed,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('isWorkingProjectRouteSelectionPending', () => {
+  it('should wait while the working project is loading', () => {
+    expect(
+      isWorkingProjectRouteSelectionPending(
+        true,
+        'project-b',
+        undefined,
+        WorkingProjectStatusValue.Loading,
+      ),
+    ).toBe(true);
+  });
+
+  it('should wait when no working project is selected', () => {
+    expect(
+      isWorkingProjectRouteSelectionPending(
+        true,
+        'project-b',
+        undefined,
+        WorkingProjectStatusValue.NoProjectSelected,
+      ),
+    ).toBe(true);
+  });
+
+  it('should not wait when the route is invalid', () => {
+    expect(
+      isWorkingProjectRouteSelectionPending(
+        true,
+        'project-b',
+        undefined,
+        WorkingProjectStatusValue.RouteInvalid,
+      ),
+    ).toBe(false);
+  });
+
+  it('should not wait when the project source fails', () => {
+    expect(
+      isWorkingProjectRouteSelectionPending(
+        true,
+        'project-b',
+        undefined,
+        WorkingProjectStatusValue.ProjectSourceError,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('getWorkingProjectLoadError', () => {
+  it('returns an error for an enabled project source failure', () => {
+    expect(getWorkingProjectLoadError(true, WorkingProjectStatusValue.ProjectSourceError)).toEqual(
+      new Error('Unable to load projects'),
+    );
+  });
+
+  it('does not return an error for other statuses or legacy mode', () => {
+    expect(getWorkingProjectLoadError(true, WorkingProjectStatusValue.Listed)).toBeUndefined();
+    expect(
+      getWorkingProjectLoadError(false, WorkingProjectStatusValue.ProjectSourceError),
+    ).toBeUndefined();
   });
 });
 
