@@ -1,0 +1,367 @@
+import yaml from 'js-yaml';
+import { deleteOpenShiftProject } from '../../../utils/oc_commands/project';
+import { retryableBefore } from '../../../utils/retryableHooks';
+import { generateTestUUID } from '../../../utils/uuidGenerator';
+import type { AutoragTestData } from '../../../types';
+import { HTPASSWD_CLUSTER_ADMIN_USER } from '../../../utils/e2eUsers';
+import { autoragConfigurePage } from '../../../pages/autorag/configurePage';
+import { autoragExperimentsPage } from '../../../pages/autorag/experimentsPage';
+import { autoragResultsPage } from '../../../pages/autorag/resultsPage';
+import {
+  createAutoragEnvironment,
+  destroyAutoragEnvironment,
+  ensureAutoragEnvironmentReady,
+  resetAutoragEnvironment,
+  type AutoragEnvironment,
+} from '../../../utils/autoragEnvironment';
+import {
+  checkAutoragMaaSReadiness,
+  configureAutoragRun,
+  getAutoragInputDataKey,
+  openAutoragConfigureForInputData,
+  resolveAutoragVectorDbFixture,
+  submitAutoragRun,
+  verifyAutoragRunTerminated,
+  type AutoragMaaSFixture,
+} from '../../../utils/autoragTestFlows';
+
+describe('AutoRAG shared fast coverage', { retries: { runMode: 0, openMode: 0 } }, () => {
+  const suiteSuffix = `${generateTestUUID()}-${Date.now().toString(36).slice(-4)}`;
+  let baseTestData: AutoragTestData;
+  let environment: AutoragEnvironment;
+  let maasFixture: AutoragMaaSFixture;
+
+  const getMaaSFixture = (): AutoragMaaSFixture => maasFixture;
+
+  const dataFor = (suffix: string, overrides: Partial<AutoragTestData> = {}): AutoragTestData => ({
+    ...baseTestData,
+    runName: `${baseTestData.runName}-${suffix}`,
+    ...overrides,
+  });
+
+  const configureAndSubmit = (
+    testData: AutoragTestData,
+    uuid: string,
+    options: Parameters<typeof configureAutoragRun>[4] = {},
+  ): Cypress.Chainable<string> => {
+    configureAutoragRun(testData, environment.projectName, uuid, getMaaSFixture(), {
+      ...options,
+      createConnections: true,
+      connectionOwnership: environment.connectionOwnership,
+      environment,
+    });
+    return submitAutoragRun(
+      testData,
+      environment.projectName,
+      getAutoragInputDataKey(testData, uuid),
+      getMaaSFixture(),
+      environment,
+    );
+  };
+
+  const stopRun = (runId: string): void => {
+    autoragResultsPage.findStopRunButton().click();
+    autoragResultsPage.findStopRunModal().should('be.visible');
+    autoragResultsPage.findConfirmStopRunButton().click();
+    verifyAutoragRunTerminated(environment.projectName, runId);
+  };
+
+  retryableBefore(() =>
+    cy
+      .fixture('e2e/autorag/testAutoragExperimentsAndRunManagement.yaml', 'utf8')
+      .then((yamlContent: string) => {
+        baseTestData = yaml.load(yamlContent) as AutoragTestData;
+        environment = createAutoragEnvironment(baseTestData, `cy-e2e-autorag-fast-${suiteSuffix}`);
+      })
+      .then(() => checkAutoragMaaSReadiness(baseTestData))
+      .then((fixture) => {
+        maasFixture = fixture;
+        ensureAutoragEnvironmentReady(environment);
+      }),
+  );
+
+  afterEach(() => {
+    resetAutoragEnvironment(environment);
+  });
+
+  after(() => {
+    destroyAutoragEnvironment(environment);
+    deleteOpenShiftProject(environment.projectName, {
+      wait: false,
+      ignoreNotFound: true,
+    });
+  });
+
+  it(
+    'shows the empty experiments state before shared environment activity',
+    { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+    () => {
+      cy.visitWithLogin(autoragExperimentsPage.pathWithDevFlags(), HTPASSWD_CLUSTER_ADMIN_USER);
+      autoragExperimentsPage.visit(environment.projectName);
+      autoragExperimentsPage.findEmptyState(120000).should('be.visible');
+      autoragExperimentsPage.findCreateRunButton().should('be.visible');
+      autoragExperimentsPage.findHeaderCreateRunButton().should('not.exist');
+    },
+  );
+
+  it(
+    'rejects unsupported knowledge files',
+    { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+    () => {
+      openAutoragConfigureForInputData(
+        baseTestData,
+        environment.projectName,
+        getMaaSFixture(),
+        environment.connectionOwnership,
+        environment,
+      );
+      autoragConfigurePage.findUploadFileToggle().click();
+      autoragConfigurePage.findUploadFileInput().selectFile(
+        {
+          contents: Cypress.Buffer.from('unsupported', 'utf8'),
+          fileName: `invalid-${suiteSuffix}.exe`,
+        },
+        { force: true },
+      );
+      autoragConfigurePage.findUploadedFileCell().should('not.exist');
+    },
+  );
+
+  it(
+    'rejects unsupported evaluation files',
+    { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+    () => {
+      openAutoragConfigureForInputData(
+        baseTestData,
+        environment.projectName,
+        getMaaSFixture(),
+        environment.connectionOwnership,
+        environment,
+      );
+      const validKnowledgeFileName = `valid-${suiteSuffix}.txt`;
+      environment.ownedS3Prefixes.add(suiteSuffix);
+      autoragConfigurePage.findUploadFileToggle().click();
+      autoragConfigurePage.findUploadFileInput().selectFile(
+        {
+          contents: Cypress.Buffer.from('valid AutoRAG knowledge', 'utf8'),
+          fileName: validKnowledgeFileName,
+        },
+        { force: true },
+      );
+      autoragConfigurePage.findUploadSpinner().should('not.exist');
+      autoragConfigurePage.findUploadedFileCell().should('be.visible');
+      autoragConfigurePage.findEvaluationFileInput().selectFile(
+        {
+          contents: Cypress.Buffer.from('[]', 'utf8'),
+          fileName: `invalid-${suiteSuffix}.txt`,
+        },
+        { force: true },
+      );
+      autoragConfigurePage.findEvaluationFileValue().should('have.value', '');
+    },
+  );
+
+  it(
+    'selects pre-existing knowledge and evaluation objects',
+    { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+    () => {
+      const testData = dataFor('existing');
+      const uuid = `${suiteSuffix}-existing`;
+      cy.readFile('resources/autorag/autorag-evaluation-data.json').then(
+        (evaluationData: unknown) => {
+          const inputDataKey = getAutoragInputDataKey(testData, uuid);
+          const evaluationKey = `${testData.evaluationFile.replace('.json', '')}-${uuid}.json`;
+          configureAndSubmit(testData, uuid, {
+            existingInputDataFile: {
+              key: inputDataKey,
+              fileName: inputDataKey,
+              contents: 'Pre-existing AutoRAG document.',
+              contentType: 'text/plain',
+            },
+            existingEvaluationFile: {
+              key: evaluationKey,
+              fileName: evaluationKey,
+              contents: JSON.stringify(evaluationData),
+              contentType: 'application/json',
+            },
+          }).then(stopRun);
+        },
+      );
+    },
+  );
+
+  it(
+    'submits the Better quality preset and validates the pattern limit',
+    { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+    () => {
+      const testData = dataFor('options', {
+        preset: 'balanced',
+        optimizationMetric: 'ragas:faithfulness',
+        maxRagPatterns: 4,
+      });
+      const uuid = `${suiteSuffix}-options`;
+      configureAutoragRun(testData, environment.projectName, uuid, getMaaSFixture(), {
+        createConnections: true,
+        connectionOwnership: environment.connectionOwnership,
+        environment,
+      });
+      autoragConfigurePage.findEditModelsButton().click();
+      autoragConfigurePage.findExperimentSettingsModal().should('be.visible');
+      autoragConfigurePage.findFoundationModelsTab().click();
+      autoragConfigurePage.findModelNameHeader('llm').click();
+      autoragConfigurePage.findSelectAllModelsCheckbox('llm').click();
+      autoragConfigurePage.findExperimentSettingsCancel().click();
+      autoragConfigurePage.findPresetRadio('balanced').click();
+      autoragConfigurePage.findOptimizationMetricSelect().click();
+      autoragConfigurePage.findMetricOption('ragas:faithfulness').click();
+      autoragConfigurePage.findMaxRagPatternsInputField().type('{selectall}3').blur();
+      autoragConfigurePage.findCreateRunButton().should('be.disabled');
+      autoragConfigurePage.findMaxRagPatternsInputField().type('{selectall}4').blur();
+      submitAutoragRun(
+        testData,
+        environment.projectName,
+        getAutoragInputDataKey(testData, uuid),
+        getMaaSFixture(),
+        environment,
+      ).then(stopRun);
+    },
+  );
+
+  it(
+    'uploads and stops a supported text input',
+    { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+    () => {
+      const testData = dataFor('text');
+      configureAndSubmit(testData, `${suiteSuffix}-text`).then(stopRun);
+    },
+  );
+
+  it(
+    'uploads and stops a supported image input',
+    { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+    () => {
+      const testData = dataFor('image', {
+        documentFile: 'autorag-test-image.png',
+        evaluationFile: 'autorag-image-evaluation-data.json',
+      });
+      configureAndSubmit(testData, `${suiteSuffix}-image`).then(stopRun);
+    },
+  );
+
+  it(
+    'uploads and stops a supported audio input',
+    { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+    () => {
+      const testData = dataFor('audio', {
+        documentFile: 'autorag-test-audio.wav',
+        evaluationFile: 'autorag-audio-evaluation-data.json',
+      });
+      configureAndSubmit(testData, `${suiteSuffix}-audio`).then(stopRun);
+    },
+  );
+
+  for (const [label, metric] of [
+    ['answer-correctness', 'unitxt:answer_correctness'],
+    ['faithfulness', 'unitxt:faithfulness'],
+    ['overall-score', 'custom:overall_score'],
+  ] as const) {
+    it(
+      `submits the ${label} metric variation`,
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+      () => {
+        const testData = dataFor(`metric-${label}`, { optimizationMetric: metric });
+        const uuid = `${suiteSuffix}-metric-${label}`;
+        configureAutoragRun(testData, environment.projectName, uuid, getMaaSFixture(), {
+          createConnections: true,
+          connectionOwnership: environment.connectionOwnership,
+          environment,
+        });
+        autoragConfigurePage.findOptimizationMetricSelect().click();
+        autoragConfigurePage.findMetricOption(metric).click();
+        submitAutoragRun(
+          testData,
+          environment.projectName,
+          getAutoragInputDataKey(testData, uuid),
+          getMaaSFixture(),
+          environment,
+        ).then(stopRun);
+      },
+    );
+  }
+
+  it(
+    'stops, retries, and cancels reconfigure for a run',
+    { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+    () => {
+      const testData = dataFor('management');
+      const uuid = `${suiteSuffix}-management`;
+      configureAndSubmit(testData, uuid).then((runId) => {
+        stopRun(runId);
+        autoragExperimentsPage.visit(environment.projectName);
+        autoragResultsPage.findRunActionsToggle(runId).click();
+        autoragResultsPage.findRetryRunAction().click();
+        autoragExperimentsPage.visit(environment.projectName);
+        autoragResultsPage.findRunActionsToggle(runId).click();
+        autoragResultsPage.findReconfigureRunAction().click();
+        autoragConfigurePage.findNameInput({ timeout: 120000 }).should('be.visible');
+        autoragConfigurePage.findCancelButton().click();
+      });
+    },
+  );
+
+  it(
+    'submits an optimization configuration without waiting for completion',
+    {
+      tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'],
+    },
+    () => {
+      const testData = dataFor('optimization-submit', {
+        optimizationMetric: 'unitxt:faithfulness',
+      });
+      const uuid = `${suiteSuffix}-optimization-submit`;
+      configureAutoragRun(testData, environment.projectName, uuid, getMaaSFixture(), {
+        createConnections: true,
+        connectionOwnership: environment.connectionOwnership,
+        environment,
+      });
+      autoragConfigurePage.findOptimizationMetricSelect().click();
+      autoragConfigurePage.findMetricOption('unitxt:faithfulness').click();
+      submitAutoragRun(
+        testData,
+        environment.projectName,
+        getAutoragInputDataKey(testData, uuid),
+        getMaaSFixture(),
+        environment,
+      ).then(stopRun);
+    },
+  );
+
+  for (const provider of ['milvus', 'neo4j'] as const) {
+    it(
+      `creates and selects a ${provider} connection`,
+      {
+        tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'],
+      },
+      function configureProvider() {
+        const fixture = resolveAutoragVectorDbFixture(provider);
+        if (!fixture) {
+          this.skip();
+          return;
+        }
+        const testData = dataFor(`provider-${provider}`);
+        const uuid = `${suiteSuffix}-provider-${provider}`;
+        configureAutoragRun(testData, environment.projectName, uuid, getMaaSFixture(), {
+          createConnections: true,
+          connectionOwnership: environment.connectionOwnership,
+          databaseProvider: provider,
+          vectorDbFixture: fixture,
+          environment,
+        });
+        autoragConfigurePage
+          .findDatabaseSelector()
+          .find('input')
+          .should('have.value', testData.vectorDbSecretName);
+      },
+    );
+  }
+});

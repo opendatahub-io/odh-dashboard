@@ -166,6 +166,22 @@ CYPRESS_AUTORAG_COMPLETION_TIMEOUT_MS=3600000 \
 pnpm --filter odh-dashboard-frontend cypress:run -- \
   --env AUTORAG_COMPLETION_TIMEOUT_MS=3600000,AUTORAG_CANCELLATION_TIMEOUT_MS=120000
 ```
+
+### AutoRAG CI lanes and resource isolation
+
+AutoRAG live coverage is split into a fast shared-resource lane and three completion lanes:
+
+- `@AutoRAGFast` / `@AutoRAGCI`: one CI-unique project, DSPA, and reusable PGVector deployment.
+  Tests explicitly navigate between pages and clean owned runs, S3 objects, Secrets, and PGVector
+  collection tables between logical cases.
+- `@AutoRAGCompletionPGVector`: fresh project/DSPA/PGVector environment.
+- `@AutoRAGCompletionMilvus`: fresh project/DSPA environment using externally managed Milvus.
+- `@AutoRAGCompletionNeo4j`: fresh project/DSPA environment using externally managed Neo4j.
+
+The three completion tests carry `@AutoRAGOptimization` and do not carry `@AutoRAGCI`. Milvus and
+Neo4j are never provisioned by Cypress; missing provider variables skip only that provider lane.
+The CI workflow emits the fast and provider completion lanes as separate matrix entries.
+
 ### Run Tests in Interactive Mode
 
 Use the Cypress Test Runner for an interactive GUI:

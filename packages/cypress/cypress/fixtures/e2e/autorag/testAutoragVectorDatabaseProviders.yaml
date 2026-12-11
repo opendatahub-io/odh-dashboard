@@ -1,4 +1,4 @@
-projectNamePrefix: 'cy-e2e-autorag-provider'
+projectNamePrefix: 'cy-e2e-autorag-prv'
 dspaSecretName: dashboard-dspa-secret
 s3SecretName: ods-ci-ds-pipelines
 maasSecretName: cy-maas-secret

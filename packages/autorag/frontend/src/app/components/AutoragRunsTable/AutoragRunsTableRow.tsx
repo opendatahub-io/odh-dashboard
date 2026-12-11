@@ -1,6 +1,5 @@
 import * as React from 'react';
-import { EllipsisVIcon } from '@patternfly/react-icons';
-import { Label, MenuToggle, type LabelProps } from '@patternfly/react-core';
+import { Label, type LabelProps } from '@patternfly/react-core';
 import { ActionsColumn, Td, Tr } from '@patternfly/react-table';
 import { Link } from 'react-router-dom';
 import { DeleteRunModal, StopRunModal } from '@odh-dashboard/autox-core/ui/components/feature';
@@ -171,25 +170,7 @@ const AutoragRunsTableRow: React.FC<AutoragRunsTableRowProps> = ({
             '—'
           )}
         </Td>
-        <Td isActionCell>
-          {actions.length > 0 ? (
-            <ActionsColumn
-              actionsToggle={({ onToggle, isOpen, isDisabled, toggleRef }) => (
-                <MenuToggle
-                  ref={toggleRef}
-                  variant="plain"
-                  aria-label="Kebab toggle"
-                  icon={<EllipsisVIcon />}
-                  isExpanded={isOpen}
-                  isDisabled={isDisabled}
-                  data-testid={`run-actions-toggle-${run.run_id}`}
-                  onClick={(event) => onToggle(event)}
-                />
-              )}
-              items={actions}
-            />
-          ) : null}
-        </Td>
+        <Td isActionCell>{actions.length > 0 ? <ActionsColumn items={actions} /> : null}</Td>
       </Tr>
       <StopRunModal
         isOpen={isStopModalOpen}

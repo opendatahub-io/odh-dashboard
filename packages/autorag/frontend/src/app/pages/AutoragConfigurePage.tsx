@@ -354,7 +354,7 @@ function AutoragConfigurePage({
         </Button>
       </ActionListItem>
       <ActionListItem>
-        <Button variant="link" onClick={onCancel} data-testid="autorag-cancel-button">
+        <Button variant="link" onClick={onCancel}>
           Cancel
         </Button>
       </ActionListItem>
@@ -378,7 +378,6 @@ function AutoragConfigurePage({
       <ActionListItem>
         <Button
           variant="link"
-          data-testid="autorag-back-button"
           isDisabled={form.formState.isSubmitting}
           onClick={handleBackToCreate}
         >

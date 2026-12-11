@@ -811,7 +811,6 @@ function AutoragConfigure({
                                             ref={toggleRef}
                                             variant="plain"
                                             aria-label="Uploaded file actions"
-                                            data-testid="uploaded-file-actions-toggle"
                                             icon={<EllipsisVIcon />}
                                             onClick={() =>
                                               setIsInputDataDropdownOpen(!isInputDataDropdownOpen)
@@ -825,7 +824,6 @@ function AutoragConfigure({
                                         <DropdownList>
                                           <DropdownItem
                                             key="remove"
-                                            data-testid="remove-uploaded-file-action"
                                             isDisabled={isSubmitting}
                                             onClick={clearInputDataUpload}
                                           >
@@ -833,7 +831,6 @@ function AutoragConfigure({
                                           </DropdownItem>
                                           <DropdownItem
                                             key="replace"
-                                            data-testid="replace-uploaded-file-action"
                                             isDisabled={isSubmitting}
                                             onClick={openInputDataReplaceFileDialog}
                                           >
@@ -1119,10 +1116,7 @@ function AutoragConfigure({
                               {fieldState.error && (
                                 <FormHelperText>
                                   <HelperText>
-                                    <HelperTextItem
-                                      variant="error"
-                                      data-testid="max-rag-patterns-error"
-                                    >
+                                    <HelperTextItem variant="error">
                                       {fieldState.error.message}
                                     </HelperTextItem>
                                   </HelperText>

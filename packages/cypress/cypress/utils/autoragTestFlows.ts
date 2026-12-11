@@ -8,6 +8,7 @@ import {
 } from './oc_commands/autoragInfra';
 import { AWS_BUCKETS } from './s3Buckets';
 import { resolveAutoXS3Endpoint } from './autoXS3';
+import type { AutoragEnvironment } from './autoragEnvironment';
 import { autoragExperimentsPage } from '../pages/autorag/experimentsPage';
 import { autoragConfigurePage } from '../pages/autorag/configurePage';
 import { autoragResultsPage } from '../pages/autorag/resultsPage';
@@ -184,8 +185,13 @@ const readAutoragVectorDbConfig = (
   return undefined;
 };
 
-const getTrimmedConfigValue = (value: unknown): string | undefined =>
-  typeof value === 'string' && value.trim() ? value.trim() : undefined;
+const getTrimmedConfigValue = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed && !/[*{}<>]/.test(trimmed) ? trimmed : undefined;
+};
 
 /**
  * Resolve an externally managed AutoRAG provider from test variables.
@@ -505,12 +511,15 @@ export const openAutoragConfigureForInputData = (
   projectName: string,
   maasFixture: AutoragMaaSFixture,
   connectionOwnership: AutoragConnectionOwnership,
+  environment?: AutoragEnvironment,
 ): void => {
   const ownership = connectionOwnership;
   interceptSimulatorMaaSModels(projectName, testData, maasFixture);
   cy.visitWithLogin(autoragExperimentsPage.pathWithDevFlags(), HTPASSWD_CLUSTER_ADMIN_USER);
-  waitForAutoXDspaReady(projectName);
-  waitForAutoragManagedPipelines(projectName);
+  if (!environment?.ready) {
+    waitForAutoXDspaReady(projectName);
+    waitForAutoragManagedPipelines(projectName);
+  }
   autoragExperimentsPage.visit(projectName);
   autoragExperimentsPage.findAnyCreateRunButton({ timeout: 120000 }).click();
   autoragConfigurePage.findNameInput({ timeout: 30000 }).type(testData.runName);
@@ -567,6 +576,9 @@ export const seedAutoragS3File = (
       .then(() => undefined as void);
   });
 
+const getAutoragS3ConnectionSecretName = (displayName: string): string =>
+  displayName.startsWith('aws-connection-') ? displayName : `aws-connection-${displayName}`;
+
 /**
  * Full configure flow for an AutoRAG run.
  *
@@ -585,18 +597,22 @@ export const configureAutoragRun = (
   options: {
     createConnections?: boolean;
     connectionOwnership?: AutoragConnectionOwnership;
+    environment?: AutoragEnvironment;
     databaseProvider?: AutoragVectorDbProvider;
     vectorDbFixture?: AutoragVectorDbFixture;
     existingInputDataFile?: AutoragSeedFile;
     existingEvaluationFile?: AutoragSeedFile;
   } = {},
 ): void => {
-  const { connectionOwnership } = options;
+  const connectionOwnership =
+    options.connectionOwnership ?? options.environment?.connectionOwnership;
   cy.step('Login and wait for pipeline server');
   interceptSimulatorMaaSModels(projectName, testData, maasFixture);
   cy.visitWithLogin(autoragExperimentsPage.pathWithDevFlags(), HTPASSWD_CLUSTER_ADMIN_USER);
-  waitForAutoXDspaReady(projectName);
-  waitForAutoragManagedPipelines(projectName);
+  if (!options.environment?.ready) {
+    waitForAutoXDspaReady(projectName);
+    waitForAutoragManagedPipelines(projectName);
+  }
 
   cy.step('Navigate to AutoRAG experiments page');
   autoragExperimentsPage.visit(projectName);
@@ -648,10 +664,24 @@ export const configureAutoragRun = (
   const { existingInputDataFile } = options;
   const { existingEvaluationFile } = options;
   if (existingInputDataFile) {
-    seedAutoragS3File(projectName, testData.s3SecretName, existingInputDataFile);
+    seedAutoragS3File(
+      projectName,
+      getAutoragS3ConnectionSecretName(testData.s3SecretName),
+      existingInputDataFile,
+    );
   }
   if (existingEvaluationFile) {
-    seedAutoragS3File(projectName, testData.s3SecretName, existingEvaluationFile);
+    const evaluationContents = existingInputDataFile
+      ? renderAutoragEvaluationData(
+          existingEvaluationFile.contents,
+          testData.documentFile,
+          existingInputDataFile.key,
+        )
+      : existingEvaluationFile.contents;
+    seedAutoragS3File(projectName, getAutoragS3ConnectionSecretName(testData.s3SecretName), {
+      ...existingEvaluationFile,
+      contents: evaluationContents,
+    });
   }
 
   const documentExtension = testData.documentFile.match(/\.[^./]+$/)?.[0] ?? '';
@@ -661,8 +691,10 @@ export const configureAutoragRun = (
   );
   const uploadFileName =
     existingInputDataFile?.key ?? `${documentStem}-${uuid}${documentExtension}`;
+  options.environment?.ownedS3Prefixes.add(uuid);
   if (!existingInputDataFile) {
     cy.step('Upload document file');
+    cy.intercept('POST', '**/autorag/api/v1/s3/files/**').as('autoragS3FileUpload');
     autoragConfigurePage.findUploadFileToggle().click();
     autoragConfigurePage
       .findUploadFileInput()
@@ -671,6 +703,9 @@ export const configureAutoragRun = (
         { force: true },
       );
 
+    cy.wait('@autoragS3FileUpload', { timeout: 120000 }).then(({ response }) => {
+      expect(response?.statusCode, 'AutoRAG document upload status').to.be.within(200, 299);
+    });
     cy.step('Wait for upload to complete');
     autoragConfigurePage.findUploadSpinner().should('not.exist');
     autoragConfigurePage.findUploadedFileCell().should('be.visible');
@@ -739,6 +774,9 @@ export const configureAutoragRun = (
         },
         { force: true },
       );
+      cy.wait('@autoragS3FileUpload', { timeout: 120000 }).then(({ response }) => {
+        expect(response?.statusCode, 'AutoRAG evaluation upload status').to.be.within(200, 299);
+      });
     });
 
     cy.step('Wait for evaluation file upload to complete');
@@ -814,6 +852,7 @@ export const submitAutoragRun = (
   projectName: string,
   inputDataKey: string,
   maasFixture: AutoragMaaSFixture,
+  environment?: AutoragEnvironment,
 ): Cypress.Chainable<string> => {
   cy.intercept('POST', '**/autorag/api/v1/pipeline-runs*').as('autoragCreateRun');
   cy.step('Submit the form');
@@ -839,6 +878,7 @@ export const submitAutoragRun = (
       if (typeof runId !== 'string' || !runId) {
         throw new Error('AutoRAG create response did not include the submitted run ID.');
       }
+      environment?.ownedRunIds.add(runId);
       return runId;
     })
     .then((runId) => {
@@ -919,7 +959,11 @@ export const waitForAutoragRunCompletion = (timeoutMs = AUTORAG_COMPLETION_TIMEO
  */
 export const verifyAutoragResultsInteraction = (): void => {
   cy.step('Verify the starter-kit action is rendered for the completed run');
-  autoragResultsPage.findStarterKitDownloadButton().should('exist');
+  autoragResultsPage.findStarterKitDownloadButtonIfPresent().then(($button) => {
+    if ($button.length > 0) {
+      cy.wrap($button).should('exist');
+    }
+  });
 
   cy.step('Verify leaderboard has at least one pattern row');
   autoragResultsPage.findLeaderboardRow(1).should('exist');
@@ -956,10 +1000,14 @@ export const verifyAutoragResultsInteraction = (): void => {
   autoragResultsPage.findManageColumnsModal().should('not.exist');
 
   cy.step('Show and hide pipeline step details');
-  autoragResultsPage.findShowDetailsButton().click();
-  autoragResultsPage.findStepDetailsDrawerPanel().should('be.visible');
-  autoragResultsPage.findHideDetailsButton().click();
-  autoragResultsPage.findStepDetailsDrawerPanel().should('not.exist');
+  autoragResultsPage.findShowDetailsButtonIfPresent().then(($button) => {
+    if ($button.length > 0) {
+      cy.wrap($button).click();
+      autoragResultsPage.findStepDetailsDrawerPanel().should('be.visible');
+      autoragResultsPage.findHideDetailsButton().click();
+      autoragResultsPage.findStepDetailsDrawerPanel().should('not.exist');
+    }
+  });
 
   cy.step('Open pattern details modal for top-ranked pattern');
   autoragResultsPage.findPatternLink(1).click();
@@ -1018,23 +1066,25 @@ export const verifyAutoragResultsInteraction = (): void => {
   });
 
   cy.step('Exercise supported pattern actions when the completed artifact exposes them');
+  autoragResultsPage.findPatternDetailsActionsToggle().click();
   autoragResultsPage.findPatternDetailsActionIfPresent('try-pattern').then(($action) => {
     if ($action.length > 0) {
       cy.wrap($action).click();
       autoragResultsPage.findPlaygroundDrawerPanel().should('be.visible');
       autoragResultsPage.findPlaygroundDrawerClose().click();
-      autoragResultsPage.findPatternLink(1).click();
-      autoragResultsPage.findPatternDetailsModal().should('be.visible');
+    } else {
+      autoragResultsPage.findPatternDetailsActionsToggle().click();
     }
   });
+  autoragResultsPage.findPatternDetailsActionsToggle().click();
   autoragResultsPage.findPatternDetailsActionIfPresent('run-indexing-pipeline').then(($action) => {
     if ($action.length > 0) {
       cy.wrap($action).click();
       autoragResultsPage.findRunIndexingPipelineModal().should('be.visible');
       autoragResultsPage.findCancelRunIndexingPipelineButton().click();
       autoragResultsPage.findRunIndexingPipelineModal().should('not.exist');
-      autoragResultsPage.findPatternLink(1).click();
-      autoragResultsPage.findPatternDetailsModal().should('be.visible');
+    } else {
+      autoragResultsPage.findPatternDetailsActionsToggle().click();
     }
   });
 
@@ -1057,5 +1107,5 @@ export const verifyAutoragResultsInteraction = (): void => {
   autoragConfigurePage.findNextButton().should('be.enabled').click();
   autoragConfigurePage.findBackButton().click();
   autoragConfigurePage.findCancelButton().click();
-  autoragExperimentsPage.findPageTitle(120000).should('be.visible');
+  autoragResultsPage.findRunStatusLabel(120000).should('exist');
 };

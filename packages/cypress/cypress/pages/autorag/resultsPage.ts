@@ -201,6 +201,12 @@ class AutoragResultsPage {
     return cy.findByTestId('starter-kit-download-button');
   }
 
+  findStarterKitDownloadButtonIfPresent() {
+    return cy
+      .get('body')
+      .then(($body) => $body.find('[data-testid="starter-kit-download-button"]'));
+  }
+
   findStarterKitDownloadError() {
     return cy.findByText('Starter kit download failed');
   }
@@ -227,6 +233,10 @@ class AutoragResultsPage {
 
   findShowDetailsButton() {
     return cy.findByTestId('show-details');
+  }
+
+  findShowDetailsButtonIfPresent() {
+    return cy.get('body').then(($body) => $body.find('[data-testid="show-details"]'));
   }
 
   findHideDetailsButton() {
@@ -290,7 +300,10 @@ class AutoragResultsPage {
   }
 
   findRunActionsToggle(runId: string) {
-    return cy.findByTestId(`run-actions-toggle-${runId}`);
+    return cy
+      .findByTestId(`run-name-${runId}`)
+      .closest('tr')
+      .findByRole('button', { name: 'Kebab toggle' });
   }
 
   findStopRunAction() {

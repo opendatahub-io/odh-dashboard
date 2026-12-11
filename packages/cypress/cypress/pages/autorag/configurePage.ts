@@ -80,11 +80,11 @@ class AutoragConfigurePage {
   }
 
   findCancelButton() {
-    return cy.findByTestId('autorag-cancel-button');
+    return cy.findByRole('button', { name: 'Cancel' });
   }
 
   findBackButton() {
-    return cy.findByTestId('autorag-back-button');
+    return cy.findByRole('button', { name: 'Back' });
   }
 
   findConfigureStepSubtitle() {
@@ -181,6 +181,10 @@ class AutoragConfigurePage {
     return cy.findByTestId('select-models-button');
   }
 
+  findEditModelsButton() {
+    return cy.findByRole('button', { name: 'Edit' });
+  }
+
   findFoundationModelsTab() {
     return cy.findByTestId('foundation-models-tab');
   }
@@ -272,7 +276,7 @@ class AutoragConfigurePage {
   }
 
   findMaxRagPatternsError() {
-    return cy.findByTestId('max-rag-patterns-error');
+    return cy.findByText('Minimum number of RAG patterns is 4');
   }
 
   // Step 2 - Experiment settings
@@ -356,15 +360,15 @@ class AutoragConfigurePage {
   }
 
   findUploadedFileActionsToggle() {
-    return cy.findByTestId('uploaded-file-actions-toggle');
+    return cy.findByRole('button', { name: 'Uploaded file actions' });
   }
 
   findRemoveUploadedFileAction() {
-    return cy.findByTestId('remove-uploaded-file-action');
+    return cy.findByRole('menuitem', { name: 'Remove' });
   }
 
   findReplaceUploadedFileAction() {
-    return cy.findByTestId('replace-uploaded-file-action');
+    return cy.findByRole('menuitem', { name: 'Replace' });
   }
 
   // Submit

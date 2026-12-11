@@ -35,6 +35,10 @@ name: Cypress e2e Test
 #      When ≤8 auto-detected tags: consolidated into ONE additional matrix job
 #      When >8 auto-detected tags: split across two matrix jobs (half each)
 #
+#      AutoRAG is a special case: its fast lane and each completion/provider
+#      lane are emitted as separate matrix entries so completion jobs can run
+#      in parallel without pulling the fast lane into a long-running job.
+#
 #      To add auto-detection for a package:
 #        Add "e2eCiTags": ["@YourTagCI"] to the package's package.json
 #      To add auto-detection for a frontend area:
@@ -613,6 +617,7 @@ jobs:
           EXTRA_COUNT=0
           AUTO_DETECTED_ENTRY_1=""
           AUTO_DETECTED_ENTRY_2=""
+          AUTORAG_LANE_ENTRIES=""
 
           # Priority 1: Manual input (workflow_dispatch)
           if [[ -n "$INPUT_ADDITIONAL_TAGS" ]]; then
@@ -676,6 +681,25 @@ jobs:
             done
             FILTERED_AUTO=$(echo "$FILTERED_AUTO" | xargs)
 
+            # Keep AutoRAG lanes separate. Provider lane tags identify the
+            # completion spec, while @AutoRAGFast identifies the shared fast lane.
+            if echo " $FILTERED_AUTO " | grep -q ' @AutoRAGCI '; then
+              AUTORAG_LANE_ENTRIES="@AutoRAGFast"
+            fi
+            if echo " $FILTERED_AUTO " | grep -q ' @AutoRAGOptimization '; then
+              AUTORAG_LANE_ENTRIES+="${AUTORAG_LANE_ENTRIES:+$'\n'}@AutoRAGCompletionPGVector"
+              AUTORAG_LANE_ENTRIES+=$'\n@AutoRAGCompletionMilvus'
+              AUTORAG_LANE_ENTRIES+=$'\n@AutoRAGCompletionNeo4j'
+            fi
+            for autorag_tag in \
+              @AutoRAGCI \
+              @AutoRAGOptimization \
+              @AutoRAGCompletionPGVector \
+              @AutoRAGCompletionMilvus \
+              @AutoRAGCompletionNeo4j; do
+              FILTERED_AUTO=$(echo "$FILTERED_AUTO" | tr ' ' '\n' | grep -vx "$autorag_tag" | tr '\n' ' ' | xargs)
+            done
+
             if [[ -n "$FILTERED_AUTO" ]]; then
               AUTO_TAG_COUNT=$(echo "$FILTERED_AUTO" | wc -w | tr -d ' ')
 
@@ -706,7 +730,7 @@ jobs:
           fi
 
           # Convert to JSON matrix (deduplicated)
-          if [[ -z "$TAGS" && -z "$AUTO_DETECTED_ENTRY_1" ]]; then
+          if [[ -z "$TAGS" && -z "$AUTO_DETECTED_ENTRY_1" && -z "$AUTORAG_LANE_ENTRIES" ]]; then
             echo "❌ No tags to run. Provide additional_tags or disable skip options."
             exit 1
           fi
@@ -720,10 +744,27 @@ jobs:
           if [[ -n "$AUTO_DETECTED_ENTRY_2" ]]; then
             MATRIX=$(echo "$MATRIX" | jq -c --arg entry "$AUTO_DETECTED_ENTRY_2" '. + [$entry] | unique')
           fi
+          if [[ -n "$AUTORAG_LANE_ENTRIES" ]]; then
+            while IFS= read -r autorag_entry; do
+              [[ -z "$autorag_entry" ]] && continue
+              MATRIX=$(echo "$MATRIX" | jq -c --arg entry "$autorag_entry" '. + [$entry] | unique')
+            done <<< "$AUTORAG_LANE_ENTRIES"
+          fi
           
-          # Convert to objects with dynamic timeout: 30 min base + 7 min per tag, capped at 360 min
+          # AutoRAG lanes use explicit budgets: the fast lane is capped at 30m
+          # for infrastructure overhead, while completion lanes retain a 60m
+          # test wait plus setup/reporting headroom. Other tags keep the
+          # existing dynamic timeout.
           # Keep in sync with .github/scripts/test-e2e-timeout.sh
-          MATRIX=$(echo "$MATRIX" | jq -c '[.[] | {tag: ., timeout: [30 + 7 * (split(" ") | length), 360] | min}]')
+          MATRIX=$(echo "$MATRIX" | jq -c '[.[] | {
+            tag: .,
+            timeout: (
+              if contains("@AutoRAGFast") then 30
+              elif contains("@AutoRAGOptimization") then 75
+              else [30 + 7 * (split(" ") | length), 360] | min
+              end
+            )
+          }]')
 
           echo "matrix=$MATRIX" >> $GITHUB_OUTPUT
           echo "source=$SOURCE" >> $GITHUB_OUTPUT
