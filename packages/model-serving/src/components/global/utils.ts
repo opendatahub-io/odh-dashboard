@@ -1,12 +1,35 @@
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 
-import { WorkingProjectStatusValue } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import {
+  WorkingProjectStatusValue,
+  type WorkingProjectStatus,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+
+export const isWorkingProjectRouteSelectionPending = (
+  enabled: boolean,
+  routeProjectName: string | undefined,
+  activeProjectName: string | undefined,
+  status: WorkingProjectStatus,
+): boolean =>
+  enabled &&
+  Boolean(routeProjectName) &&
+  activeProjectName !== routeProjectName &&
+  (status === WorkingProjectStatusValue.Loading ||
+    status === WorkingProjectStatusValue.NoProjectSelected);
+
+export const getWorkingProjectLoadError = (
+  enabled: boolean,
+  status: WorkingProjectStatus,
+): Error | undefined =>
+  enabled && status === WorkingProjectStatusValue.ProjectSourceError
+    ? new Error('Unable to load projects')
+    : undefined;
 
 export const isInvalidWorkingProjectRoute = (
   enabled: boolean,
   routeProjectName: string | undefined,
   projectNames: readonly string[],
-  status: string,
+  status: WorkingProjectStatus,
 ): boolean =>
   enabled &&
   Boolean(routeProjectName) &&

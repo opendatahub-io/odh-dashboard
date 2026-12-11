@@ -17,6 +17,7 @@ import {
   getProjectsByName,
   getSelectedWorkingProject,
   isInvalidWorkingProjectRoute,
+  isWorkingProjectRouteSelectionPending,
 } from './utils';
 import {
   DEPLOYMENTS_LEGACY_EXTERNAL_TAB_SEGMENT,
@@ -116,11 +117,15 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
     [projects, routeProjects],
   );
 
-  const isRouteProjectSelectionPending =
+  const isRouteProjectSelectionPending = isWorkingProjectRouteSelectionPending(
+    isUnifiedProjectSelectorEnabled,
+    namespace,
+    activeProject?.name,
+    workingProjectStatus,
+  );
+  const isWorkingProjectSourceError =
     isUnifiedProjectSelectorEnabled &&
-    Boolean(namespace) &&
-    activeProject?.name !== namespace &&
-    workingProjectStatus !== WorkingProjectStatusValue.RouteInvalid;
+    workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError;
 
   const isInvalidProjectRoute = isInvalidWorkingProjectRoute(
     isUnifiedProjectSelectorEnabled,
@@ -218,7 +223,7 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
       <GlobalDeploymentsView
         projects={projectsToShow}
         projectsLoaded={
-          projectsLoaded &&
+          (projectsLoaded || isWorkingProjectSourceError) &&
           !isRouteProjectSelectionPending &&
           !(
             isUnifiedProjectSelectorEnabled &&

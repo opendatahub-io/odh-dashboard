@@ -92,7 +92,9 @@ export const useModelDeploymentWizard = (
 
   // Step 1: Model Source
   const project = useProjectSection(
-    isUnifiedProjectSelectorEnabled ? activeProject?.name : initialProjectName,
+    isUnifiedProjectSelectorEnabled
+      ? initialProjectName ?? activeProject?.name
+      : initialProjectName,
   );
 
   const [canCreateRoleBindings] = useAccessReview({
