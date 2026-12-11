@@ -239,8 +239,8 @@ describe('ManageCollectionsModal', () => {
   it('keeps creation errors separate from refresh errors', async () => {
     const user = userEvent.setup();
     const refreshError = new Error('List refresh failed');
-    const collectionsRefresh = jest.fn().mockRejectedValue(refreshError);
-    mockUseAssets.mockReturnValue([[], true, undefined, jest.fn(), ['default']]);
+    const assetsRefresh = jest.fn().mockRejectedValue(refreshError);
+    mockUseAssets.mockReturnValue([[], true, undefined, assetsRefresh, ['default']]);
     mockUseCollections.mockReturnValue([
       [
         {
@@ -254,7 +254,7 @@ describe('ManageCollectionsModal', () => {
       ],
       true,
       undefined,
-      collectionsRefresh,
+      jest.fn(),
     ]);
     mockCreateCollection.mockResolvedValue({
       namespace: ['new-collection'],

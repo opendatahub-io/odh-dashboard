@@ -523,7 +523,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
 
     await waitFor(() => {
       expect(mockAssetsRefresh).toHaveBeenCalledTimes(1);
-      expect(mockCollectionsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockCollectionsRefresh).not.toHaveBeenCalled();
       expect(mockConnectionsRefresh).toHaveBeenCalledTimes(1);
       expect(mockLabelsRefresh).toHaveBeenCalledTimes(1);
     });
@@ -539,7 +539,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
 
     await waitFor(() => {
       expect(mockAssetsRefresh).toHaveBeenCalledTimes(1);
-      expect(mockCollectionsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockCollectionsRefresh).not.toHaveBeenCalled();
       expect(mockConnectionsRefresh).toHaveBeenCalledTimes(1);
       expect(mockLabelsRefresh).toHaveBeenCalledTimes(1);
     });

@@ -93,9 +93,14 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
     collectionNames,
   );
 
-  const handleRefresh = React.useCallback(async () => {
-    await Promise.all([assetsRefresh(), collectionsRefresh(), onRefresh()]);
-  }, [assetsRefresh, collectionsRefresh, onRefresh]);
+  const refreshAssetsAfterMutation = React.useCallback(async () => {
+    // Collection membership changes also change the inputs to useCollections. Let that hook fetch
+    // details after the fresh asset list arrives instead of requesting details for stale names.
+    await Promise.all([assetsRefresh(), onRefresh()]);
+  }, [assetsRefresh, onRefresh]);
+  const refreshCollectionDetails = React.useCallback(async () => {
+    await Promise.all([collectionsRefresh(), onRefresh()]);
+  }, [collectionsRefresh, onRefresh]);
   const [filterText, setFilterText] = React.useState('');
   const [isCreating, setIsCreating] = React.useState(false);
   const [newCollectionName, setNewCollectionName] = React.useState('');
@@ -207,7 +212,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
 
     resetCreateForm();
     try {
-      await handleRefresh();
+      await refreshAssetsAfterMutation();
     } catch (err) {
       setActionError(
         err instanceof Error
@@ -294,7 +299,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
 
     resetEditForm();
     try {
-      await handleRefresh();
+      await (nameChanged ? refreshAssetsAfterMutation() : refreshCollectionDetails());
     } catch (err) {
       setActionError(
         err instanceof Error
@@ -674,7 +679,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
         project={project}
         collection={deleteTarget}
         access={access}
-        onDeleted={handleRefresh}
+        onDeleted={refreshAssetsAfterMutation}
       />
     </>
   );

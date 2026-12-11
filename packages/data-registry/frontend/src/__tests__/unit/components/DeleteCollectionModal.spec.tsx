@@ -80,6 +80,28 @@ describe('DeleteCollectionModal', () => {
     });
   });
 
+  it('keeps the delete dialog open until the collection list refresh completes', async () => {
+    const user = userEvent.setup();
+    let finishRefresh: (() => void) | undefined;
+    const onDeleted = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishRefresh = resolve;
+        }),
+    );
+    const onClose = jest.fn();
+    render(<DeleteCollectionModal {...defaultProps} onDeleted={onDeleted} onClose={onClose} />);
+
+    await user.click(screen.getByTestId('confirm-delete-button'));
+
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('delete-collection-modal')).toBeInTheDocument();
+
+    finishRefresh?.();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
   it('requires typing DELETE before removing a collection that still has registry records', async () => {
     const user = userEvent.setup();
     mockListCollectionAssetRefs.mockResolvedValue(populatedAssets);

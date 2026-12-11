@@ -230,7 +230,7 @@ const DataRegistryPage: React.FC = () => {
       hasExistingRhaiConnectionReferences,
     ),
   );
-  const [, collectionsLoaded, collectionsError, collectionsRefresh] = useCollections(
+  const [, collectionsLoaded, collectionsError] = useCollections(
     selectedProject,
     assets,
     collectionNames,
@@ -239,13 +239,8 @@ const DataRegistryPage: React.FC = () => {
   const access = useDataRegistryAccess(selectedProject);
 
   const handleRefresh = React.useCallback(async () => {
-    await Promise.allSettled([
-      assetsRefresh(),
-      collectionsRefresh(),
-      connectionsRefresh(),
-      labelsRefresh(),
-    ]);
-  }, [assetsRefresh, collectionsRefresh, connectionsRefresh, labelsRefresh]);
+    await Promise.allSettled([assetsRefresh(), connectionsRefresh(), labelsRefresh()]);
+  }, [assetsRefresh, connectionsRefresh, labelsRefresh]);
 
   const handleCollectionsModalClose = React.useCallback(async () => {
     setIsCollectionsModalOpen(false);

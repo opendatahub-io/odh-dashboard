@@ -330,14 +330,30 @@ describe('Registry Table', () => {
   });
 
   it('should delete an empty collection without confirmation text', () => {
-    cy.intercept('DELETE', `${REGISTRY_API}/test-project/namespaces/empty-collection`, {
-      statusCode: 204,
+    let collectionDeleted = false;
+    let deletedCollectionDetailRequests = 0;
+    cy.intercept('DELETE', `${REGISTRY_API}/test-project/namespaces/empty-collection`, (req) => {
+      collectionDeleted = true;
+      req.reply({ statusCode: 204 });
     }).as('deleteCollection');
-    cy.intercept('GET', `${REGISTRY_API}/test-project/namespaces`, {
-      body: { namespaces: [['analytics'], ['default'], ['empty-collection']] },
+    cy.intercept('GET', `${REGISTRY_API}/test-project/namespaces`, (req) => {
+      req.reply({
+        body: {
+          namespaces: collectionDeleted
+            ? [['analytics'], ['default']]
+            : [['analytics'], ['default'], ['empty-collection']],
+        },
+      });
     });
-    cy.intercept('GET', `${REGISTRY_API}/test-project/namespaces/empty-collection`, {
-      body: { namespace: ['empty-collection'], properties: { description: 'Empty' } },
+    cy.intercept('GET', `${REGISTRY_API}/test-project/namespaces/empty-collection`, (req) => {
+      if (collectionDeleted) {
+        deletedCollectionDetailRequests += 1;
+        req.reply({ statusCode: 404, body: { detail: 'Collection not found' } });
+        return;
+      }
+      req.reply({
+        body: { namespace: ['empty-collection'], properties: { description: 'Empty' } },
+      });
     });
     cy.intercept('GET', `${REGISTRY_API}/test-project/namespaces/empty-collection/generic-tables`, {
       body: { assets: [] },
@@ -357,6 +373,11 @@ describe('Registry Table', () => {
     ).should('exist');
     cy.findByTestId('confirm-delete-button').should('be.enabled').click();
     cy.wait('@deleteCollection');
+    cy.findByTestId('delete-collection-modal').should('not.exist');
+    cy.findByTestId('manage-collections-modal').should('exist');
+    cy.findByTestId('collection-delete-empty-collection').should('not.exist');
+    cy.findByText('Error loading data').should('not.exist');
+    cy.then(() => expect(deletedCollectionDetailRequests).to.equal(0));
   });
 });
 

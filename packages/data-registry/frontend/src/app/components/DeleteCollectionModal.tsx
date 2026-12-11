@@ -41,7 +41,7 @@ type DeleteCollectionModalProps = {
   project: string;
   collection: CollectionInfo | null;
   access: RegistryAccess;
-  onDeleted: () => void;
+  onDeleted: () => void | Promise<void>;
 };
 
 const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
@@ -84,7 +84,7 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
       }
       const remaining = remainingConfirmedAssets(confirmedAssets, current);
       await deleteCollectionWithAssets(project, collection.name, remaining);
-      onDeleted();
+      await onDeleted();
       onClose();
     } catch (err) {
       try {
