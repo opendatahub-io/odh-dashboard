@@ -6,8 +6,9 @@ import { DeploymentMode, ModularArchContext } from 'mod-arch-core';
 /**
  * MaaS governance access review with fail-closed semantics.
  *
- * - Standalone: no host SelfSubjectAccessReview service; BFF owns auth. Allow mutations
- *   (BFF + operator enforce). Keeps UI usable without pretending to gate.
+ * - Non-federated (standalone/kubeflow/xks): no host SelfSubjectAccessReview service;
+ *   BFF owns auth. Allow mutations (BFF + operator enforce). Keeps UI usable
+ *   without pretending to gate.
  * - Federated: call k8s SSAR with failureMode: 'reject' so request errors and
  *   missing status.allowed deny rather than allow (host wrapper defaults to allow).
  *
@@ -24,7 +25,7 @@ export const useMaaSGovernanceAccessReview = (
   shouldRunCheck = true,
 ): [boolean, boolean] => {
   const modularArch = React.useContext(ModularArchContext);
-  const isStandalone = modularArch?.config.deploymentMode === DeploymentMode.Standalone;
+  const isFederated = modularArch?.config.deploymentMode === DeploymentMode.Federated;
 
   const {
     group = '',
@@ -53,9 +54,10 @@ export const useMaaSGovernanceAccessReview = (
 
   React.useEffect(() => {
     if (!shouldRunCheck) {
+      setResult(undefined);
       return undefined;
     }
-    if (isStandalone) {
+    if (!isFederated) {
       setResult({ key: requestKey, allowed: true });
       return undefined;
     }
@@ -89,12 +91,12 @@ export const useMaaSGovernanceAccessReview = (
     return () => {
       active = false;
     };
-  }, [shouldRunCheck, isStandalone, requestKey, attrs]);
+  }, [shouldRunCheck, isFederated, requestKey, attrs]);
 
   if (!shouldRunCheck) {
     return [false, false];
   }
-  if (isStandalone) {
+  if (!isFederated) {
     return [true, true];
   }
   return result?.key === requestKey ? [result.allowed, true] : [false, false];

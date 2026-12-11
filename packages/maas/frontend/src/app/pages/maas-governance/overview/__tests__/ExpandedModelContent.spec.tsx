@@ -204,6 +204,11 @@ describe('ExpandedModelContent', () => {
     await openActionsMenu('overview-subscription-actions-sub-granite');
     expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+
+    await openActionsMenu('overview-policy-actions-policy-granite');
+    expect(screen.queryByRole('menuitem', { name: 'View details' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
   });
 
   it('should disable Edit and Delete while a resource is being deleted', async () => {
@@ -220,6 +225,11 @@ describe('ExpandedModelContent', () => {
     await openActionsMenu('overview-subscription-actions-sub-granite');
     expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeDisabled();
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeDisabled();
+
+    await openActionsMenu('overview-policy-actions-policy-granite');
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'View details' })).toBeEnabled();
   });
 
   it('should navigate to the edit route with overview return state for both resource types', async () => {
