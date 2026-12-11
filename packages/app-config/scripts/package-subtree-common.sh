@@ -44,7 +44,16 @@ update_package_json_commit() {
   local commit="$1"
   local temp_file="$PACKAGE_JSON.tmp"
 
-  if ! jq --arg commit "$commit" '.subtree.commit = $commit' "$PACKAGE_JSON" > "$temp_file"; then
+  local tracking_filter='.subtree.commit = $commit'
+  if [ -n "${SYNC_BASE_COMMIT:-}" ]; then
+    tracking_filter+=' | .subtree.syncBase = $base'
+  fi
+  if [ -n "${SYNC_TARGET_COMMIT:-}" ]; then
+    tracking_filter+=' | .subtree.syncTarget = $target'
+  fi
+
+  if ! jq --arg commit "$commit" --arg base "${SYNC_BASE_COMMIT:-}" \
+      --arg target "${SYNC_TARGET_COMMIT:-}" "$tracking_filter" "$PACKAGE_JSON" > "$temp_file"; then
     error_msg "Failed to update package.json with commit $commit"
     rm -f "$temp_file"
     return 1
@@ -57,6 +66,90 @@ update_package_json_commit() {
   fi
 
   return 0
+}
+
+pin_upstream_sync_target() {
+  local base_commit="$1"
+  local target_commit="$2"
+  local temp_file="$PACKAGE_JSON.tmp"
+
+  if ! jq --arg base "$base_commit" --arg target "$target_commit" \
+      '.subtree.syncBase = $base | .subtree.syncTarget = $target' "$PACKAGE_JSON" > "$temp_file"; then
+    error_msg "Failed to save upstream sync target $target_commit"
+    rm -f "$temp_file"
+    return 1
+  fi
+
+  if ! mv "$temp_file" "$PACKAGE_JSON"; then
+    error_msg "Failed to replace package.json"
+    rm -f "$temp_file"
+    return 1
+  fi
+}
+
+is_full_commit_id() {
+  local resolved
+  resolved=$(git rev-parse --verify --end-of-options "$1^{commit}" 2>/dev/null) && [ "$resolved" = "$1" ]
+}
+
+resolve_upstream_target_commit() {
+  local pinned_commit="$1"
+  local requested_commit="$2"
+
+  if [ -n "$pinned_commit" ]; then
+    if ! is_full_commit_id "$pinned_commit"; then
+      error_msg "Pinned upstream target $pinned_commit is unavailable"
+      return 1
+    fi
+    if [ -n "$requested_commit" ] && [ "$(git rev-parse --verify --end-of-options "$requested_commit^{commit}")" != "$pinned_commit" ]; then
+      error_msg "Requested commit $requested_commit differs from pinned target $pinned_commit"
+      return 1
+    fi
+    TARGET_COMMIT="$pinned_commit"
+  elif [ -n "$requested_commit" ]; then
+    git checkout -q "$requested_commit" || return 1
+    TARGET_COMMIT=$(git rev-parse HEAD) || return 1
+  else
+    TARGET_COMMIT=$(git rev-parse HEAD) || return 1
+  fi
+}
+
+# Replay mainline trees so each merge includes its final resolution exactly once.
+remaining_upstream_commits() {
+  local base_commit="$1"
+  local processed_commit="$2"
+  local target_commit="$3"
+  local commits
+  if ! is_full_commit_id "$base_commit" || ! git merge-base --is-ancestor "$base_commit" "$target_commit"; then
+    error_msg "Invalid upstream sync base $base_commit for target $target_commit"
+    return 1
+  fi
+  commits=$(git rev-list --first-parent --ancestry-path --reverse --end-of-options "$base_commit..$target_commit" --) || return 1
+  # A baseline reached through a secondary parent may be outside Git's
+  # first-parent walk. The direct tree diff still covers the entire update.
+  if [ -z "$commits" ] && [ "$base_commit" != "$target_commit" ]; then
+    commits="$target_commit"
+  fi
+
+  if [ "$processed_commit" = "$base_commit" ]; then
+    printf '%s\n' "$commits"
+    return 0
+  fi
+
+  local found_processed=false
+  local commit
+  for commit in $commits; do
+    if [ "$found_processed" = true ]; then
+      printf '%s\n' "$commit"
+    elif [ "$commit" = "$processed_commit" ]; then
+      found_processed=true
+    fi
+  done
+
+  if [ "$found_processed" = false ]; then
+    error_msg "Processed commit $processed_commit is not in the sync range $base_commit..$target_commit"
+    return 1
+  fi
 }
 
 safe_git_commit_if_changes() {
@@ -143,6 +236,10 @@ check_working_tree_clean() {
 }
 
 # ── Patch helpers ────────────────────────────────────────────────
+
+_write_upstream_patch() {
+  _git_upstream_cmd format-patch "$3" -1 "$2" --stdout
+}
 
 filter_and_transform_patch() {
   local input_patch="$1"
@@ -380,6 +477,7 @@ apply_patch_based_update() {
 
   _pre_apply_hook
 
+  local previous_commit="$from_commit"
   local commit_count=0
   for commit in $commits; do
     commit_count=$((commit_count + 1))
@@ -389,13 +487,14 @@ apply_patch_based_update() {
     commit_msg=$(_git_upstream_cmd log -1 --format="%s" "$commit")
 
     local patch_file="$TMP_DIR/patch_${commit}.patch"
-    _git_upstream_cmd format-patch --find-renames -1 "$commit" --stdout > "$patch_file"
+    _write_upstream_patch "$previous_commit" "$commit" --find-renames > "$patch_file"
 
     local split_patch=""
     if grep -q '^rename from ' "$patch_file"; then
       split_patch="$TMP_DIR/split_${commit}.patch"
-      _git_upstream_cmd format-patch --no-renames -1 "$commit" --stdout > "$split_patch"
+      _write_upstream_patch "$previous_commit" "$commit" --no-renames > "$split_patch"
     fi
+    previous_commit="$commit"
     local filtered_patch="$TMP_DIR/filtered_${commit}.patch"
     filter_and_transform_patch "$patch_file" "$upstream_subdir" "$filtered_patch" "$split_patch"
 
