@@ -340,6 +340,42 @@ class ExtractTests(unittest.TestCase):
         )
 
 
+    def test_unmatched_backticks_across_paragraphs_do_not_hide_comment(self):
+        # A code span cannot cross a blank line, so two lone backticks in
+        # separate paragraphs are literal and must not shield the comment
+        # between them; the hidden image is excluded and the visible one kept.
+        body = (
+            "stray `\n\n<!-- ![hidden](%shidden) -->\n\nlater `\n\n"
+            "![shown](%sshown)" % (ATTACHMENT, ATTACHMENT)
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_indented_line_interrupting_a_paragraph_is_not_code(self):
+        # An indented code block cannot interrupt a paragraph: the four-space
+        # comment line continues the paragraph and is stripped, so the hidden
+        # image is excluded.
+        body = "Evidence\n    <!-- ![hidden](%shidden) -->" % ATTACHMENT
+        self.assertEqual([item.url for item in images.extract_media(body)], [])
+
+    def test_genuine_indented_code_block_is_preserved(self):
+        # After a blank line the four-space line is a real indented code block,
+        # so its comment marker survives as literal text.
+        body = "Evidence\n\n    <!-- literal code -->\n"
+        stripped = images._strip_html_comments(body)
+        self.assertIn("<!-- literal code -->", stripped)
+
+    def test_multiline_code_span_within_a_paragraph_is_protected(self):
+        # A code span may wrap across lines inside one paragraph, so a ``<!--``
+        # between the opening and closing runs stays literal.
+        body = "before `code\nspan <!-- kept -->\nmore` after\n<!-- ![hidden](%shidden) -->" % ATTACHMENT
+        stripped = images._strip_html_comments(body)
+        self.assertIn("span <!-- kept -->", stripped)
+        self.assertNotIn("hidden", stripped)
+
+
     def test_captions_drop_control_characters(self):
         media = images.extract_media("![bad\x00\x1b caption](%sx)" % ATTACHMENT)
         self.assertEqual(media[0].caption, "bad caption")

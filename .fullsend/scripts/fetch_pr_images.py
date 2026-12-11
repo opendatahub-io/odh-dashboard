@@ -237,12 +237,54 @@ def _comment_context(raw: str) -> str:
 
 
 _FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})")
+# A line that starts a new Markdown block ends the inline run above it: inline
+# parsing (code spans included) never crosses a block boundary.
+_BLOCK_START = re.compile(
+    r" {0,3}(?:#{1,6}(?:[ \t]|$)|>|(?:[*+-]|\d{1,9}[.)])[ \t]|`{3,}|~{3,}|<)"
+)
 
 
 def _line_break(text: str, position: int, length: int) -> int:
     """Index of the newline at or after ``position``, or ``length`` if none."""
     end = text.find("\n", position)
     return length if end == -1 else end
+
+
+def _inline_limit(text: str, start: int, length: int) -> int:
+    """End of the inline run that contains ``start`` (the next block boundary).
+
+    A code span may wrap across lines inside one paragraph but never crosses a
+    blank line or the start of a new block, so the close-backtick search must
+    stop there.
+    """
+    position = _line_break(text, start, length)
+    while position < length:
+        line_start = position + 1
+        line_end = _line_break(text, line_start, length)
+        line = text[line_start:line_end]
+        if line.strip() == "" or _BLOCK_START.match(line):
+            return line_start
+        position = line_end
+    return length
+
+
+def _starts_indented_code(text: str, index: int) -> bool:
+    """True when the four-space/tab line at ``index`` is real indented code.
+
+    An indented code block cannot interrupt a paragraph, so a four-space line
+    that follows paragraph text is a continuation, not code. It starts a code
+    block only at the document start or after a blank or another code line.
+    """
+    if index == 0:
+        return True
+    previous_end = index - 1
+    if previous_end <= 0:
+        return True
+    previous_start = text.rfind("\n", 0, previous_end) + 1
+    previous_line = text[previous_start:previous_end]
+    if previous_line.strip() == "":
+        return True
+    return previous_line.startswith("    ") or previous_line.startswith("\t")
 
 
 def _strip_html_comments(text: str) -> str:
@@ -258,10 +300,11 @@ def _strip_html_comments(text: str) -> str:
     A literal ``<!--`` inside a Markdown code span, fenced code block, or
     indented code block is not a comment: GitHub renders it as code, and the
     text after it still shows as evidence. Those regions are copied verbatim so
-    a ``<!--`` written in code cannot swallow the media that follows. Outside
-    code, an unterminated ``<!--`` hides the rest of the body in a browser, so
-    the remainder is dropped as well. A scanner, not a regex, keeps the work
-    linear.
+    a ``<!--`` written in code cannot swallow the media that follows. Code is
+    recognised the way GitHub parses it: a code span stays within one block, and
+    an indented code block cannot interrupt a paragraph. Outside code, an
+    unterminated ``<!--`` hides the rest of the body in a browser, so the
+    remainder is dropped as well. A scanner, not a regex, keeps the work linear.
     """
     if "<!--" not in text:
         return text
@@ -288,25 +331,29 @@ def _strip_html_comments(text: str) -> str:
                 parts.append(text[index:end])
                 index = end
                 continue
-            # Indented code block: a line indented four spaces or a tab renders
-            # as code, so any ``<!--`` on it is literal.
-            if text[index] == "\t" or text.startswith("    ", index):
+            # Indented code block: a line indented four spaces or a tab that is
+            # not a paragraph continuation renders as code.
+            indented = text[index] == "\t" or text.startswith("    ", index)
+            if indented and _starts_indented_code(text, index):
                 end = _line_break(text, index, length)
                 parts.append(text[index:end])
                 index = end
                 continue
         # Inline code span: a run of N backticks closed by a run of exactly N
-        # protects any ``<!--`` between them. An unmatched run is literal text.
+        # within the same block protects any ``<!--`` between them. An
+        # unmatched run (including one that only closes past a block boundary)
+        # is literal text.
         if text[index] == "`":
             run = 1
             while index + run < length and text[index + run] == "`":
                 run += 1
+            limit = _inline_limit(text, index, length)
             scan = index + run
             close = -1
-            while scan < length:
+            while scan < limit:
                 if text[scan] == "`":
                     width = 1
-                    while scan + width < length and text[scan + width] == "`":
+                    while scan + width < limit and text[scan + width] == "`":
                         width += 1
                     if width == run:
                         close = scan + run
