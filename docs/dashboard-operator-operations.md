@@ -43,6 +43,11 @@ Registration](community-plugin-registration.md) for its schema and ownership.
 defaults to `0` (no periodic requeue); a missing or malformed ConfigMap does
 not block reconciliation.
 
+The operator validates configured related-image references at startup. An invalid
+reference prevents startup and identifies the environment variable in the error.
+Tag-based references remain supported and appear in a startup diagnostic.
+Digest-pinned images can use any registry, including a disconnected mirror.
+
 ## TLS And Webhooks
 
 cert-manager provisions separate webhook and metrics serving certificates from
