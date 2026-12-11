@@ -1,0 +1,224 @@
+package branding
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// fullBrand constructs a brand at full completeness—all textual keys set, plus six assets whose payloads differ byte-for-byte.
+func fullBrand() (map[string]string, map[string][]byte) {
+	return map[string]string{
+		KeyProductName: "Acme AI Cloud",
+		KeyPortalName:  "Acme Model Portal",
+		KeyAboutText:   "Acme AI Cloud is the AI platform for Acme.",
+	}, map[string][]byte{
+		"logo-light.png":        pngFile(1),
+		"logo-dark.png":         pngFile(2),
+		"favicon.ico":           icoFile(3),
+		"portal-logo-light.png": pngFile(4),
+		"portal-logo-dark.png":  pngFile(5),
+		"portal-favicon.png":    pngFile(6),
+	}
+}
+
+func parse(t *testing.T, data map[string]string, binaryData map[string][]byte) *Stored {
+	t.Helper()
+	s, err := ParseStored(data, binaryData)
+	require.NoError(t, err)
+	require.NotNil(t, s)
+	return s
+}
+
+func parseFullBrand(t *testing.T) *Stored {
+	t.Helper()
+	data, files := fullBrand()
+	return parse(t, data, files)
+}
+
+func TestParseStoredAccepts(t *testing.T) {
+	t.Run("an empty ConfigMap is no brand and no error", func(t *testing.T) {
+		for _, data := range []map[string]string{nil, {}} {
+			s, err := ParseStored(data, map[string][]byte{})
+			assert.NoError(t, err)
+			assert.Nil(t, s)
+		}
+	})
+	t.Run("a product name alone is a brand", func(t *testing.T) {
+		s := parse(t, map[string]string{KeyProductName: "Acme"}, nil)
+		assert.Equal(t, "Acme", s.ProductName)
+		assert.Empty(t, s.files)
+	})
+	t.Run("a full brand with all six files is accepted", func(t *testing.T) {
+		s := parseFullBrand(t)
+		assert.Equal(t, "Acme Model Portal", s.PortalName)
+		assert.Len(t, s.files, 6)
+	})
+	t.Run("the stored values are the normalised ones", func(t *testing.T) {
+		s := parse(t, map[string]string{
+			KeyProductName: "  Acme  ",
+			KeyPortalName:  "\tAcme Portal ",
+			KeyAboutText:   "Line one\r\nLine two  \r\n",
+		}, nil)
+		assert.Equal(t, "Acme", s.ProductName)
+		assert.Equal(t, "Acme Portal", s.PortalName)
+		assert.Equal(t, "Line one\nLine two", s.AboutText)
+	})
+	t.Run("a blank portal name is ignored", func(t *testing.T) {
+		s := parse(t, map[string]string{KeyProductName: "Acme", KeyPortalName: "   "}, nil)
+		assert.Empty(t, s.PortalName)
+	})
+	t.Run("a file may be stored as text under data", func(t *testing.T) {
+		s := parse(t, map[string]string{KeyProductName: "Acme", "favicon.ico": string(icoFile(0))}, nil)
+		assert.Equal(t, icoFile(0), s.files["favicon"].data)
+	})
+	t.Run("a dark logo alone is accepted for the dashboard pair", func(t *testing.T) {
+		parse(t, map[string]string{KeyProductName: "Acme"}, map[string][]byte{"logo-dark.png": pngFile(0)})
+	})
+	t.Run("a dark logo alone is accepted for the portal pair", func(t *testing.T) {
+		parse(t, map[string]string{KeyProductName: "Acme"}, map[string][]byte{"portal-logo-dark.png": pngFile(0)})
+	})
+}
+
+func TestParseStoredRefuses(t *testing.T) {
+	product := map[string]string{KeyProductName: "Acme"}
+	tooLarge := append(pngFile(0), make([]byte, MaxFileBytes)...)
+	for _, tc := range []struct {
+		rule       string
+		data       map[string]string
+		binaryData map[string][]byte
+		want       string
+	}{
+		{
+			rule: "keys that are not brand settings are counted and refused",
+			data: map[string]string{KeyProductName: "Acme", "colors": "x", "fonts": "y"},
+			want: "the ConfigMap has 2 key(s) that are not brand settings",
+		},
+		{
+			rule:       "unknown keys are refused before any other check",
+			data:       map[string]string{"colors": "x", "logo-light.png": "not a png"},
+			binaryData: map[string][]byte{KeyAboutText: []byte("x"), "favicon.png": pngFile(0), "favicon.ico": icoFile(0)},
+			want:       "the ConfigMap has 1 key(s) that are not brand settings",
+		},
+		{
+			rule:       "a logo key with a type its slot does not take is not a brand setting",
+			data:       product,
+			binaryData: map[string][]byte{"logo-light.ico": icoFile(0)},
+			want:       "the ConfigMap has 1 key(s) that are not brand settings",
+		},
+		{
+			rule:       "a text key under binaryData is refused",
+			data:       product,
+			binaryData: map[string][]byte{KeyAboutText: []byte("About")},
+			want:       "aboutText: must be under data, not binaryData",
+		},
+		{
+			rule:       "two files for one slot are refused",
+			data:       product,
+			binaryData: map[string][]byte{"favicon.png": pngFile(0), "favicon.ico": icoFile(0)},
+			want:       `favicon: there are two files, "favicon.png" and "favicon.ico"; keep one`,
+		},
+		{
+			rule:       "two files for one slot are refused when one is under data",
+			data:       map[string]string{KeyProductName: "Acme", "portal-favicon.ico": string(icoFile(0))},
+			binaryData: map[string][]byte{"portal-favicon.png": pngFile(0)},
+			want:       `portalFavicon: there are two files, "portal-favicon.png" and "portal-favicon.ico"; keep one`,
+		},
+		{
+			rule:       "the product name is required in any non-empty brand",
+			data:       map[string]string{KeyPortalName: "Acme Portal"},
+			binaryData: map[string][]byte{"logo-light.png": pngFile(0)},
+			want:       "productName: must not be empty",
+		},
+		{
+			rule:       "a file alone is not a brand without a product name",
+			binaryData: map[string][]byte{"favicon.ico": icoFile(0)},
+			want:       "productName: must not be empty",
+		},
+		{
+			rule: "a blank product name is refused",
+			data: map[string]string{KeyProductName: " \t"},
+			want: "productName: must not be empty",
+		},
+		{
+			rule: "the product name follows the name rules",
+			data: map[string]string{KeyProductName: "Acme <b>"},
+			want: "productName: must not contain <, > or control characters",
+		},
+		{
+			rule: "a set portal name follows the name rules",
+			data: map[string]string{KeyProductName: "Acme", KeyPortalName: strings.Repeat("p", 65)},
+			want: "portalName: must be at most 64 characters",
+		},
+		{
+			rule: "the About text follows its rules",
+			data: map[string]string{KeyProductName: "Acme", KeyAboutText: "bell\a"},
+			want: "aboutText: must not contain control characters other than newline and tab",
+		},
+		{
+			rule:       "an empty file is refused",
+			data:       product,
+			binaryData: map[string][]byte{"favicon.png": {}},
+			want:       "favicon: the file must be 1 to 131072 bytes (128 KiB); upload another file or remove it",
+		},
+		{
+			rule:       "a file over 128 KiB is refused",
+			data:       product,
+			binaryData: map[string][]byte{"portal-logo-light.png": tooLarge},
+			want:       "portalLogoLight: the file must be 1 to 131072 bytes (128 KiB); upload another file or remove it",
+		},
+		{
+			rule:       "a .png file must be a PNG image",
+			data:       product,
+			binaryData: map[string][]byte{"logo-dark.png": icoFile(0)},
+			want:       "logoDark: the file is not a PNG image; upload another file or remove it",
+		},
+		{
+			rule:       "an .ico tab icon must be an ICO icon",
+			data:       product,
+			binaryData: map[string][]byte{"portal-favicon.ico": pngFile(0)},
+			want:       "portalFavicon: the file is not an ICO icon; upload another file or remove it",
+		},
+		{
+			rule:       "the names are checked before the files",
+			data:       map[string]string{KeyProductName: "Acme", KeyAboutText: "bell\a"},
+			binaryData: map[string][]byte{"logo-light.png": icoFile(0)},
+			want:       "aboutText: must not contain control characters other than newline and tab",
+		},
+		{
+			rule:       "files are checked in slot order and the first broken one is reported",
+			data:       product,
+			binaryData: map[string][]byte{"portal-logo-dark.png": {}, "logo-dark.png": icoFile(0)},
+			want:       "logoDark: the file is not a PNG image; upload another file or remove it",
+		},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			s, err := ParseStored(tc.data, tc.binaryData)
+			assert.Nil(t, s, "a refused brand is not returned in part")
+			assert.EqualError(t, err, tc.want)
+		})
+	}
+}
+
+func TestParseStoredRefusalNeverRepeatsTheStoredValue(t *testing.T) {
+	const canary = "CANARY-7f3a"
+	for _, tc := range []struct {
+		rule       string
+		data       map[string]string
+		binaryData map[string][]byte
+	}{
+		{"a refused product name", map[string]string{KeyProductName: "<" + canary + ">"}, nil},
+		{"a refused portal name", map[string]string{KeyProductName: "Acme", KeyPortalName: canary + "\x00"}, nil},
+		{"a refused About text", map[string]string{KeyProductName: "Acme", KeyAboutText: canary + "\a"}, nil},
+		{"a refused file", map[string]string{KeyProductName: "Acme"}, map[string][]byte{"logo-light.png": []byte(canary)}},
+		{"an unknown key's value", map[string]string{KeyProductName: "Acme", "colors": canary}, nil},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			_, err := ParseStored(tc.data, tc.binaryData)
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), canary)
+		})
+	}
+}
