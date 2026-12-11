@@ -33,6 +33,7 @@ func newFakeMcpDeploymentRepo(t *testing.T) (*McpDeploymentRepository, *dynamicf
 	dyn := newFakeMcpDynamicClient()
 	repo := NewMcpDeploymentRepository(nil)
 	repo.dynamicClientFor = func(k8s.KubernetesClientInterface) (dynamic.Interface, error) { return dyn, nil }
+	repo.randomSuffix = func() string { return "1a2b" }
 	return repo, dyn
 }
 
