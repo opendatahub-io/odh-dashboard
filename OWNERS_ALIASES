@@ -239,23 +239,19 @@ aliases:
     - chrjones-rh
 
   # Notebooks
-  # (2026-11-19) Turquoise Scrum
+  # (2026-12-07) Turquoise Scrum
   notebooks-approvers:
-    - andyatmiami
-    - harshad16
-    - paulovmr
-    - thaorell
-    - jesuino
+    - adrielparedes
     - bobbravo2
+    - harshad16
+    - jesuino
+    - thaorell
   notebooks-reviewers:
-    - andyatmiami
-    - harshad16
-    - paulovmr
-    - caponetto
-    - jenny-s51
-    - thaorell
-    - jesuino
+    - adrielparedes
     - bobbravo2
+    - harshad16
+    - jesuino
+    - thaorell
 
   # AutoRAG
   # (2026-11-19) Purple Scrum
