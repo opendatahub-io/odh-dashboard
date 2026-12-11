@@ -1,0 +1,8 @@
+# Complete deployment context for the ODH observability render. support.go
+# selects manifests/observability/odh and monitoringNamespace() is the
+# applications namespace for ODH.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: opendatahub
+resources:
+  - ../../../../manifests/observability/odh
