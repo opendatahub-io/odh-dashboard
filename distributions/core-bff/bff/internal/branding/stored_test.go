@@ -8,13 +8,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fullBrand yields a fully populated brand—each string field set and six binaries with unique byte payloads.
+// fullBrand returns a complete brand fixture: every string field filled in plus six binary entries, each with distinct content.
 func fullBrand() (map[string]string, map[string][]byte) {
-	return map[string]string{
+	data := map[string]string{
 		KeyProductName: "Acme AI Cloud",
 		KeyPortalName:  "Acme Model Portal",
 		KeyAboutText:   "Acme AI Cloud is the AI platform for Acme.",
-	}, map[string][]byte{
+	}
+	binaryData := map[string][]byte{
 		"logo-light.png":        pngFile(1),
 		"logo-dark.png":         pngFile(2),
 		"favicon.ico":           icoFile(3),
@@ -22,6 +23,7 @@ func fullBrand() (map[string]string, map[string][]byte) {
 		"portal-logo-dark.png":  pngFile(5),
 		"portal-favicon.png":    pngFile(6),
 	}
+	return data, binaryData
 }
 
 func parse(t *testing.T, data map[string]string, binaryData map[string][]byte) *Stored {
@@ -202,7 +204,7 @@ func TestParseStoredRefuses(t *testing.T) {
 			binaryData: map[string][]byte{"logo-light.svg": []byte("<svg/>")},
 			want:       "the ConfigMap has 1 key(s) that are not brand settings",
 		},
-		// Check sequencing: cases trip two adjacent validators and should surface the one that runs first.
+		// Sequencing check: each case violates two validators in a row; the error should come from whichever runs earlier.
 		{
 			rule:       "a text key under binaryData is refused before two files for one slot",
 			data:       product,
