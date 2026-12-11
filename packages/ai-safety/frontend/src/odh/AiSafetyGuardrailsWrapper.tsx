@@ -8,6 +8,7 @@ import {
 } from 'mod-arch-core';
 import { URL_PREFIX } from '~/app/utilities/const';
 import AppRoutes from '~/app/AppRoutes';
+import GuardrailsProjectLoader from './GuardrailsProjectLoader';
 
 const modularArchConfig: ModularArchConfig = {
   deploymentMode: DeploymentMode.Federated,
@@ -22,7 +23,9 @@ const AiSafetyGuardrailsWrapper: React.FC = () => (
   <ModularArchContextProvider config={modularArchConfig}>
     <BrowserStorageContextProvider>
       <NotificationContextProvider>
-        <AppRoutes />
+        <GuardrailsProjectLoader>
+          <AppRoutes />
+        </GuardrailsProjectLoader>
       </NotificationContextProvider>
     </BrowserStorageContextProvider>
   </ModularArchContextProvider>
