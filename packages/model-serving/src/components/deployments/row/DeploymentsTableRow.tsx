@@ -18,6 +18,7 @@ import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus'
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { useAccessReview } from '@odh-dashboard/plugin-core';
+import type { ResolvedExtension } from '@openshift/dynamic-plugin-sdk';
 import UnderlinedTruncateButton from '@odh-dashboard/ui-core/components/UnderlinedTruncateButton';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import {
@@ -46,6 +47,7 @@ import {
   isModelServingMetricsExtension,
   isModelServingStartStopAction,
   type DeployedModelServingDetails,
+  type ModelServingDeploymentUserAccess,
 } from '../../../../extension-points';
 import {
   isModelServingAvailabilityEditor,
@@ -56,6 +58,7 @@ import { DeploymentMetricsLink } from '../../metrics/DeploymentMetricsLink';
 import { shouldShowDeploymentMetricsLink } from '../../../concepts/deploymentUtils';
 import useStopModalPreference from '../../../concepts/useStopModalPreference';
 import { ExtensionDataEntry } from '../../../concepts/extensionHelpers/usePlatformExtensionDataMap';
+import ModelUserAccess, { userAccessColumn } from '../../../shared/components/ModelUserAccess';
 import {
   DeploymentTrackingEvent,
   fireDeploymentStatusEvent,
@@ -68,6 +71,8 @@ export const DeploymentRow: React.FC<{
   rowIndex: number;
   showExpandedToggle?: boolean;
   showCapabilities?: boolean;
+  showUserAccess?: boolean;
+  userAccess?: ResolvedExtension<ModelServingDeploymentUserAccess>['properties'];
   servingDetailsEntry?: ExtensionDataEntry<DeployedModelServingDetails>;
 }> = ({
   deployment,
@@ -76,6 +81,8 @@ export const DeploymentRow: React.FC<{
   rowIndex,
   showExpandedToggle,
   showCapabilities,
+  showUserAccess,
+  userAccess,
   servingDetailsEntry,
 }) => {
   const isDeleting = Boolean(deployment.model.metadata.deletionTimestamp);
@@ -110,6 +117,12 @@ export const DeploymentRow: React.FC<{
     },
     !!availabilityEditor && !deletionTimestamp,
   );
+  const openUserAccess =
+    availabilityEditor && canPatchAvailability && !isDeleting
+      ? () => setAvailabilityEditorOpen(true)
+      : undefined;
+  const isSubscribed = userAccess?.isSubscribed(deployment) ?? false;
+  const PendingIndicator = userAccess?.PendingIndicator;
   const project = projects.find((p) => p.metadata.name === namespace);
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(project);
   const trackEvent = useTrackEvent();
@@ -300,24 +313,26 @@ export const DeploymentRow: React.FC<{
             '-'
           )}
         </Td>
+        {showUserAccess && (
+          <Td dataLabel={userAccessColumn.label} data-testid="model-user-access">
+            <ModelUserAccess isSubscribed={isSubscribed} onEdit={openUserAccess}>
+              {isSubscribed && PendingIndicator && <PendingIndicator deployment={deployment} />}
+            </ModelUserAccess>
+          </Td>
+        )}
         <Td isActionCell>
           <ResourceActionsColumn
             resource={deployment.model}
             items={[
+              ...(openUserAccess
+                ? [{ title: userAccessColumn.label, onClick: openUserAccess }]
+                : []),
               {
                 title: <span data-testid="edit-inference-service-action">Edit</span>,
                 onClick: () => {
                   navigateToDeploymentWizard(deployment.model.metadata.namespace);
                 },
               },
-              ...(availabilityEditor && canPatchAvailability
-                ? [
-                    {
-                      title: 'Edit Users & Availability',
-                      onClick: () => setAvailabilityEditorOpen(true),
-                    },
-                  ]
-                : []),
               { isSeparator: true },
               {
                 title: <span data-testid="delete-inference-service-action">Delete</span>,
@@ -377,7 +392,7 @@ export const DeploymentRow: React.FC<{
           isEditLoading={isEditLoading}
         />
       )}
-      {isAvailabilityEditorOpen && availabilityEditor && canPatchAvailability && (
+      {isAvailabilityEditorOpen && availabilityEditor && openUserAccess && (
         <EditUsersAndAvailabilityModal
           deployment={deployment}
           editor={availabilityEditor.properties}

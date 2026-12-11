@@ -27,6 +27,7 @@ jest.mock('../../../concepts/useStopModalPreference', () => ({
 
 // Mock the useDeploymentExtension hook
 const mockUseDeploymentExtension = jest.fn().mockReturnValue(null);
+const mockAvailabilityEditor = jest.fn();
 jest.mock('../../../concepts/extensionUtils', () => ({
   useDeploymentExtension: (...args: unknown[]) => mockUseDeploymentExtension(...args),
   useResolvedDeploymentExtension: (predicate: (extension: { type: string }) => boolean) => [
@@ -40,6 +41,8 @@ jest.mock('../../../concepts/extensionUtils', () => ({
             },
           },
         }
+      : predicate({ type: 'model-serving.deployment/availability-editor' })
+      ? mockAvailabilityEditor()
       : null,
     true,
     [],
@@ -102,6 +105,7 @@ describe('DeploymentsTableRow', () => {
     onDelete = jest.fn();
     mockExtensions();
     jest.mocked(useAccessReview).mockReturnValue([false, false]);
+    mockAvailabilityEditor.mockReturnValue(null);
     mockUseDeploymentExtension.mockReturnValue(null);
     (useAssignHardwareProfile as jest.Mock).mockReturnValue(mockUseAssignHardwareProfileResult());
   });
@@ -158,6 +162,32 @@ describe('DeploymentsTableRow', () => {
     );
 
     expect(screen.getByText('test-data')).toBeInTheDocument();
+  });
+
+  it('should keep user access read-only when patch permission is denied', () => {
+    mockAvailabilityEditor.mockReturnValue({
+      properties: { model: { apiGroup: 'serving.kserve.io', plural: 'llminferenceservices' } },
+    });
+    jest.mocked(useAccessReview).mockReturnValue([false, true]);
+
+    renderWithRouter(
+      <table>
+        <tbody>
+          <DeploymentRow
+            deployment={mockDeployment()}
+            platformColumns={[]}
+            onDelete={onDelete}
+            rowIndex={0}
+            showUserAccess
+          />
+        </tbody>
+      </table>,
+    );
+
+    expect(screen.getByText('Project members')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /edit user access/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Kebab toggle' }));
+    expect(screen.queryByRole('menuitem', { name: 'User access' })).not.toBeInTheDocument();
   });
 
   it('should render the row with a status', () => {

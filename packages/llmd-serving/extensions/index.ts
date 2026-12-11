@@ -20,7 +20,6 @@ import settingsExtensions from './settings';
 import type { LLMDServingExtension } from './types';
 
 export const LLMD_SERVING_ID = 'llmd-serving';
-const EDIT_USERS_AND_AVAILABILITY = 'editUsersAndAvailability';
 // Preserve named exports from the existing full public entry point.
 // eslint-disable-next-line no-barrel-files/no-barrel-files
 export { topologyConfigsExtensions };
@@ -30,13 +29,6 @@ export type { TopologyConfigsExtensionsType } from './types';
 const extensions: LLMDServingExtension[] = [
   ...lifecycleExtensions,
   {
-    type: 'app.area',
-    properties: {
-      id: EDIT_USERS_AND_AVAILABILITY,
-      devFlags: [EDIT_USERS_AND_AVAILABILITY],
-    },
-  },
-  {
     type: 'model-serving.deployment/availability-editor',
     properties: {
       platform: SupportedArea.LLMD_SERVING,
@@ -45,7 +37,7 @@ const extensions: LLMDServingExtension[] = [
       apply: () => import('../src/deployments/deploy').then((m) => m.applyUsersAndAvailability),
     },
     flags: {
-      required: [EDIT_USERS_AND_AVAILABILITY, SupportedArea.LLMD_SERVING, 'modelAsService'],
+      required: [SupportedArea.LLMD_SERVING, 'modelAsService'],
     },
   },
   modelServerFieldOverride,
