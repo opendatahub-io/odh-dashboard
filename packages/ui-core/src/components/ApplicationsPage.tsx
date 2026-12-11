@@ -33,6 +33,8 @@ export type ApplicationsPageProps = {
   provideChildrenPadding?: boolean;
   removeChildrenTopPadding?: boolean;
   subtext?: React.ReactNode;
+  subtitle?: React.ReactNode;
+  isHeaderSticky?: boolean;
   loadingContent?: React.ReactNode;
   noHeader?: boolean;
   noTitle?: boolean;
@@ -60,6 +62,8 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
   removeChildrenTopPadding,
   keepBodyWrapper = true,
   subtext,
+  subtitle,
+  isHeaderSticky,
   loadingContent,
   noHeader,
   noTitle,
@@ -72,6 +76,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
       hasBodyWrapper={false}
       className="odh-dashboard-applications-page-header"
       data-testid="app-page-header"
+      {...(isHeaderSticky ? { stickyOnBreakpoint: { default: 'top' } } : {})}
     >
       <Stack hasGutter>
         <StackItem>
@@ -90,6 +95,17 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
                 </Content>
               )}
               <Stack hasGutter className="odh-dashboard-applications-page-header__description">
+                {subtitle && (
+                  <StackItem>
+                    <Content
+                      component="p"
+                      className="pf-v6-u-color-200"
+                      data-testid="app-page-subtitle"
+                    >
+                      {subtitle}
+                    </Content>
+                  </StackItem>
+                )}
                 {subtext && <StackItem>{subtext}</StackItem>}
                 {description && (
                   <StackItem data-testid="app-page-description">{description}</StackItem>

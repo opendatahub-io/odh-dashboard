@@ -4,6 +4,8 @@ import {
   DescriptionListDescription,
   DescriptionListGroup,
   DescriptionListTerm,
+  Grid,
+  GridItem,
   Stack,
   StackItem,
   Timestamp,
@@ -35,64 +37,73 @@ const PolicyDetailsSection: React.FC<PolicyDetailsSectionProps> = ({ policy, mod
     <Stack hasGutter data-testid="policy-details-section">
       <StackItem>
         <Title headingLevel="h2" size="xl">
-          Details
+          Authorization policy details
         </Title>
       </StackItem>
       <StackItem>
-        <DescriptionList columnModifier={{ default: '2Col' }}>
-          <DescriptionListGroup>
-            <DescriptionListTerm>Name</DescriptionListTerm>
-            <DescriptionListDescription>
-              {policy.displayName ?? policy.name}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>Status</DescriptionListTerm>
-            <DescriptionListDescription data-testid="policy-phase">
-              <PhaseLabel
-                phase={policy.phase}
-                statusMessage={policy.statusMessage}
-                reason={policy.reason}
-                status={policy.status}
-                conditionType={policy.conditionType}
-                lastTransitionTime={policy.lastTransitionTime}
-                resourceType={PhaseResourceType.AUTHPOLICY}
-                resourceName={policy.displayName ?? policy.name}
-                affectedModels={getAffectedModels(modelRefs)}
-                onClick={() => {
-                  trackEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
-                    popoverType: EventTrackingPopoverType.STATUS,
-                    status: convertStringToPopoverViewedStatus(policy.phase),
-                    location: PhaseLabelLocation.DETAIL_PAGE,
-                  } satisfies MaaSGovernanceStatusPopoverViewedProperties);
-                }}
-              />
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>Description</DescriptionListTerm>
-            <DescriptionListDescription>{policy.description ?? '—'}</DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>Resource name</DescriptionListTerm>
-            <DescriptionListDescription>{policy.name}</DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>Date created</DescriptionListTerm>
-            <DescriptionListDescription>
-              {policy.creationTimestamp && !Number.isNaN(Date.parse(policy.creationTimestamp)) ? (
-                <Timestamp
-                  date={new Date(policy.creationTimestamp)}
-                  dateFormat="long"
-                  timeFormat="short"
-                  is12Hour
-                />
-              ) : (
-                '—'
-              )}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-        </DescriptionList>
+        <Grid hasGutter>
+          <GridItem span={12} sm={12} md={6} lg={6}>
+            <DescriptionList isCompact isHorizontal>
+              <DescriptionListGroup>
+                <DescriptionListTerm>Name</DescriptionListTerm>
+                <DescriptionListDescription>
+                  {policy.displayName ?? policy.name}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>Resource name</DescriptionListTerm>
+                <DescriptionListDescription>{policy.name}</DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>Description</DescriptionListTerm>
+                <DescriptionListDescription>{policy.description ?? '—'}</DescriptionListDescription>
+              </DescriptionListGroup>
+            </DescriptionList>
+          </GridItem>
+          <GridItem span={12} sm={12} md={6} lg={6}>
+            <DescriptionList isCompact isHorizontal>
+              <DescriptionListGroup>
+                <DescriptionListTerm>Status</DescriptionListTerm>
+                <DescriptionListDescription data-testid="policy-phase">
+                  <PhaseLabel
+                    phase={policy.phase}
+                    statusMessage={policy.statusMessage}
+                    reason={policy.reason}
+                    status={policy.status}
+                    conditionType={policy.conditionType}
+                    lastTransitionTime={policy.lastTransitionTime}
+                    resourceType={PhaseResourceType.AUTHPOLICY}
+                    resourceName={policy.displayName ?? policy.name}
+                    affectedModels={getAffectedModels(modelRefs)}
+                    onClick={() => {
+                      trackEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
+                        popoverType: EventTrackingPopoverType.STATUS,
+                        status: convertStringToPopoverViewedStatus(policy.phase),
+                        location: PhaseLabelLocation.DETAIL_PAGE,
+                      } satisfies MaaSGovernanceStatusPopoverViewedProperties);
+                    }}
+                  />
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>Created</DescriptionListTerm>
+                <DescriptionListDescription>
+                  {policy.creationTimestamp &&
+                  !Number.isNaN(Date.parse(policy.creationTimestamp)) ? (
+                    <Timestamp
+                      date={new Date(policy.creationTimestamp)}
+                      dateFormat="long"
+                      timeFormat="short"
+                      is12Hour
+                    />
+                  ) : (
+                    '—'
+                  )}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+            </DescriptionList>
+          </GridItem>
+        </Grid>
       </StackItem>
     </Stack>
   );

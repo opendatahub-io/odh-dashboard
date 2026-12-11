@@ -6,7 +6,11 @@ import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
   Breadcrumb,
   BreadcrumbItem,
+  Card,
+  CardBody,
   PageSection,
+  Stack,
+  StackItem,
   Tab,
   Tabs,
   TabTitleText,
@@ -137,6 +141,8 @@ const ViewSubscriptionPage: React.FC = () => {
   return (
     <ApplicationsPage
       title={displaySubscriptionName}
+      subtitle="Subscription"
+      isHeaderSticky
       breadcrumb={breadcrumb}
       headerAction={
         subscriptionInfo && (
@@ -169,22 +175,40 @@ const ViewSubscriptionPage: React.FC = () => {
             aria-label="Subscription details tab"
             data-testid="subscription-details-tab"
           >
-            <PageSection hasBodyWrapper={false} className="pf-v6-u-pb-xl">
-              <SubscriptionDetailsSection
-                subscription={subscriptionInfo.subscription}
-                modelRefs={viewModelRefSummaries(subscriptionInfo)}
-              />
-            </PageSection>
-            <PageSection hasBodyWrapper={false} className="pf-v6-u-pb-xl">
-              <SubscriptionGroupsSection groups={subscriptionInfo.subscription.owner.groups} />
-            </PageSection>
-            <PageSection hasBodyWrapper={false} className="pf-v6-u-pb-xl">
-              <MaasModelsSection
-                modelRefSummaries={viewModelRefSummaries(subscriptionInfo)}
-                modelRefsWithRateLimits={subscriptionInfo.subscription.modelRefs}
-                tokenLimitsLabel="Token rate limit"
-                resourceType="subscription"
-              />
+            <PageSection hasBodyWrapper={false}>
+              <Stack hasGutter>
+                <StackItem>
+                  <Card>
+                    <CardBody>
+                      <SubscriptionDetailsSection
+                        subscription={subscriptionInfo.subscription}
+                        modelRefs={viewModelRefSummaries(subscriptionInfo)}
+                      />
+                    </CardBody>
+                  </Card>
+                </StackItem>
+                <StackItem>
+                  <Card>
+                    <CardBody>
+                      <SubscriptionGroupsSection
+                        groups={subscriptionInfo.subscription.owner.groups}
+                      />
+                    </CardBody>
+                  </Card>
+                </StackItem>
+                <StackItem>
+                  <Card>
+                    <CardBody>
+                      <MaasModelsSection
+                        modelRefSummaries={viewModelRefSummaries(subscriptionInfo)}
+                        modelRefsWithRateLimits={subscriptionInfo.subscription.modelRefs}
+                        tokenLimitsLabel="Token rate limit"
+                        resourceType="subscription"
+                      />
+                    </CardBody>
+                  </Card>
+                </StackItem>
+              </Stack>
             </PageSection>
           </Tab>
           <Tab
