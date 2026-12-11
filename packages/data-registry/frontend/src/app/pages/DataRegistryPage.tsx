@@ -392,8 +392,8 @@ const DataRegistryPage: React.FC = () => {
   }
 
   const canValidateRequestedProject =
-    workingProjectStatus === WorkingProjectStatusValue.Listed ||
-    workingProjectStatus === WorkingProjectStatusValue.RouteInvalid;
+    workingProjectStatus === WorkingProjectStatus.Listed ||
+    workingProjectStatus === WorkingProjectStatus.RouteInvalid;
   const isInvalidRequestedProject =
     isUnifiedProjectSelectorEnabled &&
     canValidateRequestedProject &&
