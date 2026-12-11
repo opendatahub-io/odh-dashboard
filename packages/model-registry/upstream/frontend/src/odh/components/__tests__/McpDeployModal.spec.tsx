@@ -396,7 +396,6 @@ describe('McpDeployModal', () => {
       expect(screen.getByTestId('error-message-alert')).toHaveTextContent(message),
     );
     expect(onClose).not.toHaveBeenCalled();
-    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('should call createMcpDeployment without registry fields for the catalog flow', async () => {

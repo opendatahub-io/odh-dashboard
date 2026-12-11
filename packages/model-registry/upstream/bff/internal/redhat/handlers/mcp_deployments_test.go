@@ -247,12 +247,48 @@ func TestMcpDeploymentCreateAndUpdateValidationErrors(t *testing.T) {
 		err         error
 		wantMessage string
 	}{
-		{"create malformed YAML", http.MethodPost, "config: [broken", yamlError, "invalid configuration YAML: failed to parse YAML"},
-		{"update malformed YAML", http.MethodPatch, "config: [broken", yamlError, "invalid configuration YAML: failed to parse YAML"},
-		{"create invalid CR", http.MethodPost, "config:\n  port: -1", fmt.Errorf("failed to create MCPServer: %w", invalidCR), "spec.config.port"},
-		{"update invalid CR", http.MethodPatch, "config:\n  port: -1", fmt.Errorf("failed to patch MCPServer: %w", invalidCR), "spec.config.port"},
-		{"create rejected request", http.MethodPost, "config:\n  port: 8080", fmt.Errorf("failed to create MCPServer: %w", apierrors.NewBadRequest("invalid MCPServer configuration")), "invalid MCPServer configuration"},
-		{"update rejected request", http.MethodPatch, "config:\n  port: 8080", fmt.Errorf("failed to patch MCPServer: %w", apierrors.NewBadRequest("invalid MCPServer configuration")), "invalid MCPServer configuration"},
+		{
+			name:        "create malformed YAML",
+			method:      http.MethodPost,
+			yaml:        "config: [broken",
+			err:         yamlError,
+			wantMessage: "invalid configuration YAML: failed to parse YAML",
+		},
+		{
+			name:        "update malformed YAML",
+			method:      http.MethodPatch,
+			yaml:        "config: [broken",
+			err:         yamlError,
+			wantMessage: "invalid configuration YAML: failed to parse YAML",
+		},
+		{
+			name:        "create invalid CR",
+			method:      http.MethodPost,
+			yaml:        "config:\n  port: -1",
+			err:         fmt.Errorf("failed to create MCPServer: %w", invalidCR),
+			wantMessage: "spec.config.port",
+		},
+		{
+			name:        "update invalid CR",
+			method:      http.MethodPatch,
+			yaml:        "config:\n  port: -1",
+			err:         fmt.Errorf("failed to patch MCPServer: %w", invalidCR),
+			wantMessage: "spec.config.port",
+		},
+		{
+			name:        "create rejected request",
+			method:      http.MethodPost,
+			yaml:        "config:\n  port: 8080",
+			err:         fmt.Errorf("failed to create MCPServer: %w", apierrors.NewBadRequest("invalid MCPServer configuration")),
+			wantMessage: "invalid MCPServer configuration",
+		},
+		{
+			name:        "update rejected request",
+			method:      http.MethodPatch,
+			yaml:        "config:\n  port: 8080",
+			err:         fmt.Errorf("failed to patch MCPServer: %w", apierrors.NewBadRequest("invalid MCPServer configuration")),
+			wantMessage: "invalid MCPServer configuration",
+		},
 	}
 
 	for _, tt := range tests {
