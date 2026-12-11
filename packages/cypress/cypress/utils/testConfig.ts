@@ -113,6 +113,18 @@ const MAAS_API_KEY = testConfig?.MAAS_API_KEY;
 const MAAS_GENERATION_MODEL_ID = testConfig?.MAAS_GENERATION_MODEL_ID;
 const MAAS_EMBEDDING_MODEL_ID = testConfig?.MAAS_EMBEDDING_MODEL_ID;
 
+// AutoRAG vector providers are intentionally read from test variables only. The E2E
+// harness may create the dashboard connection Secret from these values, but it must
+// never provision a Milvus or Neo4j service.
+const AUTORAG_MILVUS_URI = testConfig?.AUTORAG_MILVUS_URI;
+const AUTORAG_MILVUS_TOKEN = testConfig?.AUTORAG_MILVUS_TOKEN;
+const AUTORAG_MILVUS_CA_CERT = testConfig?.AUTORAG_MILVUS_CA_CERT;
+const AUTORAG_NEO4J_URI = testConfig?.AUTORAG_NEO4J_URI;
+const AUTORAG_NEO4J_USERNAME = testConfig?.AUTORAG_NEO4J_USERNAME;
+const AUTORAG_NEO4J_PASSWORD = testConfig?.AUTORAG_NEO4J_PASSWORD;
+const AUTORAG_NEO4J_DATABASE = testConfig?.AUTORAG_NEO4J_DATABASE;
+const AUTORAG_NEO4J_CA_CERT = testConfig?.AUTORAG_NEO4J_CA_CERT;
+
 // Hugging Face API key for catalog source e2e tests
 const HF_API_KEY = testConfig?.HF_API_KEY;
 
@@ -150,6 +162,14 @@ export const cypressEnv = {
   HF_API_KEY,
   MAAS_GENERATION_MODEL_ID,
   MAAS_EMBEDDING_MODEL_ID,
+  AUTORAG_MILVUS_URI,
+  AUTORAG_MILVUS_TOKEN,
+  AUTORAG_MILVUS_CA_CERT,
+  AUTORAG_NEO4J_URI,
+  AUTORAG_NEO4J_USERNAME,
+  AUTORAG_NEO4J_PASSWORD,
+  AUTORAG_NEO4J_DATABASE,
+  AUTORAG_NEO4J_CA_CERT,
   CLUSTER_AUTH,
   ENABLE_MAAS_PORTAL_E2E,
   FILEMAPPING,

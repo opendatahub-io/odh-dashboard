@@ -379,6 +379,43 @@ export const getVectorDatabaseConnection = (namespace: string): AutoragVectorDat
   };
 };
 
+/**
+ * Remove run-scoped PGVector collection tables while retaining the
+ * project-scoped PostgreSQL deployment. AutoRAG collection names are
+ * generated as `vs_<run-id>` and the database is created exclusively for
+ * this E2E environment.
+ */
+export const resetAutoragPgvectorCollections = (namespace: string): Cypress.Chainable<void> => {
+  const adminUser = 'postgres';
+  const resetCommand =
+    `tables=$(psql -U ${shellQuote(adminUser)} -d ${shellQuote(PGVECTOR_DATABASE)} ` +
+    `-Atc ${shellQuote(
+      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'vs_%';",
+    )}); ` +
+    `for table in $tables; do ` +
+    `psql -v ON_ERROR_STOP=1 -U ${shellQuote(adminUser)} -d ${shellQuote(
+      PGVECTOR_DATABASE,
+    )} -c "DROP TABLE IF EXISTS \\"$table\\" CASCADE;"; ` +
+    `done`;
+
+  return cy
+    .exec(
+      `oc exec ${shellQuote(`deploy/${PGVECTOR_DEPLOYMENT}`)} -n ${shellQuote(
+        namespace,
+      )} -- sh -c ${shellQuote(resetCommand)}`,
+      { failOnNonZeroExit: false, log: false, timeout: 120000 },
+    )
+    .then((result) => {
+      if (result.exitCode !== 0) {
+        throw new Error(
+          `Failed to reset AutoRAG PGVector collections in ${namespace}: ${commandOutput(result)}`,
+        );
+      }
+      return cy.wrap(undefined as void);
+    })
+    .then(() => undefined as void);
+};
+
 export const verifyAutoragVectorDatabaseConnectionSecret = (
   secretName: string,
   projectName: string,
@@ -472,11 +509,6 @@ const deleteAutoragPgvectorNetworkCheck = (
   );
 };
 
-/**
- * Apply the PGVector fixture without exposing its generated Secret through command output.
- * The manifest includes the database password, so both the Cypress command log and shell output
- * are suppressed. Only the exit code is returned to the caller.
- */
 const applyAutoragPgvectorResources = (
   rendered: string,
   namespace: string,
@@ -835,7 +867,7 @@ export const cleanupAutoragInfrastructure = (
   vectorDbSecretName: string,
   ownership: { maasSecretCreated: boolean; vectorDbSecretCreated: boolean },
 ): void => {
-  cy.log(`Cleaning up temporary AutoRAG PGVector resources in ${namespace}`);
+  cy.log(`Cleaning up AutoRAG test resources in ${namespace}`);
   const owner = pgvectorOwners.get(namespace);
   cleanupAutoragPgvectorNetworkCheckBestEffort(namespace, owner).then((jobResult) => {
     const resourceResult = owner

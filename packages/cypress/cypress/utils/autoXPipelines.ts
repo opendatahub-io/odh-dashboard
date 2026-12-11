@@ -69,7 +69,6 @@ export const provisionProjectForAutoX = (
     MLFLOW_INJECT_USER_ENV_VARS: 'false',
     PIPELINE_STORE: 'database',
   };
-
   // RHAI-59341: keep the CA bundle in the shared AutoX path so AutoML and AutoRAG
   // receive identical TLS trust configuration, with project deletion owning cleanup.
   const projectCreation = options.onProjectCreated

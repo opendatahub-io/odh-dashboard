@@ -37,7 +37,7 @@ class AutoragResultsPage {
   }
 
   findManageColumnsModal() {
-    return cy.findByRole('dialog');
+    return cy.get('[data-testid="manage-columns-modal"], [role="dialog"]').first();
   }
 
   findManageColumnsCancelButton() {
@@ -46,6 +46,32 @@ class AutoragResultsPage {
 
   findManageColumnsSaveButton() {
     return this.findManageColumnsModal().findByRole('button', { name: 'Save' });
+  }
+
+  findManageColumnsResetButton() {
+    return cy.findByTestId('manage-columns-reset');
+  }
+
+  findManageColumnsPreset(label: string) {
+    return cy.findByTestId(`organize-by-option-${label}`);
+  }
+
+  findManageColumnsPresetToggle() {
+    return cy.findByTestId('organize-by-toggle');
+  }
+
+  findColumnCheckbox(columnKey: string) {
+    return cy.findByTestId(`column-check-${columnKey}`);
+  }
+
+  findColumnCheckboxIfPresent(columnKey: string) {
+    return this.findManageColumnsModal().then(($modal) =>
+      $modal.find(`[data-testid="column-check-${columnKey}"]`),
+    );
+  }
+
+  findLeaderboardHeader(testId: string) {
+    return cy.findByTestId(testId);
   }
 
   findTopRankLabel() {
@@ -72,6 +98,10 @@ class AutoragResultsPage {
 
   findFirstUnrankedLeaderboardRankCell() {
     return this.findFirstUnrankedLeaderboardRow().find('[data-testid^="rank-unranked-"]').first();
+  }
+
+  findLeaderboardRankCell(rank: number | string) {
+    return cy.findByTestId(`rank-${typeof rank === 'number' ? rank : `unranked-${rank}`}`);
   }
 
   findPatternLink(rank: number) {
@@ -109,8 +139,128 @@ class AutoragResultsPage {
     return cy.findByTestId('pattern-selector-dropdown');
   }
 
+  findPatternOption(patternName: string) {
+    return cy.findByTestId(`pattern-option-${patternName}`);
+  }
+
   findPatternDetailsDownload() {
     return cy.findByTestId('pattern-details-download');
+  }
+
+  findPatternDetailsActionsToggle() {
+    return cy.findByTestId('pattern-details-actions-toggle');
+  }
+
+  findPatternDetailsAction(action: 'try-pattern' | 'view-code' | 'run-indexing-pipeline') {
+    return cy.findByTestId(`pattern-details-${action}`);
+  }
+
+  findPatternDetailsActionIfPresent(action: 'try-pattern' | 'view-code' | 'run-indexing-pipeline') {
+    return this.findPatternDetailsModal().then(($modal) =>
+      $modal.find(`[data-testid="pattern-details-${action}"]`),
+    );
+  }
+
+  findPatternSelectorIfPresent() {
+    return this.findPatternDetailsModal().then(($modal) =>
+      $modal.find('[data-testid="pattern-selector-dropdown"]'),
+    );
+  }
+
+  findFirstPatternOptionIfPresent() {
+    return this.findPatternDetailsModal().then(($modal) =>
+      $modal.find('[data-testid^="pattern-option-"]').first(),
+    );
+  }
+
+  findComparisonToggle() {
+    return cy.findByTestId('compare-patterns-toggle');
+  }
+
+  findComparisonSelectModal() {
+    return cy.findByTestId('pattern-comparison-select-modal');
+  }
+
+  findComparisonPatternRow(index: number) {
+    return cy.findByTestId(`comparison-pattern-row-${index}`);
+  }
+
+  findComparePatternConfirm() {
+    return cy.findByTestId('compare-pattern-confirm');
+  }
+
+  findSampleQaEntry(questionId: string) {
+    return cy.findByTestId(`qa-entry-${questionId}`);
+  }
+
+  findSampleQaError() {
+    return cy.findByTestId('sample-qa-error-state');
+  }
+
+  findStarterKitDownloadButton() {
+    return cy.findByTestId('starter-kit-download-button');
+  }
+
+  findStarterKitDownloadButtonIfPresent() {
+    return cy
+      .get('body')
+      .then(($body) => $body.find('[data-testid="starter-kit-download-button"]'));
+  }
+
+  findStarterKitDownloadError() {
+    return cy.findByText('Starter kit download failed');
+  }
+
+  findPlaygroundDrawerPanel() {
+    return cy.findByTestId('playground-drawer-panel');
+  }
+
+  findPlaygroundDrawerClose() {
+    return cy.findByTestId('playground-drawer-close');
+  }
+
+  findRunIndexingPipelineModal() {
+    return cy.findByTestId('run-indexing-pipeline-modal');
+  }
+
+  findConfirmRunIndexingPipelineButton() {
+    return cy.findByTestId('confirm-run-indexing-pipeline-button');
+  }
+
+  findCancelRunIndexingPipelineButton() {
+    return this.findRunIndexingPipelineModal().findByRole('button', { name: 'Cancel' });
+  }
+
+  findShowDetailsButton() {
+    return cy.findByTestId('show-details');
+  }
+
+  findShowDetailsButtonIfPresent() {
+    return cy.get('body').then(($body) => $body.find('[data-testid="show-details"]'));
+  }
+
+  findHideDetailsButton() {
+    return cy.findByTestId('hide-details');
+  }
+
+  findStepDetailsDrawerPanel() {
+    return cy.findByTestId('step-details-drawer-panel');
+  }
+
+  findStepDetailsPanel() {
+    return cy.findByTestId('step-details-panel');
+  }
+
+  findStepFailedAlert() {
+    return cy.findByTestId('step-failed-alert');
+  }
+
+  findStepFailedViewLogs() {
+    return cy.findByTestId('step-failed-view-logs');
+  }
+
+  findStepNotAttemptedAlert() {
+    return cy.findByTestId('step-not-attempted-alert');
   }
 
   findSaveNotebookToggle() {
@@ -149,6 +299,13 @@ class AutoragResultsPage {
     return cy.findByTestId(`run-name-${runId}`);
   }
 
+  findRunActionsToggle(runId: string) {
+    return cy
+      .findByTestId(`run-name-${runId}`)
+      .closest('tr')
+      .findByRole('button', { name: 'Kebab toggle' });
+  }
+
   findStopRunAction() {
     return cy.findByTestId('stop-run-action');
   }
@@ -159,6 +316,10 @@ class AutoragResultsPage {
 
   findReconfigureButton() {
     return cy.findByTestId('reconfigure-run-button');
+  }
+
+  findReconfigureRunAction() {
+    return cy.findByTestId('reconfigure-run-action');
   }
 
   findCIScoresChart() {
@@ -172,6 +333,10 @@ class AutoragResultsPage {
   // Leaderboard row actions
   findLeaderboardActions(rank: number) {
     return cy.findByTestId(`leaderboard-actions-${rank}`);
+  }
+
+  findLeaderboardActionsToggle(rank: number | string) {
+    return cy.findByTestId(`leaderboard-actions-toggle-${rank}`);
   }
 }
 

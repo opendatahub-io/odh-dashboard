@@ -1,0 +1,7 @@
+[
+  {
+    "question": "What does the AutoRAG image fixture represent?",
+    "correct_answers": ["A supported image knowledge input."],
+    "correct_answer_document_keys": ["autorag-test-image.png"]
+  }
+]
