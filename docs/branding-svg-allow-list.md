@@ -1,0 +1,103 @@
+# Branding: SVG Files
+
+This document covers policy for SVG logos and tab icons and records the exact allow-lists
+that the core-bff SVG checker enforces. For other file-slot requirements, see
+[Branding, File Slots](branding.md#file-slots).
+
+## Rules
+
+When an upload uses constructs that are not on the allow-list, validation fails and the
+administrator must re-export the artwork. Illustration tools are granted one carve-out: the
+editor namespace URIs under [allow-list](#allow-list). Elements and attributes in those
+namespaces may remain, but every descendant is still validated. No other exceptions apply—external
+URLs, `<style>` nodes, scripts, and event handlers are always blocked.
+
+- Validation uses a hardened XML pipeline with entity expansion disabled. DOCTYPE and ENTITY
+  are disallowed; the only processing instruction allowed is the optional `xml` declaration; the
+  document must
+  contain a single root `<svg>`, whether or not it carries the SVG namespace.
+- Allowed markup is limited to elements, attributes, and CSS functions enumerated in the
+  [allow-list](#allow-list); anything beyond that set is rejected. Backslash characters are forbidden
+  inside attribute values. Failure messages do not reproduce the user's submitted SVG.
+- Six structural checks each produce specific admin text,
+  `the file is not an accepted SVG: <structure rule>`:
+  - more than 32 `<use>` elements;
+  - a `<use>` whose referenced subtree contains another `<use>`;
+  - a `<use>` pointing at an id that does not exist in the file;
+  - duplicate ids;
+  - a `<use>` placed inside clip path, mask, or pattern;
+  - a clip path, mask, or pattern that references another clip path, mask or pattern (including
+    inherited fill, stroke, and style references).
+- All remaining SVG validation failures report: `the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)`.
+
+## Allow-List
+
+```text
+Elements:
+svg g defs title desc metadata symbol use
+path rect circle ellipse line polyline polygon
+text tspan textPath
+linearGradient radialGradient stop pattern clipPath mask
+filter feGaussianBlur feOffset feBlend feColorMatrix feFlood
+feComposite feMerge feMergeNode feDropShadow feMorphology
+
+Attributes:
+id class version baseProfile width height
+x y x1 y1 x2 y2 cx cy r rx ry fx fy fr d points pathLength
+viewBox preserveAspectRatio transform style href
+fill fill-opacity fill-rule stroke stroke-width
+stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray
+stroke-dashoffset stroke-opacity opacity color display
+visibility overflow clip-path clip-rule mask filter
+font-family font-size font-weight font-style font-variant
+font-stretch text-anchor dominant-baseline alignment-baseline
+baseline-shift letter-spacing word-spacing text-decoration
+writing-mode direction dx dy rotate textLength
+lengthAdjust startOffset offset stop-color stop-opacity
+gradientUnits gradientTransform spreadMethod clipPathUnits
+maskUnits maskContentUnits patternUnits patternContentUnits
+patternTransform filterUnits primitiveUnits in in2
+result stdDeviation mode type values operator
+k1 k2 k3 k4 radius flood-color flood-opacity
+color-interpolation-filters shape-rendering text-rendering vector-effect
+paint-order isolation mix-blend-mode enable-background
+role aria-label aria-hidden focusable lang
+Also allowed: data-* attributes; xmlns and xmlns:* declarations; xml:space and xml:lang;
+xlink:href and xlink:title (only in the xlink namespace). Any other namespaced attribute is refused.
+
+Editor namespaces (elements and attributes in them are tolerated, their children are still checked):
+http://www.inkscape.org/namespaces/inkscape
+http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd
+http://ns.adobe.com/AdobeIllustrator/10.0/
+http://www.w3.org/1999/02/22-rdf-syntax-ns#
+http://purl.org/dc/elements/1.1/
+http://creativecommons.org/ns#
+http://ns.adobe.com/Extensibility/1.0/
+http://ns.adobe.com/Graphs/1.0/
+http://ns.adobe.com/SaveForWeb/1.0/
+http://ns.adobe.com/Variables/1.0/
+http://ns.adobe.com/AdobeSVGViewerExtensions/3.0/
+http://ns.adobe.com/ImageReplacement/1.0/
+http://ns.adobe.com/xap/1.0/
+http://web.resource.org/cc/
+http://www.bohemiancoding.com/sketch/ns
+http://www.serif.com/
+https://boxy-svg.com
+http://www.w3.org/2000/xmlns/
+http://schemas.microsoft.com/visio/2003/SVGExtensions/
+
+CSS functions in attribute values (compared in lower case):
+url
+rgb rgba hsl hsla hwb lab lch oklab oklch color
+calc min max clamp var
+matrix matrix3d translate translatex translatey
+scale scalex scaley rotate skew skewx skewy
+blur brightness contrast drop-shadow grayscale
+hue-rotate invert opacity saturate sepia
+The CSS function check skips id, class, role, aria-label and lang.
+
+Patterns:
+every url( must be url(#id):  (?i)url\s*\(\s*['"]?#([A-Za-z0-9_.:-]+)['"]?\s*\)
+href and xlink:href only #id: ^#[A-Za-z0-9_.:-]+$
+refused in a style attribute: (?i)@import|expression\s*\(|javascript:|behavior\s*:|-moz-binding
+```

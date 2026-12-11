@@ -26,6 +26,7 @@ Central index of key documentation in the ODH Dashboard monorepo.
 | [Extensibility](docs/extensibility.md) | Plugin/extension system |
 | [Quality Gates](docs/modular-architecture-quality-gates.md) | Modular architecture quality standards |
 | [Content Security Policy](docs/content-security-policy.md) | CSP on HTML responses for the Node backend and Go core-bff — `CSP_MODE`, directive rationale and development delta, Segment violation reporting |
+| [Branding](docs/branding.md) | One brand per cluster for the dashboard and the MaaS portal: the `dashboard-brand-default` ConfigMap, brand rules, how core-bff serves it and RBAC; with the [settings API and page](docs/branding-settings.md), an [admin guide](docs/branding-admin.md) and the [SVG rules and allow-list](docs/branding-svg-allow-list.md) |
 
 ---
 
