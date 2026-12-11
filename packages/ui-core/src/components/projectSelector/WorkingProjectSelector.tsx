@@ -316,9 +316,16 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
     (ProjectIdentity & { notificationId: number }) | null
   >(null);
   const [open, setOpen] = React.useState(false);
+  const openSource = React.useRef<'manual' | 'review' | null>(null);
   React.useEffect(() => {
     if (props.projectToReview) {
-      setOpen(true);
+      if (openSource.current !== 'manual') {
+        openSource.current = 'review';
+        setOpen(true);
+      }
+    } else if (openSource.current === 'review') {
+      openSource.current = null;
+      setOpen(false);
     }
   }, [props.projectToReview]);
   const [adding, setAdding] = React.useState(false);
@@ -326,6 +333,7 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const close = () => {
     setOpen(false);
+    openSource.current = null;
     setAdding(false);
     setAddedProjectToReview(undefined);
     if (props.projectToReview) {
@@ -376,6 +384,7 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
         isLoading={status === WorkingProjectStatusValue.Loading}
         icon={isEmptyProjectList ? undefined : <OutlinedFolderIcon />}
         onClick={() => {
+          openSource.current = 'manual';
           setOpen(true);
         }}
       >

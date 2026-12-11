@@ -56,6 +56,57 @@ describe('WorkingProjectSelector', () => {
     expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
   });
 
+  it('should close an automatically opened review when the review is cleared', () => {
+    const { rerender } = render(
+      <WorkingProjectProvider projects={[project]} activeProject={null} onProjectChange={jest.fn()}>
+        <WorkingProjectSelector
+          emptyListContent={<div>No projects</div>}
+          projectToReview={project.name}
+        />
+      </WorkingProjectProvider>,
+    );
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    rerender(
+      <WorkingProjectProvider
+        projects={[project]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectSelector emptyListContent={<div>No projects</div>} />
+      </WorkingProjectProvider>,
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('should keep a manually opened selector open when review is cleared', () => {
+    const { rerender } = render(
+      <WorkingProjectProvider projects={[project]} activeProject={null} onProjectChange={jest.fn()}>
+        <WorkingProjectSelector emptyListContent={<div>No projects</div>} />
+      </WorkingProjectProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    rerender(
+      <WorkingProjectProvider projects={[project]} activeProject={null} onProjectChange={jest.fn()}>
+        <WorkingProjectSelector
+          emptyListContent={<div>No projects</div>}
+          projectToReview={project.name}
+        />
+      </WorkingProjectProvider>,
+    );
+    rerender(
+      <WorkingProjectProvider
+        projects={[project]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectSelector emptyListContent={<div>No projects</div>} />
+      </WorkingProjectProvider>,
+    );
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
   it('should render the loading state without showing the project list', () => {
     const { rerender } = render(
       <WorkingProjectProvider
