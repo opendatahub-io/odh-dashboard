@@ -365,7 +365,7 @@ func TestDashboardChartOperatorSecretRoles(t *testing.T) {
 	require.NoError(t, err)
 	assertInstallerSecretRBAC(t, []byte(output), "", "platform-applications", map[string]string{
 		"applications": "platform-applications", "notebooks": "target-notebooks", "model-registry": "target-registry",
-	}, true)
+	}, true, true)
 
 	// The platform can stage the scoped operator grants without applying the
 	// narrowed ClusterRole, workload, or other chart resources.
@@ -460,14 +460,21 @@ func TestDashboardChartInstallerSecretRBAC(t *testing.T) {
 		output, err := renderChartTemplate(chart, "--set", "namespace=helm-applications")
 		require.NoError(t, err)
 		assertInstallerSecretRBAC(t, []byte(output), "odh-", "helm-applications",
-			map[string]string{"applications": "helm-applications"}, true)
+			map[string]string{"applications": "helm-applications"}, true, true)
+	})
+	t.Run("numeric applications namespace", func(t *testing.T) {
+		output, err := renderChartTemplate(chart, "--set", "namespace=helm-operator",
+			"--set-string", "applicationsNamespace=123")
+		require.NoError(t, err)
+		assertInstallerSecretRBAC(t, []byte(output), "odh-", "helm-operator",
+			map[string]string{"applications": "123"}, true, true)
 	})
 	t.Run("split XKS namespaces", func(t *testing.T) {
 		output, err := renderChartTemplate(chart, "--set", "xks.enabled=true",
 			"--set", "namespace=helm-operator", "--set", "applicationsNamespace=helm-applications")
 		require.NoError(t, err)
 		assertInstallerSecretRBAC(t, []byte(output), "odh-", "helm-operator",
-			map[string]string{"applications": "helm-applications"}, true)
+			map[string]string{"applications": "helm-applications"}, true, false)
 	})
 }
 
@@ -496,12 +503,12 @@ func TestKustomizeSecretRBAC(t *testing.T) {
 			for scope, namespace := range tt.targets {
 				namespaces[scope] = namespace
 			}
-			assertInstallerSecretRBAC(t, data, tt.prefix, tt.operatorNS, namespaces, false)
+			assertInstallerSecretRBAC(t, data, tt.prefix, tt.operatorNS, namespaces, false, true)
 		})
 	}
 }
 
-func assertInstallerSecretRBAC(t *testing.T, data []byte, prefix, operatorNS string, namespaces map[string]string, expectChartLabels bool) {
+func assertInstallerSecretRBAC(t *testing.T, data []byte, prefix, operatorNS string, namespaces map[string]string, expectChartLabels, expectModuleGrants bool) {
 	t.Helper()
 	moduleRules := map[string][]rbacv1.PolicyRule{
 		"notebooks": {
@@ -574,6 +581,11 @@ func assertInstallerSecretRBAC(t *testing.T, data []byte, prefix, operatorNS str
 	}
 	for module, rules := range moduleRules {
 		name := modulePrefix + "dashboard-" + module + "-secrets"
+		if !expectModuleGrants {
+			assert.NotContains(t, clusterRoleByName, name)
+			assert.NotContains(t, clusterBindingByName, name)
+			continue
+		}
 		assert.True(t, rulesEqual(rules, clusterRoleByName[name].Rules), "%s rules: %+v", name, clusterRoleByName[name].Rules)
 		binding := clusterBindingByName[name]
 		if expectChartLabels {

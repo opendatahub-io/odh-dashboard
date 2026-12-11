@@ -203,8 +203,10 @@ with the matching chart and operator image. The platform installer tracks
 the rendered grants so it can remove stale grants when the configured targets
 change.
 
-The installer also grants permissions to the module ServiceAccounts for
-existing workflows that operate in user-selected projects:
+On ODH and RHOAI, the installer also grants permissions to module ServiceAccounts
+for existing workflows that operate in user-selected projects. The XKS chart
+installs the operator's scoped applications grant and omits the module Secret
+ClusterRoles and ClusterRoleBindings because those modules are unavailable on XKS.
 
 - **Notebooks** lists workspace Secret metadata and reads, creates, updates, or
   deletes workspace Secrets in the selected project after checking the caller's
