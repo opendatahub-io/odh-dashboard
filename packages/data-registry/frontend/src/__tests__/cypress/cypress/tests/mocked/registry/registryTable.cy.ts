@@ -183,6 +183,8 @@ describe('Registry Table', () => {
     visitWithData();
     cy.findByTestId('registry-kebab').click();
     cy.findByTestId('manage-collections-action').click();
+    cy.wait('@getAssets');
+    cy.wait('@getVolumes');
     cy.findByTestId('manage-collections-modal').should('exist');
     cy.findByTestId('create-collection-button').should('exist');
   });

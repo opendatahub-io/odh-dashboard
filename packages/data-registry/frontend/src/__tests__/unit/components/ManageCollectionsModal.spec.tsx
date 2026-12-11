@@ -76,6 +76,26 @@ describe('ManageCollectionsModal', () => {
     });
   });
 
+  it('loads project assets only while open so reopening starts with fresh data', () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <ManageCollectionsModal {...defaultProps} isOpen={false} />
+      </MemoryRouter>,
+    );
+
+    expect(mockUseAssets).toHaveBeenLastCalledWith('');
+    expect(mockUseCollections).toHaveBeenLastCalledWith('', [], ['default']);
+
+    rerender(
+      <MemoryRouter>
+        <ManageCollectionsModal {...defaultProps} isOpen />
+      </MemoryRouter>,
+    );
+
+    expect(mockUseAssets).toHaveBeenLastCalledWith('test-project');
+    expect(mockUseCollections).toHaveBeenLastCalledWith('test-project', [], ['default']);
+  });
+
   it('shows an inline collection row instead of opening a create modal', async () => {
     const user = userEvent.setup();
     render(

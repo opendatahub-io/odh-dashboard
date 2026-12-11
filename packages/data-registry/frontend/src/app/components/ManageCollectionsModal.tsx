@@ -83,9 +83,12 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
   const { userSettings } = useSettings();
   const userId = typeof userSettings?.userId === 'string' ? userSettings.userId : '';
   const isUserIdentityUnavailable = !userId.trim();
-  const [assets, , assetsError, assetsRefresh, collectionNames] = useAssets(project);
+  // Do not keep a project-scoped asset snapshot while the modal is hidden. Re-enabling the hooks
+  // on every open fetches the current assets before collection counts and contents are derived.
+  const activeProject = isOpen ? project : '';
+  const [assets, , assetsError, assetsRefresh, collectionNames] = useAssets(activeProject);
   const [collections, , collectionsError, collectionsRefresh] = useCollections(
-    project,
+    activeProject,
     assets,
     collectionNames,
   );
