@@ -14,10 +14,14 @@ import { automlExperimentsPathname } from '~/app/utilities/routes';
 const getProjectPath = (name: string) => `${automlExperimentsPathname}/${name}`;
 const projectListLoadError = new Error('Unable to load the project list. Please try again later.');
 
-const UnifiedProjectRoute: React.FC = () => {
+const AutomlCoreLoader: React.FC = () => {
   const { namespace } = useParams();
   const { activeProject, projects, selectProject, registerProjectRouteSync, status } =
     useWorkingProject();
+
+  // Standalone has no working-project provider: the page owns bare-route redirects and the
+  // namespace list.
+  const isStandaloneMode = status === WorkingProjectStatusValue.ProviderAbsent;
 
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
@@ -25,16 +29,18 @@ const UnifiedProjectRoute: React.FC = () => {
     projects,
     selectProject,
     registerProjectRouteSync,
-    enabled: true,
+    enabled: !isStandaloneMode,
     getProjectPath,
     preserveRouteState: false,
   });
 
   const loading = status === WorkingProjectStatusValue.Loading;
-  const unavailable =
-    status === WorkingProjectStatusValue.ProjectSourceError ||
-    status === WorkingProjectStatusValue.ProviderAbsent;
+  const unavailable = status === WorkingProjectStatusValue.ProjectSourceError;
   const validProject = namespace && projects.some(({ name }) => name === namespace);
+
+  if (isStandaloneMode) {
+    return <Outlet key={namespace} />;
+  }
 
   if (!loading && !unavailable && validProject) {
     return <Outlet key={namespace} />;
@@ -78,7 +84,5 @@ const UnifiedProjectRoute: React.FC = () => {
     />
   );
 };
-
-const AutomlCoreLoader: React.FC = () => <UnifiedProjectRoute />;
 
 export default AutomlCoreLoader;

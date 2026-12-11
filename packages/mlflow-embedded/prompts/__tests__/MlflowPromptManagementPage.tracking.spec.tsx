@@ -56,24 +56,21 @@ describe('MlflowPromptManagementPage tracking', () => {
     >);
   });
 
-  it('should track active project changes', () => {
-    const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
-    mockUseWorkingProject.mockReturnValue({ activeProject: { name: 'my-project' } } as ReturnType<
+  const setActiveProject = (name: string) =>
+    mockUseWorkingProject.mockReturnValue({ activeProject: { name } } as ReturnType<
       typeof useWorkingProject
     >);
-    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+  it('should not track the initial project and should track active project changes', () => {
+    const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
+    setActiveProject('my-project');
 
     const { rerender } = renderWithTracking(<MlflowPromptManagementPage />, tracking);
-    expect(tracking.trackEvent).not.toHaveBeenCalled();
-
     rerender(<MlflowPromptManagementPage />);
-    expect(tracking.trackEvent).not.toHaveBeenCalled();
 
     expect(tracking.trackEvent).not.toHaveBeenCalled();
 
-    mockUseWorkingProject.mockReturnValue({
-      activeProject: { name: 'global-prompts' },
-    } as ReturnType<typeof useWorkingProject>);
+    setActiveProject('global-prompts');
     rerender(<MlflowPromptManagementPage />);
 
     expect(tracking.trackEvent).toHaveBeenCalledTimes(1);
@@ -82,4 +79,41 @@ describe('MlflowPromptManagementPage tracking', () => {
       selectedProject: 'global-prompts',
     });
   });
+
+  it('should report a switch to a non-global project as not global', () => {
+    const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
+    setActiveProject('my-project');
+
+    const { rerender } = renderWithTracking(<MlflowPromptManagementPage />, tracking);
+
+    setActiveProject('other-project');
+    rerender(<MlflowPromptManagementPage />);
+
+    expect(tracking.trackEvent).toHaveBeenCalledTimes(1);
+    expect(tracking.trackEvent).toHaveBeenCalledWith('Prompts global project changed', {
+      isGlobalProject: false,
+      selectedProject: 'other-project',
+    });
+  });
+
+  it.each(['disabled', 'unconfigured'])(
+    'should report the global project as not global when global prompts are %s',
+    (state) => {
+      mockGlobalPromptsEnabled = state !== 'disabled';
+      mockGlobalNamespace = state === 'unconfigured' ? undefined : 'global-prompts';
+      const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
+      setActiveProject('my-project');
+
+      const { rerender } = renderWithTracking(<MlflowPromptManagementPage />, tracking);
+
+      setActiveProject('global-prompts');
+      rerender(<MlflowPromptManagementPage />);
+
+      expect(tracking.trackEvent).toHaveBeenCalledTimes(1);
+      expect(tracking.trackEvent).toHaveBeenCalledWith('Prompts global project changed', {
+        isGlobalProject: false,
+        selectedProject: 'global-prompts',
+      });
+    },
+  );
 });

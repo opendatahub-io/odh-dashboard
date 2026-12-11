@@ -11,7 +11,6 @@ import {
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import PipelineCoreNoProjects from '#~/pages/pipelines/global/PipelineCoreNoProjects';
 import { PipelineContextProvider } from '#~/concepts/pipelines/context';
-import { ProjectObjectType } from '#~/concepts/design/utils';
 
 type ApplicationPageProps = React.ComponentProps<typeof ApplicationsPage>;
 type EmptyStateProps = 'emptyStatePage' | 'empty';
@@ -19,7 +18,6 @@ type EmptyStateProps = 'emptyStatePage' | 'empty';
 type GlobalPipelineCoreLoaderProps = {
   strict?: boolean;
   getInvalidRedirectPath: (namespace: string) => string;
-  objectType?: ProjectObjectType;
 } & Omit<
   ApplicationPageProps,
   'loaded' | 'headerContent' | 'provideChildrenPadding' | EmptyStateProps
@@ -30,9 +28,6 @@ type ApplicationPageRenderState = Pick<ApplicationPageProps, EmptyStateProps>;
 const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
   strict = false,
   getInvalidRedirectPath,
-  // Accepted for API compatibility; the masthead selector navigates now.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  objectType,
   ...applicationPageProps
 }) => {
   const { namespace } = useParams<{ namespace: string }>();

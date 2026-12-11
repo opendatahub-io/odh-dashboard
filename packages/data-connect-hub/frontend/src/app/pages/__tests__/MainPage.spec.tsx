@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -7,7 +7,13 @@ import {
   useWorkingProject,
   WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import AppRoutes from '~/app/AppRoutes';
 import MainPage from '~/app/pages/MainPage';
+
+jest.mock('mod-arch-core', () => ({
+  asEnumMember: (value: string | undefined) => value,
+  DeploymentMode: { Federated: 'federated' },
+}));
 
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   WorkingProjectStatusValue: {
@@ -75,6 +81,11 @@ jest.mock('~/app/pages/ConnectionTypesTab', () => ({
   default: (props: { namespace: string }) => mockConnectionTypesTab(props),
 }));
 
+jest.mock('~/app/pages/ConnectionTypeDetails', () => ({
+  __esModule: true,
+  default: () => <div data-testid="connection-type-details" />,
+}));
+
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const projects = [
   { name: 'project-1', displayName: 'Project 1' },
@@ -91,6 +102,16 @@ const renderPage = (initialEntry: string, activeTabKey: 'connection-types' | 'co
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/ai-hub/connections/*" element={<MainPage activeTabKey={activeTabKey} />} />
+      </Routes>
+      <LocationDisplay />
+    </MemoryRouter>,
+  );
+
+const renderApp = (initialEntry: string) =>
+  render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/ai-hub/connections/*" element={<AppRoutes />} />
       </Routes>
       <LocationDisplay />
     </MemoryRouter>,
@@ -143,6 +164,24 @@ describe('MainPage', () => {
     expect(screen.getByTestId('location').textContent).toBe(
       '/ai-hub/connections/connections?project=project-1',
     );
+  });
+
+  it('should redirect the base route to the connection types tab', async () => {
+    renderApp('/ai-hub/connections');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toBe(
+        '/ai-hub/connections/connection-types?project=project-1',
+      );
+    });
+  });
+
+  it('should render connection type details from the detail route', async () => {
+    renderApp('/ai-hub/connections/connection-types/s3?project=project-1');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('connection-type-details')).toBeTruthy();
+    });
   });
 
   it('should show the loading state while the project source is loading', () => {

@@ -12,7 +12,6 @@ import { ProjectObjectType } from '#~/concepts/design/utils';
 
 export type PipelineCoreApplicationPageProps = {
   children: React.ReactNode;
-  getRedirectPath: (namespace: string) => string;
   overrideChildPadding?: boolean;
   overrideTimeout?: boolean;
   /** Custom domain name for 403 error messages (e.g., "pipeline runs", "artifacts") */
@@ -25,9 +24,6 @@ export type PipelineCoreApplicationPageProps = {
 
 const PipelineCoreApplicationPage: React.FC<PipelineCoreApplicationPageProps> = ({
   children,
-  // Accepted for API compatibility; the masthead selector navigates now.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  getRedirectPath,
   overrideChildPadding,
   overrideTimeout = false,
   accessDomain = 'pipelines',

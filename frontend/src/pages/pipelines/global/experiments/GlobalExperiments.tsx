@@ -6,7 +6,6 @@ import PipelineCoreApplicationPage from '#~/pages/pipelines/global/PipelineCoreA
 import EnsureAPIAvailability from '#~/concepts/pipelines/EnsureAPIAvailability';
 import PipelineAndVersionContextProvider from '#~/concepts/pipelines/content/PipelineAndVersionContext';
 import EnsureCompatiblePipelineServer from '#~/concepts/pipelines/EnsureCompatiblePipelineServer';
-import { experimentsBaseRoute } from '#~/routes/pipelines/experiments';
 import { ProjectObjectType } from '#~/concepts/design/utils';
 import { ExperimentListTabs, experimentsPageDescription, experimentsPageTitle } from './const';
 import GlobalExperimentsTabs from './GlobalExperimentsTabs';
@@ -28,7 +27,6 @@ const GlobalExperiments: React.FC<GlobalExperimentsParams> = ({ tab }) => {
       }
       description={experimentsPageDescription}
       headerAction={<PipelineServerActions isDisabled={!pipelinesAPI.pipelinesServer.installed} />}
-      getRedirectPath={experimentsBaseRoute}
       overrideChildPadding
       overrideTimeout
       accessDomain="experiments"

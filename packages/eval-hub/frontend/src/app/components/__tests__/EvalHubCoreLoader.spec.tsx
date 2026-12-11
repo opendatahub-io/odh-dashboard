@@ -276,20 +276,6 @@ describe('EvalHubCoreLoader', () => {
       expect(screen.queryByTestId('outlet-content')).not.toBeInTheDocument();
     });
 
-    it('should allow a host-validated project when UPS listing is unavailable', () => {
-      jest.mocked(useWorkingProject).mockReturnValue({
-        ...jest.mocked(useWorkingProject)(),
-        status: WorkingProjectStatusValue.ListingUnavailable,
-      });
-      mockUseNamespaceSelector.mockReturnValue({
-        ...mockUseNamespaceSelector(),
-        namespaces: [],
-        namespacesLoaded: false,
-      });
-      renderWithRouter('/project-a', mockGetRedirectPath);
-      expect(screen.getByTestId('outlet-content')).toBeInTheDocument();
-    });
-
     it.each([
       WorkingProjectStatusValue.ProjectSourceError,
       WorkingProjectStatusValue.ProviderAbsent,

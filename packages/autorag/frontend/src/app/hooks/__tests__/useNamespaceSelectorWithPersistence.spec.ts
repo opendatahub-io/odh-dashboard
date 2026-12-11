@@ -67,4 +67,20 @@ describe('useNamespaceSelectorWithPersistence', () => {
       { name: 'validated-project', displayName: 'validated-project' },
     ]);
   });
+
+  it('should keep the mod-arch-core namespace list and last-namespace persistence without a provider', () => {
+    jest.mocked(useWorkingProject).mockReturnValue({
+      status: WorkingProjectStatusValue.ProviderAbsent,
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
+    });
+
+    const { result } = renderHook(() => useNamespaceSelectorWithPersistence());
+
+    expect(useNamespaceSelector).toHaveBeenLastCalledWith({ storeLastNamespace: true });
+    expect(result.current.namespaces).toEqual([
+      { name: 'legacy-project', displayName: 'Legacy project' },
+    ]);
+  });
 });

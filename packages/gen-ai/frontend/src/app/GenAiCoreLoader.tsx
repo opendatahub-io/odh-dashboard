@@ -5,6 +5,8 @@ import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   requiresWorkingProjectSelection,
   useWorkingProject,
+  WorkingProjectStatusValue,
+  type ProjectIdentity,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useNamespaceSelectorWithPersistence } from './hooks/useNamespaceSelectorWithPersistence';
 import GenAiCoreNoProjects from './GenAiCoreNoProjects';
@@ -37,7 +39,8 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
   ...applicationPageProps
 }) => {
   const { namespace } = useParams<{ namespace: string }>();
-  const { namespaces, namespacesLoaded } = useNamespaceSelectorWithPersistence();
+  const { namespaces, namespacesLoaded, preferredNamespace } =
+    useNamespaceSelectorWithPersistence();
   const {
     activeProject,
     projects: workingProjects,
@@ -45,12 +48,19 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
     registerProjectRouteSync,
     status: workingProjectStatus,
   } = useWorkingProject();
+
+  // In standalone mode (no WorkingProjectProvider), fall back to namespace-based selection
+  const isStandaloneMode = workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent;
+  const effectiveProjects: readonly ProjectIdentity[] = isStandaloneMode
+    ? namespaces
+    : workingProjects;
+
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: namespace,
     projects: workingProjects,
     selectProject,
-    enabled: true,
+    enabled: !isStandaloneMode,
     getProjectPath: getInvalidRedirectPath,
     registerProjectRouteSync,
   });
@@ -69,7 +79,7 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
       emptyStatePage: <GenAiCoreNoProjects />,
     };
   } else if (namespace) {
-    const foundProject = workingProjects.find((n) => n.name === namespace);
+    const foundProject = effectiveProjects.find((n) => n.name === namespace);
     if (foundProject) {
       // Render the content
       return (
@@ -86,7 +96,8 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
       ),
     };
   } else {
-    const shouldSelectProject = requiresWorkingProjectSelection(workingProjectStatus);
+    const shouldSelectProject =
+      !isStandaloneMode && requiresWorkingProjectSelection(workingProjectStatus);
 
     if (shouldSelectProject) {
       renderStateProps = {
@@ -99,7 +110,9 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
         ),
       };
     } else {
-      const redirectNamespace = activeProject;
+      const redirectNamespace = isStandaloneMode
+        ? (preferredNamespace ?? namespaces[0])
+        : activeProject;
 
       if (redirectNamespace) {
         return <Navigate to={getInvalidRedirectPath(redirectNamespace.name)} replace />;
@@ -116,7 +129,7 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
     <ApplicationsPage
       {...applicationPageProps}
       {...renderStateProps}
-      title={<GenAiCoreHeader title={title} icon={icon} />}
+      title={<GenAiCoreHeader title={title} icon={icon} getRedirectPath={getInvalidRedirectPath} />}
       loaded={namespacesLoaded}
       provideChildrenPadding
     />

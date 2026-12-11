@@ -168,8 +168,6 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
     [loaded, loadError, projects],
   );
 
-  const updatePreferredProject = updateUnifiedPreferredProject;
-
   const isMounted = React.useRef(true);
   React.useEffect(() => {
     isMounted.current = true;
@@ -271,7 +269,7 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
         loaded && !loadError
           ? projects.find(byName(preferredProject?.metadata.name)) ?? null
           : null,
-      updatePreferredProject,
+      updatePreferredProject: updateUnifiedPreferredProject,
       loaded,
       loadError,
       waitForProject,
@@ -281,7 +279,7 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
       modelServingProjects,
       nonActiveProjects,
       preferredProject,
-      updatePreferredProject,
+      updateUnifiedPreferredProject,
       loaded,
       loadError,
       waitForProject,

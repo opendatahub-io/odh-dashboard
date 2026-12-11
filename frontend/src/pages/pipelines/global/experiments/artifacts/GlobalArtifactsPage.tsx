@@ -6,7 +6,6 @@ import PipelineServerActions from '#~/concepts/pipelines/content/PipelineServerA
 import PipelineCoreApplicationPage from '#~/pages/pipelines/global/PipelineCoreApplicationPage';
 import EnsureAPIAvailability from '#~/concepts/pipelines/EnsureAPIAvailability';
 import EnsureCompatiblePipelineServer from '#~/concepts/pipelines/EnsureCompatiblePipelineServer';
-import { artifactsBaseRoute } from '#~/routes/pipelines/artifacts';
 import { ProjectObjectType } from '#~/concepts/design/utils';
 import { ArtifactsList } from './ArtifactsList';
 import { artifactsPageDescription, artifactsPageTitle } from './constants';
@@ -21,7 +20,6 @@ export const GlobalArtifactsPage: React.FC = () => {
       }
       description={artifactsPageDescription}
       headerAction={<PipelineServerActions isDisabled={!pipelinesAPI.pipelinesServer.installed} />}
-      getRedirectPath={artifactsBaseRoute}
       overrideTimeout
       accessDomain="artifacts"
     >

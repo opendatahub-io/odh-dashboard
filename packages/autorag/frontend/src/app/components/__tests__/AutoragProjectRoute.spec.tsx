@@ -317,7 +317,6 @@ describe('AutoragProjectRoute', () => {
   it.each([
     WorkingProjectStatusValue.ListingUnavailable,
     WorkingProjectStatusValue.ProjectSourceError,
-    WorkingProjectStatusValue.ProviderAbsent,
   ])('should show a loading error instead of not found when projects are %s', (status) => {
     jest.mocked(useWorkingProject).mockReturnValue({
       ...useWorkingProject(),
@@ -335,6 +334,23 @@ describe('AutoragProjectRoute', () => {
     expect(screen.queryByRole('heading', { name: 'Project not found' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select run' })).not.toBeInTheDocument();
     expect(location.pathname).toBe(path);
+    expect(useWorkingProject().selectProject).not.toHaveBeenCalled();
+  });
+
+  it('should render standalone routes without host project synchronization', () => {
+    jest.mocked(useWorkingProject).mockReturnValue({
+      ...useWorkingProject(),
+      status: WorkingProjectStatusValue.ProviderAbsent,
+      projects: [],
+      activeProject: null,
+    });
+
+    render(tree(`${prefix}/experiments/unverified-project`));
+
+    expect(screen.getByRole('button', { name: 'Select run' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Error loading components' }),
+    ).not.toBeInTheDocument();
     expect(useWorkingProject().selectProject).not.toHaveBeenCalled();
   });
 

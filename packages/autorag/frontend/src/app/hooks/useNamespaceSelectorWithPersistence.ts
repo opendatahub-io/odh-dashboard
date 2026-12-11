@@ -6,13 +6,20 @@ import {
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
 export function useNamespaceSelectorWithPersistence(): ReturnType<typeof useNamespaceSelector> {
-  // The host owns the preference; do not restore or write a second stored namespace.
-  const selector = useNamespaceSelector({ storeLastNamespace: false });
   const { projects, activeProject, status } = useWorkingProject();
+  // Standalone has no working-project provider, so mod-arch-core owns the namespace list and the
+  // stored preference. The host owns the preference everywhere else.
+  const isStandaloneMode = status === WorkingProjectStatusValue.ProviderAbsent;
+  const selector = useNamespaceSelector({ storeLastNamespace: isStandaloneMode });
   const namespaces = useMemo(
     () => projects.map(({ name, displayName }) => ({ name, displayName: displayName ?? name })),
     [projects],
   );
+
+  if (isStandaloneMode) {
+    return selector;
+  }
+
   // The working project source owns discovery, including individually validated projects when
   // listing is restricted. A separate namespace-list failure must not block it.
   return {

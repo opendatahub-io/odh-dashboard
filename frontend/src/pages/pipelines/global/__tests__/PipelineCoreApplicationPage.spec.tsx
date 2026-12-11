@@ -26,34 +26,8 @@ jest.mock('#~/concepts/pipelines/NoPipelineServer', () => {
   return MockNoPipelineServer;
 });
 
-jest.mock('../PipelineCoreProjectSelector', () => {
-  const { default: PipelineExperimentDeprecationAlert } = jest.requireActual(
-    '../PipelineExperimentDeprecationAlert',
-  );
-
-  return {
-    __esModule: true,
-    // The selector belongs to the masthead now, so the page must never render this one.
-    default: function PipelineCoreProjectSelectorMock({
-      getRedirectPath,
-      objectType,
-    }: {
-      getRedirectPath: (namespace: string) => string;
-      objectType?: ProjectObjectType;
-    }) {
-      return (
-        <div data-testid="pipeline-project-selector" data-redirect-path={getRedirectPath('probe')}>
-          <PipelineExperimentDeprecationAlert objectType={objectType} />
-        </div>
-      );
-    },
-  };
-});
-
 const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUsePipelinesAPI = jest.mocked(usePipelinesAPI);
-
-const getInvalidRedirectPath = (namespace: string) => `/pipelines/${namespace}`;
 
 const buildK8sError = (code: number, message: string): Error =>
   new K8sStatusError({
@@ -116,7 +90,6 @@ const renderPage = ({
     <MemoryRouter>
       <PipelineCoreApplicationPage
         title="Pipelines"
-        getRedirectPath={getInvalidRedirectPath}
         accessDomain={accessDomain}
         overrideTimeout={overrideTimeout}
         objectType={objectType}
@@ -129,22 +102,14 @@ const renderPage = ({
 
 const getPageHeader = (): HTMLElement => screen.getByTestId('app-page-header');
 
-/**
- * The project selector lives in the masthead, so the page header never hosts one in any state.
- */
-const expectProjectSelector = () => {
-  expect(screen.queryByTestId('pipeline-project-selector')).not.toBeInTheDocument();
-};
-
 describe('PipelineCoreApplicationPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('renders no project selector in the page header', () => {
+  it('renders the page header title and no deprecation alert for a page without an object type', () => {
     renderPage();
 
-    expectProjectSelector();
     expect(
       within(getPageHeader()).queryByTestId('pipeline-experiment-deprecated-alert'),
     ).not.toBeInTheDocument();
@@ -164,7 +129,6 @@ describe('PipelineCoreApplicationPage', () => {
 
       expect(screen.getByTestId('no-pipeline-server')).toBeInTheDocument();
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
-      expectProjectSelector();
     });
 
     it('renders the children when the server is installed', () => {
@@ -179,7 +143,6 @@ describe('PipelineCoreApplicationPage', () => {
 
       expect(screen.getByTestId('pipeline-server-timed-out')).toBeInTheDocument();
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
-      expectProjectSelector();
     });
 
     it('renders the children when the server timed out but is not compatible', () => {
@@ -208,7 +171,6 @@ describe('PipelineCoreApplicationPage', () => {
         'To access pipelines, ask your administrator to adjust your permissions.',
       );
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
-      expectProjectSelector();
     });
 
     it('renders the unauthorized page with the custom access domain for a 403 error', () => {
@@ -231,7 +193,6 @@ describe('PipelineCoreApplicationPage', () => {
       expect(screen.getByTestId('error-empty-state')).toBeInTheDocument();
       expect(screen.getByText('Internal server error')).toBeInTheDocument();
       expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
-      expectProjectSelector();
     });
   });
 
