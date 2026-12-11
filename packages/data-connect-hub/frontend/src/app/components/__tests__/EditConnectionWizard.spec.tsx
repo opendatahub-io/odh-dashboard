@@ -7,16 +7,14 @@ import EditConnectionWizard from '~/app/components/EditConnectionWizard';
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
 import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
-import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNamespaces';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import { useConnectionNameAvailability } from '~/app/hooks/useConnectionNameAvailability';
 import { useConnectionCredentials } from '~/app/hooks/useConnectionCredentials';
 import { testCredentials } from '~/app/api/dch';
-import type { Connection, NamespaceKind } from '~/app/types';
+import type { Connection } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnectionTypes');
-jest.mock('~/app/hooks/useNamespaces');
 jest.mock('~/app/hooks/useCreateConnectionNamespaces');
 jest.mock('~/app/hooks/useConnectionAccess');
 jest.mock('~/app/hooks/useConnectionNameAvailability');
@@ -30,7 +28,6 @@ jest.mock('~/app/api/dch', () => ({
 }));
 
 const mockUseConnectionTypes = jest.mocked(useConnectionTypes);
-const mockUseNamespaces = jest.mocked(useNamespaces);
 const mockUseCreateConnectionNamespaces = jest.mocked(useCreateConnectionNamespaces);
 const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
 const mockUseConnectionNameAvailability = jest.mocked(useConnectionNameAvailability);
@@ -79,11 +76,11 @@ describe('EditConnectionWizard', () => {
     jest.clearAllMocks();
     mockTestCredentials.mockImplementation(() => () => Promise.resolve());
     mockUseConnectionTypes.mockReturnValue([connectionTypes, true, undefined]);
-    mockUseNamespaces.mockReturnValue([[{ name: 'test-project' }], true, undefined]);
-    mockUseCreateConnectionNamespaces.mockImplementation((namespaces: NamespaceKind[]) => [
-      namespaces,
+    mockUseCreateConnectionNamespaces.mockImplementation(() => [
+      [{ name: 'test-project' }],
       true,
       undefined,
+      [],
     ]);
     mockUseConnectionAccess.mockReturnValue({ isAllowed: true, loaded: true });
     mockUseConnectionNameAvailability.mockReturnValue([

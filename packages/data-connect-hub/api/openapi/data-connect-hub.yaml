@@ -444,8 +444,91 @@ paths:
           $ref: '#/components/responses/UpstreamErrorResponse'
       operationId: testCredentials
       description: Tests credentials against the selected data source without creating a connection.
+  /api/v1/namespaces/access:
+    summary: Path used to list namespaces where the caller has a set of accesses.
+    post:
+      tags:
+        - K8SOperation
+      summary: List namespaces with access
+      description: >-
+        Returns the namespaces from the caller's visible namespace list where every requested
+        access check is allowed for the caller. Checks that cannot be completed are reported in
+        `metadata.failedChecks`; the affected namespaces are omitted from `data`. Cluster
+        administrators receive all visible namespaces without per-namespace access reviews. The
+        endpoint does not grant access and only reports the caller's own permissions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NamespaceAccessRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/NamespacesWithAccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: getNamespacesWithAccess
 components:
   schemas:
+    NamespaceAccessRequest:
+      type: object
+      required:
+        - checks
+      properties:
+        checks:
+          type: array
+          minItems: 1
+          maxItems: 8
+          description: Duplicate checks are evaluated once.
+          items:
+            $ref: '#/components/schemas/ResourceAccessCheck'
+    NamespaceAccessFailure:
+      type: object
+      required:
+        - namespace
+        - verb
+        - group
+        - resource
+        - message
+      properties:
+        namespace:
+          type: string
+        verb:
+          type: string
+        group:
+          type: string
+        resource:
+          type: string
+        message:
+          type: string
+    ResourceAccessCheck:
+      type: object
+      required:
+        - verb
+        - group
+        - resource
+      properties:
+        verb:
+          type: string
+          enum:
+            - get
+            - list
+            - create
+            - update
+            - patch
+            - delete
+        group:
+          type: string
+          minLength: 1
+          maxLength: 253
+        resource:
+          type: string
+          minLength: 1
+          maxLength: 253
     CreateConnectionRequest:
       type: object
       required:
@@ -981,6 +1064,30 @@ components:
                       type: string
                       example: default-namespace
       description: List of available namespaces
+    NamespacesWithAccessResponse:
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              metadata:
+                type: object
+                properties:
+                  failedChecks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NamespaceAccessFailure'
+              data:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      example: default-namespace
+                    displayName:
+                      type: string
+      description: Namespaces allowed for every requested access check
     NotFound:
       content:
         application/json:

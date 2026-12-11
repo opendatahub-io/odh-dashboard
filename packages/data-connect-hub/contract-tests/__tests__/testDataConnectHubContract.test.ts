@@ -52,6 +52,39 @@ describe('Data Connect Hub BFF Contract Tests', () => {
     it('should successfully retrieve namespaces', async () => {
       const result = await apiClient.get('/api/v1/namespaces');
       expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/NamespacesWithAccessResponse/content/application~1json/schema',
+        status: 200,
+      });
+    });
+
+    it('should reject an empty access check list', async () => {
+      const result = await apiClient.post('/api/v1/namespaces/access', { checks: [] });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          bffSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
+    });
+  });
+
+  describe('Namespace Access Endpoint', () => {
+    it('should return namespaces matching the requested access checks', async () => {
+      const result = await apiClient.post('/api/v1/namespaces/access', {
+        checks: [
+          { verb: 'create', group: 'dataconnecthub.opendatahub.io', resource: 'data-connections' },
+          {
+            verb: 'get',
+            group: 'dataconnecthub.opendatahub.io',
+            resource: 'data-connection-types',
+          },
+        ],
+      });
+      expect(result).toMatchContract(bffSchema, {
         ref: '#/components/responses/NamespacesResponse/content/application~1json/schema',
         status: 200,
       });
