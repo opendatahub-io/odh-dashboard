@@ -35,7 +35,7 @@ type deferredCoreApplyResources struct {
 // Feature operands are composed by the ODH and RHOAI lifecycles afterwards.
 func (r *DashboardReconciler) reconcileOpenShiftCore(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager, manifest render.ManifestInfo) (*deferredCoreApplyResources, error) {
 	if err := r.cleanupLegacyResources(ctx); err != nil {
-		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithReason("LegacyCleanupFailed"), conditions.WithError(err))
+		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithError(err), conditions.WithReason("LegacyCleanupFailed"))
 		return nil, fmt.Errorf("failed to clean up legacy resources: %w", err)
 	}
 
@@ -179,9 +179,9 @@ func (r *DashboardReconciler) reconcileOpenShiftFeatures(ctx context.Context, da
 	state.federationData, err = r.deployFederationConfigMap(ctx, statuses, dashboard, observabilityConfigResolved)
 	if err != nil {
 		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithError(err), conditions.WithReason("FederationConfigMapFailed"))
-		cm.MarkTrue(string(common.ConditionTypeDegraded), conditions.WithReason("FederationConfigMapFailed"), conditions.WithError(err))
+		cm.MarkTrue(string(common.ConditionTypeDegraded), conditions.WithError(err), conditions.WithReason("FederationConfigMapFailed"))
 		logger.Error(err, "Failed to deploy federation ConfigMap")
-		return openShiftFeatureState{}, fmt.Errorf("federation ConfigMap: %w", err)
+		return state, fmt.Errorf("federation ConfigMap: %w", err)
 	}
 	return state, nil
 }
@@ -203,12 +203,11 @@ func (r *DashboardReconciler) completeOpenShiftReconcile(ctx context.Context, da
 		return ctrl.Result{}, fmt.Errorf("patching federation hash: %w", err)
 	}
 
-	url := r.reconcileURL(ctx, dashboard, cm)
+	url := r.reconcileURL(ctx, dashboard)
 	availabilityRetryAfter, err := r.reconcileDashboardAvailability(ctx, dashboard, cm, availabilityTarget)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	r.reconcileDegradedCondition(cm, state.statuses)
 	requeueAfter := minNonZeroDuration(cfg.ReconcileInterval, availabilityRetryAfter, extraRetryAfter, state.observabilityRetryAfter)
 	if dashboard.Spec.Observability == nil && requeueAfter == 0 {
 		requeueAfter = observabilityRetryInterval
@@ -237,10 +236,7 @@ func (r *DashboardReconciler) persistDashboardRemovalStatus(ctx context.Context,
 // intact so their current health remains visible during the requeue.
 func (r *DashboardReconciler) persistDashboardRemovalPendingStatus(ctx context.Context, dashboard *v1alpha1.Dashboard, previousStatus *v1alpha1.DashboardStatus, cm *conditions.Manager) error {
 	const message = "Dashboard removal is in progress; waiting for managed workloads to terminate"
-	cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithReason("RemovalInProgress"), conditions.WithMessage(message), conditions.WithSeverity(common.ConditionSeverityInfo))
-	cm.MarkFalse(string(common.ConditionTypeDegraded), conditions.WithReason("RemovalInProgress"), conditions.WithMessage(message), conditions.WithSeverity(common.ConditionSeverityInfo))
-	cm.MarkFalse(conditionDashboardAvailable, conditions.WithReason("RemovalInProgress"), conditions.WithMessage(message), conditions.WithSeverity(common.ConditionSeverityInfo))
-	cm.MarkFalse(string(common.ConditionTypeReady), conditions.WithReason("RemovalInProgress"), conditions.WithMessage(message))
+	setDashboardTeardownPendingConditions(dashboard, cm, "RemovalInProgress", message)
 	dashboard.Status.Phase = common.PhaseNotReady
 	return r.persistDashboardRemovalStatus(ctx, dashboard, previousStatus, cm)
 }

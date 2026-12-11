@@ -18,7 +18,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
+	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/metadata/labels"
 
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
@@ -128,6 +130,7 @@ func TestReconcileFinalizerJoinsErrorsAcrossCleanupSteps(t *testing.T) {
 	grantLabels := client.MatchingLabels{namespacedRBACManagedLabel: "true", labels.PlatformPartOf: "dashboard"}
 	grantSelector := (&client.ListOptions{}).ApplyOptions([]client.ListOption{grantLabels}).LabelSelector
 	cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, redirect, rayBinding, dchBinding).
+		WithStatusSubresource(dashboard).
 		WithInterceptorFuncs(interceptor.Funcs{
 			List: func(ctx context.Context, delegate client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
 				options := (&client.ListOptions{}).ApplyOptions(opts)
@@ -160,6 +163,15 @@ func TestReconcileFinalizerJoinsErrorsAcrossCleanupSteps(t *testing.T) {
 	}
 	require.NoError(t, cli.Get(ctx, key, dashboard))
 	assert.Contains(t, dashboard.Finalizers, dashboardFinalizer)
+	provisioning := conditions.FindStatusCondition(dashboard, string(common.ConditionTypeProvisioningSucceeded))
+	require.NotNil(t, provisioning)
+	assert.Equal(t, metav1.ConditionFalse, provisioning.Status)
+	assert.Equal(t, "NamespacedRBACFailed", provisioning.Reason)
+	assert.Contains(t, provisioning.Message, inventoryErr.Error())
+	assert.Contains(t, provisioning.Message, redirectErr.Error())
+	assert.Contains(t, provisioning.Message, rayErr.Error())
+	assert.True(t, conditions.IsStatusConditionFalse(dashboard, string(common.ConditionTypeReady)))
+	assert.Equal(t, common.PhaseNotReady, dashboard.Status.Phase)
 }
 
 func TestFinalizerRetriesAfterConsentPersistenceFailure(t *testing.T) {
@@ -173,6 +185,7 @@ func TestFinalizerRetriesAfterConsentPersistenceFailure(t *testing.T) {
 		Name: rayDataScienceGatewayRBACName, Namespace: dataScienceGatewayNamespace,
 	}}
 	cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, binding).
+		WithStatusSubresource(dashboard).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Create: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 				if fail && obj.GetName() == v1alpha1.NamespacedRBACStateConfigMapName {
@@ -194,6 +207,10 @@ func TestFinalizerRetriesAfterConsentPersistenceFailure(t *testing.T) {
 	require.NoError(t, cli.Get(ctx, key, dashboard))
 	assert.Contains(t, dashboard.Finalizers, dashboardFinalizer)
 	assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(binding), binding)))
+	ready := conditions.FindStatusCondition(dashboard, string(common.ConditionTypeReady))
+	require.NotNil(t, ready)
+	assert.Equal(t, metav1.ConditionFalse, ready.Status)
+	assert.Equal(t, "NamespacedRBACConsentFailed", ready.Reason)
 
 	fail = false
 	_, err = r.Reconcile(ctx, req)
@@ -232,6 +249,7 @@ func TestFinalizerWaitsForCurrentMaaSPortalRoute(t *testing.T) {
 				Labels: map[string]string{labels.PlatformPartOf: "dashboard", moduleComponentLabel: observabilityComponent},
 			}}
 			cli := fake.NewClientBuilder().WithScheme(maasPortalScheme(t)).WithObjects(dashboard, route, binding, observability).
+				WithStatusSubresource(dashboard).
 				WithInterceptorFuncs(interceptor.Funcs{
 					Delete: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
 						if fail && client.ObjectKeyFromObject(obj) == client.ObjectKeyFromObject(route) {
