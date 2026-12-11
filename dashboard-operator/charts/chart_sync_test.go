@@ -324,7 +324,8 @@ func TestDashboardChartRBACInSync(t *testing.T) {
 			}
 
 			for _, rule := range chartRole {
-				if stringSliceContains(rule.Resources, "secrets") {
+				if (stringSliceContains(rule.APIGroups, "") || stringSliceContains(rule.APIGroups, "*")) &&
+					(stringSliceContains(rule.Resources, "secrets") || stringSliceContains(rule.Resources, "*")) {
 					t.Fatal("chart ClusterRole must not grant Secret access; keep Secret access in the namespaced operator Roles")
 				}
 			}
@@ -663,7 +664,8 @@ func TestDashboardChartXKSCertificateRBACIsNamespaceAndNameScoped(t *testing.T) 
 		t.Fatalf("render ClusterRole: %v", err)
 	}
 	for _, rule := range clusterRules {
-		if stringSliceContains(rule.Resources, "secrets") {
+		if (stringSliceContains(rule.APIGroups, "") || stringSliceContains(rule.APIGroups, "*")) &&
+			(stringSliceContains(rule.Resources, "secrets") || stringSliceContains(rule.Resources, "*")) {
 			t.Fatal("XKS ClusterRole must not grant Secret access")
 		}
 		if stringSliceContains(rule.APIGroups, "cert-manager.io") && stringSliceContains(rule.Resources, "certificates") {

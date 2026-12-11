@@ -164,8 +164,13 @@ namespace.
 For standalone Helm, set `notebooksNamespace` and `modelRegistryNamespace` to
 match the existing Dashboard CR. Helm upgrades require both values. Set a value
 to an explicit empty string when that target is disabled. Create the target
-namespaces, stage and verify the scoped Role and RoleBinding pairs, then upgrade
-the release. For new targets, apply their grants before updating the Dashboard CR.
+namespaces and stage the scoped Role and RoleBinding pairs with
+`helm template RELEASE CHART --namespace RELEASE_NAMESPACE --is-upgrade --show-only templates/operator-secret-rbac.yaml`.
+Pass the same namespace settings and values to this command and to `helm upgrade`.
+The staged manifest carries Helm's release-name and release-namespace annotations
+and its managed-by label, so Helm can adopt the objects during the upgrade.
+Apply and verify the staged grants before running `helm upgrade`. For new
+targets, apply their grants before updating the Dashboard CR.
 
 For standalone Kustomize installs, add the corresponding opt-in component
 under `components` and its wiring under `transformers` in the final overlay.
@@ -197,6 +202,18 @@ using the same release name, namespace, and values as the full chart. Follow
 with the matching chart and operator image. The platform installer tracks
 the rendered grants so it can remove stale grants when the configured targets
 change.
+
+The installer also grants permissions to the module ServiceAccounts for
+existing workflows that operate in user-selected projects:
+
+- **Notebooks** lists workspace Secret metadata and reads, creates, updates, or
+  deletes workspace Secrets in the selected project after checking the caller's
+  permissions in that namespace. The backend reads the API directly and requires
+  no Secret watch permission.
+- **Gen AI** creates `genai-pgvector-credentials` as the first step of pgvector
+  provisioning for a managed OGX server in the selected project. The provisioner
+  uses the module ServiceAccount after checking the caller's project access, and
+  the project is selected at request time.
 
 If Kubernetes denies target RBAC reconciliation, inspect the Dashboard
 `Ready=False` condition with reason `NamespacedRBACFailed`. Its message names

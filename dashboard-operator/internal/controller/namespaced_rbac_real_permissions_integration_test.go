@@ -22,6 +22,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/kustomize/api/krusty"
@@ -77,6 +79,88 @@ func TestIntegration_NamespacedRBACUnderOperatorPermissions(t *testing.T) {
 		installerRBAC := renderedInstallerRBAC(t, data, realRBACOperatorNS)
 		testRenderedSecretPermissions(t, admin, installerRBAC, installerRBAC.targetGrants)
 	})
+}
+
+func TestIntegration_HelmAdoptsStagedOperatorSecretGrants(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+
+	const (
+		release   = "helm-secret-rbac"
+		notebooks = "123"
+		registry  = "helm-secret-registry"
+	)
+	ctx := t.Context()
+	for _, name := range []string{release, notebooks, registry} {
+		namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
+		require.NoError(t, k8sClient.Create(ctx, namespace))
+		t.Cleanup(func() { deleteIgnoreNotFound(t, namespace) })
+	}
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig.yaml")
+	config := clientcmdapi.Config{
+		Clusters: map[string]*clientcmdapi.Cluster{
+			"envtest": {Server: restCfg.Host, CertificateAuthorityData: restCfg.CAData},
+		},
+		AuthInfos: map[string]*clientcmdapi.AuthInfo{
+			"envtest": {ClientCertificateData: restCfg.CertData, ClientKeyData: restCfg.KeyData},
+		},
+		Contexts: map[string]*clientcmdapi.Context{
+			"envtest": {Cluster: "envtest", AuthInfo: "envtest"},
+		},
+		CurrentContext: "envtest",
+	}
+	require.NoError(t, clientcmd.WriteToFile(config, kubeconfig))
+	t.Setenv("HELM_DRIVER", "configmap")
+
+	chart := filepath.Join("..", "..", "charts", "dashboard")
+	base := []string{release, chart, "--namespace", release, "--kubeconfig", kubeconfig,
+		"--set-string", "namespace=" + release + ",namePrefix=helm-adoption-"}
+	helm := func(action string, extraArgs ...string) []byte {
+		t.Helper()
+		args := append([]string{action}, base...)
+		output, err := exec.CommandContext(ctx, "helm", append(args, extraArgs...)...).CombinedOutput()
+		require.NoError(t, err, "%s", output)
+		return output
+	}
+	// The initial release has no scoped RBAC in its manifest. The same
+	// adoption check applies when upgrading from a release with a broad role.
+	helm("install", "--skip-crds", "--set", "rbac.create=false")
+	t.Cleanup(func() {
+		output, err := exec.Command("helm", "uninstall", release, "--namespace", release, "--kubeconfig", kubeconfig).CombinedOutput()
+		assert.NoError(t, err, "%s", output)
+	})
+
+	targets := "notebooksNamespace=" + notebooks + ",modelRegistryNamespace=" + registry
+	staged := helm("template", "--set-string", targets, "--is-upgrade", "--show-only", "templates/operator-secret-rbac.yaml")
+	decoder := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(staged), 4096)
+	var grants []*unstructured.Unstructured
+	for {
+		object := &unstructured.Unstructured{}
+		if err := decoder.Decode(object); err == io.EOF {
+			break
+		} else {
+			require.NoError(t, err)
+		}
+		if object.GetKind() == "" {
+			continue
+		}
+		require.Contains(t, []string{"Role", "RoleBinding"}, object.GetKind())
+		require.Equal(t, release, object.GetAnnotations()["meta.helm.sh/release-name"])
+		require.Equal(t, release, object.GetAnnotations()["meta.helm.sh/release-namespace"])
+		require.Equal(t, "Helm", object.GetLabels()["app.kubernetes.io/managed-by"])
+		require.NoError(t, k8sClient.Create(ctx, object))
+		grants = append(grants, object)
+	}
+	require.Len(t, grants, 6)
+
+	helm("upgrade", "--set-string", targets)
+	for _, grant := range grants {
+		live := &unstructured.Unstructured{}
+		live.SetGroupVersionKind(grant.GroupVersionKind())
+		require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(grant), live))
+		assert.Equal(t, grant.GetUID(), live.GetUID(), "%s %s should be adopted in place", grant.GetKind(), grant.GetName())
+	}
 }
 
 func renderIntegrationHelm(t *testing.T, extraArgs ...string) []byte {
