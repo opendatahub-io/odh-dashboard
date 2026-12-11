@@ -15,6 +15,7 @@ import {
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { MaaSModelRefSummary, MaaSSubscription } from '~/app/types/subscriptions';
+import { hasInternalModelKind } from '~/app/utilities/subscriptions';
 import PhaseLabel from '~/app/shared/Phase/PhaseLabel';
 import {
   getAffectedModels,
@@ -45,7 +46,8 @@ const SubscriptionDetailsSection: React.FC<SubscriptionDetailsSectionProps> = ({
   const isInferencePriorityFieldEnabled = useIsAreaAvailable(
     SupportedArea.INFERENCE_PRIORITY_FIELD,
   ).status;
-  const showInferencePriority = isInferencePriorityFieldEnabled;
+  const hasInternalModel = hasInternalModelKind(modelRefs);
+  const showInferencePriority = hasInternalModel && isInferencePriorityFieldEnabled;
   const [showInferencePriorityStatus, setShowInferencePriorityStatus] = React.useState(false);
   return (
     <Stack hasGutter data-testid="subscription-details-section">
