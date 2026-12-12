@@ -24,6 +24,8 @@ import type { useYamlViewSession } from './yaml/useYamlViewSession';
 import { isYamlDirty } from './yaml/yamlUtils';
 import { useModelDeploymentSubmit } from './deploying/useModelDeploymentSubmit';
 import { shouldShowPreconfigureStep as calcShouldShowPreconfigureStep } from './utils';
+import ProjectChangeConfirmation from './ProjectChangeConfirmation';
+import { deploymentsLegacyPath } from '../global/deploymentsPaths';
 import { InitialWizardFormData, WizardStepTitle } from '../../shared/types/form-data';
 import { Deployment } from '../../../extension-points';
 import type { DeploymentAssemblyResources } from '../../../extension-points/deployment-wizard';
@@ -240,6 +242,12 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
           ) : undefined
         }
       >
+        <ProjectChangeConfirmation
+          getProjectPath={deploymentsLegacyPath}
+          description={(projectName) =>
+            `Switching to ${projectName} will discard your progress in the model deployment wizard.`
+          }
+        />
         <ExternalDataLoader
           fields={wizardFormData.fields}
           initialData={wizardFormData.initialData}

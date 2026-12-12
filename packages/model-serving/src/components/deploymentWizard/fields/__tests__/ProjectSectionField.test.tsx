@@ -2,7 +2,19 @@ import React from 'react';
 import { render, screen, renderHook, fireEvent, act } from '@testing-library/react';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
-import ProjectSection, { isValidProjectName, useProjectSection } from '../ProjectSection';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import ProjectSection, {
+  isValidProjectName,
+  PROJECT_HELPER_TEXT,
+  useProjectSection,
+} from '../ProjectSection';
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
+}));
+
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 
 const mockProject = mockProjectK8sResource({
   k8sName: 'test-project',
@@ -32,6 +44,9 @@ describe('ProjectSection', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
   });
 
   describe('isValidProject', () => {
@@ -70,6 +85,10 @@ describe('ProjectSection', () => {
 
   describe('Component without initial project', () => {
     it('should render ProjectSelector when no initial project', () => {
+      mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+        typeof useIsAreaAvailable
+      >);
+
       render(
         <ProjectSection
           initialProjectName={undefined}
@@ -83,6 +102,10 @@ describe('ProjectSection', () => {
       expect(screen.getByText('Select target project')).toBeInTheDocument();
     });
     it('should call setProject when ProjectSelector calls setSelectedProject', async () => {
+      mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+        typeof useIsAreaAvailable
+      >);
+
       render(
         <ProjectSection
           initialProjectName={undefined}
@@ -103,6 +126,21 @@ describe('ProjectSection', () => {
       });
       expect(mockSetProject).toHaveBeenCalledWith(mockProject.metadata.name);
     });
+
+    it('should render the project name as content when unified project selector is enabled', () => {
+      render(
+        <ProjectSection
+          initialProjectName={undefined}
+          projectName={mockProject.metadata.name}
+          setProjectName={mockSetProject}
+        />,
+        {
+          wrapper: MockProjectsProvider,
+        },
+      );
+
+      expect(screen.getByTestId('project-name')).toHaveTextContent(mockProject.metadata.name);
+    });
   });
 
   describe('Component with initial project', () => {
@@ -115,8 +153,25 @@ describe('ProjectSection', () => {
         />,
       );
       expect(screen.getByTestId('project-name')).toBeInTheDocument();
-      expect(screen.getByTestId('project-name')).toHaveValue(mockProject.metadata.name);
-      expect(screen.getByTestId('project-name')).toHaveAttribute('id', 'project-name');
+      expect(screen.getByTestId('project-name')).toHaveTextContent(mockProject.metadata.name);
+      expect(screen.getByText(PROJECT_HELPER_TEXT)).toBeInTheDocument();
+    });
+
+    it('should not render masthead guidance when unified project selector is disabled', () => {
+      mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+        typeof useIsAreaAvailable
+      >);
+
+      render(
+        <ProjectSection
+          initialProjectName={mockProject.metadata.name}
+          projectName={mockProject.metadata.name}
+          setProjectName={mockSetProject}
+        />,
+      );
+
+      expect(screen.queryByTestId('project-info-icon')).not.toBeInTheDocument();
+      expect(screen.queryByText(PROJECT_HELPER_TEXT)).not.toBeInTheDocument();
     });
   });
 });
