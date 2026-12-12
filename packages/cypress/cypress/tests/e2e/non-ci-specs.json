@@ -5,7 +5,7 @@
     "reason": "The spec temporarily changes the default MaaS tenant OIDC issuer and creates Keycloak and model resources; run only on a dedicated E2E cluster until the full flow is verified."
   },
   {
-    "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts",
+    "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalApiKeysLDAPUser.cy.ts",
     "owner": "quality-e2e-testing-reviewers",
     "reason": "Requires a pre-enabled MaaS Portal, an OpenShift test user in rhods-users, and MaaS/model-serving resources that standard Cypress CI does not provision; restore it when RHAI-50075 keeps the Portal enabled in dash-e2e-int. With ENABLE_MAAS_PORTAL_ONLY_E2E it instead switches the DSC to portal-only and restores it, which is for a dedicated portal-only cluster only (RHAI-50077)."
   }
