@@ -1859,7 +1859,7 @@ class OverviewTabPage {
   }
 
   findModelRowRoot(modelId: string, namespace: string): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId(`overview-model-row-${modelId}-${namespace}`);
+    return cy.findByTestId(`overview-model-row-${modelId}__${namespace}`);
   }
 
   findColumnSortButton(label: string): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1893,15 +1893,16 @@ class OverviewTabPage {
   findExpandableItemInGroupRow(
     group: string,
     name: string,
-  ): Cypress.Chainable<JQuery<HTMLTableSectionElement>> {
-    return this.findGroupRow(group).contains(name).closest('tbody');
+  ): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findGroupRow(group)
+      .find('[data-testid="expandable-item-name"]')
+      .contains(name)
+      .closest('[id^="variation-v3-item-"]');
   }
 
   expandExpandableItemInGroupRow(group: string, name: string): void {
     this.findGroupRow(group)
-      .contains(name)
-      .closest('tr')
-      .find('button[aria-label="Details"]')
+      .find(`button[aria-label="Expand ${name}"], button[aria-label="Collapse ${name}"]`)
       .click();
   }
 
@@ -1921,11 +1922,10 @@ class OverviewTabPage {
     modelId: string,
     namespace: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
-    // Chips for the same group exist on every matching sub/policy in the DOM;
-    // only query chips inside expanded nested items (not collapsed ones).
     return this.findModelRowRoot(modelId, namespace)
-      .find('tbody.pf-m-expanded')
-      .find(`[data-testid="group-chip-${group}"]`)
+      .find('[data-testid^="variation-v3-item-"]')
+      .filter(':has([aria-expanded="true"])')
+      .find(`[data-testid="odh-governance-group-chip-${group}"]`)
       .first();
   }
 
@@ -1935,16 +1935,20 @@ class OverviewTabPage {
     namespace: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findModelRowRoot(modelId, namespace)
-      .find('tbody.pf-m-expanded')
-      .find(`[data-testid="group-chip-${group}"]`);
+      .find('[data-testid^="variation-v3-item-"]')
+      .filter(':has([aria-expanded="true"])')
+      .find(`[data-testid="odh-governance-group-chip-${group}"]`);
   }
 
   findExpandableItemInRow(
     modelId: string,
     namespace: string,
     name: string,
-  ): Cypress.Chainable<JQuery<HTMLTableSectionElement>> {
-    return this.findModelRowRoot(modelId, namespace).contains(name).closest('tbody');
+  ): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModelRowRoot(modelId, namespace)
+      .find('[data-testid="expandable-item-name"]')
+      .contains(name)
+      .closest('[id^="variation-v3-item-"]');
   }
 
   findExpandableItemName(
@@ -1982,7 +1986,7 @@ class OverviewTabPage {
     group: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findExpandableItemInRow(modelId, namespace, itemName).findByTestId(
-      `group-chip-${group}`,
+      `odh-governance-group-chip-${group}`,
     );
   }
 
@@ -2018,9 +2022,7 @@ class OverviewTabPage {
 
   expandExpandableItemInRow(modelId: string, namespace: string, name: string): void {
     this.findModelRowRoot(modelId, namespace)
-      .contains(name)
-      .closest('tr')
-      .find('button[aria-label="Details"]')
+      .find(`button[aria-label="Expand ${name}"], button[aria-label="Collapse ${name}"]`)
       .click();
   }
 
@@ -2028,14 +2030,20 @@ class OverviewTabPage {
     modelId: string,
     namespace: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findModelRowRoot(modelId, namespace).findByTestId('expand-all-subscriptions');
+    const scopeId = `${modelId}__${namespace}`;
+    return this.findModelRowRoot(modelId, namespace).findByTestId(
+      `variation-v3-subscriptions-expand-toggle-${scopeId}`,
+    );
   }
 
   findExpandAllPoliciesInRow(
     modelId: string,
     namespace: string,
   ): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findModelRowRoot(modelId, namespace).findByTestId('expand-all-policies');
+    const scopeId = `${modelId}__${namespace}`;
+    return this.findModelRowRoot(modelId, namespace).findByTestId(
+      `variation-v3-policies-expand-toggle-${scopeId}`,
+    );
   }
 
   findShowMoreGroupsInRow(
@@ -2053,7 +2061,13 @@ class OverviewTabPage {
   }
 
   findKebabToggleInRow(modelId: string, namespace: string): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findModelRowRoot(modelId, namespace).findByLabelText('Kebab toggle');
+    // Scoped to the model control row (the first tr): the nested subscription
+    // and policy entries in the same tbody also render kebab toggles, which
+    // would make the label ambiguous.
+    return this.findModelRowRoot(modelId, namespace)
+      .find('tr')
+      .first()
+      .findByLabelText('Kebab toggle');
   }
 
   findKebabAction(name: string): Cypress.Chainable<JQuery<HTMLElement>> {

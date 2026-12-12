@@ -102,7 +102,7 @@ const OverviewTableRow: React.FC<OverviewTableRowProps> = ({
   const trackEvent = useTrackEvent();
 
   return (
-    <Tbody isExpanded={isExpanded} data-testid={`overview-model-row-${row.id}-${row.namespace}`}>
+    <Tbody isExpanded={isExpanded} data-testid={`overview-model-row-${row.id}__${row.namespace}`}>
       <Tr style={isExpanded ? { borderBottom: 'none' } : undefined}>
         <Td
           data-testid="expand-model"
@@ -196,9 +196,12 @@ const OverviewTableRow: React.FC<OverviewTableRowProps> = ({
         <Td colSpan={overviewColumns.length}>
           <ExpandableRowContent>
             <ExpandedModelContent
+              modelId={row.id}
+              modelNamespace={row.namespace}
               subscriptions={row.subscriptions}
               policies={row.authPolicies}
               returnTo={RETURN_TO}
+              isExpanded={isExpanded}
             />
           </ExpandableRowContent>
         </Td>

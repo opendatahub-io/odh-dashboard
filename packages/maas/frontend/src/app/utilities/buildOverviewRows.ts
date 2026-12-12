@@ -26,6 +26,7 @@ const toOverviewSubscription = (
   modelRef?: ModelSubscriptionRef,
 ): ModelOverviewSubscription => ({
   name: sub.name,
+  namespace: sub.namespace,
   displayName: sub.displayName,
   phase: sub.phase,
   statusMessage: sub.statusMessage,
@@ -36,6 +37,7 @@ const toOverviewSubscription = (
   groups,
   unlimited: modelRef?.unlimited,
   tokenRateLimits: modelRef ? [...modelRef.tokenRateLimits] : [],
+  deletionTimestamp: sub.deletionTimestamp,
 });
 
 const toOverviewPolicy = (
@@ -43,6 +45,7 @@ const toOverviewPolicy = (
   groups: string[] | undefined,
 ): ModelOverviewPolicy => ({
   name: policy.name,
+  namespace: policy.namespace,
   displayName: policy.displayName,
   phase: policy.phase,
   statusMessage: policy.statusMessage,
@@ -51,6 +54,7 @@ const toOverviewPolicy = (
   conditionType: policy.conditionType,
   lastTransitionTime: policy.lastTransitionTime,
   groups,
+  deletionTimestamp: policy.deletionTimestamp,
 });
 
 /**
