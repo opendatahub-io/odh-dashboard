@@ -191,6 +191,10 @@ func (r *DashboardReconciler) deployModuleManifests(
 		if err := revertServicePortDrift(ctx, r.apiReader(), r.Client, rendered); err != nil {
 			return fmt.Errorf("repairing Service port drift for module %s: %w", name, err)
 		}
+		deploymentClient, err := r.migrateModuleEphemeralStorageLimit(ctx, dashboard, rendered, mod.ManifestSlug+"-ui")
+		if err != nil {
+			return fmt.Errorf("migrating ephemeral-storage limit for module %s: %w", name, err)
+		}
 
 		deployer := deploy.NewDeployer(
 			deploy.WithFieldOwner("dashboard-operator"),
@@ -201,7 +205,7 @@ func (r *DashboardReconciler) deployModuleManifests(
 		)
 
 		if err := deployer.Deploy(ctx, deploy.DeployInput{
-			Client:    r.Client,
+			Client:    deploymentClient,
 			Owner:     dashboard,
 			Release:   deploy.ReleaseInfo{Type: string(r.Platform)},
 			Resources: rendered,

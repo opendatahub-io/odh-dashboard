@@ -237,7 +237,7 @@ reviews:
         1. No :latest image tags — use pinned versions or digests.
         2. SecurityContext: runAsNonRoot, readOnlyRootFilesystem, drop ALL capabilities.
         3. No hostPath volumes or privileged containers.
-        4. Resource requests and limits must be set on all containers.
+        4. Set equal memory requests and limits on all containers. Set CPU and ephemeral-storage requests only.
         5. RBAC changes must follow least-privilege principle.
 
     - path: "manifests/base/sa-rbac/**"
