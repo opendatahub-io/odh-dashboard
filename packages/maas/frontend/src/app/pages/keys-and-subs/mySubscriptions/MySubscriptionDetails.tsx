@@ -4,6 +4,8 @@ import {
   DescriptionListDescription,
   DescriptionListGroup,
   DescriptionListTerm,
+  Grid,
+  GridItem,
   Stack,
   StackItem,
   Title,
@@ -22,28 +24,30 @@ const MySubscriptionDetails: React.FC<MySubscriptionDetailsProps> = ({ subscript
       </Title>
     </StackItem>
     <StackItem>
-      <DescriptionList columnModifier={{ default: '1Col' }} isHorizontal>
-        <DescriptionListGroup>
-          <DescriptionListTerm>Name</DescriptionListTerm>
-          <DescriptionListDescription>
-            {subscription.display_name?.trim() || subscription.subscription_id_header}
-          </DescriptionListDescription>
-        </DescriptionListGroup>
-        <DescriptionListGroup>
-          <DescriptionListTerm>ID</DescriptionListTerm>
-          <DescriptionListDescription>
-            <code>{subscription.subscription_id_header}</code>
-          </DescriptionListDescription>
-        </DescriptionListGroup>
-        {subscription.subscription_description && (
-          <DescriptionListGroup>
-            <DescriptionListTerm>Description</DescriptionListTerm>
-            <DescriptionListDescription>
-              {subscription.subscription_description}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-        )}
-      </DescriptionList>
+      <Grid hasGutter>
+        <GridItem span={12} sm={12} md={6} lg={6}>
+          <DescriptionList isCompact isHorizontal>
+            <DescriptionListGroup>
+              <DescriptionListTerm>Name</DescriptionListTerm>
+              <DescriptionListDescription>
+                {subscription.display_name?.trim() || subscription.subscription_id_header}
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+            <DescriptionListGroup>
+              <DescriptionListTerm>ID</DescriptionListTerm>
+              <DescriptionListDescription>
+                <code>{subscription.subscription_id_header}</code>
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+            <DescriptionListGroup>
+              <DescriptionListTerm>Description</DescriptionListTerm>
+              <DescriptionListDescription>
+                {subscription.subscription_description || '—'}
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+          </DescriptionList>
+        </GridItem>
+      </Grid>
     </StackItem>
   </Stack>
 );
