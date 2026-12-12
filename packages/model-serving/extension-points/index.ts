@@ -247,6 +247,20 @@ export const isModelServingDeploymentsTableExtension = <D extends Deployment = D
 ): extension is ModelServingDeploymentsTableExtension<D> =>
   extension.type === 'model-serving.deployments-table';
 
+export type ModelServingDeploymentUserAccess<D extends Deployment = Deployment> = Extension<
+  'model-serving.deployments-table/user-access',
+  {
+    platform: D['modelServingPlatformId'];
+    isSubscribed: CodeRef<(deployment: D) => boolean>;
+    PendingIndicator: CodeRef<React.ComponentType<{ deployment: D }>>;
+  }
+>;
+
+export const isModelServingDeploymentUserAccess = (
+  extension: Extension,
+): extension is ModelServingDeploymentUserAccess =>
+  extension.type === 'model-serving.deployments-table/user-access';
+
 export type ModelServingDeleteOptions = {
   dryRun?: boolean;
 };

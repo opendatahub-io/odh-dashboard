@@ -17,6 +17,8 @@ import {
 import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
+import { useAccessReview } from '@odh-dashboard/plugin-core';
+import type { ResolvedExtension } from '@openshift/dynamic-plugin-sdk';
 import UnderlinedTruncateButton from '@odh-dashboard/ui-core/components/UnderlinedTruncateButton';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import {
@@ -34,6 +36,7 @@ import DeploymentStatus from '../DeploymentStatus';
 import DeployedModelsVersion from '../DeployedModelsVersion';
 import ModelServingStopModal from '../ModelServingStopModal';
 import DeploymentStatusModal from '../DeploymentStatusModal';
+import EditUsersAndAvailabilityModal from '../EditUsersAndAvailabilityModal';
 import {
   useDeploymentExtension,
   useResolvedDeploymentExtension,
@@ -44,13 +47,18 @@ import {
   isModelServingMetricsExtension,
   isModelServingStartStopAction,
   type DeployedModelServingDetails,
+  type ModelServingDeploymentUserAccess,
 } from '../../../../extension-points';
-import { isModelServingDeploymentFormDataExtension } from '../../../../extension-points/deployment-wizard';
+import {
+  isModelServingAvailabilityEditor,
+  isModelServingDeploymentFormDataExtension,
+} from '../../../../extension-points/deployment-wizard';
 import { useModelDeploymentNotification } from '../../../concepts/useModelDeploymentNotification';
 import { DeploymentMetricsLink } from '../../metrics/DeploymentMetricsLink';
 import { shouldShowDeploymentMetricsLink } from '../../../concepts/deploymentUtils';
 import useStopModalPreference from '../../../concepts/useStopModalPreference';
 import { ExtensionDataEntry } from '../../../concepts/extensionHelpers/usePlatformExtensionDataMap';
+import ModelUserAccess, { userAccessColumn } from '../../../shared/components/ModelUserAccess';
 import {
   DeploymentTrackingEvent,
   fireDeploymentStatusEvent,
@@ -63,6 +71,8 @@ export const DeploymentRow: React.FC<{
   rowIndex: number;
   showExpandedToggle?: boolean;
   showCapabilities?: boolean;
+  showUserAccess?: boolean;
+  userAccess?: ResolvedExtension<ModelServingDeploymentUserAccess>['properties'];
   servingDetailsEntry?: ExtensionDataEntry<DeployedModelServingDetails>;
 }> = ({
   deployment,
@@ -71,6 +81,8 @@ export const DeploymentRow: React.FC<{
   rowIndex,
   showExpandedToggle,
   showCapabilities,
+  showUserAccess,
+  userAccess,
   servingDetailsEntry,
 }) => {
   const isDeleting = Boolean(deployment.model.metadata.deletionTimestamp);
@@ -85,11 +97,32 @@ export const DeploymentRow: React.FC<{
   const [isOpenConfirm, setOpenConfirm] = React.useState(false);
   const [isStatusModalOpen, setStatusModalOpen] = React.useState(false);
   const [isEditLoading, setEditLoading] = React.useState(false);
+  const [isAvailabilityEditorOpen, setAvailabilityEditorOpen] = React.useState(false);
 
   const { watchDeployment } = useModelDeploymentNotification(deployment);
 
   const { projects } = React.useContext(ProjectsContext);
-  const { namespace } = deployment.model.metadata;
+  const { namespace, name, deletionTimestamp } = deployment.model.metadata;
+  const [availabilityEditor] = useResolvedDeploymentExtension(
+    isModelServingAvailabilityEditor,
+    deployment,
+  );
+  const [canPatchAvailability] = useAccessReview(
+    {
+      group: availabilityEditor?.properties.model.apiGroup,
+      resource: availabilityEditor?.properties.model.plural,
+      verb: 'patch',
+      name,
+      namespace,
+    },
+    !!availabilityEditor && !deletionTimestamp,
+  );
+  const openUserAccess =
+    availabilityEditor && canPatchAvailability && !isDeleting
+      ? () => setAvailabilityEditorOpen(true)
+      : undefined;
+  const isSubscribed = userAccess?.isSubscribed(deployment) ?? false;
+  const PendingIndicator = userAccess?.PendingIndicator;
   const project = projects.find((p) => p.metadata.name === namespace);
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(project);
   const trackEvent = useTrackEvent();
@@ -280,10 +313,20 @@ export const DeploymentRow: React.FC<{
             '-'
           )}
         </Td>
+        {showUserAccess && (
+          <Td dataLabel={userAccessColumn.label} data-testid="model-user-access">
+            <ModelUserAccess isSubscribed={isSubscribed} onEdit={openUserAccess}>
+              {isSubscribed && PendingIndicator && <PendingIndicator deployment={deployment} />}
+            </ModelUserAccess>
+          </Td>
+        )}
         <Td isActionCell>
           <ResourceActionsColumn
             resource={deployment.model}
             items={[
+              ...(openUserAccess
+                ? [{ title: userAccessColumn.label, onClick: openUserAccess }]
+                : []),
               {
                 title: <span data-testid="edit-inference-service-action">Edit</span>,
                 onClick: () => {
@@ -347,6 +390,13 @@ export const DeploymentRow: React.FC<{
                 }
           }
           isEditLoading={isEditLoading}
+        />
+      )}
+      {isAvailabilityEditorOpen && availabilityEditor && openUserAccess && (
+        <EditUsersAndAvailabilityModal
+          deployment={deployment}
+          editor={availabilityEditor.properties}
+          onClose={() => setAvailabilityEditorOpen(false)}
         />
       )}
     </>

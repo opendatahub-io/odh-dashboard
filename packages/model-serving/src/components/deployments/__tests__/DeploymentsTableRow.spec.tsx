@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { mockUseAssignHardwareProfileResult } from '@odh-dashboard/hardware-profiles/__mocks__/mockUseAssignHardwareProfileResult';
 import { useAssignHardwareProfile } from '@odh-dashboard/hardware-profiles/shared/useAssignHardwareProfile';
+import { useAccessReview } from '@odh-dashboard/plugin-core';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { Deployment } from '../../../../extension-points';
 import { mockExtensions } from '../../../__tests__/mockUtils';
@@ -26,18 +27,23 @@ jest.mock('../../../concepts/useStopModalPreference', () => ({
 
 // Mock the useDeploymentExtension hook
 const mockUseDeploymentExtension = jest.fn().mockReturnValue(null);
+const mockAvailabilityEditor = jest.fn();
 jest.mock('../../../concepts/extensionUtils', () => ({
   useDeploymentExtension: (...args: unknown[]) => mockUseDeploymentExtension(...args),
-  useResolvedDeploymentExtension: () => [
-    {
-      properties: {
-        hardwareProfilePaths: {
-          containerResourcesPath: 'spec.predictor.model.resources',
-          tolerationsPath: 'spec.predictor.tolerations',
-          nodeSelectorPath: 'spec.predictor.nodeSelector',
-        },
-      },
-    },
+  useResolvedDeploymentExtension: (predicate: (extension: { type: string }) => boolean) => [
+    predicate({ type: 'model-serving.deployment/form-data' })
+      ? {
+          properties: {
+            hardwareProfilePaths: {
+              containerResourcesPath: 'spec.predictor.model.resources',
+              tolerationsPath: 'spec.predictor.tolerations',
+              nodeSelectorPath: 'spec.predictor.nodeSelector',
+            },
+          },
+        }
+      : predicate({ type: 'model-serving.deployment/availability-editor' })
+      ? mockAvailabilityEditor()
+      : null,
     true,
     [],
   ],
@@ -98,6 +104,8 @@ describe('DeploymentsTableRow', () => {
   beforeEach(() => {
     onDelete = jest.fn();
     mockExtensions();
+    jest.mocked(useAccessReview).mockReturnValue([false, false]);
+    mockAvailabilityEditor.mockReturnValue(null);
     mockUseDeploymentExtension.mockReturnValue(null);
     (useAssignHardwareProfile as jest.Mock).mockReturnValue(mockUseAssignHardwareProfileResult());
   });
@@ -154,6 +162,32 @@ describe('DeploymentsTableRow', () => {
     );
 
     expect(screen.getByText('test-data')).toBeInTheDocument();
+  });
+
+  it('should keep user access read-only when patch permission is denied', () => {
+    mockAvailabilityEditor.mockReturnValue({
+      properties: { model: { apiGroup: 'serving.kserve.io', plural: 'llminferenceservices' } },
+    });
+    jest.mocked(useAccessReview).mockReturnValue([false, true]);
+
+    renderWithRouter(
+      <table>
+        <tbody>
+          <DeploymentRow
+            deployment={mockDeployment()}
+            platformColumns={[]}
+            onDelete={onDelete}
+            rowIndex={0}
+            showUserAccess
+          />
+        </tbody>
+      </table>,
+    );
+
+    expect(screen.getByText('Project members')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /edit user access/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Kebab toggle' }));
+    expect(screen.queryByRole('menuitem', { name: 'User access' })).not.toBeInTheDocument();
   });
 
   it('should render the row with a status', () => {

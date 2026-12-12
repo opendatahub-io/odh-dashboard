@@ -1,6 +1,6 @@
-import * as React from 'react';
 import type { TrackEvent } from '@odh-dashboard/analytics/types';
 import { SortableData } from '@odh-dashboard/ui-core';
+import { userAccessColumn } from '@odh-dashboard/model-serving/shared/components/ModelUserAccess';
 import {
   ExternalModelsInfoPopoverLocation,
   MaaSEvents,
@@ -21,14 +21,14 @@ export const createExternalModelsColumns = (
   {
     label: 'Model',
     field: 'model',
-    width: 40,
+    width: 30,
     sortable: (a: ExternalModel, b: ExternalModel): number =>
       (a.displayName ?? a.name).localeCompare(b.displayName ?? b.name),
   },
   {
     label: 'Provider references',
     field: 'providerRefs',
-    width: 30,
+    width: 25,
     sortable: false,
     info: {
       popover:
@@ -46,17 +46,11 @@ export const createExternalModelsColumns = (
   {
     label: 'Status',
     field: 'phase',
-    width: 30,
+    width: 20,
     sortable: (a: ExternalModel, b: ExternalModel): number =>
       normalizePhase(a.phase).localeCompare(normalizePhase(b.phase)),
     info: {
-      popover: (
-        <>
-          The model&apos;s status. A second status will appear if the model is waiting for MaaS
-          governance setup - for example, when a MaaS subscription or authorization policy
-          hasn&apos;t been configured yet.
-        </>
-      ),
+      popover: 'The status of the external model and its provider routing.',
       popoverProps: {
         onShow: (): void => {
           trackEvent(MaaSEvents.EXTERNAL_MODELS_INFO_POPOVER_VIEWED, {
@@ -67,4 +61,6 @@ export const createExternalModelsColumns = (
       },
     },
   },
+  { ...userAccessColumn, width: 20 },
+  { label: '', field: 'kebab', sortable: false },
 ];

@@ -34,6 +34,32 @@ export type ModelDeploymentWizardValidation = {
   isAllValid: boolean;
 };
 
+export const useUsersAndAvailabilityValidation = (
+  state: WizardFormData['state'],
+  fields: WizardField[],
+): boolean => {
+  const validation = useZodFormValidation(
+    {
+      externalRoute: state.externalRoute.data,
+      tokenAuthentication: state.tokenAuthentication.data,
+      ...Object.fromEntries(
+        fields.map((field) => [getStateKey(field), resolveFieldValue(field, state)]),
+      ),
+    },
+    z.object({
+      externalRoute: externalRouteFieldSchema,
+      tokenAuthentication: tokenAuthenticationFieldSchema,
+      ...Object.fromEntries(
+        fields.flatMap((field) => {
+          const { validationSchema } = field.reducerFunctions;
+          return validationSchema ? [[getStateKey(field), validationSchema]] : [];
+        }),
+      ),
+    }),
+  );
+  return validation.getFieldValidation(undefined, true).length === 0;
+};
+
 export const useModelDeploymentWizardValidation = (
   state: WizardFormData['state'],
   fields: WizardField<unknown>[] = [],
