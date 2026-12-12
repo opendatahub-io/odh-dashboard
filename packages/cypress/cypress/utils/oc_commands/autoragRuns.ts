@@ -30,7 +30,9 @@ const waitForAutoragPipelineRunTerminal = (
         return cy.wrap(undefined as void);
       }
       if (attempt >= 60) {
-        throw new Error(`AutoRAG run ${runId} did not reach a terminal state during cleanup.`);
+        // User decision: a failed run cleanup must not prevent project deletion.
+        cy.log(`AutoRAG run ${runId} did not reach a terminal state during cleanup.`);
+        return cy.wrap(undefined as void);
       }
       // Bounded state polling is used only after an active run is terminated.
       // eslint-disable-next-line cypress/no-unnecessary-waiting
@@ -50,9 +52,8 @@ const terminateAutoragPipelineRun = (namespace: string, runId: string): Cypress.
     })
     .then((response) => {
       if (![200, 204, 400, 404].includes(response.status)) {
-        throw new Error(
-          `AutoRAG run termination returned HTTP ${response.status} for run ${runId}.`,
-        );
+        cy.log(`AutoRAG run termination returned HTTP ${response.status} for run ${runId}.`);
+        return cy.wrap(undefined as void);
       }
       return waitForAutoragPipelineRunTerminal(namespace, runId);
     });
@@ -88,13 +89,13 @@ export const deleteAutoragPipelineRun = (
         .then(() => deleteAutoragPipelineRunRequest(namespace, runId))
         .then((finalStatus) => {
           if (![200, 204, 404].includes(finalStatus)) {
-            throw new Error(`AutoRAG run cleanup returned HTTP ${finalStatus} for run ${runId}.`);
+            cy.log(`AutoRAG run cleanup returned HTTP ${finalStatus} for run ${runId}.`);
           }
           return undefined as void;
         });
     }
     if (![200, 204, 404].includes(status)) {
-      throw new Error(`AutoRAG run cleanup returned HTTP ${status} for run ${runId}.`);
+      cy.log(`AutoRAG run cleanup returned HTTP ${status} for run ${runId}.`);
     }
     return undefined as void;
   });

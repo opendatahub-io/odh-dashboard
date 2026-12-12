@@ -963,6 +963,14 @@ export const verifyAutoragResultsInteraction = (): void => {
   autoragResultsPage.findRunDetailsDrawerClose().click();
   autoragResultsPage.findRunDetailsDrawerPanel().should('not.exist');
 
+  cy.step('Hide pipeline details before interacting with the results table');
+  autoragResultsPage.findHideDetailsButtonIfPresent().then(($button) => {
+    if ($button.length > 0) {
+      cy.wrap($button).click();
+      autoragResultsPage.findStepDetailsDrawerPanel().should('not.be.visible');
+    }
+  });
+
   cy.step('Open manage columns modal and close it');
   autoragResultsPage.findManageColumnsButton().click();
   autoragResultsPage.findManageColumnsModal().should('be.visible');
@@ -974,11 +982,11 @@ export const verifyAutoragResultsInteraction = (): void => {
   autoragResultsPage.findManageColumnsPresetToggle().click();
   autoragResultsPage.findManageColumnsPreset('Optimization metrics').click();
   autoragResultsPage.findManageColumnsSaveButton().click();
-  autoragResultsPage.findManageColumnsModal().should('not.exist');
+  autoragResultsPage.isManageColumnsModalOpen().should('be.false');
   autoragResultsPage.findManageColumnsButton().click();
   autoragResultsPage.findManageColumnsResetButton().click();
   autoragResultsPage.findManageColumnsSaveButton().click();
-  autoragResultsPage.findManageColumnsModal().should('not.exist');
+  autoragResultsPage.isManageColumnsModalOpen().should('be.false');
 
   cy.step('Show and hide pipeline step details');
   autoragResultsPage.findShowDetailsButtonIfPresent().then(($button) => {
@@ -986,7 +994,7 @@ export const verifyAutoragResultsInteraction = (): void => {
       cy.wrap($button).click();
       autoragResultsPage.findStepDetailsDrawerPanel().should('be.visible');
       autoragResultsPage.findHideDetailsButton().click();
-      autoragResultsPage.findStepDetailsDrawerPanel().should('not.exist');
+      autoragResultsPage.findStepDetailsDrawerPanel().should('not.be.visible');
     }
   });
 

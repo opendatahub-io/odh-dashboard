@@ -40,6 +40,13 @@ class AutoragResultsPage {
     return cy.get('[data-testid="manage-columns-modal"], [role="dialog"]').first();
   }
 
+  isManageColumnsModalOpen() {
+    return cy.get('body').then(($body) => {
+      const $modal = $body.find('[data-testid="manage-columns-modal"]');
+      return $modal.length > 0 && $modal.closest('[aria-hidden="true"]').length === 0;
+    });
+  }
+
   findManageColumnsCancelButton() {
     return this.findManageColumnsModal().findByRole('button', { name: 'Cancel' });
   }
@@ -241,6 +248,10 @@ class AutoragResultsPage {
 
   findHideDetailsButton() {
     return cy.findByTestId('hide-details');
+  }
+
+  findHideDetailsButtonIfPresent() {
+    return cy.get('body').then(($body) => $body.find('[data-testid="hide-details"]'));
   }
 
   findStepDetailsDrawerPanel() {

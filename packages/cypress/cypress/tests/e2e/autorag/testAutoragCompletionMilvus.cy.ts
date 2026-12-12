@@ -1,3 +1,3 @@
 import { defineAutoragCompletionSuite } from './autoragCompletionSuite';
 
-defineAutoragCompletionSuite('milvus', 'Milvus', '@AutoRAGCompletionMilvus');
+defineAutoragCompletionSuite('milvus', 'Milvus');

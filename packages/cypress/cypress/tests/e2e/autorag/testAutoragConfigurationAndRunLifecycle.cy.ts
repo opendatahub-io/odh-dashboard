@@ -1,5 +1,4 @@
 import yaml from 'js-yaml';
-import { deleteOpenShiftProject } from '../../../utils/oc_commands/project';
 import { retryableBefore } from '../../../utils/retryableHooks';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
 import type { AutoragTestData } from '../../../types';
@@ -29,7 +28,9 @@ describe(
   'AutoRAG configuration and run lifecycle',
   { retries: { runMode: 0, openMode: 0 } },
   () => {
-    const suiteSuffix = `${generateTestUUID()}-${Date.now().toString(36).slice(-4)}`;
+    // User decision: keep project identity deterministic for the spec/CI execution so a rerun
+    // can reclaim an interrupted environment through createCleanProject.
+    const suiteSuffix = generateTestUUID();
     let baseTestData: AutoragTestData;
     let environment: AutoragEnvironment;
     let maasFixture: AutoragMaaSFixture;
@@ -89,21 +90,15 @@ describe(
         }),
     );
 
-    afterEach(() => {
-      resetAutoragEnvironment(environment);
-    });
+    afterEach(() => resetAutoragEnvironment(environment));
 
     after(() => {
-      destroyAutoragEnvironment(environment);
-      deleteOpenShiftProject(environment.projectName, {
-        wait: false,
-        ignoreNotFound: true,
-      });
+      return destroyAutoragEnvironment(environment);
     });
 
     it(
       'shows the empty experiments state before shared environment activity',
-      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
       () => {
         cy.visitWithLogin(autoragExperimentsPage.pathWithDevFlags(), HTPASSWD_CLUSTER_ADMIN_USER);
         autoragExperimentsPage.visit(environment.projectName);
@@ -115,7 +110,7 @@ describe(
 
     it(
       'rejects unsupported knowledge files',
-      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
       () => {
         openAutoragConfigureForInputData(
           baseTestData,
@@ -137,7 +132,7 @@ describe(
 
     it(
       'rejects unsupported evaluation files',
-      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
       () => {
         openAutoragConfigureForInputData(
           baseTestData,
@@ -170,7 +165,7 @@ describe(
 
     it(
       'selects pre-existing knowledge and evaluation objects',
-      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
       () => {
         const testData = dataFor('existing');
         const uuid = `${suiteSuffix}-existing`;
@@ -199,7 +194,7 @@ describe(
 
     it(
       'submits the Better quality preset and validates the pattern limit',
-      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
       () => {
         const testData = dataFor('options', {
           preset: 'balanced',
@@ -214,7 +209,6 @@ describe(
         });
         autoragConfigurePage.findEditModelsButton().click();
         autoragConfigurePage.findExperimentSettingsModal().should('be.visible');
-        autoragConfigurePage.findFoundationModelsTab().click();
         autoragConfigurePage.findModelNameHeader('llm').click();
         autoragConfigurePage.findSelectAllModelsCheckbox('llm').click();
         autoragConfigurePage.findExperimentSettingsCancel().click();
@@ -236,7 +230,7 @@ describe(
 
     it(
       'uploads and stops a supported text input',
-      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
       () => {
         const testData = dataFor('text');
         configureAndSubmit(testData, `${suiteSuffix}-text`).then(stopRun);
@@ -245,7 +239,7 @@ describe(
 
     it(
       'uploads and stops a supported image input',
-      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
       () => {
         const testData = dataFor('image', {
           documentFile: 'autorag-test-image.png',
@@ -257,7 +251,7 @@ describe(
 
     it(
       'uploads and stops a supported audio input',
-      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
       () => {
         const testData = dataFor('audio', {
           documentFile: 'autorag-test-audio.wav',
@@ -275,7 +269,7 @@ describe(
       it(
         `submits the ${label} metric variation`,
         {
-          tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'],
+          tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'],
         },
         () => {
           const testData = dataFor(`metric-${label}`, { optimizationMetric: metric });
@@ -300,7 +294,7 @@ describe(
 
     it(
       'stops, retries, and cancels reconfigure for a run',
-      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'] },
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
       () => {
         const testData = dataFor('management');
         const uuid = `${suiteSuffix}-management`;
@@ -321,7 +315,7 @@ describe(
     it(
       'submits an optimization configuration without waiting for completion',
       {
-        tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'],
+        tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'],
       },
       () => {
         const testData = dataFor('optimization-submit', {
@@ -349,7 +343,7 @@ describe(
       it(
         `creates and selects a ${provider} connection`,
         {
-          tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGFast', '@AutoRAGRegression', '@Featureflagged'],
+          tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'],
         },
         function configureProvider() {
           const fixture = resolveAutoragVectorDbFixture(provider);

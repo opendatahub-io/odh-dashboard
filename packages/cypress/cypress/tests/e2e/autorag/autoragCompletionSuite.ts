@@ -1,5 +1,4 @@
 import yaml from 'js-yaml';
-import { deleteOpenShiftProject } from '../../../utils/oc_commands/project';
 import { retryableBefore } from '../../../utils/retryableHooks';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
 import type { AutoragTestData } from '../../../types';
@@ -28,13 +27,14 @@ type CompletionProvider = 'pgvector' | 'milvus' | 'neo4j';
 export const defineAutoragCompletionSuite = (
   provider: CompletionProvider,
   providerLabel: string,
-  laneTag: string,
 ): void => {
   const providerFixture: AutoragVectorDbFixture | undefined =
     provider === 'pgvector' ? undefined : resolveAutoragVectorDbFixture(provider);
 
   describe(`AutoRAG ${providerLabel} completion/results`, () => {
-    const suiteSuffix = `${generateTestUUID()}-${Date.now().toString(36).slice(-4)}`;
+    // User decision: keep project identity deterministic for the spec/CI execution so a rerun
+    // can reclaim an interrupted environment through createCleanProject.
+    const suiteSuffix = generateTestUUID();
     let testData: AutoragTestData;
     let maasFixture: AutoragMaaSFixture | undefined;
     let environment: AutoragEnvironment | undefined;
@@ -75,23 +75,13 @@ export const defineAutoragCompletionSuite = (
       if (!environment) {
         return;
       }
-      destroyAutoragEnvironment(environment);
-      deleteOpenShiftProject(environment.projectName, {
-        wait: false,
-        ignoreNotFound: true,
-      });
+      return destroyAutoragEnvironment(environment);
     });
 
     it(
       `completes a ${providerLabel} run and exercises the full results matrix`,
       {
-        tags: [
-          '@AutoRAG',
-          '@AutoRAGOptimization',
-          laneTag,
-          '@AutoRAGRegression',
-          '@Featureflagged',
-        ],
+        tags: ['@AutoRAG', '@AutoRAGOptimization', '@AutoRAGRegression', '@Featureflagged'],
         retries: { runMode: 0, openMode: 0 },
       },
       function completeRunAndVerifyResults() {
