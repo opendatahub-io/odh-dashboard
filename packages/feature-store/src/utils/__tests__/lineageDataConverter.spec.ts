@@ -1,4 +1,4 @@
-import { LineageData } from '@odh-dashboard/internal/components/lineage/types';
+import { LineageData } from '../../components/lineage/types';
 import {
   convertFeatureStoreLineageToVisualizationData,
   convertFeatureViewLineageToVisualizationData,
