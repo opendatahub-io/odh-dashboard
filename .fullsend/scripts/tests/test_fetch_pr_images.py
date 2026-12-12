@@ -249,6 +249,269 @@ class ExtractTests(unittest.TestCase):
             ["https://example.test/x.png"],
         )
 
+    def test_pr_template_instructions_comment_is_not_media(self):
+        # The PR template ships a large `<!-- Instructions ... -->` block in
+        # every description. A link pasted inside it is invisible to a reader,
+        # so it must never become an image candidate. Inject a real-looking
+        # attachment into the block and confirm only the visible image counts.
+        template = (ROOT / ".github/pull_request_template.md").read_text(encoding="utf-8")
+        marker = "<!-- Instructions"
+        start = template.index(marker)
+        insert_at = template.index("\n", start) + 1
+        hidden = "![hidden](%shidden)\n" % ATTACHMENT
+        body = template[:insert_at] + hidden + template[insert_at:]
+        body += "\n## Evidence\n\n![shown](%sshown)\n" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_media_inside_an_html_comment_is_not_extracted(self):
+        body = (
+            "<!-- template boilerplate: ![x](%sdead) "
+            "https://github.com/user-attachments/assets/deadurl -->\n"
+            "![real](%slive)" % (ATTACHMENT, ATTACHMENT)
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "live"],
+        )
+
+    def test_unterminated_comment_never_swallows_later_evidence(self):
+        # A browser hides the rest of an unterminated comment, but dropping the
+        # remainder here would silently lose every screenshot after a stray
+        # marker. Keep both candidates: an unnecessary skip is visible, a lost
+        # screenshot is not.
+        body = "![shown](%sshown)\n<!-- oops ![x](%sdead)" % (ATTACHMENT, ATTACHMENT)
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown", ATTACHMENT + "dead"],
+        )
+
+    def test_comment_marker_inside_inline_code_keeps_following_media(self):
+        # A literal `<!--` inside an inline code span renders as code, not a
+        # comment, so the screenshot after it is still real evidence.
+        body = "The parser now recognizes `<!--` as a comment start.\n![shot](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_complete_comment_marker_inside_inline_code_is_not_stripped(self):
+        # An inline code span holding `<!-- ... -->` must survive verbatim while
+        # a genuine comment later in the same body is still removed.
+        body = (
+            "Use `<!-- hidden -->` sparingly.\n"
+            "<!-- boilerplate ![x](%sdead) -->\n"
+            "![live](%slive)" % (ATTACHMENT, ATTACHMENT)
+        )
+        media = images.extract_media(body)
+        self.assertEqual([item.url for item in media], [ATTACHMENT + "live"])
+
+    def test_comment_marker_inside_fenced_code_keeps_following_media(self):
+        # A fenced code block copies `<!--` through literally; the screenshot
+        # after the closing fence is still captured.
+        body = (
+            "```html\n<!-- example comment\n-->\n```\n"
+            "![shot](%sshown)" % ATTACHMENT
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_comment_marker_inside_indented_code_keeps_following_media(self):
+        # A four-space-indented line is an indented code block; its `<!--` is
+        # code, so the visible image after it is still evidence.
+        body = "    <!-- indented example\n\n![shot](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_unmatched_backtick_does_not_protect_a_comment(self):
+        # A stray backtick with no closing run is literal; the real comment
+        # after it is still stripped.
+        body = "a lone ` here\n<!-- boilerplate ![x](%sdead) -->\n![live](%slive)" % (
+            ATTACHMENT,
+            ATTACHMENT,
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "live"],
+        )
+
+
+    def test_unmatched_backticks_across_paragraphs_do_not_hide_comment(self):
+        # A code span cannot cross a blank line, so two lone backticks in
+        # separate paragraphs are literal and must not shield the comment
+        # between them; the hidden image is excluded and the visible one kept.
+        body = (
+            "stray `\n\n<!-- ![hidden](%shidden) -->\n\nlater `\n\n"
+            "![shown](%sshown)" % (ATTACHMENT, ATTACHMENT)
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_indented_line_interrupting_a_paragraph_is_not_code(self):
+        # An indented code block cannot interrupt a paragraph: the four-space
+        # comment line continues the paragraph and is stripped, so the hidden
+        # image is excluded.
+        body = "Evidence\n    <!-- ![hidden](%shidden) -->" % ATTACHMENT
+        self.assertEqual([item.url for item in images.extract_media(body)], [])
+
+    def test_single_line_comment_is_removed_at_any_indent(self):
+        # A single-line span renders as nothing whether or not it is inside a
+        # code block, so it is always safe to drop, at any indentation.
+        body = "Evidence\n\n    <!-- literal code -->\n"
+        self.assertNotIn("<!--", images._strip_html_comments(body))
+
+    def test_multiline_code_span_never_hides_media(self):
+        # A comment shape inside a wrapped code span is code text; dropping it
+        # is harmless because code never renders media. The visible image after
+        # the span is still captured and the hidden one is still excluded.
+        body = (
+            "before `code\nspan <!-- kept -->\nmore` after\n"
+            "<!-- ![hidden](%shidden) -->\n![shown](%sshown)" % (ATTACHMENT, ATTACHMENT)
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_literal_comment_marker_in_indented_code_after_heading(self):
+        # A heading ends the paragraph, so the four-space line below it is an
+        # indented code block whose `<!--` renders literally. The screenshot
+        # after it is real evidence and must survive. (Fullsend round 4.)
+        body = "# Example\n    <!-- literal example\n\n![shown](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_literal_comment_marker_in_quoted_fence(self):
+        # GitHub allows fenced code inside a blockquote. The quoted `<!--` is
+        # code, so the screenshot after the fence is still captured.
+        # (Fullsend round 4.)
+        body = "> ```html\n> <!-- example\n> ```\n\n![shown](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_comment_removal_does_not_extend_a_url(self):
+        # Removing a comment must not fuse the text on either side of it:
+        # `shot<!-- note -->suffix` stays `shot`, never `shotsuffix`.
+        # (Fullsend round 2.)
+        body = "![x](https://github.com/user-attachments/assets/shot<!-- note -->suffix)"
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            ["https://github.com/user-attachments/assets/shot"],
+        )
+
+    def test_left_margin_marker_inside_a_wrapped_code_span_is_literal(self):
+        # The code span opened on the first line closes after the marker, so the
+        # marker is code and the terminator is plain text. Stripping to it would
+        # delete a rendered screenshot.
+        body = "text `a\n<!-- b\nc` ![shown](%sshown) -->" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_blank_line_ends_the_code_span_scope(self):
+        # A stray backtick in one paragraph cannot protect a comment in the next
+        # one, because GitHub pairs code spans only within a paragraph.
+        body = "stray `\n\n<!-- ![hidden](%shidden)\n-->\n\n![shown](%sshown)" % (
+            ATTACHMENT,
+            ATTACHMENT,
+        )
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_multiline_comment_at_line_start_is_removed(self):
+        # The shape of the PR template's instructions block: a terminated
+        # comment starting in column zero hides its contents entirely.
+        body = "<!-- Instructions\n\n![hidden](%shidden)\n-->" % ATTACHMENT
+        self.assertEqual([item.url for item in images.extract_media(body)], [])
+
+    def test_multiline_comment_starting_mid_line_is_kept(self):
+        # Deliberate trade: telling a mid-line multi-line comment from a code
+        # span needs a full Markdown parser. Keep it, so evidence is never
+        # silently dropped; the hidden image becomes a visible skip instead.
+        body = "Text <!-- note\n![hidden](%shidden)\n-->" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "hidden"],
+        )
+
+    def test_multiline_comment_under_four_spaces_is_kept(self):
+        # Same trade at a four-space indent, which can start an indented code
+        # block. Keeping the text can only add a skip, never remove evidence.
+        body = "Evidence\n    <!-- note\n    ![hidden](%shidden)\n    -->" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "hidden"],
+        )
+
+    def test_tilde_fence_is_copied_verbatim(self):
+        body = "~~~html\n<!-- x\n~~~\n![shown](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_list_indented_fence_is_copied_verbatim(self):
+        body = "- item\n\n  ```\n  <!-- x\n  ```\n\n![shown](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_unclosed_fence_runs_to_the_end_of_the_body(self):
+        # An unclosed fence renders as code to the end, so its `<!--` is
+        # literal and the trailing image is still captured.
+        body = "```\n<!-- x\n\n![shown](%sshown)" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_backtick_fence_with_backtick_info_is_not_a_fence(self):
+        # CommonMark: a backtick fence's info string may not contain a
+        # backtick, so this line is paragraph text and its comment is real.
+        body = "```a`b\n<!-- ![hidden](%shidden) -->\n![shown](%sshown)" % (ATTACHMENT, ATTACHMENT)
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_fence_marker_cannot_eat_evidence_after_the_fence(self):
+        # A `<!--` inside a fence is code; a later `-->` is plain text. The
+        # scanner must not pair them across the fence boundary.
+        body = "```\n<!--\n```\n![shown](%sshown)\n-->" % ATTACHMENT
+        self.assertEqual(
+            [item.url for item in images.extract_media(body)],
+            [ATTACHMENT + "shown"],
+        )
+
+    def test_comment_scanning_is_linear(self):
+        # Every code span used to re-scan the rest of its paragraph, which made
+        # 32 KiB of spans take about seven seconds. The scan is now one pass.
+        bodies = {
+            "many code spans": "`x`\n" * 8000 + "<!-- hidden -->\n\n![a](%sshown)" % ATTACHMENT,
+            "many unterminated markers": "<!--" * 20000,
+        }
+        for name, body in bodies.items():
+            start = time.perf_counter()
+            images.extract_media(body)
+            elapsed = time.perf_counter() - start
+            self.assertLess(elapsed, 1.0, "%s took %.2fs" % (name, elapsed))
+
     def test_captions_drop_control_characters(self):
         media = images.extract_media("![bad\x00\x1b caption](%sx)" % ATTACHMENT)
         self.assertEqual(media[0].caption, "bad caption")
@@ -289,15 +552,6 @@ class AllowlistTests(unittest.TestCase):
         self.assertTrue(images.url_allowed(base + "shot.png?raw=true"), "query tolerated")
         for name in ("index.html", "app.ts", "archive.tar.gz", "no-suffix", "shot.webp"):
             self.assertFalse(images.url_allowed(base + name), name)
-
-    def test_loggable_url_survives_malformed_input(self):
-        self.assertEqual(images._loggable("https://["), "<malformed-url>")
-
-    def test_loggable_url_drops_signed_query(self):
-        self.assertEqual(
-            images._loggable("https://private-user-images.githubusercontent.com/1/x.png?jwt=abc#f"),
-            "https://private-user-images.githubusercontent.com/1/x.png",
-        )
 
     def test_rejected_urls(self):
         for url in (
@@ -601,6 +855,40 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(len(result.manifest["videos"]), 1)
         self.assertEqual(len(result.manifest["images"]), 1)
 
+    def test_html_comment_media_is_not_captured_or_counted(self):
+        # A dead link hidden in the template comment must not consume an
+        # attempt or a candidate slot, so the visible image is fetched and no
+        # skip is reported.
+        body = (
+            "<!-- Instructions\n"
+            "![dead](https://github.com/user-attachments/assets/8f74dbf4-dead)\n"
+            "-->\n"
+            "![shot](%sshown)" % ATTACHMENT
+        )
+        result = self.capture(body, mapping={ATTACHMENT + "shown": png_bytes()})
+        self.assertEqual(self.calls, [ATTACHMENT + "shown"])
+        self.assertEqual(
+            [e["source_url"] for e in result.manifest["images"]],
+            [ATTACHMENT + "shown"],
+        )
+        self.assertEqual(result.manifest["skipped"], [])
+
+    def test_skipped_entries_carry_stable_label_and_position(self):
+        body = "![a](%sa)![dead](%sdead)![c](%sc)" % (ATTACHMENT, ATTACHMENT, ATTACHMENT)
+        result = self.capture(
+            body,
+            mapping={ATTACHMENT + "a": png_bytes(), ATTACHMENT + "c": png_bytes()},
+            fails=[ATTACHMENT + "dead"],
+        )
+        skipped = result.manifest["skipped"]
+        self.assertEqual(len(skipped), 1)
+        self.assertEqual(skipped[0]["label"], "Attachment 2")
+        self.assertEqual(skipped[0]["position"], 2)
+        self.assertEqual(skipped[0]["url"], ATTACHMENT + "dead")
+        # Captured artifacts keep their body position even when one between
+        # them was skipped, so a position always names the author's ordering.
+        self.assertEqual([e["position"] for e in result.manifest["images"]], [1, 3])
+
     def test_unsupported_still_reports_not_a_supported_image(self):
         result = self.capture(
             "![x](%sx)" % ATTACHMENT, mapping={ATTACHMENT + "x": b"<svg/>"}
@@ -610,12 +898,22 @@ class CaptureTests(unittest.TestCase):
             result.manifest["skipped"][0]["reason"], "not-a-supported-image"
         )
 
-    def test_default_image_limit_is_twelve(self):
-        self.assertEqual(images.Limits().max_images, 12)
-        body = "".join("![s%d](%si%d)" % (i, ATTACHMENT, i) for i in range(14))
+    def test_default_image_limit_captures_more_than_twelve(self):
+        self.assertEqual(images.Limits().max_images, 32)
+        # The byte budget, not the count, is the real bound: a body with more
+        # than the old 12-image cap captures every screenshot that fits.
+        body = "".join("![s%d](%si%d)" % (i, ATTACHMENT, i) for i in range(20))
         result = self.capture(body)
-        self.assertEqual(len(result.manifest["images"]), 12)
-        self.assertEqual([e["reason"] for e in result.manifest["skipped"]], ["image-limit"] * 2)
+        self.assertEqual(len(result.manifest["images"]), 20)
+        self.assertEqual(result.manifest["skipped"], [])
+
+    def test_image_count_limit_still_bounds_pathological_bodies(self):
+        body = "".join("![s%d](%si%d)" % (i, ATTACHMENT, i) for i in range(40))
+        result = self.capture(body)
+        self.assertEqual(len(result.manifest["images"]), 32)
+        self.assertEqual(
+            [e["reason"] for e in result.manifest["skipped"]], ["image-limit"] * 8
+        )
 
     def test_failed_attempts_consume_attempt_budget(self):
         body = "".join("![s%d](%si%d)" % (i, ATTACHMENT, i) for i in range(5))
@@ -932,10 +1230,14 @@ class MainLoggingTests(unittest.TestCase):
                 )
             logged = buffer.getvalue()
             self.assertEqual(rc, 0)
-            self.assertIn("private-user-images.githubusercontent.com/1/x.png", logged)
+            # The aggregated notice cites the stable label, not the raw URL, so
+            # a signed query can never reach the log.
+            self.assertIn("Attachment 1 (http-404)", logged)
+            self.assertNotIn("private-user-images.githubusercontent.com/1/x.png", logged)
             self.assertNotIn("SECRETSIGNEDTOKEN", logged)
             manifest = json.loads((Path(out) / "pr-images.json").read_text())
             self.assertEqual(manifest["skipped"][0]["url"], signed)
+            self.assertEqual(manifest["skipped"][0]["label"], "Attachment 1")
 
     def test_malformed_url_does_not_abort_notices(self):
         with tempfile.TemporaryDirectory() as out:
@@ -946,7 +1248,9 @@ class MainLoggingTests(unittest.TestCase):
                 )
             logged = buffer.getvalue()
         self.assertEqual(rc, 0)
-        self.assertIn("<malformed-url>", logged)
+        # A malformed URL still produces a skip notice; it is cited by label so
+        # logging never re-parses the broken URL.
+        self.assertIn("Attachment 1 (host-not-allowlisted)", logged)
 
     def test_workflow_safe_strips_control_and_escapes(self):
         self.assertEqual(
@@ -968,6 +1272,23 @@ class MainLoggingTests(unittest.TestCase):
         # the workflow-command escape still neutralizes the percent.
         self.assertNotIn("\n::error::pwned", logged)
         self.assertIn("boom ::error::pwned%25", logged)
+
+    def test_skip_notices_aggregate_into_one_line(self):
+        with tempfile.TemporaryDirectory() as out:
+            buffer = io.StringIO()
+            with unittest.mock.patch.object(
+                images, "fetch_media", side_effect=RuntimeError("http-404")
+            ), contextlib.redirect_stdout(buffer):
+                rc = images.main(
+                    ["--body", "![a](%sa)![b](%sb)" % (ATTACHMENT, ATTACHMENT),
+                     "--out-dir", out]
+                )
+            logged = buffer.getvalue()
+        self.assertEqual(rc, 0)
+        notices = [line for line in logged.splitlines() if line.startswith("::notice::")]
+        self.assertEqual(len(notices), 1)
+        self.assertIn("Attachment 1 (http-404)", notices[0])
+        self.assertIn("Attachment 2 (http-404)", notices[0])
 
 
 if __name__ == "__main__":

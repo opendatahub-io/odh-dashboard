@@ -137,9 +137,12 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 @dataclass
 class Limits:
-    # 12 covers the before/after tables seen in real PRs (largest legitimate
-    # sets were 14, 12, 10); the total-byte cap is the real bound.
-    max_images: int = 12
+    # Count cap is deliberately loose: the 24 MiB total-byte cap is the real
+    # bound, so a body with dozens of screenshots captures everything that fits
+    # instead of stopping at the first twelve. 32 leaves headroom over the
+    # largest legitimate evidence sets (14 before/after images) without
+    # letting a pathological body drive unbounded fetches on its own.
+    max_images: int = 32
     max_image_bytes: int = 8 * 1024 * 1024
     max_total_bytes: int = 24 * 1024 * 1024
     max_dimension: int = 8192
@@ -148,8 +151,9 @@ class Limits:
     # Independent fetch-attempt budget. Rejected, failed, or unsupported
     # images still cost a request, so cap attempts separately from the
     # accepted-image count; this bounds work when a PR carries many stale or
-    # unusable links.
-    max_attempts: int = 24
+    # unusable links. Kept above max_images so a few dead links cannot crowd
+    # out live evidence before the byte budget applies.
+    max_attempts: int = 40
     # Wall-clock ceiling for the whole capture. pre-review.sh waits on this
     # step, so it must fail open promptly instead of serializing timeouts.
     capture_timeout: float = 120.0
@@ -232,8 +236,175 @@ def _comment_context(raw: str) -> str:
     return _single_line(raw, limit=2000)
 
 
+_FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})([^\n]*)")
+
+
+def _line_end(text: str, start: int) -> int:
+    """Index of the newline at or after ``start``, or ``len(text)``."""
+    end = text.find("\n", start)
+    return len(text) if end == -1 else end
+
+
+def _is_fence_close(line: str, marker: str) -> bool:
+    """True when ``line`` closes a fence opened with ``marker``.
+
+    A closing fence repeats the opener's character at least as many times, is
+    indented at most three spaces, and carries nothing but spaces after the
+    run.
+    """
+    body = line.lstrip(" ")
+    if len(line) - len(body) > 3:
+        return False
+    run = len(body) - len(body.lstrip(marker[0]))
+    return run >= len(marker) and body[run:].strip(" \t") == ""
+
+
+def _fence_block_end(text: str, start: int, marker: str) -> int:
+    """Index just past the closing fence line, or ``len(text)`` if unclosed.
+
+    An unclosed fence runs to the end of the document, as GitHub renders it.
+    """
+    position = _line_end(text, start) + 1
+    while position <= len(text):
+        end = _line_end(text, position)
+        if _is_fence_close(text[position:end], marker):
+            return end
+        position = end + 1
+    return len(text)
+
+
+def _fence_at(text: str, position: int) -> Optional[int]:
+    """End of the fenced block opening at ``position``, or None for text."""
+    fence = _FENCE_OPEN.match(text, position)
+    if not fence:
+        return None
+    marker, info = fence.group(1), fence.group(2)
+    if marker[0] == "`" and "`" in info:
+        # A backtick fence's info string may not contain a backtick, so such a
+        # line is paragraph text rather than a fence.
+        return None
+    return _fence_block_end(text, position, marker)
+
+
+def _short_line_start(text: str, position: int) -> bool:
+    """True when only 0-3 spaces precede ``position`` on its line."""
+    prefix = text[text.rfind("\n", 0, position) + 1:position]
+    return len(prefix) <= 3 and prefix.strip(" ") == ""
+
+
+def _blank_line_at(text: str, start: int) -> bool:
+    """True when the line beginning at ``start`` holds only spaces."""
+    end = _line_end(text, start)
+    return text[start:end].strip(" \t") == ""
+
+
+def _removable_comment(
+    text: str, start: int, close: int, open_ticks: Optional[int]
+) -> bool:
+    """True when the comment at ``start``, closing at ``close``, renders as nothing.
+
+    A single-line span always does: it is a comment or inline-code text, and
+    neither can carry rendered media. A multi-line span only does when it
+    begins in the left margin and no code span is open; anywhere else the
+    marker may be code whose terminator sits past the closing backtick.
+    """
+    if "\n" not in text[start:close]:
+        return True
+    return _short_line_start(text, start) and open_ticks is None
+
+
+def _strip_html_comments(text: str) -> str:
+    """Remove HTML comments GitHub renders as nothing, without ever removing
+    rendered evidence.
+
+    Telling every literal ``<!--`` (inside a code span, an indented code block,
+    a quoted fence, ...) from a real comment needs a full CommonMark parser,
+    and this script runs on the review host with only the standard library.
+    Instead of approximating block structure, two rules and one guard make the
+    failure mode *keeping* text, never dropping it:
+
+    * A single-line ``<!-- ... -->`` span is always removed. Everything inside
+      it renders as nothing: it is either a comment or inline-code text, and
+      neither can carry rendered media.
+    * A multi-line comment is removed only when its opener begins a line with
+      at most three spaces of indentation. At that indentation a literal
+      ``<!--`` can only come from a fenced code block, and fences are copied
+      verbatim, so such a span is a real comment. That is the PR template's
+      ``<!-- Instructions ... -->`` block, which otherwise spends capture
+      slots on invisible links.
+
+    A multi-line opener is also kept when an unmatched backtick run earlier in
+    the same paragraph opens a code span: the marker is code there, and the
+    terminator may sit past the closing run, so stripping would delete text
+    GitHub renders. Runs are paired only within a paragraph; pairing across a
+    block boundary can only keep text, never drop it.
+
+    Every other multi-line opener is kept as literal text and scanning
+    continues, so a stray marker can never swallow the evidence after it.
+    Media inside a multi-line comment that starts mid-line or under a
+    four-space indent is therefore still captured; that costs one visible
+    skip, whereas removing it would silently lose real evidence.
+
+    The scan is a single left-to-right pass and never rescans a suffix.
+    """
+    if "<!--" not in text:
+        return text
+    parts: list[str] = []
+    index = 0
+    length = len(text)
+    # Once a search finds no terminator, no later opener can have one either,
+    # so a body full of unterminated markers stays linear.
+    no_closer = False
+    # Width of an unmatched backtick run in the current paragraph, if any.
+    open_ticks = None
+    while index < length:
+        if index == 0 or text[index - 1] == "\n":
+            fence_end = _fence_at(text, index)
+            if fence_end is not None:
+                parts.append(text[index:fence_end])
+                index = fence_end
+                open_ticks = None
+                continue
+        if text.startswith("<!--", index):
+            close = -1 if no_closer else text.find("-->", index + 4)
+            if close == -1:
+                # No terminator here or later: keep the marker as literal text
+                # rather than discard the rest of the body.
+                no_closer = True
+            elif _removable_comment(text, index, close, open_ticks):
+                parts.append(" ")
+                index = close + 3
+                continue
+            parts.append("<!--")
+            index += 4
+            continue
+        if text[index] == "`":
+            run = 1
+            while index + run < length and text[index + run] == "`":
+                run += 1
+            parts.append(text[index:index + run])
+            if open_ticks is None:
+                open_ticks = run
+            elif run == open_ticks:
+                open_ticks = None
+            index += run
+            continue
+        if text[index] == "\n" and _blank_line_at(text, index + 1):
+            open_ticks = None
+        parts.append(text[index])
+        index += 1
+    return "".join(parts)
+
+
 def extract_media(text: str, origin: str = "body") -> list:
-    """Return attached images in document order, deduplicated by URL."""
+    """Return attached images in document order, deduplicated by URL.
+
+    Media inside a removable HTML comment is ignored: those bytes never render
+    in the PR body, so they cannot be evidence and must not consume the
+    capture budget. See ``_strip_html_comments`` for what "removable" means
+    and why an uncertain marker is kept rather than dropped.
+    """
+    text = _strip_html_comments(text or "")
     if not text:
         return []
 
@@ -538,22 +709,6 @@ class _ValidatingRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _loggable(url: str) -> str:
-    """URL for logs. Drops query/fragment, which can carry signed tokens
-    (`private-user-images` URLs embed `?jwt=`). The manifest keeps the full
-    URL because it is the join key back to the PR body.
-
-    Malformed URLs (`https://[`) raise from ``urlsplit``; logging runs outside
-    the capture fail-open handler, so fall back to a constant rather than let a
-    bad link abort the remaining notices.
-    """
-    try:
-        parts = urllib.parse.urlsplit(url)
-    except ValueError:
-        return "<malformed-url>"
-    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
-
-
 def _workflow_safe(text) -> str:
     """Escape a value for an Actions workflow command (`::notice::`,
     `::warning::`).
@@ -759,30 +914,39 @@ def capture(
     image_dir.mkdir(parents=True, exist_ok=True)
     files = []
     total_bytes = 0
-    index = 0
-    # Order in the PR body across every catalogued artifact. A reviewer can
-    # point at "the second attachment" without decoding a UUID, and the label
-    # is stable because it follows the author's own ordering.
-    position = 0
+    image_count = 0
+    # Every candidate is numbered by its order in the PR body. A skipped
+    # attachment keeps the same stable handle it would have had if captured, so
+    # a reviewer can point at "the second attachment" without decoding a UUID,
+    # and the label follows the author's own ordering.
     attempts = 0
     if deadline is None:
         deadline = time.monotonic() + limits.capture_timeout
 
-    def skip(item: Media, reason: str) -> None:
-        # Reasons can carry exception text; keep the manifest single-line.
-        manifest["skipped"].append({"url": item.url, "reason": _single_line(reason)})
+    def skip(item: Media, reason: str, position: int) -> None:
+        # Reasons can carry exception text; keep the manifest single-line. The
+        # label/position let a skip be cited like any other artifact instead of
+        # falling back to the raw UUID the persona forbids.
+        entry = {
+            "label": "Attachment {}".format(position),
+            "position": position,
+            "url": item.url,
+            "reason": _single_line(reason),
+        }
+        if item.caption:
+            entry["caption"] = item.caption
+        manifest["skipped"].append(entry)
 
-    def record_video(item: Media, container: str, total_bytes=None, sha256=None) -> None:
+    def record_video(item: Media, container: str, position: int,
+                     total_bytes=None, sha256=None) -> None:
         # A video is catalogued for the reviewer, never stored: its frames are
         # not inspectable here, but "the author attached a recording" is a fact
         # the review must be able to state instead of implying nothing arrived.
-        nonlocal position
-        index = len(manifest["videos"]) + 1
-        position += 1
+        video_index = len(manifest["videos"]) + 1
         entry = {
-            "label": "Video {}".format(index),
+            "label": "Video {}".format(video_index),
             "position": position,
-            "index": index,
+            "index": video_index,
             "source_url": item.url,
             "caption": item.caption,
             "origin": item.origin,
@@ -798,48 +962,51 @@ def capture(
             entry["source_context"] = item.context
         manifest["videos"].append(entry)
 
+    # The candidate being processed, kept as (item, position) so the hard-stop
+    # handler can name it atomically instead of via a second variable that could
+    # drift if the alarm fires between two assignments.
     current = None
     try:
-        for item in ordered:
-            current = item
-            if index >= limits.max_images:
-                skip(item, "image-limit")
+        for position, item in enumerate(ordered, 1):
+            current = (item, position)
+            if image_count >= limits.max_images:
+                skip(item, "image-limit", position)
                 continue
             if time.monotonic() >= deadline:
                 # Global capture deadline: stop starting fetches so a slow or
                 # hostile PR cannot hold pre-review.sh open past its budget.
-                skip(item, "capture-deadline")
+                skip(item, "capture-deadline", position)
                 continue
             if attempts >= limits.max_attempts:
                 # Attempt budget counts every request, including ones that fail or
                 # are rejected after download, so a PR full of dead links cannot
                 # trigger unbounded sequential fetches.
-                skip(item, "attempt-limit")
+                skip(item, "attempt-limit", position)
                 continue
             if total_bytes >= limits.max_total_bytes:
                 # Accepted bytes already fill the budget; do not download more.
-                skip(item, "total-bytes-limit")
+                skip(item, "total-bytes-limit", position)
                 continue
             if not url_allowed(item.url):
-                skip(item, "host-not-allowlisted")
+                skip(item, "host-not-allowlisted", position)
                 continue
             attempts += 1
             try:
                 data = fetch(item.url)
             except _VideoDetected as video:
                 # The probe stopped the download early; no bytes are kept.
-                record_video(item, video.container, video.total_bytes)
+                record_video(item, video.container, position, total_bytes=video.total_bytes)
                 current = None
                 continue
             except Exception as error:  # noqa: BLE001 - fail open on any fetch problem
-                skip(item, str(error))
+                skip(item, str(error), position)
                 continue
 
             if len(data) > limits.max_image_bytes:
-                skip(item, "image-too-large")
+                skip(item, "image-too-large", position)
                 continue
             if total_bytes + len(data) > limits.max_total_bytes:
-                skip(item, "total-bytes-limit")
+                skip(item, "total-bytes-limit", position)
                 continue
             sniffed = sniff_image(data)
             if not sniffed:
@@ -848,24 +1015,24 @@ def capture(
                     record_video(
                         item,
                         container,
+                        position,
                         total_bytes=len(data),
                         sha256=hashlib.sha256(data).hexdigest(),
                     )
                     current = None
                     continue
-                skip(item, "not-a-supported-image")
+                skip(item, "not-a-supported-image", position)
                 continue
             extension, width, height, animated = sniffed
             if width > limits.max_dimension or height > limits.max_dimension:
-                skip(item, "dimension-limit")
+                skip(item, "dimension-limit", position)
                 continue
             if width * height > limits.max_pixels:
-                skip(item, "pixel-limit")
+                skip(item, "pixel-limit", position)
                 continue
 
-            index += 1
-            position += 1
-            name = "{}{}.{}".format(IMAGE_PREFIX, index, extension)
+            image_count += 1
+            name = "{}{}.{}".format(IMAGE_PREFIX, image_count, extension)
             path = image_dir / name
             path.write_bytes(data)
             files.append(path)
@@ -873,9 +1040,9 @@ def capture(
             entry = {
                 # Stable, human-readable handle for the reviewer. The UUID in
                 # the URL is not something a person can say aloud or search.
-                "label": "Image {}".format(index),
+                "label": "Image {}".format(image_count),
                 "position": position,
-                "index": index,
+                "index": image_count,
                 "path": name,
                 "source_url": item.url,
                 "caption": item.caption,
@@ -899,7 +1066,8 @@ def capture(
         # The hard stop fires mid-download. Keep everything captured so far and
         # record why the set is incomplete instead of discarding the capture.
         if current is not None:
-            skip(current, "capture-hard-timeout")
+            item, position = current
+            skip(item, "capture-hard-timeout", position)
         manifest["limitations"].append("capture-hard-timeout")
         warning_lines.append(
             "PR image capture hit its hard timeout; images may be missing"
@@ -1115,9 +1283,15 @@ def _self_test() -> int:
           == ["https://raw.githubusercontent.com/o/r/main/shot.png?raw=true"])
     check("extract: unterminated bracket run stays bounded",
           extract_media("![" * 5000) == [])
-    check("log line drops signed query", "jwt=" not in _loggable(
-        "https://private-user-images.githubusercontent.com/1/x.png?jwt=abc"
-    ))
+    check("extract: media inside an HTML comment is ignored",
+          extract_media(
+              "<!-- Instructions\n![hidden](https://github.com/user-attachments/assets/h)\n-->"
+          ) == [])
+    check("extract: media outside an HTML comment is kept",
+          [item.url for item in extract_media(
+              "<!-- hide ![a](https://github.com/user-attachments/assets/h) -->"
+              "![shown](https://github.com/user-attachments/assets/s)"
+          )] == ["https://github.com/user-attachments/assets/s"])
     check("media request carries no credentials", all(
         "Authorization" not in _request_for(url).headers
         for url in (
@@ -1240,11 +1414,20 @@ def main(argv=None) -> int:
             len(manifest["skipped"]),
         )
     )
-    for entry in manifest["skipped"]:
-        print(
-            "::notice::PR image skipped: {} ({})".format(
-                _workflow_safe(_loggable(entry["url"])),
+    if manifest["skipped"]:
+        # One aggregated notice per capture: per-image lines turned into dozens
+        # of identical "could not verify" rows across a review's stickies. Cite
+        # each skipped attachment by its stable label, never the raw UUID URL.
+        skipped_items = "; ".join(
+            "{} ({})".format(
+                _workflow_safe(entry["label"]),
                 _workflow_safe(entry["reason"]),
+            )
+            for entry in manifest["skipped"]
+        )
+        print(
+            "::notice::PR images skipped ({}): {}".format(
+                len(manifest["skipped"]), skipped_items
             )
         )
     for warning in result.warnings:
