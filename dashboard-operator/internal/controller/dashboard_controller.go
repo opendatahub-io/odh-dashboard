@@ -62,6 +62,17 @@ func operatorServiceAccountName() string {
 	return envOrDefault("OPERATOR_SERVICE_ACCOUNT_NAME", operatorDeploymentName)
 }
 
+// operatorSecretRoleName and operatorSecretRoleBindingName identify the
+// chart-owned RBAC that keeps the controller's Secret access inside the
+// applications namespace and consented target namespaces.
+func operatorSecretRoleName(scope string) string {
+	return operatorDeploymentName + "-" + scope + "-secret-role"
+}
+
+func operatorSecretRoleBindingName(scope string) string {
+	return operatorDeploymentName + "-" + scope + "-secret-rolebinding"
+}
+
 // resolveDistributionConfigMapName returns the name of the chart-rendered config ConfigMap
 // (dashboard.configMapName / .Values.config.name, default odh-dashboard-config). This is the
 // ConfigMap the operator reads for distribution identity and which teardown must preserve. Its
@@ -90,16 +101,22 @@ func envOrDefault(key, fallback string) string {
 func operatorOwnedResources() map[string]bool {
 	base := operatorDeploymentName
 	return map[string]bool{
-		"Deployment/" + base:                              true,
-		"ServiceAccount/" + operatorServiceAccountName():  true,
-		"Service/" + base + "-webhook":                    true, // dashboard.webhookServiceName
-		"ConfigMap/" + resolveDistributionConfigMapName(): true, // dashboard.configMapName
-		"ClusterRole/" + base + "-role":                   true,
-		"ClusterRoleBinding/" + base + "-rolebinding":     true,
-		"NetworkPolicy/" + base + "-metrics":              true, // charts/.../networkpolicy.yaml (protects the running controller pod)
-		"Certificate/" + base + "-webhook-cert":           true, // charts/.../webhook-cert-manager.yaml
-		"Role/" + base + "-xks-certificate":               true, // charts/.../rbac.yaml; controller Certificate access in applications namespace
-		"RoleBinding/" + base + "-xks-certificate":        true, // charts/.../rbac.yaml; binds the controller ServiceAccount to the Certificate Role
+		"Deployment/" + base:                                             true,
+		"ServiceAccount/" + operatorServiceAccountName():                 true,
+		"Service/" + base + "-webhook":                                   true, // dashboard.webhookServiceName
+		"ConfigMap/" + resolveDistributionConfigMapName():                true, // dashboard.configMapName
+		"ClusterRole/" + base + "-role":                                  true,
+		"ClusterRoleBinding/" + base + "-rolebinding":                    true,
+		"NetworkPolicy/" + base + "-metrics":                             true, // charts/.../networkpolicy.yaml (protects the running controller pod)
+		"Certificate/" + base + "-webhook-cert":                          true, // charts/.../webhook-cert-manager.yaml
+		"Role/" + base + "-xks-certificate":                              true, // charts/.../rbac.yaml; controller Certificate access in applications namespace
+		"RoleBinding/" + base + "-xks-certificate":                       true, // charts/.../rbac.yaml; binds the controller ServiceAccount to the Certificate Role
+		"Role/" + operatorSecretRoleName("applications"):                 true, // charts/.../rbac.yaml
+		"RoleBinding/" + operatorSecretRoleBindingName("applications"):   true,
+		"Role/" + operatorSecretRoleName("notebooks"):                    true,
+		"RoleBinding/" + operatorSecretRoleBindingName("notebooks"):      true,
+		"Role/" + operatorSecretRoleName("model-registry"):               true,
+		"RoleBinding/" + operatorSecretRoleBindingName("model-registry"): true,
 	}
 }
 

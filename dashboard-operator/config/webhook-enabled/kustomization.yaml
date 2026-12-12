@@ -3,8 +3,8 @@
 # Requires cert-manager on the cluster.
 #
 # To wrap this overlay with a different namespace or namePrefix, also list
-# config/certmanager/wiring and config/webhook/wiring under `transformers:` in
-# your overlay; see config/webhook/wiring/kustomization.yaml.
+# config/certmanager/wiring, config/webhook/wiring, and config/secret-rbac/wiring
+# under `transformers:` in your overlay.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: opendatahub
@@ -16,3 +16,4 @@ components:
 transformers:
   - ../certmanager/wiring
   - ../webhook/wiring
+  - ../secret-rbac/wiring

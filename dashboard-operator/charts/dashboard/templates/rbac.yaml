@@ -10,6 +10,13 @@ automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountT
 {{- end }}
 ---
 {{- if .Values.rbac.create }}
+{{- /* The ODH/RHOAI platform renderer uses this release name and clears the prefix. */}}
+{{- $dscManaged := and (eq .Release.Name "dashboard-operator") (eq .Values.namePrefix "") (not .Values.xks.enabled) }}
+{{- if or $dscManaged .Release.IsUpgrade }}
+  {{- if not (and (kindIs "string" .Values.notebooksNamespace) (kindIs "string" .Values.modelRegistryNamespace)) }}
+    {{- fail "Scoped Dashboard Secret RBAC requires explicit notebooksNamespace and modelRegistryNamespace values (use an empty string for a disabled target). For ODH/RHOAI, use a platform installer that stages and verifies the scoped grants." }}
+  {{- end }}
+{{- end }}
 # IMPORTANT: Keep the default ClusterRole rules in sync with config/rbac/role.yaml.
 # The xks.enabled additions are intentionally chart-only because config/default
 # is not an XKS split-namespace installation path. chart_sync_test.go validates
@@ -53,7 +60,6 @@ rules:
       - ""
     resources:
       - configmaps
-      - secrets
       - services
       - serviceaccounts
       - persistentvolumeclaims

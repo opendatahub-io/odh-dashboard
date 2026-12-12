@@ -16,6 +16,13 @@ namespace: opendatahub
 # XKS runs the controller and its dashboard workload in separate namespaces.
 applicationsNamespace: ""
 
+# Workbenches and model-registry targets from the Dashboard spec. The platform
+# installer supplies both values from the DSC. For Helm upgrades, explicitly set
+# each value to its configured namespace or an empty string when disabled.
+# Render operator-secret-rbac.yaml separately to stage the grants before upgrading.
+notebooksNamespace: null
+modelRegistryNamespace: null
+
 commonLabels:
   app.kubernetes.io/part-of: odh-dashboard
   platform.opendatahub.io/part-of: dashboard

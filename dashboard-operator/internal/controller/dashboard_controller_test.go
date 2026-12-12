@@ -2037,6 +2037,44 @@ func runPreservesOperatorResourcesTest(t *testing.T, opDep, opSA, opCR, opCRB, d
 		},
 	}
 
+	operatorRoles := make([]client.Object, 0, 6)
+	operatorRoleNames := make([]string, 0, 3)
+	operatorRoleBindingNames := make([]string, 0, 3)
+	for _, scope := range []string{"applications", "notebooks", "model-registry"} {
+		roleName := opDep + "-" + scope + "-secret-role"
+		bindingName := opDep + "-" + scope + "-secret-rolebinding"
+		operatorRoles = append(operatorRoles,
+			&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{
+				Name:      roleName,
+				Namespace: testNamespace,
+				Labels:    dashboardLabel,
+			}},
+			&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{
+				Name:      bindingName,
+				Namespace: testNamespace,
+				Labels:    dashboardLabel,
+			}},
+		)
+		operatorRoleNames = append(operatorRoleNames, roleName)
+		operatorRoleBindingNames = append(operatorRoleBindingNames, bindingName)
+	}
+
+	dashboardRole := &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      delDep + "-role",
+			Namespace: testNamespace,
+			Labels:    dashboardLabel,
+		},
+	}
+
+	dashboardRoleBinding := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      delDep + "-rolebinding",
+			Namespace: testNamespace,
+			Labels:    dashboardLabel,
+		},
+	}
+
 	// The operator's own metrics NetworkPolicy (shipped by the Helm chart) carries the
 	// part-of=dashboard label too, so it must survive teardown; an operand policy must not.
 	operatorNetpol := &networkingv1.NetworkPolicy{
@@ -2055,9 +2093,16 @@ func runPreservesOperatorResourcesTest(t *testing.T, opDep, opSA, opCR, opCRB, d
 		},
 	}
 
+	objects := []client.Object{
+		dashboard, operatorDep, dashboardDep, operatorSA, dashboardSA,
+		operatorCR, dashboardCR, operatorCRB, dashboardCRB,
+		dashboardRole, dashboardRoleBinding, operatorNetpol, dashboardNetpol,
+	}
+	objects = append(objects, operatorRoles...)
+
 	cli := fake.NewClientBuilder().
 		WithScheme(s).
-		WithObjects(dashboard, operatorDep, dashboardDep, operatorSA, dashboardSA, operatorCR, dashboardCR, operatorCRB, dashboardCRB, operatorNetpol, dashboardNetpol).
+		WithObjects(objects...).
 		WithStatusSubresource(dashboard).
 		Build()
 
@@ -2114,6 +2159,24 @@ func runPreservesOperatorResourcesTest(t *testing.T, opDep, opSA, opCR, opCRB, d
 	}
 	assert.Contains(t, crbNames, opCRB, "operator ClusterRoleBinding must survive teardown")
 	assert.NotContains(t, crbNames, delCRB, "non-operator ClusterRoleBindings must be deleted")
+
+	var roles rbacv1.RoleList
+	require.NoError(t, cli.List(ctx, &roles, client.InNamespace(testNamespace)))
+	var roleNames []string
+	for i := range roles.Items {
+		roleNames = append(roleNames, roles.Items[i].Name)
+	}
+	assert.ElementsMatch(t, roleNames, append([]string{}, operatorRoleNames...), "operator Secret Roles must survive teardown")
+	assert.NotContains(t, roleNames, delDep+"-role", "non-operator Roles must be deleted")
+
+	var roleBindings rbacv1.RoleBindingList
+	require.NoError(t, cli.List(ctx, &roleBindings, client.InNamespace(testNamespace)))
+	var roleBindingNames []string
+	for i := range roleBindings.Items {
+		roleBindingNames = append(roleBindingNames, roleBindings.Items[i].Name)
+	}
+	assert.ElementsMatch(t, roleBindingNames, append([]string{}, operatorRoleBindingNames...), "operator Secret RoleBindings must survive teardown")
+	assert.NotContains(t, roleBindingNames, delDep+"-rolebinding", "non-operator RoleBindings must be deleted")
 
 	var netpols networkingv1.NetworkPolicyList
 	require.NoError(t, cli.List(ctx, &netpols, client.InNamespace(testNamespace)))

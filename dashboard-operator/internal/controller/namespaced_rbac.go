@@ -114,7 +114,11 @@ func (r *DashboardReconciler) reconcileNamespacedRBACGrant(
 	if err := r.recordNamespacedRBACGrant(ctx, dashboard, key); err != nil {
 		return fmt.Errorf("recording grant: %w", err)
 	}
-	return r.applyNamespacedRBAC(ctx, saName, saNamespace, namespace, suffix, rules)
+	err := r.applyNamespacedRBAC(ctx, saName, saNamespace, namespace, suffix, rules)
+	if k8serrors.IsForbidden(err) {
+		return fmt.Errorf("check the installer-owned operator Secret Role and RoleBinding in namespace %q; verify platform-managed grants or configure the target grant in the standalone installer: %w", namespace, err)
+	}
+	return err
 }
 
 // validateNamespacedRBACTarget requires explicit consent from the target

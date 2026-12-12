@@ -8,10 +8,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	appsv1 "k8s.io/api/apps/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/yaml"
+	"sigs.k8s.io/kustomize/api/krusty"
+	"sigs.k8s.io/kustomize/kyaml/filesys"
 
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/render/kustomize"
 )
@@ -315,6 +322,13 @@ func TestDashboardChartRBACInSync(t *testing.T) {
 			if !rulesEqual(sourceRole, chartRole) {
 				t.Fatalf("chart ClusterRole rules differ from %s; update charts/dashboard/templates/rbac.yaml", tt.input.rolePath)
 			}
+
+			for _, rule := range chartRole {
+				if (stringSliceContains(rule.APIGroups, "") || stringSliceContains(rule.APIGroups, "*")) &&
+					(stringSliceContains(rule.Resources, "secrets") || stringSliceContains(rule.Resources, "*")) {
+					t.Fatal("chart ClusterRole must not grant Secret access; keep Secret access in the namespaced operator Roles")
+				}
+			}
 		})
 	}
 }
@@ -335,6 +349,257 @@ func TestDashboardOperatorRBACAllowsWarningEvents(t *testing.T) {
 		if !allowed {
 			t.Errorf("operator needs %s on events.events.k8s.io for ConfigMap warnings", verb)
 		}
+	}
+}
+
+func TestDashboardChartOperatorSecretRoles(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+
+	chart := filepath.Join("..", "charts", "dashboard")
+	output, err := renderChartTemplate(chart,
+		"--set", "namePrefix=", "--set", "namespace=platform-applications",
+		"--set", "notebooksNamespace=target-notebooks",
+		"--set", "modelRegistryNamespace=target-registry")
+	require.NoError(t, err)
+	assertInstallerSecretRBAC(t, []byte(output), "", "platform-applications", map[string]string{
+		"applications": "platform-applications", "notebooks": "target-notebooks", "model-registry": "target-registry",
+	}, true, true)
+
+	// The platform can stage the scoped operator grants without applying the
+	// narrowed ClusterRole, workload, or other chart resources.
+	output, err = renderChartTemplate(chart,
+		"--set", "namePrefix=", "--set", "namespace=platform-applications",
+		"--set", "notebooksNamespace=replacement-notebooks",
+		"--show-only", "templates/operator-secret-rbac.yaml")
+	require.NoError(t, err)
+	expected := map[string]string{
+		"Role/dashboard-operator-applications-secret-role":               "platform-applications",
+		"RoleBinding/dashboard-operator-applications-secret-rolebinding": "platform-applications",
+		"Role/dashboard-operator-notebooks-secret-role":                  "replacement-notebooks",
+		"RoleBinding/dashboard-operator-notebooks-secret-rolebinding":    "replacement-notebooks",
+	}
+	actual := map[string]string{}
+	for _, doc := range strings.Split(output, "---") {
+		var resource unstructured.Unstructured
+		require.NoError(t, yaml.Unmarshal([]byte(doc), &resource))
+		if resource.GetKind() != "" {
+			actual[resource.GetKind()+"/"+resource.GetName()] = resource.GetNamespace()
+		}
+	}
+	assert.Equal(t, expected, actual)
+}
+
+func TestDashboardChartSecretRBACRequiresExplicitUpgradeTargets(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+
+	chart := filepath.Join("..", "charts", "dashboard")
+	tests := []struct {
+		name        string
+		release     string
+		args        []string
+		wantBlocked bool
+	}{
+		{
+			name: "older platform installer", release: "dashboard-operator",
+			args: []string{"--set", "namePrefix="}, wantBlocked: true,
+		},
+		{
+			name: "incomplete platform values", release: "dashboard-operator",
+			args: []string{"--set-string", "namePrefix=,notebooksNamespace=target-notebooks"}, wantBlocked: true,
+		},
+		{
+			name: "platform explicitly disables both targets", release: "dashboard-operator",
+			args: []string{"--set-string", "namePrefix=,notebooksNamespace=,modelRegistryNamespace="},
+		},
+		{
+			name: "platform sets both targets", release: "dashboard-operator",
+			args: []string{"--set-string", "namePrefix=,notebooksNamespace=target-notebooks,modelRegistryNamespace=target-registry"},
+		},
+		{
+			name: "XKS platform without DSC targets", release: "dashboard-operator",
+			args: []string{"--set", "namePrefix=,xks.enabled=true,applicationsNamespace=helm-applications"},
+		},
+		{
+			name: "standalone install", release: "dashboard",
+		},
+		{
+			name: "standalone upgrade without target values", release: "dashboard",
+			args: []string{"--is-upgrade"}, wantBlocked: true,
+		},
+		{
+			name: "standalone upgrade with explicit targets", release: "dashboard",
+			args: []string{"--is-upgrade", "--set-string", "notebooksNamespace=target-notebooks,modelRegistryNamespace="},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"template", tt.release, chart}, tt.args...)
+			cmd := exec.Command("helm", args...)
+			output, err := cmd.CombinedOutput()
+			if tt.wantBlocked {
+				require.Error(t, err)
+				assert.Contains(t, string(output), "requires explicit notebooksNamespace and modelRegistryNamespace")
+				return
+			}
+			require.NoError(t, err, "%s", output)
+		})
+	}
+}
+
+func TestDashboardChartInstallerSecretRBAC(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+
+	chart := filepath.Join("..", "charts", "dashboard")
+	t.Run("co-located", func(t *testing.T) {
+		output, err := renderChartTemplate(chart, "--set", "namespace=helm-applications")
+		require.NoError(t, err)
+		assertInstallerSecretRBAC(t, []byte(output), "odh-", "helm-applications",
+			map[string]string{"applications": "helm-applications"}, true, true)
+	})
+	t.Run("numeric applications namespace", func(t *testing.T) {
+		output, err := renderChartTemplate(chart, "--set", "namespace=helm-operator",
+			"--set-string", "applicationsNamespace=123")
+		require.NoError(t, err)
+		assertInstallerSecretRBAC(t, []byte(output), "odh-", "helm-operator",
+			map[string]string{"applications": "123"}, true, true)
+	})
+	t.Run("split XKS namespaces", func(t *testing.T) {
+		output, err := renderChartTemplate(chart, "--set", "xks.enabled=true",
+			"--set", "namespace=helm-operator", "--set", "applicationsNamespace=helm-applications")
+		require.NoError(t, err)
+		assertInstallerSecretRBAC(t, []byte(output), "odh-", "helm-operator",
+			map[string]string{"applications": "helm-applications"}, true, false)
+	})
+}
+
+func TestKustomizeSecretRBAC(t *testing.T) {
+	tests := []struct {
+		path, prefix, operatorNS, applicationsNS string
+		targets                                  map[string]string
+	}{
+		{"default", "odh-", "opendatahub", "opendatahub", nil},
+		{"webhook-enabled", "odh-", "opendatahub", "opendatahub", nil},
+		{
+			filepath.Join("secret-rbac", "testdata", "split"), "review-odh-",
+			"real-rbac-operator", "integration-test",
+			map[string]string{"notebooks": "real-rbac-notebooks", "model-registry": "real-rbac-model-registry"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			engine := krusty.MakeKustomizer(krusty.MakeDefaultOptions())
+			rendered, err := engine.Run(filesys.MakeFsOnDisk(), filepath.Join("..", "config", tt.path))
+			require.NoError(t, err)
+			data, err := rendered.AsYaml()
+			require.NoError(t, err)
+
+			namespaces := map[string]string{"applications": tt.applicationsNS}
+			for scope, namespace := range tt.targets {
+				namespaces[scope] = namespace
+			}
+			assertInstallerSecretRBAC(t, data, tt.prefix, tt.operatorNS, namespaces, false, true)
+		})
+	}
+}
+
+func assertInstallerSecretRBAC(t *testing.T, data []byte, prefix, operatorNS string, namespaces map[string]string, expectChartLabels, expectModuleGrants bool) {
+	t.Helper()
+	moduleRules := map[string][]rbacv1.PolicyRule{
+		"notebooks": {
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get", "list", "create", "update", "patch", "delete"}},
+		},
+		"gen-ai": {
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, ResourceNames: []string{"router-ca"}, Verbs: []string{"get"}},
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"create"}},
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, ResourceNames: []string{"genai-pgvector-credentials", "genai-pgvector-init", "genai-pgvector-storage", "genai-pgvector"}, Verbs: []string{"get", "update", "delete"}},
+		},
+		"autorag": {
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, ResourceNames: []string{"router-ca"}, Verbs: []string{"get"}},
+		},
+	}
+	roleByName := map[string]rbacv1.Role{}
+	bindingByName := map[string]rbacv1.RoleBinding{}
+	clusterRoleByName := map[string]rbacv1.ClusterRole{}
+	clusterBindingByName := map[string]rbacv1.ClusterRoleBinding{}
+	for _, doc := range strings.Split(string(data), "---") {
+		var typeMeta metav1.TypeMeta
+		require.NoError(t, yaml.Unmarshal([]byte(doc), &typeMeta))
+		switch typeMeta.Kind {
+		case "Role":
+			var role rbacv1.Role
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &role))
+			roleByName[role.Name] = role
+		case "RoleBinding":
+			var binding rbacv1.RoleBinding
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &binding))
+			bindingByName[binding.Name] = binding
+		case "ClusterRole":
+			var role rbacv1.ClusterRole
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &role))
+			clusterRoleByName[role.Name] = role
+		case "ClusterRoleBinding":
+			var binding rbacv1.ClusterRoleBinding
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &binding))
+			clusterBindingByName[binding.Name] = binding
+		}
+	}
+
+	operatorVerbs := map[string][]string{
+		"applications":   {"get", "list", "create", "update", "patch", "delete"},
+		"notebooks":      {"create", "get", "update"},
+		"model-registry": {"create", "delete", "get", "list", "patch"},
+	}
+	operator := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: prefix + "dashboard-operator", Namespace: operatorNS}
+	for _, scope := range []string{"applications", "notebooks", "model-registry"} {
+		roleName := operator.Name + "-" + scope + "-secret-role"
+		bindingName := roleName + "binding"
+		namespace, enabled := namespaces[scope]
+		if !enabled {
+			assert.NotContains(t, roleByName, roleName)
+			assert.NotContains(t, bindingByName, bindingName)
+			continue
+		}
+		assert.Equal(t, namespace, roleByName[roleName].Namespace, roleName)
+		assert.Equal(t, []rbacv1.PolicyRule{{
+			APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: operatorVerbs[scope],
+		}}, roleByName[roleName].Rules, roleName)
+		binding := bindingByName[bindingName]
+		assert.Equal(t, namespace, binding.Namespace, bindingName)
+		assert.Equal(t, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: roleName}, binding.RoleRef)
+		assert.Equal(t, []rbacv1.Subject{operator}, binding.Subjects)
+	}
+
+	modulePrefix := prefix
+	if expectChartLabels {
+		modulePrefix = "odh-"
+	}
+	for module, rules := range moduleRules {
+		name := modulePrefix + "dashboard-" + module + "-secrets"
+		if !expectModuleGrants {
+			assert.NotContains(t, clusterRoleByName, name)
+			assert.NotContains(t, clusterBindingByName, name)
+			continue
+		}
+		assert.True(t, rulesEqual(rules, clusterRoleByName[name].Rules), "%s rules: %+v", name, clusterRoleByName[name].Rules)
+		binding := clusterBindingByName[name]
+		if expectChartLabels {
+			for _, metadata := range []map[string]string{clusterRoleByName[name].Labels, binding.Labels} {
+				assert.Equal(t, "dashboard", metadata["platform.opendatahub.io/part-of"], name)
+				assert.Equal(t, "opendatahub-operator", metadata["components.platform.opendatahub.io/managed-by"], name)
+			}
+		}
+		assert.Equal(t, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: name}, binding.RoleRef)
+		assert.Equal(t, []rbacv1.Subject{{
+			Kind:      rbacv1.ServiceAccountKind,
+			Name:      "odh-dashboard-" + module,
+			Namespace: namespaces["applications"],
+		}}, binding.Subjects)
 	}
 }
 
@@ -406,11 +671,15 @@ func TestDashboardChartXKSCertificateRBACIsNamespaceAndNameScoped(t *testing.T) 
 		t.Fatalf("RoleBinding must bind the operator ServiceAccount from its namespace: %#v", binding.Subjects)
 	}
 
-	clusterRules, err := findChartClusterRoleRules(output)
+	clusterRules, err := findChartClusterRoleRules(output, "dashboard-operator-role")
 	if err != nil {
 		t.Fatalf("render ClusterRole: %v", err)
 	}
 	for _, rule := range clusterRules {
+		if (stringSliceContains(rule.APIGroups, "") || stringSliceContains(rule.APIGroups, "*")) &&
+			(stringSliceContains(rule.Resources, "secrets") || stringSliceContains(rule.Resources, "*")) {
+			t.Fatal("XKS ClusterRole must not grant Secret access")
+		}
 		if stringSliceContains(rule.APIGroups, "cert-manager.io") && stringSliceContains(rule.Resources, "certificates") {
 			t.Fatal("ClusterRole must not retain Certificate permissions")
 		}
@@ -442,7 +711,7 @@ func TestDashboardChartXKSClusterRBACMatchesRenderedRHAIIBundle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render XKS chart: %v", err)
 	}
-	xksRules, err := findChartClusterRoleRules(output)
+	xksRules, err := findChartClusterRoleRules(output, "odh-dashboard-operator-role")
 	if err != nil {
 		t.Fatalf("render XKS ClusterRole: %v", err)
 	}
@@ -450,7 +719,7 @@ func TestDashboardChartXKSClusterRBACMatchesRenderedRHAIIBundle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render default chart: %v", err)
 	}
-	defaultRules, err := findChartClusterRoleRules(defaultOutput)
+	defaultRules, err := findChartClusterRoleRules(defaultOutput, "odh-dashboard-operator-role")
 	if err != nil {
 		t.Fatalf("render default ClusterRole: %v", err)
 	}
@@ -587,10 +856,10 @@ func renderChartClusterRoleRules(chartDir string) ([]rbacv1.PolicyRule, error) {
 	if err != nil {
 		return nil, err
 	}
-	return findChartClusterRoleRules(output)
+	return findChartClusterRoleRules(output, "odh-dashboard-operator-role")
 }
 
-func findChartClusterRoleRules(output string) ([]rbacv1.PolicyRule, error) {
+func findChartClusterRoleRules(output, name string) ([]rbacv1.PolicyRule, error) {
 	for _, doc := range strings.Split(output, "---") {
 		doc = strings.TrimSpace(doc)
 		if doc == "" || !strings.Contains(doc, "kind: ClusterRole") {
@@ -601,7 +870,7 @@ func findChartClusterRoleRules(output string) ([]rbacv1.PolicyRule, error) {
 		if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
 			return nil, err
 		}
-		if role.Kind == "ClusterRole" {
+		if role.Kind == "ClusterRole" && role.Name == name {
 			return role.Rules, nil
 		}
 	}
