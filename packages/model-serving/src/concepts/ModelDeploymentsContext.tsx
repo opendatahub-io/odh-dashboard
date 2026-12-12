@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
+import ModelDeploymentNotificationAction from '../components/deployments/ModelDeploymentNotificationAction';
 import {
   Deployment,
   isModelServingPlatformWatchDeployments,
@@ -139,6 +140,13 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
     };
   }, [projects, platformDeployments, deploymentWatchersLoaded, availablePlatforms]);
 
+  const notificationDeployments = React.useMemo(
+    () =>
+      contextValue.deployments ??
+      Object.values(platformDeployments).flatMap((state) => state.deployments ?? []),
+    [contextValue.deployments, platformDeployments],
+  );
+
   return (
     <ModelDeploymentsContext.Provider value={contextValue}>
       {deploymentWatchers.map((watcher) => {
@@ -161,6 +169,11 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
           />
         ));
       })}
+      <ModelDeploymentNotificationAction
+        deployments={notificationDeployments}
+        loaded={contextValue.loaded}
+        hasErrors={Boolean(contextValue.errors?.length)}
+      />
       {children}
     </ModelDeploymentsContext.Provider>
   );

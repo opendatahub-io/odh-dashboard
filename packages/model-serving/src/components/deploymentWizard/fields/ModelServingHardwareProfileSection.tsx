@@ -1,4 +1,6 @@
 import React from 'react';
+import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
+import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import {
   HardwareProfileFormSection,
   MODEL_SERVING_VISIBILITY,
@@ -8,7 +10,8 @@ import type {
   HardwarePodSpecOptionsState,
   PodSpecOptions,
 } from '@odh-dashboard/hardware-profiles/shared';
-import type { HardwareProfileKind } from '@odh-dashboard/k8s-core';
+import { SchedulingType, type HardwareProfileKind } from '@odh-dashboard/k8s-core';
+import useClusterQueueFromLocalQueue from '../../../shared/kueue/useClusterQueueFromLocalQueue';
 
 type ModelServingHardwareProfileSectionComponentProps = {
   hardwareProfileConfig: UseHardwareProfileConfigResult;
@@ -27,6 +30,20 @@ export const ModelServingHardwareProfileSection: React.FC<
   isHardwareProfileSupported = () => true,
   isHardwareProfilePreferred,
 }) => {
+  const { projects } = React.useContext(ProjectsContext);
+  const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(
+    projects.find((item) => item.metadata.name === project),
+  );
+  const { selectedProfile, useExistingSettings } = hardwareProfileConfig.formData;
+  const queueName =
+    isKueueFeatureEnabled &&
+    isProjectKueueEnabled &&
+    !useExistingSettings &&
+    selectedProfile?.spec.scheduling?.type === SchedulingType.QUEUE
+      ? selectedProfile.spec.scheduling.kueue?.localQueueName
+      : undefined;
+  const { clusterQueueName, loaded, error } = useClusterQueueFromLocalQueue(queueName, project);
+  const isLocalQueueMissing = Boolean(queueName && loaded && !error && !clusterQueueName);
   const podSpecOptionsState: HardwarePodSpecOptionsState<PodSpecOptions> = React.useMemo(
     () => ({
       hardwareProfile: hardwareProfileConfig,
@@ -47,6 +64,7 @@ export const ModelServingHardwareProfileSection: React.FC<
       isHardwareProfileSupported={isHardwareProfileSupported}
       isHardwareProfilePreferred={isHardwareProfilePreferred}
       visibleIn={MODEL_SERVING_VISIBILITY}
+      isLocalQueueMissing={isLocalQueueMissing}
     />
   );
 };
