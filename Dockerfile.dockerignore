@@ -1,0 +1,53 @@
+# Build context for the root Dockerfile (the dashboard image). BuildKit uses this
+# file instead of .dockerignore for that Dockerfile, so it repeats .dockerignore
+# and adds the paths only the dashboard image can skip. Keep the two in sync;
+# scripts/__tests__/container-build.test.js checks it.
+# Builders that don't read <Dockerfile>.dockerignore fall back to .dockerignore
+# and still build the same image, with a larger context.
+
+frontend/node_modules
+frontend/public
+backend/node_modules
+backend/dist
+node_modules/
+**/node_modules/
+packages/*/bff/vendor
+
+.github/
+.vscode/
+.idea/
+tests/
+**/__mocks__/
+**/__tests__/
+scripts/ci/
+
+# Local .env images
+**/.env.development
+**/.env.test
+
+**/.git
+**/.gitignore
+
+.editorconfig
+.prettierrc
+**/.prettierignore
+**/.eslintignore
+**/.eslintrc
+Makefile
+OWNERS
+**/README.md
+
+# Build definitions and tooling the image builds never read, so editing them
+# doesn't invalidate the source layers. The builder reads the Dockerfile and a
+# <Dockerfile>.dockerignore outside the context, so excluding them is safe.
+# dashboard-operator/ stays in this shared context because the operator image
+# builds from the repository root; Dockerfile.dockerignore excludes it for the
+# dashboard image only.
+Dockerfile*
+**/Dockerfile*
+**/*.dockerignore
+.tekton/
+.claude/
+
+# The operator sources: the dashboard image never reads them.
+dashboard-operator/

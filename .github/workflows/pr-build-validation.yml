@@ -301,7 +301,7 @@ jobs:
           tags: odh-dashboard:odh-test
           load: true
           cache-from: type=gha,scope=odh-dashboard-odh
-          cache-to: type=gha,scope=odh-dashboard-odh,mode=max
+          cache-to: type=gha,scope=odh-dashboard-odh,mode=max,ignore-error=true
 
       - name: Save ODH image
         run: docker save odh-dashboard:odh-test | gzip > /tmp/odh-dashboard-odh.tar.gz
@@ -347,7 +347,7 @@ jobs:
           tags: odh-dashboard:rhoai-test
           load: true
           cache-from: type=gha,scope=odh-dashboard-rhoai
-          cache-to: type=gha,scope=odh-dashboard-rhoai,mode=max
+          cache-to: type=gha,scope=odh-dashboard-rhoai,mode=max,ignore-error=true
 
       - name: Save RHOAI image
         run: docker save odh-dashboard:rhoai-test | gzip > /tmp/odh-dashboard-rhoai.tar.gz
@@ -390,7 +390,7 @@ jobs:
           tags: odh-core-bff:odh-test
           load: true
           cache-from: type=gha,scope=odh-core-bff
-          cache-to: type=gha,scope=odh-core-bff,mode=max
+          cache-to: type=gha,scope=odh-core-bff,mode=max,ignore-error=true
 
       - name: Save Core BFF image
         run: docker save odh-core-bff:odh-test | gzip > /tmp/odh-core-bff.tar.gz
@@ -434,7 +434,7 @@ jobs:
           tags: rhaii-dashboard:rhaii-test
           load: true
           cache-from: type=gha,scope=rhaii-dashboard
-          cache-to: type=gha,scope=rhaii-dashboard,mode=max
+          cache-to: type=gha,scope=rhaii-dashboard,mode=max,ignore-error=true
 
       - name: Save RHAII image
         run: docker save rhaii-dashboard:rhaii-test | gzip > /tmp/rhaii-dashboard.tar.gz
@@ -479,7 +479,7 @@ jobs:
           tags: dashboard-operator:sim-test
           load: true
           cache-from: type=gha,scope=dashboard-operator
-          cache-to: type=gha,scope=dashboard-operator,mode=max
+          cache-to: type=gha,scope=dashboard-operator,mode=max,ignore-error=true
 
       - name: Save operator image
         run: |

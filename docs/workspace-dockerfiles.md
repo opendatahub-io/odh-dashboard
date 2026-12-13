@@ -78,9 +78,7 @@ RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit
 # Dependency layer: only the lockfile and workspace config, so source edits keep it cached
 COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY patches ./patches/
-# pnpm fetch also links node_modules and runs lifecycle scripts. Skip the scripts (some
-# download binaries, which fails in hermetic builds) and drop node_modules, so that
-# pnpm install below links everything and runs the scripts exactly as before.
+# Skip lifecycle scripts here; pnpm install runs them (see docs/workspace-dockerfiles.md).
 RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
 
 COPY package.json ./
@@ -113,9 +111,7 @@ RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY patches ./patches/
-# pnpm fetch also links node_modules and runs lifecycle scripts. Skip the scripts (some
-# download binaries, which fails in hermetic builds) and drop node_modules, so that
-# pnpm install below links everything and runs the scripts exactly as before.
+# Skip lifecycle scripts here; pnpm install runs them (see docs/workspace-dockerfiles.md).
 RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
 
 COPY package.json ./
@@ -138,12 +134,12 @@ For notebooks, the default `UI_SOURCE_CODE` is
 
 The root `Dockerfile` and every `Dockerfile.workspace` follow the [pnpm Docker pattern](https://pnpm.io/cli/fetch):
 
-1. Copy only `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` and `patches/`, then run `pnpm fetch --ignore-scripts` and remove the `node_modules` it links. This layer only fills the pnpm store with every package in the lockfile, and is reused until one of those files changes. Lifecycle scripts are skipped here because some of them download binaries, which fails in hermetic Konflux builds.
+1. Copy only `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` and `patches/`, then run `pnpm fetch --ignore-scripts` and remove the `node_modules` it links. This layer only fills the pnpm store with every package in the lockfile, and is reused until one of those files changes. `pnpm fetch` also links `node_modules` and runs lifecycle scripts. The scripts are skipped here because some of them download binaries, which fails in hermetic Konflux builds. The linked `node_modules` is removed because `pnpm install` would otherwise treat the packages as installed and skip their scripts.
 2. Copy `package.json` files and source, then run `pnpm install --frozen-lockfile --offline`. This links packages from the store and runs their lifecycle scripts, so a source edit costs a few seconds instead of a full download.
 
 When you add a `COPY` to a workspace Dockerfile, put it after the `pnpm fetch` step unless it is a dependency input. `scripts/__tests__/container-build.test.js` enforces the order.
 
-The root `.dockerignore` also excludes files the image builds never read (`Dockerfile*`, `*.dockerignore`, `.tekton/`, `.claude/`, `dashboard-operator/`), so editing them doesn't invalidate the source layers. The operator image uses its own `dashboard-operator/Dockerfile.dockerignore`.
+The root `.dockerignore` also excludes files the image builds never read (`Dockerfile*`, `*.dockerignore`, `.tekton/`, `.claude/`), so editing them doesn't invalidate the source layers. `dashboard-operator/` stays in that shared context because the operator image builds from the repository root and not every builder reads `dashboard-operator/Dockerfile.dockerignore`. The root `Dockerfile.dockerignore` repeats `.dockerignore` and also excludes `dashboard-operator/` for the dashboard image.
 
 On GitHub, `pr-build-validation.yml` builds the PR images with `docker/build-push-action` and a `type=gha` layer cache, so later pushes to the same PR reuse these layers.
 
