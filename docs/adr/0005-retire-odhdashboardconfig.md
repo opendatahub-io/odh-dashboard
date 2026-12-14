@@ -193,12 +193,13 @@ In 3.7 GA the areas get their `SupportedArea` and are tested on and off with the
 
 `spec.modelRegistryOCIBaseImage` stays on the `Dashboard` CR. The dashboard-operator uses it to configure the model registry upload Job, which is deployment configuration, so it does not move and the copy does not touch it.
 
-**Branding (RHAISTRAT-3163).** In 3.7 GA the brand is stored in the ConfigMap `dashboard-brand-default`, which Core BFF reads and the Settings > Branding page writes. It has no owner reference. That ConfigMap is the interim home. In 3.8:
+**Branding (RHAISTRAT-3163) is not part of this resource.** The brand lives in the ConfigMap `dashboard-brand-default` in the applications namespace, which Core BFF reads and validates and the Settings > Branding page writes with the admin's own token ([branding design doc](https://github.com/opendatahub-io/odh-dashboard/pull/11070)). This is deliberate, and it stays that way after 3.8:
 
-- the text settings move into a typed `branding` block on the new resource, copied on upgrade by the same migration;
-- the logo files are too large for a spec, so they stay in a ConfigMap that the block references;
-- the brand rules and the Settings API keep their contracts, and only the reader and the writer change where they look;
-- branding follows the same lifecycle as every other setting (section 6).
+- A brand is mostly files (up to six logos and icons of 128 KiB each). They do not belong in a spec, and a free-form ConfigMap avoids CRD version conflicts if brands ever become per tenant.
+- The migration in section 7 does not copy or touch it.
+- If this resource ever needs to know about brands (for example, to say which brand a tenant uses), it references brand ConfigMaps by name and does not embed them.
+- **Lifecycle differs on purpose.** The brand ConfigMap has no owner reference and survives removal of the dashboard or the portal, so a reinstall serves the same brand. The settings in this resource are reset when the Dashboard CR is deleted (section 6). A brand is customer identity that outlives one install; the settings are configuration of that install. The 3.8 release notes state both behaviours.
+- Validation happens in Core BFF, when it reads the brand and when the page saves it, not in this resource's schema.
 
 ### 6. One mechanism for every distribution
 
@@ -211,7 +212,7 @@ Each distribution creates its `Dashboard` CR differently, but the configuration 
 - The per-distribution rules that live in code today (`applyXKSOverrides` in Core BFF, the lockouts copied in Fastify and Core BFF, the `isRHOAI` checks in the frontend) become one platform default set per distribution, applied by the dashboard-operator. The operator reads the distribution from the chart's distribution ConfigMap (`distribution.name`, or the platform-type annotation opendatahub-operator sets), as it does today for `status.distribution`. RHAI-135851 builds the resolved configuration; this record requires that the rules live in one place.
 - **Two layers.** A distribution is first a build: RHAII bundles only the packages it ships. Flags switch what is in the build. Each flag in the schema names its package; a flag whose package is not in the build is reported unavailable in status, not as an error.
 - Names in the new API do not depend on the distribution.
-- **MaaS Portal.** The resource exists whenever the `Dashboard` CR does, including when only the MaaS Portal is `Managed`. In 3.8 the portal keeps its bundled flags and reads nothing from the resource. Any setting it needs later, starting with branding, comes from the resource's status, with the same service-account read grant as Core BFF.
+- **MaaS Portal.** The resource exists whenever the `Dashboard` CR does, including when only the MaaS Portal is `Managed`. In 3.8 the portal keeps its bundled flags and reads nothing from the resource. Any setting it needs later comes from the resource's status, with the same service-account read grant as Core BFF. Branding is not one of them: the portal reads the brand ConfigMap directly (section 5).
 
 **Implementation per distribution:**
 
