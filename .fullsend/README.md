@@ -69,7 +69,7 @@ flowchart TD
 | [`scripts/stock/`](scripts/stock/README.md) | Byte-identical copy of the stock pre-script and the stock finding category enum, pinned by `SHA256SUMS`. The wrapper refuses to run when a file does not match. |
 | `scripts/fetch-jira-context.sh`, `scripts/fetch-coderabbit-context.sh`, `scripts/setup-coderabbit-cli.sh`, `scripts/fetch-pr-images.sh`, `scripts/fetch_pr_images.py` | Host adapters. They use credentials that must not reach the sandbox. |
 | [`scripts/coderabbit-memory.sh`](scripts/coderabbit-memory.sh) | Scopes CodeRabbit re-reviews to the commits since the head it last reviewed, and writes the checkpoint marker that records that head. |
-| [`scripts/ledger-changed-code.sh`](scripts/ledger-changed-code.sh) | Records earlier findings on code a push changed as `resolved_by_change` before the re-review starts; the changed code is reviewed again. |
+| [`scripts/ledger-changed-code.sh`](scripts/ledger-changed-code.sh) | Records earlier findings on lines a push changed as `resolved_by_change` before the re-review starts, and moves the rest to the new head. |
 | [`scripts/post-review.sh`](scripts/post-review.sh) | The single sticky comment, the policy-driven verdict, checks, product ask and signals. The stock result has no place for these. |
 | [`dimensions.json`](dimensions.json) | Host-side registry: labels, output kinds, finding categories and the adapter rows. It does not drive dispatch. |
 | [`rating-policy.json`](rating-policy.json) | Blocking severities, refuse-approve levels, confidence cap and product-ask floor. |
@@ -161,16 +161,20 @@ under the reviewer category the relay gave them (`dimension: coderabbit`). A
 CodeRabbit finding still in its own `coderabbit` category, because the relay
 dropped it or failed, is left out: the stock validator rejects that
 category.
-An open prior finding the review neither restated nor resolved stays open in
-the ledger, so the comment lists it under Findings, in "Still open from an
-earlier review", with its location and severity; a high or critical one
-keeps the review from approving.
+An open prior finding the review neither restated nor resolved stays open.
+Before the verdict is computed it joins the review's findings with its prior
+id and the note "Still open from an earlier review", so the verdict, counts,
+Status, TODO and outcome label include it, and a high or critical one blocks
+approval through the same policy as a new finding. A finding the challenger
+downgraded below the posting threshold stays in the ledger at its new
+severity. The agent's dispositions (`resolved_by_change`, `reclassified`)
+reach the ledger, so a finding the reviewer resolved stays closed.
 When a finding cannot be represented or a reviewer failed, the payload is a
 withheld sentinel and the next run is a first review. This needs
 the marker on the first line, which is where the host writes it.
 
-When CodeRabbit completed and every CodeRabbit finding is in the ledger, the
-second line is a `<!-- coderabbit-memory-v1:<base64> -->` checkpoint: the head
+When CodeRabbit completed, every CodeRabbit finding is in the ledger, and the
+ledger was not withheld, the second line is a `<!-- coderabbit-memory-v1:<base64> -->` checkpoint: the head
 CodeRabbit reviewed through, and no finding text. The next run reads it (see
 CodeRabbit below), and only from the line right after the review-findings-v2
 marker. It is not a
@@ -431,7 +435,8 @@ GitHub.
   at the commits pushed since its last review. Reviewing the whole branch on
   every run, the CLI sampled different issues each time, so every push
   reported older issues on untouched code as new. When the previous review's
-  checkpoint is usable (verified author, same head) and this head only adds
+  checkpoint is usable (verified author, same head, and a findings ledger the
+  stock pre-script accepted) and this head only adds
   commits to that head, the adapter passes that head as `--base`: the server
   reviews from the merge base, so only the new commits are reviewed. The
   earlier CodeRabbit findings are in the findings ledger, so the review
@@ -443,13 +448,18 @@ GitHub.
 - **Prior findings on changed code.**
   [`ledger-changed-code.sh`](scripts/ledger-changed-code.sh) runs after the
   stock pre-script validated the findings ledger. An open finding within
-  three lines of code the push changed, or in a file it removed or renamed,
-  is recorded as `resolved_by_change`; the changed code is reviewed again in
-  the same run, so a problem that is still there is raised again. Without
-  this the reviewer had to decide whether an old finding survived in code it
-  had not seen, and failed the review (`ambiguous-findings`) when it could
-  not tell. Only for a push that adds commits to the previously reviewed
-  head.
+  three lines of a line the push added or removed (context lines do not
+  count), or in a file it removed, is recorded as `resolved_by_change`; the
+  changed code is reviewed again in the same run, so a problem that is still
+  there is raised again. Without this the reviewer had to decide whether an
+  old finding survived in code it had not seen, and failed the review
+  (`ambiguous-findings`) when it could not tell. Every finding that stays open
+  moves to the new head: its line shifts by the lines added and removed above
+  it, and a renamed file's findings follow the new name. A finding in a file
+  GitHub has no patch for stays open without a line. Only a push that adds
+  commits to the previously reviewed head closes anything; after a rebase or
+  a failed compare, open findings lose their lines so a later push cannot
+  close them on a stale line.
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
   GitHub-hosted images referenced by the PR body and stages `pr-images.json`
   and `pr-images.tar.gz` for `test-impact-review`. PR issue comments are not

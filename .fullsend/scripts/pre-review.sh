@@ -427,6 +427,20 @@ fetch_pr_view() {
 # Everything after the stock script: PR image capture and the adapters. Each
 # step that must stop the review exits explicitly; this function does not rely
 # on errexit, which the shell suspends when a caller tests its status.
+# CodeRabbit's earlier findings live in the findings ledger. When the stock
+# script rejected that ledger (it empties PRIOR_REVIEW_FILE), they are gone, so
+# the checkpoint captured in main must not scope or skip this run's CodeRabbit
+# review. Usage: drop_coderabbit_checkpoint_without_ledger [run-dir]
+drop_coderabbit_checkpoint_without_ledger() {
+  local checkpoint="${1:-${_SCRIPT_DIR}/../.run}/coderabbit-prior.json"
+  [[ -e "${checkpoint}" ]] || return 0
+  if [[ -z "${PRIOR_REVIEW_FILE:-}" || ! -s "${PRIOR_REVIEW_FILE}" ]] \
+     || ! jq -e '(.findings | type) == "array"' "${PRIOR_REVIEW_FILE}" >/dev/null 2>&1; then
+    rm -f "${checkpoint}"
+    echo "CodeRabbit memory: the prior findings ledger was not accepted; full CodeRabbit review"
+  fi
+}
+
 run_host_adapters() {
   local pr_view image_log="" image_pid=""
 
@@ -467,6 +481,8 @@ run_host_adapters() {
   REPO="${REPO}" PR_HEAD_SHA="${PR_HEAD_SHA}" GH_TOKEN="${REVIEW_TOKEN}" \
     bash "${_SCRIPT_DIR}/ledger-changed-code.sh" close \
     || echo "::warning::Prior findings on changed code could not be matched; the reviewer answers every open finding"
+
+  drop_coderabbit_checkpoint_without_ledger
 
   # The head the previous review's CodeRabbit findings describe (captured in
   # main). With the same head, the adapter does not run the CLI again. When
@@ -627,6 +643,25 @@ run_self_test() {
   local fail=0 temp_dir root code
   pass() { echo "PASS $1"; }
   flunk() { echo "FAIL $1" >&2; fail=1; }
+
+  # --- CodeRabbit checkpoint without a findings ledger ---------------------
+  local cr_dir
+  cr_dir="$(mktemp -d)"
+  printf '%s' '{"version":1,"head_sha":"'"$(printf 'a%.0s' {1..40})"'","findings":[]}' > "${cr_dir}/coderabbit-prior.json"
+  printf '%s' '{"version":2,"findings":[]}' > "${cr_dir}/ledger.json"
+  PRIOR_REVIEW_FILE="${cr_dir}/ledger.json" drop_coderabbit_checkpoint_without_ledger "${cr_dir}" >/dev/null
+  if [[ -s "${cr_dir}/coderabbit-prior.json" ]]; then
+    : > "${cr_dir}/ledger.json"
+    PRIOR_REVIEW_FILE="${cr_dir}/ledger.json" drop_coderabbit_checkpoint_without_ledger "${cr_dir}" >/dev/null
+    if [[ -e "${cr_dir}/coderabbit-prior.json" ]]; then
+      flunk "the CodeRabbit checkpoint survived a findings ledger the stock script rejected"
+    else
+      pass "the CodeRabbit checkpoint is kept with an accepted ledger and dropped with a rejected one"
+    fi
+  else
+    flunk "the CodeRabbit checkpoint was dropped although the findings ledger was accepted"
+  fi
+  rm -rf "${cr_dir}"
 
   # --- The vendored stock script -------------------------------------------
   if verify_stock_files; then
