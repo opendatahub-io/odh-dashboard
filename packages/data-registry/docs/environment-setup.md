@@ -62,7 +62,8 @@ pnpm install
 
 Create `backend/.env` for the local dashboard backend. `OC_PROJECT` is the
 dashboard namespace (usually `redhat-ods-applications`), not the registry
-service namespace:
+service namespace. Replace the example value if the Dashboard is installed in
+another namespace:
 
 ```dotenv
 APP_ENV=development
