@@ -166,7 +166,9 @@ the stock validator rejects that category.
 An open prior finding keeps its prior severity and category, as in the stock
 post-script: only a `reclassified` answer with a rationale and evidence
 changes them. One reported again without its id takes back the id of the
-open prior finding at the same file, line and category.
+open prior finding at the same file, line and category, unless it is now
+more severe (it keeps its severity and gets a new id, and the earlier finding
+stays open) or the review justified or resolved that earlier finding.
 An open prior finding the review neither restated nor resolved stays open.
 Before the verdict is computed it joins the review's findings with its prior
 id and the note "Still open from an earlier review: <severity> <category> in

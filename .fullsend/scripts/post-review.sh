@@ -637,7 +637,7 @@ def prior_open_findings():
             and last.get(f["id"]) not in ("resolved_by_change", "dismissed_by_human")}
 
 
-def rematch_prior_ids(findings):
+def rematch_prior_ids(findings, reserved=()):
     """A finding reported again without its id (a full CodeRabbit review
     after a rebase) takes the id of the open prior finding at the same file,
     line and category, one to one, the match upstream uses without review
@@ -646,7 +646,10 @@ def rematch_prior_ids(findings):
     line, and never when the new report is more severe: carry would lock it
     to the earlier severity, and a different defect could stop blocking."""
     prior = prior_open_findings()
-    used = {f.get("id") for f in findings if FINDING_ID_RE.fullmatch(f.get("id") or "")}
+    # Reserved: ids this review justified or answered resolved_by_change. A
+    # justification applies only to its own finding, and a place match is no
+    # restatement that could undo a resolution.
+    used = {f.get("id") for f in findings if FINDING_ID_RE.fullmatch(f.get("id") or "")} | set(reserved)
     for f in findings:
         if FINDING_ID_RE.fullmatch(f.get("id") or "") or not isinstance(f.get("line"), int):
             continue
@@ -1111,7 +1114,9 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
                     and SEVERITIES.index(finding["severity"]) > SEVERITIES.index(threshold)):
                 out["findings"].append(dict(finding))
                 result_ids.add(fid)
-    rematch_prior_ids(out["findings"])
+    rematch_prior_ids(out["findings"], reserved=(
+        [f.get("id") for f, action, _ in (adjudicated or []) if action == "justified" and f.get("id")]
+        + [d["id"] for d in out.get("dispositions") or [] if d.get("status") == "resolved_by_change"]))
     if notes:
         out["inspected"] = {"could_not_verify": notes}
     if info_notes:
@@ -1932,10 +1937,16 @@ def apply_host_todos(result):
         append_todo(result, protected_path_todo(forced))
     return result
 
+CARRY_FAILED_NOTE = "Open findings from earlier reviews (they could not be added to this review)"
+
+
 def compute_action(result):
     existing = result.get("action")
     if existing == "failure":
         return "failure", "agent-failure"
+    # Host gate, whatever the policy: without the open earlier findings
+    # (fail_closed_without_carry) the verdict cannot approve.
+    carry_failed = CARRY_FAILED_NOTE in ((result.get("inspected") or {}).get("could_not_verify") or [])
     findings = result.get("findings") or []
     if any((f.get("category") or "") == "approach-rejected" for f in findings):
         return "reject", "approach-rejected"
@@ -1952,6 +1963,8 @@ def compute_action(result):
         return "comment", "low-confidence"
     if needs_human(result):
         return "comment", "needs-human"
+    if carry_failed:
+        return "comment", "carry-failed"
     return "approve", "no-blocking-findings"
 
 def compute_product_ask_overall(result):
@@ -3270,8 +3283,9 @@ prepare_summary_only_result() {
 # Usage: carry_open_prior_findings <result.json> <unfiltered-result.json>
 #
 # fail_closed_without_carry <result.json>: the result when that step failed.
-# Confidence drops to low, which the policy refuses to approve, and the reason
-# is listed with what this run could not verify.
+# Confidence drops to low, and the reason is listed with what this run could
+# not verify; compute_action never approves with that note
+# (CARRY_FAILED_NOTE), whatever the policy.
 fail_closed_without_carry() {
   jq '(if .action == "failure" then . else
         .confidence = {level: "low", why: (((.confidence.why // "") + " Open findings from earlier reviews could not be added to this review.") | ltrimstr(" "))}
@@ -6238,6 +6252,16 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   else
     echo "PASS a review whose open prior findings could not be added cannot approve"
   fi
+  # The same with a policy that lets low confidence approve: the host gate
+  # still refuses.
+  mkdir -p "${tmp}/lowok" && printf '%s' '{"confidence_refuse_approve": []}' > "${tmp}/lowok/rating-policy.json"
+  FULLSEND_CONFIG_DIR="${tmp}/lowok" transform_review_result "${tmp}/carry-fail-closed.json" > "${tmp}/carry-fail-lowok.json"
+  if jq -e '.action == "approve"' "${tmp}/carry-fail-lowok.json" >/dev/null; then
+    echo "FAIL carry: a policy accepting low confidence let a review without its open prior findings approve" >&2
+    fail=1
+  else
+    echo "PASS a review without its open prior findings cannot approve, whatever the policy"
+  fi
 
   # A ledger that is there but cannot be read is no first review: carry
   # fails, so the review cannot approve.
@@ -6333,6 +6357,16 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   # the same file, line and category, and a resolved answer for the justified
   # id does not close it.
   nf='{"severity":"high","category":"pattern-violation","file":"src/j.ts","line":5,"description":"A second, different problem here.","dimension":"correctness"}'
+  # When the agent leaves the justified finding out, the new one must not
+  # take its id by place and be dropped with it.
+  just_round just-reserve-alone "[${nf}]" "${jaudit}" "${jprior}"
+  if ! jq -e '[.findings[] | select(.description == "A second, different problem here.") | [.severity, (.id != "f_jjjjjjjjjjjjjjjj")]] == [["high", true]]' "${case_dir}/carried.json" >/dev/null; then
+    echo "FAIL justified prior: a new finding at its place took its id and was dropped with it" >&2
+    jq -c '[.findings[] | [.id, .severity, .description]]' "${case_dir}/carried.json" >&2
+    fail=1
+  else
+    echo "PASS a new finding at a justified finding's place keeps its own id and is shown"
+  fi
   just_round just-reserve "[${jf},${nf}]" "${jaudit}" "${jprior}"
   jq '.dispositions = [{id: "f_jjjjjjjjjjjjjjjj", status: "resolved_by_change", rationale: "r", evidence: "e"}]' "${case_dir}/normalized.json" > "${case_dir}/n2.json"
   (
@@ -6390,11 +6424,13 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
         # new id, and the earlier finding is carried at high.
         want_out='[.findings[] | [.id // null, .severity, (.carried // false)]] == [[null, "critical", false], ["f_rrrrrrrrrrrrrrrr", "high", true]]'
         want_ledger='([.findings[] | select(.id == "f_rrrrrrrrrrrrrrrr") | .severity] == ["high"]) and ([.findings[] | select(.severity == "critical")] | length == 1)' ;;
-      info-resolved)
-        # Hidden restatement: still reported, so the resolution is no answer,
-        # and the finding is carried at its earlier high.
-        want_out='.action == "request-changes" and ([.findings[] | [.id, .severity, (.carried // false)]] == [["f_rrrrrrrrrrrrrrrr", "high", true]])'
-        want_ledger='([.findings[] | .id] == ["f_rrrrrrrrrrrrrrrr"]) and ([.dispositions[]? | select(.status == "resolved_by_change")] == [])' ;;
+      *-resolved)
+        # The review resolved the earlier finding: a place match is no
+        # restatement, so the resolution stands and the new report is a new
+        # finding at its own severity, shown or hidden.
+        want_out='[.findings[] | [.id // null, .severity, (.carried // false)]] == (if "'"${sev}"'" == "info" then [] else [[null, "'"${sev}"'", false]] end)'
+        want_ledger='([.findings[] | select(.id != "f_rrrrrrrrrrrrrrrr") | .severity] == ["'"${sev}"'"])
+                     and ([.dispositions[] | select(.id == "f_rrrrrrrrrrrrrrrr") | .status] == ["resolved_by_change"])' ;;
       *)
         want_out='[.findings[] | [.id, .severity, (.carried // false)]] == [["f_rrrrrrrrrrrrrrrr", "high", false]]'
         want_ledger='([.findings[] | [.id, .severity]] == [["f_rrrrrrrrrrrrrrrr", "high"]]) and ([.dispositions[]? | select(.status == "resolved_by_change")] == [])' ;;
@@ -7124,7 +7160,12 @@ else
   # Without them the verdict could approve past an open high finding, so the
   # review cannot approve.
   echo "::warning::Open prior findings could not be added to this review; the findings ledger still carries them"
-  fail_closed_without_carry "${RESULT_FILE}" > "${CARRIED_RESULT}" && RESULT_FILE="${CARRIED_RESULT}"
+  if fail_closed_without_carry "${RESULT_FILE}" > "${CARRIED_RESULT}"; then
+    RESULT_FILE="${CARRIED_RESULT}"
+  else
+    echo "::error::The review result could not be marked as missing its open prior findings; not posting a verdict" >&2
+    exit 1
+  fi
 fi
 AGENT_ACTION=$(jq -r '.action // "omitted"' "${RESULT_FILE}")
 TRANSFORMED=$(mktemp)
