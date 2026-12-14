@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"sort"
 	"strings"
@@ -13,8 +14,12 @@ import (
 
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
+	authv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 type fakeNamespaceAccessClient struct {
@@ -339,5 +344,58 @@ func TestNamespaceAccessTimeoutLeavesHTTPWriteMargin(t *testing.T) {
 			"namespace access timeout %s must stay below the HTTP write timeout %s",
 			namespaceAccessTimeout, config.DefaultHTTPWriteTimeout,
 		)
+	}
+}
+
+func TestGetNamespacesWithAccessReportsInconclusiveReviewsAsFailures(t *testing.T) {
+	clientset := fake.NewSimpleClientset(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "alpha"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "beta"}},
+	)
+	clientset.PrependReactor("create", "selfsubjectaccessreviews", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		sar := action.(k8stesting.CreateAction).GetObject().(*authv1.SelfSubjectAccessReview)
+		// The cluster-admin probe uses wildcard attributes; report a conclusive non-admin result so
+		// the repository falls through to the per-namespace checks.
+		if sar.Spec.ResourceAttributes != nil && sar.Spec.ResourceAttributes.Verb == "*" {
+			return true, &authv1.SelfSubjectAccessReview{
+				Status: authv1.SubjectAccessReviewStatus{Allowed: false},
+			}, nil
+		}
+		return true, &authv1.SelfSubjectAccessReview{
+			Status: authv1.SubjectAccessReviewStatus{
+				Allowed:         false,
+				Denied:          false,
+				EvaluationError: "authorizer unavailable",
+			},
+		}, nil
+	})
+	client := &k8s.TokenKubernetesClient{
+		SharedClientLogic: k8s.SharedClientLogic{Client: clientset, Logger: slog.Default()},
+	}
+
+	result, failures, err := NewNamespaceRepository().GetNamespacesWithAccess(
+		context.Background(), client, &k8s.RequestIdentity{}, connectionChecks,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(result) != 0 {
+		t.Fatalf("expected no allowed namespaces, got %+v", result)
+	}
+	if len(failures) != 2 {
+		t.Fatalf("expected a failure per namespace, got %+v", failures)
+	}
+	names := []string{failures[0].Namespace, failures[1].Namespace}
+	sort.Strings(names)
+	if !reflect.DeepEqual(names, []string{"alpha", "beta"}) {
+		t.Fatalf("expected alpha and beta failures, got %v", names)
+	}
+	for _, failure := range failures {
+		if failure.Message != namespaceAccessCheckFailedMessage {
+			t.Fatalf("expected the public failure message, got %q", failure.Message)
+		}
+		if !strings.Contains(failure.Detail, "authorizer unavailable") {
+			t.Fatalf("expected the evaluation error in the detail, got %q", failure.Detail)
+		}
 	}
 }

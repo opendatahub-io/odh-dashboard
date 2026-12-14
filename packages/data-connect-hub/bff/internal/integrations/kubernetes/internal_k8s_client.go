@@ -29,7 +29,7 @@ func (kc *InternalKubernetesClient) CanAccessResource(ctx context.Context, ident
 	if err != nil {
 		return false, fmt.Errorf("failed to check resource access: %w", err)
 	}
-	return response.Status.Allowed, nil
+	return subjectAccessReviewResult(response.Status)
 }
 
 // newInternalKubernetesClient creates a Kubernetes client

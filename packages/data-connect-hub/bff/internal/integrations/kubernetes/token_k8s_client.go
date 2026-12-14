@@ -190,7 +190,7 @@ func (kc *TokenKubernetesClient) CanAccessResource(ctx context.Context, _ *Reque
 	if err != nil {
 		return false, fmt.Errorf("failed to check resource access: %w", err)
 	}
-	return response.Status.Allowed, nil
+	return subjectAccessReviewResult(response.Status)
 }
 
 // GetNamespaces returns namespaces accessible to the user.

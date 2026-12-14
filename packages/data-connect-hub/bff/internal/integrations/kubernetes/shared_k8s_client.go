@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	authv1 "k8s.io/api/authorization/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -24,6 +25,17 @@ type SharedClientLogic struct {
 // Service discovery helpers removed for minimal starter footprint.
 
 func (kc *SharedClientLogic) BearerToken() (string, error) { return kc.Token.Raw(), nil }
+
+// subjectAccessReviewResult converts an access-review status into a decision. A nonempty
+// EvaluationError means the authorizer could not reach a conclusion, so it must surface as an
+// error rather than a conclusive denial; callers then report the check as incomplete instead of
+// silently omitting the namespace.
+func subjectAccessReviewResult(status authv1.SubjectAccessReviewStatus) (bool, error) {
+	if status.EvaluationError != "" {
+		return false, fmt.Errorf("access review evaluation failed: %s", status.EvaluationError)
+	}
+	return status.Allowed, nil
+}
 
 func (kc *SharedClientLogic) GetGroups(ctx context.Context) ([]string, error) { return []string{}, nil }
 
