@@ -982,11 +982,11 @@ export const verifyAutoragResultsInteraction = (): void => {
   autoragResultsPage.findManageColumnsPresetToggle().click();
   autoragResultsPage.findManageColumnsPreset('Optimization metrics').click();
   autoragResultsPage.findManageColumnsSaveButton().click();
-  autoragResultsPage.isManageColumnsModalOpen().should('be.false');
+  autoragResultsPage.findVisibleManageColumnsModal().should('not.exist');
   autoragResultsPage.findManageColumnsButton().click();
   autoragResultsPage.findManageColumnsResetButton().click();
   autoragResultsPage.findManageColumnsSaveButton().click();
-  autoragResultsPage.isManageColumnsModalOpen().should('be.false');
+  autoragResultsPage.findVisibleManageColumnsModal().should('not.exist');
 
   cy.step('Show and hide pipeline step details');
   autoragResultsPage.findShowDetailsButtonIfPresent().then(($button) => {

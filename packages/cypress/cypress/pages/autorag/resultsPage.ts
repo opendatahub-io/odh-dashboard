@@ -40,11 +40,8 @@ class AutoragResultsPage {
     return cy.get('[data-testid="manage-columns-modal"], [role="dialog"]').first();
   }
 
-  isManageColumnsModalOpen() {
-    return cy.get('body').then(($body) => {
-      const $modal = $body.find('[data-testid="manage-columns-modal"]');
-      return $modal.length > 0 && $modal.closest('[aria-hidden="true"]').length === 0;
-    });
+  findVisibleManageColumnsModal() {
+    return cy.get('body').find('[data-testid="manage-columns-modal"]:visible');
   }
 
   findManageColumnsCancelButton() {
