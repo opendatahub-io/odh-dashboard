@@ -32,13 +32,15 @@ func (kc *TokenKubernetesClient) IsClusterAdmin(_ *RequestIdentity) (bool, error
 
 	// We cannot list ClusterRoleBindings here because this client is initialized with a user token,
 	// which typically does not have permissions to read cluster-scoped RBAC resources.
-	// Instead, we use a SelfSubjectAccessReview with wildcard '*' verb and resource,
-	// which safely asks the Kubernetes API server: "Can I do everything?"
-	// If the review returns allowed=true, it means the user has cluster-admin-equivalent permissions.
+	// Instead, we use a SelfSubjectAccessReview with wildcard '*' verb, resource, and group,
+	// which safely asks the Kubernetes API server: "Can I do everything in every group?"
+	// Omitting the group would only cover the core API group, so a user with wildcard core-group
+	// access would be misclassified as a cluster admin.
 	sar := &authv1.SelfSubjectAccessReview{
 		Spec: authv1.SelfSubjectAccessReviewSpec{
 			ResourceAttributes: &authv1.ResourceAttributes{
 				Verb:     "*",
+				Group:    "*",
 				Resource: "*",
 			},
 		},
