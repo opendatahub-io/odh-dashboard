@@ -49,9 +49,7 @@ RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit
 # Dependency layer: only the lockfile and workspace config, so source edits keep it cached
 COPY --chown=default:root pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY --chown=default:root patches ./patches/
-# pnpm fetch also links node_modules and runs lifecycle scripts. Skip the scripts (some
-# download binaries, which fails in hermetic builds) and drop node_modules, so that
-# pnpm install below links everything and runs the scripts exactly as before.
+# Skip lifecycle scripts here; pnpm install runs them (see docs/workspace-dockerfiles.md).
 RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
 
 # Workspace setup — root manifest + shared packages + module source
