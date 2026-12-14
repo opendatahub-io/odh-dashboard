@@ -25,9 +25,9 @@ type NamespaceAccessRequest struct {
 }
 
 type NamespaceAccessCheck struct {
-	Verb     string `json:"verb"`
-	Group    string `json:"group"`
-	Resource string `json:"resource"`
+	Verb     string  `json:"verb"`
+	Group    *string `json:"group"`
+	Resource string  `json:"resource"`
 }
 
 type NamespaceAccessFailure struct {
@@ -70,13 +70,18 @@ func toRepositoryAccessChecks(request NamespaceAccessRequest) ([]repositories.Na
 	seen := make(map[checkKey]struct{}, len(request.Checks))
 	for index, check := range request.Checks {
 		verb := strings.TrimSpace(check.Verb)
-		group := strings.TrimSpace(check.Group)
+		if check.Group == nil {
+			return nil, fmt.Errorf("checks[%d].group is required", index)
+		}
+		// The core API group is the empty string; allow it explicitly while still requiring the
+		// field to be present in the request.
+		group := strings.TrimSpace(*check.Group)
 		resource := strings.TrimSpace(check.Resource)
 		if _, ok := allowedNamespaceAccessVerbs[verb]; !ok {
 			return nil, fmt.Errorf("checks[%d].verb %q is not supported", index, check.Verb)
 		}
-		if group == "" || len(group) > 253 {
-			return nil, fmt.Errorf("checks[%d].group must be between 1 and 253 characters", index)
+		if len(group) > 253 {
+			return nil, fmt.Errorf("checks[%d].group must be at most 253 characters", index)
 		}
 		if resource == "" || len(resource) > 253 {
 			return nil, fmt.Errorf("checks[%d].resource must be between 1 and 253 characters", index)

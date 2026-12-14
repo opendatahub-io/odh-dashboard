@@ -528,8 +528,9 @@ components:
             - delete
         group:
           type: string
-          minLength: 1
           maxLength: 253
+          description: >-
+            API group to check. Use the empty string for the core API group (for example secrets).
         resource:
           type: string
           minLength: 1

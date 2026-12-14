@@ -94,6 +94,10 @@ func newNamespaceAccessApp(client k8s.KubernetesClientInterface) *App {
 
 const validNamespaceAccessBody = `{"checks":[{"verb":"create","group":"dataconnecthub.opendatahub.io","resource":"data-connections"}]}`
 
+func groupPtr(value string) *string {
+	return &value
+}
+
 func TestGetNamespacesWithAccessHandlerFiltersNamespaces(t *testing.T) {
 	client := &namespaceAccessTestClient{
 		namespaces: []corev1.Namespace{
@@ -176,8 +180,8 @@ func TestGetNamespacesWithAccessHandlerReturnsServerErrorWhenListingFails(t *tes
 
 func TestToRepositoryAccessChecks(t *testing.T) {
 	checks, err := toRepositoryAccessChecks(NamespaceAccessRequest{Checks: []NamespaceAccessCheck{
-		{Verb: " create ", Group: "dataconnecthub.opendatahub.io", Resource: "data-connections"},
-		{Verb: "get", Group: "dataconnecthub.opendatahub.io", Resource: "data-connection-types"},
+		{Verb: " create ", Group: groupPtr("dataconnecthub.opendatahub.io"), Resource: "data-connections"},
+		{Verb: "get", Group: groupPtr("dataconnecthub.opendatahub.io"), Resource: "data-connection-types"},
 	}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -189,10 +193,10 @@ func TestToRepositoryAccessChecks(t *testing.T) {
 
 func TestToRepositoryAccessChecksCollapsesOnlyExactDuplicates(t *testing.T) {
 	checks, err := toRepositoryAccessChecks(NamespaceAccessRequest{Checks: []NamespaceAccessCheck{
-		{Verb: "get", Group: "dataconnecthub.opendatahub.io", Resource: "data-connection-types"},
-		{Verb: "get", Group: "dataconnecthub.opendatahub.io", Resource: "data-connection-types"},
-		{Verb: "get", Group: "apps", Resource: "data-connection-types"},
-		{Verb: "get", Group: "dataconnecthub.opendatahub.io", Resource: "secrets"},
+		{Verb: "get", Group: groupPtr("dataconnecthub.opendatahub.io"), Resource: "data-connection-types"},
+		{Verb: "get", Group: groupPtr("dataconnecthub.opendatahub.io"), Resource: "data-connection-types"},
+		{Verb: "get", Group: groupPtr("apps"), Resource: "data-connection-types"},
+		{Verb: "get", Group: groupPtr("dataconnecthub.opendatahub.io"), Resource: "secrets"},
 	}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -205,18 +209,30 @@ func TestToRepositoryAccessChecksCollapsesOnlyExactDuplicates(t *testing.T) {
 	}
 }
 
+func TestToRepositoryAccessChecksAllowsExplicitEmptyGroup(t *testing.T) {
+	checks, err := toRepositoryAccessChecks(NamespaceAccessRequest{Checks: []NamespaceAccessCheck{
+		{Verb: "get", Group: groupPtr(""), Resource: "secrets"},
+	}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(checks) != 1 || checks[0].Group != "" || checks[0].Resource != "secrets" {
+		t.Fatalf("expected the core API group to be preserved, got %+v", checks)
+	}
+}
+
 func TestToRepositoryAccessChecksRejectsInvalidRequests(t *testing.T) {
 	testCases := map[string]NamespaceAccessRequest{
 		"no checks":       {},
 		"too many checks": {Checks: make([]NamespaceAccessCheck, maxNamespaceAccessChecks+1)},
 		"unsupported verb": {Checks: []NamespaceAccessCheck{
-			{Verb: "watch", Group: "dataconnecthub.opendatahub.io", Resource: "data-connections"},
+			{Verb: "watch", Group: groupPtr("dataconnecthub.opendatahub.io"), Resource: "data-connections"},
 		}},
 		"missing group": {Checks: []NamespaceAccessCheck{
 			{Verb: "get", Resource: "data-connections"},
 		}},
 		"missing resource": {Checks: []NamespaceAccessCheck{
-			{Verb: "get", Group: "dataconnecthub.opendatahub.io"},
+			{Verb: "get", Group: groupPtr("dataconnecthub.opendatahub.io")},
 		}},
 	}
 	for name, request := range testCases {
