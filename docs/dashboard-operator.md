@@ -257,7 +257,7 @@ The controller reads an optional `dashboard-operator-config` ConfigMap for inter
 
 | Key | Type | Default | Purpose |
 |-----|------|---------|---------|
-| `reconcileInterval` | duration | `0` (no periodic requeue) | Override default requeue interval (minimum 5s) |
+| `reconcileInterval` | duration | `0` (no periodic requeue) | Clamp supplied durations to 5s–1h. Malformed input uses 5m. Corrections emit a warning event on the ConfigMap. |
 
 A missing or malformed ConfigMap never blocks reconciliation.
 

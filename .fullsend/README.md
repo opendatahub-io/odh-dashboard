@@ -330,6 +330,12 @@ Gating stays per row: one `fail` sub-check requests changes and one
 rows pass. `not-applicable` rows never add TODO noise. The host labels every
 row from the registry; a persona never names a row. Single-check producers
 need no change: a row without `checks[]` is one check whose id is the row id.
+Both producers keep a pass to a short summary and reserve details for the gap
+and remedy of a `warning` or `fail`; the numeric budgets are in
+[`personas/test-impact-review.md`](personas/test-impact-review.md) (pass
+≤ ~200 chars, warning/fail ≤ ~500) and
+[`personas/pr-description-review.md`](personas/pr-description-review.md) (pass
+≤ ~120 chars, warning/fail ≤ ~250).
 
 A check producer that did not run leaves its declared rows unverified. A
 `check:*` adapter is a producer by output kind, not by adapter status: even a
@@ -410,9 +416,18 @@ GitHub.
   `Video 1`, ...) and its body order in `position`, so reviewers cite
   `[Image 1](source_url)` instead of a UUID; animated GIFs are kept and carry
   a frame count, and a recording is catalogued in the manifest's `videos`
-  list by container and declared size without being downloaded. Every
-  failure is a skip reason or a warning, never a failed review. The
-  limits are environment overrides read by
+  list by container and declared size without being downloaded. HTML comments
+  are stripped before extraction, so an invisible link cannot consume an image
+  or attempt slot: a single-line comment is always removed, and a multi-line
+  comment is removed when it starts in the left margin, which is what hides the
+  PR template's `<!-- Instructions ... -->` block. Fenced code is copied
+  verbatim and an opener that cannot be proven to be a comment is kept as text,
+  so a stray marker can never hide the screenshots after it. Skipped
+  attachments carry an `Attachment N` label and are reported in
+  one aggregated line per review, not once per image. Every failure is a skip
+  reason or a warning, never a failed review. The image-count cap is loose
+  (32) and the total-byte cap (24 MiB) is the real bound. The limits are
+  environment overrides read by
   [`fetch_pr_images.py`](scripts/fetch_pr_images.py): `REVIEW_PR_IMAGES_MAX`,
   `REVIEW_PR_IMAGE_MAX_BYTES`, `REVIEW_PR_IMAGES_MAX_BYTES`,
   `REVIEW_PR_IMAGE_MAX_DIMENSION`, `REVIEW_PR_IMAGE_MAX_PIXELS`,
