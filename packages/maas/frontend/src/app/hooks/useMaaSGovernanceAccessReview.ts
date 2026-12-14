@@ -8,7 +8,8 @@ import { DeploymentMode, ModularArchContext } from 'mod-arch-core';
  *
  * - Non-federated (standalone/kubeflow/xks): no host SelfSubjectAccessReview service;
  *   BFF owns auth. Allow mutations (BFF + operator enforce). Keeps UI usable
- *   without pretending to gate.
+ *   without pretending to gate. Only explicit non-federated modes allow; missing
+ *   or unrecognized deploymentMode denies.
  * - Federated: call k8s SSAR with failureMode: 'reject' so request errors and
  *   missing status.allowed deny rather than allow (host wrapper defaults to allow).
  *
@@ -25,7 +26,12 @@ export const useMaaSGovernanceAccessReview = (
   shouldRunCheck = true,
 ): [boolean, boolean] => {
   const modularArch = React.useContext(ModularArchContext);
-  const isFederated = modularArch?.config.deploymentMode === DeploymentMode.Federated;
+  const deploymentMode = modularArch?.config.deploymentMode;
+  const isFederated = deploymentMode === DeploymentMode.Federated;
+  const isKnownNonFederated =
+    deploymentMode === DeploymentMode.Standalone ||
+    deploymentMode === DeploymentMode.Kubeflow ||
+    deploymentMode === DeploymentMode.XKS;
 
   const {
     group = '',
@@ -57,8 +63,12 @@ export const useMaaSGovernanceAccessReview = (
       setResult(undefined);
       return undefined;
     }
-    if (!isFederated) {
+    if (isKnownNonFederated) {
       setResult({ key: requestKey, allowed: true });
+      return undefined;
+    }
+    if (!isFederated) {
+      setResult({ key: requestKey, allowed: false });
       return undefined;
     }
 
@@ -91,13 +101,16 @@ export const useMaaSGovernanceAccessReview = (
     return () => {
       active = false;
     };
-  }, [shouldRunCheck, isFederated, requestKey, attrs]);
+  }, [shouldRunCheck, isFederated, isKnownNonFederated, requestKey, attrs]);
 
   if (!shouldRunCheck) {
     return [false, false];
   }
-  if (!isFederated) {
+  if (isKnownNonFederated) {
     return [true, true];
+  }
+  if (!isFederated) {
+    return [false, true];
   }
   return result?.key === requestKey ? [result.allowed, true] : [false, false];
 };
