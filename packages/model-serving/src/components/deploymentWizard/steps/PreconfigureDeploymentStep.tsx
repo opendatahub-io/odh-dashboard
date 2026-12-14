@@ -12,25 +12,26 @@ import {
   Popover,
 } from '@patternfly/react-core';
 import { InfoCircleIcon, OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
-import { ProjectSelector } from '@odh-dashboard/ui-core';
+import { ProjectSelector, useWorkingProject } from '@odh-dashboard/ui-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ODH_PRODUCT_NAME } from '@odh-dashboard/ui-core/utilities';
 import { UseModelDeploymentWizardState } from '../useDeploymentWizard';
 import { ValidatedArgumentsSection } from '../fields/validatedConfigurations/ValidatedArgumentsSection';
 import { hasValidatedConfigurationOptions } from '../fields/validatedConfigurations/validatedConfigurationUtils';
 import { getDeployWizardNavState } from '../../../shared/tracking/deployWizardTracking';
+import { getProjectHelperText } from '../fields/ProjectSection';
 
 type PreconfigureDeploymentStepProps = {
   wizardState: UseModelDeploymentWizardState;
 };
 
 const projectHelp = `This is the ${ODH_PRODUCT_NAME} project where the model will be deployed.`;
-const projectHelperText = 'This is the current working project where the model will be deployed.';
 
 export const PreconfigureDeploymentStepContent: React.FC<PreconfigureDeploymentStepProps> = ({
   wizardState,
 }) => {
   const { initialProjectName, projectName, setProjectName } = wizardState.state.project;
+  const { activeProject } = useWorkingProject();
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
@@ -72,7 +73,7 @@ export const PreconfigureDeploymentStepContent: React.FC<PreconfigureDeploymentS
                     </Icon>
                   </FlexItem>
                   <FlexItem>
-                    <Content>{projectHelperText}</Content>
+                    <Content>{getProjectHelperText(projectName, activeProject?.name)}</Content>
                   </FlexItem>
                 </Flex>
               </HelperTextItem>

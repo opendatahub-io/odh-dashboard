@@ -101,6 +101,18 @@ describe('useExternalModelsNamespace', () => {
     });
   });
 
+  it('redirects a namespace-less UPS route to the active project', () => {
+    mockUseParams.mockReturnValue({ namespace: undefined });
+
+    const { result } = renderHook(() => useExternalModelsNamespace(), { wrapper });
+
+    expect(result.current).toMatchObject({
+      resolvedNamespace: 'ups-project',
+      shouldRedirect: true,
+      isRouteInvalid: false,
+    });
+  });
+
   it('marks an unknown UPS route project invalid', () => {
     mockUseParams.mockReturnValue({ namespace: 'missing-project' });
 
@@ -128,6 +140,20 @@ describe('useExternalModelsNamespace', () => {
     }).result;
     expect(noSelectionResult.current.noProjectSelected).toBe(true);
     expect(noSelectionResult.current.namespacesLoaded).toBe(false);
+  });
+
+  it('does not redirect while UPS has no selected project or is unavailable', () => {
+    setWorkingProjectState(
+      WorkingProjectStatusValue.NoProjectSelected,
+      [{ name: 'ups-project' }],
+      null,
+    );
+    const noSelectionResult = renderHook(() => useExternalModelsNamespace(), { wrapper }).result;
+    expect(noSelectionResult.current.shouldRedirect).toBe(false);
+
+    setWorkingProjectState(WorkingProjectStatusValue.ProjectSourceError, [], null);
+    const errorResult = renderHook(() => useExternalModelsNamespace(), { wrapper }).result;
+    expect(errorResult.current.shouldRedirect).toBe(false);
   });
 
   it('returns UPS project source errors', () => {

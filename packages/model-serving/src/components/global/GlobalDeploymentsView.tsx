@@ -25,6 +25,29 @@ type GlobalDeploymentsViewProps = {
   useSubTabPaths?: boolean;
 };
 
+export const shouldShowGlobalDeploymentsEmptyState = ({
+  isUnifiedProjectSelectorEnabled,
+  hasDeploymentErrors,
+  availableProjectsCount,
+  isLoading,
+  hasDeployments,
+  hasDeployMethods,
+}: {
+  isUnifiedProjectSelectorEnabled: boolean;
+  hasDeploymentErrors: boolean;
+  availableProjectsCount: number;
+  isLoading: boolean;
+  hasDeployments: boolean;
+  hasDeployMethods: boolean;
+}): boolean => {
+  const shouldSuppressEmptyStateForErrors = isUnifiedProjectSelectorEnabled && hasDeploymentErrors;
+
+  return (
+    !shouldSuppressEmptyStateForErrors &&
+    (availableProjectsCount === 0 || (!isLoading && !hasDeployments) || !hasDeployMethods)
+  );
+};
+
 const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   projects,
   projectsLoaded,
@@ -59,9 +82,14 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
     workingProjectStatus,
   );
   const hasDeploymentErrors = Boolean(deploymentsErrors?.length);
-  const isEmpty =
-    !hasDeploymentErrors &&
-    (availableProjects.length === 0 || (!isLoading && !hasDeployments) || !hasDeployMethods);
+  const isEmpty = shouldShowGlobalDeploymentsEmptyState({
+    isUnifiedProjectSelectorEnabled,
+    hasDeploymentErrors,
+    availableProjectsCount: availableProjects.length,
+    isLoading,
+    hasDeployments: Boolean(hasDeployments),
+    hasDeployMethods,
+  });
 
   const { projects: modelProjects } = React.useContext(ModelDeploymentsContext);
   const { namespace: modelNamespace } = useParams<{ namespace: string }>();
