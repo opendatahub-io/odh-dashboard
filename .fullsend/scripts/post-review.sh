@@ -249,7 +249,10 @@ def clean_dispositions(raw):
     """The agent's answers to prior finding ids, the last answer per id.
 
     The findings ledger (append_prior_findings_projection) reads them, so a
-    finding the reviewer resolved stays closed on the next review."""
+    finding the reviewer resolved stays closed on the next review. As in the
+    stock post-script, an answer that closes or reclassifies a finding needs
+    a non-empty rationale and evidence; without them the finding stays open.
+    Only id and status are kept: the ledger and the next review need no more."""
     if not isinstance(raw, list):
         return []
     by_id = {}
@@ -257,9 +260,12 @@ def clean_dispositions(raw):
         if not isinstance(entry, dict):
             continue
         fid, status = entry.get("id"), entry.get("status")
-        if isinstance(fid, str) and FINDING_ID_RE.fullmatch(fid) and status in AGENT_DISPOSITION_STATUSES:
-            by_id.pop(fid, None)
-            by_id[fid] = {"id": fid, "status": status}
+        if not (isinstance(fid, str) and FINDING_ID_RE.fullmatch(fid) and status in AGENT_DISPOSITION_STATUSES):
+            continue
+        if status != "open" and not (text(entry.get("rationale")) and text(entry.get("evidence"))):
+            status = "open"
+        by_id.pop(fid, None)
+        by_id[fid] = {"id": fid, "status": status}
     return list(by_id.values())
 
 
@@ -3323,10 +3329,17 @@ append_prior_findings_projection() {
           | ([ $pf[].id | select(IN($prior_closed_ids[]) | not) ]) as $prior_open_ids
           # The agent answers open prior ids. Only the host may record a human
           # dismissal, so the agent cannot close a finding that way.
+          # As in the stock post-script, an answer the findings contradict
+          # leaves the finding open: resolved while this review still reports
+          # its id, or reclassified with no finding carrying its id.
+          | ([ ($unfiltered[0].findings // [])[] | .id | select(valid_id) ]) as $reported_ids
           | (reduce ((.dispositions // [])[]
                 | select(type == "object" and (.id | valid_id) and IN(.id; $prior_open_ids[])
                          and (.status | IN("open", "resolved_by_change", "reclassified"))))
-               as $d ({}; .[$d.id] = {id: $d.id, status: $d.status}) | [.[]]) as $answered
+               as $d ({}; .[$d.id] = {id: $d.id, status:
+                   (if $d.status == "resolved_by_change" and IN($d.id; $reported_ids[]) then "open"
+                    elif $d.status == "reclassified" and (IN($d.id; $reported_ids[]) | not) then "open"
+                    else $d.status end)}) | [.[]]) as $answered
           | ([ $answered[] | select(.status | closed_status) | .id ]) as $newly_closed_ids
           # Current findings keep a copied open prior id; any other id is minted.
           | (reduce $dimension_findings[] as $f ({out: [], seen: [], i: 0};
@@ -5923,10 +5936,18 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   # the agent's dispositions, carry adds the open prior finding before the
   # verdict, transform counts it, and the ledger keeps the resolved one closed.
   norm_setup ledger
-  jq '.dispositions = [{"id":"f_bbbbbbbbbbbbbbbb","status":"resolved_by_change"},{"id":"bad","status":"open"},
-                       {"id":"f_dddddddddddddddd","status":"dismissed_by_human"}]' \
+  # f_bbb resolved with support; f_ddd dismissed (only the host may); f_eee
+  # resolved with no evidence; f_fff reclassified with no finding; f_ggg
+  # resolved while this review still reports it.
+  jq '.dispositions = [{"id":"f_bbbbbbbbbbbbbbbb","status":"resolved_by_change","rationale":"The null check was added.","evidence":"src/b.ts:8 now guards the value."},
+                       {"id":"bad","status":"open"},
+                       {"id":"f_dddddddddddddddd","status":"dismissed_by_human","rationale":"r","evidence":"e"},
+                       {"id":"f_eeeeeeeeeeeeeeee","status":"resolved_by_change"},
+                       {"id":"f_ffffffffffffffff","status":"reclassified","rationale":"r","evidence":"e"},
+                       {"id":"f_gggggggggggggggg","status":"resolved_by_change","rationale":"r","evidence":"e"}]
+      | .findings = [{"severity":"high","category":"edge-case","file":"src/g.ts","line":3,"description":"Still unguarded.","id":"f_gggggggggggggggg","dimension":"correctness"}]' \
     "${case_dir}/output/agent-result.json" > "${case_dir}/agent.tmp" && mv "${case_dir}/agent.tmp" "${case_dir}/output/agent-result.json"
-  printf '%s' '{"version":2,"findings":[{"severity":"high","category":"logic-error","file":"src/a.ts","line":4,"id":"f_aaaaaaaaaaaaaaaa","actionable":true,"dimension":"correctness"},{"severity":"high","category":"edge-case","file":"src/b.ts","line":8,"id":"f_bbbbbbbbbbbbbbbb","actionable":true,"dimension":"correctness"},{"severity":"high","category":"edge-case","file":"src/d.ts","line":2,"id":"f_dddddddddddddddd","actionable":true,"dimension":"correctness"}]}' \
+  printf '%s' '{"version":2,"findings":[{"severity":"high","category":"logic-error","file":"src/a.ts","line":4,"id":"f_aaaaaaaaaaaaaaaa","actionable":true,"dimension":"correctness"},{"severity":"high","category":"edge-case","file":"src/b.ts","line":8,"id":"f_bbbbbbbbbbbbbbbb","actionable":true,"dimension":"correctness"},{"severity":"high","category":"edge-case","file":"src/d.ts","line":2,"id":"f_dddddddddddddddd","actionable":true,"dimension":"correctness"},{"severity":"low","category":"edge-case","file":"src/e.ts","line":5,"id":"f_eeeeeeeeeeeeeeee","dimension":"correctness"},{"severity":"low","category":"edge-case","file":"src/f.ts","line":6,"id":"f_ffffffffffffffff","dimension":"correctness"},{"severity":"high","category":"edge-case","file":"src/g.ts","line":3,"id":"f_gggggggggggggggg","dimension":"correctness"}]}' \
     > "${case_dir}/prior.json"
   (
     export FULLSEND_CONFIG_DIR="${case_dir}/config" PRIOR_REVIEW_FILE="${case_dir}/prior.json"
@@ -5936,15 +5957,18 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     carry_open_prior_findings normalized.json normalized.json > carried.json
     transform_review_result carried.json > out.json
     append_prior_findings_projection out.json normalized.json > projected.json
-    # The same review with nothing carried approves.
+    # The same review with nothing carried or reported approves.
     jq '.findings = []' prior.json > prior-none.json
-    PRIOR_REVIEW_FILE=prior-none.json carry_open_prior_findings normalized.json normalized.json > carried-none.json
+    jq '.findings = []' normalized.json > normalized-none.json
+    PRIOR_REVIEW_FILE=prior-none.json carry_open_prior_findings normalized-none.json normalized-none.json > carried-none.json
     transform_review_result carried-none.json > out-none.json
   )
   out="${case_dir}/out.json"
   body=$(jq -r '.body // ""' "${out}")
-  if ! jq -e '.dispositions == [{"id":"f_bbbbbbbbbbbbbbbb","status":"resolved_by_change"}]' "${case_dir}/normalized.json" >/dev/null; then
-    echo "FAIL normalize ledger: the agent's valid dispositions did not survive normalization" >&2
+  if ! jq -e '.dispositions == [{"id":"f_bbbbbbbbbbbbbbbb","status":"resolved_by_change"},{"id":"f_eeeeeeeeeeeeeeee","status":"open"},
+                                 {"id":"f_ffffffffffffffff","status":"reclassified"},{"id":"f_gggggggggggggggg","status":"resolved_by_change"}]' \
+         "${case_dir}/normalized.json" >/dev/null; then
+    echo "FAIL normalize ledger: dispositions did not survive normalization, or one without rationale and evidence was not reopened" >&2
     fail=1
   elif ! sticky_input_valid "${case_dir}/normalized.json" || ! sticky_input_valid "${case_dir}/carried.json"; then
     echo "FAIL normalize ledger: the sticky input with dispositions or carried findings is not schema-valid" >&2
@@ -5953,9 +5977,9 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     echo "FAIL normalize ledger: the fixture does not approve without carried findings" >&2
     fail=1
   elif ! jq -e '.action == "request-changes"
-                and ([.findings[] | select(.carried) | .id] == ["f_aaaaaaaaaaaaaaaa", "f_dddddddddddddddd"])' "${out}" >/dev/null \
+                and ([.findings[] | select(.carried) | .id] == ["f_aaaaaaaaaaaaaaaa", "f_dddddddddddddddd", "f_eeeeeeeeeeeeeeee", "f_ffffffffffffffff"])' "${out}" >/dev/null \
        || grep -q 'Looks good' <<<"${body}" \
-       || ! grep -qE '^### High \(2\)$' <<<"${body}" \
+       || ! grep -qE '^### High \(3\)$' <<<"${body}" \
        || ! grep -qF 'Still open from an earlier review' <<<"${body}"; then
     echo "FAIL normalize ledger: carried high findings did not set the verdict, counts and body" >&2
     fail=1
@@ -5963,13 +5987,15 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
           | jq -e '([.findings[] | select(.id == "f_bbbbbbbbbbbbbbbb")] | length == 1)
                    and ([.dispositions[] | select(.id == "f_bbbbbbbbbbbbbbbb") | .status] == ["resolved_by_change"])
                    and ([.dispositions[]? | select(.status == "dismissed_by_human")] == [])
+                   and ([.dispositions[] | select(.id | IN("f_eeeeeeeeeeeeeeee", "f_ffffffffffffffff", "f_gggggggggggggggg")) | .status] | all(. == "open"))
+                   and ([.findings[] | select(.id | IN("f_eeeeeeeeeeeeeeee", "f_ffffffffffffffff", "f_gggggggggggggggg"))] | length == 3)
                    and ([.findings[] | .id] | index("f_aaaaaaaaaaaaaaaa") != null)
                    and .action == "request-changes"' >/dev/null; then
     echo "FAIL normalize ledger: the ledger did not keep the resolved finding closed and the carried ones open" >&2
     _projection_of "${case_dir}/projected.json" >&2
     fail=1
   else
-    echo "PASS normalize ledger: dispositions survive, carried high findings set the verdict and counts, resolved stays closed"
+    echo "PASS normalize ledger: supported dispositions survive, carried high findings set the verdict and counts, resolved stays closed, unsupported or contradicted answers stay open"
   fi
 
   # Each side file missing, then malformed.
