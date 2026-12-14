@@ -72,10 +72,6 @@ func TestParseStoredAccepts(t *testing.T) {
 		s := parse(t, map[string]string{KeyProductName: "Acme", KeyPortalName: "   "}, nil)
 		assert.Empty(t, s.PortalName)
 	})
-	t.Run("a file may be stored as text under data", func(t *testing.T) {
-		s := parse(t, map[string]string{KeyProductName: "Acme", "favicon.ico": string(icoFile(0))}, nil)
-		assert.Equal(t, icoFile(0), s.files["favicon"].data)
-	})
 	t.Run("a dark logo alone is accepted for the dashboard pair", func(t *testing.T) {
 		parse(t, map[string]string{KeyProductName: "Acme"}, map[string][]byte{"logo-dark.png": pngFile(0)})
 	})
@@ -127,6 +123,27 @@ func TestParseStoredRefuses(t *testing.T) {
 			data:       map[string]string{KeyProductName: "Acme", "portal-favicon.ico": string(icoFile(0))},
 			binaryData: map[string][]byte{"portal-favicon.png": pngFile(0)},
 			want:       `portalFavicon: there are two files, "portal-favicon.png" and "portal-favicon.ico"; keep one`,
+		},
+		{
+			rule: "a PNG file under data is refused",
+			data: map[string]string{KeyProductName: "Acme", "logo-light.png": string(pngFile(0))},
+			want: "logoLight: must be under binaryData, not data",
+		},
+		{
+			rule: "an ICO file under data is refused",
+			data: map[string]string{KeyProductName: "Acme", "favicon.ico": string(icoFile(0))},
+			want: "favicon: must be under binaryData, not data",
+		},
+		{
+			rule: "a file under data is refused before the product name is checked",
+			data: map[string]string{"portal-favicon.ico": string(icoFile(0))},
+			want: "portalFavicon: must be under binaryData, not data",
+		},
+		{
+			rule:       "a key under both data and binaryData is two files",
+			data:       map[string]string{KeyProductName: "Acme", "logo-dark.png": string(pngFile(0))},
+			binaryData: map[string][]byte{"logo-dark.png": pngFile(0)},
+			want:       `logoDark: there are two files, "logo-dark.png" and "logo-dark.png"; keep one`,
 		},
 		{
 			rule:       "the product name is required in any non-empty brand",

@@ -52,6 +52,11 @@ var contentTypes = map[string]string{
 	".ico": "image/x-icon",
 }
 
+// textFileTypes are the file types that may also be stored as text under data. PNG and ICO are binary and
+// belong under binaryData: data holds UTF-8 text, so their bytes can be changed there. None is allowed yet;
+// a text type such as SVG is allowed by adding it here.
+var textFileTypes = map[string]bool{}
+
 // SlotByFormName looks up the slot whose settings API name equals name.
 func SlotByFormName(name string) (Slot, bool) {
 	for _, s := range slots {
