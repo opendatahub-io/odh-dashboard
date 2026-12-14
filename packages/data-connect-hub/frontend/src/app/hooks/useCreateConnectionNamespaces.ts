@@ -27,6 +27,8 @@ export const useCreateConnectionNamespaces = (
     [fetchEnabled],
   );
 
-  const [result, loaded, error] = useFetchState<NamespacesWithAccess>(callback, EMPTY_RESULT);
+  const [result, loaded, error] = useFetchState<NamespacesWithAccess>(callback, EMPTY_RESULT, {
+    initialPromisePurity: true,
+  });
   return [result.namespaces, loaded, error, result.failedChecks];
 };

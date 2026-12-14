@@ -56,6 +56,32 @@ describe('useCreateConnectionNamespaces', () => {
     expect(result.current[3]).toEqual([]);
   });
 
+  it('reports not loaded while the enabled access request is pending', async () => {
+    let resolveRequest: ((value: unknown) => void) | undefined;
+    requestNamespaces.mockReturnValue(
+      new Promise((resolve) => {
+        resolveRequest = resolve;
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) => useCreateConnectionNamespaces(enabled),
+      { initialProps: { enabled: false } },
+    );
+
+    await waitFor(() => expect(result.current[1]).toBe(true));
+    expect(result.current[0]).toEqual([]);
+
+    rerender({ enabled: true });
+
+    await waitFor(() => expect(result.current[1]).toBe(false));
+    expect(result.current[0]).toEqual([]);
+
+    resolveRequest?.({ namespaces, failedChecks: [] });
+    await waitFor(() => expect(result.current[1]).toBe(true));
+    expect(result.current[0]).toEqual(namespaces);
+  });
+
   it('does not request namespaces when disabled', async () => {
     const { result } = renderHook(() => useCreateConnectionNamespaces(false));
 
