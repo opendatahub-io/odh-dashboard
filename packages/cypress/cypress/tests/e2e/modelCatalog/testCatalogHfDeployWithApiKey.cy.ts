@@ -16,7 +16,7 @@ import { verifyModelCatalogBackend } from '../../../utils/oc_commands/modelCatal
 import { cleanupLLMInferenceService } from '../../../utils/oc_commands/modelServing';
 import { verifyHfTokenServiceAccountWiring } from '../../../utils/oc_commands/hfTokenServiceAccount';
 import { ensureAdminOcSession } from '../../../utils/oc_commands/baseCommands';
-import { deleteOpenShiftProjectBestEffort } from '../../../utils/oc_commands/project';
+import { deleteOpenShiftProject } from '../../../utils/oc_commands/project';
 import { createCleanProject } from '../../../utils/projectChecker';
 import { retryableBefore } from '../../../utils/retryableHooks';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
@@ -66,7 +66,7 @@ describe('Verify HF private deploy uses ServiceAccount and Secret', () => {
       cleanupLLMInferenceService(deploymentResourceName, projectName);
     }
     if (projectName) {
-      deleteOpenShiftProjectBestEffort(projectName);
+      deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true });
     }
   });
 
