@@ -700,6 +700,12 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
         usable, kept_count = review.get("usable_findings"), review.get("kept_findings")
         if isinstance(usable, int) and isinstance(kept_count, int) and usable > kept_count:
             info_notes.append(f"{row_label(row)} reported {usable} findings; the {kept_count} most severe were reviewed.")
+            entry["reason"] = "incomplete-review"
+        unreviewed = review.get("unreviewed_files")
+        if isinstance(unreviewed, int) and not isinstance(unreviewed, bool) and unreviewed > 0:
+            # coderabbit-memory.sh records no checkpoint for a partial review,
+            # so the next run reviews these files again.
+            entry["reason"] = "incomplete-review"
 
     # Challenger audit.
     audit, audit_present = side_file("challenger")
@@ -1041,6 +1047,18 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
             info_notes.append(
                 f"{hidden} finding{'s' if hidden != 1 else ''} the challenger kept "
                 f"{'are' if hidden != 1 else 'is'} below the `{threshold}` posting threshold and not shown.")
+        # An earlier finding (prior id) the challenger kept or downgraded below
+        # the threshold, that the agent then left out: put it back at its
+        # adjudicated severity. The severity filter hides it again, and the
+        # ledger records it as restated at that severity, instead of carrying
+        # it at the old one (carry_open_prior_findings).
+        result_ids = {f.get("id") for f in out["findings"] if f.get("id")}
+        for finding, action, _ in adjudicated:
+            fid = finding.get("id")
+            if (fid and fid not in result_ids and action in ("kept", "downgraded", "merged-survivor")
+                    and SEVERITIES.index(finding["severity"]) > SEVERITIES.index(threshold)):
+                out["findings"].append(dict(finding))
+                result_ids.add(fid)
     if notes:
         out["inspected"] = {"could_not_verify": notes}
     if info_notes:
@@ -3183,7 +3201,7 @@ prepare_summary_only_result() {
 # on any finding of the unfiltered result: one the challenger downgraded below
 # the posting threshold keeps its new severity in the ledger and is not
 # carried at the old one. The agent's dispositions close a finding it resolved;
-# the host's (ledger-changed-code.sh, human dismissals) are on the prior ledger.
+# the host's (human dismissals) are on the prior ledger.
 #
 # Usage: carry_open_prior_findings <result.json> <unfiltered-result.json>
 carry_open_prior_findings() {
@@ -5998,6 +6016,43 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     echo "PASS normalize ledger: supported dispositions survive, carried high findings set the verdict and counts, resolved stays closed, unsupported or contradicted answers stay open"
   fi
 
+  # A prior finding the challenger downgraded to info, that the agent then
+  # left out of its result: normalize puts it back from the audit, so the
+  # ledger holds it at info and carry does not bring it back at high.
+  norm_setup ledger-audit
+  hf='{"severity":"high","category":"edge-case","file":"src/h.ts","line":7,"description":"The value can be empty.","id":"f_hhhhhhhhhhhhhhhh","dimension":"correctness"}'
+  jq '.dispositions = [{"id":"f_hhhhhhhhhhhhhhhh","status":"reclassified","rationale":"Only reachable in tests.","evidence":"src/h.ts:7 is called only from h.test.ts."}]
+      | del(.findings)' "${case_dir}/output/agent-result.json" > "${case_dir}/agent.tmp" && mv "${case_dir}/agent.tmp" "${case_dir}/output/agent-result.json"
+  jq -n --argjson h "${hf}" '{as_raised: [$h], adjudicated: [$h + {severity: "info", challenger_action: "downgraded",
+      challenger_reason: "Only reachable in tests.", original_identity: {category: "edge-case", file: "src/h.ts", line: 7}}]}' \
+    > "${case_dir}/output/odh/challenger.json"
+  printf '%s' '{"version":2,"findings":[{"severity":"high","category":"edge-case","file":"src/h.ts","line":7,"id":"f_hhhhhhhhhhhhhhhh","actionable":true,"dimension":"correctness"}]}' > "${case_dir}/prior.json"
+  (
+    export FULLSEND_CONFIG_DIR="${case_dir}/config" PRIOR_REVIEW_FILE="${case_dir}/prior.json"
+    unset FULLSEND_PERSONAS_FILE
+    cd "${case_dir}"
+    normalize_stock_result output/agent-result.json output/odh "$(find_personas_file output/agent-result.json)" output/../transcripts > normalized.json
+    carry_open_prior_findings normalized.json normalized.json > carried.json
+    transform_review_result carried.json > out.json
+    append_prior_findings_projection out.json normalized.json > projected.json
+  )
+  if ! jq -e '[.findings[] | select(.id == "f_hhhhhhhhhhhhhhhh") | .severity] == ["info"]' "${case_dir}/normalized.json" >/dev/null; then
+    echo "FAIL ledger audit: the downgraded prior finding was not recovered from the challenger audit" >&2
+    jq -c '.findings' "${case_dir}/normalized.json" >&2
+    fail=1
+  elif jq -e '[.findings[] | select(.carried)] != []' "${case_dir}/carried.json" >/dev/null; then
+    echo "FAIL ledger audit: the downgraded prior finding was carried at its old severity" >&2
+    fail=1
+  elif ! _projection_of "${case_dir}/projected.json" \
+          | jq -e '[.findings[] | select(.id == "f_hhhhhhhhhhhhhhhh") | .severity] == ["info"]
+                   and ([.dispositions[] | select(.id == "f_hhhhhhhhhhhhhhhh") | .status] == ["reclassified"])' >/dev/null; then
+    echo "FAIL ledger audit: the ledger did not record the downgrade at info" >&2
+    _projection_of "${case_dir}/projected.json" >&2
+    fail=1
+  else
+    echo "PASS ledger audit: a downgrade the agent left out is recovered from the audit and kept at its new severity"
+  fi
+
   # Each side file missing, then malformed.
   local variant
   for variant in missing malformed; do
@@ -6437,7 +6492,8 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     '(.inspected.summary | contains("CodeRabbit reported 53 findings; the 50 most severe were reviewed.")
        and contains("1 finding the challenger kept is below the `low` posting threshold and not shown."))
      and ((.inspected.could_not_verify // []) | all(contains("53 findings") | not))
-     and .producers.challenger.kept == 2' \
+     and .producers.challenger.kept == 2
+     and ([.producers.adapters[] | select(.id == "coderabbit") | [.status, .reason]] == [["ok", "incomplete-review"]])' \
     '^CodeRabbit reported 53 findings; the 50 most severe were reviewed\. 1 finding the challenger kept'
 
   # Findings the stock orchestrator never hands the challenger do not make an

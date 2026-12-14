@@ -69,7 +69,7 @@ flowchart TD
 | [`scripts/stock/`](scripts/stock/README.md) | Byte-identical copy of the stock pre-script and the stock finding category enum, pinned by `SHA256SUMS`. The wrapper refuses to run when a file does not match. |
 | `scripts/fetch-jira-context.sh`, `scripts/fetch-coderabbit-context.sh`, `scripts/setup-coderabbit-cli.sh`, `scripts/fetch-pr-images.sh`, `scripts/fetch_pr_images.py` | Host adapters. They use credentials that must not reach the sandbox. |
 | [`scripts/coderabbit-memory.sh`](scripts/coderabbit-memory.sh) | Scopes CodeRabbit re-reviews to the commits since the head it last reviewed, and writes the checkpoint marker that records that head. |
-| [`scripts/ledger-changed-code.sh`](scripts/ledger-changed-code.sh) | Records earlier findings on lines a push changed as `resolved_by_change` before the re-review starts, and moves the rest to the new head. |
+| [`scripts/ledger-changed-code.sh`](scripts/ledger-changed-code.sh) | Moves earlier findings to the new head before the re-review starts (shifted lines, renamed files); a finding on code the push changed stays open with no line. Never closes a finding. |
 | [`scripts/post-review.sh`](scripts/post-review.sh) | The single sticky comment, the policy-driven verdict, checks, product ask and signals. The stock result has no place for these. |
 | [`dimensions.json`](dimensions.json) | Host-side registry: labels, output kinds, finding categories and the adapter rows. It does not drive dispatch. |
 | [`rating-policy.json`](rating-policy.json) | Blocking severities, refuse-approve levels, confidence cap and product-ask floor. |
@@ -447,19 +447,16 @@ GitHub.
   `review.scope_base` records the base of a scoped run.
 - **Prior findings on changed code.**
   [`ledger-changed-code.sh`](scripts/ledger-changed-code.sh) runs after the
-  stock pre-script validated the findings ledger. An open finding within
-  three lines of a line the push added or removed (context lines do not
-  count), or in a file it removed, is recorded as `resolved_by_change`; the
-  changed code is reviewed again in the same run, so a problem that is still
-  there is raised again. Without this the reviewer had to decide whether an
-  old finding survived in code it had not seen, and failed the review
-  (`ambiguous-findings`) when it could not tell. Every finding that stays open
-  moves to the new head: its line shifts by the lines added and removed above
-  it, and a renamed file's findings follow the new name. A finding in a file
-  GitHub has no patch for stays open without a line. Only a push that adds
-  commits to the previously reviewed head closes anything; after a rebase or
-  a failed compare, open findings lose their lines so a later push cannot
-  close them on a stale line.
+  stock pre-script validated the findings ledger and moves each open finding
+  to the new head, the job upstream's inline threads do (reviews here are
+  summary-only). Its line shifts by the lines added and removed above it, and
+  a renamed file's findings follow the new name. A finding within three lines
+  of a line the push added or removed (context lines do not count), in a file
+  it removed, or in a file GitHub has no patch for, stays open and loses its
+  line, as upstream's finding does when its thread goes outdated: the
+  reviewer reads the new code and answers it. The script never closes a
+  finding, because a nearby edit is no proof the problem is gone. After a
+  rebase or a failed compare, open findings lose their lines.
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
   GitHub-hosted images referenced by the PR body and stages `pr-images.json`
   and `pr-images.tar.gz` for `test-impact-review`. PR issue comments are not

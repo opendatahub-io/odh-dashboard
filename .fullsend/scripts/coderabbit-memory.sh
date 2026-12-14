@@ -173,9 +173,11 @@ marker() {
   payload="$(jq -c '
     # Only when every CodeRabbit finding this review posts is in the ledger:
     # one still in the adapter category (the relay dropped it or failed) is
-    # not, so the next CodeRabbit run reviews the whole branch again.
+    # not, so the next CodeRabbit run reviews the whole branch again. Nor
+    # after a partial review (files CodeRabbit did not review, or findings
+    # cut to the most severe): post-review.sh marks it incomplete-review.
     if (.head_sha | type == "string" and test("^[0-9a-f]{40}$"))
-       and any(.producers.adapters[]?; .id == "coderabbit" and .status == "ok")
+       and any(.producers.adapters[]?; .id == "coderabbit" and .status == "ok" and .reason != "incomplete-review")
        and all(.findings[]?; .category != "coderabbit")
     then {version: 1, head_sha, findings: []} else empty end' "${result}" 2>/dev/null)" || return 0
   [[ -n "${payload}" ]] || return 0
@@ -219,6 +221,9 @@ run_self_test() {
   jq '.producers.adapters[0].status = "error"' "${t}/result.json" > "${t}/result-err.json"
   [[ -z "$(marker "${t}/result-err.json")" ]] && ok "no marker when CodeRabbit did not complete" \
     || no "no marker when CodeRabbit did not complete"
+  jq '.producers.adapters[0].reason = "incomplete-review"' "${t}/result.json" > "${t}/result-partial.json"
+  [[ -z "$(marker "${t}/result-partial.json")" ]] && ok "no marker after a partial CodeRabbit review" \
+    || no "no marker after a partial CodeRabbit review"
 
   # capture: verified provenance, exactly one marker in the current section,
   # and the head the runner says the prior review evaluated.

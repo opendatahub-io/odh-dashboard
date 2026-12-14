@@ -271,6 +271,10 @@ may leave an id without one of those, or the whole review fails.
   ledger keeps a row that says why. In the side file, record it as
   `downgraded` with that reason, also when a Justifications claim made it
   so.
+- **Already `info`:** a downgrade must lower the severity, and nothing is
+  below `info`. Return it `kept`, unchanged, with the reason in
+  `challenger_reason`, and record it as `kept` with that reason in the side
+  file. It is already below the posting threshold.
 - **Never absorb it.** When an id-bearing finding duplicates another
   finding, it is the survivor of the merge. Do not merge two id-bearing
   findings into each other: keep both.
