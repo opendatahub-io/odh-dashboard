@@ -188,7 +188,7 @@ func (r *DashboardReconciler) reconcileRemovedMaaSPortalWithError(ctx context.Co
 	}
 	if cleanup.Pending {
 		cm.MarkFalse(conditionMaaSPortalAvailable, conditions.WithReason(reasonMaaSPortalCleanupPending),
-			conditions.WithMessage("Waiting for deletion of legacy MaaS Portal resources"),
+			conditions.WithMessage("Waiting for deletion of MaaS Portal resources"),
 			conditions.WithSeverity(common.ConditionSeverityInfo))
 		return maasPortalRetryInterval, nil
 	}
@@ -214,7 +214,7 @@ func (r *DashboardReconciler) reconcileUnsupportedMaaSPortalWithError(ctx contex
 	}
 	if cleanup.Pending {
 		cm.MarkFalse(conditionMaaSPortalAvailable, conditions.WithReason(reasonMaaSPortalCleanupPending),
-			conditions.WithMessage("Waiting for deletion of legacy MaaS Portal resources"),
+			conditions.WithMessage("Waiting for deletion of MaaS Portal resources"),
 			conditions.WithSeverity(common.ConditionSeverityInfo))
 		return maasPortalRetryInterval, nil
 	}
@@ -403,100 +403,68 @@ func setPersesAccessApplicationsNamespace(resources []unstructured.Unstructured,
 	return nil
 }
 
-func (r *DashboardReconciler) deleteMaaSPortalResources(ctx context.Context) (maasPortalMigrationResult, error) {
-	result, err := r.deleteLegacyMaaSPortalResources(ctx)
-	return result, errors.Join(
-		err,
-		r.deleteLabeledMaaSPortalNamespacedResources(ctx),
-		r.deleteLabeledMaaSPortalRBACResources(ctx),
-		r.deleteMaaSPortalServingCertificate(ctx),
-		r.deleteLabeledMaaSPortalCustomResources(ctx),
-	)
+// maasPortalCleanup tracks current resource deletion across independent sweeps.
+type maasPortalCleanup struct {
+	maasPortalMigrationResult
+	errs []error
 }
 
-func (r *DashboardReconciler) deleteLabeledMaaSPortalNamespacedResources(ctx context.Context) error {
-	var errs []error
+func (r *DashboardReconciler) deleteMaaSPortalResources(ctx context.Context) (maasPortalMigrationResult, error) {
+	result, err := r.deleteLegacyMaaSPortalResources(ctx)
+	cleanup := maasPortalCleanup{maasPortalMigrationResult: result, errs: []error{err}}
+
+	inApplicationsNamespace := client.InNamespace(r.ApplicationsNamespace)
 	for _, list := range []client.ObjectList{
 		&appsv1.DeploymentList{},
 		&corev1.ServiceList{},
-		// ServiceAccounts are cached as metadata-only; use the metadata informer.
-		newMetadataList(serviceAccountListGVK),
 		&networkingv1.NetworkPolicyList{},
 	} {
-		errs = append(errs, r.deleteLabeledMaaSPortalResourceList(ctx, r, list, client.InNamespace(r.ApplicationsNamespace)))
+		r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, list, inApplicationsNamespace)
 	}
-	errs = append(errs, r.deleteLabeledMaaSPortalResourceList(
-		ctx, r.apiReader(), &corev1.ConfigMapList{}, client.InNamespace(r.ApplicationsNamespace),
-	))
-	return errors.Join(errs...)
-}
+	// ServiceAccounts are cached as metadata-only; use the metadata informer.
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, newMetadataList(serviceAccountListGVK), inApplicationsNamespace)
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r.apiReader(), &corev1.ConfigMapList{}, inApplicationsNamespace)
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, &rbacv1.ClusterRoleList{})
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, &rbacv1.ClusterRoleBindingList{})
+	r.cleanupMaaSPortalSubscriptionRBAC(ctx, &cleanup)
 
-func (r *DashboardReconciler) deleteLabeledMaaSPortalRBACResources(ctx context.Context) error {
-	return errors.Join(
-		r.deleteLabeledMaaSPortalResourceList(ctx, r, &rbacv1.ClusterRoleList{}),
-		r.deleteLabeledMaaSPortalResourceList(ctx, r, &rbacv1.ClusterRoleBindingList{}),
-		r.deleteLabeledMaaSPortalOperatorSubscriptionRBACResources(ctx),
-	)
-}
-
-func (r *DashboardReconciler) deleteMaaSPortalServingCertificate(ctx context.Context) error {
 	// service-ca creates this Secret without an owner reference or portal labels.
-	// Delete it explicitly rather than relying on label selection or garbage collection.
-	return r.deleteMaaSPortalObjects(ctx,
-		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{
-			Name:      maasPortalDeploymentName + "-tls",
-			Namespace: r.ApplicationsNamespace,
-		}},
-	)
-}
+	certificate := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name: maasPortalDeploymentName + "-tls", Namespace: r.ApplicationsNamespace,
+	}}
+	r.cleanupMaaSPortalObjects(ctx, &cleanup, certificate)
 
-func (r *DashboardReconciler) deleteLabeledMaaSPortalCustomResources(ctx context.Context) error {
-	var errs []error
 	routes := &unstructured.UnstructuredList{}
-	routes.SetAPIVersion("gateway.networking.k8s.io/v1")
-	routes.SetKind("HTTPRouteList")
-	if err := r.apiReader().List(ctx, routes, client.MatchingLabels{labels.PlatformPartOf: maasPortalPartOf}, client.InNamespace(r.ApplicationsNamespace)); err != nil {
-		if !meta.IsNoMatchError(err) {
-			errs = append(errs, err)
-		}
-	} else {
-		errs = append(errs, r.deleteMaaSPortalUnstructuredItems(ctx, routes.Items))
-	}
-	return errors.Join(errs...)
+	routes.SetGroupVersionKind(gatewayv1.SchemeGroupVersion.WithKind("HTTPRouteList"))
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r.apiReader(), routes, inApplicationsNamespace)
+
+	return cleanup.maasPortalMigrationResult, errors.Join(cleanup.errs...)
 }
 
-func (r *DashboardReconciler) deleteLabeledMaaSPortalResourceList(ctx context.Context, reader client.Reader, list client.ObjectList, options ...client.ListOption) error {
+func (r *DashboardReconciler) cleanupMaaSPortalResourceList(ctx context.Context, cleanup *maasPortalCleanup, reader client.Reader, list client.ObjectList, options ...client.ListOption) {
 	if err := reader.List(ctx, list, append(options, client.MatchingLabels{labels.PlatformPartOf: maasPortalPartOf})...); err != nil {
-		return err
+		if _, isRouteList := list.(*unstructured.UnstructuredList); !isRouteList || !meta.IsNoMatchError(err) {
+			cleanup.errs = append(cleanup.errs, fmt.Errorf("listing MaaS Portal resources (%T): %w", list, err))
+		}
+		return
 	}
 	objects := extractItems(list)
-	// Portal cluster RBAC has a single reserved name for each kind. The
-	// part-of label alone is insufficient to select these cluster objects.
+	// Portal cluster RBAC has a single reserved name for each kind.
 	switch list.(type) {
 	case *rbacv1.ClusterRoleList, *rbacv1.ClusterRoleBindingList:
 		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
 			return obj.GetName() != maasPortalDeploymentName
 		})
 	}
-	return r.deleteMaaSPortalObjects(ctx, objects...)
+	r.cleanupMaaSPortalObjects(ctx, cleanup, objects...)
 }
 
-func (r *DashboardReconciler) deleteMaaSPortalUnstructuredItems(ctx context.Context, items []unstructured.Unstructured) error {
-	objects := make([]client.Object, 0, len(items))
-	for i := range items {
-		objects = append(objects, &items[i])
-	}
-	return r.deleteMaaSPortalObjects(ctx, objects...)
-}
-
-func (r *DashboardReconciler) deleteMaaSPortalObjects(ctx context.Context, objects ...client.Object) error {
-	var errs []error
+func (r *DashboardReconciler) cleanupMaaSPortalObjects(ctx context.Context, cleanup *maasPortalCleanup, objects ...client.Object) {
 	for _, obj := range objects {
-		if err := r.Delete(ctx, obj); client.IgnoreNotFound(err) != nil {
-			errs = append(errs, err)
-		}
+		remaining, err := r.deleteMaaSPortalObjectAndWait(ctx, obj)
+		cleanup.Pending = cleanup.Pending || remaining
+		cleanup.errs = append(cleanup.errs, err)
 	}
-	return errors.Join(errs...)
 }
 
 // maasPortalUnavailable reports whether an earlier reconciliation step

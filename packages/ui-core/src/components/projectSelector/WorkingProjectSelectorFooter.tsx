@@ -21,6 +21,7 @@ type Props = {
   activeProject?: ProjectIdentity | null;
   selecting: boolean;
   hasUserSelectedProject: boolean;
+  isActiveProjectSelected: boolean;
   selectionError?: Error;
   onSubmit: () => void;
   onClose: () => void;
@@ -41,6 +42,7 @@ const WorkingProjectSelectorFooter: React.FC<Props> = ({
   activeProject,
   selecting,
   hasUserSelectedProject,
+  isActiveProjectSelected,
   selectionError,
   onSubmit,
   onClose,
@@ -122,7 +124,9 @@ const WorkingProjectSelectorFooter: React.FC<Props> = ({
     <ModalFooter>
       <DashboardModalFooter
         submitLabel="Select"
-        isSubmitDisabled={!selectedProject || selecting || !hasUserSelectedProject}
+        isSubmitDisabled={
+          !selectedProject || selecting || !hasUserSelectedProject || isActiveProjectSelected
+        }
         isSubmitLoading={selecting}
         isCancelDisabled={selecting}
         onSubmit={onSubmit}

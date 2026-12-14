@@ -42,10 +42,12 @@ import { ensureAdminOcSession } from '../../../utils/oc_commands/baseCommands';
 import { createAndVerifyProject } from '../../../utils/projectChecker';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
 import { LDAP_CONTRIBUTOR_USER } from '../../../utils/e2eUsers';
-import { apiKeysPage, revokeAPIKeyModal } from '../../../pages/modelsAsAService';
+import { apiKeysPage } from '../../../pages/modelsAsAService';
 import { maasPortalPage } from '../../../pages/maasPortal';
-import { createPortalApiKeyAndVerifyInference } from '../../../utils/maasPortalApiKeyFlow';
-import { verifyMaaSApiKeyRevoked } from '../../../utils/maasApiKeyRevocation';
+import {
+  createMaaSApiKeyAndVerifyInference,
+  revokeMaaSApiKeyAndVerifyRevoked,
+} from '../../../utils/maasApiKeyFlow';
 
 const suffix = `${generateTestUUID()}-${Date.now().toString(36).slice(-5)}`;
 const projectName = `portal-oc-project-${suffix}`;
@@ -156,28 +158,12 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
       maasPortalPage.findNavLink('API keys').should('be.visible').click();
       apiKeysPage.findTitle().should('contain.text', 'API keys');
 
-      createPortalApiKeyAndVerifyInference(portalUrl, subscriptionName, apiKeyName, {
+      createMaaSApiKeyAndVerifyInference(subscriptionName, apiKeyName, {
         projectName,
         modelName,
       });
 
-      cy.step('Revoke the test API key after successful inference');
-      const apiKeyRow = apiKeysPage.getRow(apiKeyName);
-      apiKeyRow.findRevokeButton().click();
-      revokeAPIKeyModal.shouldBeOpen();
-      revokeAPIKeyModal.findRevokeConfirmationInput().clear().type(apiKeyName);
-      revokeAPIKeyModal.findRevokeButton().should('be.enabled').click();
-      revokeAPIKeyModal.shouldBeOpen(false);
-      apiKeysPage.findRows().should('not.contain.text', apiKeyName);
-
-      cy.step('Verify the revoked key returns HTTP 403 after the authorization cache expires');
-      maasPortalPage.getStoredApiKey().then((apiKey) => {
-        cy.get<string>('@createdEndpoint').then((endpoint) => {
-          cy.get<{ model: string; messages: Array<{ role: string; content: string }> }>(
-            '@createdRequestBody',
-          ).then((requestBody) => verifyMaaSApiKeyRevoked(endpoint, apiKey, requestBody));
-        });
-      });
+      revokeMaaSApiKeyAndVerifyRevoked(apiKeyName);
     },
   );
 });

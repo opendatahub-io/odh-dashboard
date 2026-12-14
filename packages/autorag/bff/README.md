@@ -15,7 +15,8 @@ This service exposes the following endpoints:
 - GET `/api/v1/namespaces` – list namespaces (available only when DEV_MODE=true or mock k8s enabled)
 - GET `/api/v1/secrets` – list and filter Kubernetes secrets by type
 - GET `/api/v1/s3/file` – retrieve a file from S3 storage
-- GET `/api/v1/maas/models` – list all models from hosted MaaS using a selected Kubernetes Secret
+- GET `/api/v1/maas/subscriptions` – list user-visible MaaS subscriptions
+- GET `/api/v1/maas/models` – list hosted MaaS models using a selected Kubernetes Secret or subscription
 - GET `/api/v1/pipeline-runs` – query AutoRAG pipeline runs from Kubeflow Pipelines
 - GET `/api/v1/pipeline-runs/:runId` – get a single managed pipeline run (AutoRAG or indexing) with full task details
 - POST `/api/v1/pipeline-runs` – create a new AutoRAG pipeline run
@@ -57,7 +58,7 @@ make run LOG_LEVEL=DEBUG
 | Flag                            | Env Var                        | Description                                                                                                        |
 | ------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | `-port`                         | `PORT`                         | Listen port (default 4000)                                                                                         |
-| `-deployment-mode`              | `DEPLOYMENT_MODE`              | `standalone` or `integrated` (default `standalone`)                                                                |
+| `-deployment-mode`              | `DEPLOYMENT_MODE`              | `standalone`, `kubeflow`, or `federated` (default `standalone`)                                                    |
 | `-dev-mode`                     | `DEV_MODE`                     | Enables relaxed behaviors (namespaces listing, etc.)                                                               |
 | `-mock-k8s-client`              | `MOCK_K8S_CLIENT`              | Use in‑memory stub for namespace/user resolution                                                                   |
 | `-mock-maas-client`             | `MOCK_MAAS_CLIENT`             | Use mock client for MaaS model discovery (avoids external MaaS calls)                                              |
@@ -78,6 +79,7 @@ make run LOG_LEVEL=DEBUG
 | `-bff-maas-service-name`        | `BFF_MAAS_SERVICE_NAME`        | In-cluster MaaS BFF Service name (default `odh-dashboard-maas-ui`)                                               |
 | `-bff-maas-service-port`        | `BFF_MAAS_SERVICE_PORT`        | In-cluster MaaS BFF Service port (default `8243`)                                                                 |
 | `-bff-maas-tls-enabled`         | `BFF_MAAS_TLS_ENABLED`         | Use TLS for in-cluster MaaS BFF discovery (default `true`)                                                        |
+| `-bff-maas-dev-url`             | `BFF_MAAS_DEV_URL`              | Development-only MaaS BFF base URL override (for example `http://localhost:8081/api/v1`)                        |
 | `-bff-maas-auth-token-header`   | `BFF_MAAS_AUTH_TOKEN_HEADER`   | Header used to forward the authenticated user token to MaaS BFF                                                  |
 | `-bff-maas-auth-token-prefix`   | `BFF_MAAS_AUTH_TOKEN_PREFIX`   | Optional prefix for the forwarded user token                                                                      |
 
@@ -124,7 +126,8 @@ GET /api/v1/user
 GET /api/v1/namespaces             (dev / mock mode only)
 GET  /api/v1/secrets                 (requires namespace parameter)
 GET  /api/v1/s3/file                 (requires namespace, secretName, and key parameters)
-GET  /api/v1/maas/models             (requires namespace and secretName parameters)
+GET  /api/v1/maas/subscriptions     (requires namespace and an authenticated user token)
+GET  /api/v1/maas/models             (requires namespace and exactly one of secretName or subscription)
 GET  /api/v1/pipeline-runs          (requires namespace parameter)
 GET  /api/v1/pipeline-runs/:runId   (requires namespace parameter)
 POST /api/v1/pipeline-runs          (requires namespace parameter)
@@ -140,6 +143,13 @@ Three modes are supported (flag `--auth-method` / env `AUTH_METHOD`):
 - **`disabled`**: skips all authentication and authorization checks. Automatically enabled when mock clients are used (`MOCK_K8S_CLIENT=true`). Useful for local testing. **Not recommended for production.**
 - Mock MaaS model discovery is enabled with `MOCK_MAAS_CLIENT=true`; fully mocked Makefile targets set this automatically so fake MaaS credentials never reach an external service.
 - In production, AutoRAG asks the in-cluster MaaS BFF for the discovered `maas-default-gateway` URL. The returned exact HTTPS origin is cached for five minutes and is used only to permit that origin's private ingress address; the selected Secret's `MAAS_BASE_URL` and `MAAS_API_KEY` remain the direct data-plane credentials.
+- Subscription-backed model discovery forwards the authenticated user token to the MaaS BFF, requests the enriched all-model response, and filters models by returned subscription metadata. The `X-MaaS-Subscription` header is not forwarded.
+- The configured MaaS token header is the outbound header expected by the MaaS BFF and may differ from AutoRAG's incoming authentication header; the ingress/proxy is responsible for stripping client-supplied forwarded-header values before authentication.
+- When a subscription is submitted for a pipeline run, AutoRAG prepares a principal-scoped Secret with a regular 24-hour MaaS key. A valid key is reused while its remaining lifetime meets the configured runway; near-expiry preparation creates a new key and records its expiration timestamp. Secret writes use ownership and resource-version checks.
+- Normal pipeline success/failure does not revoke a previous key before natural expiry. If key creation or Secret persistence is ambiguous, AutoRAG reports lifecycle recovery pending after conservative reconciliation; when a Secret write and verification read are inconclusive, the installed credential state is unknown rather than claimed to preserve the previous Secret. A new key may remain until expiry.
+- In `user_token` mode, generated Secret operations use the forwarded user's Kubernetes token, so the user's namespace RBAC must permit the principal-scoped Secret `get`, `create`, and `patch` operations. No lifecycle ConfigMap or Lease permissions are required by the expiry-based flow.
+- Subscription automation is unsupported in `internal` auth mode until a separate MaaS credential/identity contract is approved.
+- For local subscription-aware model-flow development, run `make dev-start-maas` from `packages/autorag`. It starts the MaaS BFF on `:8081`, AutoRAG BFF on `:4001`, and the federated frontend on `:9107`. Set `MAAS_URL` to pass an external MaaS API base URL to the MaaS BFF as `MAAS_API_URL`; if omitted, the MaaS target auto-detects the cluster route. `BFF_MAAS_DEV_URL` is intentionally accepted only with `DEV_MODE=true`.
 - If MaaS BFF discovery is unavailable, public MaaS endpoints continue under normal SSRF validation, while private destinations remain blocked. Development modes without a bearer token skip discovery safely.
 - Router CA synchronization is asynchronous and bounded so BFF startup is never blocked; private MaaS calls may remain unavailable briefly while the initial trust bundle is loaded, then the bundle is refreshed periodically.
 - AutoRAG synchronizes only the public `tls.crt` from `openshift-ingress-operator/router-ca` into `autorag-router-ca-bundle`; private keys are not used, copied, persisted, or logged. Optimization/indexing runtime pods are outside this BFF contract and require separate runtime-image validation.
@@ -148,17 +158,28 @@ Three modes are supported (flag `--auth-method` / env `AUTH_METHOD`):
 
 When running with the mocked Kubernetes client (MOCK_K8S_CLIENT=true), the user `user@example.com` has RBAC allowing all endpoints.
 
+The examples below use `AUTH_METHOD=user_token` (the default for `make run`). Replace
+`<token>` with a valid bearer token for subscription-backed requests; `kubeflow-userid` alone
+does not provide the MaaS BFF credential. Alternatively, use a fully mocked target with
+`MOCK_MAAS_CLIENT=true`.
+
 ```shell
 curl -i localhost:4000/healthcheck
-curl -i -H "kubeflow-userid: user@example.com" localhost:4000/api/v1/user
-curl -i -H "kubeflow-userid: user@example.com" localhost:4000/api/v1/namespaces   # (dev / mock only)
-curl -i -H "kubeflow-userid: user@example.com" "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace"
-curl -i -H "kubeflow-userid: user@example.com" "localhost:4000/api/v1/pipeline-runs/run-abc123-def456?namespace=test-namespace"
+curl -i -H "Authorization: Bearer <token>" localhost:4000/api/v1/user
+curl -i -H "Authorization: Bearer <token>" localhost:4000/api/v1/namespaces
+curl -i -H "Authorization: Bearer <token>" "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace"
+curl -i -H "Authorization: Bearer <token>" "localhost:4000/api/v1/pipeline-runs/run-abc123-def456?namespace=test-namespace"
 
 # Create a pipeline run
-curl -i -X POST -H "kubeflow-userid: user@example.com" -H "Content-Type: application/json" \
+curl -i -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
   "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace" \
   -d '{"display_name":"test-run","test_data_secret_name":"s","test_data_bucket_name":"b","test_data_key":"k","input_data_secret_name":"s","input_data_bucket_name":"b","input_data_keys":["k"],"maas_secret_name":"maas","db_secret_name":"database"}'
+
+# Create a subscription-backed pipeline run. It requires principal-scoped
+# namespace Secret permissions.
+curl -i -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+  "localhost:4000/api/v1/pipeline-runs?namespace=test-namespace" \
+  -d '{"display_name":"subscription-run","test_data_secret_name":"s","test_data_bucket_name":"b","test_data_key":"k","input_data_secret_name":"s","input_data_bucket_name":"b","input_data_keys":["k"],"embedding_models":["granite-embedding-278m"],"generation_models":["granite-3-8b-instruct"],"maas_subscription":"enterprise","db_secret_name":"database"}'
 ```
 
 ### Responses endpoint (`POST /api/v1/responses`)

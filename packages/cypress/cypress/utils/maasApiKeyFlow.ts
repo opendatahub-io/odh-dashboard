@@ -1,0 +1,178 @@
+import { getClipboardContent, stubClipboard } from './clipboardUtils';
+import {
+  parseMaaSUsageExample,
+  requestMaaSCompletion,
+  verifyCreatedMaaSApiKeyRevoked,
+} from './maasApiKeyRevocation';
+import { buildMaaSInferenceUrl } from './oc_commands/maas';
+import {
+  apiKeysPage,
+  copyApiKeyModal,
+  createApiKeyModal,
+  revokeAPIKeyModal,
+} from '../pages/modelsAsAService';
+
+const waitForMaaSSubscription = (subscriptionName: string): void => {
+  const timeoutMs = 60_000;
+  const timeoutError = (): never => {
+    throw new Error(
+      `The MaaS app did not expose subscription ${subscriptionName} within ${
+        timeoutMs / 1000
+      } seconds`,
+    );
+  };
+  const verifySubscription = (deadline: number): Cypress.Chainable<void> => {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      timeoutError();
+    }
+
+    return cy.reload({ timeout: remainingMs }).then(() => {
+      const responseWaitMs = deadline - Date.now();
+      if (responseWaitMs <= 0) {
+        timeoutError();
+      }
+
+      return cy
+        .wait('@maasSubscriptions', {
+          timeout: responseWaitMs,
+          requestTimeout: responseWaitMs,
+          responseTimeout: responseWaitMs,
+        })
+        .then(({ response }) => {
+          if (Date.now() >= deadline) {
+            timeoutError();
+          }
+          expect(response?.statusCode, 'MaaS subscriptions HTTP status').to.equal(200);
+          const body = response?.body as {
+            data?: Array<{
+              subscription_id_header?: string;
+              subscription_description?: string;
+              model_refs?: unknown;
+            }>;
+          };
+          const subscription = body.data?.find(
+            (item) => item.subscription_id_header === subscriptionName,
+          );
+          if (subscription) {
+            expect(subscription.subscription_description, 'subscription description').to.be.a(
+              'string',
+            );
+            expect(subscription.model_refs, 'subscription model references').to.be.an('array');
+            return cy.wrap(undefined as void);
+          }
+          return verifySubscription(deadline);
+        });
+    });
+  };
+
+  cy.intercept({ method: 'GET', url: '**/maas/api/v1/subscriptions*' }).as('maasSubscriptions');
+  cy.step(`Wait up to ${timeoutMs / 1000} seconds for the generated subscription to be available`);
+  cy.then(() => verifySubscription(Date.now() + timeoutMs));
+};
+
+/** Create a key for this test's subscription and verify inference with it. */
+export const createMaaSApiKeyAndVerifyInference = (
+  subscriptionName: string,
+  apiKeyName: string,
+  modelRoute: { projectName: string; modelName: string },
+): void => {
+  waitForMaaSSubscription(subscriptionName);
+
+  cy.step('Create an API key for the generated subscription');
+  apiKeysPage.findCreateApiKeyButton().click();
+  createApiKeyModal.shouldBeOpen();
+  createApiKeyModal.findSubscriptionToggle().click();
+  createApiKeyModal.findSubscriptionOption(subscriptionName).should('be.visible').click();
+  createApiKeyModal.findSubscriptionCombobox().should('have.value', subscriptionName);
+  createApiKeyModal.findNameInput().type(apiKeyName);
+  createApiKeyModal.findSubmitButton().should('be.enabled').click();
+
+  cy.step('Verify the API key details and copied usage example');
+  copyApiKeyModal.shouldBeOpen();
+  copyApiKeyModal.findApiKeyName().should('contain.text', apiKeyName);
+  copyApiKeyModal.findSubscriptionName().should('contain.text', subscriptionName);
+  copyApiKeyModal.findApiKeyTokenInput().should('exist');
+  copyApiKeyModal.findApiKeyExpirationDate().should('not.be.empty');
+  copyApiKeyModal.expandAccessDetails();
+  copyApiKeyModal.findBaseURL().invoke('val').should('not.be.empty');
+  copyApiKeyModal.findModelID().invoke('val').should('not.be.empty');
+  // Assert in a callback: a failure then prints true/false, not the text (it can hold the key).
+  copyApiKeyModal.findUsageExample().should(($usageExample) => {
+    expect(
+      $usageExample.text().includes('/v1/chat/completions'),
+      'usage example contains /v1/chat/completions',
+    ).to.equal(true);
+  });
+  copyApiKeyModal
+    .findEndpointCompatibilityAlert()
+    .scrollIntoView()
+    .should('be.visible')
+    .and('contain.text', 'Endpoint compatibility');
+
+  stubClipboard('copiedMaaSApiKey', { log: false });
+  copyApiKeyModal.findApiKeyTokenCopyButton().click();
+  getClipboardContent('copiedMaaSApiKey', { log: false }).then(([apiKey]) => {
+    expect(typeof apiKey, 'copied API key type').to.equal('string');
+    expect(apiKey.length, 'copied API key length').to.be.greaterThan(0);
+    cy.wrap(apiKey, { log: false }).as('storedApiKey');
+  });
+
+  cy.step('Run the copied usage example and verify HTTP 200');
+  copyApiKeyModal.findUsageExampleCopyButton().click();
+  getClipboardContent('copiedMaaSApiKey', { log: false })
+    .should((copiedValues) => {
+      // Check the count only: a failed have.length assertion prints the copied array, which
+      // shows a short key in full.
+      expect(copiedValues.length, 'number of copied values').to.be.at.least(2);
+    })
+    .then((copiedValues) => {
+      const usageExample = copiedValues[1];
+      const {
+        endpoint: usageEndpoint,
+        apiKey: usageExampleApiKey,
+        requestBody,
+      } = parseMaaSUsageExample(usageExample);
+      const copiedApiKey = copiedValues[0];
+      // Compare booleans so a failed assertion never prints either token.
+      expect(copiedApiKey === usageExampleApiKey, 'copied API key matches usage example').to.equal(
+        true,
+      );
+      const endpoint = buildMaaSInferenceUrl(
+        new URL(usageEndpoint).host,
+        modelRoute.projectName,
+        modelRoute.modelName,
+      );
+      const usageExampleModelId = requestBody.model;
+      requestBody.model = modelRoute.modelName;
+      cy.wrap(endpoint).as('createdEndpoint');
+      cy.wrap(requestBody).as('createdRequestBody');
+      copyApiKeyModal
+        .findModelID()
+        .invoke('val')
+        .then((modelId) =>
+          expect(usageExampleModelId, 'usage example model').to.equal(String(modelId)),
+        );
+      requestMaaSCompletion(endpoint, copiedApiKey, requestBody).then(({ status }) => {
+        expect(status, 'MaaS inference response').to.equal(200);
+      });
+    });
+
+  copyApiKeyModal.acknowledgeKeyCopiedCheckbox();
+  copyApiKeyModal.findCloseButton().should('be.enabled').click();
+  copyApiKeyModal.shouldBeOpen(false);
+};
+
+/** Revoke the created key in the UI, then verify that its inference request returns HTTP 403. */
+export const revokeMaaSApiKeyAndVerifyRevoked = (apiKeyName: string): void => {
+  cy.step('Revoke the test API key');
+  apiKeysPage.getRow(apiKeyName).findRevokeButton().click();
+  revokeAPIKeyModal.shouldBeOpen();
+  revokeAPIKeyModal.findRevokeConfirmationInput().clear().type(apiKeyName);
+  revokeAPIKeyModal.findRevokeButton().should('be.enabled').click();
+  revokeAPIKeyModal.shouldBeOpen(false);
+  apiKeysPage.findRows().should('not.contain.text', apiKeyName);
+
+  cy.step('Verify the revoked key returns HTTP 403');
+  verifyCreatedMaaSApiKeyRevoked();
+};

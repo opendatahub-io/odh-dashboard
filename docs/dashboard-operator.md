@@ -46,7 +46,7 @@ The controller separates successful apply from application availability.
 
 | Condition | Meaning |
 | --- | --- |
-| `ProvisioningSucceeded` | The selected manifest bundle rendered and applied successfully. |
+| `ProvisioningSucceeded` | Manifest rendering and apply succeeded. False also covers pre-provisioning failures such as `FinalizerAddFailed`, pending provisioning after finalizer registration (`ReconcilePending`), and pending teardown (`FinalizationInProgress` or `RemovalInProgress`). |
 | `DashboardAvailable` | The primary Deployment observed its current generation and completed its rollout; its primary HTTPRoute has current-generation `Accepted=True` and `ResolvedRefs=True` for a declared parent. |
 | `Ready` | The lifecycle-specific aggregate of its dependencies. |
 | `Degraded` | A diagnosed fault, not an ordinary rollout or Gateway admission wait. |
@@ -90,6 +90,13 @@ Common teardown removes managed resources, including the PodDisruptionBudget.
 When the Gateway API mapping is available, it also removes the HTTPRoute. A
 lifecycle can retain dependencies it still owns, such as resources shared with
 a managed optional operand.
+
+When a Dashboard CR is deleted, finalization attempts independent cleanup steps
+and resources even if a list or delete fails. It reports the combined errors and
+retains the finalizer so the controller can retry. Perses ingress protection
+remains while related Services cannot be confirmed deleted. On RHOAI, shared
+observability resources remain until both current and legacy MaaS Portal cleanup
+complete.
 
 ## HTTPS Listener TLS Policy
 
@@ -250,7 +257,7 @@ The controller reads an optional `dashboard-operator-config` ConfigMap for inter
 
 | Key | Type | Default | Purpose |
 |-----|------|---------|---------|
-| `reconcileInterval` | duration | `0` (no periodic requeue) | Override default requeue interval (minimum 5s) |
+| `reconcileInterval` | duration | `0` (no periodic requeue) | Clamp supplied durations to 5s–1h. Malformed input uses 5m. Corrections emit a warning event on the ConfigMap. |
 
 A missing or malformed ConfigMap never blocks reconciliation.
 

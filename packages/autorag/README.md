@@ -123,6 +123,32 @@ make dev-start-federated
 
 **Important:** You must also run the main ODH Dashboard separately (from repo root: `pnpm run dev`). Then access AutoRAG through the ODH Dashboard UI at **http://localhost:4010** - look for the AutoRAG option in the side navigation.
 
+### Local MaaS-BFF workflow
+
+To exercise AutoRAG's subscription-aware model flow against the real MaaS BFF contract,
+start the MaaS BFF, AutoRAG BFF, and federated frontend together:
+
+```bash
+# Optional: provide the external MaaS API base URL. If omitted, the MaaS target
+# auto-detects it from the current OpenShift cluster.
+MAAS_URL=https://maas.<cluster-domain>/maas-api make dev-start-maas
+```
+
+This workflow uses fixed local ports:
+
+- MaaS BFF: `http://localhost:8081/api/v1`
+- AutoRAG BFF: `http://localhost:4001`
+- AutoRAG federated frontend: `http://localhost:9107`
+
+AutoRAG connects to the local MaaS BFF through the development-only
+`BFF_MAAS_DEV_URL` override. The local targets use forwarded user-token authentication;
+do not use this override in a production deployment. Subscription-backed runs also require
+the forwarded user identity to have namespace-scoped `get`, `create`, and `patch` access to
+the generated, principal-scoped MaaS Secret. The local workflow does not grant these
+permissions; configure them in the cluster before testing subscription-backed runs through
+the deployment's normal RBAC overlay. Generated keys are reused only while they have the
+configured minimum runway; normal AutoRAG cleanup does not revoke them before natural expiry.
+
 ### Deployment Modes
 
 AutoRAG supports three deployment configurations:
@@ -159,6 +185,7 @@ Key environment variables for the BFF:
 | `MOCK_MAAS_CLIENT`            | Use fake MaaS model discovery and avoid external MaaS calls | false      |
 | `MOCK_PIPELINE_SERVER_CLIENT` | Use mock Kubeflow Pipelines client                          | false      |
 | `MOCK_S3_CLIENT`              | Use mock S3 client                                          | false      |
+| `BFF_MAAS_DEV_URL`            | Development-only MaaS BFF base URL override                 | empty      |
 | `STATIC_ASSETS_DIR`           | Directory for frontend assets                               | ./static   |
 | `LOG_LEVEL`                   | Logging level (ERROR, WARN, INFO, DEBUG)                    | INFO       |
 

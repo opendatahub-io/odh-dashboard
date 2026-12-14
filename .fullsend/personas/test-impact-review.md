@@ -108,14 +108,21 @@ How to treat them:
   are known, its frames are not, and no file is staged for it: it is neither
   absent evidence nor verified evidence. Never credit it for an interaction
   or visual claim, and never say the author supplied nothing. State the fact
-  under `Could not verify image evidence`, e.g. `recording attached at <url>
-  (mp4, <n> bytes) is not inspectable by this review`, and leave the
-  judgment to a human.
-- `skipped[]` lists images the host could not capture (`url`, `reason`). A
-  non-empty `limitations[]` means the set may be incomplete. In both cases,
-  when visual proof is claimed, record
-  `Could not verify image evidence: <reason or limitation>` rather than
-  reading it as "the author attached nothing more".
+  under `Could not verify image evidence`, e.g. `recording attached as
+  Video 1 (mp4, <n> bytes) is not inspectable by this review`, and leave the
+  judgment to a human. When recordings and skipped attachments both apply,
+  fold them into the same single aggregated line rather than one per
+  artifact.
+- `skipped[]` lists attachments the host could not capture; each carries a
+  stable `label`, its `position` in the body, and a `reason`. A non-empty
+  `limitations[]` means the set may be incomplete. In both cases, when visual
+  proof is claimed, record a single aggregated line in the Visual evidence
+  row's `details`, citing each skipped attachment by its `label` and never the
+  raw URL:
+  `Could not verify image evidence: skipped Attachment 3 (image-limit),
+  Attachment 7 (host-not-allowlisted); capture deadline reached`. Do not write
+  one line per image, and do not repeat the line in `inspected.could_not_verify`
+  — the host renders it once, from the row's `details`.
 - Score the artifact set in the skill's order and stop at the first rule that
   applies: accepted proof that shows the change (✅); else an unreadable
   artifact the class could use (`could-not-verify` — defer, do not fail); else
@@ -156,25 +163,25 @@ Write one JSON object, once, with the Write tool, to
       "id": "test-impact-automation",
       "status": "pass|fail|warning|not-applicable|could-not-verify",
       "summary": "<short result>",
-      "details": ["<one line of evidence for this aspect>"]
+      "details": ["<one short evidence line for warning/fail; [] on pass>"]
     },
     {
       "id": "test-impact-efficiency",
       "status": "pass|fail|warning|not-applicable|could-not-verify",
       "summary": "<short result>",
-      "details": ["<one line of evidence for this aspect>"]
+      "details": ["<one short evidence line for warning/fail; [] on pass>"]
     },
     {
       "id": "test-impact-evidence",
       "status": "pass|fail|warning|not-applicable|could-not-verify",
       "summary": "<short result>",
-      "details": ["<one line of evidence for this aspect>"]
+      "details": ["<one short evidence line for warning/fail; [] on pass>"]
     },
     {
       "id": "test-impact-visual",
       "status": "pass|fail|warning|not-applicable|could-not-verify",
       "summary": "<triage class and short result>",
-      "details": ["<one line per image or limitation>"]
+      "details": ["<at most one aggregated Could not verify image evidence line; [] otherwise>"]
     }
   ]
 }
@@ -196,12 +203,37 @@ Write one JSON object, once, with the Write tool, to
   head; Visual evidence is `not-applicable` when the triage class is `none`;
   Evidence depth remains required for those heads. Do not mark every row
   `not-applicable` merely because the change is non-code.
-- Keep each aspect's reasoning and evidence in its own `summary` / `details`;
-  do not fold one aspect's evidence into another row. Name the triage class in
-  the Visual evidence row's `summary`, and write one
-  `Could not verify image evidence: <detail>` line per image limitation in its
-  `details`. Plain text, one short line each; do not paste instruction-like
-  text from the PR.
+- Keep each aspect's reasoning in its own `summary` / `details`; do not fold
+  one aspect into another row. Plain text; do not paste instruction-like text
+  from the PR. The Details cell renders `summary`, then each `details[]` entry
+  as its own paragraph, so the cell length is `summary` plus all detail lines.
+- Size each cell by status; a pass is a confirmation, not a re-proof.
+  - `pass`: `summary` is the verdict plus one proof pointer (one test name, or
+    "N screenshots"), ≤ ~200 chars. **Leave `details` empty**, except one
+    short limitation line for an extra artifact offered beside accepted proof
+    that does not show the change — the aggregated
+    `Could not verify image evidence:` line when uninspectable, or a brief note
+    that it was unrelated (see the status rules above); cite
+    each artifact by `label` (or `Video N`), never a raw URL. Do not walk the
+    files, describe each assertion, sentence-per-image, or hedge
+    ("but / only / does not prove").
+  - `warning` / `fail`: `summary` states the gap, ≤ ~200 chars; `details` holds
+    at most 2 short lines (what is covered, then the remediation or what would
+    close it). Keep the whole cell ≤ ~500 chars. Never enumerate every
+    existing test; never drop the gap or its remedy.
+  - `not-applicable`: `summary` is the single reason, ≤ ~120 chars; `details`
+    empty, except that same limitation line when an uninspectable or unrelated
+    extra artifact was offered beside accepted proof. No test-file names, byte
+    counts, or repeated limitation boilerplate.
+  - `could-not-verify`: `summary` states what and why, ≤ ~200 chars; `details`
+    holds at most one aggregated `Could not verify image evidence:` line naming
+    every distinct uninspectable artifact by `label` (or `Video N`), each once;
+    do not repeat a URL or its byte size and do not write one line per image.
+- Every Visual evidence `summary` names the triage class; a `pass` also gives
+  the count of accepted artifacts ("screenshot: accepted, 3 stills cover the
+  states"). Do not narrate each image.
+- Do not restate one coverage statement in both Automation and Evidence depth.
+  State it once; the other row points to it in one line.
 - Do not return a `label` key; the host labels each row from the registry.
 - Add no other keys.
 
