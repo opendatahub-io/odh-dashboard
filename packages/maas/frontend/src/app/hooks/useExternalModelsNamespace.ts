@@ -69,6 +69,10 @@ function getUnifiedNamespaceState({
     (workingProjectStatus === WorkingProjectStatusValue.Listed &&
       Boolean(urlNamespace) &&
       !workingProjects.some(({ name }) => name === urlNamespace));
+  const shouldRedirect =
+    workingProjectStatus === WorkingProjectStatusValue.Listed &&
+    !urlNamespace &&
+    Boolean(activeProject?.name);
   return {
     namespaces: workingProjects,
     fallbackNamespace: activeProject?.name,
@@ -79,7 +83,7 @@ function getUnifiedNamespaceState({
       workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError
         ? new Error('Unable to load projects')
         : undefined,
-    shouldRedirect: false,
+    shouldRedirect,
     isRouteInvalid,
   };
 }
