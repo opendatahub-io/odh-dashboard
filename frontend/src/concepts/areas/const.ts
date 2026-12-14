@@ -1,3 +1,4 @@
+import type { AreaExtension } from '@odh-dashboard/plugin-core/extension-points';
 import type { DashboardCommonConfig } from '@odh-dashboard/k8s-core';
 import {
   SupportedArea,
@@ -386,4 +387,15 @@ export const SupportedAreasStateMap: SupportedAreasState = {
   [SupportedArea.INFERENCE_PRIORITY_FIELD]: {
     featureFlags: ['inferencePriorityField'],
   },
+};
+
+export const getAreaStateMap = (extensions: AreaExtension[]): SupportedAreasState => {
+  const stateMap = { ...SupportedAreasStateMap };
+  for (const { properties } of extensions) {
+    // Older notebooks remotes register this area with a retired feature flag.
+    if (properties.id !== SupportedArea.PLUGIN_NOTEBOOKS) {
+      stateMap[properties.id] = properties;
+    }
+  }
+  return stateMap;
 };

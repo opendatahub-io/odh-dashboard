@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/deploy"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/metadata/labels"
@@ -600,7 +601,10 @@ func (r *DashboardReconciler) preservePersesFederationEntry(ctx context.Context,
 
 // workbenchesV2Managed reads the DSC singleton directly. Older platforms can
 // omit the v3 API or the optional nested field.
-func (r *DashboardReconciler) workbenchesV2Managed(ctx context.Context) (bool, error) {
+func (r *DashboardReconciler) workbenchesV2Managed(ctx context.Context, spec *v1alpha1.DashboardSpec) (bool, error) {
+	if spec.ManagementState == common.Removed || spec.Modules["notebooks"].State == v1alpha1.ModuleDisabled {
+		return false, nil
+	}
 	clusters := &unstructured.UnstructuredList{}
 	clusters.SetGroupVersionKind(dscGVK.GroupVersion().WithKind("DataScienceClusterList"))
 	if err := r.apiReader().List(ctx, clusters); err != nil {
@@ -620,7 +624,7 @@ func (r *DashboardReconciler) workbenchesV2Managed(ctx context.Context) (bool, e
 // lifecycles. Shared modules retain the dashboard ownership label because they
 // are common dependencies rather than resources owned by a single operand.
 func (r *DashboardReconciler) reconcileModuleDemand(ctx context.Context, dashboard *v1alpha1.Dashboard) (map[string]v1alpha1.ModuleStatus, error) {
-	managed, err := r.workbenchesV2Managed(ctx)
+	managed, err := r.workbenchesV2Managed(ctx, &dashboard.Spec)
 	if err != nil {
 		return nil, err
 	}

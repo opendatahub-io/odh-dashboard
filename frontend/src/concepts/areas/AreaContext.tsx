@@ -5,7 +5,6 @@ import {
   AreaContext,
   type IsAreaAvailableStatus,
   type SupportedAreaType,
-  type SupportedComponentFlagValue,
 } from '@odh-dashboard/plugin-core/areas';
 import { isAreaExtension } from '@odh-dashboard/plugin-core/extension-points';
 import type {
@@ -19,7 +18,7 @@ import useFetchDsciStatus from '#~/concepts/areas/useFetchDsciStatus';
 import RedirectErrorState from '#~/pages/external/RedirectErrorState';
 import { useAppContext } from '#~/app/AppContext';
 import { FlagState, getFlags, isAreaAvailable } from '#~/concepts/areas/utils';
-import { SupportedAreasStateMap } from '#~/concepts/areas/const';
+import { getAreaStateMap } from '#~/concepts/areas/const';
 import useFetchAIHub from '#~/concepts/areas/useFetchAIHub';
 
 export { AreaContext } from '@odh-dashboard/plugin-core/areas';
@@ -60,16 +59,7 @@ const Inner: React.FC<InnerProps> = ({
     [configFlags, flags],
   );
 
-  const stateMap = React.useMemo(
-    () => ({
-      ...SupportedAreasStateMap,
-      ...areasExtensions.reduce<Record<string, SupportedComponentFlagValue>>((acc, extension) => {
-        acc[extension.properties.id] = extension.properties;
-        return acc;
-      }, {}),
-    }),
-    [areasExtensions],
-  );
+  const stateMap = React.useMemo(() => getAreaStateMap(areasExtensions), [areasExtensions]);
 
   // track all areas enablement
   const areasStatus = React.useMemo(

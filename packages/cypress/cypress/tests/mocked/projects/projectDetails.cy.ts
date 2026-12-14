@@ -46,7 +46,12 @@ import {
   ServingRuntimeModel,
   TemplateModel,
 } from '../../../utils/models';
-import { asProjectAdminUser, asProjectEditUser } from '../../../utils/mockUsers';
+import {
+  asClusterAdminUser,
+  asProjectAdminUser,
+  asProjectEditUser,
+} from '../../../utils/mockUsers';
+import { navSidebar } from '../navSidebar/navSidebar';
 import { interceptMlflowStatus } from '../../../utils/mlflowUtils';
 
 type HandlersProps = {
@@ -380,6 +385,38 @@ describe('Project Details', () => {
     beforeEach(() => {
       initModelServingIntercepts({});
     });
+
+    for (const managementState of ['Managed', 'Removed'] as const) {
+      it(`gates Workspace Kinds navigation and the Workspaces tab when Workbenches V2 is ${managementState}`, () => {
+        asClusterAdminUser();
+        initIntercepts({ isEmpty: true });
+        cy.interceptOdh(
+          'GET /api/dsc/status',
+          mockDscStatus({
+            components: {
+              ...mockDscStatus({}).components,
+              [DataScienceStackComponent.WORKBENCHES_V2]: { managementState },
+            },
+          }),
+        );
+        cy.intercept('GET', '/_mf/notebooks/remoteEntry.js', {
+          fixture: 'moduleFederation/legacyNotebooks.js.txt',
+          headers: { 'content-type': 'application/javascript' },
+        }).as('notebooksRemote');
+        projectDetails.visit('test-project');
+        cy.wait('@notebooksRemote');
+        projectDetails.findTab('Overview').should('be.visible');
+        const assertion = managementState === 'Managed' ? 'be.visible' : 'not.exist';
+        projectDetails.findSectionTab('workbenches-v2').should(assertion);
+        navSidebar
+          .findNavItem({
+            name: 'Workspace Kinds',
+            rootSection: 'Settings',
+            subSection: 'Environment setup',
+          })
+          .should(assertion);
+      });
+    }
 
     it('Empty state component in project details', () => {
       initIntercepts({ isEmpty: true });

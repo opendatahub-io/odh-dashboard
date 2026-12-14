@@ -1,12 +1,19 @@
 package controller
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
@@ -555,6 +562,38 @@ func TestProxyPathsFor(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, proxyPathsFor(moduleRegistry[tt.module]))
+		})
+	}
+}
+
+func TestWorkbenchesV2DSCLookupOnDemand(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		spec       v1alpha1.DashboardSpec
+		wantLookup bool
+	}{
+		{name: "default demand", wantLookup: true},
+		{name: "disabled notebooks", spec: v1alpha1.DashboardSpec{Modules: map[string]v1alpha1.ModuleOverride{"notebooks": {State: v1alpha1.ModuleDisabled}}}},
+		{name: "removed dashboard", spec: v1alpha1.DashboardSpec{ManagementSpec: common.ManagementSpec{ManagementState: common.Removed}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			called := false
+			reader := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+				List: func(_ context.Context, _ client.WithWatch, _ client.ObjectList, _ ...client.ListOption) error {
+					called = true
+					return apierrors.NewServiceUnavailable("DSC unavailable")
+				},
+			}).Build()
+			r := DashboardReconciler{APIReader: reader}
+			managed, err := r.workbenchesV2Managed(context.Background(), &tt.spec)
+			assert.False(t, managed)
+			assert.Equal(t, tt.wantLookup, called)
+			if tt.wantLookup {
+				require.Error(t, err)
+				assert.True(t, apierrors.IsServiceUnavailable(err))
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }
