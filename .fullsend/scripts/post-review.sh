@@ -3335,6 +3335,10 @@ carry_open_prior_findings() {
       | .findings = [ (.findings // [])[]
           | if (.id | valid_id) and ($prior_class[.id] != null) and (IN(.id; $reclassified_ids[]) | not)
             then . + $prior_class[.id] else . end ]
+      # A restored severity below the posting threshold hides the finding
+      # again, as for a carried one; the ledger keeps it open (restated).
+      | .findings |= map(select(((.id | valid_id) and ($prior_class[.id] != null)
+            and (IN(.id; $reclassified_ids[]) | not) and ((.severity | rank) < ($threshold | rank))) | not))
       # Restated below the threshold counts only with a supported
       # reclassification; otherwise the finding is carried at its prior severity.
       | ([ (.findings[] | .id? | select(valid_id)),
@@ -3415,7 +3419,7 @@ append_prior_findings_projection() {
   # One per finding this review could raise, so none is ever left without one.
   local mint_count=256
   if [[ -f "${unfiltered_file}" ]]; then
-    mint_count=$(( $(jq '[(.findings // [])[]?] | length' "${unfiltered_file}" 2>/dev/null || echo 0) + 256 ))
+    mint_count=$(( $(jq '[(.findings // [])[]?, (.producers.challenger.removed_findings // [])[]?] | length' "${unfiltered_file}" 2>/dev/null || echo 0) + 256 ))
   fi
   mints="$(od -An -N"$(( mint_count * 8 ))" -tx1 /dev/urandom | tr -d ' \n' | fold -w16 | head -n "${mint_count}" | sed 's/^/f_/' | jq -R . | jq -sc .)"
   if [[ -f "${registry}" && -f "${unfiltered_file}" ]]; then
@@ -3459,6 +3463,11 @@ append_prior_findings_projection() {
           or $unreturned) as $dimension_failed
       | if (.action | IN("approve", "request-changes", "comment", "reject"))
           and ($dimension_findings | all(.[]; projectable))
+          # Findings hidden by the posting threshold too: dropping one would
+          # let the CodeRabbit checkpoint move past the code it is on.
+          and (($unfiltered[0].findings // [])
+               | map(select((non_dimensional_finding or (.category | host_category)) | not))
+               | all(.[]; projectable))
           and ($dimension_failed | not) then
           # The ledger, as the stock post-script keeps it: every current
           # finding, every prior finding still open that this review did not
@@ -3547,6 +3556,14 @@ append_prior_findings_projection() {
                    and (($f.severity | rank) < ($threshold | rank))
                    and ($f | (non_dimensional_finding or (.category | host_category)) | not)
                    and ($f | projectable)
+                then .out += [$f + {id: $mints[.i]} | project] | .i += 1 else . end)) as $new_hidden_acc
+          # Justified for this review only, raised for the first time: open in
+          # the ledger with a new id, so a later review (or the same head
+          # after the claim is withdrawn) still answers it.
+          | (reduce ([ ($unfiltered[0].producers.challenger.removed_findings // [])[]?
+                       | select(type == "object" and .challenger_action == "justified" and ((.id | valid_id) | not)) ])[] as $f
+               ($new_hidden_acc;
+                if ($f | (non_dimensional_finding or (.category | host_category)) | not) and ($f | projectable)
                 then .out += [$f + {id: $mints[.i]} | project] | .i += 1 else . end)) as $new_hidden_acc
           | ($restated_hidden + $new_hidden_acc.out) as $restated_hidden
           | ([ $restated_hidden[].id ]) as $restated_ids
@@ -6078,8 +6095,11 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   printf '%s' '{"version":2,"findings":[{"severity":"medium","category":"off-by-one","file":"frontend/src/utilities/pageRange.ts","line":5,"id":"f_1db6e46ed513e263"},{"severity":"low","category":"naming-convention","file":"frontend/src/utilities/pageRange.ts","line":13,"id":"f_7aff804f420b4abd"}]}' > "${case_dir}/prior.json"
   PRIOR_REVIEW_FILE="${case_dir}/prior.json" append_prior_findings_projection "${out}" "${norm}" > "${case_dir}/projected.json"
   prepare_summary_only_result "${case_dir}/projected.json" "${case_dir}/posted.json"
-  if [[ "$(_projection_of "${case_dir}/projected.json")" != '{"version":2,"action":"comment","findings":[{"severity":"medium","category":"off-by-one","file":"frontend/src/utilities/pageRange.ts","id":"f_1db6e46ed513e263","line":5,"actionable":true,"dimension":"correctness"},{"severity":"low","category":"naming-convention","file":"frontend/src/utilities/pageRange.ts","id":"f_7aff804f420b4abd","line":13,"actionable":false,"dimension":"style-conventions"}]}' ]]; then
-    echo "FAIL normalize marker: expected the two reviewer findings with ids and no CodeRabbit finding" >&2
+  # The justified finding is kept open with a new (random) id: compare the rest.
+  if [[ "$(_projection_of "${case_dir}/projected.json" | jq -c '.findings |= map(select(.id | IN("f_1db6e46ed513e263", "f_7aff804f420b4abd")))')" != '{"version":2,"action":"comment","findings":[{"severity":"medium","category":"off-by-one","file":"frontend/src/utilities/pageRange.ts","id":"f_1db6e46ed513e263","line":5,"actionable":true,"dimension":"correctness"},{"severity":"low","category":"naming-convention","file":"frontend/src/utilities/pageRange.ts","id":"f_7aff804f420b4abd","line":13,"actionable":false,"dimension":"style-conventions"}]}' ]] \
+     || ! _projection_of "${case_dir}/projected.json" | jq -e '(.findings | length == 3) and ([.findings[] | select(.category == "coderabbit")] == [])' >/dev/null; then
+    echo "FAIL normalize marker: expected the two reviewer findings with ids, the justified one kept open, and no CodeRabbit finding" >&2
+    _projection_of "${case_dir}/projected.json" >&2
     fail=1
   elif ! _projection_of "${case_dir}/projected.json" | jq -ce --argjson marker_version 2 "${stock_filter}" >/dev/null; then
     echo "FAIL normalize marker: the stock pre-review validator rejected it" >&2
@@ -6357,6 +6377,19 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   # the same file, line and category, and a resolved answer for the justified
   # id does not close it.
   nf='{"severity":"high","category":"pattern-violation","file":"src/j.ts","line":5,"description":"A second, different problem here.","dimension":"correctness"}'
+  # A first-time finding justified for this review only stays open in the
+  # ledger with a new id, so a later review still answers it.
+  jnew='{"severity":"medium","category":"pattern-violation","file":"src/n.ts","line":9,"description":"New, justified.","dimension":"correctness"}'
+  just_round just-new '[]' "[$(jq -c '. + {challenger_action: "justified", challenger_reason: "Justifications name the ADR."}' <<<"${jnew}")]" '[]'
+  if ! jq -e '.findings == []' "${case_dir}/out.json" >/dev/null \
+     || ! _projection_of "${case_dir}/projected.json" \
+          | jq -e '[.findings[] | select(.file == "src/n.ts") | [.severity, (.id | test("^f_"))]] == [["medium", true]]' >/dev/null; then
+    echo "FAIL justified new: a first-time justified finding was shown, or is missing from the ledger" >&2
+    _projection_of "${case_dir}/projected.json" >&2
+    fail=1
+  else
+    echo "PASS a first-time justified finding is not shown and stays open in the ledger"
+  fi
   # When the agent leaves the justified finding out, the new one must not
   # take its id by place and be dropped with it.
   just_round just-reserve-alone "[${nf}]" "${jaudit}" "${jprior}"
@@ -6445,6 +6478,29 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
       echo "PASS rematch (${variant}): a finding reported again without its id is handled as one finding"
     fi
   done
+
+  # Restated with its id at low, earlier at info: the prior severity comes
+  # back and the posting threshold hides it again; the ledger keeps it open.
+  iprior='[{"severity":"info","category":"edge-case","file":"src/r.ts","line":4,"id":"f_iiiiiiiiiiiiiiii","dimension":"correctness"}]'
+  rematch_round restore-hidden '[{"severity":"low","category":"edge-case","file":"src/r.ts","line":4,"description":"Again.","id":"f_iiiiiiiiiiiiiiii","dimension":"correctness"}]' "${iprior}"
+  if ! jq -e '.findings == []' "${case_dir}/out.json" >/dev/null \
+     || ! _projection_of "${case_dir}/projected.json" | jq -e '[.findings[] | [.id, .severity]] == [["f_iiiiiiiiiiiiiiii", "info"]]' >/dev/null; then
+    echo "FAIL carry: a finding restored to a severity below the threshold was shown, or left the ledger" >&2
+    jq -c '[.findings[] | [.id, .severity]]' "${case_dir}/out.json" >&2
+    fail=1
+  else
+    echo "PASS a finding restored below the posting threshold is hidden and stays open in the ledger"
+  fi
+  # A hidden finding the ledger cannot hold (a non-ASCII path) withholds the
+  # ledger, so no CodeRabbit checkpoint moves past its code.
+  rematch_round hidden-unsafe '[{"severity":"info","category":"edge-case","file":"src/caf\u00e9.ts","line":2,"description":"Hidden.","dimension":"correctness"}]' '[]'
+  if ! _projection_of "${case_dir}/projected.json" | jq -e '.withheld == true' >/dev/null; then
+    echo "FAIL projection: a hidden finding with an unsafe path was dropped instead of withholding the ledger" >&2
+    _projection_of "${case_dir}/projected.json" >&2
+    fail=1
+  else
+    echo "PASS a hidden finding the ledger cannot hold withholds the ledger"
+  fi
 
   # Each side file missing, then malformed.
   local variant
