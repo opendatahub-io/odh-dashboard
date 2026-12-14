@@ -1,6 +1,6 @@
 # Branding: Settings API and Page
 
-Here you will find the admin endpoint used to store the brand and the Settings > Branding UI that sits on it. What counts as a valid brand, how routes are shared, and who may change the brand are documented in [Branding](branding.md).
+Here you will find the admin endpoint used to store the brand and the Settings > Branding UI that uses it. What counts as a valid brand, how routes are shared, and who may change the brand are documented in [Branding](branding.md).
 
 ## Settings API
 

@@ -20,7 +20,8 @@ bug: fix the code, or fix the doc in the same PR.
 - The Node backend in the dashboard pod has no branding logic and no branding endpoints: it passes the
   page and the brand files through to the core-bff in its own pod.
 - The browser calls no branding API for the brand and does not set the title or the tab icon itself:
-  core-bff writes them into the page, and the mastheads and the About dialog read the brand from it.
+  core-bff writes them into the page, and the mastheads and the About dialog read the brand from it
+  through one shared reader in `packages/ui-core` ([The Page](#the-page)).
 - The Branding page saves through the [Settings API](branding-settings.md#settings-api) with the admin's own token, so
   Kubernetes [RBAC](#rbac) decides who may change the brand.
 
@@ -30,13 +31,15 @@ bug: fix the code, or fix the doc in the same PR.
   dashboard runs in: core-bff's own namespace for the dashboard, and the dashboard namespace parameter for
   the portal. There is exactly one brand. No browser call names a brand: no brand name or brand parameter
   on any route or file URL.
+- `default` in the name marks the brand every user sees. In 3.7 it is the only brand.
 - It is stored only there: no field on the Dashboard CR or the DataScienceCluster, no mounted ConfigMap,
   no environment variable, no rolling restart and no validating webhook.
 - An empty or missing ConfigMap means the default look of the installed distribution.
 - The dashboard-operator creates the ConfigMap empty when it is missing, and never changes its data,
   labels or annotations.
   - It sets no owner reference, so the ConfigMap survives operator restarts, upgrades and removal of the
-    dashboard.
+    dashboard. That is on purpose: the brand is the provider's identity, not the configuration of one
+    install ([Relation to ADR 0005](#relation-to-adr-0005)).
   - It reads the ConfigMap with the uncached API reader (straight from the API server, not from the
     operator's cache) and creates it with only its name and namespace. AlreadyExists counts as success.
   - It ensures the ConfigMap from the ODH and RHOAI reconcile paths while the dashboard is Managed, and on
@@ -49,10 +52,22 @@ bug: fix the code, or fix the doc in the same PR.
   - The ConfigMap is not in the server-side-applied manifest set and has no part-of label. The
     operator's own ClusterRole already covers what it needs.
 
+### Relation to ADR 0005
+
+- ADR 0005 (proposed, #10901) moves the dashboard's admin settings into one settings resource. The brand
+  is not one of those settings: it stays in `dashboard-brand-default` on purpose and is not moved into
+  that resource.
+- The lifecycles differ on purpose. RHAISTRAT-3163 requires the brand to survive upgrades and the
+  removal of either UI. The settings resource in ADR 0005 configures one install and is removed with the
+  Dashboard CR.
+- Direction, not decided: if a settings resource later needs to know about brands, for example per
+  tenant, it references brand ConfigMaps by name and does not hold the brand itself.
+
 ## Brand Rules
 
 The same function checks a save and every read. The first violation refuses the whole brand. A refusal
-names the field or slot where there is one, and never repeats a stored value or a file's content.
+names the field or slot it is about (the refusal for unknown keys names none), and never repeats a
+stored value or a file's content.
 
 The checks run in this order:
 
@@ -67,8 +82,9 @@ The checks run in this order:
 
 - Names are trimmed, and the About text gets CRLF→LF and its trailing whitespace trimmed. The stored
   values are the normalised ones.
-- There is no total-size limit and no count limit other than the six slots. The 1 MiB request limit
-  belongs to the settings API.
+- The brand rules set no total-size limit and no count limit other than the six slots. Kubernetes still
+  limits a ConfigMap to 1 MiB ([Large Brands](branding-admin.md#large-brands)), and the settings API
+  limits a request to 1 MiB.
 
 What each UI shows:
 
@@ -151,6 +167,10 @@ the Content-Security-Policy uses to allow the page's own scripts):
   - The page keeps the `no-store` cache headers Node already sets on it.
   - Branding is on in Node only when the module federation config has a proxy for `/core-bff/api`;
     otherwise there is no `/page-branding` call and no `/branding` route.
+- Both paths write the brand with the same render function in core-bff. The Core BFF promotion
+  (RHAISTRAT-4447, planned for 3.8) removes Fastify. Once core-bff serves the
+  dashboard's `index.html` itself, the dashboard takes the portal's path, and `/page-branding` and Node's
+  `/branding` proxy go away.
 - Node proxies `/branding` to the core-bff in its own pod for GET and HEAD only, with a 2 s timeout
   (`BRANDING_ASSET_TIMEOUT_MS`), above core-bff's 1 s catch-up read ([Routes](#routes)).
 - The dashboard's Node backend sends `/core-bff/api` calls to the core-bff in its own pod, so a save and
@@ -325,6 +345,8 @@ Branding has no dashboard feature flag. `--branding-ui` (env `BRANDING_UI`) on c
 
 - Colors and themes (they need PatternFly theme support).
 - A brand per tenant, organization, user or namespace; sign-in pages; navigation or menu changes.
+  Direction, not decided: when a brand per tenant comes, the brand lookup uses the tenant context the
+  shell and core-bff carry, not a lookup written only for branding.
 - External asset URLs, custom CSS, style injection.
 - A stored record of who changed the brand: nothing in the ConfigMap or the UI keeps one. core-bff logs
   one line per change with the user ([Settings API](branding-settings.md#settings-api)).
@@ -346,3 +368,7 @@ decision goes the other way.
 - Detection that the brand changed elsewhere, on the page: built only if the status model keeps
   refreshes. The conflict path is required either way.
 - A warning for a very wide logo on the page: built now, behind UX's call; dropped if UX removes it.
+- Polling instead of a watch. Built now: a metadata read every 5 s, which needs only `get`. To revisit
+  once core-bff is the only dashboard backend: a watch on the one ConfigMap. It needs `list` and `watch`
+  on that name (RBAC allows them by `resourceNames` only when the request selects `metadata.name`), so
+  the portal's Role gains both verbs and the dashboard's role gains `watch`.

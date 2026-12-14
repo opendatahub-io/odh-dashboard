@@ -11,7 +11,7 @@ Use this guide to configure, validate, update, and roll back branding on the RHO
 
 ## Set a Brand with oc or GitOps
 
-When the dashboard is not installed but only the MaaS portal runs, the Branding UI is not available—set branding through `oc` or GitOps instead. You must define the complete ConfigMap. String fields go under `data`; file bodies belong in `binaryData`, encoded in base64.
+When only the MaaS portal is installed, the Branding UI is not available—set branding through `oc` or GitOps instead. You must define the complete ConfigMap. String fields go under `data`; file bodies belong in `binaryData`, encoded in base64.
 
 ```yaml
 apiVersion: v1
@@ -39,9 +39,10 @@ binaryData:
   dashboard-admin role permits saving from the Branding page alone: it does not authorize reading the
   ConfigMap, so users limited to that role cannot use `oc get`, `oc patch`, or client-side `oc apply`.
 - Build the same object from local files with `oc create configmap`: `--from-literal=productName='Example AI Cloud'`, `--from-file=logo-light.png=./light.png`. Use `--dry-run=client -o yaml | oc replace -f -` to overwrite the full ConfigMap.
-- Check the result with `oc get configmap dashboard-brand-default -n <namespace> -o yaml`, and with
-  `GET /core-bff/api/v1/branding/config` as any signed-in user—the body carries version and state from the
-  core-bff pod that served the call.
+- Check the result with `oc get configmap dashboard-brand-default -n <namespace> -o yaml`, and as any
+  signed-in user with `GET /core-bff/api/v1/branding/config` on the dashboard or
+  `GET /maas-portal/api/v1/branding/config` on the portal (the only one of the two when only the portal
+  is installed). The body carries the version and state of the core-bff pod that served the call.
 - Broken branding never reaches clients. A core-bff that was already serving valid branding keeps doing so; one that starts against invalid stored values uses defaults instead. Either path is logged; the Branding UI marks Invalid and surfaces the message.
 - To restore default branding, click "Reset to default branding" on the Branding page, or
   `oc replace` with a ConfigMap containing no `data` and no `binaryData` (`oc replace` replaces the entire
