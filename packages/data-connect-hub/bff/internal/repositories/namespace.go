@@ -30,10 +30,10 @@ type NamespaceAccessFailure struct {
 	Message   string
 }
 
-const (
-	namespaceAccessWorkers = 16
-	namespaceAccessTimeout = 30 * time.Second
-)
+const namespaceAccessWorkers = 16
+
+// A variable so tests can shorten the deadline.
+var namespaceAccessTimeout = 60 * time.Second
 
 func NewNamespaceRepository() *NamespaceRepository {
 	return &NamespaceRepository{}

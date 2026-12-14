@@ -3,11 +3,13 @@ package repositories
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
 	corev1 "k8s.io/api/core/v1"
@@ -21,16 +23,40 @@ type fakeNamespaceAccessClient struct {
 	clusterAdminErr error
 	allowed         map[string]bool
 	checkErrors     map[string]error
+	callInterval    time.Duration
 
 	mu             sync.Mutex
 	canAccessCalls []string
+	nextCall       time.Time
 }
 
 func (f *fakeNamespaceAccessClient) GetNamespaces(context.Context, *k8s.RequestIdentity) ([]corev1.Namespace, error) {
 	return f.namespaces, f.namespacesErr
 }
 
-func (f *fakeNamespaceAccessClient) CanAccessResource(_ context.Context, _ *k8s.RequestIdentity, namespace, verb, group, resource string) (bool, error) {
+func (f *fakeNamespaceAccessClient) waitForRateLimit(ctx context.Context) error {
+	if f.callInterval <= 0 {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if now := time.Now(); now.Before(f.nextCall) {
+		timer := time.NewTimer(time.Until(f.nextCall))
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	f.nextCall = time.Now().Add(f.callInterval)
+	return nil
+}
+
+func (f *fakeNamespaceAccessClient) CanAccessResource(ctx context.Context, _ *k8s.RequestIdentity, namespace, verb, group, resource string) (bool, error) {
+	if err := f.waitForRateLimit(ctx); err != nil {
+		return false, err
+	}
 	key := accessKey(namespace, verb, group, resource)
 	f.mu.Lock()
 	f.canAccessCalls = append(f.canAccessCalls, key)
@@ -179,5 +205,55 @@ func TestGetNamespacesWithAccessRequiresChecks(t *testing.T) {
 	)
 	if err == nil {
 		t.Fatal("expected an error when no checks are provided")
+	}
+}
+
+func TestGetNamespacesWithAccessHandlesLargeRateLimitedList(t *testing.T) {
+	namespaces := make([]string, 0, 100)
+	allowed := make(map[string]bool, 200)
+	for index := 0; index < 100; index++ {
+		name := fmt.Sprintf("project-%03d", index)
+		namespaces = append(namespaces, name)
+		allowed[accessKey(name, "create", "dataconnecthub.opendatahub.io", "data-connections")] = true
+		allowed[accessKey(name, "get", "dataconnecthub.opendatahub.io", "data-connection-types")] = true
+	}
+	client := &fakeNamespaceAccessClient{
+		namespaces:   namespaceList(namespaces...),
+		allowed:      allowed,
+		callInterval: 2 * time.Millisecond,
+	}
+	repository := NewNamespaceRepository()
+
+	result, failures, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(result) != 100 {
+		t.Fatalf("expected all 100 namespaces, got %d", len(result))
+	}
+	if len(failures) != 0 {
+		t.Fatalf("expected no failures, got %+v", failures)
+	}
+}
+
+func TestGetNamespacesWithAccessFailsWhenRateLimitExceedsDeadline(t *testing.T) {
+	previousTimeout := namespaceAccessTimeout
+	namespaceAccessTimeout = 100 * time.Millisecond
+	defer func() { namespaceAccessTimeout = previousTimeout }()
+
+	namespaces := make([]string, 0, 50)
+	for index := 0; index < 50; index++ {
+		namespaces = append(namespaces, fmt.Sprintf("project-%03d", index))
+	}
+	client := &fakeNamespaceAccessClient{
+		namespaces:   namespaceList(namespaces...),
+		allowed:      map[string]bool{},
+		callInterval: 20 * time.Millisecond,
+	}
+	repository := NewNamespaceRepository()
+
+	_, _, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
+	if err == nil {
+		t.Fatal("expected a deadline error when the client rate cannot finish the batch")
 	}
 }

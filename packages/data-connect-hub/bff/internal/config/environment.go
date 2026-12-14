@@ -62,6 +62,13 @@ func (d DeploymentMode) IsFederatedMode() bool {
 	return d == DeploymentModeFederated
 }
 
+// Default client-side Kubernetes request limits. client-go defaults to 5 QPS / 10 burst, which
+// throttles batched authorization reviews; the UI BFF uses a higher, configurable rate.
+const (
+	DefaultClientQPS   float32 = 30
+	DefaultClientBurst         = 60
+)
+
 type EnvConfig struct {
 	Port               int
 	MockK8Client       bool
@@ -91,6 +98,12 @@ type EnvConfig struct {
 	// Optional prefix to strip from the token header value.
 	// Default is "Bearer ", can be set to empty if the token is sent without a prefix.
 	AuthTokenPrefix string
+
+	// ─── KUBERNETES CLIENT ──────────────────────────────────────
+	// Client-side request limits for the Kubernetes clients. The client-go defaults (5 QPS / 10
+	// burst) throttle batched authorization reviews, so the UI BFF raises them by default.
+	ClientQPS   float32
+	ClientBurst int
 
 	// ─── TLS ────────────────────────────────────────────────────
 	// TLS verification settings for HTTP client connections to the Client

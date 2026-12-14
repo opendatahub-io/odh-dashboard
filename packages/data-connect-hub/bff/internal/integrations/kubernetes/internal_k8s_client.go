@@ -36,13 +36,15 @@ func (kc *InternalKubernetesClient) CanAccessResource(ctx context.Context, ident
 // using the credentials of the running backend to create a single instance of the client
 // If running inside the cluster, it uses the pod's service account.
 // If running locally (e.g. for development), it uses the current user's kubeconfig context.
-func newInternalKubernetesClient(logger *slog.Logger) (KubernetesClientInterface, error) {
+func newInternalKubernetesClient(logger *slog.Logger, qps float32, burst int) (KubernetesClientInterface, error) {
 	// Get kubeconfig
 	kubeconfig, err := helper.GetKubeconfig()
 	if err != nil {
 		logger.Error("failed to get kubeconfig", "error", err)
 		return nil, fmt.Errorf("failed to get kubeconfig: %w", err)
 	}
+
+	applyClientRateLimits(kubeconfig, qps, burst)
 
 	// Create client
 	clientset, err := kubernetes.NewForConfig(kubeconfig)
