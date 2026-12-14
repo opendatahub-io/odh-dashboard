@@ -1990,9 +1990,11 @@ def render_remediation(text):
     if not body:
         return []
     if "\n" not in body:
-        return [f"  - Remediation: {body}"]
-    longest = max((len(m) for m in re.findall(r"`+", body)), default=0)
-    fence = "`" * max(3, longest + 1)
+        # producer_inline() turns <br> into a newline, so this is not
+        # necessarily one line: indent it like any other continuation.
+        return _bullet_with_body(
+            "  - Remediation:", producer_inline(body).split("\n"), "    ")
+    fence = _fence_for(body)
     out = ["  - Remediation:", "", f"    {fence}"]
     out += [f"    {line}" if line.strip() else "" for line in body.split("\n")]
     out += [f"    {fence}", ""]
@@ -2004,11 +2006,13 @@ def table_cell(text):
     return clean(text).replace("|", "\\|").replace("\n", " ").replace("<", "&lt;")
 
 def inline_text(text):
-    """Untrusted finding/audit field for Markdown outside tables.
+    """Untrusted single-line field for Markdown outside tables.
 
-    clean() normalizes line endings and strips @mentions. Neutralize HTML so
-    a field cannot close the host <details> block; flatten newlines so a
-    value cannot inject headings or extra list items.
+    Used for labels, the change summary and TODO text; finding bodies go
+    through producer_markdown_lines() so their HTML whitelist and newlines
+    survive. clean() normalizes line endings and strips @mentions. HTML is
+    neutralized so a field cannot close the host <details> block; newlines
+    are flattened so a value cannot inject headings or extra list items.
     """
     return clean(text).replace("\n", " ").replace("<", "&lt;")
 
@@ -2035,6 +2039,218 @@ def prose_bullet_lines(items):
         lines.append(f"- {first}")
         lines.extend(f"  {cont}" if cont.strip() else "" for cont in rest)
     return lines
+
+# --- Producer Markdown/HTML rendering for finding bodies -------------------
+# Finding text comes from producers (CodeRabbit) and is untrusted: a PR diff
+# can steer it. It may carry a small, known subset of HTML - CodeRabbit wraps
+# its step-by-step narratives in <details><summary> blocks. Convert that
+# subset to host-authored Markdown/HTML so the sticky reads correctly, escape
+# everything else, and keep newlines so block Markdown (lists, fences) still
+# works. The host - never the field - decides which tags exist, so a field
+# cannot close a host block or add a comment-level section, though a producer
+# line can still render as a heading inside its own list item.
+
+_HTML_TAG_RE = re.compile(r"<(/)?([A-Za-z][A-Za-z0-9]*)((?:\s[^<>]*)?)/?>", re.S)
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+_CODE_SPAN_RE = re.compile(r"(`+)(.+?)\1", re.S)
+_PLAIN_TAG_RE = re.compile(r"<[^<>]*>")
+_DETAILS_TOKEN_RE = re.compile(r"<details(?:\s[^<>]*)?>", re.I)
+_PRE_TOKEN_RE = re.compile(r"<pre(?:\s[^<>]*)?>", re.I)
+_DETAILS_CLOSE_RE = re.compile(r"</details\s*>", re.I)
+_PRE_CLOSE_RE = re.compile(r"</pre\s*>", re.I)
+_SUMMARY_RE = re.compile(r"\s*<summary(?:\s[^<>]*)?>(.*?)</summary\s*>", re.I | re.S)
+# Paired inline tags only: an unpaired <code>/<b> must not leave a stray
+# backtick or ** in the output, so unmatched tags are escaped below.
+_INLINE_PAIR_RE = re.compile(
+    r"<(b|strong|i|em|code)(?:\s[^<>]*)?>(.*?)</\1\s*>", re.I | re.S)
+
+def _escape_angle(text):
+    return text.replace("<", "&lt;")
+
+_MAX_INLINE_DEPTH = 4
+
+def _paired_inline(text, depth=0):
+    """Convert matched <b>/<strong>/<i>/<em>/<code> pairs to Markdown.
+
+    Nested pairs (CodeRabbit writes <b><code>x</code></b>) convert inner-first
+    up to a small depth; deeper nesting is escaped instead of recursed so a
+    hostile field cannot exhaust the stack."""
+    def repl(match):
+        name, inner = match.group(1).lower(), match.group(2)
+        if name == "code":
+            # A code span cannot hold backticks; replace them, and keep the
+            # one sequence line-oriented consumers count on escaped.
+            return "`" + _protect_code_span(inner.replace("`", "'")) + "`"
+        if depth >= _MAX_INLINE_DEPTH:
+            return _escape_angle(match.group(0))
+        marker = "**" if name in ("b", "strong") else "_"
+        return marker + _escape_angle(_paired_inline(inner, depth + 1)) + marker
+    return _INLINE_PAIR_RE.sub(repl, text)
+
+def _inline_segment(text):
+    """Escape one run of text: <br> becomes a newline, every other tag shows as
+    text. Emphasis and code are converted only as matched pairs
+    (_paired_inline), so a lone tag cannot leave stray Markdown markers."""
+    out, pos = [], 0
+    for match in _HTML_TAG_RE.finditer(text):
+        out.append(_escape_angle(text[pos:match.start()]))
+        is_br = not match.group(1) and match.group(2).lower() == "br"
+        out.append("\n" if is_br else _escape_angle(match.group(0)))
+        pos = match.end()
+    out.append(_escape_angle(text[pos:]))
+    return "".join(out)
+
+def _protect_code_span(span):
+    """A code span renders literally, so keep it verbatim - except for the
+    closing tag: line-oriented consumers look for a </details> to decide the
+    review block is present, and a quoted one would satisfy that check. The
+    opening <details> is safe to keep (blocks are located outside code spans)."""
+    return re.sub(r"(?i)<(?=/details)", "&lt;", span)
+
+def producer_inline(text):
+    """Untrusted prose for one Markdown block.
+
+    Code spans stay verbatim (no HTML parsing happens inside them), a small
+    HTML whitelist becomes Markdown, and every other tag is escaped so it shows
+    as text. <br> becomes a newline."""
+    out, pos = [], 0
+    for match in _CODE_SPAN_RE.finditer(text):
+        out.append(_inline_segment(_paired_inline(text[pos:match.start()])))
+        out.append(_protect_code_span(match.group(0)))
+        pos = match.end()
+    out.append(_inline_segment(_paired_inline(text[pos:])))
+    return "".join(out)
+
+def _fence_for(body):
+    """A fence longer than any backtick run in body."""
+    longest = max((len(m) for m in re.findall(r"`+", body)), default=0)
+    return "`" * max(3, longest + 1)
+
+def _fenced_block(content):
+    """A <pre> body as a fenced code block; the fence clears its backticks."""
+    body = content.strip("\n")
+    fence = _fence_for(body)
+    return ["", fence] + body.split("\n") + [fence, ""]
+
+def _trim_blank_lines(lines):
+    """Drop leading and trailing blank lines in place; inner ones are kept."""
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
+
+def _strip_html_comments(text):
+    """Remove HTML comments (concealment, marker forgery) outside code spans."""
+    out, pos = [], 0
+    for match in _CODE_SPAN_RE.finditer(text):
+        out.append(_HTML_COMMENT_RE.sub("", text[pos:match.start()]))
+        out.append(match.group(0))
+        pos = match.end()
+    out.append(_HTML_COMMENT_RE.sub("", text[pos:]))
+    return "".join(out)
+
+def _plain_summary(text):
+    """Summary text for a host <summary>: one line, tags removed, < escaped."""
+    stripped = _PLAIN_TAG_RE.sub("", _HTML_COMMENT_RE.sub("", str(text or "")))
+    return " ".join(stripped.replace("<", "&lt;").split()) or "Details"
+
+def _code_span_ranges(text):
+    return [(m.start(), m.end()) for m in _CODE_SPAN_RE.finditer(text)]
+
+def _outside_code(regex, text, pos, spans):
+    """First match of regex from pos that does not start inside a code span."""
+    for match in regex.finditer(text, pos):
+        if not any(start <= match.start() < end for start, end in spans):
+            return match
+    return None
+
+def _split_producer_blocks(text):
+    """Split text into ("text"|"details"|"pre", payload) on block-level HTML.
+
+    A <details>/<pre> written inside a backtick span is prose the producer is
+    quoting, not a block, so code spans are skipped when locating openers and
+    closers."""
+    spans = _code_span_ranges(text)
+    out, pos = [], 0
+    while True:
+        details = _outside_code(_DETAILS_TOKEN_RE, text, pos, spans)
+        pre = _outside_code(_PRE_TOKEN_RE, text, pos, spans)
+        if details is None and pre is None:
+            break
+        if pre is None or (details is not None and details.start() < pre.start()):
+            match, close_re, kind = details, _DETAILS_CLOSE_RE, "details"
+        else:
+            match, close_re, kind = pre, _PRE_CLOSE_RE, "pre"
+        if match.start() > pos:
+            out.append(("text", text[pos:match.start()]))
+        close = _outside_code(close_re, text, match.end(), spans)
+        end = close.start() if close else len(text)
+        # An unclosed block runs to the end of the field; the host still emits
+        # its own closing tag, so the block cannot swallow later sections.
+        out.append((kind, text[match.end():end]))
+        pos = close.end() if close else len(text)
+    if pos < len(text):
+        out.append(("text", text[pos:]))
+    return out
+
+def producer_markdown_lines(text):
+    """Untrusted finding prose as safe Markdown lines, newlines preserved.
+
+    Unknown or hostile HTML stays escaped text; <details> becomes a host-written
+    collapsible (attributes dropped, never nested) and <pre> a fenced block.
+    HTML comments are stripped so they cannot conceal text or forge host
+    markers."""
+    body = _strip_html_comments(str(text or ""))
+    body = suppress_mentions(body.replace("\r\n", "\n").replace("\r", "\n")).strip()
+    if not body:
+        return []
+    lines = []
+    for kind, value in _split_producer_blocks(body):
+        segment = _trim_blank_lines(_producer_segment(kind, value))
+        if not segment:
+            continue
+        if lines:
+            lines.append("")
+        lines += segment
+    return lines
+
+def _producer_segment(kind, value):
+    """One producer block as Markdown lines. Fenced bodies keep their blanks."""
+    if kind == "pre":
+        return _fenced_block(value)
+    if kind == "details":
+        summary = _SUMMARY_RE.match(value)
+        inner = value[summary.end():] if summary else value
+        label = _plain_summary(summary.group(1)) if summary else "Details"
+        body = producer_inline(inner.strip("\n")).split("\n")
+        return detail_block(label, _trim_blank_lines(_collapse_blank_lines(body)))
+    return _collapse_blank_lines(producer_inline(value).split("\n"))
+
+def _collapse_blank_lines(lines):
+    """One blank line between blocks; producers often emit runs of them."""
+    out = []
+    for line in lines:
+        if not line.strip() and out and not out[-1].strip():
+            continue
+        out.append(line)
+    return out
+
+def _list_continuation(lines, indent="  "):
+    """Indent a block as list-item continuations; blank lines stay empty."""
+    return [f"{indent}{line}" if line.strip() else "" for line in lines]
+
+def _bullet_with_body(prefix, prose_lines, indent):
+    """One list item: prose on the first line, the rest as continuations.
+
+    A body that opens a host block (<details> or a fence) starts on its own
+    line so the block is never opened mid-paragraph."""
+    if not prose_lines:
+        return [prefix]
+    head = prose_lines[0]
+    if head.lstrip().startswith(("<details>", "```")):
+        return [prefix, ""] + _list_continuation(prose_lines, indent)
+    return [f"{prefix} {head}"] + _list_continuation(prose_lines[1:], indent)
 
 def diagnostic_check_id(value):
     """An untrusted check id for a host diagnostic, as one literal code span.
@@ -2335,7 +2551,10 @@ def render_justified_section(result):
             ) or code_span_text(finding.get("dimension"))
             origin = f"`{origin_shown}` · "
         sev = (finding.get("severity") or "info").capitalize()
-        lines += ["", f"- {origin}**{inline_text(finding.get('category'))}** ({loc}) · _{sev}_: {inline_text(finding.get('description'))}"]
+        lines.append("")
+        lines += _bullet_with_body(
+            f"- {origin}**{inline_text(finding.get('category'))}** ({loc}) · _{sev}_:",
+            producer_markdown_lines(finding.get("description")), "  ")
         reason = inline_text(finding.get("removal_reason") or "")
         if reason:
             lines.append(f"  - Justification: {reason}")
@@ -2382,12 +2601,13 @@ def render_removed_audit(result):
                 code_span_text(dimension_label(i)) for i in origin_ids
             ) or code_span_text(finding.get("dimension"))
             origin = f"`{origin_shown}` · "
-        lines += [
-            "",
-            f"- {origin}**{inline_text(finding.get('category'))}** ({loc}): {inline_text(finding.get('description'))}",
-        ]
+        lines.append("")
+        lines += _bullet_with_body(
+            f"- {origin}**{inline_text(finding.get('category'))}** ({loc}):",
+            producer_markdown_lines(finding.get("description")), "  ")
         if finding.get("why"):
-            lines.append(f"  - Why: {inline_text(finding.get('why'))}")
+            lines += _bullet_with_body(
+                "  - Why:", producer_markdown_lines(finding.get("why")), "    ")
         reason = inline_text(finding.get("removal_reason") or "")
         if reason:
             lines.append(f"  - Removal reason: {reason}")
@@ -3012,9 +3232,13 @@ def render_body(result, previous_md, action):
                     ) or code_span_text(finding.get("dimension"))
                     origin = f"`{origin_shown}` · "
                 tail = " · actionable follow-up" if is_actionable_nit(finding) else ""
-                lines += ["", f"- {origin}**{inline_text(finding.get('category'))}** ({loc}){tail}: {inline_text(finding.get('description'))}"]
+                lines.append("")
+                lines += _bullet_with_body(
+                    f"- {origin}**{inline_text(finding.get('category'))}** ({loc}){tail}:",
+                    producer_markdown_lines(finding.get("description")), "  ")
                 if finding.get("why"):
-                    lines.append(f"  - Why: {inline_text(finding.get('why'))}")
+                    lines += _bullet_with_body(
+                        "  - Why:", producer_markdown_lines(finding.get("why")), "    ")
                 if finding.get("remediation"):
                     lines += render_remediation(finding.get("remediation"))
         lines += render_justified_section(result)
@@ -5043,6 +5267,175 @@ COUNTS
     fail=1
   else
     echo "PASS remediation renders snippets as code and prose inline"
+  fi
+
+  # Producer HTML: CodeRabbit findings carry <details>/<summary> narrative
+  # blocks. The host renders that whitelist as host-authored collapsibles,
+  # keeps newlines so block Markdown survives, and converts <br>/<b>/<code>/
+  # <pre>. Raw passthrough stays forbidden (see the hostile case below).
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"high\",\"category\":\"api-contract\",\"dimension\":\"coderabbit\",\"file\":\"a.ts\",\"line\":14,\"description\":\"The test stops early.\\n\\n<details>\\n<summary>Step by step</summary>\\n1. First step.\\n2. Second step.\\n\\n**Expected** - Works.\\n</details>\\n\\nTail text.\\n\\n<pre>console.log(1)</pre>\",\"why\":\"Reads <b>undefined</b>.<br>Then throws <code>type.wrong_type</code>.\",\"remediation\":\"Rename the keys.\"}]}" > "${tmp}/producer-html.json"
+  transform_review_result "${tmp}/producer-html.json" > "${tmp}/producer-html-out.json"
+  body=$(jq -r .body "${tmp}/producer-html-out.json")
+  findings_block=$(awk '/^## Findings$/{f=1;next} f && (/^## / || /^<details>/){exit} f' <<<"${body}")
+  if grep -qF '&lt;details>' <<<"${findings_block}"; then
+    echo "FAIL producer-html: producer <details> was escaped instead of rendered" >&2
+    fail=1
+  elif ! grep -qxF '  <details>' <<<"${findings_block}"; then
+    echo "FAIL producer-html: host <details> block missing or not indented into the finding" >&2
+    fail=1
+  elif ! grep -qxF '  <summary>Step by step</summary>' <<<"${findings_block}"; then
+    echo "FAIL producer-html: <summary> text missing" >&2
+    fail=1
+  elif ! grep -qxF '  1. First step.' <<<"${findings_block}" || ! grep -qxF '  2. Second step.' <<<"${findings_block}"; then
+    echo "FAIL producer-html: newlines in the details body were flattened" >&2
+    fail=1
+  elif ! grep -qxF '  Tail text.' <<<"${findings_block}"; then
+    echo "FAIL producer-html: text after the details block lost its line" >&2
+    fail=1
+  elif [[ "$(grep -cE '^[[:space:]]*```$' <<<"${findings_block}")" -ne 2 ]] || ! grep -qxF '  console.log(1)' <<<"${findings_block}"; then
+    echo "FAIL producer-html: <pre> was not rendered as a closed fenced block" >&2
+    fail=1
+  elif ! grep -qxF '  - Why: Reads **undefined**.' <<<"${findings_block}" || ! grep -qxF '    Then throws `type.wrong_type`.' <<<"${findings_block}"; then
+    echo "FAIL producer-html: <b>/<br>/<code> or Why continuation not rendered" >&2
+    fail=1
+  elif [[ "$(grep -cE '^[[:space:]]*</details>$' <<<"${body}")" -ne 2 ]]; then
+    echo "FAIL producer-html: expected exactly the finding and review-details closers" >&2
+    fail=1
+  else
+    echo "PASS producer HTML renders as host collapsibles with newlines kept"
+  fi
+
+  # Hostile producer HTML: attributes are dropped (the host owns `open`),
+  # stray and nested closing tags stay escaped, scripts and comment markers
+  # are neutralized, and a heading stays an indented continuation.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"logic-error\",\"dimension\":\"coderabbit\",\"file\":\"b.ts\",\"description\":\"Lead </details> text <details open><summary>Inner</summary>nested <details>deep</details></details> <script>alert(1)</script> <code>unclosed <!-- fullsend:review-findings-v2:AAAA -->\\n## Injected heading\",\"why\":\"w\"}]}" > "${tmp}/producer-html-hostile.json"
+  transform_review_result "${tmp}/producer-html-hostile.json" > "${tmp}/producer-html-hostile-out.json"
+  body=$(jq -r .body "${tmp}/producer-html-hostile-out.json")
+  findings_block=$(awk '/^## Findings$/{f=1;next} f && (/^## / || /^<details>/){exit} f' <<<"${body}")
+  if grep -qF '<details open>' <<<"${body}"; then
+    echo "FAIL producer-html-hostile: producer attributes reached the host block" >&2
+    fail=1
+  elif grep -qF '<script>' <<<"${body}"; then
+    echo "FAIL producer-html-hostile: raw script tag reached the comment" >&2
+    fail=1
+  elif ! grep -qF '&lt;script>' <<<"${body}"; then
+    echo "FAIL producer-html-hostile: script tag was not escaped" >&2
+    fail=1
+  elif ! grep -qF '&lt;code>unclosed' <<<"${findings_block}"; then
+    echo "FAIL producer-html-hostile: unpaired <code> was not escaped" >&2
+    fail=1
+  elif grep -qF '`unclosed' <<<"${findings_block}"; then
+    echo "FAIL producer-html-hostile: unpaired <code> left a stray code-span marker" >&2
+    fail=1
+  elif ! grep -qF '&lt;/details>' <<<"${findings_block}"; then
+    echo "FAIL producer-html-hostile: stray </details> was not escaped" >&2
+    fail=1
+  elif ! grep -qF '&lt;details>deep' <<<"${findings_block}"; then
+    echo "FAIL producer-html-hostile: nested <details> was not escaped" >&2
+    fail=1
+  elif grep -qF 'fullsend:review-findings-v2' <<<"${findings_block}"; then
+    echo "FAIL producer-html-hostile: HTML comment marker leaked into the body" >&2
+    fail=1
+  elif grep -qxF '## Injected heading' <<<"${body}"; then
+    echo "FAIL producer-html-hostile: injected heading became a section" >&2
+    fail=1
+  elif ! grep -qxF '  ## Injected heading' <<<"${findings_block}"; then
+    echo "FAIL producer-html-hostile: injected heading was not kept as continuation text" >&2
+    fail=1
+  elif [[ "$(grep -cE '^[[:space:]]*<details>$' <<<"${body}")" -ne 2 ]]; then
+    echo "FAIL producer-html-hostile: producer markup opened a tag the host did not emit" >&2
+    fail=1
+  elif [[ "$(grep -cE '^[[:space:]]*</details>$' <<<"${body}")" -ne 2 ]]; then
+    echo "FAIL producer-html-hostile: expected only host closers, not a field breakout" >&2
+    fail=1
+  else
+    echo "PASS hostile producer HTML is escaped while host blocks stay intact"
+  fi
+
+  # A single-line remediation that carries <br> must not escape its list item:
+  # producer_inline() introduces the newline, so it needs the same indenting as
+  # any other continuation. Regression: a column-0 heading injected this way.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"high\",\"category\":\"logic-error\",\"dimension\":\"coderabbit\",\"file\":\"c.ts\",\"description\":\"d\",\"remediation\":\"Guard this.<br>## Injected heading\"}]}" > "${tmp}/remediation-br.json"
+  transform_review_result "${tmp}/remediation-br.json" > "${tmp}/remediation-br-out.json"
+  body=$(jq -r .body "${tmp}/remediation-br-out.json")
+  if grep -qxF '## Injected heading' <<<"${body}"; then
+    echo "FAIL remediation-br: <br> injected a top-level heading" >&2
+    fail=1
+  elif ! grep -qxF '    ## Injected heading' <<<"${body}"; then
+    echo "FAIL remediation-br: continuation was not indented into the finding" >&2
+    fail=1
+  elif ! grep -qxF '  - Remediation: Guard this.' <<<"${body}"; then
+    echo "FAIL remediation-br: remediation text missing" >&2
+    fail=1
+  else
+    echo "PASS remediation <br> stays inside the finding list item"
+  fi
+
+  # A backtick-quoted tag is prose the producer is quoting: it must not open a
+  # host block, become a fence, or lose its code span.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"medium\",\"category\":\"logic-error\",\"dimension\":\"coderabbit\",\"file\":\"d.ts\",\"description\":\"Use \`<details>\`, \`<pre>\`, and \`</details>\` here.\",\"why\":\"w\"}]}" > "${tmp}/codespan-block.json"
+  transform_review_result "${tmp}/codespan-block.json" > "${tmp}/codespan-block-out.json"
+  body=$(jq -r .body "${tmp}/codespan-block-out.json")
+  if [[ "$(grep -cE '^[[:space:]]*<details>$' <<<"${body}")" -ne 1 ]]; then
+    echo "FAIL codespan-block: a quoted <details> opened a host block" >&2
+    fail=1
+  elif [[ "$(grep -cF '```' <<<"${body}")" -ne 0 ]]; then
+    echo "FAIL codespan-block: a quoted <pre> opened a fenced block" >&2
+    fail=1
+  elif ! grep -qF 'Use `<details>`, `<pre>`, and `&lt;/details>` here.' <<<"${body}"; then
+    echo "FAIL codespan-block: quoted tags were mangled or escaped" >&2
+    fail=1
+  else
+    echo "PASS quoted <details>/<pre> stay inline prose"
+  fi
+
+  # An unclosed producer block still gets a host closing tag and cannot
+  # swallow the rest of the finding.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"low\",\"category\":\"logic-error\",\"dimension\":\"coderabbit\",\"file\":\"e.ts\",\"description\":\"<details><summary>S</summary>body without close\",\"why\":\"still here\"}]}" > "${tmp}/producer-html-unclosed.json"
+  transform_review_result "${tmp}/producer-html-unclosed.json" > "${tmp}/producer-html-unclosed-out.json"
+  body=$(jq -r .body "${tmp}/producer-html-unclosed-out.json")
+  if [[ "$(grep -cE '^[[:space:]]*</details>$' <<<"${body}")" -ne 2 ]]; then
+    echo "FAIL producer-html-unclosed: host closer missing" >&2
+    fail=1
+  elif ! grep -qxF '  - Why: still here' <<<"${body}"; then
+    echo "FAIL producer-html-unclosed: the rest of the finding was swallowed" >&2
+    fail=1
+  else
+    echo "PASS unclosed producer block is closed by the host"
+  fi
+
+  # <details> without <summary> gets the neutral default label.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"low\",\"category\":\"logic-error\",\"dimension\":\"coderabbit\",\"file\":\"f.ts\",\"description\":\"<details>plain body</details>\"}]}" > "${tmp}/producer-html-nosummary.json"
+  transform_review_result "${tmp}/producer-html-nosummary.json" > "${tmp}/producer-html-nosummary-out.json"
+  body=$(jq -r .body "${tmp}/producer-html-nosummary-out.json")
+  if ! grep -qxF '  <summary>Details</summary>' <<<"${body}"; then
+    echo "FAIL producer-html-nosummary: default summary label missing" >&2
+    fail=1
+  else
+    echo "PASS <details> without <summary> gets a default label"
+  fi
+
+  # Nested inline pairs convert inner-first (CodeRabbit writes <b><code>x</code></b>).
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"low\",\"category\":\"logic-error\",\"dimension\":\"coderabbit\",\"file\":\"g.ts\",\"description\":\"<b>bold <code>x</code></b> and <i>it <code>y</code></i>.\"}]}" > "${tmp}/producer-inline-nested.json"
+  transform_review_result "${tmp}/producer-inline-nested.json" > "${tmp}/producer-inline-nested-out.json"
+  body=$(jq -r .body "${tmp}/producer-inline-nested-out.json")
+  if ! grep -qF '**bold `x`** and _it `y`_.' <<<"${body}"; then
+    echo "FAIL producer-inline-nested: nested code inside emphasis was not converted" >&2
+    fail=1
+  else
+    echo "PASS nested inline pairs convert inner-first"
+  fi
+
+  # Blank lines inside a <pre> fence are code, not layout: keep every one.
+  printf '%s' "{${common},\"findings\":[{\"severity\":\"low\",\"category\":\"logic-error\",\"dimension\":\"coderabbit\",\"file\":\"h.ts\",\"description\":\"<pre>a\\n\\n\\nb</pre>\"}]}" > "${tmp}/producer-pre-blanks.json"
+  transform_review_result "${tmp}/producer-pre-blanks.json" > "${tmp}/producer-pre-blanks-out.json"
+  body=$(jq -r .body "${tmp}/producer-pre-blanks-out.json")
+  fence_lines=$(sed -n '/^[[:space:]]*```$/,/^[[:space:]]*```$/p' <<<"${body}" | wc -l | tr -d ' ')
+  if [[ "${fence_lines}" -ne 6 ]]; then
+    echo "FAIL producer-pre-blanks: blank lines inside the fence were collapsed (${fence_lines} lines, want 6)" >&2
+    fail=1
+  else
+    echo "PASS blank lines inside a <pre> fence are preserved"
   fi
 
   # Unmet Jira criteria are not a sticky section. Product ask covers description↔Jira.
