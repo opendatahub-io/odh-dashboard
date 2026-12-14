@@ -9,7 +9,12 @@ import {
 } from 'mod-arch-core';
 import { URL_PREFIX, BFF_API_VERSION } from '~/app/utilities/const';
 import {
+  handleRestFailuresKeepingForbidden,
+  isMcpDeployForbidden,
+} from '~/odh/utils/mcpDeployErrors';
+import {
   MCPServerCR,
+  McpDeployReadinessAnswer,
   McpDeployment,
   McpDeploymentCreateRequest,
   McpDeploymentProgress,
@@ -21,28 +26,10 @@ import {
 import type { McpServerConversionResult } from '~/odh/types/mcpCatalogDeploymentTypes';
 import type { McpEnvVarMetadata } from '~/app/mcpServerCatalogTypes';
 
-export const getMcpServerDeployReadiness =
-  (hostPath: string, queryParams: Record<string, unknown> = {}) =>
-  (opts: APIOptions, serverId: string): Promise<McpServerDeployReadiness> =>
-    handleRestFailures(
-      restGET(
-        hostPath,
-        `${URL_PREFIX}/api/${BFF_API_VERSION}/mcp_catalog/mcp_servers/${serverId}/deploy_readiness`,
-        queryParams,
-        opts,
-      ),
-    ).then((response) => {
-      if (isModArchResponse<McpServerDeployReadiness>(response)) {
-        return response.data;
-      }
-      throw new Error('Invalid response format');
-    });
-
-/** Deploy readiness for an image, for deploy entry points without a catalog server ID. */
 export const getMcpDeployReadiness =
   (hostPath: string, queryParams: Record<string, unknown> = {}) =>
-  (opts: APIOptions, image: string): Promise<McpServerDeployReadiness> =>
-    handleRestFailures(
+  (opts: APIOptions, image: string): Promise<McpDeployReadinessAnswer> =>
+    handleRestFailuresKeepingForbidden(
       restGET(
         hostPath,
         `${URL_PREFIX}/api/${BFF_API_VERSION}/mcp_deploy_readiness`,
@@ -50,6 +37,9 @@ export const getMcpDeployReadiness =
         opts,
       ),
     ).then((response) => {
+      if (isMcpDeployForbidden(response)) {
+        return response;
+      }
       if (isModArchResponse<McpServerDeployReadiness>(response)) {
         return response.data;
       }

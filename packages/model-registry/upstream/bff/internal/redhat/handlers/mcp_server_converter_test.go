@@ -93,3 +93,5 @@ func TestMcpServerConverterReturnsTheVariablesTheUserSets(t *testing.T) {
 	assert.Equal(t, "<DB_HOST>", values["DB_HOST"])
 	assert.Equal(t, "3306", values["DB_PORT"], "the server.json default is used when the runtime metadata has none")
 }
+
+func ptr(s string) *string { return &s }

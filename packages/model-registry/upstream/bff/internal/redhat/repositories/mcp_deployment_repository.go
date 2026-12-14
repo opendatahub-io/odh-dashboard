@@ -56,13 +56,14 @@ type McpDeploymentRepository struct {
 	// Overridable in tests.
 	dynamicClientFor  func(client k8s.KubernetesClientInterface) (dynamic.Interface, error)
 	metadataClientFor func(client k8s.KubernetesClientInterface) (metadata.Interface, error)
+	randomSuffix      func() string
 }
 
 func NewMcpDeploymentRepository(logger *slog.Logger) *McpDeploymentRepository {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	r := &McpDeploymentRepository{logger: logger}
+	r := &McpDeploymentRepository{logger: logger, randomSuffix: func() string { return uuid.NewString()[:4] }}
 	r.dynamicClientFor = r.buildDynamicClient
 	r.metadataClientFor = buildMetadataClient
 	return r
@@ -177,6 +178,18 @@ func (r *McpDeploymentRepository) Create(
 		return models.McpDeployment{}, err
 	}
 
+	var gatewayConfigMap *unstructured.Unstructured
+	if req.GatewayRef != nil {
+		server.Spec.Gateway = &models.MCPGatewaySpec{
+			Provider:  mcpGatewayProvider,
+			ConfigRef: mcpGatewayConfigMapName(server.Metadata.Name, r.randomSuffix()),
+		}
+		gatewayConfigMap, err = buildMcpGatewayConfigMap(namespace, server.Spec.Gateway.ConfigRef, *req.GatewayRef)
+		if err != nil {
+			return models.McpDeployment{}, err
+		}
+	}
+
 	configMaps := make([]*unstructured.Unstructured, 0, len(req.ConfigMaps))
 	for _, cm := range req.ConfigMaps {
 		configMap, err := newMcpDeployConfigMap(namespace, cm.Name, cm.Data)
@@ -197,6 +210,12 @@ func (r *McpDeploymentRepository) Create(
 			return models.McpDeployment{}, fmt.Errorf("%w: %q in namespace %q", ErrMcpDeploymentConflict, server.Metadata.Name, namespace)
 		}
 		return models.McpDeployment{}, fmt.Errorf("failed to create MCPServer: %w", err)
+	}
+
+	if gatewayConfigMap != nil {
+		if err := createMcpDeployConfigMap(ctx, dyn, r.logger, created, gatewayConfigMap, mcpDeployConfigMapOptions{kind: McpGatewayConfigMapKind}); err != nil {
+			return models.McpDeployment{}, err
+		}
 	}
 
 	options := mcpDeployConfigMapOptions{kind: McpPrerequisiteConfigMapKind, mayExist: true, shared: true}
@@ -281,6 +300,9 @@ func ValidateMcpDeploymentCreateRequest(req models.McpDeploymentCreateRequest) e
 func validateCreateRequest(req models.McpDeploymentCreateRequest) error {
 	if strings.TrimSpace(req.Image) == "" {
 		return fmt.Errorf("%w: image is required", ErrMcpDeploymentValidation)
+	}
+	if ref := req.GatewayRef; ref != nil && (ref.ExtensionName == "" || ref.ExtensionNamespace == "" || ref.Listener == "") {
+		return fmt.Errorf("%w: gatewayRef needs extensionName, extensionNamespace and listener", ErrMcpDeploymentValidation)
 	}
 	if req.Name != "" {
 		if err := validateMcpDeploymentName(req.Name); err != nil {
@@ -437,6 +459,13 @@ func convertUnstructuredToMcpDeployment(obj unstructured.Unstructured) (models.M
 		specBody.Runtime = server.Spec.Runtime
 	}
 	deployment.YAML = marshalSpecToYAML(specBody)
+
+	if server.Spec.Gateway != nil {
+		deployment.Gateway = &models.McpDeploymentGateway{
+			Provider:  server.Spec.Gateway.Provider,
+			ConfigRef: server.Spec.Gateway.ConfigRef,
+		}
+	}
 
 	deployment.Conditions = extractMcpServerConditions(obj)
 	deployment.Address = extractMcpServerAddress(obj)
