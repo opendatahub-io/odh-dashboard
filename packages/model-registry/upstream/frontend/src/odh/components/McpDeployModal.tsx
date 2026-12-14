@@ -31,6 +31,13 @@ import { MAX_K8S_NAME_LENGTH } from '~/concepts/k8s/K8sNameDescriptionField/util
 import { createMcpDeployment, updateMcpDeployment } from '~/odh/api/mcpCatalogDeployment/service';
 import { mcpDeploymentsUrl } from '~/app/routes/mcpCatalog/mcpCatalog';
 import { McpDeployment, McpDeployModalData } from '~/odh/types/mcpDeploymentTypes';
+import useMcpDeployGateway from '~/odh/components/mcpDeployGateway/useMcpDeployGateway';
+import McpGatewayField from '~/odh/components/mcpDeployGateway/McpGatewayField';
+import {
+  canDeployWithGateway,
+  getGatewayAnnouncement,
+  getGatewayRef,
+} from '~/odh/components/mcpDeployGateway/utils';
 import type { McpPrerequisites } from '~/app/mcpServerCatalogTypes';
 import McpDeployPrerequisites from '~/odh/components/mcpDeployPrerequisites/McpDeployPrerequisites';
 import useMcpDeployPrerequisitesStatus from '~/odh/components/mcpDeployPrerequisites/useMcpDeployPrerequisitesStatus';
@@ -122,6 +129,8 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   const [checkedYaml, setCheckedYaml] = React.useState(data?.yaml ?? '');
   const setCheckedYamlDebounced = useDebounceCallback(setCheckedYaml, 300);
   const [ociImageValue, setOciImageValue] = React.useState(data?.image ?? '');
+  const [readinessImage, setReadinessImage] = React.useState(data?.image ?? '');
+  const setReadinessImageDebounced = useDebounceCallback(setReadinessImage, 500);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<Error>();
   const [createdDeployment, setCreatedDeployment] = React.useState<McpDeployment>();
@@ -135,6 +144,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   React.useEffect(() => {
     if (data?.image !== undefined) {
       setOciImageValue(data.image);
+      setReadinessImage(data.image);
     }
   }, [data?.image]);
 
@@ -157,6 +167,17 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
   }, []);
 
   const readinessNamespace = !isEdit && selectedNamespace ? selectedNamespace : undefined;
+  const readinessImageValue = !isEdit ? readinessImage.trim() || undefined : undefined;
+  const gateway = useMcpDeployGateway(
+    readinessNamespace,
+    readinessImageValue,
+    isRegistryPrefill ? 'registry' : 'catalog',
+  );
+  const refreshGateway = gateway.refresh;
+  // An image still being typed has not been checked yet.
+  const isGatewayBlocking =
+    !isEdit && (readinessImage !== ociImageValue || !canDeployWithGateway(gateway.state));
+
   // Prerequisites come from the catalog entry, not the image.
   const prerequisiteNames = getPrerequisiteNames(prerequisites);
   const defaultConfigMaps = React.useMemo(
@@ -214,6 +235,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
           registryVersion: data?.registryVersion,
           image: ociImageValue,
           yaml: yamlContent,
+          gatewayRef: getGatewayRef(gateway.state),
           configMaps: configMapsToCreate.length > 0 ? configMapsToCreate : undefined,
         });
         // The CR is already created at this point. `onDeployed`'s contract requires
@@ -230,6 +252,10 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
       setSubmitError(
         e instanceof Error ? e : new Error(`Failed to ${isEdit ? 'update' : 'deploy'} MCP server`),
       );
+      // The gateway may be why the create failed, so it is checked again at once.
+      if (!isEdit && !controller.signal.aborted) {
+        refreshGateway();
+      }
       // A failed deploy may have created a ConfigMap.
       refreshPrerequisites();
     } finally {
@@ -241,6 +267,8 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     effectiveK8sName,
     displayNameValue,
     yamlContent,
+    gateway.state,
+    refreshGateway,
     defaultConfigMaps,
     prerequisitesStatus,
     data,
@@ -267,6 +295,7 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     !hasValidName ||
     !ociImageValue ||
     !selectedNamespace ||
+    isGatewayBlocking ||
     placeholderEnvVars.length > 0 ||
     isSubmitting;
 
@@ -307,6 +336,17 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
     >
       <ModalHeader title={modalTitle} data-testid="mcp-deploy-modal-title" />
       <ModalBody>
+        {!isEdit ? (
+          // Mounted early: a live region announces only changes made after it mounts.
+          <div
+            aria-live="polite"
+            aria-atomic="true"
+            className="pf-v6-u-screen-reader pf-v6-u-text-wrap"
+            data-testid="mcp-deploy-gateway-announcement"
+          >
+            {getGatewayAnnouncement(gateway.state, isRegistryPrefill)}
+          </div>
+        ) : null}
         {isLoading ? (
           <Bullseye>
             <Spinner />
@@ -374,11 +414,22 @@ const McpDeployModal: React.FC<McpDeployModalProps> = ({
                 id="mcp-deploy-oci-image"
                 value={ociImageValue}
                 isDisabled={!isRegistryPrefill}
-                onChange={(_event, value) => setOciImageValue(value)}
+                onChange={(_event, value) => {
+                  setOciImageValue(value);
+                  setReadinessImageDebounced(value);
+                }}
                 placeholder="e.g. quay.io/mcp/weather:1.2.0"
                 data-testid="mcp-deploy-oci-image-input"
               />
             </FormGroup>
+
+            {!isEdit ? (
+              <McpGatewayField
+                state={gateway.state}
+                isProjectFixed={isRegistryPrefill}
+                onSelect={gateway.select}
+              />
+            ) : null}
 
             <FormGroup
               label="YAML configuration"

@@ -1,12 +1,12 @@
 import { DEFAULT_COLLECTION_NAME } from '~/app/utilities/collectionConstants';
 
 export type CollectionAssetRef = {
-  name: string;
+  resourceName: string;
   assetType: 'table' | 'volume';
 };
 
 export const collectionAssetKey = (asset: CollectionAssetRef): string =>
-  `${asset.assetType}:${asset.name}`;
+  `${asset.assetType}:${asset.resourceName}`;
 
 export const unexpectedCollectionAssets = (
   confirmed: CollectionAssetRef[],
