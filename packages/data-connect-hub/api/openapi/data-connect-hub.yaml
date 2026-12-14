@@ -1069,9 +1069,14 @@ components:
         application/json:
           schema:
             type: object
+            required:
+              - metadata
+              - data
             properties:
               metadata:
                 type: object
+                required:
+                  - failedChecks
                 properties:
                   failedChecks:
                     type: array
@@ -1081,6 +1086,8 @@ components:
                 type: array
                 items:
                   type: object
+                  required:
+                    - name
                   properties:
                     name:
                       type: string
