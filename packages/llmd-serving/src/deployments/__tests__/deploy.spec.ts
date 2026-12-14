@@ -122,6 +122,34 @@ const existingDRADeployment = (annotations: Record<string, string>): LLMdDeploym
 };
 
 describe('assembleLLMdDeployment', () => {
+  it('should preserve model-location form state as a non-YAML deployment resource', () => {
+    const data = wizardData(draHardwareProfileConfig());
+    data.state.modelLocationData.data = {
+      type: ModelLocationType.NEW,
+      fieldValues: { AWS_S3_BUCKET: 'test-bucket' },
+      additionalFields: { modelPath: 'test/path' },
+    };
+    data.state.createConnectionData.data = {
+      saveConnection: false,
+      nameDesc: undefined,
+    };
+
+    const result = assembleLLMdDeployment(data);
+
+    expect(result.modelLocation).toStrictEqual({
+      form: {
+        type: ModelLocationType.NEW,
+        fieldValues: { AWS_S3_BUCKET: 'test-bucket' },
+        additionalFields: { modelPath: 'test/path' },
+      },
+      entryIdentity: 'new-s3',
+      createConnectionData: {
+        saveConnection: false,
+        nameDesc: undefined,
+      },
+    });
+  });
+
   it('should keep the resource claims and the resource version when the same DRA hardware profile stays selected', () => {
     const existingDeployment = existingDRADeployment({
       'opendatahub.io/hardware-profile-name': 'dra-profile',

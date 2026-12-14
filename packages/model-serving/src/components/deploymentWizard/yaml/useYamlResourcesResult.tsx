@@ -51,9 +51,9 @@ type UseFormYamlResourcesResult = {
 };
 
 /**
- * Parses the editable model YAML and preserves the server and the token secrets from the last
- * form snapshot. Call reinitYamlFromResources when entering YAML mode to capture the current form
- * resources.
+ * Parses the editable model YAML and preserves the server, token secrets, and model-location snapshot from the
+ * last form state.
+ * Call reinitYamlFromResources when entering YAML mode to capture the current form resources.
  */
 type UseFormYamlResourcesOptions = {
   existingDeployment?: Deployment;
@@ -64,11 +64,18 @@ export const useFormYamlResources = ({
   existingDeployment,
   defaultNamespace,
 }: UseFormYamlResourcesOptions = {}): UseFormYamlResourcesResult => {
-  // The latest form snapshot: only the model is editable in YAML, so the other resources come from
-  // here. Only a deployment's resources, so its other fields (e.g. live endpoints) don't leak in.
+  // The latest form snapshot: only the model is editable in YAML, so the other resources and
+  // form-only model-location state come from here. Only a deployment's resources are kept, so
+  // other fields (e.g. live endpoints) don't leak in.
   const [formResources, setFormResources] = React.useState<DeploymentAssemblyResources>(() =>
     existingDeployment
-      ? { model: existingDeployment.model, server: existingDeployment.server }
+      ? {
+          model: existingDeployment.model,
+          server: existingDeployment.server,
+          ...(existingDeployment.modelLocation
+            ? { modelLocation: existingDeployment.modelLocation }
+            : {}),
+        }
       : {},
   );
   const [editorYaml, setEditorYaml] = React.useState<YamlParseResult>(() =>
