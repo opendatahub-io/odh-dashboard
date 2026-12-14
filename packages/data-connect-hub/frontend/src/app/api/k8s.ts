@@ -14,6 +14,35 @@ import {
   NamespacesWithAccess,
 } from '~/app/types';
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isNamespaceAccessFailure = (value: unknown): value is NamespaceAccessFailure =>
+  isRecord(value) &&
+  typeof value.namespace === 'string' &&
+  typeof value.verb === 'string' &&
+  typeof value.group === 'string' &&
+  typeof value.resource === 'string' &&
+  typeof value.message === 'string';
+
+/**
+ * Validates the optional `metadata.failedChecks` payload. A missing field means no failures; a
+ * present field must be an array of fully-formed failure records, otherwise the response is
+ * rejected so the wizard does not silently drop its incomplete-list warning.
+ */
+const parseFailedChecks = (
+  metadata: Record<string, unknown> | undefined,
+): NamespaceAccessFailure[] => {
+  const failedChecks = metadata?.failedChecks;
+  if (failedChecks === undefined) {
+    return [];
+  }
+  if (!Array.isArray(failedChecks) || !failedChecks.every(isNamespaceAccessFailure)) {
+    throw new Error('Invalid response format');
+  }
+  return failedChecks;
+};
+
 export const getUser =
   (hostPath: string) =>
   (opts: APIOptions): Promise<UserSettings> =>
@@ -51,10 +80,7 @@ export const getNamespacesWithAccess =
       ),
     ).then((response) => {
       if (isModArchResponse<NamespaceKind[]>(response)) {
-        const failedChecks = Array.isArray(response.metadata?.failedChecks)
-          ? // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-            (response.metadata.failedChecks as NamespaceAccessFailure[])
-          : [];
+        const failedChecks = parseFailedChecks(response.metadata);
         return { namespaces: response.data, failedChecks };
       }
       throw new Error('Invalid response format');
