@@ -28,7 +28,7 @@ It has grown for about five years, and it shows:
 - **Copies that drift.** The list is copied in the CRD, `k8s-core`, the frontend, the Fastify backend and Core BFF. The copies drifted until a CI check was added (RHAI-135863); when the CRD schema lags, a flag is pruned on write.
 - **Dead and locked flags.** 5 flags exist only in the CRD and nothing reads them. Others are forced to one value by lockouts copied in both backends, or by the xKS overrides in Core BFF.
 - **Areas with no flag.** Explore applications, learning resources, quick starts, workbenches and the hardware profiles page cannot be turned off. `plugin-core` carries TODOs for them.
-- **16 other fields in 10 blocks.** Six of them are deprecated or ignored. Others duplicate a concept that already has a home elsewhere: MLflow's global namespaces also exist as a namespace label, the notebook namespace is already on the Dashboard CR, and the default storage class is already set from the Storage classes page.
+- **16 other fields in 10 blocks.** Six of them are deprecated or ignored. Others duplicate a concept that already has a home elsewhere: MLflow's global namespaces also exist as a namespace label, the notebook namespace is already on the DSC, and a default storage class is also set from the Storage classes page.
 - **No owner.** Nothing stops a team from adding a field, and changes to it do not need the dashboard platform team's approval.
 - **Readers outside the dashboard.** opendatahub-operator reads it on every start to migrate container sizes and tolerations to hardware profiles, and its Auth service gives the dashboard admin group a Role on it.
 
@@ -176,8 +176,8 @@ In 3.7 GA the areas get their `SupportedArea` and are tested on and off with the
 | `modelServerSizes` | Dropped. Replaced by hardware profiles; the built-in defaults stay in code | None: already migrated, as above |
 | `notebookController.notebookTolerationSettings` | Dropped. Replaced by hardware profiles | None: already migrated, as above |
 | `globalMLflowNamespaces` | Dropped. The namespace label becomes the single source | Every namespace in the list gets the label before MLflow switches readers (below) |
-| `notebookController.storageClassName` | Dropped. The default storage class is set on the StorageClass from the Storage classes page | Mark that StorageClass as the dashboard default if no default is set. Precedence changes (below) |
-| `notebookController.notebookNamespace` | Dropped. Already `spec.notebooksNamespace` on the Dashboard CR | None |
+| `notebookController.storageClassName` | Kept as a typed admin setting with today's precedence; deprecated in a later release, with notice (below) | Copied |
+| `notebookController.notebookNamespace` | Dropped. Already on the DSC (`workbenches.workbenchNamespace`, echoed in its status), which is what Fastify reads | None |
 | `notebookController.enabled` | Becomes the `jupyterTile` flag | Copied to the flag |
 | `templateDisablement` | Becomes the `opendatahub.io/disabled` annotation on each serving runtime template, as for hardware profiles and connection types | Annotation set on each matching template (below) |
 | `templateOrder`, `hardwareProfileOrder` | Kept as ordered lists on the new resource: an order is a view across many resources. `templateOrder` keeps serving runtime names, as today | Copied |
@@ -189,7 +189,7 @@ In 3.7 GA the areas get their `SupportedArea` and are tested on and off with the
 
 - **`globalMLflowNamespaces`.** The MLflow BFF reads this list to find global prompts, and the Cluster settings page writes both the list and the namespace label. Direct edits and partial failures can leave them out of step. The copy makes the label the single source: every namespace in the list gets the label, a namespace that no longer exists is reported, and failures are retried and listed in the migration condition. Namespaces that only have the label keep it. The MLflow BFF switches to the label only after the condition reports the labels in place, in 3.8.
 - **`templateDisablement`.** It stores the name of the serving runtime inside each template (`objects[0].metadata.name`), not the Template's own name. The copy looks up the Templates in the applications namespace whose first object has that name, and annotates those Templates. A name with no match is reported.
-- **`notebookController.storageClassName`.** Today Fastify uses it ahead of the class the user picks for a workbench's storage. The new model drops that precedence: the user's choice wins, and the dashboard default applies when they pick none. The 3.8 release notes say so.
+- **`notebookController.storageClassName`.** Today Fastify uses it ahead of the class the user picks for a workbench's storage, and the default set from the Storage classes page only preselects a class. The two are not the same setting, so folding one into the other would change behaviour on upgrade. The field moves as a typed admin setting with the same precedence, and the copy carries it over as is. Deprecating it, in favour of the StorageClass default, is a later decision with its own notice and migration.
 
 `spec.modelRegistryOCIBaseImage` stays on the `Dashboard` CR. The dashboard-operator uses it to configure the model registry upload Job, which is deployment configuration, so it does not move and the copy does not touch it.
 
@@ -224,7 +224,7 @@ Each distribution creates its `Dashboard` CR differently, but the configuration 
 | `OdhDashboardConfig` | Migrated in 3.8, read-only in 3.9, removed in 3.10 | Never existed; nothing to migrate | Not installed |
 | Delivery | 3.7 GA: schema and inventory; 3.8: the resource, its defaults and every reader | 3.8: the xKS overrides move to the platform defaults and Core BFF reads the new resource | Follows OpenShift AI |
 
-With the ODH distribution retired, the remaining `isRHOAI` branches and the `RHOAI` plugin flag become platform defaults or are removed.
+With the ODH distribution retired, the remaining `isRHOAI` branches and the `RHOAI` plugin flag become platform defaults or are removed (RHAI-151858).
 
 **Lifecycle of the configuration.** This is a decision, not a side effect: the configuration belongs to the dashboard install, and removing the install removes it. The new resource carries an owner reference to the `Dashboard` CR, so it is removed with it, on any distribution and with either option. The DSC (or the `Platform` CR on xKS) owns the Dashboard CR, so uninstalling removes the configuration too. Persistence is what GitOps gives, as for any Kubernetes object. The CRD itself stays: the platform skips CRDs when it cleans up a module.
 
@@ -248,7 +248,7 @@ The alternative, a resource with no owner reference that survives removal, was r
 **On upgrade to 3.8** (or any upgrade from a release before 3.8, including straight to 3.9):
 
 - **Source.** The copy reads the instance the 3.7 dashboard read. Supported installs use `odh-dashboard-config` in the applications namespace: neither the operator nor the manifests set `DASHBOARD_CONFIG` (Fastify) or `DASHBOARD_CONFIG_NAME` (Core BFF). If the live Deployment sets either, the copy reads that name and reports it in the condition. If they name different instances, the copy stops and reports both.
-- **Baseline.** "Default" means the value the 3.7 dashboard used when the field was absent, on that platform. That is not always the code default. Both backends default `disableTracking` to `true`, but on self-managed OpenShift AI the operator initialises it to `false`, so the 3.7 baseline there is `false`. The schema records the 3.7 baseline of each field per platform, and the copy compares against it.
+- **Baseline.** "Default" means the value the 3.7 dashboard used when the field was absent, on that platform. That is not always the code default. Both backends default `disableTracking` to `true`, but on self-managed OpenShift AI the operator initialises it to `false`, so the 3.7 baseline there is `false`. Defaults also changed between releases, so the schema records the baseline of each field per platform for every release an upgrade can start from (3.5 onwards). The copy compares against the baseline of the release it upgrades from, read from the DSC status before the operator updates it. If that release is unknown, the value is copied: pinning a default is safer than losing a setting.
 - The dashboard-operator copies into the new resource, once, the values that differ from the baseline, applying sections 3 to 5: renamed and inverted flags, dropped fields, annotations set on templates. A value equal to the default is not copied, so it is not pinned: it follows the default in later releases. The migration condition lists these fields, and an admin who wants to keep one sets it on the new resource.
 - It records the result on the new resource: a `LegacyConfigMigrated` condition, the fields copied, and the fields dropped with the reason.
 - **The record that the copy ran** is an annotation on the old resource, not on the new one: the source name, the new resource and the time. The copy runs only when that annotation is missing. Deleting and recreating the new resource, or the `Dashboard` CR, does not replay stale values from the old resource.
@@ -277,9 +277,18 @@ The alternative, a resource with no owner reference that survives removal, was r
 
 **Read-only from 3.8:** the ValidatingAdmissionPolicy rejects create and update on `OdhDashboardConfig` with a message that names the new resource, except from the dashboard-operator service account, which annotates it; delete is still allowed so admins can clean up. There is no forward copy. The one-time copy runs on every upgrade from a release before 3.8, including straight to 3.9, before any component reads the new resource.
 
+**Upgrade paths.** The same customised values end up in the same new resource on every path; what changes is when the admin is warned.
+
+| Path | What the admin sees |
+|---|---|
+| 3.7 to 3.8 | The 3.7 release notes announce the deprecation. On the upgrade the copy runs once against the 3.7 baseline, writes to the old resource start being rejected with a message that names the new one, a GitOps sync of the old manifests fails visibly, and the migration condition lists what was copied and dropped. From then on changes go to the new resource or the Cluster settings page. |
+| 3.8 to 3.9 | Nothing is copied again: the migration record on the old resource is already there. Changes made in 3.8 carry over unchanged, and since writes to the old resource were rejected in 3.8, there is nothing to reconcile. If the admin deleted `OdhDashboardConfig` in 3.8, nothing is recreated or copied. The 3.9 release notes say it is the last release with the CRD. |
+| 3.5 or 3.6 straight to 3.9 (if a supported path offers it, open question 4) | The admin skips the 3.8 warning phase. The copy runs on the upgrade to 3.9 against the baseline of the release they come from, and the old resource is read-only from the first 3.9 reconcile. A GitOps pipeline that still writes `OdhDashboardConfig` fails on its first sync, so the 3.9 release notes and upgrade docs list moving those manifests as a step before the upgrade. Sizes and tolerations still reach hardware profiles through opendatahub-operator. |
+| 3.9 to 3.10 | The CRD and any instance are removed. 3.10 has no copy, so an upgrade to 3.10 starts from 3.8 or later; 3.9 EUS is the bridge. |
+
 **Outside the dashboard:** opendatahub-operator reads `OdhDashboardConfig` on every start to migrate sizes and tolerations to hardware profiles, and grants admins a Role on it. Both are retired in opendatahub-operator before the CRD is removed in 3.10.
 
-**APIs and tests:** `/api/config` keeps its response shape while readers move, so existing consumers and the Cypress intercepts keep working. The upgrade test (RHAI-135867) covers a customised `OdhDashboardConfig`, an upgrade straight from a release before 3.8 to 3.9, rejected writes, a copied value changed through Cluster settings, MLflow global namespaces, and a recreated new resource that is not copied again.
+**APIs and tests:** `/api/config` keeps its response shape while readers move, so existing consumers and the Cypress intercepts keep working. The upgrade test (RHAI-135867) covers a customised `OdhDashboardConfig`, an upgrade straight from a release before 3.8 to 3.9 (including 3.5 values whose default changed by 3.7), 3.7 to 3.8 to 3.9 with edits made in 3.8, rejected writes, a copied value changed through Cluster settings, MLflow global namespaces, and a recreated new resource that is not copied again.
 
 ### 8. How customers are told
 
@@ -289,7 +298,7 @@ The alternative, a resource with no owner reference that survives removal, was r
 | 3.8 | Release notes and docs | Deprecated. The new resource, the field and flag mapping (generated from the schema), and how to move GitOps manifests |
 | 3.8 | The cluster | Writes to the old resource are rejected with a message that names the new resource; the migration condition lists what was copied and dropped |
 | 3.8 | Support | A knowledge article with the mapping; must-gather collects both resources |
-| 3.9 EA1, EA2 | Release notes | Last release that ships the CRD |
+| 3.9 EA1, EA2 | Release notes | Last release that ships the CRD. Upgrades straight from before 3.8 move GitOps manifests to the new resource first |
 | 3.10 | Release notes | The CRD is removed |
 
 ### 9. Field contract and governance
@@ -319,7 +328,7 @@ These build on the new resource and get their own decisions:
 - Flags are defined once, with one naming rule, an owner and a support level, so the copies cannot drift and an unknown flag is an error instead of a silent no-op.
 - The spec holds only what people set: a default that changes in a later release reaches every cluster that did not override it.
 - 13 dead, locked or temporary flags leave the API or fold into another, and every user-facing area can be switched off.
-- Admin settings shrink from 16 fields to 7, each with an owner.
+- Admin settings shrink from 16 fields to 8, each with an owner.
 - Per-distribution rules move out of two backends into one set of defaults.
 - Profiles, flags that describe themselves (support level, owner) and generated docs become possible on the new resource.
 
@@ -327,7 +336,7 @@ These build on the new resource and get their own decisions:
 
 - One more CRD for the dashboard-operator to own and version.
 - Admins and GitOps pipelines that manage `OdhDashboardConfig` must move to the new resource on the upgrade to 3.8, when writes to the old one start being rejected.
-- Renamed flags make old manifests invalid for the new resource; the migration covers the cluster, but stored GitOps manifests need editing. Values set explicitly to their 3.7 default are not copied, so they follow later default changes unless set again on the new resource. The storage class an admin set in `notebookController.storageClassName` no longer overrides the user's choice.
+- Renamed flags make old manifests invalid for the new resource; the migration covers the cluster, but stored GitOps manifests need editing. Values set explicitly to their 3.7 default are not copied, so they follow later default changes unless set again on the new resource. 
 - During 3.8, `OdhDashboardConfig` can show values that are not live; the rejected writes, the annotation and the migration condition point to the new resource.
 - Unlike `OdhDashboardConfig` today, the configuration does not survive the dashboard set to `Removed`; admins who need that keep it in GitOps. Deleting the Dashboard CR by hand also resets it.
 - Every reader and writer of `OdhDashboardConfig` (Fastify, Core BFF, the frontend, the MLflow BFF, the dashboard-operator, model serving and hardware profile pages) changes in 3.8 (RHAI-135854), and opendatahub-operator retires its reads and Role before 3.10.
