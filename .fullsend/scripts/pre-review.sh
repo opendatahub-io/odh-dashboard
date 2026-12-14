@@ -473,16 +473,6 @@ run_host_adapters() {
     image_pid="$!"
   fi
 
-  # Earlier findings move to this head before the review starts: shifted
-  # lines, renamed files, and no line on code this push changed
-  # (ledger-changed-code.sh). Nothing is closed here. The ledger is the one
-  # the stock script validated. On failure the reviewer still answers every
-  # open finding.
-  PRIOR_REVIEW_FILE="${PRIOR_REVIEW_FILE:-}" PRIOR_REVIEW_SHA="${PRIOR_REVIEW_SHA:-}" \
-  REPO="${REPO}" PR_HEAD_SHA="${PR_HEAD_SHA}" GH_TOKEN="${REVIEW_TOKEN}" \
-    bash "${_SCRIPT_DIR}/ledger-changed-code.sh" place \
-    || echo "::warning::Prior findings could not be moved to this head; the reviewer answers every open finding"
-
   drop_coderabbit_checkpoint_without_ledger
 
   # The head the previous review's CodeRabbit findings describe (captured in
@@ -935,13 +925,6 @@ run_self_test() {
   else
     flunk "CodeRabbit re-review memory self-test"
     printf '%s\n' "${cr_memory_output}" >&2
-  fi
-
-  if ledger_output="$(bash "${_SCRIPT_DIR}/ledger-changed-code.sh" --self-test 2>&1)"; then
-    pass "Prior findings on changed code self-test"
-  else
-    flunk "Prior findings on changed code self-test"
-    printf '%s\n' "${ledger_output}" >&2
   fi
 
   if [[ -f "${_SCRIPT_DIR}/fetch-pr-images.sh" ]]; then

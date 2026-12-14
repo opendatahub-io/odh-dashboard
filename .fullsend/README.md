@@ -69,7 +69,6 @@ flowchart TD
 | [`scripts/stock/`](scripts/stock/README.md) | Byte-identical copy of the stock pre-script and the stock finding category enum, pinned by `SHA256SUMS`. The wrapper refuses to run when a file does not match. |
 | `scripts/fetch-jira-context.sh`, `scripts/fetch-coderabbit-context.sh`, `scripts/setup-coderabbit-cli.sh`, `scripts/fetch-pr-images.sh`, `scripts/fetch_pr_images.py` | Host adapters. They use credentials that must not reach the sandbox. |
 | [`scripts/coderabbit-memory.sh`](scripts/coderabbit-memory.sh) | Scopes CodeRabbit re-reviews to the commits since the head it last reviewed, and writes the checkpoint marker that records that head. |
-| [`scripts/ledger-changed-code.sh`](scripts/ledger-changed-code.sh) | Moves earlier findings to the new head before the re-review starts (shifted lines, renamed files); a finding on code the push changed stays open with no line. Never closes a finding. |
 | [`scripts/post-review.sh`](scripts/post-review.sh) | The single sticky comment, the policy-driven verdict, checks, product ask and signals. The stock result has no place for these. |
 | [`dimensions.json`](dimensions.json) | Host-side registry: labels, output kinds, finding categories and the adapter rows. It does not drive dispatch. |
 | [`rating-policy.json`](rating-policy.json) | Blocking severities, refuse-approve levels, confidence cap and product-ask floor. |
@@ -261,7 +260,7 @@ interchangeable.
 
 | Channel | Where authors write | Effect |
 | --- | --- | --- |
-| Challenger (findings) | `## Justifications` | A claim that identifies the finding, matches the diff and explains why the head is still acceptable marks the finding `justified`. The host renders it under `### Justified` with the reason, and it does not count toward the action. A vague or contradicted claim leaves the finding as it is. A new finding is returned as removed. A finding from an earlier review (it carries an id) is returned kept and recorded `justified` with its id; the host checks the id is an open earlier finding at that category and file, or matches one by file, line and category when the id was lost, and takes it out of this review's verdict only. The ledger keeps it open at its earlier severity, so the next review weighs the claim again, and the finding blocks again if the claim is withdrawn or no longer holds. This is not `reclassified`, which upstream reserves for the reviewer's own technical analysis. `rating-policy.json` `justification` lists what author text can never clear (default: `critical`, and the `security` dimension); `protected-path` and `approach-rejected` never can. The host puts such a finding back into the findings and says so. |
+| Challenger (findings) | `## Justifications` | A claim that identifies the finding, matches the diff and explains why the head is still acceptable marks the finding `justified`. The host renders it under `### Justified` with the reason, and it does not count toward the action. A vague or contradicted claim leaves the finding as it is. A new finding is returned as removed. A finding from an earlier review (it carries an id) is returned kept and recorded `justified` with its id; the host does not carry it for this review, and the ledger keeps it open at its earlier severity, so the next review weighs the claim again. `protected-path` and `approach-rejected` cannot be justified: the host restores them into the findings if mistagged. |
 | `test-impact-review` (check) | Typically `## Evidence` | Handled by the `test-impact-review` skill's own rules, not by the challenger. |
 
 Rating, `pr-description-review` and the other reviewers do not read
@@ -460,18 +459,6 @@ GitHub.
   checkpoint was written for, or when the head is the same but its merge base
   is not (the base branch was rewritten). Envelope `review.memory` records how the run was scoped;
   `review.scope_base` records the base of a scoped run.
-- **Prior findings on changed code.**
-  [`ledger-changed-code.sh`](scripts/ledger-changed-code.sh) runs after the
-  stock pre-script validated the findings ledger and moves each open finding
-  to the new head, the job upstream's inline threads do (reviews here are
-  summary-only). Its line shifts by the lines added and removed above it, and
-  a renamed file's findings follow the new name. A finding within three lines
-  of a line the push added or removed (context lines do not count), in a file
-  it removed, or in a file GitHub has no patch for, stays open and loses its
-  line, as upstream's finding does when its thread goes outdated: the
-  reviewer reads the new code and answers it. The script never closes a
-  finding, because a nearby edit is no proof the problem is gone. After a
-  rebase or a failed compare, open findings lose their lines.
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
   GitHub-hosted images referenced by the PR body and stages `pr-images.json`
   and `pr-images.tar.gz` for `test-impact-review`. PR issue comments are not

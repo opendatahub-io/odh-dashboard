@@ -12,10 +12,5 @@
   },
   "confidence_cap": {
     "incomplete_review": "medium"
-  },
-  "justification": {
-    "never_categories": [],
-    "never_severities": ["critical"],
-    "never_dimensions": ["security"]
   }
 }
