@@ -347,6 +347,12 @@ Branding has no dashboard feature flag. `--branding-ui` (env `BRANDING_UI`) on c
 - A brand per tenant, organization, user or namespace; sign-in pages; navigation or menu changes.
   Direction, not decided: when a brand per tenant comes, the brand lookup uses the tenant context the
   shell and core-bff carry, not a lookup written only for branding.
+- xKS (RHAII) is not part of branding in 3.7. The RHAII build bundles only the kserve and llmd-serving
+  packages (`distributions/rhaii/distribution.yaml`), so it has no Settings area. In this design the
+  [settings API](branding-settings.md#settings-api) is registered on OpenShift only, and the manifests
+  set `--branding-ui` only for the dashboard pod and the portal ([The Flag](#the-flag)), not in the RHAII
+  manifests. If branding is wanted there later, the cheap path is CLI only: the Helm chart creates the
+  ConfigMap and the `get` Role and sets the flag.
 - External asset URLs, custom CSS, style injection.
 - A stored record of who changed the brand: nothing in the ConfigMap or the UI keeps one. core-bff logs
   one line per change with the user ([Settings API](branding-settings.md#settings-api)).
