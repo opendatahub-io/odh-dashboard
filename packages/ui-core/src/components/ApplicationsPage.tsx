@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExclamationCircleIcon, QuestionCircleIcon } from '@patternfly/react-icons';
 import {
+  PageGroup,
   PageSection,
   Content,
   EmptyState,
@@ -200,13 +201,11 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
       <FlexItem>
         {breadcrumb && <PageBreadcrumb hasBodyWrapper={false}>{breadcrumb}</PageBreadcrumb>}
       </FlexItem>
-      <FlexItem
-        {...(isHeaderSticky && !noHeader
-          ? { style: { position: 'sticky', top: 0, zIndex: 300 } as React.CSSProperties }
-          : {})}
-      >
-        {!noHeader && renderHeader()}
-      </FlexItem>
+      {isHeaderSticky && !noHeader ? (
+        <PageGroup stickyOnBreakpoint={{ default: 'top' }}>{renderHeader()}</PageGroup>
+      ) : (
+        <FlexItem>{!noHeader && renderHeader()}</FlexItem>
+      )}
       {footer && loaded && !empty && !loadError ? (
         <>
           <PageSection

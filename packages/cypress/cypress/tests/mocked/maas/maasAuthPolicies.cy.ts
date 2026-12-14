@@ -351,7 +351,7 @@ describe('View Auth Policy Page', () => {
       .and('contain.text', 'Ready')
       .and('contain.text', 'Name')
       .and('contain.text', 'Resource name')
-      .and('contain.text', 'Date created');
+      .and('contain.text', 'Created');
 
     viewAuthPolicyPage.findGroupsSection().should('exist');
     viewAuthPolicyPage.findGroupsTable().should('contain.text', 'premium-users');
