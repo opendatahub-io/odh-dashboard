@@ -81,14 +81,14 @@ overrides:
   csstype: '^3.2.3'
   react-router: '^7.18.5'
   react-router-dom: '^7.18.5'
-  ws: '^8.21.0'
+  ws: '^8.23.0'
   '@types/ws': '^8.18.1'
   dompurify: '^3.4.17'
   '@types/tar': '^6.1.13'
   jsonpath-plus: '^10.4.0'
   tough-cookie: '^4.1.4'
   # @kubernetes/client-node@0.12.3 declares tar@^6, but main requires this patched major.
-  '@kubernetes/client-node>tar': '^7.5.22'
+  '@kubernetes/client-node>tar': '^7.5.24'
   redux: '^4.2.1'
   form-data: '^4.0.5'
   axios: '^1.17.0'
@@ -134,6 +134,16 @@ overrides:
   'systeminformation@<5.33.16': '^5.33.16'
   'webpack-dev-middleware@>=7.0.0 <7.4.6': '^7.4.6'
   'zod@>=4.0.0 <4.6.6': '^4.6.6'
+  # Residual advisory batch not covered by the 3.6/3.5 floors above. Same rule:
+  # each selector is scoped to the vulnerable range and pins the first patched
+  # release in the same major, so no consumer crosses a major version.
+  'cross-spawn@>=6.0.0 <6.0.8': '^6.0.8'
+  'cross-spawn@>=7.0.0 <7.1.1': '^7.1.1'
+  'engine.io@>=6.0.0 <6.6.13': '^6.6.13'
+  'http-proxy-middleware@>=2.0.9 <2.0.12': '^2.0.12'
+  'tar@>=7.0.0 <7.5.24': '^7.5.24'
+  'terser@>=5.0.0 <5.51.3': '^5.51.3'
+  'websocket-driver@>=0.7.0 <0.8.3': '^0.8.3'
 
   # monaco-editor 0.56 breaks monaco-types and monaco-worker-manager
   # (via monaco-yaml) two ways: the package exports map mangles their
