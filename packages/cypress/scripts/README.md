@@ -107,14 +107,21 @@ that file. The default MaaS gateway and KServe must already be available. The
 Qwen fixture uses the pinned amd64 BF16 vLLM CPU image.
 
 Run setup once before starting any Cypress processes. Run cleanup after they
-finish, including when setup or a suite fails. Use the same run ID, cluster and
-test variables file for both commands. Allocate a distinct run ID for each job
-attempt sharing a cluster.
+finish, including when setup or a suite fails. Use the same run ID, cluster, and
+`CY_TEST_CONFIG` path for both commands. Allocate a distinct run ID and test
+variables file for each job attempt sharing a cluster.
 
 ```bash
 node --import tsx scripts/shared-e2e-model.ts setup "$RUN_ID"
 node --import tsx scripts/shared-e2e-model.ts cleanup "$RUN_ID"
 ```
+
+Setup records the fixture name and cluster API origin in a private run-state file
+alongside `CY_TEST_CONFIG` before creating resources. Cleanup checks the current
+OpenShift login against that saved origin and can proceed if the test variables
+are missing or invalid. Keep `CY_TEST_CONFIG` set to the original path in either
+case. If resource cleanup fails, keep the workspace and retry with the same run ID
+and `CY_TEST_CONFIG` path.
 
 Setup creates a run-owned namespace, waits for a real chat completion, and
 provisions a MaaS policy and subscription for `OCP_ADMIN_USER.USERNAME`. It writes

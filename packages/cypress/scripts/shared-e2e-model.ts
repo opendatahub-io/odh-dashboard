@@ -18,6 +18,7 @@ type Resource = {
 };
 
 type ResourceRef = { kind: string; name: string; namespace?: string };
+type RunState = { fixture: typeof fixtureName; origin: string };
 
 // The exec session is authenticated to Kubernetes. The vLLM pod serves the model with a local TLS certificate.
 const directProbe = `
@@ -56,15 +57,48 @@ const oc = (args: string[], options: { input?: string; timeout?: number } = {}):
   return result.stdout.trim();
 };
 
-const saveConfig = (configPath: string, doc: Document): void => {
-  const tempDir = fs.mkdtempSync(path.join(path.dirname(configPath), '.shared-e2e-config-'));
+const writeAtomicFile = (filePath: string, contents: string, exclusive = false): void => {
+  const tempDir = fs.mkdtempSync(path.join(path.dirname(filePath), '.shared-e2e-write-'));
   try {
-    const tempPath = path.join(tempDir, 'test-variables.yml');
-    fs.writeFileSync(tempPath, doc.toString(), { mode: 0o600 });
-    fs.renameSync(tempPath, configPath);
+    const tempPath = path.join(tempDir, path.basename(filePath));
+    fs.writeFileSync(tempPath, contents, { mode: 0o600 });
+    if (exclusive) {
+      // Publish a complete marker without replacing the state of another setup using this ID.
+      fs.linkSync(tempPath, filePath);
+    } else {
+      fs.renameSync(tempPath, filePath);
+    }
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
+};
+
+const readConfig = (
+  configPath: string,
+): { path: string; document: Document; config: Partial<TestConfig> | undefined } => {
+  const resolvedPath = fs.realpathSync(configPath);
+  const document = YAML.parseDocument(fs.readFileSync(resolvedPath, 'utf8'));
+  if (document.errors.length) {
+    throw new Error('CY_TEST_CONFIG contains invalid YAML.');
+  }
+  return { path: resolvedPath, document, config: document.toJSON() };
+};
+
+const readRunState = (statePath: string): RunState | undefined => {
+  let contents: string;
+  try {
+    contents = fs.readFileSync(statePath, 'utf8');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return undefined;
+    }
+    throw error;
+  }
+  const state: Partial<RunState> | null = JSON.parse(contents);
+  if (state?.fixture !== fixtureName || typeof state.origin !== 'string') {
+    throw new Error('The shared model run state is invalid.');
+  }
+  return { fixture: state.fixture, origin: state.origin };
 };
 
 const main = (): void => {
@@ -78,27 +112,40 @@ const main = (): void => {
     throw new Error('CY_TEST_CONFIG must point to the runner’s test variables.');
   }
 
-  const configPath = fs.realpathSync(process.env.CY_TEST_CONFIG);
-  const document = YAML.parseDocument(fs.readFileSync(configPath, 'utf8'));
-  if (document.errors.length) {
-    throw new Error('CY_TEST_CONFIG contains invalid YAML.');
+  // Anchor discovery to the original path so cleanup can find its marker even if the YAML is gone.
+  const configPath = path.resolve(process.env.CY_TEST_CONFIG);
+  const stateId = createHash('sha256').update(`${configPath}\0${runId}`).digest('hex');
+  const statePath = path.join(path.dirname(configPath), `.shared-e2e-model-${stateId}.json`);
+  const setupConfig = action === 'setup' ? readConfig(configPath) : undefined;
+  let state: RunState | undefined;
+  if (setupConfig) {
+    const { config } = setupConfig;
+    const fixture = config?.SHARED_E2E_MODEL_FIXTURE;
+    if (fixture == null || fixture === '') {
+      return;
+    }
+    if (fixture !== fixtureName) {
+      throw new Error(`SHARED_E2E_MODEL_FIXTURE must be ${fixtureName}.`);
+    }
+    if (!config?.OCP_API_URL) {
+      throw new Error('OCP_API_URL is required in CY_TEST_CONFIG for the shared model.');
+    }
+    state = { fixture, origin: new URL(config.OCP_API_URL).origin };
+  } else {
+    state = readRunState(statePath);
   }
-  const config: Partial<TestConfig> | undefined = document.toJSON();
-  const fixture = config?.SHARED_E2E_MODEL_FIXTURE;
-  if (fixture == null || fixture === '') {
+  if (!state) {
     return;
   }
-  if (fixture !== fixtureName) {
-    throw new Error(`SHARED_E2E_MODEL_FIXTURE must be ${fixtureName}.`);
-  }
-  if (!config?.OCP_API_URL) {
-    throw new Error('OCP_API_URL is required in CY_TEST_CONFIG for the shared model.');
-  }
-
-  const target = new URL(config.OCP_API_URL);
+  const target = new URL(state.origin);
   const active = new URL(oc(['whoami', '--show-server']));
-  if (target.protocol !== 'https:' || active.origin !== target.origin) {
-    throw new Error('The logged-in OpenShift cluster must match OCP_API_URL in CY_TEST_CONFIG.');
+  if (
+    target.protocol !== 'https:' ||
+    target.origin !== state.origin ||
+    active.origin !== target.origin
+  ) {
+    const expected = setupConfig ? 'OCP_API_URL in CY_TEST_CONFIG' : 'the shared model run state';
+    throw new Error(`The logged-in OpenShift cluster must match ${expected}.`);
   }
   const run = (args: string[], options?: Parameters<typeof oc>[1]): string =>
     oc([`--server=${target.origin}`, ...args], options);
@@ -165,17 +212,23 @@ const main = (): void => {
     if (errors.length) {
       throw new Error(`Shared model cleanup failed for run ${namespace}: ${errors.join('\n')}`);
     }
-    if (config.SHARED_E2E_MODEL?.namespace === namespace) {
-      document.delete('SHARED_E2E_MODEL');
-      saveConfig(configPath, document);
+    try {
+      const { path: resolvedPath, document, config } = readConfig(configPath);
+      if (config?.SHARED_E2E_MODEL?.namespace === namespace) {
+        document.delete('SHARED_E2E_MODEL');
+        writeAtomicFile(resolvedPath, document.toString());
+      }
+    } catch {
+      console.warn('[shared E2E model] Could not clear the descriptor from CY_TEST_CONFIG.');
     }
+    fs.rmSync(statePath, { force: true });
   };
-  if (action === 'cleanup') {
+  if (!setupConfig) {
     cleanup();
     return;
   }
 
-  const username = config.OCP_ADMIN_USER?.USERNAME;
+  const username = setupConfig.config?.OCP_ADMIN_USER?.USERNAME;
   if (typeof username !== 'string' || !username.trim()) {
     throw new Error(
       'OCP_ADMIN_USER.USERNAME is required for the shared model’s MaaS subscription.',
@@ -185,7 +238,7 @@ const main = (): void => {
   const manifestPath = path.join(
     __dirname,
     '../cypress/fixtures/resources/shared-e2e-model',
-    `${fixture}.yaml`,
+    `${state.fixture}.yaml`,
   );
   const manifest: Resource = YAML.parse(
     fs
@@ -194,6 +247,7 @@ const main = (): void => {
       .replaceAll('{{MODEL_NAME}}', fixtureName),
   );
 
+  writeAtomicFile(statePath, `${JSON.stringify(state)}\n`, true);
   try {
     console.log(`[shared E2E model] Preparing ${namespace}/${fixtureName}`);
     apply(project, { apiVersion: 'v1', kind: 'Namespace', metadata: { name: namespace } });
@@ -285,8 +339,8 @@ const main = (): void => {
       endpoint: `https://${service}.${namespace}.svc:${port}/v1`,
       maas: { modelAlias, subscriptionName: subscription.name },
     };
-    document.set('SHARED_E2E_MODEL', sharedModel);
-    saveConfig(configPath, document);
+    setupConfig.document.set('SHARED_E2E_MODEL', sharedModel);
+    writeAtomicFile(setupConfig.path, setupConfig.document.toString());
     console.log(`[shared E2E model] Published ${namespace}/${fixtureName} in CY_TEST_CONFIG`);
   } catch (error) {
     try {

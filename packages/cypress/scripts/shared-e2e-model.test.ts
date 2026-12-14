@@ -49,6 +49,10 @@ switch (verb) {
     break;
   }
   case 'delete':
+    if (process.env.FAKE_OC_FAIL_DELETE === '1') {
+      console.error('Deletion failed');
+      process.exit(1);
+    }
     delete records[key];
     if (kind === 'namespace') {
       for (const deployed of Object.keys(records)) {
@@ -96,7 +100,10 @@ describe('shared E2E model setup and cleanup', () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  const run = (action: 'setup' | 'cleanup', activeCluster = server, failProbe = false) =>
+  const run = (
+    action: 'setup' | 'cleanup',
+    { activeCluster = server, failProbe = false, failDelete = false } = {},
+  ) =>
     spawnSync(
       process.execPath,
       ['--import', require.resolve('tsx'), script, action, 'test-run-1'],
@@ -110,6 +117,7 @@ describe('shared E2E model setup and cleanup', () => {
           FAKE_OC_CALLS: callsPath,
           FAKE_OC_RESOURCES: resourcesPath,
           FAKE_OC_FAIL_PROBE: failProbe ? '1' : '0',
+          FAKE_OC_FAIL_DELETE: failDelete ? '1' : '0',
         },
         timeout: 15_000,
       },
@@ -125,17 +133,25 @@ describe('shared E2E model setup and cleanup', () => {
 
   const readResources = () => JSON.parse(fs.readFileSync(resourcesPath, 'utf8'));
 
+  const runStateFiles = () =>
+    fs
+      .readdirSync(directory)
+      .filter(
+        (filename) => filename.startsWith('.shared-e2e-model-') && filename.endsWith('.json'),
+      );
+
   test('refuses to mutate a cluster that does not match the test configuration', () => {
-    const setup = run('setup', 'https://api.other.example.test:6443');
+    const setup = run('setup', { activeCluster: 'https://api.other.example.test:6443' });
 
     expect(setup.status).toBe(1);
     expect(setup.stderr).toContain('must match OCP_API_URL');
     expect(readCalls()).toEqual([{ args: ['whoami', '--show-server'] }]);
     expect(fs.readFileSync(configPath, 'utf8')).toBe(variables);
+    expect(runStateFiles()).toEqual([]);
   });
 
   test('keeps the configuration intact and rolls back the run when generation fails', () => {
-    const setup = run('setup', server, true);
+    const setup = run('setup', { failProbe: true });
 
     expect(setup.status).toBe(1);
     expect(setup.stderr).toContain('Completion probe failed');
@@ -146,11 +162,34 @@ describe('shared E2E model setup and cleanup', () => {
     ).toEqual(['Namespace', 'LLMInferenceService']);
     expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
     expect(fs.readFileSync(configPath, 'utf8')).toBe(variables);
+    expect(runStateFiles()).toEqual([]);
+  });
+
+  test('preserves the setup failure and state when rollback fails, then allows cleanup to retry', () => {
+    const setup = run('setup', { failProbe: true, failDelete: true });
+
+    expect(setup.status).toBe(1);
+    expect(setup.stderr).toContain('Shared model cleanup failed');
+    expect(setup.stderr.trim().split('\n').at(-1)).toContain('Completion probe failed');
+    expect(runStateFiles()).toHaveLength(1);
+
+    const cleanup = run('cleanup');
+    expect(cleanup.status).toBe(0);
+    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+    expect(runStateFiles()).toEqual([]);
   });
 
   test('publishes the connection details after generation and removes only this run on cleanup', () => {
     const setup = run('setup');
     expect(setup.status).toBe(0);
+    const [stateFile] = runStateFiles();
+    expect(stateFile).toBeDefined();
+    const statePath = path.join(directory, stateFile);
+    expect(JSON.parse(fs.readFileSync(statePath, 'utf8'))).toEqual({
+      fixture: 'qwen35-08b',
+      origin: server,
+    });
+    expect(fs.statSync(statePath).mode & 0o777).toBe(0o600);
     const configText = fs.readFileSync(configPath, 'utf8');
     const config: { SHARED_E2E_MODEL: SharedE2EModel } = YAML.parse(configText);
     const { namespace } = config.SHARED_E2E_MODEL;
@@ -177,5 +216,90 @@ describe('shared E2E model setup and cleanup', () => {
     expect(cleanup.status).toBe(0);
     expect(YAML.parse(fs.readFileSync(configPath, 'utf8'))).toEqual(YAML.parse(variables));
     expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+    expect(runStateFiles()).toEqual([]);
+  });
+
+  test('cleans up from saved state when the test configuration is missing', () => {
+    expect(run('setup').status).toBe(0);
+    fs.unlinkSync(configPath);
+
+    const cleanup = run('cleanup');
+    expect(cleanup.status).toBe(0);
+    expect(fs.existsSync(configPath)).toBe(false);
+    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+    expect(runStateFiles()).toEqual([]);
+  });
+
+  test('cleans up from saved state when the test configuration contains invalid YAML', () => {
+    expect(run('setup').status).toBe(0);
+    const invalidYaml = 'SHARED_E2E_MODEL_FIXTURE: [\n';
+    fs.writeFileSync(configPath, invalidYaml);
+
+    const cleanup = run('cleanup');
+    expect(cleanup.status).toBe(0);
+    expect(fs.readFileSync(configPath, 'utf8')).toBe(invalidYaml);
+    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+    expect(runStateFiles()).toEqual([]);
+  });
+
+  test('cleans up after the fixture selector is cleared', () => {
+    expect(run('setup').status).toBe(0);
+    const config = YAML.parseDocument(fs.readFileSync(configPath, 'utf8'));
+    config.delete('SHARED_E2E_MODEL_FIXTURE');
+    fs.writeFileSync(configPath, config.toString());
+
+    const cleanup = run('cleanup');
+    expect(cleanup.status).toBe(0);
+    expect(YAML.parse(fs.readFileSync(configPath, 'utf8'))).toEqual({
+      OCP_API_URL: server,
+      OCP_ADMIN_USER: { USERNAME: 'test-admin' },
+    });
+    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+    expect(runStateFiles()).toEqual([]);
+  });
+
+  test('refuses cleanup on a different cluster even if the test configuration now selects it', () => {
+    expect(run('setup').status).toBe(0);
+    const activeCluster = 'https://api.other.example.test:6443';
+    const resourcesBeforeCleanup = readResources();
+    const callCount = readCalls().length;
+    fs.writeFileSync(configPath, variables.replace(server, activeCluster));
+
+    const cleanup = run('cleanup', { activeCluster });
+    expect(cleanup.status).toBe(1);
+    expect(cleanup.stderr).toContain('must match the shared model run state');
+    expect(readCalls().slice(callCount)).toEqual([{ args: ['whoami', '--show-server'] }]);
+    expect(readResources()).toEqual(resourcesBeforeCleanup);
+    expect(runStateFiles()).toHaveLength(1);
+  });
+
+  test('leaves a same-name namespace alone when it no longer belongs to this run', () => {
+    expect(run('setup').status).toBe(0);
+    const config: { SHARED_E2E_MODEL: SharedE2EModel } = YAML.parse(
+      fs.readFileSync(configPath, 'utf8'),
+    );
+    const { namespace } = config.SHARED_E2E_MODEL;
+    const key = `namespace//${namespace}`;
+    const replacement = {
+      metadata: { name: namespace, labels: { 'opendatahub.io/e2e-run': 'another-run' } },
+    };
+    const callCount = readCalls().length;
+    fs.writeFileSync(resourcesPath, JSON.stringify({ ...readResources(), [key]: replacement }));
+
+    const cleanup = run('cleanup');
+    expect(cleanup.status).toBe(1);
+    expect(cleanup.stderr).toContain(`Ownership check failed for namespace/${namespace}`);
+    expect(readCalls().slice(callCount)).not.toContainEqual({
+      args: [
+        `--server=${server}`,
+        'delete',
+        'namespace',
+        namespace,
+        '--ignore-not-found',
+        '--timeout=2m',
+      ],
+    });
+    expect(readResources()[key]).toEqual(replacement);
+    expect(runStateFiles()).toHaveLength(1);
   });
 });
