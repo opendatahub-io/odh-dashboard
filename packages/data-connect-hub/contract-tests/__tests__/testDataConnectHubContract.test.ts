@@ -81,6 +81,17 @@ describe('Data Connect Hub BFF Contract Tests', () => {
       }
     });
 
+    it('should accept the empty core API group for checks', async () => {
+      const result = await apiClient.post('/api/v1/namespaces/access', {
+        checks: [{ verb: 'get', group: '', resource: 'secrets' }],
+      });
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/NamespacesWithAccessResponse/content/application~1json/schema',
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+    });
+
     it('should reject an empty access check list', async () => {
       const result = await apiClient.post('/api/v1/namespaces/access', { checks: [] });
       expect(result.success).toBe(false);
