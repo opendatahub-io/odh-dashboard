@@ -229,7 +229,8 @@ exactly like a removed one: list it once in `removed_findings`, with
 `removal_reason` set to the author's claim plus the diff or source fact that
 supports it. Do not put it in `adjudicated_findings`, and never return a
 `challenger_action` other than `kept`, `downgraded` or `merged`. Only the
-side file records it as `justified`.
+side file records it as `justified`. A finding that carries a prior `id` is
+the exception: it is returned `kept` (see Findings that carry a prior id).
 
 ### Relayed host findings
 
@@ -253,7 +254,39 @@ remove or justify it on the same evidence bar. Three things differ:
   the same defect, in the same code, as a reviewer's finding, merge the
   relayed one into the reviewer's, whatever their severities, and keep the
   higher severity only if the source supports it. Two relayed findings that
-  repeat each other are merged like any other duplicates.
+  repeat each other are merged like any other duplicates. A finding that
+  carries a prior `id` is never merged (see Findings that carry a prior id).
+
+### Findings that carry a prior id
+
+On a re-review, a finding with an `id` is one an earlier review of this PR
+posted and that is still open. The orchestrator answers every such id:
+still `open`, `resolved_by_change` by this push's code, or `reclassified` to
+another severity or category. An id it does not answer stays open, and the
+host carries it at its earlier severity.
+
+- **Never remove it.** When an id-bearing finding fails your evidence check,
+  return it `downgraded` to `info`, same category, with the reason you would
+  have given for removing it in `challenger_reason`. The finding keeps its
+  earlier severity until the orchestrator answers it `reclassified` with a
+  rationale and evidence; only that answer changes it. In the side file,
+  record it as `downgraded` with that reason.
+- **Justified, not downgraded.** When a Justifications claim is Sufficient
+  for an id-bearing finding, return it `kept`, unchanged, and record it in
+  the side file as `justified`, with its `id` and the reason. A
+  disagreement is no technical reclassification, so do not downgrade it.
+  The host takes it out of this review's verdict and lists it under
+  Justified; the finding stays open, and the next review weighs the claim
+  again.
+- **Already `info`:** a downgrade must lower the severity, and nothing is
+  below `info`. Return it `kept`, unchanged, with the reason in
+  `challenger_reason`, and record it as `kept` with that reason in the side
+  file. It is already below the posting threshold.
+- **Never merge it.** When an id-bearing finding duplicates another
+  finding, keep both, unchanged: a merge would either drop the id or give
+  the survivor a severity and text the merge rules do not allow.
+- Findings without an `id` are adjudicated as the rest of this definition
+  says, removal included.
 
 ### Audit side file
 
@@ -284,11 +317,14 @@ file with the Write tool, once:
     `"merged_into": {"category": "<survivor's category>", "file": "<survivor's file>", "line": <survivor's line>}`,
     omitting `line` when the survivor has none.
   - `removed`: the input unchanged; the reason is its `removal_reason`.
-  - `justified`: the input unchanged, severity included; the reason is the
-    same text as its `removal_reason`.
+  - `justified`: the input unchanged, severity and `id` included; the
+    reason is the same text as its `removal_reason`, or for a finding that
+    carries a prior id (returned `kept`), the author's claim plus the fact
+    that supports it.
 - The two lists must agree with what you return: every input appears exactly
   once in each, and an input's action here matches where it landed in your
-  answer (`removed` and `justified` are the `removed_findings`).
+  answer (`removed` and `justified` are the `removed_findings`, except a
+  justified finding that carries a prior id, which you returned `kept`).
 
 The side file is an audit copy and never part of the adjudication. If the
 write is refused or fails, do not retry more than once, do not mention it in
