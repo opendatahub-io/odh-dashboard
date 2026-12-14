@@ -706,6 +706,8 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
             # coderabbit-memory.sh records no checkpoint for a partial review,
             # so the next run reviews these files again.
             entry["reason"] = "incomplete-review"
+            info_notes.append(f"{row_label(row)} did not review {unreviewed} file{'s' if unreviewed != 1 else ''}; "
+                              "the next review covers them again.")
 
     # Challenger audit.
     audit, audit_present = side_file("challenger")
@@ -801,11 +803,19 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
     # is not lost.
     lowered = set()
     settled = set()
+    threshold = (os.environ.get("REVIEW_FINDING_SEVERITY_THRESHOLD") or "low").strip().lower()
     for finding, action, _ in adjudicated or []:
         refs = relay_refs(finding, by_ref)
         if action == "downgraded":
             lowered.update(refs)
-        elif action in ("removed", "justified", "merged"):
+        if action in ("removed", "justified", "merged"):
+            settled.update(refs)
+        elif (action in ("kept", "downgraded", "merged-survivor") and threshold in SEVERITIES
+              and FINDING_ID_RE.fullmatch(finding.get("id") or "")
+              and SEVERITIES.index(finding["severity"]) > SEVERITIES.index(threshold)):
+            # An earlier finding the challenger left below the threshold. It
+            # is taken back from the audit at that severity further down, so
+            # it must not also be shown as the adapter reported it.
             settled.update(refs)
     for finding in agent_findings:
         settled.update(relay_refs(finding, by_ref))
@@ -1036,7 +1046,6 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
     # Findings the challenger kept that the agent then left out of its result
     # because they are below the posting threshold. Without this the
     # challenger's "kept" count reads higher than the findings shown.
-    threshold = (os.environ.get("REVIEW_FINDING_SEVERITY_THRESHOLD") or "low").strip().lower()
     if adjudicated is not None and threshold in SEVERITIES:
         shown = {(f["category"], f["file"], f.get("line")) for f in agent_findings + host_findings}
         hidden = sum(1 for finding, action, _ in adjudicated
@@ -1373,6 +1382,16 @@ def errored_adapters(result):
         if isinstance(item, dict) and str(item.get("status") or "").strip().lower() == "error":
             name = result_label(item.get("id") or "adapter")
             notes.append(f"{name} ({adapter_reason(item) or 'adapter error'})")
+    return notes
+
+def partial_adapters(result):
+    """Adapters that ran but did not review everything (reason
+    incomplete-review), as "<Label> (<reason>)" notes."""
+    notes = []
+    for item in (producers_block(result) or {}).get("adapters") or []:
+        if (isinstance(item, dict) and str(item.get("status") or "").strip().lower() == "ok"
+                and item.get("reason") == "incomplete-review"):
+            notes.append(f"{result_label(item.get('id') or 'adapter')} ({adapter_reason(item)})")
     return notes
 
 def add_limit(inspected, note):
@@ -1727,6 +1746,7 @@ def unverified_producers(result):
     for check in checks_with_status(result, "could-not-verify"):
         names.append(result_label(check.get("id") or "readiness check"))
     names.extend(errored_adapters(result))
+    names.extend(partial_adapters(result))
     producers = producers_block(result)
     if producers is not None and challenger_problem(challenger_record(producers), result.get("findings") or []):
         names.append("challenger (its skip state contradicts the reported findings)")
@@ -1950,7 +1970,7 @@ def augment_inspected(result):
         )
         if note not in could_not_verify:
             could_not_verify.append(note)
-    for note in errored_adapters(result):
+    for note in errored_adapters(result) + partial_adapters(result):
         if note not in could_not_verify:
             could_not_verify.append(note)
     if could_not_verify:
@@ -3204,28 +3224,75 @@ prepare_summary_only_result() {
 # the host's (human dismissals) are on the prior ledger.
 #
 # Usage: carry_open_prior_findings <result.json> <unfiltered-result.json>
+#
+# fail_closed_without_carry <result.json>: the result when that step failed.
+# Confidence drops to low, which the policy refuses to approve, and the reason
+# is listed with what this run could not verify.
+fail_closed_without_carry() {
+  jq '(if .action == "failure" then . else
+        .confidence = {level: "low", why: (((.confidence.why // "") + " Open findings from earlier reviews could not be added to this review.") | ltrimstr(" "))}
+      end)
+      | .inspected.could_not_verify = ((.inspected.could_not_verify // []) + ["Open findings from earlier reviews (they could not be added to this review)"])' "$1"
+}
 carry_open_prior_findings() {
   local result_file="$1" unfiltered_file="$2" prior='{"findings":[]}'
+  local threshold="${REVIEW_FINDING_SEVERITY_THRESHOLD:-low}"
   if [[ -n "${PRIOR_REVIEW_FILE:-}" && -s "${PRIOR_REVIEW_FILE}" ]]; then
     prior="$(jq -ce 'select(type == "object" and (.findings | type) == "array")' "${PRIOR_REVIEW_FILE}" 2>/dev/null)" \
       || prior='{"findings":[]}'
   fi
   [[ -f "${unfiltered_file}" ]] || unfiltered_file="${result_file}"
-  jq --slurpfile unfiltered "${unfiltered_file}" --argjson prior "${prior}" '
+  jq --slurpfile unfiltered "${unfiltered_file}" --slurpfile priorf <(printf '%s' "${prior}") --arg threshold "${threshold}" '
     def valid_id: type == "string" and test("^f_[A-Za-z0-9]+$");
     def closed_status: IN("resolved_by_change", "dismissed_by_human");
-    if .action == "failure" or ((.findings // []) | type) != "array" then . else
+    def rank: {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}[.] // 1;
+    $priorf[0] as $prior
+    | if .action == "failure" or ((.findings // []) | type) != "array" then . else
       ([ ($prior.dispositions // [])[] | select(type == "object" and (.id | valid_id)) ]) as $pdisp
       | ([ ($prior.findings // [])[] | select(type == "object" and (.id | valid_id)) ]) as $pf
       | ([ $pf[] | .id as $id | ($pdisp | map(select(.id == $id)) | last) as $d
            | select($d == null or ($d.status | closed_status | not)) | .id ] | unique) as $open_ids
-      | ([ (.dispositions // [])[] | select(type == "object" and .status == "resolved_by_change") | .id ]) as $resolved_ids
-      | ([ ((.findings // []), ($unfiltered[0].findings // []))[] | .id? | select(valid_id) ]) as $present_ids
+      | ([ ((.findings // []), ($unfiltered[0].findings // []))[] | .id? | select(valid_id) ]) as $reported_ids
+      # The stock rules: resolved while still reported, or reclassified with
+      # no finding carrying the id, is no answer.
+      | ([ (.dispositions // [])[] | select(type == "object" and .status == "resolved_by_change"
+             and (IN(.id; $reported_ids[]) | not)) | .id ]) as $resolved_ids
+      | ([ (.dispositions // [])[] | select(type == "object" and .status == "reclassified"
+             and IN(.id; $reported_ids[])) | .id ]) as $reclassified_ids
+      # An open prior id keeps its prior severity and category; only a
+      # supported reclassification changes them.
+      | (reduce ($pf[] | select(IN(.id; $open_ids[]))) as $p ({}; .[$p.id] = {severity: $p.severity, category: $p.category})) as $prior_class
+      # A finding reported again without its id (a full CodeRabbit review
+      # after a rebase) takes the id of the open prior finding at the same
+      # file, line and category, the match upstream uses without review
+      # threads, instead of a second id for the same defect.
+      | (def place: [(.file // "N/A" | if . == "" then "N/A" else . end), (.line // null), .category];
+         reduce (.findings // [])[] as $f ({out: [], free: [ $pf[] | select(IN(.id; $open_ids[]) and (IN(.id; $reported_ids[]) | not)) ]};
+           if ($f.id | valid_id) then .out += [$f]
+           else ($f | place) as $at
+             | (.free | map(place == $at) | index(true)) as $i
+             | if $i == null then .out += [$f]
+               else .out += [$f + {id: .free[$i].id}] | .free |= (.[:$i] + .[$i + 1:]) end
+           end) | .out) as $rematched
+      | .findings = [ $rematched[]
+          | if (.id | valid_id) and ($prior_class[.id] != null) and (IN(.id; $reclassified_ids[]) | not)
+            then . + $prior_class[.id] else . end ]
+      # Restated below the threshold counts only with a supported
+      # reclassification; otherwise the finding is carried at its prior severity.
+      | ([ (.findings[] | .id? | select(valid_id)),
+           (($unfiltered[0].findings // [])[] | .id? | select(valid_id and IN(.; $reclassified_ids[]))) ]) as $present_ids
       | (reduce ($pf[] | select(IN(.id; $open_ids[]) and (IN(.id; $present_ids[], $resolved_ids[]) | not)))
            as $f ([]; if any(.[]; .id == $f.id) then . else . + [$f] end)) as $carried
-      | .findings = ((.findings // []) + [ $carried[]
-          | {severity, category, file: (if (.file | type) == "string" and .file != "" then .file else "N/A" end),
-             description: "Still open from an earlier review: this review neither restated nor resolved it. Its description is in the earlier review.",
+      # Below the posting threshold a carried finding stays in the ledger
+      # (append_prior_findings_projection) and is not shown.
+      | .findings = (.findings + [ $carried[]
+          | select((.severity | rank) >= ($threshold | rank))
+          | (if (.file | type) == "string" and .file != "" then .file else "N/A" end) as $file
+          | {severity, category, file: $file,
+             description: ("Still open from an earlier review: " + .severity + " " + .category + " in "
+               + (if $file == "N/A" then "the PR" else $file end)
+               + (if (.line | type) == "number" then ":" + (.line | tostring) else "" end)
+               + ". This review neither restated nor resolved it."),
              id, carried: true}
             + (if (.line | type == "number" and . > 0 and floor == .) then {line} else {} end)
             + (if (.actionable | type) == "boolean" then {actionable} else {} end)
@@ -3286,10 +3353,15 @@ append_prior_findings_projection() {
       || prior='{"findings":[]}'
   fi
   # Opaque ids for findings this review raised for the first time.
-  mints="$(od -An -N2048 -tx1 /dev/urandom | tr -d ' \n' | fold -w16 | head -n 256 | sed 's/^/f_/' | jq -R . | jq -sc .)"
+  # One per finding this review could raise, so none is ever left without one.
+  local mint_count=256
+  if [[ -f "${unfiltered_file}" ]]; then
+    mint_count=$(( $(jq '[(.findings // [])[]?] | length' "${unfiltered_file}" 2>/dev/null || echo 0) + 256 ))
+  fi
+  mints="$(od -An -N"$(( mint_count * 8 ))" -tx1 /dev/urandom | tr -d ' \n' | fold -w16 | head -n "${mint_count}" | sed 's/^/f_/' | jq -R . | jq -sc .)"
   if [[ -f "${registry}" && -f "${unfiltered_file}" ]]; then
     projected="$(jq -c --slurpfile unfiltered "${unfiltered_file}" --slurpfile registry "${registry}" \
-      --slurpfile stock "${stock_categories}" --argjson prior "${prior}" --argjson mints "${mints}" '
+      --slurpfile stock "${stock_categories}" --slurpfile priorf <(printf '%s' "${prior}") --argjson mints "${mints}" '
       def host_category:
         IN($registry[0].dimensions[] | select(.kind == "cli-adapter") | .categories[]?);
       def allowed_category:
@@ -3309,7 +3381,8 @@ append_prior_findings_projection() {
         (.category == "sub-agent-failure" and .severity == "low");
       def projectable:
         (.category | type == "string" and allowed_category) and (.file == "N/A" or (.file | safe_path));
-      (.findings // []) as $findings
+      ($priorf[0]) as $prior
+      | (.findings // []) as $findings
       | ($findings | map(select((non_dimensional_finding or (.category | host_category)) | not))) as $dimension_findings
       | [$registry[0].dimensions[]
           | select(.kind != "cli-adapter" and ((.output // "findings") == "findings"))
@@ -3333,12 +3406,25 @@ append_prior_findings_projection() {
           # review answers the same list instead of starting over.
           def valid_id: type == "string" and test("^f_[A-Za-z0-9]+$");
           def closed_status: IN("resolved_by_change", "dismissed_by_human");
+          # A host adapter is no reviewer: the next review routes a prior
+          # finding to the staged persona its dimension names, and answers one
+          # whose dimension is not staged `open` without re-reviewing it. So
+          # an adapter finding is recorded under the reviewer that owns its
+          # category, or with no dimension (routed by category).
+          def adapter_dimension: IN($registry[0].dimensions[] | select(.kind == "cli-adapter") | .id);
+          def reviewer_for($c):
+            first($registry[0].dimensions[]
+                  | select(.kind != "cli-adapter" and ((.output // "findings") == "findings") and IN($c; .categories[]?))
+                  | .id) // null;
           def project:
             {severity, category, file: (if .file == "N/A" then null else .file end)}
             + (if (.id | valid_id) then {id} else {} end)
             + (if (.line | type == "number" and . > 0 and floor == .) then {line} else {} end)
             + (if (.actionable | type) == "boolean" then {actionable} else {} end)
-            + (if (.dimension | type == "string" and test("^[a-z0-9][a-z0-9-]{0,63}$")) then {dimension} else {} end);
+            + (if (.dimension | type == "string" and test("^[a-z0-9][a-z0-9-]{0,63}$")) | not then {}
+               elif (.dimension | adapter_dimension) then
+                 (reviewer_for(.category) as $r | if $r == null then {} else {dimension: $r} end)
+               else {dimension} end);
           ([ ($prior.dispositions // [])[] | select(type == "object" and (.id | valid_id)) ]) as $pdisp
           | ([ ($prior.findings // [])[] | select(.id | valid_id) ]) as $pf
           | ([ $pf[] | .id as $id | ($pdisp | map(select(.id == $id)) | last) as $d
@@ -3359,12 +3445,21 @@ append_prior_findings_projection() {
                     elif $d.status == "reclassified" and (IN($d.id; $reported_ids[]) | not) then "open"
                     else $d.status end)}) | [.[]]) as $answered
           | ([ $answered[] | select(.status | closed_status) | .id ]) as $newly_closed_ids
+          # As in the stock post-script, an open prior id keeps its prior
+          # severity and category; only a supported reclassification changes
+          # them.
+          | ([ $answered[] | select(.status == "reclassified") | .id ]) as $reclassified_ids
+          | (reduce ($pf[] | select(IN(.id; $prior_open_ids[]))) as $p ({}; .[$p.id] = {severity: $p.severity, category: $p.category})) as $prior_class
+          | def anchor:
+              if (.id | valid_id) and ($prior_class[.id] != null) and (IN(.id; $reclassified_ids[]) | not)
+              then . + $prior_class[.id] else . end;
+            .
           # Current findings keep a copied open prior id; any other id is minted.
           | (reduce $dimension_findings[] as $f ({out: [], seen: [], i: 0};
                 (($f.id | valid_id) and IN($f.id; $prior_open_ids[]) and (IN($f.id; .seen[]) | not)
                  and (IN($f.id; $newly_closed_ids[]) | not)) as $keep
                 | (if $keep then $f.id else $mints[.i] end) as $nid
-                | .out += [$f + {id: $nid} | project] | .seen += [$nid]
+                | .out += [$f + {id: $nid} | project | anchor] | .seen += [$nid]
                 | if $keep then . else .i += 1 end)) as $acc
           | $acc.out as $current
           | ([ $current[].id ]) as $current_ids
@@ -3375,7 +3470,7 @@ append_prior_findings_projection() {
                    and (IN($f.id; $newly_closed_ids[]) | not) and (any(.[]; .id == $f.id) | not)
                    and ($f | (non_dimensional_finding or (.category | host_category)) | not)
                    and ($f | projectable)
-                then . + [$f | project] else . end)) as $restated_hidden
+                then . + [$f | project | anchor] else . end)) as $restated_hidden
           | ([ $restated_hidden[].id ]) as $restated_ids
           # Normally empty: carry_open_prior_findings already added these to
           # the findings. Kept so the ledger holds them if that step failed.
@@ -3412,7 +3507,7 @@ append_prior_findings_projection() {
   # withheld ledger means the next run must review CodeRabbit's code in full.
   cr_marker=""
   if [[ "${projection}" != '{"version":2,"withheld":true}' ]]; then
-    cr_marker="$(bash "${POST_REVIEW_SCRIPT_DIR}/coderabbit-memory.sh" marker "${result_file}" 2>/dev/null || true)"
+    cr_marker="$(bash "${POST_REVIEW_SCRIPT_DIR}/coderabbit-memory.sh" marker "${result_file}" "${unfiltered_file}" 2>/dev/null || true)"
   fi
   jq --arg marker "${marker}" --arg cr_marker "${cr_marker}" '
     # pre-review.sh rejects a comment with a second marker or a history
@@ -5573,14 +5668,26 @@ if bad:
     echo "FAIL carry: a finding the agent resolved was carried" >&2
     fail=1
   elif ! PRIOR_REVIEW_FILE="${tmp}/ledger-prior.json" carry_open_prior_findings "${tmp}/ledger-cur.json" "${tmp}/ledger-unfiltered.json" \
-          | jq -e '[.findings[] | select(.carried)] == []' >/dev/null; then
-    echo "FAIL carry: a finding restated below the posting threshold was carried at its old severity" >&2
+          | jq -e '[.findings[] | select(.carried) | [.id, .severity]] == [["f_bbbbbbbbbbbbbbbb", "medium"]]' >/dev/null; then
+    echo "FAIL carry: a finding restated below the threshold without a reclassification was not carried at its prior severity" >&2
     fail=1
-  elif ! PRIOR_REVIEW_FILE="${tmp}/ledger-prior.json" append_prior_findings_projection "${tmp}/ledger-cur.json" "${tmp}/ledger-unfiltered.json" \
+  elif ! jq '.dispositions += [{"id":"f_bbbbbbbbbbbbbbbb","status":"reclassified","rationale":"r","evidence":"e"}]' "${tmp}/ledger-unfiltered.json" > "${tmp}/ledger-reclass.json" \
+       || ! jq '.dispositions += [{"id":"f_bbbbbbbbbbbbbbbb","status":"reclassified","rationale":"r","evidence":"e"}]' "${tmp}/ledger-cur.json" > "${tmp}/ledger-cur-reclass.json" \
+       || ! PRIOR_REVIEW_FILE="${tmp}/ledger-prior.json" carry_open_prior_findings "${tmp}/ledger-cur-reclass.json" "${tmp}/ledger-reclass.json" \
+          | jq -e '[.findings[] | select(.carried)] == []' >/dev/null; then
+    echo "FAIL carry: a finding reclassified below the threshold was carried at its old severity" >&2
+    fail=1
+  elif ! PRIOR_REVIEW_FILE="${tmp}/ledger-prior.json" append_prior_findings_projection "${tmp}/ledger-cur-reclass.json" "${tmp}/ledger-reclass.json" \
           > "${tmp}/ledger-hidden-out.json" \
      || ! _projection_of "${tmp}/ledger-hidden-out.json" \
           | jq -e '[.findings[] | select(.id == "f_bbbbbbbbbbbbbbbb") | [.severity, .line]] == [["info", 9]]' >/dev/null; then
-    echo "FAIL projection: a finding restated below the posting threshold did not keep its new severity in the ledger" >&2
+    echo "FAIL projection: a finding reclassified below the posting threshold did not keep its new severity in the ledger" >&2
+    fail=1
+  elif ! PRIOR_REVIEW_FILE="${tmp}/ledger-prior.json" append_prior_findings_projection "${tmp}/ledger-cur.json" "${tmp}/ledger-unfiltered.json" \
+          > "${tmp}/ledger-anchored-out.json" \
+     || ! _projection_of "${tmp}/ledger-anchored-out.json" \
+          | jq -e '[.findings[] | select(.id == "f_bbbbbbbbbbbbbbbb") | [.severity, .category]] == [["medium", "edge-case"]]' >/dev/null; then
+    echo "FAIL projection: an open prior finding restated at another severity without a reclassification changed severity in the ledger" >&2
     fail=1
   elif ! PRIOR_REVIEW_FILE="${tmp}/ledger-prior.json" append_prior_findings_projection "${tmp}/carry-out.json" "${tmp}/ledger-cur.json" \
           > "${tmp}/carry-proj.json" \
@@ -5683,8 +5790,9 @@ if bad:
   if [[ -z "${stock_filter}" ]]; then
     echo "FAIL projection: no marker validator found in scripts/stock/pre-review.sh" >&2
     fail=1
-  elif [[ "$(_projection_of "${tmp}/proj-stock-out.json" | jq -c '.findings[1] |= del(.id) | .findings[2] |= del(.id)')" != '{"version":2,"action":"request-changes","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","id":"f_1db6e46ed513e263","line":3,"actionable":true,"dimension":"correctness"},{"severity":"medium","category":"scope-creep","file":null},{"severity":"medium","category":"edge-case","file":"c.ts","line":4,"dimension":"coderabbit"}]}' ]]; then
-    echo "FAIL projection: ids were not carried, or a CodeRabbit finding was not projected under its reviewer category alone" >&2
+  elif [[ "$(_projection_of "${tmp}/proj-stock-out.json" | jq -c '.findings[1] |= del(.id) | .findings[2] |= del(.id)')" != '{"version":2,"action":"request-changes","findings":[{"severity":"high","category":"off-by-one","file":"a.ts","id":"f_1db6e46ed513e263","line":3,"actionable":true,"dimension":"correctness"},{"severity":"medium","category":"scope-creep","file":null},{"severity":"medium","category":"edge-case","file":"c.ts","line":4,"dimension":"correctness"}]}' ]]; then
+    echo "FAIL projection: ids were not carried, or a CodeRabbit finding was not projected under the reviewer that owns its category" >&2
+    _projection_of "${tmp}/proj-stock-out.json" >&2
     fail=1
   elif ! _projection_of "${tmp}/proj-stock-out.json" | jq -ce --argjson marker_version 2 "${stock_filter}" \
       | jq -e '(.findings | length == 3) and .findings[0].id == "f_1db6e46ed513e263" and (.findings[2].id | test("^f_")) and .action == "request-changes"' >/dev/null \
@@ -5913,7 +6021,8 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     fail=1
   fi
   jq '(.findings[] | select(.dimension == "coderabbit") | .category) = "edge-case"' "${out}" > "${case_dir}/out-relayed.json"
-  PRIOR_REVIEW_FILE="${case_dir}/prior.json" append_prior_findings_projection "${case_dir}/out-relayed.json" "${norm}" > "${case_dir}/projected.json"
+  jq '(.findings[] | select(.dimension == "coderabbit") | .category) = "edge-case"' "${norm}" > "${case_dir}/norm-relayed.json"
+  PRIOR_REVIEW_FILE="${case_dir}/prior.json" append_prior_findings_projection "${case_dir}/out-relayed.json" "${case_dir}/norm-relayed.json" > "${case_dir}/projected.json"
   if ! jq -r '.body' "${case_dir}/projected.json" | sed -n '2p' \
        | grep -qE '^<!-- coderabbit-memory-v1:[A-Za-z0-9+/=]+ -->$'; then
     echo "FAIL coderabbit memory: no marker on the second line of the body" >&2
@@ -6051,6 +6160,65 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     fail=1
   else
     echo "PASS ledger audit: a downgrade the agent left out is recovered from the audit and kept at its new severity"
+  fi
+
+  # Carry, fail closed: when open prior findings cannot be added, the review
+  # cannot approve, and says what it could not verify.
+  jq -n '{action: "approve", findings: [], confidence: {level: "high", why: "Clean."}, risk: {level: "low", why: "Small."}}' > "${tmp}/carry-fail.json"
+  fail_closed_without_carry "${tmp}/carry-fail.json" > "${tmp}/carry-fail-closed.json"
+  transform_review_result "${tmp}/carry-fail-closed.json" > "${tmp}/carry-fail-out.json"
+  if ! jq -e '.action != "approve" and (.inspected.could_not_verify | any(.[]; contains("earlier reviews")))' "${tmp}/carry-fail-out.json" >/dev/null; then
+    echo "FAIL carry: a review whose open prior findings could not be added still approves" >&2
+    jq -c '{action, confidence, inspected}' "${tmp}/carry-fail-out.json" >&2
+    fail=1
+  else
+    echo "PASS a review whose open prior findings could not be added cannot approve"
+  fi
+
+  # A partial CodeRabbit review is named in what this run could not verify
+  # and caps confidence, instead of reading as a clean, complete one.
+  jq -n '{action: "approve", findings: [], confidence: {level: "high", why: "Clean."}, risk: {level: "low", why: "Small."},
+          producers: {dispatched: ["correctness"], returned: ["correctness"], skipped: [], raised: {},
+            adapters: [{id: "coderabbit", dimension: "coderabbit", kind: "cli-adapter", output: "findings", status: "ok", reason: "incomplete-review"}]}}' > "${tmp}/partial.json"
+  transform_review_result "${tmp}/partial.json" > "${tmp}/partial-out.json"
+  if ! jq -e '(.inspected.could_not_verify | any(.[]; test("CodeRabbit.*incomplete review")))
+              and .confidence.level != "high"' "${tmp}/partial-out.json" >/dev/null; then
+    echo "FAIL partial CodeRabbit: not named as unverified, or confidence not capped" >&2
+    jq -c '{action, confidence, inspected}' "${tmp}/partial-out.json" >&2
+    fail=1
+  else
+    echo "PASS a partial CodeRabbit review is named as unverified and caps confidence"
+  fi
+
+  # Re-reported without its id (a full CodeRabbit review after a rebase): the
+  # finding takes back the open prior id at the same place, keeps the prior
+  # severity, and is not carried a second time. An earlier CodeRabbit row is
+  # recorded under the reviewer that owns its category.
+  printf '%s' '{"version":2,"findings":[{"severity":"high","category":"edge-case","file":"r.ts","line":4,"id":"f_rrrrrrrrrrrrrrrr","dimension":"coderabbit"}]}' > "${tmp}/rematch-prior.json"
+  printf '%s' '{"action":"comment","body":"b","findings":[{"severity":"medium","category":"edge-case","file":"r.ts","line":4,"description":"Empty input again.","dimension":"coderabbit"}]}' > "${tmp}/rematch-cur.json"
+  PRIOR_REVIEW_FILE="${tmp}/rematch-prior.json" carry_open_prior_findings "${tmp}/rematch-cur.json" "${tmp}/rematch-cur.json" > "${tmp}/rematch-carried.json"
+  PRIOR_REVIEW_FILE="${tmp}/rematch-prior.json" append_prior_findings_projection "${tmp}/rematch-carried.json" "${tmp}/rematch-cur.json" > "${tmp}/rematch-out.json"
+  if ! jq -e '[.findings[] | [.id, .severity, (.carried // false)]] == [["f_rrrrrrrrrrrrrrrr", "high", false]]' "${tmp}/rematch-carried.json" >/dev/null \
+     || ! _projection_of "${tmp}/rematch-out.json" \
+          | jq -e '[.findings[] | [.id, .severity, .dimension]] == [["f_rrrrrrrrrrrrrrrr", "high", "correctness"]]' >/dev/null; then
+    echo "FAIL rematch: a re-reported finding did not take back its prior id and severity, or a CodeRabbit row kept the adapter as its reviewer" >&2
+    jq -c '.findings' "${tmp}/rematch-carried.json" >&2; _projection_of "${tmp}/rematch-out.json" >&2
+    fail=1
+  else
+    echo "PASS a finding re-reported without its id takes back its prior id and severity; CodeRabbit rows get a reviewer"
+  fi
+
+  # Carried below the posting threshold: kept in the ledger, not shown.
+  printf '%s' '{"version":2,"findings":[{"severity":"info","category":"edge-case","file":"i.ts","line":2,"id":"f_iiiiiiiiiiiiiiii"}]}' > "${tmp}/info-prior.json"
+  printf '%s' '{"action":"approve","body":"b","findings":[]}' > "${tmp}/info-cur.json"
+  PRIOR_REVIEW_FILE="${tmp}/info-prior.json" carry_open_prior_findings "${tmp}/info-cur.json" "${tmp}/info-cur.json" > "${tmp}/info-carried.json"
+  PRIOR_REVIEW_FILE="${tmp}/info-prior.json" append_prior_findings_projection "${tmp}/info-carried.json" "${tmp}/info-cur.json" > "${tmp}/info-out.json"
+  if ! jq -e '.findings == []' "${tmp}/info-carried.json" >/dev/null \
+     || ! _projection_of "${tmp}/info-out.json" | jq -e '[.findings[].id] == ["f_iiiiiiiiiiiiiiii"]' >/dev/null; then
+    echo "FAIL carry: an open info finding was shown, or left the ledger" >&2
+    fail=1
+  else
+    echo "PASS an open finding below the posting threshold stays in the ledger and is not shown"
   fi
 
   # Each side file missing, then malformed.
@@ -6365,6 +6533,21 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     echo "FAIL normalize relayed: sticky input is not schema-valid" >&2
     fail=1
   fi
+
+  # An earlier CodeRabbit finding the challenger downgraded to info, that the
+  # agent left out: it comes back from the audit at info, and is not also
+  # shown as CodeRabbit reported it, at high.
+  norm_setup relayed-prior-down
+  jq -n --argjson f "[$(cr high c.ts "Severity is inflated here.")]" \
+    '[{id:"coderabbit",dimension:"coderabbit",kind:"cli-adapter",output:"findings",status:"ok",findings:$f}]' > "${case_dir}/config/.run/collected.json"
+  rdown="$(relayed high edge-case c.ts "[coderabbit-1] Severity is inflated here." | jq -c '. + {id: "f_c0de4abb1e000005"}')"
+  jq --argjson r "${rdown}" '.findings = [] | .dispositions = [{id: "f_c0de4abb1e000005", status: "reclassified", rationale: "Only a test helper.", evidence: "c.ts:3 is test-only."}]' \
+    "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  jq -n --argjson r "${rdown}" '{as_raised: [$r], adjudicated: [$r + {severity: "info", challenger_action: "downgraded", challenger_reason: "Only a test helper."}]}' \
+    > "${case_dir}/output/odh/challenger.json"
+  norm_run
+  norm_expect "an earlier CodeRabbit finding downgraded and left out comes back at info only" \
+    '([.findings[] | [.file, .severity, .id // null]] == [["c.ts", "info", "f_c0de4abb1e000005"]])'
 
   # The orchestrator's own merge: a relayed finding folded into a reviewer's
   # keeps the reviewer's text and names both; when the ref is lost in the
@@ -6749,7 +6932,10 @@ if carry_open_prior_findings "${RESULT_FILE}" "${UNFILTERED_RESULT_FILE}" > "${C
    && jq -e 'type == "object"' "${CARRIED_RESULT}" >/dev/null 2>&1; then
   RESULT_FILE="${CARRIED_RESULT}"
 else
+  # Without them the verdict could approve past an open high finding, so the
+  # review cannot approve.
   echo "::warning::Open prior findings could not be added to this review; the findings ledger still carries them"
+  fail_closed_without_carry "${RESULT_FILE}" > "${CARRIED_RESULT}" && RESULT_FILE="${CARRIED_RESULT}"
 fi
 AGENT_ACTION=$(jq -r '.action // "omitted"' "${RESULT_FILE}")
 TRANSFORMED=$(mktemp)

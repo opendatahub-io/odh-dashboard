@@ -157,25 +157,36 @@ Layout, in order:
 The first line of the body is a `<!-- fullsend:review-findings-v2:<base64> -->`
 marker. The stock pre-script of the next run validates it and turns it into
 the prior-findings ledger. It holds the reviewers' findings and CodeRabbit's
-under the reviewer category the relay gave them (`dimension: coderabbit`). A
-CodeRabbit finding still in its own `coderabbit` category, because the relay
-dropped it or failed, is left out: the stock validator rejects that
-category.
+under the reviewer category the relay gave them. A CodeRabbit finding is
+recorded under the reviewer that owns that category (or with no dimension):
+the next review routes a prior finding to the persona its dimension names
+and answers one whose persona is not staged `open` without re-reviewing it,
+and CodeRabbit is no persona. A CodeRabbit finding still in its own
+`coderabbit` category, because the relay dropped it or failed, is left out:
+the stock validator rejects that category.
+An open prior finding keeps its prior severity and category, as in the stock
+post-script: only a `reclassified` answer with a rationale and evidence
+changes them. One reported again without its id takes back the id of the
+open prior finding at the same file, line and category.
 An open prior finding the review neither restated nor resolved stays open.
 Before the verdict is computed it joins the review's findings with its prior
-id and the note "Still open from an earlier review", so the verdict, counts,
-Status, TODO and outcome label include it, and a high or critical one blocks
-approval through the same policy as a new finding. A finding the challenger
-downgraded below the posting threshold stays in the ledger at its new
-severity. The agent's dispositions (`resolved_by_change`, `reclassified`)
-reach the ledger, so a finding the reviewer resolved stays closed.
+id and the note "Still open from an earlier review: <severity> <category> in
+<file>:<line>", so the verdict, counts, Status, TODO and outcome label include
+it, and a high or critical one blocks approval through the same policy as a
+new finding. One below the posting threshold stays in the ledger and is not
+shown. If this step fails, the review cannot approve. The agent's
+dispositions (`resolved_by_change`, `reclassified`) reach the ledger, so a
+finding the reviewer resolved stays closed.
 When a finding cannot be represented or a reviewer failed, the payload is a
 withheld sentinel and the next run is a first review. This needs
 the marker on the first line, which is where the host writes it.
 
 When CodeRabbit completed, every CodeRabbit finding is in the ledger, and the
 ledger was not withheld, the second line is a `<!-- coderabbit-memory-v1:<base64> -->` checkpoint: the head
-CodeRabbit reviewed through, and no finding text. The next run reads it (see
+CodeRabbit reviewed through, the PR base branch, and no finding text. None is
+written after a partial CodeRabbit review (files it did not review, or
+findings cut to the most severe); that review is listed among what the run
+could not verify and caps confidence. The next run reads it (see
 CodeRabbit below), and only from the line right after the review-findings-v2
 marker. It is not a
 `<!-- fullsend:` marker because the runner escapes every one of those it did
@@ -443,7 +454,8 @@ GitHub.
   answers each one like a reviewer's: still open, resolved by the change, or
   reclassified. On the same head the CLI does not run again. After a rebase
   or force push, or without a usable checkpoint, CodeRabbit reviews the whole
-  PR. Envelope `review.memory` records how the run was scoped;
+  PR, and so it does when the PR now targets another base branch than the
+  checkpoint was written for. Envelope `review.memory` records how the run was scoped;
   `review.scope_base` records the base of a scoped run.
 - **Prior findings on changed code.**
   [`ledger-changed-code.sh`](scripts/ledger-changed-code.sh) runs after the

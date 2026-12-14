@@ -258,19 +258,18 @@ remove or justify it on the same evidence bar. Three things differ:
 ### Findings that carry a prior id
 
 On a re-review, a finding with an `id` is one an earlier review of this PR
-posted and that is still open. The orchestrator has to give every such id
-one of three outcomes: still `open`, `resolved_by_change` by this push's
-code, or `reclassified` to another severity or category. Nothing you return
-may leave an id without one of those, or the whole review fails.
+posted and that is still open. The orchestrator answers every such id:
+still `open`, `resolved_by_change` by this push's code, or `reclassified` to
+another severity or category. An id it does not answer stays open, and the
+host carries it at its earlier severity.
 
 - **Never remove it.** When an id-bearing finding fails your evidence check,
   or a Justifications claim is Sufficient for it, return it `downgraded` to
   `info`, same category, with the reason you would have given for removing
-  it in `challenger_reason`. The orchestrator records that as
-  `reclassified`, the finding drops below the posting threshold, and the
-  ledger keeps a row that says why. In the side file, record it as
-  `downgraded` with that reason, also when a Justifications claim made it
-  so.
+  it in `challenger_reason`. The finding keeps its earlier severity until the
+  orchestrator answers it `reclassified` with a rationale and evidence; only
+  that answer changes it. In the side file, record it as `downgraded` with
+  that reason, also when a Justifications claim made it so.
 - **Already `info`:** a downgrade must lower the severity, and nothing is
   below `info`. Return it `kept`, unchanged, with the reason in
   `challenger_reason`, and record it as `kept` with that reason in the side

@@ -488,6 +488,8 @@ run_host_adapters() {
   # The head the previous review's CodeRabbit findings describe (captured in
   # main). With the same head, the adapter does not run the CLI again. When
   # this head only adds commits to it, CodeRabbit reviews just those commits.
+  PR_BASE_REF="${PR_BASE_REF:-}" bash "${_SCRIPT_DIR}/coderabbit-memory.sh" check-base \
+    || rm -f "${_SCRIPT_DIR}/../.run/coderabbit-prior.json"
   CODERABBIT_PRIOR_SHA="$(jq -r '.head_sha // empty' "${_SCRIPT_DIR}/../.run/coderabbit-prior.json" 2>/dev/null || true)"
   CODERABBIT_SCOPE_BASE="$(REPO="${REPO}" PR_HEAD_SHA="${PR_HEAD_SHA}" GH_TOKEN="${REVIEW_TOKEN}" \
     bash "${_SCRIPT_DIR}/coderabbit-memory.sh" scope-base 2>/dev/null || true)"
@@ -798,6 +800,8 @@ run_self_test() {
     && has_line 'FULLSEND_ADAPTER_BIN=/opt/tool' "${root}/scripts/a.env" \
     && has_line 'FULLSEND_ADAPTER_REPO=o/r' "${root}/scripts/a.env" \
     && has_line 'FULLSEND_ADAPTER_BASE_REF=main' "${root}/scripts/a.env" \
+    && has_text '^FULLSEND_ADAPTER_PRIOR_SHA=' "${root}/scripts/a.env" \
+    && has_text '^FULLSEND_ADAPTER_SCOPE_BASE=' "${root}/scripts/a.env" \
     && has_line "FULLSEND_ADAPTER_HEAD_SHA=$(printf 'a%.0s' {1..40})" "${root}/scripts/a.env" \
     && has_line "FULLSEND_ADAPTER_BASE_SHA=$(printf 'b%.0s' {1..40})" "${root}/scripts/a.env" \
     && has_line 'REVIEW_PR_TITLE=fix: t' "${root}/scripts/a.env" \

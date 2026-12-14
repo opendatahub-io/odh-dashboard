@@ -18,6 +18,10 @@
 #               through) into .run/coderabbit-prior.json. Only from a prior
 #               review whose author the runner verified, and only for the
 #               head it reviewed.
+#   check-base  pre-review.sh, before scope-base: records the PR's base
+#               branch for marker, and drops the captured checkpoint when it
+#               was written for another base branch (the PR was retargeted),
+#               so CodeRabbit reviews the whole PR again.
 #   scope-base  pre-review.sh, before the adapters run: prints that head when
 #               this head only adds commits to it, so CodeRabbit reviews just
 #               those commits. Prints nothing otherwise (first review, a
@@ -33,6 +37,7 @@
 #
 # Usage:
 #   coderabbit-memory.sh capture
+#   coderabbit-memory.sh check-base
 #   coderabbit-memory.sh scope-base
 #   coderabbit-memory.sh scope
 #   coderabbit-memory.sh marker <result.json>
@@ -56,9 +61,10 @@ memory_filter='
     (test("(^/|/$|//|(^|/)\\.\\.?(/|$)|[\\\\\\r\\n<>])") | not);
   def safe_text: type == "string" and length > 0 and length <= 4000;
   if type == "object"
-     and ((keys - ["version", "head_sha", "findings"]) | length == 0)
+     and ((keys - ["version", "head_sha", "base_ref", "findings"]) | length == 0)
      and .version == 1
      and (.head_sha | type == "string" and test("^[0-9a-f]{40}$"))
+     and (.base_ref == null or (.base_ref | type == "string" and test("^[A-Za-z0-9._/-]{1,255}$")))
      and (.findings | type == "array" and length == 0)
      and all(.findings[];
        type == "object"
@@ -74,7 +80,8 @@ memory_filter='
 # PRIOR_REVIEW_SHA -> .run/coderabbit-prior.json, or nothing.
 capture() {
   local out="${_RUN_DIR}/coderabbit-prior.json" encoded
-  local -a markers
+  local -a markers=()
+  local line
   rm -f "${out}"
   [[ -n "${PRIOR_REVIEW_FILE:-}" && -s "${PRIOR_REVIEW_FILE}" ]] || return 0
   case "${PRIOR_REVIEW_PROVENANCE:-none}" in
@@ -83,7 +90,10 @@ capture() {
   esac
   # Only the current section: older sections in the sticky history describe
   # older heads.
-  mapfile -t markers < <(awk '/<!-- sticky:history-start -->/{exit} {sub(/\r$/, ""); print}' \
+  # A read loop, not mapfile: macOS still ships bash 3.2.
+  while IFS= read -r line; do
+    markers+=("${line}")
+  done < <(awk '/<!-- sticky:history-start -->/{exit} {sub(/\r$/, ""); print}' \
     "${PRIOR_REVIEW_FILE}" \
     | awk 'after { print; after = 0 } /^<!-- fullsend:review-findings-v2:[A-Za-z0-9+\/=]+ -->$/ { after = 1 }' \
     | grep -E '^<!-- coderabbit-memory-v1:[A-Za-z0-9+/=]+ -->$' || true)
@@ -103,6 +113,26 @@ capture() {
   else
     rm -f "${out}.tmp"
     echo "::warning::CodeRabbit memory in the prior review is invalid; full CodeRabbit review"
+  fi
+}
+
+# check-base: PR_BASE_REF. A checkpoint covers the PR diff against the base
+# branch it was written for. A retargeted PR has a different diff, so the
+# checkpoint (and one written before base_ref was recorded) is dropped.
+check_base() {
+  local base="${PR_BASE_REF:-}" recorded
+  if [[ "${base}" =~ ^[A-Za-z0-9._/-]{1,255}$ ]]; then
+    mkdir -p "${_RUN_DIR}"
+    printf '%s\n' "${base}" > "${_RUN_DIR}/coderabbit-base-ref"
+  else
+    rm -f "${_RUN_DIR}/coderabbit-base-ref"
+    base=""
+  fi
+  [[ -s "${_RUN_DIR}/coderabbit-prior.json" ]] || return 0
+  recorded="$(jq -r '.base_ref // empty' "${_RUN_DIR}/coderabbit-prior.json" 2>/dev/null || true)"
+  if [[ -z "${base}" || "${recorded}" != "${base}" ]]; then
+    rm -f "${_RUN_DIR}/coderabbit-prior.json"
+    echo "CodeRabbit memory: written for base '${recorded:-unknown}', the PR targets '${base:-unknown}'; full CodeRabbit review"
   fi
 }
 
@@ -164,13 +194,15 @@ scope() {
   fi
 }
 
-# marker <result.json>: the marker line for the CodeRabbit findings this
+# marker <result.json> [unfiltered-result.json]: the marker line for the CodeRabbit findings this
 # review posts, or nothing when CodeRabbit did not complete (the next run
 # then reviews in full). Findings the relay merged into a reviewer's finding
 # belong to the reviewer ledger, not here.
 marker() {
-  local result="$1" payload encoded
-  payload="$(jq -c '
+  local result="$1" unfiltered="${2:-$1}" payload encoded base=""
+  [[ -f "${unfiltered}" ]] || unfiltered="${result}"
+  base="$(head -n1 "${_RUN_DIR}/coderabbit-base-ref" 2>/dev/null || true)"
+  payload="$(jq -c --slurpfile unfiltered "${unfiltered}" --arg base "${base}" '
     # Only when every CodeRabbit finding this review posts is in the ledger:
     # one still in the adapter category (the relay dropped it or failed) is
     # not, so the next CodeRabbit run reviews the whole branch again. Nor
@@ -178,8 +210,9 @@ marker() {
     # cut to the most severe): post-review.sh marks it incomplete-review.
     if (.head_sha | type == "string" and test("^[0-9a-f]{40}$"))
        and any(.producers.adapters[]?; .id == "coderabbit" and .status == "ok" and .reason != "incomplete-review")
-       and all(.findings[]?; .category != "coderabbit")
-    then {version: 1, head_sha, findings: []} else empty end' "${result}" 2>/dev/null)" || return 0
+       and all(.findings[]?, $unfiltered[0].findings[]?; .category != "coderabbit")
+    then {version: 1, head_sha, findings: []} + (if $base == "" then {} else {base_ref: $base} end)
+    else empty end' "${result}" 2>/dev/null)" || return 0
   [[ -n "${payload}" ]] || return 0
   payload="$(jq -c "${memory_filter}" <<<"${payload}" 2>/dev/null)" || return 0
   encoded="$(printf '%s' "${payload}" | base64 | tr -d '\n')"
@@ -224,6 +257,33 @@ run_self_test() {
   jq '.producers.adapters[0].reason = "incomplete-review"' "${t}/result.json" > "${t}/result-partial.json"
   [[ -z "$(marker "${t}/result-partial.json")" ]] && ok "no marker after a partial CodeRabbit review" \
     || no "no marker after a partial CodeRabbit review"
+
+  # A CodeRabbit finding the severity filter hid is outside the ledger too.
+  jq '.findings += [{severity: "info", dimension: "coderabbit", category: "coderabbit", file: "e.ts", description: "Hidden by the threshold."}]' \
+    "${t}/result.json" > "${t}/unfiltered-unrelayed.json"
+  [[ -z "$(marker "${t}/result.json" "${t}/unfiltered-unrelayed.json")" ]] \
+    && ok "no marker when a CodeRabbit finding below the threshold is outside the ledger" \
+    || no "no marker when a CodeRabbit finding below the threshold is outside the ledger"
+
+  # The base branch: marker records it; check-base keeps a checkpoint for the
+  # same base, and drops one for another base or none recorded.
+  PR_BASE_REF=main check_base
+  [[ "$(marker "${t}/result.json" | sed -E 's/^<!-- coderabbit-memory-v1:(.*) -->$/\1/' | base64 --decode | jq -r .base_ref)" == main ]] \
+    && ok "marker records the PR base branch" || no "marker records the PR base branch"
+  for recorded in main release-2.0 none; do
+    if [[ "${recorded}" == none ]]; then
+      jq -n --arg sha "${prior}" '{version: 1, head_sha: $sha, findings: []}' > "${_RUN_DIR}/coderabbit-prior.json"
+    else
+      jq -n --arg sha "${prior}" --arg b "${recorded}" '{version: 1, head_sha: $sha, base_ref: $b, findings: []}' > "${_RUN_DIR}/coderabbit-prior.json"
+    fi
+    PR_BASE_REF=main check_base >/dev/null
+    if [[ "${recorded}" == main ]]; then
+      [[ "$(prior_sha)" == "${prior}" ]] && ok "check-base keeps a checkpoint for the same base" || no "check-base keeps a checkpoint for the same base"
+    else
+      [[ -z "$(prior_sha)" ]] && ok "check-base drops a checkpoint for base ${recorded}" || no "check-base drops a checkpoint for base ${recorded}"
+    fi
+  done
+  rm -f "${_RUN_DIR}/coderabbit-prior.json" "${_RUN_DIR}/coderabbit-base-ref"
 
   # capture: verified provenance, exactly one marker in the current section,
   # and the head the runner says the prior review evaluated.
@@ -301,7 +361,8 @@ case "${1:-}" in
   capture) capture ;;
   scope-base) scope_base ;;
   scope) scope ;;
-  marker) marker "${2:?result file}" ;;
+  marker) marker "${2:?result file}" "${3:-}" ;;
+  check-base) check_base ;;
   --self-test) run_self_test ;;
   *) echo "usage: $0 capture|scope-base|scope|marker <result.json>|--self-test" >&2; exit 2 ;;
 esac
