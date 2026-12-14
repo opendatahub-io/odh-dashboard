@@ -255,9 +255,7 @@ remove or justify it on the same evidence bar. Three things differ:
   relayed one into the reviewer's, whatever their severities, and keep the
   higher severity only if the source supports it. Two relayed findings that
   repeat each other are merged like any other duplicates. A finding that
-  carries a prior `id` is the exception: it is always the survivor (see
-  Findings that carry a prior id), so a relayed one with an id absorbs the
-  reviewer's finding, not the other way round.
+  carries a prior `id` is never merged (see Findings that carry a prior id).
 
 ### Findings that carry a prior id
 
@@ -284,9 +282,9 @@ host carries it at its earlier severity.
   below `info`. Return it `kept`, unchanged, with the reason in
   `challenger_reason`, and record it as `kept` with that reason in the side
   file. It is already below the posting threshold.
-- **Never absorb it.** When an id-bearing finding duplicates another
-  finding, it is the survivor of the merge. Do not merge two id-bearing
-  findings into each other: keep both.
+- **Never merge it.** When an id-bearing finding duplicates another
+  finding, keep both, unchanged: a merge would either drop the id or give
+  the survivor a severity and text the merge rules do not allow.
 - Findings without an `id` are adjudicated as the rest of this definition
   says, removal included.
 

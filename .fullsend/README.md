@@ -456,8 +456,8 @@ GitHub.
   reclassified. On the same head the CLI does not run again. After a rebase
   or force push, or without a usable checkpoint, CodeRabbit reviews the whole
   PR, and so it does when the PR now targets another base branch than the
-  checkpoint was written for, or when the head is the same but its merge base
-  is not (the base branch was rewritten). Envelope `review.memory` records how the run was scoped;
+  checkpoint was written for, or when its merge base changed (main merged into
+  the PR, or the base branch rewritten). Envelope `review.memory` records how the run was scoped;
   `review.scope_base` records the base of a scoped run.
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
   GitHub-hosted images referenced by the PR body and stages `pr-images.json`

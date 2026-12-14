@@ -129,10 +129,10 @@ merge_base() {
 # check-base: PR_BASE_REF, and REPO, PR_BASE_SHA, PR_HEAD_SHA, GH_TOKEN for
 # the merge base. A checkpoint covers the PR diff against the base branch it
 # was written for. A retargeted PR has a different diff, so the checkpoint
-# (and one written before base_ref was recorded) is dropped. For the same
-# head, the adapter reuses the earlier result, so the checkpoint must also be
-# for the same merge base: a base branch rewritten under an unchanged head
-# changes the diff. A new head is scoped by its own compare (scope-base).
+# (and one written before base_ref was recorded) is dropped. So is one for
+# another merge base: a rewritten base branch, or main merged into the PR,
+# changes the PR diff in ways the head-to-head compare of scope-base cannot
+# see, so CodeRabbit reviews the whole PR once.
 check_base() {
   local base="${PR_BASE_REF:-}" recorded mb recorded_mb
   mkdir -p "${_RUN_DIR}"
@@ -155,12 +155,10 @@ check_base() {
     echo "CodeRabbit memory: written for base '${recorded:-unknown}', the PR targets '${base:-unknown}'; full CodeRabbit review"
     return 0
   fi
-  if [[ "$(prior_sha)" == "${PR_HEAD_SHA:-}" ]]; then
-    recorded_mb="$(jq -r '.base_sha // empty' "${_RUN_DIR}/coderabbit-prior.json" 2>/dev/null || true)"
-    if [[ -z "${mb}" || "${recorded_mb}" != "${mb}" ]]; then
-      rm -f "${_RUN_DIR}/coderabbit-prior.json"
-      echo "CodeRabbit memory: the same head against merge base '${mb:-unknown}', reviewed against '${recorded_mb:-unknown}'; full CodeRabbit review"
-    fi
+  recorded_mb="$(jq -r '.base_sha // empty' "${_RUN_DIR}/coderabbit-prior.json" 2>/dev/null || true)"
+  if [[ -z "${mb}" || "${recorded_mb}" != "${mb}" ]]; then
+    rm -f "${_RUN_DIR}/coderabbit-prior.json"
+    echo "CodeRabbit memory: merge base '${mb:-unknown}', reviewed against '${recorded_mb:-unknown}'; full CodeRabbit review"
   fi
 }
 
@@ -304,9 +302,12 @@ run_self_test() {
     if [[ "${recorded}" == none ]]; then
       jq -n --arg sha "${prior}" '{version: 1, head_sha: $sha, findings: []}' > "${_RUN_DIR}/coderabbit-prior.json"
     else
-      jq -n --arg sha "${prior}" --arg b "${recorded}" '{version: 1, head_sha: $sha, base_ref: $b, findings: []}' > "${_RUN_DIR}/coderabbit-prior.json"
+      jq -n --arg sha "${prior}" --arg b "${recorded}" --arg mb "$(printf 'a%.0s' {1..40})" \
+        '{version: 1, head_sha: $sha, base_ref: $b, base_sha: $mb, findings: []}' > "${_RUN_DIR}/coderabbit-prior.json"
     fi
+    merge_base() { printf 'a%.0s' {1..40}; echo; }
     PR_BASE_REF=main check_base >/dev/null
+    unset -f merge_base
     if [[ "${recorded}" == main ]]; then
       [[ "$(prior_sha)" == "${prior}" ]] && ok "check-base keeps a checkpoint for the same base" || no "check-base keeps a checkpoint for the same base"
     else
@@ -320,19 +321,20 @@ run_self_test() {
   TEST_MB="${mb_a}" PR_BASE_REF=main check_base >/dev/null
   [[ "$(marker "${t}/result.json" | sed -E 's/^<!-- coderabbit-memory-v1:(.*) -->$/\1/' | base64 --decode | jq -r .base_sha)" == "${mb_a}" ]] \
     && ok "marker records the merge base" || no "marker records the merge base"
-  for case in same moved unknown new-head; do
+  for case in same moved unknown new-head new-head-moved; do
     jq -n --arg sha "${prior}" --arg mb "${mb_a}" '{version: 1, head_sha: $sha, base_ref: "main", base_sha: $mb, findings: []}' > "${_RUN_DIR}/coderabbit-prior.json"
     case "${case}" in
       same) TEST_MB="${mb_a}" PR_HEAD_SHA="${prior}" PR_BASE_REF=main check_base >/dev/null ;;
       moved) TEST_MB="${mb_b}" PR_HEAD_SHA="${prior}" PR_BASE_REF=main check_base >/dev/null ;;
       unknown) TEST_MB="" PR_HEAD_SHA="${prior}" PR_BASE_REF=main check_base >/dev/null ;;
-      new-head) TEST_MB="${mb_b}" PR_HEAD_SHA="$(printf 'c%.0s' {1..40})" PR_BASE_REF=main check_base >/dev/null ;;
+      new-head) TEST_MB="${mb_a}" PR_HEAD_SHA="$(printf 'c%.0s' {1..40})" PR_BASE_REF=main check_base >/dev/null ;;
+      new-head-moved) TEST_MB="${mb_b}" PR_HEAD_SHA="$(printf 'c%.0s' {1..40})" PR_BASE_REF=main check_base >/dev/null ;;
     esac
     if [[ "${case}" == same || "${case}" == new-head ]]; then
       [[ "$(prior_sha)" == "${prior}" ]] && ok "check-base keeps the checkpoint (${case})" || no "check-base keeps the checkpoint (${case})"
     else
-      [[ -z "$(prior_sha)" ]] && ok "check-base drops the checkpoint for the same head when the merge base is ${case}" \
-        || no "check-base drops the checkpoint for the same head when the merge base is ${case}"
+      [[ -z "$(prior_sha)" ]] && ok "check-base drops the checkpoint when the merge base is ${case}" \
+        || no "check-base drops the checkpoint when the merge base is ${case}"
     fi
   done
   unset -f merge_base

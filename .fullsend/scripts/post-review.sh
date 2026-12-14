@@ -323,6 +323,9 @@ def resolve_relay(finding, by_ref, allowed, lowered):
         # new one. Only one finding can carry an id.
         if len(refs) == 1 and FINDING_ID_RE.fullmatch(finding.get("id") or ""):
             host["id"] = finding["id"]
+            # The review's classification of an earlier finding: carry locks
+            # it to the earlier one unless the review reclassified it.
+            host["severity"] = finding["severity"]
         if finding["category"] in allowed:
             host["category"] = finding["category"]
         if ref in lowered and SEVERITIES.index(finding["severity"]) > SEVERITIES.index(host["severity"]):
@@ -619,6 +622,42 @@ def build_todo(out, config_dir):
     if ask_needs_human:
         add("judgement", "Decide whether the PR can go ahead although it does not match the linked issue (see Product ask).")
     return todo
+
+
+def prior_open_findings():
+    """Open findings of the prior ledger (PRIOR_REVIEW_FILE), by id."""
+    path = os.environ.get("PRIOR_REVIEW_FILE") or ""
+    ledger = load_json(path) if path and os.path.isfile(path) else None
+    if not isinstance(ledger, dict) or not isinstance(ledger.get("findings"), list):
+        return {}
+    last = {d["id"]: d.get("status") for d in ledger.get("dispositions") or []
+            if isinstance(d, dict) and isinstance(d.get("id"), str)}
+    return {f["id"]: f for f in ledger["findings"]
+            if isinstance(f, dict) and FINDING_ID_RE.fullmatch(f.get("id") or "")
+            and last.get(f["id"]) not in ("resolved_by_change", "dismissed_by_human")}
+
+
+def rematch_prior_ids(findings):
+    """A finding reported again without its id (a full CodeRabbit review
+    after a rebase) takes the id of the open prior finding at the same file,
+    line and category, one to one, the match upstream uses without review
+    threads. Done here, before the severity filter, so the shown and the
+    hidden findings agree for carry, the verdict and the ledger. Only with a
+    line, and never when the new report is more severe: carry would lock it
+    to the earlier severity, and a different defect could stop blocking."""
+    prior = prior_open_findings()
+    used = {f.get("id") for f in findings if FINDING_ID_RE.fullmatch(f.get("id") or "")}
+    for f in findings:
+        if FINDING_ID_RE.fullmatch(f.get("id") or "") or not isinstance(f.get("line"), int):
+            continue
+        for pid, row in prior.items():
+            if (pid not in used and row.get("line") == f["line"] and row.get("category") == f.get("category")
+                    and (row.get("file") or "N/A") == (f.get("file") or "N/A")
+                    and row.get("severity") in SEVERITIES
+                    and SEVERITIES.index(f["severity"]) >= SEVERITIES.index(row["severity"])):
+                f["id"] = pid
+                used.add(pid)
+                break
 
 
 def normalize(result_path, side_dir, manifest_path, transcripts_dir):
@@ -1072,6 +1111,7 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
                     and SEVERITIES.index(finding["severity"]) > SEVERITIES.index(threshold)):
                 out["findings"].append(dict(finding))
                 result_ids.add(fid)
+    rematch_prior_ids(out["findings"])
     if notes:
         out["inspected"] = {"could_not_verify": notes}
     if info_notes:
@@ -3241,9 +3281,11 @@ fail_closed_without_carry() {
 carry_open_prior_findings() {
   local result_file="$1" unfiltered_file="$2" prior='{"findings":[]}'
   local threshold="${REVIEW_FINDING_SEVERITY_THRESHOLD:-low}"
+  # A ledger that is there but cannot be read is no first review: fail, so
+  # the caller cannot approve (fail_closed_without_carry).
   if [[ -n "${PRIOR_REVIEW_FILE:-}" && -s "${PRIOR_REVIEW_FILE}" ]]; then
     prior="$(jq -ce 'select(type == "object" and (.findings | type) == "array")' "${PRIOR_REVIEW_FILE}" 2>/dev/null)" \
-      || prior='{"findings":[]}'
+      || return 1
   fi
   [[ -f "${unfiltered_file}" ]] || unfiltered_file="${result_file}"
   jq --slurpfile unfiltered "${unfiltered_file}" --slurpfile priorf <(printf '%s' "${prior}") --arg threshold "${threshold}" '
@@ -3274,19 +3316,9 @@ carry_open_prior_findings() {
       # An open prior id keeps its prior severity and category; only a
       # supported reclassification changes them.
       | (reduce ($pf[] | select(IN(.id; $open_ids[]))) as $p ({}; .[$p.id] = {severity: $p.severity, category: $p.category})) as $prior_class
-      # A finding reported again without its id (a full CodeRabbit review
-      # after a rebase) takes the id of the open prior finding at the same
-      # file, line and category, the match upstream uses without review
-      # threads, instead of a second id for the same defect.
-      | (def place: [(.file // "N/A" | if . == "" then "N/A" else . end), (.line // null), .category];
-         reduce (.findings // [])[] as $f ({out: [], free: [ $pf[] | select(IN(.id; $open_ids[]) and (IN(.id; $reported_ids[]) | not)) ]};
-           if ($f.id | valid_id) then .out += [$f]
-           else ($f | place) as $at
-             | (.free | map(place == $at) | index(true)) as $i
-             | if $i == null then .out += [$f]
-               else .out += [$f + {id: .free[$i].id}] | .free |= (.[:$i] + .[$i + 1:]) end
-           end) | .out) as $rematched
-      | .findings = [ $rematched[]
+      # (normalize already gave a finding reported again without its id the
+      # open prior id at its place: rematch_prior_ids.)
+      | .findings = [ (.findings // [])[]
           | if (.id | valid_id) and ($prior_class[.id] != null) and (IN(.id; $reclassified_ids[]) | not)
             then . + $prior_class[.id] else . end ]
       # Restated below the threshold counts only with a supported
@@ -3450,12 +3482,9 @@ append_prior_findings_projection() {
           # As in the stock post-script, an answer the findings contradict
           # leaves the finding open: resolved while this review still reports
           # its id, or reclassified with no finding carrying its id.
-          # Reported: what this review found (the unfiltered findings, and an
-          # id carry gave back to a finding restated without one; not the rows
-          # carry added), and earlier findings a Justifications claim took
-          # out of this review only.
-          | ([ ($unfiltered[0].findings // [])[] | .id | select(valid_id) ]
-             + [ $findings[] | select(.carried != true) | .id | select(valid_id) ]) as $carrying_ids
+          # Reported: what this review found (the unfiltered findings), and
+          # earlier findings a Justifications claim took out of this review only.
+          | ([ ($unfiltered[0].findings // [])[] | .id | select(valid_id) ]) as $carrying_ids
           | ([ ($unfiltered[0].producers.challenger.removed_findings // [])[]?
                | select(type == "object" and .challenger_action == "justified") | .id | select(valid_id) ]) as $justified_ids
           | ($carrying_ids + $justified_ids) as $reported_ids
@@ -6210,6 +6239,16 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     echo "PASS a review whose open prior findings could not be added cannot approve"
   fi
 
+  # A ledger that is there but cannot be read is no first review: carry
+  # fails, so the review cannot approve.
+  printf 'not json' > "${tmp}/ledger-garbage.json"
+  if PRIOR_REVIEW_FILE="${tmp}/ledger-garbage.json" carry_open_prior_findings "${tmp}/carry-fail.json" "${tmp}/carry-fail.json" >/dev/null 2>&1; then
+    echo "FAIL carry: an unreadable prior ledger was read as a first review" >&2
+    fail=1
+  else
+    echo "PASS carry fails on an unreadable prior ledger, so the review cannot approve"
+  fi
+
   # A partial CodeRabbit review is named in what this run could not verify
   # and caps confidence, instead of reading as a clean, complete one.
   jq -n '{action: "approve", findings: [], confidence: {level: "high", why: "Clean."}, risk: {level: "low", why: "Small."},
@@ -6223,38 +6262,6 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     fail=1
   else
     echo "PASS a partial CodeRabbit review is named as unverified and caps confidence"
-  fi
-
-  # Re-reported without its id (a full CodeRabbit review after a rebase): the
-  # finding takes back the open prior id at the same place, keeps the prior
-  # severity, and is not carried a second time. An earlier CodeRabbit row is
-  # recorded under the reviewer that owns its category.
-  printf '%s' '{"version":2,"findings":[{"severity":"high","category":"edge-case","file":"r.ts","line":4,"id":"f_rrrrrrrrrrrrrrrr","dimension":"coderabbit"}]}' > "${tmp}/rematch-prior.json"
-  printf '%s' '{"action":"comment","body":"b","findings":[{"severity":"medium","category":"edge-case","file":"r.ts","line":4,"description":"Empty input again.","dimension":"coderabbit"}]}' > "${tmp}/rematch-cur.json"
-  PRIOR_REVIEW_FILE="${tmp}/rematch-prior.json" carry_open_prior_findings "${tmp}/rematch-cur.json" "${tmp}/rematch-cur.json" > "${tmp}/rematch-carried.json"
-  PRIOR_REVIEW_FILE="${tmp}/rematch-prior.json" append_prior_findings_projection "${tmp}/rematch-carried.json" "${tmp}/rematch-cur.json" > "${tmp}/rematch-out.json"
-  if ! jq -e '[.findings[] | [.id, .severity, (.carried // false)]] == [["f_rrrrrrrrrrrrrrrr", "high", false]]' "${tmp}/rematch-carried.json" >/dev/null \
-     || ! _projection_of "${tmp}/rematch-out.json" \
-          | jq -e '[.findings[] | [.id, .severity, .dimension]] == [["f_rrrrrrrrrrrrrrrr", "high", "correctness"]]' >/dev/null; then
-    echo "FAIL rematch: a re-reported finding did not take back its prior id and severity, or a CodeRabbit row kept the adapter as its reviewer" >&2
-    jq -c '.findings' "${tmp}/rematch-carried.json" >&2; _projection_of "${tmp}/rematch-out.json" >&2
-    fail=1
-  else
-    echo "PASS a finding re-reported without its id takes back its prior id and severity; CodeRabbit rows get a reviewer"
-  fi
-
-  # The same, with the agent also answering the recovered id resolved: the
-  # finding is still reported, so the answer is no answer and the id stays.
-  jq '.dispositions = [{id: "f_rrrrrrrrrrrrrrrr", status: "resolved_by_change", rationale: "r", evidence: "e"}]' "${tmp}/rematch-cur.json" > "${tmp}/rematch-res.json"
-  PRIOR_REVIEW_FILE="${tmp}/rematch-prior.json" carry_open_prior_findings "${tmp}/rematch-res.json" "${tmp}/rematch-res.json" > "${tmp}/rematch-res-carried.json"
-  PRIOR_REVIEW_FILE="${tmp}/rematch-prior.json" append_prior_findings_projection "${tmp}/rematch-res-carried.json" "${tmp}/rematch-res.json" > "${tmp}/rematch-res-out.json"
-  if ! _projection_of "${tmp}/rematch-res-out.json" \
-       | jq -e '([.findings[] | .id] == ["f_rrrrrrrrrrrrrrrr"]) and ([.dispositions[]? | select(.status == "resolved_by_change")] == [])' >/dev/null; then
-    echo "FAIL rematch: a resolved answer for an id recovered by place closed it, and the restatement got a second id" >&2
-    _projection_of "${tmp}/rematch-res-out.json" >&2
-    fail=1
-  else
-    echo "PASS a resolved answer for an id recovered by place is no answer; the finding keeps its one id"
   fi
 
   # A new finding below the posting threshold is not shown, and the ledger
@@ -6348,6 +6355,60 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   else
     echo "PASS a justification clears only its own finding, and a resolved answer for it leaves it open"
   fi
+
+  # Re-reported without its id (a full CodeRabbit review after a rebase):
+  # normalize gives it the open prior id at the same file, line and category,
+  # before the severity filter, so the shown and hidden findings, carry and
+  # the ledger agree. Runs the real order: normalize, filter, carry,
+  # verdict, ledger. <case> <agent findings> <prior findings> [dispositions]
+  rematch_round() {
+    norm_setup "$1"
+    jq --argjson f "$2" --argjson d "${4:-[]}" '.findings = $f | .dispositions = $d' "${case_dir}/output/agent-result.json" > "${case_dir}/a.tmp" \
+      && mv "${case_dir}/a.tmp" "${case_dir}/output/agent-result.json"
+    rm -f "${case_dir}/output/odh/challenger.json"
+    jq -n --argjson f "$3" '{version: 2, findings: $f}' > "${case_dir}/prior.json"
+    (
+      export FULLSEND_CONFIG_DIR="${case_dir}/config" PRIOR_REVIEW_FILE="${case_dir}/prior.json"
+      unset FULLSEND_PERSONAS_FILE
+      cd "${case_dir}"
+      normalize_stock_result output/agent-result.json output/odh "$(find_personas_file output/agent-result.json)" output/../transcripts > normalized.json
+      jq '.findings |= map(select(.severity != "info"))' normalized.json > filtered.json
+      carry_open_prior_findings filtered.json normalized.json > carried.json
+      transform_review_result carried.json > out.json
+      append_prior_findings_projection out.json normalized.json > projected.json
+    )
+  }
+  rprior='[{"severity":"high","category":"edge-case","file":"src/r.ts","line":4,"id":"f_rrrrrrrrrrrrrrrr","dimension":"correctness"}]'
+  rdisp='[{"id":"f_rrrrrrrrrrrrrrrr","status":"resolved_by_change","rationale":"r","evidence":"e"}]'
+  for variant in medium medium-resolved info-resolved critical; do
+    sev="${variant%%-*}"
+    disp='[]'; [[ "${variant}" == *-resolved ]] && disp="${rdisp}"
+    rematch_round "rematch-${variant}" "[{\"severity\":\"${sev}\",\"category\":\"edge-case\",\"file\":\"src/r.ts\",\"line\":4,\"description\":\"Empty input again.\",\"dimension\":\"correctness\"}]" "${rprior}" "${disp}"
+    case "${variant}" in
+      critical)
+        # A more severe report is no restatement: it stays critical with a
+        # new id, and the earlier finding is carried at high.
+        want_out='[.findings[] | [.id // null, .severity, (.carried // false)]] == [[null, "critical", false], ["f_rrrrrrrrrrrrrrrr", "high", true]]'
+        want_ledger='([.findings[] | select(.id == "f_rrrrrrrrrrrrrrrr") | .severity] == ["high"]) and ([.findings[] | select(.severity == "critical")] | length == 1)' ;;
+      info-resolved)
+        # Hidden restatement: still reported, so the resolution is no answer,
+        # and the finding is carried at its earlier high.
+        want_out='.action == "request-changes" and ([.findings[] | [.id, .severity, (.carried // false)]] == [["f_rrrrrrrrrrrrrrrr", "high", true]])'
+        want_ledger='([.findings[] | .id] == ["f_rrrrrrrrrrrrrrrr"]) and ([.dispositions[]? | select(.status == "resolved_by_change")] == [])' ;;
+      *)
+        want_out='[.findings[] | [.id, .severity, (.carried // false)]] == [["f_rrrrrrrrrrrrrrrr", "high", false]]'
+        want_ledger='([.findings[] | [.id, .severity]] == [["f_rrrrrrrrrrrrrrrr", "high"]]) and ([.dispositions[]? | select(.status == "resolved_by_change")] == [])' ;;
+    esac
+    if ! jq -e "${want_out}" "${case_dir}/out.json" >/dev/null \
+       || ! _projection_of "${case_dir}/projected.json" | jq -e "${want_ledger}" >/dev/null; then
+      echo "FAIL rematch (${variant}): wrong id, severity or carry for a finding reported again without its id" >&2
+      jq -c '{action, findings: [.findings[] | [.id, .severity, .carried]]}' "${case_dir}/out.json" >&2
+      _projection_of "${case_dir}/projected.json" >&2
+      fail=1
+    else
+      echo "PASS rematch (${variant}): a finding reported again without its id is handled as one finding"
+    fi
+  done
 
   # Each side file missing, then malformed.
   local variant
