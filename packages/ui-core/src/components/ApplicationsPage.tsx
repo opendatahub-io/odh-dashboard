@@ -76,7 +76,6 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
       hasBodyWrapper={false}
       className="odh-dashboard-applications-page-header"
       data-testid="app-page-header"
-      {...(isHeaderSticky ? { stickyOnBreakpoint: { default: 'top' } } : {})}
     >
       <Stack hasGutter>
         <StackItem>
@@ -201,7 +200,13 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
       <FlexItem>
         {breadcrumb && <PageBreadcrumb hasBodyWrapper={false}>{breadcrumb}</PageBreadcrumb>}
       </FlexItem>
-      <FlexItem>{!noHeader && renderHeader()}</FlexItem>
+      <FlexItem
+        {...(isHeaderSticky && !noHeader
+          ? { style: { position: 'sticky', top: 0, zIndex: 300 } as React.CSSProperties }
+          : {})}
+      >
+        {!noHeader && renderHeader()}
+      </FlexItem>
       {footer && loaded && !empty && !loadError ? (
         <>
           <PageSection
