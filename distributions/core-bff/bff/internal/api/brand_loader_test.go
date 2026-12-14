@@ -131,12 +131,12 @@ func TestBrandLoaderLifecycle(t *testing.T) {
 	l := newBrandLoader(branding.UIPortal, src, quietLogger())
 	assert.Equal(t, models.BrandingStateLoading, l.current().status().State, "nothing read yet")
 
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	assert.Equal(t, models.BrandingStateNone, l.current().status().State, "no ConfigMap: the default look")
 	assert.Zero(t, src.gets.Load(), "no full read without a ConfigMap")
 
 	src.set(brandCM("7"))
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	s := l.current()
 	assert.Equal(t, models.BrandingStateLive, s.status().State)
 	assert.Equal(t, "7", s.version)
@@ -144,20 +144,20 @@ func TestBrandLoaderLifecycle(t *testing.T) {
 	assert.Equal(t, int32(1), src.gets.Load())
 
 	for range 3 {
-		l.read(context.Background())
+		l.read(context.Background(), false)
 	}
 	assert.Equal(t, int32(1), src.gets.Load(), "an unchanged resourceVersion costs a metadata read only")
 	assert.Same(t, s, l.current(), "and swaps nothing")
 
 	src.set(emptyCM("8"))
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	assert.Nil(t, l.current().brand, "an emptied ConfigMap serves the default look")
 	assert.Equal(t, models.BrandingStateNone, l.current().status().State)
 
 	src.set(brandCM("9"))
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	src.set(nil)
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	assert.Nil(t, l.current().brand, "a deleted ConfigMap serves the default look")
 	assert.Equal(t, models.BrandingStateNone, l.current().status().State)
 }
@@ -167,33 +167,33 @@ func TestBrandLoaderKeepsTheBrandServedBefore(t *testing.T) {
 	l := newBrandLoader(branding.UIDashboard, src, quietLogger())
 
 	src.set(nameOnlyCM("<bad>", "3"))
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	s := l.current()
 	assert.Nil(t, s.brand, "no valid brand since start: the default look")
 	assert.Equal(t, models.BrandingStatus{State: models.BrandingStateInvalid,
 		Message: "productName: must not contain <, > or control characters"}, s.status())
 
 	src.set(nameOnlyCM("Acme", "4"))
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	good := l.current()
 	require.NotNil(t, good.brand)
 
 	src.set(nameOnlyCM("", "5"))
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	s = l.current()
 	assert.Same(t, good.brand, s.brand, "a refused brand keeps the one served before")
 	assert.Equal(t, "4", s.version)
 	assert.Equal(t, models.BrandingStateInvalid, s.status().State)
 	gets := src.gets.Load()
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	assert.Equal(t, gets, src.gets.Load(), "a refused version is not read again")
 
 	src.setErr(errors.New("API down"))
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	assert.Same(t, s.brand, l.current().brand, "a failed read keeps the current brand")
 	assert.Equal(t, models.BrandingStateLoading, l.current().status().State, "a failed read shows Loading")
 	src.setErr(nil)
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	assert.Equal(t, models.BrandingStateInvalid, l.current().status().State, "a working read restores the state")
 }
 
@@ -207,42 +207,42 @@ func TestBrandLoaderLogsEachChangeOnce(t *testing.T) {
 
 	src.set(nameOnlyCM("<bad>", "3"))
 	for range 3 {
-		l.read(context.Background())
+		l.read(context.Background(), false)
 	}
 	assert.Equal(t, 1, count("stored brand refused; serving the default page"))
 	assert.Zero(t, count("stored brand refused; keeping the brand served before"))
 
 	src.set(nameOnlyCM("Acme", "4"))
-	l.read(context.Background())
-	l.read(context.Background())
+	l.read(context.Background(), false)
+	l.read(context.Background(), false)
 	assert.Equal(t, 1, count("brand loaded"))
 
 	src.set(nameOnlyCM("<bad>", "5"))
-	l.read(context.Background())
-	l.read(context.Background())
+	l.read(context.Background(), false)
+	l.read(context.Background(), false)
 	assert.Equal(t, 1, count("stored brand refused; keeping the brand served before"))
 	assert.Contains(t, logs.String(), "servedVersion=4")
 
 	src.setErr(errors.New("API down"))
 	for range 3 {
-		l.read(context.Background())
+		l.read(context.Background(), false)
 	}
 	assert.Equal(t, 1, count("brand read failed; keeping the current brand"))
 	src.setErr(nil)
-	l.read(context.Background())
-	l.read(context.Background())
+	l.read(context.Background(), false)
+	l.read(context.Background(), false)
 	assert.Equal(t, 1, count("brand read works again"))
 
 	src.setErr(context.Canceled)
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	assert.Equal(t, 1, count("brand read failed; keeping the current brand"), "a cancelled read is not a failure")
 	src.setErr(nil)
 
 	src.set(nil)
-	l.read(context.Background())
-	l.read(context.Background())
+	l.read(context.Background(), false)
+	l.read(context.Background(), false)
 	src.set(emptyCM("6"))
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	assert.Equal(t, 1, count("no brand stored; serving the default page"), "missing then empty is one state")
 }
 
@@ -254,7 +254,7 @@ func TestBrandLoaderHangingRead(t *testing.T) {
 	l.readTimeout = 200 * time.Millisecond
 	l.apply(nameOnlyCM("Acme", "7"))
 
-	within(t, 2*time.Second, "a hanging read", func() { l.read(context.Background()) })
+	within(t, 2*time.Second, "a hanging read", func() { l.read(context.Background(), false) })
 	assert.Equal(t, "Acme", l.current().brand.Name)
 	<-src.started // the token of the read above, so the wait below is for the poller's own read
 
@@ -273,18 +273,18 @@ func TestBrandLoaderRefusedVersionAfterAFailedGet(t *testing.T) {
 	src := &failingGetSource{}
 	l := newBrandLoader(branding.UIDashboard, src, slog.New(slog.NewTextHandler(&logs, nil)))
 	src.set(brandCM("7"))
-	l.read(context.Background())
+	l.read(context.Background(), false)
 
 	src.set(brandCM("8"))
 	src.failGet.Store(true)
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	require.Equal(t, models.BrandingStateLoading, l.current().status().State, "the Get failed")
 
 	refused := brandCM("9")
 	refused.Data["stray"] = "x"
 	src.set(refused)
 	src.failGet.Store(false)
-	l.read(context.Background())
+	l.read(context.Background(), false)
 	s := l.current()
 	assert.Equal(t, models.BrandingStateInvalid, s.status().State)
 	assert.Equal(t, "7", s.version, "the brand served before stays")
@@ -341,7 +341,7 @@ func TestBrandLoaderSnapshotsDuringSwaps(t *testing.T) {
 	}
 	for i := 101; i <= 300; i++ {
 		src.set(nameOnlyCM("Brand "+strconv.Itoa(i), strconv.Itoa(i)))
-		l.read(context.Background())
+		l.read(context.Background(), false)
 	}
 	cancel()
 	wg.Wait()
@@ -396,12 +396,12 @@ func TestBrandReadPathOnARealAPIServer(t *testing.T) {
 	cm.Data[branding.KeyProductName] = "Acme Next"
 	cm, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
 	require.NoError(t, err)
-	app.brand.read(ctx)
+	app.brand.read(ctx, false)
 	assert.Equal(t, "Acme Next", app.brand.current().brand.Name, "a change is served on the next poll")
 	assert.Equal(t, cm.ResourceVersion, app.brand.current().version)
 
 	require.NoError(t, cms.Delete(ctx, branding.ConfigMapName, metav1.DeleteOptions{}))
-	app.brand.read(ctx)
+	app.brand.read(ctx, false)
 	assert.Nil(t, app.brand.current().brand, "a deleted ConfigMap is the default look")
 	assert.Equal(t, models.BrandingStateNone, app.brand.current().status().State)
 }

@@ -17,6 +17,11 @@ const (
 	brandPollInterval = 5 * time.Second
 	// brandReadTimeout limits duration of a single read so a wedged API server cannot stall the poller or shutdown.
 	brandReadTimeout = 10 * time.Second
+	// catchUpTimeout caps the catch-up read (see catchUp), and so how long a brand file request waits for it.
+	catchUpTimeout = time.Second
+	// catchUpGap is the least time from the end of one catch-up read to the start of the next, so
+	// requests that name unknown versions cannot turn into a stream of reads against the API server.
+	catchUpGap = time.Second
 )
 
 // brandSource obtains the brand ConfigMap; repositories.BrandRepository provides an implementation.
@@ -68,8 +73,17 @@ type brandLoader struct {
 	interval    time.Duration
 	readTimeout time.Duration
 
+	// mu guards snap, catchUpDone and catchUpEnd, and orders stop against a catch-up read starting.
 	mu   sync.Mutex
 	snap *brandSnapshot
+	// catchUpDone is closed when the catch-up read in flight ends and is nil while none runs;
+	// catchUpEnd is when the last one ended.
+	catchUpDone chan struct{}
+	catchUpEnd  time.Time
+
+	// reading lets one read run at a time, so a poll and a catch-up read never overlap and an
+	// older read cannot publish its result after a newer one.
+	reading chan struct{}
 
 	// ctx bounds loader lifetime; stop invokes cancel, which also aborts an ongoing read.
 	ctx    context.Context
@@ -82,7 +96,7 @@ func newBrandLoader(ui branding.UI, source brandSource, logger *slog.Logger) *br
 	return &brandLoader{
 		ui: ui, source: source, logger: logger,
 		interval: brandPollInterval, readTimeout: brandReadTimeout,
-		snap: &brandSnapshot{}, ctx: ctx, cancel: cancel,
+		snap: &brandSnapshot{}, reading: make(chan struct{}, 1), ctx: ctx, cancel: cancel,
 	}
 }
 
@@ -95,13 +109,15 @@ func (l *brandLoader) current() *brandSnapshot {
 
 // start performs an initial brand read so the first request can be served, then polls until stop.
 func (l *brandLoader) start() {
-	l.read(l.ctx)
+	l.read(l.ctx, false)
 	l.wg.Go(l.pollLoop)
 }
 
-// stop cancels polling and blocks until the poller goroutine has finished.
+// stop cancels polling and blocks until the poller goroutine and any catch-up read have finished.
 func (l *brandLoader) stop() {
+	l.mu.Lock()
 	l.cancel()
+	l.mu.Unlock()
 	l.wg.Wait()
 }
 
@@ -113,19 +129,30 @@ func (l *brandLoader) pollLoop() {
 		case <-l.ctx.Done():
 			return
 		case <-ticker.C:
-			l.read(l.ctx)
+			l.read(l.ctx, false)
 		}
 	}
 }
 
 // read compares resourceVersion against the last observed value and fetches the full ConfigMap only
-// on mismatch. A failed read leaves the currently served brand unchanged.
-func (l *brandLoader) read(ctx context.Context) {
+// on mismatch. A failed read leaves the currently served brand unchanged. catchUp marks the bounded
+// catch-up read, whose own deadline is not a failure.
+func (l *brandLoader) read(ctx context.Context, catchUp bool) {
+	// A done context reads nothing. The select below alone would pick at random when both cases are ready.
+	if ctx.Err() != nil {
+		return
+	}
+	select {
+	case l.reading <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
+	defer func() { <-l.reading }()
 	ctx, cancel := context.WithTimeout(ctx, l.readTimeout)
 	defer cancel()
 	version, err := l.source.Version(ctx)
 	if err != nil {
-		l.readFailed(err)
+		l.readFailed(ctx, err, catchUp)
 		return
 	}
 	if cur := l.current(); cur.loaded && cur.seen == version {
@@ -135,17 +162,60 @@ func (l *brandLoader) read(ctx context.Context) {
 	var cm *corev1.ConfigMap
 	if version != "" {
 		if cm, err = l.source.Get(ctx); err != nil {
-			l.readFailed(err)
+			l.readFailed(ctx, err, catchUp)
 			return
 		}
 	}
 	l.apply(cm)
 }
 
+// catchUp reads the brand once for a request that names a brand file version (?v=) this core-bff
+// does not serve. Replicas poll on their own, so a page from a replica that already serves a new
+// brand can ask another, which has not polled yet, for the new files; reading now lets that replica
+// send the new bytes instead of the old ones.
+//
+// One catch-up read runs at a time. A request that comes while it runs does not start another: it
+// waits until that read ends or its own request ends, whichever is first. The read belongs to no
+// request (it runs in the loader's context, which stop cancels), so a caller that leaves does not
+// cut it short for the others; catchUpTimeout bounds it, so no request waits longer than that. A
+// new read starts no sooner than catchUpGap after the last one ended; a request inside the gap
+// answers with what is served now.
+func (l *brandLoader) catchUp(ctx context.Context) {
+	l.mu.Lock()
+	done := l.catchUpDone
+	if done == nil {
+		if l.ctx.Err() != nil || (!l.catchUpEnd.IsZero() && time.Since(l.catchUpEnd) < catchUpGap) {
+			l.mu.Unlock()
+			return
+		}
+		done = make(chan struct{})
+		l.catchUpDone = done
+		l.wg.Go(func() { l.catchUpRead(done) })
+	}
+	l.mu.Unlock()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
+// catchUpRead runs the catch-up read, then records its end and releases the requests waiting for it.
+func (l *brandLoader) catchUpRead(done chan struct{}) {
+	ctx, cancel := context.WithTimeout(l.ctx, catchUpTimeout)
+	defer cancel()
+	l.read(ctx, true)
+	l.mu.Lock()
+	l.catchUpDone = nil
+	l.catchUpEnd = time.Now()
+	l.mu.Unlock()
+	close(done)
+}
+
 // readFailed logs the first error in a consecutive failure streak. Reads canceled during shutdown do
-// not count as failures.
-func (l *brandLoader) readFailed(err error) {
-	if errors.Is(err, context.Canceled) {
+// not count as failures, and neither does a catch-up read that ran into its own short deadline: the
+// next poll, with the full readTimeout, decides.
+func (l *brandLoader) readFailed(ctx context.Context, err error, catchUp bool) {
+	if errors.Is(err, context.Canceled) || (catchUp && ctx.Err() != nil) {
 		return
 	}
 	l.mu.Lock()
