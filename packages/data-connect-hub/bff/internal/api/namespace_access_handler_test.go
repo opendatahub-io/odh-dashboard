@@ -24,7 +24,6 @@ type namespaceAccessTestClient struct {
 	namespacesErr     error
 	allowedNamespaces map[string]bool
 	checkErr          error
-	calls             int
 }
 
 func (c *namespaceAccessTestClient) GetNamespaces(context.Context, *k8s.RequestIdentity) ([]corev1.Namespace, error) {
@@ -32,7 +31,6 @@ func (c *namespaceAccessTestClient) GetNamespaces(context.Context, *k8s.RequestI
 }
 
 func (c *namespaceAccessTestClient) CanAccessResource(_ context.Context, _ *k8s.RequestIdentity, namespace, _, _, _ string) (bool, error) {
-	c.calls++
 	if c.checkErr != nil {
 		return false, c.checkErr
 	}
@@ -188,6 +186,19 @@ func TestToRepositoryAccessChecksDeduplicates(t *testing.T) {
 	}
 	if len(checks) != 1 {
 		t.Fatalf("expected duplicate checks to collapse, got %+v", checks)
+	}
+}
+
+func TestToRepositoryAccessChecksKeepsDistinctChecksThatShareSeparators(t *testing.T) {
+	checks, err := toRepositoryAccessChecks(NamespaceAccessRequest{Checks: []NamespaceAccessCheck{
+		{Verb: "get", Group: "a|b", Resource: "c"},
+		{Verb: "get", Group: "a", Resource: "b|c"},
+	}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(checks) != 2 {
+		t.Fatalf("expected distinct checks to remain distinct, got %+v", checks)
 	}
 }
 

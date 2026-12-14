@@ -56,8 +56,13 @@ func toRepositoryAccessChecks(request NamespaceAccessRequest) ([]repositories.Na
 		return nil, fmt.Errorf("checks must contain at most %d access checks", maxNamespaceAccessChecks)
 	}
 
+	type checkKey struct {
+		verb     string
+		group    string
+		resource string
+	}
 	checks := make([]repositories.NamespaceAccessCheck, 0, len(request.Checks))
-	seen := make(map[string]struct{}, len(request.Checks))
+	seen := make(map[checkKey]struct{}, len(request.Checks))
 	for index, check := range request.Checks {
 		verb := strings.TrimSpace(check.Verb)
 		group := strings.TrimSpace(check.Group)
@@ -71,7 +76,7 @@ func toRepositoryAccessChecks(request NamespaceAccessRequest) ([]repositories.Na
 		if resource == "" || len(resource) > 253 {
 			return nil, fmt.Errorf("checks[%d].resource must be between 1 and 253 characters", index)
 		}
-		key := verb + "|" + group + "|" + resource
+		key := checkKey{verb: verb, group: group, resource: resource}
 		if _, duplicate := seen[key]; duplicate {
 			continue
 		}

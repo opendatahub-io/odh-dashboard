@@ -1072,7 +1072,6 @@ components:
           schema:
             type: object
             required:
-              - metadata
               - data
             properties:
               metadata:
