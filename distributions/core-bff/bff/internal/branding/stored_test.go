@@ -155,6 +155,11 @@ func TestParseStoredRefuses(t *testing.T) {
 			want: "portalName: must be at most 64 characters",
 		},
 		{
+			rule: "a portal name of only a hidden character is refused, not ignored",
+			data: map[string]string{KeyProductName: "Acme", KeyPortalName: string(rune(0x200B))},
+			want: "portalName: must not contain <, > or control characters",
+		},
+		{
 			rule: "the About text follows its rules",
 			data: map[string]string{KeyProductName: "Acme", KeyAboutText: "bell\a"},
 			want: "aboutText: must not contain control characters other than newline and tab",
