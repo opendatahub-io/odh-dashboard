@@ -83,11 +83,13 @@ func (r *NamespaceRepository) GetNamespacesWithAccess(
 		return namespaceModelsFromNames(names), nil, nil
 	}
 
+	parentCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, namespaceAccessTimeout)
 	defer cancel()
 
 	allowed := make([]string, 0, len(namespaces))
 	failures := make([]NamespaceAccessFailure, 0)
+	completed := make(map[string]struct{}, len(namespaces))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, namespaceAccessWorkers)
@@ -117,26 +119,64 @@ func (r *NamespaceRepository) GetNamespacesWithAccess(
 						Resource:  check.Resource,
 						Message:   err.Error(),
 					})
+					completed[name] = struct{}{}
 					mu.Unlock()
 					return
 				}
 				if !allowedCheck {
+					mu.Lock()
+					completed[name] = struct{}{}
+					mu.Unlock()
 					return
 				}
 			}
 
 			mu.Lock()
 			allowed = append(allowed, name)
+			completed[name] = struct{}{}
 			mu.Unlock()
 		}(namespace.Name)
 	}
 	wg.Wait()
 
-	if ctx.Err() != nil {
-		return nil, failures, fmt.Errorf("namespace access checks did not complete: %w", ctx.Err())
+	// A canceled parent request means the caller is gone; do not synthesize a partial response.
+	if parentCtx.Err() != nil {
+		return nil, failures, fmt.Errorf("namespace access checks did not complete: %w", parentCtx.Err())
+	}
+
+	// The internal deadline is different: return the namespaces whose checks completed and record
+	// the ones that did not, so the caller can use the partial list and warn about it.
+	if ctx.Err() == context.DeadlineExceeded {
+		firstCheck := checks[0]
+		mu.Lock()
+		for _, namespace := range namespaces {
+			if _, ok := completed[namespace.Name]; ok {
+				continue
+			}
+			failures = append(failures, NamespaceAccessFailure{
+				Namespace: namespace.Name,
+				Verb:      firstCheck.Verb,
+				Group:     firstCheck.Group,
+				Resource:  firstCheck.Resource,
+				Message:   "access checks did not complete before the timeout",
+			})
+		}
+		mu.Unlock()
 	}
 
 	sort.Strings(allowed)
+	sort.Slice(failures, func(i, j int) bool {
+		if failures[i].Namespace != failures[j].Namespace {
+			return failures[i].Namespace < failures[j].Namespace
+		}
+		if failures[i].Verb != failures[j].Verb {
+			return failures[i].Verb < failures[j].Verb
+		}
+		if failures[i].Group != failures[j].Group {
+			return failures[i].Group < failures[j].Group
+		}
+		return failures[i].Resource < failures[j].Resource
+	})
 	return namespaceModelsFromNames(allowed), failures, nil
 }
 

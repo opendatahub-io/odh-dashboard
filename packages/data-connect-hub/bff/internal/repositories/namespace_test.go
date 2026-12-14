@@ -24,6 +24,7 @@ type fakeNamespaceAccessClient struct {
 	allowed         map[string]bool
 	checkErrors     map[string]error
 	callInterval    time.Duration
+	namespaceDelays map[string]time.Duration
 
 	mu             sync.Mutex
 	canAccessCalls []string
@@ -56,6 +57,13 @@ func (f *fakeNamespaceAccessClient) waitForRateLimit(ctx context.Context) error 
 func (f *fakeNamespaceAccessClient) CanAccessResource(ctx context.Context, _ *k8s.RequestIdentity, namespace, verb, group, resource string) (bool, error) {
 	if err := f.waitForRateLimit(ctx); err != nil {
 		return false, err
+	}
+	if delay := f.namespaceDelays[namespace]; delay > 0 {
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(delay):
+		}
 	}
 	key := accessKey(namespace, verb, group, resource)
 	f.mu.Lock()
@@ -236,7 +244,7 @@ func TestGetNamespacesWithAccessHandlesLargeRateLimitedList(t *testing.T) {
 	}
 }
 
-func TestGetNamespacesWithAccessFailsWhenRateLimitExceedsDeadline(t *testing.T) {
+func TestGetNamespacesWithAccessReportsUnfinishedNamespacesAtDeadline(t *testing.T) {
 	previousTimeout := namespaceAccessTimeout
 	namespaceAccessTimeout = 100 * time.Millisecond
 	defer func() { namespaceAccessTimeout = previousTimeout }()
@@ -245,15 +253,75 @@ func TestGetNamespacesWithAccessFailsWhenRateLimitExceedsDeadline(t *testing.T) 
 	for index := 0; index < 50; index++ {
 		namespaces = append(namespaces, fmt.Sprintf("project-%03d", index))
 	}
+	allowed := make(map[string]bool, len(namespaces)*2)
+	for _, name := range namespaces {
+		allowed[accessKey(name, "create", "dataconnecthub.opendatahub.io", "data-connections")] = true
+		allowed[accessKey(name, "get", "dataconnecthub.opendatahub.io", "data-connection-types")] = true
+	}
 	client := &fakeNamespaceAccessClient{
 		namespaces:   namespaceList(namespaces...),
-		allowed:      map[string]bool{},
+		allowed:      allowed,
 		callInterval: 20 * time.Millisecond,
 	}
 	repository := NewNamespaceRepository()
 
-	_, _, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
+	result, failures, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
+	if err != nil {
+		t.Fatalf("internal deadline should return partial results, got error: %v", err)
+	}
+	if len(failures) == 0 {
+		t.Fatal("expected unfinished namespaces to be reported")
+	}
+	if len(result)+len(failures) != 50 {
+		t.Fatalf("expected every namespace to be completed or reported, got %d results and %d failures", len(result), len(failures))
+	}
+	for _, failure := range failures {
+		if failure.Message != "access checks did not complete before the timeout" &&
+			!strings.Contains(failure.Message, "context deadline exceeded") {
+			t.Fatalf("unexpected failure message: %q", failure.Message)
+		}
+	}
+}
+
+func TestGetNamespacesWithAccessPreservesCompletedNamespacesAtDeadline(t *testing.T) {
+	previousTimeout := namespaceAccessTimeout
+	namespaceAccessTimeout = 100 * time.Millisecond
+	defer func() { namespaceAccessTimeout = previousTimeout }()
+
+	client := &fakeNamespaceAccessClient{
+		namespaces: namespaceList("alpha", "beta"),
+		allowed: map[string]bool{
+			accessKey("alpha", "create", "dataconnecthub.opendatahub.io", "data-connections"):   true,
+			accessKey("alpha", "get", "dataconnecthub.opendatahub.io", "data-connection-types"): true,
+			accessKey("beta", "create", "dataconnecthub.opendatahub.io", "data-connections"):    true,
+			accessKey("beta", "get", "dataconnecthub.opendatahub.io", "data-connection-types"):  true,
+		},
+		namespaceDelays: map[string]time.Duration{"beta": 5 * time.Second},
+	}
+	repository := NewNamespaceRepository()
+
+	result, failures, err := repository.GetNamespacesWithAccess(context.Background(), client, &k8s.RequestIdentity{}, connectionChecks)
+	if err != nil {
+		t.Fatalf("internal deadline should return partial results, got error: %v", err)
+	}
+	if len(result) != 1 || result[0].Name != "alpha" {
+		t.Fatalf("expected the completed namespace alpha, got %+v", result)
+	}
+	if len(failures) != 1 || failures[0].Namespace != "beta" {
+		t.Fatalf("expected one failure for beta, got %+v", failures)
+	}
+}
+
+func TestGetNamespacesWithAccessFailsWhenParentContextIsCanceled(t *testing.T) {
+	client := &fakeNamespaceAccessClient{
+		namespaces: namespaceList("alpha"),
+	}
+	repository := NewNamespaceRepository()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, _, err := repository.GetNamespacesWithAccess(ctx, client, &k8s.RequestIdentity{}, connectionChecks)
 	if err == nil {
-		t.Fatal("expected a deadline error when the client rate cannot finish the batch")
+		t.Fatal("expected an error when the parent request is canceled")
 	}
 }
