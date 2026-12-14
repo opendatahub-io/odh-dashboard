@@ -15,6 +15,7 @@ import cypressHighResolution from 'cypress-high-resolution';
 import { beforeRunHook, afterRunHook } from 'cypress-mochawesome-reporter/lib';
 import { mergeFiles } from 'junit-report-merger';
 import { getModuleFederationConfigs } from '@odh-dashboard/app-config';
+import { cleanupPortalResources, PortalResourceCleanup } from './scripts/maas-portal-cleanup';
 import { interceptSnapshotFile } from './cypress/utils/snapshotUtils';
 import { setup as setupWebsockets } from './cypress/support/websockets';
 import { env, cypressEnv, BASE_URL } from './cypress/utils/testConfig';
@@ -23,6 +24,8 @@ import { validateHttpsUrls } from './cypress/utils/urlValidator';
 import { logToConsole, LogLevel } from './cypress/utils/logger';
 import { getCypressTestPatterns } from './cypress/utils/discoverTestPatterns';
 import { setupDataRegistryTasks } from './cypress/utils/api/dataRegistryNodeTask';
+import { setupMaaSPortalE2E } from './scripts/maas-portal-e2e';
+import type { MaaSPortalSetupResult } from './cypress/types';
 
 const getCyEnvVariables = (envVars: Record<string, string | undefined>) => {
   return Object.fromEntries(
@@ -52,6 +55,55 @@ const resultsDir = path.resolve(
 );
 
 const isCI = !!env.CI;
+
+const requiredPortalSetupValue = (value: string | undefined, name: string): string => {
+  if (!value?.trim()) {
+    throw new Error(`[MaaS Portal E2E setup] Missing ${name}.`);
+  }
+  return value;
+};
+
+const buildMaaSPortalSetupResult = (
+  prepared: ReturnType<typeof setupMaaSPortalE2E>,
+): MaaSPortalSetupResult => ({
+  kubeconfig: prepared.kubeconfig,
+  portalUrl: prepared.portalUrl,
+  tenantName: prepared.tenantName,
+  tenantControlPlaneNamespace: prepared.tenantControlPlaneNamespace,
+  tenantNamespace: prepared.tenantNamespace,
+  apiGatewayName: prepared.apiGatewayName,
+  apiGatewayNamespace: prepared.apiGatewayNamespace,
+  organizationId: requiredPortalSetupValue(
+    prepared.environment.MAAS_PORTAL_ORGANIZATION_ID,
+    'MAAS_PORTAL_ORGANIZATION_ID',
+  ),
+  userGroups: requiredPortalSetupValue(
+    prepared.environment.MAAS_PORTAL_USER_GROUPS,
+    'MAAS_PORTAL_USER_GROUPS',
+  ).split(','),
+  adminUser: {
+    AUTH_TYPE: '',
+    USERNAME: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_ADMIN_USER_USERNAME,
+      'MAAS_PORTAL_ADMIN_USER_USERNAME',
+    ),
+    PASSWORD: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_ADMIN_USER_PASSWORD,
+      'MAAS_PORTAL_ADMIN_USER_PASSWORD',
+    ),
+  },
+  portalUser: {
+    AUTH_TYPE: '',
+    USERNAME: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_USER_USERNAME,
+      'MAAS_PORTAL_USER_USERNAME',
+    ),
+    PASSWORD: requiredPortalSetupValue(
+      prepared.environment.MAAS_PORTAL_USER_PASSWORD,
+      'MAAS_PORTAL_USER_PASSWORD',
+    ),
+  },
+});
 
 export default defineConfig({
   experimentalMemoryManagement: true,
@@ -124,6 +176,43 @@ export default defineConfig({
     setupNodeEvents(on, config) {
       const ociSecretFiles = new Set<string>();
       const secureTempFiles = new Set<string>();
+      let portalCleanup: (() => void) | undefined;
+      let portalSetupResult: MaaSPortalSetupResult | undefined;
+      const originalKubeconfig = process.env.KUBECONFIG;
+      const cleanupPortal = (): void => {
+        if (!portalCleanup) {
+          return;
+        }
+        const cleanup = portalCleanup;
+        portalSetupResult = undefined;
+        try {
+          cleanup();
+          portalCleanup = undefined;
+        } finally {
+          if (originalKubeconfig === undefined) {
+            delete process.env.KUBECONFIG;
+          } else {
+            process.env.KUBECONFIG = originalKubeconfig;
+          }
+        }
+      };
+      process.once('exit', () => {
+        try {
+          cleanupPortal();
+        } catch (error) {
+          console.error('[MaaS Portal E2E] Cleanup failed while Cypress was exiting.', error);
+        }
+      });
+      const cleanupOnSignal = (signal: 'SIGINT' | 'SIGTERM'): void => {
+        try {
+          cleanupPortal();
+        } catch (error) {
+          console.error(`[MaaS Portal E2E] Cleanup failed after ${signal}.`, error);
+        }
+        process.exit(signal === 'SIGINT' ? 130 : 143);
+      };
+      process.once('SIGINT', () => cleanupOnSignal('SIGINT'));
+      process.once('SIGTERM', () => cleanupOnSignal('SIGTERM'));
       const deleteOCISecretFile = (filePath: string): void => {
         if (ociSecretFiles.has(filePath)) {
           fs.rmSync(path.dirname(filePath), { recursive: true, force: true });
@@ -203,6 +292,27 @@ export default defineConfig({
           deleteSecureTempFile(filePath);
           return null;
         },
+        maasPortalSetup() {
+          if (portalSetupResult) {
+            return portalSetupResult;
+          }
+          if (portalCleanup) {
+            throw new Error('MaaS Portal cleanup must succeed before starting another setup.');
+          }
+          const prepared = setupMaaSPortalE2E();
+          portalCleanup = prepared.cleanup;
+          process.env.KUBECONFIG = prepared.environment.KUBECONFIG;
+          portalSetupResult = buildMaaSPortalSetupResult(prepared);
+          return portalSetupResult;
+        },
+        maasPortalCleanup() {
+          cleanupPortal();
+          portalSetupResult = undefined;
+          return null;
+        },
+        maasPortalResourceCleanup(input: PortalResourceCleanup) {
+          return cleanupPortalResources(input);
+        },
         createOCISecretFile(content: Record<string, unknown>) {
           const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'oci-data-connection-secret-'));
           const filePath = path.join(directory, 'secret.json');
@@ -272,7 +382,10 @@ export default defineConfig({
       }
 
       // Delete videos for specs without failing or retried tests
-      on('after:spec', (_, results) => {
+      on('after:spec', (spec, results) => {
+        if (spec.relative.includes('e2e/maasPortal/')) {
+          cleanupPortal();
+        }
         for (const filePath of ociSecretFiles) {
           deleteOCISecretFile(filePath);
         }

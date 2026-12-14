@@ -223,7 +223,9 @@ func (app *App) Routes() http.Handler {
 	apiRouter.POST(ConnectionReadinessPath, app.CheckConnectionReadinessHandler)
 	apiRouter.POST(TestCredentialsPath, app.TestCredentialsHandler)
 	apiRouter.GET(ConnectionPath, app.GetConnectionHandler)
+	apiRouter.PATCH(ConnectionPath, app.UpdateConnectionHandler)
 	apiRouter.DELETE(ConnectionPath, app.DeleteConnectionHandler)
+	apiRouter.GET(ConnectionCredentialsPath, app.GetConnectionCredentialsHandler)
 
 	// Inter-BFF Communication routes — wire your target BFF endpoints here.
 	// Example:

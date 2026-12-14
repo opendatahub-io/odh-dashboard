@@ -7,6 +7,8 @@ import type { MaaSModel } from '~/app/types/maas-model';
 import type { APIKey } from '~/app/types/api-key';
 import type { UserSubscription } from '~/app/types/subscriptions';
 import AccessDetailsModal from '~/app/pages/keys-and-subs/apiKeys/AccessDetailsModal';
+import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
+import { ApiKeyAccessModalInitiatedFrom } from '~/app/types/event-tracking';
 
 jest.mock('~/app/api/maas-models', () => ({
   getMaaSModelsList: () => mockGetMaaSModelsList,
@@ -137,7 +139,16 @@ const renderModal = (
   onClose = jest.fn(),
   subscription?: UserSubscription,
 ) => {
-  render(<AccessDetailsModal apiKey={apiKey} onClose={onClose} subscription={subscription} />);
+  render(
+    <TrackingProvider>
+      <AccessDetailsModal
+        apiKey={apiKey}
+        onClose={onClose}
+        subscription={subscription}
+        initiatedFrom={ApiKeyAccessModalInitiatedFrom.ACCESS_COLUMN}
+      />
+    </TrackingProvider>,
+  );
   return onClose;
 };
 

@@ -12,6 +12,9 @@
          first paint. This is the only inline script in the shell; each server substitutes
          the per-request nonce so the CSP never needs 'unsafe-inline'. -->
     <script nonce="__CSP_NONCE__">
+      // Zod 4 probes `new Function` unless jitless; set before federated modules load
+      // so production CSP (no 'unsafe-eval') does not report script-src eval violations.
+      globalThis.__zod_globalConfig = { jitless: true };
       // PatternFly theme classes are applied before the app boots so tokens
       // are correct on first paint. Felt is always on (also set statically on <html>
       // so a failed/slow load still gets the Felt theme); light/dark composes

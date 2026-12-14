@@ -153,7 +153,7 @@ describe('MaaS Governance Page / Overview Tab', () => {
     const overviewRow = overviewTabPage.getRow(modelId, namespace);
     overviewRow.findModelName().should('contain.text', 'Flan T5 Small');
     overviewRow.findModelId().should('contain.text', 'flan-t5-small');
-    overviewRow.findModelDescription().should('contain.text', 'A compact text-to-text model');
+    overviewRow.findModelDescription().should('not.exist');
     overviewRow.findModelProject().should('contain.text', 'maas-models');
     overviewRow.findModelSubscriptions().should('contain.text', '4');
     overviewRow.findModelPhase().should('contain.text', 'Ready');
@@ -260,7 +260,7 @@ describe('MaaS Governance Page / Overview Tab', () => {
     );
     overviewTabPage
       .findModelRowRoot('llama-3-70b-instruct', 'maas-models')
-      .should('contain.text', 'Token limits');
+      .should('contain.text', 'Token rate limit');
     overviewTabPage
       .findShowMoreGroupsInRow('llama-3-70b-instruct', 'maas-models')
       .should('contain.text', '4 more');

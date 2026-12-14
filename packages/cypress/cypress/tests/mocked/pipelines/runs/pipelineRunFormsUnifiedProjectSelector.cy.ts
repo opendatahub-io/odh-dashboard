@@ -13,6 +13,7 @@ import {
   buildMockRunKF,
 } from '@odh-dashboard/internal/__mocks__';
 import { createRunPage, createSchedulePage, pipelineRunsGlobal } from '../../../../pages/pipelines';
+import { toastNotifications } from '../../../../pages/components/ToastNotifications';
 import { ProjectModel } from '../../../../utils/models';
 import { verifyRelativeURL } from '../../../../utils/url';
 import { configIntercept, dspaIntercepts } from '../intercepts';
@@ -74,6 +75,30 @@ const initIntercepts = () => {
 describe('Pipeline run forms with the unified project selector', () => {
   beforeEach(() => {
     initIntercepts();
+  });
+
+  it('keeps Select disabled for the active project and only notifies on a real change', () => {
+    pipelineRunsGlobal.visit(projectName, 'active', ['unifiedProjectSelector=true']);
+
+    pipelineRunsGlobal.findWorkingProjectSelector().click();
+    pipelineRunsGlobal.findWorkingProjectSubmitButton().should('be.disabled');
+    pipelineRunsGlobal.findWorkingProjectOption(projectName).click();
+    pipelineRunsGlobal.findWorkingProjectSubmitButton().should('be.disabled');
+    pipelineRunsGlobal.findWorkingProjectOption(secondProjectName).click();
+    pipelineRunsGlobal.findWorkingProjectSubmitButton().should('be.enabled');
+    pipelineRunsGlobal.findWorkingProjectOption(projectName).click();
+    pipelineRunsGlobal.findWorkingProjectSubmitButton().should('be.disabled');
+    toastNotifications
+      .findToastNotificationList()
+      .findByTestId('toast-notification-alert')
+      .should('not.exist');
+
+    pipelineRunsGlobal.findWorkingProjectOption(secondProjectName).click();
+    pipelineRunsGlobal.findWorkingProjectSubmitButton().click();
+    verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}`);
+    toastNotifications
+      .findToastNotificationList()
+      .should('contain.text', 'Working project updated');
   });
 
   it('keeps the create run page on the same project when the change is cancelled', () => {

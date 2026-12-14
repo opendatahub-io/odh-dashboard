@@ -82,11 +82,69 @@ describe('AboutBenchmarkResultPopover', () => {
     expect(screen.getByText('Accuracy (normalized) · Higher is better')).toBeInTheDocument();
   });
 
+  it('should use the metric and direction selected for the result', () => {
+    /* eslint-disable camelcase */
+    renderPopover(
+      {
+        resultBenchmarks: [
+          {
+            id: 'default-benchmark',
+            test: {
+              primary_score: 0.2,
+              primary_score_metric: 'toxicity_score',
+              lower_is_better: true,
+              pass: true,
+            },
+          },
+        ],
+      },
+      null,
+    );
+    /* eslint-enable camelcase */
+    fireEvent.click(screen.getByTestId('about-result-default-benchmark-0'));
+
+    expect(screen.getByText('Toxicity score · Lower is better')).toBeInTheDocument();
+  });
+
   it('should display the score and threshold', () => {
     renderPopover();
     fireEvent.click(screen.getByTestId('about-result-default-benchmark-0'));
     expect(
       screen.getByText('This benchmark scored 60% against a threshold of 85%.'),
+    ).toBeInTheDocument();
+  });
+
+  it('should resolve the second occurrence when benchmark IDs repeat without explicit indices', () => {
+    /* eslint-disable camelcase */
+    const job = mockEvaluationJob({ benchmarkId: 'default-benchmark' });
+    job.benchmarks = [
+      {
+        id: 'default-benchmark',
+        primary_score: { metric: 'acc_norm', lower_is_better: false },
+        pass_criteria: { threshold: 0.8 },
+      },
+      {
+        id: 'default-benchmark',
+        primary_score: { metric: 'toxicity_score', lower_is_better: true },
+        pass_criteria: { threshold: 0.4 },
+      },
+    ];
+    job.results.benchmarks = [
+      { id: 'default-benchmark', test: { primary_score: 0.9 } },
+      { id: 'default-benchmark', test: { primary_score: 0.3 } },
+    ];
+    /* eslint-enable camelcase */
+
+    render(
+      <MemoryRouter>
+        <AboutBenchmarkResultPopover benchmarkId="default-benchmark" benchmarkIndex={1} job={job} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('about-result-default-benchmark-1'));
+
+    expect(screen.getByText('Toxicity score · Lower is better')).toBeInTheDocument();
+    expect(
+      screen.getByText('This benchmark scored 30% against a threshold of 40%.'),
     ).toBeInTheDocument();
   });
 
@@ -284,6 +342,33 @@ describe('AboutBenchmarkResultPopover', () => {
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByTestId('about-result-default-benchmark-0'));
+    expect(screen.queryByText(/scored.*against a threshold/)).not.toBeInTheDocument();
+  });
+
+  it('should not describe a collection threshold as the benchmark threshold', () => {
+    /* eslint-disable camelcase */
+    const job = mockEvaluationJob({
+      benchmarkId: 'default-benchmark',
+      score: 0.7,
+      resultBenchmarks: [{ id: 'default-benchmark', test: { primary_score: 0.7 } }],
+    });
+    job.collection = { id: 'suite' };
+    job.pass_criteria = { threshold: 0.5 };
+    job.benchmarks = [
+      {
+        id: 'default-benchmark',
+        primary_score: { metric: 'acc', lower_is_better: false },
+      },
+    ];
+    /* eslint-enable camelcase */
+
+    render(
+      <MemoryRouter>
+        <AboutBenchmarkResultPopover benchmarkId="default-benchmark" benchmarkIndex={0} job={job} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('about-result-default-benchmark-0'));
+
     expect(screen.queryByText(/scored.*against a threshold/)).not.toBeInTheDocument();
   });
 });

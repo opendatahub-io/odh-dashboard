@@ -13,9 +13,11 @@
 #   REVIEW_SKIP_AUTHORS — comma-separated author list to skip
 #   PRIOR_REVIEW_FILE   — prior sticky review body; rewritten to validated JSON
 #   PRIOR_REVIEW_PROVENANCE — authenticated provenance for the prior review
+#   PRIOR_REVIEW_SHA    — head SHA the prior review evaluated
 #
-# A closed/merged PR or a REVIEW_SKIP_AUTHORS author writes skipped=true via
-# the pre-script output protocol, so fullsend run stops before the sandbox.
+# A closed/merged PR, a REVIEW_SKIP_AUTHORS author, or a push re-review of a
+# cleanly approved PR with an unchanged file set writes skipped=true via the
+# pre-script output protocol, so fullsend run stops before the sandbox.
 set -euo pipefail
 
 : "${PR_URL:?PR_URL must be set}"
@@ -177,6 +179,81 @@ forge_get_pr_files() {
     return 1
   fi
   [[ -n "${files}" ]] && printf '%s\n' "${files}"
+}
+
+# Succeed only when this run was dispatched by a push to the PR head: a
+# pull_request or pull_request_target "synchronize" event, the trigger
+# fullsend's unchanged-diff dedup also gates on. A /fs-review comment, a
+# label, opened or ready events, and an unreadable payload all fail.
+forge_is_push_trigger() {
+  case "${GITHUB_EVENT_NAME:-}" in
+    pull_request|pull_request_target) ;;
+    *) return 1 ;;
+  esac
+  [[ -n "${GITHUB_EVENT_PATH:-}" && -r "${GITHUB_EVENT_PATH}" ]] || return 1
+  [[ "$(jq -r '.action // empty' "${GITHUB_EVENT_PATH}" 2>/dev/null)" == "synchronize" ]]
+}
+
+forge_get_pr_head_sha() {
+  GH_TOKEN="${REVIEW_TOKEN}" gh pr view "${PR_NUMBER}" \
+    --repo "${REPO}" --json headRefOid --jq '.headRefOid' 2>/dev/null
+}
+
+# Print the PR head SHA the dispatching event carried (the commit this run was
+# dispatched for), which can differ from the live head after a newer push.
+forge_get_event_head_sha() {
+  [[ -n "${GITHUB_EVENT_PATH:-}" && -r "${GITHUB_EVENT_PATH}" ]] || return 1
+  jq -er '.pull_request.head.sha // empty' "${GITHUB_EVENT_PATH}" 2>/dev/null
+}
+
+# Print the id of the review bot's latest formal review when it is still an
+# APPROVED review posted on commit $1. Fails when the latest bot review is
+# anything else (dismissed, a comment, or posted on another commit) or the
+# reviews cannot be read. The bot logins match the trusted reviewers of
+# forge_get_human_dismissals.
+forge_get_active_approval_id() {
+  local sha="$1" org app_set response
+  org="${REPO%%/*}"
+  app_set="${FULLSEND_APP_SET:-}"
+  response="$(GH_TOKEN="${REVIEW_TOKEN}" gh api --paginate --slurp \
+    "repos/${REPO}/pulls/${PR_NUMBER}/reviews" 2>/dev/null)" || return 1
+  jq -er --arg sha "${sha}" --arg org "${org}" --arg app_set "${app_set}" '
+    [ $org + "-review[bot]", "fullsend-ai-review[bot]",
+      (if $app_set == "" then empty else $app_set + "-review[bot]" end) ] as $bots
+    | [ (add // [])[] | (.user.login // "") as $login
+        | select($bots | index($login) != null)
+        | select(.state != "PENDING") ]
+    | sort_by(.submitted_at) | last
+    | select(.state == "APPROVED" and .commit_id == $sha) | .id
+  ' <<< "${response}" 2>/dev/null
+}
+
+# Dismiss review $1 so a skipped re-review does not leave the bot's approval
+# standing on content nobody reviewed. The normal review path dismisses stale
+# approvals when it posts a new review; a skip posts nothing.
+forge_dismiss_review() {
+  GH_TOKEN="${REVIEW_TOKEN}" gh api -X PUT \
+    "repos/${REPO}/pulls/${PR_NUMBER}/reviews/$1/dismissals" \
+    -f message="Dismissed: a push re-review was skipped, so this approval no longer covers the PR head. Comment /fs-review to review the new head." \
+    > /dev/null 2>&1
+}
+
+# Print the paths (a rename's old path included) that commit $1 changes
+# relative to its merge base with the PR's base branch, as one sorted,
+# deduplicated JSON array so a path containing a newline stays one element
+# and two sets compare equal only when they hold exactly the same paths. Fails
+# when the comparison cannot be read or may be truncated: the compare
+# endpoint lists at most 300 files, so a partial set is never returned.
+forge_get_changed_paths_at() {
+  local sha="$1" base response
+  base="$(GH_TOKEN="${REVIEW_TOKEN}" gh pr view "${PR_NUMBER}" \
+    --repo "${REPO}" --json baseRefOid --jq '.baseRefOid' 2>/dev/null)" || return 1
+  [[ "${base}" =~ ^[0-9a-f]{40,64}$ ]] || return 1
+  response="$(GH_TOKEN="${REVIEW_TOKEN}" gh api \
+    "repos/${REPO}/compare/${base}...${sha}" 2>/dev/null)" || return 1
+  jq -e '(.files | type == "array") and (.files | length) < 300' \
+    <<< "${response}" > /dev/null 2>&1 || return 1
+  jq -c '[.files[] | .filename, (.previous_filename // empty)] | unique' <<< "${response}"
 }
 
 # --- PR mutations ---
@@ -616,8 +693,8 @@ _github_graphql_failure_reason() {
       -e 's/glpat-[A-Za-z0-9_-]{20,}/[REDACTED]/g' \
       -e 's/(x-access-token|oauth2):[^@[:space:]]+/\1:[REDACTED]/g' \
       -e 's|(://[^/:@[:space:]]+):[^@[:space:]/]+@|\1:[REDACTED]@|g' \
-      -e 's/\b(Bearer|Basic)[[:space:]]+[^[:space:]]+/\1 [REDACTED]/gI' \
-      -e 's/\b(token)[[:space:]]+[A-Za-z0-9._-]{20,}/\1 [REDACTED]/gI')"
+      -e 's/(^|[^A-Za-z0-9_])(Bearer|Basic)[[:space:]]+[^[:space:]]+/\1\2 [REDACTED]/gI' \
+      -e 's/(^|[^A-Za-z0-9_])(token)[[:space:]]+[A-Za-z0-9._-]{20,}/\1\2 [REDACTED]/gI')"
   if [[ -n "${REVIEW_TOKEN:-}" ]]; then
     reason="${reason//"${REVIEW_TOKEN}"/[REDACTED]}"
   fi
@@ -904,6 +981,13 @@ forge_get_pr_files() {
     return 1
   fi
   echo "${response}" | jq -r '.changes[]?.new_path // empty' | sort -u
+}
+
+# GitLab dispatch reviews an MR when it opens and on /fs-review notes, not
+# on pushes, so no run is push-triggered and the clean-approval re-review
+# skip in pre-review.sh never applies.
+forge_is_push_trigger() {
+  return 1
 }
 
 # --- PR mutations ---
@@ -1779,6 +1863,7 @@ fi
 
 # ADR 0002 block 12: clear a stale ready-for-merge at review start, before the
 # skip-author exit. post-review re-adds it only when this run approves.
+READY_FOR_MERGE_CLEARED="true"
 if ! PR_LABELS="$(forge_get_pr_labels)"; then
   echo "::warning::Could not read PR labels — removing ready-for-merge unchecked"
   PR_LABELS="ready-for-merge"
@@ -1788,6 +1873,7 @@ if grep -qxF "ready-for-merge" <<< "${PR_LABELS}"; then
     echo "::notice::Removed ready-for-merge from PR #${PR_NUMBER} at review start"
   else
     echo "::warning::Failed to remove ready-for-merge from PR #${PR_NUMBER}"
+    READY_FOR_MERGE_CLEARED="false"
   fi
 fi
 
@@ -1817,6 +1903,54 @@ if [[ -n "${REVIEW_SKIP_AUTHORS:-}" ]]; then
       fi
     done
   fi
+fi
+
+# ---------------------------------------------------------------------------
+# Skip a push re-review of a cleanly approved PR whose file set is unchanged.
+# Bot rebases (digest/dependency bumps) dispatch a full review on every push.
+# Skip only when ALL hold:
+#   - a push to the PR head triggered this run (never /fs-review or labels);
+#   - a verified prior review on this PR exists (never the first review) and
+#     its validated projection approved with no findings;
+#   - ready-for-merge was cleared or never present (the normal review path's
+#     post-review backstop does not run on a skip);
+#   - the dispatching event's head SHA is still the live PR head (a newer
+#     push is evaluated by its own run, never skipped on this one's behalf);
+#   - the bot's latest formal review is still APPROVED on the prior review's
+#     full head SHA (a dismissed approval or a wrong or truncated SHA is not
+#     a clean baseline), and that approval is dismissed on skip so it does
+#     not stay active on content nobody reviewed;
+#   - the changed file paths at the prior review's head SHA equal those at
+#     the current head (an added or removed path still gets a review).
+# Any lookup or dismissal failure proceeds with the review.
+# ---------------------------------------------------------------------------
+PRIOR_APPROVAL_ID=""
+prior_clean_approval_same_files() {
+  local head_sha event_sha prior_paths head_paths
+  forge_is_push_trigger || return 1
+  [[ "${READY_FOR_MERGE_CLEARED}" == "true" ]] || return 1
+  # Non-empty only after validate_prior_review_projection accepted a
+  # verified prior review; it is emptied otherwise.
+  [[ -n "${PRIOR_REVIEW_FILE:-}" && -s "${PRIOR_REVIEW_FILE}" ]] || return 1
+  jq -e '.action == "approve" and (.findings | length) == 0' \
+    "${PRIOR_REVIEW_FILE}" > /dev/null 2>&1 || return 1
+  [[ "${PRIOR_REVIEW_SHA:-}" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || return 1
+  head_sha="$(forge_get_pr_head_sha)" || return 1
+  [[ "${head_sha}" =~ ^[0-9a-f]{40,64}$ ]] || return 1
+  event_sha="$(forge_get_event_head_sha)" || return 1
+  [[ "${event_sha}" == "${head_sha}" ]] || return 1
+  PRIOR_APPROVAL_ID="$(forge_get_active_approval_id "${PRIOR_REVIEW_SHA}")" || return 1
+  [[ "${PRIOR_APPROVAL_ID}" =~ ^[0-9]+$ ]] || return 1
+  prior_paths="$(forge_get_changed_paths_at "${PRIOR_REVIEW_SHA}")" || return 1
+  head_paths="$(forge_get_changed_paths_at "${head_sha}")" || return 1
+  [[ "${prior_paths}" != "[]" && "${prior_paths}" == "${head_paths}" ]]
+}
+
+if prior_clean_approval_same_files && forge_dismiss_review "${PRIOR_APPROVAL_ID}"; then
+  echo "::notice::PR #${PR_NUMBER} push re-review skipped — prior review of ${PRIOR_REVIEW_SHA} approved with no findings and the changed file set is unchanged; dismissed that approval"
+  prescript_output "skipped" "true"
+  prescript_output "reason" "prior review approved with no findings and the changed file set is unchanged"
+  exit 0
 fi
 
 # ---------------------------------------------------------------------------

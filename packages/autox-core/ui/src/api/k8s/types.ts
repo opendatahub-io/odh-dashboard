@@ -13,4 +13,6 @@ export type SecretListItem = {
   databaseProviders?: DatabaseProvider[];
   displayName?: string;
   description?: string;
+  generatedBy?: string;
+  maasSubscription?: string;
 };

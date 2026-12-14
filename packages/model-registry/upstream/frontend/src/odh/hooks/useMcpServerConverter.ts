@@ -7,15 +7,15 @@ import {
   NotReadyError,
 } from 'mod-arch-core';
 import { getMcpServerConverter } from '~/odh/api/mcpCatalogDeployment/service';
-import { MCPServerCR } from '~/odh/types/mcpDeploymentTypes';
+import { McpServerConversionResult } from '~/odh/types/mcpCatalogDeploymentTypes';
 
 const useMcpServerConverter = (
   serverId: string,
-): [data: MCPServerCR | null, loaded: boolean, error: Error | undefined] => {
+): [data: McpServerConversionResult | null, loaded: boolean, error: Error | undefined] => {
   // The model registries namespace is required by the BFF for catalog API calls
   const queryParams = useQueryParamNamespaces();
 
-  const callback = React.useCallback<FetchStateCallbackPromise<MCPServerCR>>(
+  const callback = React.useCallback<FetchStateCallbackPromise<McpServerConversionResult>>(
     (opts: APIOptions) => {
       if (!serverId) {
         return Promise.reject(new NotReadyError('No server id'));
@@ -25,7 +25,7 @@ const useMcpServerConverter = (
     [serverId, queryParams],
   );
 
-  const [data, loaded, error] = useFetchState<MCPServerCR | null>(callback, null, {
+  const [data, loaded, error] = useFetchState<McpServerConversionResult | null>(callback, null, {
     initialPromisePurity: true,
   });
 

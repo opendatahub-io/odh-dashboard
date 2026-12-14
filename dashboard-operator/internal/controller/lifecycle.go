@@ -35,6 +35,7 @@ type dashboardRemovalResult struct {
 type dashboardReconcileResult struct {
 	Result                   ctrl.Result
 	CanAcknowledgeGeneration bool
+	ModuleHealthRefreshed    bool // Status.ModuleStatuses reflects this reconcile, even if a later step failed.
 }
 
 // dashboardLifecycle isolates the operand contract for a platform. The

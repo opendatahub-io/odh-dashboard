@@ -118,7 +118,26 @@ export type MaaSModelsResponse = {
   models: MaaSModel[];
 };
 
-export type SecretListItem = SharedSecretListItem;
+export type MaaSSubscription = {
+  name: string;
+  displayName: string;
+  description?: string;
+  priority: number;
+  secretName: string;
+};
+
+export type MaaSSubscriptionsResponse = {
+  subscriptions: MaaSSubscription[];
+};
+
+export type MaaSModelAccessSource =
+  | { kind: 'subscription'; name: string; label: string; unavailable?: boolean }
+  | { kind: 'secret'; name: string; label: string };
+
+export type SecretListItem = SharedSecretListItem & {
+  generatedBy?: string;
+  maasSubscription?: string;
+};
 
 export type S3ObjectInfo = SharedS3ObjectInfo;
 

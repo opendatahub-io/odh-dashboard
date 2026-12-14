@@ -33,8 +33,8 @@ class CommunityPlugins {
     return cy.findByTestId('community-plugins-setup');
   }
 
-  findRelatedLinksCard() {
-    return cy.findByTestId('community-plugins-related-links');
+  findBenefitsCard() {
+    return cy.findByTestId('community-plugins-benefits');
   }
 
   findPageTitle() {

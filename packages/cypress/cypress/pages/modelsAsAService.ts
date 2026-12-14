@@ -3,6 +3,7 @@ import { Modal } from './components/Modal';
 import { Contextual } from './components/Contextual';
 import { TableRow } from './components/table';
 import { DashboardCodeEditor } from './components/DashboardCodeEditor';
+import { appChrome } from './appChrome';
 import type { UserAuthConfig } from '../types';
 
 /**
@@ -39,6 +40,12 @@ class MaaSWizardField {
 }
 
 class APIKeysPage {
+  findNavItem(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return appChrome
+      .findNavItem({ name: 'API keys', rootSection: 'Gen AI studio' })
+      .filter('a[href="/maas/keys-and-subs"]');
+  }
+
   visitWithLogin(): void {
     cy.visitWithLogin('/maas/keys-and-subs');
     this.wait();
@@ -486,7 +493,7 @@ class CreateApiKeyModal extends Modal {
     return this.find()
       .findByTestId('subscription-models-table')
       .contains('tr', modelName)
-      .find('[data-label="Token limits"]');
+      .find('[data-label="Token rate limit"]');
   }
 
   findNoSubscriptionsAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -838,10 +845,6 @@ class SubscriptionTableRow extends TableRow {
 
   findExpandedModelName(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.scope().findAllByTestId('subscription-expanded-model-display-name');
-  }
-
-  findExpandedModelDescription(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.scope().findAllByTestId('subscription-expanded-model-description');
   }
 
   findExpandedModelResourceName(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1572,10 +1575,6 @@ class AuthPolicyTableRow extends TableRow {
 
   findExpandedModelName(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.scope().findAllByTestId('auth-policy-expanded-model-display-name');
-  }
-
-  findExpandedModelDescription(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.scope().findAllByTestId('auth-policy-expanded-model-description');
   }
 
   findExpandedModelResourceName(): Cypress.Chainable<JQuery<HTMLElement>> {

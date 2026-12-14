@@ -32,6 +32,7 @@ import EmptyStatePage from './EmptyStatePage';
 
 type SubscriptionsTabProps = {
   returnTo?: string;
+  tokenLimitsLabel?: string;
   /**
    * Read-only viewer: hides the Status and row-actions columns, the create button,
    * and the delete confirmation modal. Defaults to false (admin governance page).
@@ -62,6 +63,7 @@ const asFilterFragment = (
 
 const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
   returnTo,
+  tokenLimitsLabel,
   readOnly = false,
   getSubscriptionDetailUrl,
 }) => {
@@ -209,6 +211,7 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
             }
             setDeleteSubscription={setDeleteSubscription}
             returnTo={returnTo}
+            tokenLimitsLabel={tokenLimitsLabel}
             showStatus={!readOnly}
             showActions={!readOnly}
             getSubscriptionDetailUrl={getSubscriptionDetailUrl}

@@ -56,7 +56,7 @@ class AutoragConfigurePage {
   }
 
   findAddMaasConnectionButton() {
-    return cy.findByTestId('add-maas-connection-button');
+    return cy.findByTestId('autorag-add-connection');
   }
 
   findMaasConnectionNameInput() {
@@ -135,8 +135,8 @@ class AutoragConfigurePage {
     return cy.findByTestId(`${modelType}-models-table`);
   }
 
-  findModelRow(modelId: string) {
-    return cy.findByTestId(`model-row-${modelId}`);
+  findModelRow(modelType: 'llm' | 'embedding', modelId: string) {
+    return this.findModelTable(modelType).findByTestId(`model-row-${modelId}`);
   }
 
   findModelRowOnCurrentPage(modelType: 'llm' | 'embedding', modelId: string) {
@@ -161,16 +161,24 @@ class AutoragConfigurePage {
     return cy.findByTestId('select-models-button');
   }
 
-  findFoundationModelsTab() {
-    return cy.findByTestId('foundation-models-tab');
+  findModelAccessSelect() {
+    return cy.findByTestId('autorag-model-access-select');
   }
 
-  findEmbeddingModelsTab() {
-    return cy.findByTestId('embedding-models-tab');
+  findModelAccessOption(kind: 'subscription' | 'secret', name: string) {
+    return cy.findByTestId(`autorag-${kind}-option-${name}`);
   }
 
-  findModelCheckbox(modelId: string) {
-    return this.findModelRow(modelId).findByRole('checkbox');
+  findGenerationModelsPanel() {
+    return cy.findByTestId('generation-models-panel');
+  }
+
+  findEmbeddingModelsPanel() {
+    return cy.findByTestId('embedding-models-panel');
+  }
+
+  findModelCheckbox(modelType: 'llm' | 'embedding', modelId: string) {
+    return this.findModelRow(modelType, modelId).findByRole('checkbox');
   }
 
   findExperimentSettingsSaveButton() {

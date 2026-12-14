@@ -66,14 +66,18 @@ federated development configuration use the same user-token authentication path.
 
 ## Connection Lookup
 
-Data Registry uses DCH connections when the DCH BFF is configured and both its connection
-and connection-type lookups succeed. An unconfigured or unavailable DCH integration falls back
-to the existing project Secret lookup; a 404 from either DCH collection endpoint is treated as
-unavailable so clusters can fall back while the DCH backend API is absent. An empty DCH list is a
-successful result. DCH authorization denials also fall back because the DCH BFF can return 403
-when its backing API and RBAC resources are not installed. The Secret lookup independently checks
-the current user's project access. Other 4xx responses and malformed responses remain errors;
-unresolved connector types produce a warning and omit only the affected connections.
+Data Registry uses DCH connections when the DCH BFF is configured and its single resolved
+connections lookup succeeds. The BFF sends one `GET /connections` request with
+`resolve_connection_types=true` and reads each connection's provider from the embedded
+connection type. An unconfigured or unavailable DCH integration falls back to the existing
+project Secret lookup; a 404 from the DCH connections endpoint is treated as unavailable so
+clusters can fall back while the DCH backend API is absent. An empty DCH list is a successful
+result. DCH authorization denials also fall back because the DCH BFF can return 403 when its
+backing API and RBAC resources are not installed. The Secret lookup independently checks the
+current user's project access. Other 4xx responses and malformed responses remain errors. A
+DCH 5xx response carrying `UPSTREAM_INVALID_RESPONSE` is returned as a 502 with that code and
+does not fall back. Connections without a resolved connector type produce a warning and are
+omitted; other connections are still returned.
 
 Names and provider labels are temporary display information. Asset requests contain only
 the source and stable identifier. Existing references are preserved when unavailable,

@@ -42,10 +42,12 @@ import { ensureAdminOcSession } from '../../../utils/oc_commands/baseCommands';
 import { createAndVerifyProject } from '../../../utils/projectChecker';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
 import { LDAP_CONTRIBUTOR_USER } from '../../../utils/e2eUsers';
-import { apiKeysPage, revokeAPIKeyModal } from '../../../pages/modelsAsAService';
+import { apiKeysPage } from '../../../pages/modelsAsAService';
 import { maasPortalPage } from '../../../pages/maasPortal';
-import { createPortalApiKeyAndVerifyInference } from '../../../utils/maasPortalApiKeyFlow';
-import { verifyMaaSApiKeyRevoked } from '../../../utils/maasApiKeyRevocation';
+import {
+  createMaaSApiKeyAndVerifyInference,
+  revokeMaaSApiKeyAndVerifyRevoked,
+} from '../../../utils/maasApiKeyFlow';
 
 const suffix = `${generateTestUUID()}-${Date.now().toString(36).slice(-5)}`;
 const projectName = `portal-oc-project-${suffix}`;
@@ -56,11 +58,13 @@ const apiKeyName = `portal-oc-key-${suffix}`;
 const runPortalOnlyE2E =
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === true ||
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === 'true';
+const configuredClusterAuth = Cypress.env('CLUSTER_AUTH') as string | undefined;
 
 describe('MaaS Portal API keys with OpenShift authentication', () => {
   let dscSnapshot: MaaSPortalDscSnapshot | undefined;
   let portalUrl: string;
   before(() => {
+    Cypress.env('CLUSTER_AUTH', 'openshift');
     if (runPortalOnlyE2E) {
       const applicationsNamespace = getRequiredApplicationsNamespace();
 
@@ -113,6 +117,7 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
 
   after(() => {
     let restoreError: string | null = null;
+    Cypress.env('CLUSTER_AUTH', configuredClusterAuth ?? '');
     ensureAdminOcSession();
     if (dscSnapshot) {
       cy.step('Restore the DSC dashboard state captured before the portal-only switch');
@@ -139,7 +144,7 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
 
   it(
     'creates an API key as an OpenShift user, gets HTTP 200, then revokes it and gets HTTP 403',
-    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain'] },
+    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain', '@NonConcurrent'] },
     () => {
       cy.step('Sign in to the gateway MaaS Portal as a regular OpenShift user');
       cy.then(() => maasPortalPage.visitWithOpenShiftLogin(portalUrl, LDAP_CONTRIBUTOR_USER));
@@ -153,28 +158,12 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
       maasPortalPage.findNavLink('API keys').should('be.visible').click();
       apiKeysPage.findTitle().should('contain.text', 'API keys');
 
-      createPortalApiKeyAndVerifyInference(portalUrl, subscriptionName, apiKeyName, {
+      createMaaSApiKeyAndVerifyInference(subscriptionName, apiKeyName, {
         projectName,
         modelName,
       });
 
-      cy.step('Revoke the test API key after successful inference');
-      const apiKeyRow = apiKeysPage.getRow(apiKeyName);
-      apiKeyRow.findRevokeButton().click();
-      revokeAPIKeyModal.shouldBeOpen();
-      revokeAPIKeyModal.findRevokeConfirmationInput().clear().type(apiKeyName);
-      revokeAPIKeyModal.findRevokeButton().should('be.enabled').click();
-      revokeAPIKeyModal.shouldBeOpen(false);
-      apiKeysPage.findRows().should('not.contain.text', apiKeyName);
-
-      cy.step('Verify the revoked key returns HTTP 403 after the authorization cache expires');
-      maasPortalPage.getStoredApiKey().then((apiKey) => {
-        cy.get<string>('@createdEndpoint').then((endpoint) => {
-          cy.get<{ model: string; messages: Array<{ role: string; content: string }> }>(
-            '@createdRequestBody',
-          ).then((requestBody) => verifyMaaSApiKeyRevoked(endpoint, apiKey, requestBody));
-        });
-      });
+      revokeMaaSApiKeyAndVerifyRevoked(apiKeyName);
     },
   );
 });
