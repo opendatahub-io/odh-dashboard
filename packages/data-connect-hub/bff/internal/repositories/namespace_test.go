@@ -186,8 +186,14 @@ func TestGetNamespacesWithAccessReportsCheckErrorsAsFailures(t *testing.T) {
 	if len(result) != 1 || result[0].Name != "allowed" {
 		t.Fatalf("expected only the namespace whose checks succeeded, got %+v", result)
 	}
-	if len(failures) != 1 || failures[0].Namespace != "erroring" || failures[0].Message != "api unavailable" {
+	if len(failures) != 1 || failures[0].Namespace != "erroring" {
 		t.Fatalf("expected one failure for the erroring namespace, got %+v", failures)
+	}
+	if failures[0].Message != namespaceAccessCheckFailedMessage {
+		t.Fatalf("expected the public message, got %q", failures[0].Message)
+	}
+	if failures[0].Detail != "api unavailable" {
+		t.Fatalf("expected the raw error only in the detail, got %q", failures[0].Detail)
 	}
 }
 
@@ -278,7 +284,7 @@ func TestGetNamespacesWithAccessReportsUnfinishedNamespacesAtDeadline(t *testing
 	}
 	for _, failure := range failures {
 		if failure.Message != "access checks did not complete before the timeout" &&
-			!strings.Contains(failure.Message, "context deadline exceeded") {
+			failure.Message != namespaceAccessCheckFailedMessage {
 			t.Fatalf("unexpected failure message: %q", failure.Message)
 		}
 	}

@@ -130,13 +130,17 @@ func (app *App) GetNamespacesWithAccessHandler(w http.ResponseWriter, r *http.Re
 
 	metadata := NamespaceAccessMetadata{FailedChecks: make([]NamespaceAccessFailure, 0, len(failures))}
 	for _, failure := range failures {
+		detail := failure.Detail
+		if detail == "" {
+			detail = failure.Message
+		}
 		app.logger.Warn(
 			"namespace access check failed",
 			"namespace", failure.Namespace,
 			"verb", failure.Verb,
 			"group", failure.Group,
 			"resource", failure.Resource,
-			"error", failure.Message,
+			"error", detail,
 		)
 		metadata.FailedChecks = append(metadata.FailedChecks, NamespaceAccessFailure{
 			Namespace: failure.Namespace,

@@ -135,7 +135,8 @@ func TestGetNamespacesWithAccessHandlerReportsCheckFailures(t *testing.T) {
 	require.Empty(t, envelope.Data)
 	require.Len(t, envelope.Metadata.FailedChecks, 1)
 	require.Equal(t, "erroring", envelope.Metadata.FailedChecks[0].Namespace)
-	require.Equal(t, "access review unavailable", envelope.Metadata.FailedChecks[0].Message)
+	require.Equal(t, "access check could not be completed", envelope.Metadata.FailedChecks[0].Message)
+	require.NotContains(t, string(body), "access review unavailable")
 }
 
 func TestGetNamespacesWithAccessHandlerRejectsInvalidRequests(t *testing.T) {

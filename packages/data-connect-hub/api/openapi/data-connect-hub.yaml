@@ -507,6 +507,9 @@ components:
           type: string
         message:
           type: string
+          description: >-
+            Safe summary of the failure. Raw client errors, which can contain internal endpoints,
+            are logged server-side and are not returned.
     ResourceAccessCheck:
       type: object
       required:

@@ -23,13 +23,18 @@ type NamespaceAccessCheck struct {
 
 // NamespaceAccessFailure records an access check that could not be completed. The namespace is
 // excluded from the result, and the caller can surface that the list may be incomplete.
+// Message is safe to return to API callers; Detail is for server-side logs only because client
+// errors can contain internal endpoints.
 type NamespaceAccessFailure struct {
 	Namespace string
 	Verb      string
 	Group     string
 	Resource  string
 	Message   string
+	Detail    string
 }
+
+const namespaceAccessCheckFailedMessage = "access check could not be completed"
 
 const namespaceAccessWorkers = 16
 
@@ -118,7 +123,8 @@ func (r *NamespaceRepository) GetNamespacesWithAccess(
 						Verb:      check.Verb,
 						Group:     check.Group,
 						Resource:  check.Resource,
-						Message:   err.Error(),
+						Message:   namespaceAccessCheckFailedMessage,
+						Detail:    err.Error(),
 					})
 					completed[name] = struct{}{}
 					mu.Unlock()
