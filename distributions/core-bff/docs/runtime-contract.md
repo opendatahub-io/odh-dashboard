@@ -74,6 +74,7 @@ core-bff refusing to start: invalid configuration (2 problems):
 | `--static-assets-dir`     | `STATIC_ASSETS_DIR`                                  | `./static`             | SPA asset root. Required.                                                            |
 | `--log-level`             | `LOG_LEVEL`                                          | `INFO`                 | `error`, `warn`, `info`, `debug`.                                                    |
 | `--mf-remotes-config`     | `MF_REMOTES_CONFIG`                                  | _(empty)_              | Module federation remotes file. Errors name the setting, never the path or contents. |
+| `--branding-ui`           | `BRANDING_UI`                                        | _(empty)_              | Which UI's brand to serve: `dashboard`, `portal`, or empty for none.                 |
 
 ### Authentication
 
