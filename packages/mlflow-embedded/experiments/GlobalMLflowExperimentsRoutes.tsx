@@ -17,28 +17,30 @@ import MlflowExperimentsPage from './MlflowExperimentsPage';
 import { EXPERIMENTS_PAGE_TITLE, EXPERIMENTS_NO_PROJECTS_MESSAGE } from '../shared/const';
 import WorkspaceRouteLoader from '../shared/WorkspaceRouteLoader';
 
-const GlobalMLflowExperimentsRoutes: React.FC = () => (
-  <ProjectsRoutes>
-    <Route
-      path="/experiments/*"
-      element={
-        <WorkspaceRouteLoader
-          title={
-            <TitleWithIcon
-              title={EXPERIMENTS_PAGE_TITLE}
-              objectType={ProjectObjectType.pipelineExperiment}
-            />
-          }
-          getRedirectPath={mlflowExperimentsBaseRoute}
-          noProjectsMessage={EXPERIMENTS_NO_PROJECTS_MESSAGE}
-          noProjectsTestId="mlflow-no-projects-empty-state"
-          PageComponent={MlflowExperimentsPage}
-        />
-      }
-    />
-    <Route path="/" element={<Navigate to="experiments" replace />} />
-    <Route path="*" element={<NotFound />} />
-  </ProjectsRoutes>
-);
+const GlobalMLflowExperimentsRoutes: React.FC = () => {
+  return (
+    <ProjectsRoutes>
+      <Route
+        path="/experiments/*"
+        element={
+          <WorkspaceRouteLoader
+            title={
+              <TitleWithIcon
+                title={EXPERIMENTS_PAGE_TITLE}
+                objectType={ProjectObjectType.pipelineExperiment}
+              />
+            }
+            getRedirectPath={mlflowExperimentsBaseRoute}
+            noProjectsMessage={EXPERIMENTS_NO_PROJECTS_MESSAGE}
+            noProjectsTestId="mlflow-no-projects-empty-state"
+            PageComponent={MlflowExperimentsPage}
+          />
+        }
+      />
+      <Route path="/" element={<Navigate to="experiments" replace />} />
+      <Route path="*" element={<NotFound />} />
+    </ProjectsRoutes>
+  );
+};
 
 export default GlobalMLflowExperimentsRoutes;

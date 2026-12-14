@@ -1,6 +1,6 @@
 import * as React from 'react';
 import '@testing-library/jest-dom';
-import { screen, fireEvent, type RenderOptions } from '@testing-library/react';
+import { screen, fireEvent, within, type RenderOptions } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
@@ -10,16 +10,22 @@ import { ModelDeploymentState } from '../../../shared/types';
 import DeploymentStatusModal from '../DeploymentStatusModal';
 import { createTrackingRender } from '../../../__tests__/TrackingProvider';
 
-const MockLogsPanel = () => {
+const MockLogsPanel = ({ onToggleExpand }: { onToggleExpand: () => void }) => {
   const [count, setCount] = React.useState(0);
   return (
-    <button type="button" onClick={() => setCount(count + 1)}>{`Logs instance ${count}`}</button>
+    <>
+      <button type="button" onClick={() => setCount(count + 1)}>{`Logs instance ${count}`}</button>
+      <button type="button" onClick={onToggleExpand}>
+        Toggle logs size
+      </button>
+    </>
   );
 };
 
 jest.mock('../logs/DeploymentLogsTab', () => ({
   __esModule: true,
-  default: () => jest.requireActual<typeof React>('react').createElement(MockLogsPanel),
+  default: (props: React.ComponentProps<typeof MockLogsPanel>) =>
+    jest.requireActual<typeof React>('react').createElement(MockLogsPanel, props),
 }));
 
 const mockTrackEvent = jest.fn();
@@ -67,13 +73,22 @@ describe('DeploymentStatusModal', () => {
     const { rerender } = render(
       <DeploymentStatusModal deployment={deployment} onClose={onClose} />,
     );
-    expect(screen.queryByRole('tab', { name: 'Container logs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Logs' })).not.toBeInTheDocument();
     const supported = { ...deployment, podDiscovery: { pods: [], loaded: false } };
     rerender(<DeploymentStatusModal deployment={supported} onClose={onClose} />);
     expect(screen.getByRole('tab', { name: /progress/i })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Container logs' }));
+    expect(screen.getByRole('dialog')).toHaveClass('pf-m-md');
+    fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
+    expect(screen.getByRole('dialog')).toHaveClass('pf-m-lg');
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.style.getPropertyValue('--pf-v6-c-modal-box--Width')).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Logs instance 0' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle logs size' }));
+    expect(dialog).toHaveStyle('--pf-v6-c-modal-box--Width: 94vw');
+    expect(screen.getByRole('button', { name: 'Logs instance 1' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle logs size' }));
+    expect(dialog.style.getPropertyValue('--pf-v6-c-modal-box--Width')).toBe('');
     expect(screen.getByRole('button', { name: 'Logs instance 1' })).toBeVisible();
     const other = {
       ...supported,
@@ -82,6 +97,10 @@ describe('DeploymentStatusModal', () => {
     rerender(<DeploymentStatusModal deployment={other} onClose={onClose} />);
     expect(screen.getByRole('button', { name: 'Logs instance 0' })).toBeVisible();
     fireEvent.click(screen.getByRole('tab', { name: /progress/i }));
+    expect(screen.getByRole('dialog')).toHaveClass('pf-m-md');
+    expect(screen.getByRole('dialog').style.getPropertyValue('--pf-v6-c-modal-box--Width')).toBe(
+      '',
+    );
     expect(screen.queryByRole('button', { name: 'Logs instance 0' })).not.toBeInTheDocument();
   });
 
@@ -112,7 +131,7 @@ describe('DeploymentStatusModal', () => {
 
     render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
 
-    expect(screen.getByText('Test Model status')).toBeInTheDocument();
+    expect(screen.getByText('Test Model')).toBeInTheDocument();
     expect(screen.getByText('Deployment requested')).toBeInTheDocument();
   });
 
@@ -134,10 +153,11 @@ describe('DeploymentStatusModal', () => {
         <PluginStoreProvider store={store}>{children}</PluginStoreProvider>
       ),
     });
-    const eventsTab = screen.getByRole('tab', { name: 'Events log' });
+    const eventsTab = screen.getByRole('tab', { name: 'Events' });
     expect(eventsTab).toHaveAttribute('aria-selected', 'false');
     fireEvent.click(eventsTab);
-    expect(screen.getByRole('tabpanel', { name: 'Events log' })).toHaveAttribute(
+    expect(screen.getByRole('dialog')).toHaveClass('pf-m-md');
+    expect(screen.getByRole('tabpanel', { name: 'Events' })).toHaveAttribute(
       'id',
       eventsTab.getAttribute('aria-controls'),
     );
@@ -197,6 +217,27 @@ describe('DeploymentStatusModal', () => {
     render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
 
     expect(screen.getByText('ReplicaSet has timed out progressing.')).toBeInTheDocument();
+  });
+
+  it('should bold the queue name in a queued Create pod message', () => {
+    const deployment = createMockDeployment(
+      [
+        {
+          type: 'CreatePod',
+          label: 'Create pod',
+          status: 'False',
+          message: 'Waiting for quota in my-queue',
+          lastTransitionTime: '2026-05-25T02:23:56Z',
+        },
+      ],
+      { kueueStatus: { status: KueueWorkloadStatus.Queued, queueName: 'my-queue' } },
+    );
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    const createPodStep = screen.getByTestId('deployment-condition-CreatePod');
+    expect(createPodStep).toHaveTextContent('Waiting for quota in my-queue');
+    expect(within(createPodStep).getByText('my-queue').tagName).toBe('STRONG');
   });
 
   it('should render nested children conditions', () => {
@@ -440,7 +481,7 @@ describe('DeploymentStatusModal', () => {
 
     render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
 
-    expect(screen.getByText('Test Model status')).toBeInTheDocument();
+    expect(screen.getByText('Test Model')).toBeInTheDocument();
     expect(screen.getByTestId('deployment-status-steps')).toBeInTheDocument();
   });
 });

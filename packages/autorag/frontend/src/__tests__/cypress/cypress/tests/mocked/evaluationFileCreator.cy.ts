@@ -11,9 +11,10 @@ const NAMESPACE = 'my-project';
 // Real fake secrets: a "maas" secret and a "data-connection" storage secret with a bucket set
 const MAAS_SECRET = 'maas';
 const STORAGE_SECRET = 'data-connection';
-// Matches the ready foundation model in packages/autorag/bff/internal/fake/maas.go.
-const FOUNDATION_MODEL_ID = 'granite-3-8b-instruct';
-const FOUNDATION_TOOLTIP = 'This model is already selected as a foundation model.';
+// Matches the ready generation model in packages/autorag/bff/internal/fake/maas.go.
+const GENERATION_MODEL_ID = 'granite-3-8b-instruct';
+const EMBEDDING_MODEL_ID = 'embedding-model';
+const GENERATION_TOOLTIP = 'This model is already selected as a generation model.';
 
 // Real seed data under the fake S3 bucket (packages/autorag/bff/internal/fake/s3-bucket/):
 // autorag input data/pdf/bank_policies_pdf/documents/ contains two PDFs.
@@ -34,8 +35,6 @@ const navigateToConfigure = () => {
 
 const selectMaaSAndStorageSecrets = () => {
   cy.findByTestId('autorag-name-input').type('Test Experiment');
-  cy.findByTestId('maas-secret-selector', { timeout: 60000 }).should('not.be.disabled');
-  autoragConfigurePage.selectMaaSSecret(MAAS_SECRET);
   cy.findByTestId('autorag-next-button').should('be.enabled');
   cy.findByTestId('autorag-next-button').click();
   cy.findByTestId('configure-step-subtitle').should('be.visible');
@@ -43,6 +42,17 @@ const selectMaaSAndStorageSecrets = () => {
   // Select S3 connection — wait for secrets to load
   cy.findByTestId('aws-secret-selector', { timeout: 60000 }).should('exist').and('not.be.disabled');
   autoragConfigurePage.selectStorageSecret(STORAGE_SECRET);
+};
+
+const configureModelAccess = () => {
+  autoragConfigurePage.findSelectModelsButton().click();
+  autoragConfigurePage.findModelSelectionModal().should('be.visible');
+  autoragConfigurePage.findModelAccessSelect().click();
+  autoragConfigurePage.findModelAccessOption('secret', MAAS_SECRET).click();
+  autoragConfigurePage.findModelCheckbox('llm', GENERATION_MODEL_ID).check();
+  autoragConfigurePage.findModelCheckbox('embedding', EMBEDDING_MODEL_ID).check();
+  autoragConfigurePage.findExperimentSettingsSaveButton().click();
+  autoragConfigurePage.findModelSelectionModal().should('not.exist');
 };
 
 const browseToSeedFolder = () => {
@@ -64,6 +74,7 @@ const advanceToStep2 = () => {
 
   // Wait for the evaluation section to render
   cy.findByTestId('evaluation-create-button').should('exist');
+  configureModelAccess();
 };
 
 const advanceToStep2WithFolder = () => {
@@ -75,6 +86,7 @@ const advanceToStep2WithFolder = () => {
   fileExplorer.findSelectButton().click();
 
   cy.findByTestId('evaluation-create-button').should('exist');
+  configureModelAccess();
 };
 
 // Helper: add a Q&A pair (document auto-selected from file input)
@@ -96,16 +108,16 @@ describe('EvaluationFileCreator', () => {
 
     autoragConfigurePage.findSelectModelsButton().click();
     autoragConfigurePage.findModelSelectionModal().should('be.visible');
-    autoragConfigurePage.findModelCheckbox('llm', FOUNDATION_MODEL_ID).check();
-    autoragConfigurePage.findModelTab('embedding').click();
+    autoragConfigurePage.findModelCheckbox('llm', GENERATION_MODEL_ID).should('be.checked');
+    autoragConfigurePage.findModelPanel('embedding').should('be.visible');
 
     autoragConfigurePage
-      .findDisabledModelTooltip('embedding', FOUNDATION_MODEL_ID)
+      .findDisabledModelTooltip('embedding', GENERATION_MODEL_ID)
       .trigger('mouseover');
     autoragConfigurePage
-      .findDisabledModelTooltipContent('embedding', FOUNDATION_MODEL_ID)
+      .findDisabledModelTooltipContent('embedding', GENERATION_MODEL_ID)
       .should('be.visible')
-      .and('contain.text', FOUNDATION_TOOLTIP);
+      .and('contain.text', GENERATION_TOOLTIP);
     autoragConfigurePage
       .findTooltip()
       .should('be.visible')

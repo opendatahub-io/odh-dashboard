@@ -1,0 +1,99 @@
+# MaaS Portal E2E runner
+
+From `packages/cypress`, run the Portal spec with `pnpm run open:e2e` or:
+
+```bash
+pnpm exec cypress run -b chrome --spec cypress/tests/e2e/maasPortal/testMaaSPortal.cy.ts
+```
+
+Set `OCP_API_URL` and `OCP_ADMIN_USER` in `CY_TEST_CONFIG`, or provide
+`OC_SERVER` and `OCP_ADMIN_TOKEN` in the environment. The runner signs in with
+a temporary kubeconfig, and the test's MaaS resource commands use that same
+kubeconfig. The target cluster must already have a working MaaS Gateway,
+consumer Portal, default `AITenant`, and Keycloak Operator.
+
+If the default `AITenant` is not in `ai-tenants`, set
+`MAAS_PORTAL_E2E_TENANT_NAMESPACE` in the environment. Setup, tenant lookup,
+and API-key cleanup all use that namespace.
+
+If `MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE` is absent, each run creates a new
+`maas-e2e-*` namespace and deletes it during cleanup. This default requires
+the community Keycloak Operator installed in AllNamespaces mode so it watches
+the generated namespace. The Red Hat build of Keycloak Operator's OwnNamespace
+and SingleNamespace modes, and the `setup-keycloak.sh` install that scopes the
+community operator to its own namespace, do not watch generated namespaces.
+
+To use a namespace-scoped operator, set
+`MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE` in `CY_TEST_CONFIG` to a pre-created
+namespace the operator watches. The run creates uniquely named Keycloak,
+PostgreSQL, and Route resources there; cleanup deletes only those run-specific
+resources and leaves the namespace intact. Do not run this spec concurrently
+with another run using the same tenant, even when the namespace is shared.
+
+The default Portal host must be available through a
+Route named `maas-gateway-route` (or a Route named after the Gateway) in
+`openshift-ingress`. A default LoadBalancer Gateway without such a Route is not
+supported by this runner. Set `MAAS_PORTAL_E2E_GATEWAY_ROUTE_NAME` when the
+cluster uses another Route name. The chosen Route host must serve the Portal
+over HTTPS and be reachable from the test runner and Keycloak.
+
+This spec replaces the default tenant's OIDC issuer for the duration of the
+run. It must run only when `ENABLE_MAAS_PORTAL_E2E: true` is explicitly set in
+`CY_TEST_CONFIG`, and only against a dedicated E2E cluster. Keep it out of
+shared-cluster smoke runs even after removing its `@Maintain` quarantine tag.
+The default MaaS Gateway's generated AuthPolicy also uses the tenant issuer, so
+OIDC-token API calls through that Gateway are validated against the temporary
+Keycloak realm while the test runs. Other MaaS/Portal specs must not run
+concurrently on the same cluster.
+
+When using `OC_SERVER` and `OCP_ADMIN_TOKEN` without a `CY_TEST_CONFIG` file,
+also provide `BASE_URL` for the Dashboard test harness. If using
+`CY_TEST_CONFIG`, use the normal test-variables structure, including its `S3`
+section.
+
+The spec provisions a temporary Keycloak realm and switches the default
+`AITenant/models-as-a-service` to it. It uses the existing MaaS Gateway and
+Portal route, leaving the `rh-ai` Portal route on its OpenShift OAuth proxy.
+The generated Portal users are `grid_admin` and `grid_non_admin` from the
+bundled `tenant-a` realm. Their passwords are unique per run.
+
+The test also creates a uniquely named ExternalModel, HTTPS inference
+simulator, subscription, policy, and API key in the tenant workload namespace.
+The simulator uses an OpenShift Service serving certificate. A temporary
+Secret containing the OpenShift service CA lets the Gateway verify it. The
+inference request uses the Portal's copied `/v1/chat/completions` URL with the
+generated model name in the JSON body.
+
+Cleanup revokes the test API key through the MaaS API, deletes only named test
+resources, restores the original `AITenant` OIDC configuration, and removes
+the Gateway CA Secret. It deletes a generated Keycloak namespace or, when a
+pre-created namespace is used, only the run's Keycloak, PostgreSQL, and Route
+resources. Revoked key records remain subject to MaaS retention policy. If
+cleanup fails, the runner prints the temporary directory containing its
+kubeconfig and recovery state.
+
+If the Cypress process is interrupted and a stale state remains, find its state
+file and recover it after confirming no test is still using that directory:
+
+```bash
+find "${TMPDIR:-/tmp}" -maxdepth 2 -name keycloak-state.json -print
+```
+
+Then set `STATE_DIR` to the stale file's containing directory and run:
+
+```bash
+STATE_FILE="$STATE_DIR/keycloak-state.json"
+KUBECONFIG="$STATE_DIR/kubeconfig" \
+MAAS_PORTAL_E2E_STATE_FILE="$STATE_FILE" \
+MAAS_PORTAL_E2E_NAMESPACE="$(jq -r '.namespace' "$STATE_FILE")" \
+MAAS_PORTAL_E2E_TENANT_NAME="$(jq -r '.tenantName' "$STATE_FILE")" \
+MAAS_PORTAL_E2E_TENANT_NAMESPACE="$(jq -r '.tenantNamespace' "$STATE_FILE")" \
+MAAS_PORTAL_E2E_KEYCLOAK_NAME="$(jq -r '.keycloakName' "$STATE_FILE")" \
+MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME="$(jq -r '.clientSecretName' "$STATE_FILE")" \
+bash scripts/maas-portal-shared-environment.sh cleanup
+```
+
+The dedicated-cluster requirement also protects OIDC-token API calls through
+the default MaaS Gateway, as described above. The spec remains in
+`non-ci-specs.json` until the complete run is verified on representative
+clusters. Do not commit live tokens or credentials.

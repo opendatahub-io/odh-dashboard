@@ -159,6 +159,7 @@ const PipelineVersionRadioGroup: React.FC<PipelineVersionRadioGroupProps> = ({
                           });
                         }}
                         isCreatePage
+                        appendTo={() => document.body}
                       />
                     </StackItem>
                     <StackItem>

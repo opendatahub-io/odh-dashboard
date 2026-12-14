@@ -1,0 +1,11 @@
+projectNamePrefix: cy-e2e-automl-split
+dspaSecretName: dashboard-dspa-secret
+secretName: ods-ci-ds-pipelines
+runName: automl-dataset-split
+runDescription: E2E coverage for single and separate training and validation files
+trainingDataFile: automl-test-data.csv
+validationDataFile: automl-validation-test-data.csv
+taskType: binary
+labelColumn: target
+topN: 1
+awsBucket: BUCKET_2

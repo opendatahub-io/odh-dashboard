@@ -247,3 +247,24 @@ export type ModelOverviewItem = {
 };
 
 export const SYSTEM_AUTHENTICATED_GROUP = 'system:authenticated';
+
+/** Registered metadata kept searchable when a model ref supplies its own label. */
+export type GroupModelRefAliases = {
+  searchAliases?: string[];
+};
+
+/** Subscription as shown in a group row; carries model refs for model/project filtering. */
+export type GroupOverviewSubscription = ModelOverviewSubscription & {
+  modelRefs: Array<ModelSubscriptionRef & GroupModelRefAliases>;
+};
+
+/** Authorization policy as shown in a group row; carries model refs for model/project filtering. */
+export type GroupOverviewPolicy = ModelOverviewPolicy & {
+  modelRefs: Array<ModelRef & GroupModelRefAliases>;
+};
+
+export type GroupOverviewItem = {
+  name: string;
+  subscriptions: GroupOverviewSubscription[];
+  authPolicies: GroupOverviewPolicy[];
+};

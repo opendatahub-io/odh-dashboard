@@ -371,7 +371,7 @@ var _ = Describe("APIKeysHandlers", Ordered, func() {
 			Expect(rs.StatusCode).To(Equal(http.StatusBadRequest))
 			Expect(actual.Error.Message).To(ContainSubstring("subscription is required"))
 		})
-		It("returns 400 with the upstream message when expiration exceeds the maximum", func() {
+		It("returns 503 with the upstream message when MaaS rejects with a server error", func() {
 			identity := &kubernetes.RequestIdentity{UserID: "user@example.com"}
 			actual, rs, err := setupApiTest[HTTPError](
 				http.MethodPost,
@@ -383,7 +383,7 @@ var _ = Describe("APIKeysHandlers", Ordered, func() {
 				identity,
 			)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(rs.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(rs.StatusCode).To(Equal(http.StatusServiceUnavailable))
 			Expect(actual.Error.Message).To(ContainSubstring("requested expiration (8760h0m0s) exceeds maximum allowed (90 days)"))
 		})
 	})

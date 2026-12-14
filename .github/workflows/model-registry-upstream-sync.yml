@@ -53,8 +53,16 @@ jobs:
           # Do not write GITHUB_TOKEN into .git/config before package-manager/upstream scripts run.
           persist-credentials: false
 
+      - name: Setup Python
+        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: '3.12'
+
+      - name: Install test dependencies
+        run: python -m pip install 'PyYAML==6.0.3'
+
       - name: Test sync failure handling
-        run: python3 -m unittest discover -s packages/app-config/scripts/tests -v
+        run: python -m unittest discover -s packages/app-config/scripts/tests -v
 
       - name: Configure git identity
         run: |
@@ -148,7 +156,7 @@ jobs:
           NEW_COMMIT=$(jq -r '.subtree.commit' "${{ env.PACKAGE_DIR }}/package.json")
           echo "new_commit=$NEW_COMMIT" >> "$GITHUB_OUTPUT"
 
-          if grep -q 'Conflict detected' "$RUNNER_TEMP/sync-output.txt" 2>/dev/null || \
+          if grep -Fxq 'SUBTREE_SYNC_OUTCOME=conflict' "$RUNNER_TEMP/sync-output.txt" 2>/dev/null || \
              [[ -n "$(git diff --name-only --diff-filter=U)" ]]; then
             echo "status=conflict" >> "$GITHUB_OUTPUT"
             echo "Sync hit conflicts."
@@ -340,6 +348,7 @@ jobs:
           fi
 
       - name: Fail job on sync failure
+        id: fail_on_sync_failure
         if: steps.outcome.outputs.status == 'failed'
         run: |
           echo "::error::Sync finished with status ${{ steps.outcome.outputs.status }}"
@@ -537,19 +546,21 @@ jobs:
           )
 
           IFS=',' read -ra ASSIGNEES <<< "${{ env.SYNC_PR_ASSIGNEES }}"
-          ASSIGNEE_ARGS=()
+          CREATE_ASSIGNEE_ARGS=()
+          EDIT_ASSIGNEE_ARGS=()
           for user in "${ASSIGNEES[@]}"; do
-            ASSIGNEE_ARGS+=(--add-assignee "$user")
+            CREATE_ASSIGNEE_ARGS+=(--assignee "$user")
+            EDIT_ASSIGNEE_ARGS+=(--add-assignee "$user")
           done
 
           EXISTING="${{ needs.sync.outputs.existing_pr }}"
           if [[ -n "$EXISTING" ]]; then
             PR_NUMBER="${EXISTING##*/}"
-            gh pr edit "$PR_NUMBER" --title "$TITLE" --body "$BODY" "${ASSIGNEE_ARGS[@]}"
+            gh pr edit "$PR_NUMBER" --title "$TITLE" --body "$BODY" "${EDIT_ASSIGNEE_ARGS[@]}"
             PR_URL="$EXISTING"
             echo "Updated existing PR: $PR_URL"
           else
-            PR_URL=$(gh pr create --base main --head "${{ env.SYNC_BRANCH }}" --title "$TITLE" --body "$BODY" "${ASSIGNEE_ARGS[@]}")
+            PR_URL=$(gh pr create --base main --head "${{ env.SYNC_BRANCH }}" --title "$TITLE" --body "$BODY" "${CREATE_ASSIGNEE_ARGS[@]}")
             echo "Created PR: $PR_URL"
           fi
 

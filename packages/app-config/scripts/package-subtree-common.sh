@@ -116,7 +116,13 @@ clean_exit() {
 # ── Working-tree check ───────────────────────────────────────────
 
 check_working_tree_clean() {
-  if [ -n "$(git status --porcelain)" ]; then
+  local dirty_paths
+  dirty_paths="$(git status --porcelain)"
+  if [ -n "$dirty_paths" ]; then
+    echo "Dirty paths:"
+    # Break Actions log-command sequences that can appear in filenames.
+    printf '%s\n' "$dirty_paths" | sed -e 's/::/: :/g' -e 's/##\[/# #[/g'
+    echo ""
     if ! git diff --cached --quiet; then
       error_msg "There are staged changes in the working tree"
       echo "You have staged changes that need to be committed."
@@ -484,6 +490,7 @@ handle_apply_conflict() {
   local commit_url="$7"
 
   error_msg "Conflict detected while applying commit $commit_count/$total_commits"
+  echo "SUBTREE_SYNC_OUTCOME=conflict"
   echo -e "   ${YELLOW}Commit message: $commit_msg${NC}"
   echo -e "   ${YELLOW}Upstream commit: $commit${NC}"
   echo ""

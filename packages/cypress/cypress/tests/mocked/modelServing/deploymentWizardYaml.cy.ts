@@ -41,7 +41,11 @@ const MODEL_NAME = 'test-yaml-model';
 
 /** The parts of the LLMInferenceService YAML that wizard fields read and write */
 type WizardYamlResource = {
-  metadata: { annotations?: Record<string, string>; labels?: Record<string, string> };
+  metadata: {
+    namespace?: string;
+    annotations?: Record<string, string>;
+    labels?: Record<string, string>;
+  };
   spec: {
     replicas?: unknown;
     router?: { gateway?: { refs?: { name: string; namespace: string }[] } };
@@ -822,6 +826,65 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
     modelServingWizard.findNextButton().click();
     modelServingWizard.findGatewaySelect().should('not.contain.text', 'other-gateway');
+  });
+
+  it('deploys YAML without an explicit namespace using the current project', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYamlResource((resource) => {
+      const metadata = { ...resource.metadata };
+      delete metadata.namespace;
+      return { ...resource, metadata };
+    }, `name: ${MODEL_NAME}`);
+
+    modelServingWizard.findDeployButton().click();
+    cy.wait('@createLLMInferenceService').then((interception) => {
+      expect(interception.request.body.metadata.namespace).to.equal('test-project');
+    });
+    modelServingWizard.findErrorMessageAlert().should('not.exist');
+  });
+
+  it('shows a deployment error when YAML uses a namespace outside the current project', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYamlResource(
+      (resource) => ({
+        ...resource,
+        metadata: { ...resource.metadata, namespace: 'test-project2' },
+      }),
+      'namespace: test-project2',
+    );
+
+    modelServingWizard.findDeployButton().click();
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'metadata.namespace must be test-project');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
+  });
+
+  it('shows a deployment error when no project is selected and YAML has no namespace', () => {
+    modelServingWizard.visit();
+    modelServingWizard.findPreconfigureStep().should('exist');
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.findStartFromScratchButton().click();
+    editor.waitForReady();
+    editor.setValue(`apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceService
+metadata:
+  name: ${MODEL_NAME}
+spec: {}
+`);
+    editor.shouldContainTextInModel(`name: ${MODEL_NAME}`);
+
+    modelServingWizard.findDeployButton().click();
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'metadata.namespace: Required when no project is selected');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
   });
 
   it('submits the YAML-edited values when the last change was in the YAML editor', () => {

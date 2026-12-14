@@ -1,4 +1,5 @@
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   ActionList,
@@ -23,6 +24,7 @@ import {
 } from '@odh-dashboard/autox-core/ui/components/primitive';
 import type { SecretSelection } from '@odh-dashboard/autox-core/ui/components/feature';
 import AutoragConfigure from '~/app/components/configure/AutoragConfigure';
+import AutoragConfigureProjectChangeGuard from '~/app/components/AutoragConfigureProjectChangeGuard';
 import AutoragHeader from '~/app/components/common/AutoragHeader/AutoragHeader';
 import AutoragCreate from '~/app/components/create/AutoragCreate';
 import InvalidProject from '~/app/components/empty-states/InvalidProject';
@@ -54,7 +56,7 @@ import {
 
 const configureSchema = createConfigureSchema();
 type ConfigureInitialValues = Partial<ConfigureSchema> & Record<string, unknown>;
-const createFields = ['display_name', 'description', 'maas_secret_name'] as const satisfies Array<
+const createFields = ['display_name', 'description'] as const satisfies Array<
   FieldPath<ConfigureSchema>
 >;
 
@@ -72,25 +74,41 @@ type AutoragConfigurePageProps = {
   initialValues?: ConfigureInitialValues;
   /** Pre-resolved S3 connection secret for reconfigure flows. */
   initialInputDataSecret?: SecretSelection;
-  initialMaaSSecret?: SecretSelection;
   initialDatabaseSecret?: SecretSelection;
   preserveInitialDatabaseSecret?: boolean;
+  /** Keeps reconfigure submission disabled while deferred connection lists are unresolved. */
+  deferredSecretsReady?: boolean;
+  /** Per-resource readiness for restored connection values during reconfigure. */
+  deferredSecretReadiness?: DeferredSecretReadiness;
+  /** Starts deferred reconfigure connection lookups when the configure step is entered. */
+  onConfigureStepChange?: (isConfigureStep: boolean) => void;
   /** When reconfiguring, the run ID of the source run (used for cancel navigation). */
   sourceRunId?: string;
   /** When reconfiguring, the display name of the source run (used in the page title and breadcrumb). */
   sourceRunName?: string;
 };
 
+export type DeferredSecretReadiness = {
+  storage: boolean;
+  maas: boolean;
+  database: boolean;
+};
+
 function AutoragConfigurePage({
   initialValues,
   initialInputDataSecret,
-  initialMaaSSecret,
   initialDatabaseSecret,
   preserveInitialDatabaseSecret,
+  deferredSecretsReady,
+  deferredSecretReadiness,
+  onConfigureStepChange,
   sourceRunId,
   sourceRunName,
 }: AutoragConfigurePageProps): React.JSX.Element {
   const trackEvent = useTrackEvent();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   const navigate = useNavigate();
   const notification = useNotification();
   const location = useLocation();
@@ -115,6 +133,13 @@ function AutoragConfigurePage({
   );
 
   const pipelineRunsMutation = useCreatePipelineRunMutation(namespace ?? '');
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // The actual baseline the form starts from — not just `initialValues`, which the reconfigure
   // loader may leave partially populated (e.g. a field it couldn't parse from the source run's
@@ -142,9 +167,13 @@ function AutoragConfigurePage({
     }
   }, [form, initialFormValues, initialValues, sourceRunId]);
 
-  const [displayName, description, maasSecretName] = useWatch({
+  const [displayName, description] = useWatch({
     control: form.control,
     name: createFields,
+  });
+  const [inputDataSecretName, maasSecretName, maasSubscription, databaseSecretName] = useWatch({
+    control: form.control,
+    name: ['input_data_secret_name', 'maas_secret_name', 'maas_subscription', 'db_secret_name'],
   });
 
   const [step, setStep] = useState<'create' | 'configure'>('create');
@@ -152,6 +181,36 @@ function AutoragConfigurePage({
   const [databaseSecret, setDatabaseSecret] = useState<SecretSelection | undefined>(
     initialDatabaseSecret,
   );
+  const readiness = deferredSecretReadiness ?? {
+    storage: deferredSecretsReady !== false,
+    maas: deferredSecretsReady !== false,
+    database: deferredSecretsReady !== false,
+  };
+  const storageSelectionChanged = inputDataSecretName !== initialFormValues.input_data_secret_name;
+  const maasSelectionChanged =
+    maasSecretName !== initialFormValues.maas_secret_name ||
+    maasSubscription !== initialFormValues.maas_subscription;
+  const databaseSelectionChanged = databaseSecretName !== initialFormValues.db_secret_name;
+  const deferredSecretsBlocked =
+    Boolean(sourceRunId) &&
+    ((!readiness.storage && !storageSelectionChanged) ||
+      (!readiness.maas && !maasSelectionChanged) ||
+      (!readiness.database && !databaseSelectionChanged));
+  useEffect(() => {
+    if (!sourceRunId || !initialDatabaseSecret) {
+      return;
+    }
+    setDatabaseSecret((current) => {
+      if (
+        !current ||
+        (current.name === initialDatabaseSecret.name &&
+          (current.uuid.startsWith('unavailable-') || initialDatabaseSecret.invalid))
+      ) {
+        return initialDatabaseSecret;
+      }
+      return current;
+    });
+  }, [initialDatabaseSecret, sourceRunId]);
   // Populated by the Knowledge/Evaluation/Vector-store selectors via RunTriggeredTrackingContext
   // when the user actually (re)selects a source/provider in this session — see the context's
   // doc comment for why this can't be safely derived from form data alone. Read at submit time
@@ -337,8 +396,9 @@ function AutoragConfigurePage({
 
   const handleBackToCreate = useCallback(() => {
     setMaaSModelsReady(false);
+    onConfigureStepChange?.(false);
     setStep('create');
-  }, []);
+  }, [onConfigureStepChange]);
 
   const createActions = (
     <>
@@ -349,8 +409,7 @@ function AutoragConfigurePage({
           variant="primary"
           isDisabled={
             !configureSchema.base.shape.display_name.safeParse(displayName).success ||
-            !configureSchema.base.shape.description.safeParse(description).success ||
-            !configureSchema.base.shape.maas_secret_name.safeParse(maasSecretName).success
+            !configureSchema.base.shape.description.safeParse(description).success
           }
         >
           Next
@@ -371,7 +430,13 @@ function AutoragConfigurePage({
           data-testid="autorag-create-run-button"
           type="submit"
           variant="primary"
-          isDisabled={!form.formState.isValid || form.formState.isSubmitting || !maasModelsReady}
+          isDisabled={
+            !form.formState.isValid ||
+            form.formState.isSubmitting ||
+            !maasModelsReady ||
+            Boolean(databaseSecret?.invalid) ||
+            deferredSecretsBlocked
+          }
           isLoading={form.formState.isSubmitting}
           spinnerAriaValueText="Submitting"
         >
@@ -472,6 +537,9 @@ function AutoragConfigurePage({
       loaded={namespacesLoaded}
     >
       <FormProvider {...form}>
+        {unifiedProjectSelectorEnabled && form.formState.isDirty && (
+          <AutoragConfigureProjectChangeGuard />
+        )}
         <RunTriggeredTrackingContext.Provider value={runTriggeredTrackingContextValue}>
           <Stack
             component="form"
@@ -487,6 +555,7 @@ function AutoragConfigurePage({
                   hasDescription: !!description,
                   success: true,
                 });
+                onConfigureStepChange?.(true);
                 setStep('configure');
                 return;
               }
@@ -539,9 +608,12 @@ function AutoragConfigurePage({
                         success: true,
                       });
                     }
-                    navigate(`${autoragResultsPathname}/${namespace}/${pipelineRun.run_id}`, {
-                      state: { entrySource: 'direct' },
-                    });
+                    // A project switch unmounts this form; a late response must not restore it.
+                    if (mounted.current) {
+                      navigate(`${autoragResultsPathname}/${namespace}/${pipelineRun.run_id}`, {
+                        state: { entrySource: 'direct' },
+                      });
+                    }
                   } catch (error) {
                     fireAutoragRunTriggered(trackEvent, {
                       ...runTrackingProperties,
@@ -557,6 +629,9 @@ function AutoragConfigurePage({
                         success: false,
                         error: AUTORAG_FAILURE_CATEGORY,
                       });
+                    }
+                    if (!mounted.current) {
+                      return;
                     }
                     catchUIError(error, () =>
                       notification.error(
@@ -582,7 +657,7 @@ function AutoragConfigurePage({
                 hasBodyWrapper={false}
               >
                 {step === 'create' ? (
-                  <AutoragCreate initialMaaSSecret={initialMaaSSecret} />
+                  <AutoragCreate />
                 ) : (
                   <AutoragConfigure
                     initialValues={initialValues}

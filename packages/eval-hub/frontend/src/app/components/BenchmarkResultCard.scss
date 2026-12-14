@@ -15,6 +15,27 @@
   }
 }
 
+.evalhub-benchmark-result-card__name {
+  display: block;
+  font-size: var(--pf-t--global--font--size--lg);
+  font-weight: var(--pf-t--global--font--weight--heading--default);
+}
+
 .evalhub-benchmark-result-card__subtitle {
+  display: block;
+  margin-block-start: var(--pf-t--global--spacer--xs);
   color: var(--pf-t--global--text--color--subtle);
+  font-weight: var(--pf-t--global--font--weight--body--default);
+  overflow-wrap: anywhere;
+}
+
+.evalhub-benchmark-result-card__score {
+  font-size: var(--pf-t--global--font--size--xl);
+  font-weight: var(--pf-t--global--font--weight--heading--bold);
+}
+
+.evalhub-benchmark-result-card__threshold {
+  color: var(--pf-t--global--text--color--subtle);
+  font-size: var(--pf-t--global--font--size--body--default);
+  font-weight: var(--pf-t--global--font--weight--body--default);
 }

@@ -1,6 +1,5 @@
 import React from 'react';
 import { Collection } from '~/app/types';
-import { COLLECTION_FETCH_LIMIT } from '~/app/utilities/const';
 import { useCollectionsContext } from '~/app/context/CollectionsContext';
 import { BenchmarkSortOption } from '~/app/pages/const';
 import { getCollectionCategoryValues } from '~/app/components/benchmarkUtils';
@@ -36,12 +35,10 @@ export const useCollections = (namespace: string): UseCollectionsResult => {
   const [categoryFilter, setCategoryFilterState] = React.useState<string[]>([]);
   const [sortOption, setSortOptionState] = React.useState(BenchmarkSortOption.DEFAULT);
 
-  // True when the API returned more items than our fetch limit, meaning some
+  // True when the fetch-all aggregate hit the BFF item cap, meaning some
   // collections are not visible. The user should be informed so they can
   // contact an admin or refine their search via the server-side API directly.
-  const isTruncated = Boolean(
-    response.total_count && response.total_count > COLLECTION_FETCH_LIMIT,
-  );
+  const isTruncated = Boolean(response.truncated);
 
   // Derive available categories from the full unfiltered list.
   const availableCategories = React.useMemo(

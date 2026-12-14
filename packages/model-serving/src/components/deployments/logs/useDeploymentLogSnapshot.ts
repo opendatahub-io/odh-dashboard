@@ -2,6 +2,7 @@ import React from 'react';
 import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import { checkAccess } from '@odh-dashboard/k8s-core/api/accessReview';
 import { fetchPodLogSnapshot, PodLogHttpError } from '@odh-dashboard/k8s-core/api/podLogs';
+import { POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 
 export type PodLogTarget = {
   podUid: string;
@@ -25,7 +26,13 @@ export enum PodLogSnapshotStatus {
 
 type AccessState = 'allowed' | PodLogSnapshotStatus.DENIED | PodLogSnapshotStatus.ACCESS_ERROR;
 type SnapshotResult =
-  | { status: PodLogSnapshotStatus.READY; text: string; refreshing: boolean }
+  | {
+      status: PodLogSnapshotStatus.READY;
+      text: string;
+      refreshing: boolean;
+      lastRefreshedAt: number;
+      hasNewOutput: boolean;
+    }
   | {
       status:
         | PodLogSnapshotStatus.DENIED
@@ -83,6 +90,7 @@ export const useDeploymentLogSnapshot = (
 ): { state: PodLogSnapshotState; refresh: () => void } => {
   const [access, setAccess] = React.useState<{ namespace: string; result: AccessState }>();
   const [revision, setRevision] = React.useState(0);
+  const probeController = React.useRef<AbortController>();
   const [snapshot, setSnapshot] = React.useState<{
     key: string;
     revision: number;
@@ -149,11 +157,84 @@ export const useDeploymentLogSnapshot = (
       previous,
       signal: controller.signal,
     }).then(
-      (text) => update({ status: PodLogSnapshotStatus.READY, text, refreshing: false }),
+      (text) =>
+        update({
+          status: PodLogSnapshotStatus.READY,
+          text,
+          refreshing: false,
+          lastRefreshedAt: Date.now(),
+          hasNewOutput: false,
+        }),
       (error: unknown) => update(classifyFailure(error, previous)),
     );
     return () => controller.abort();
   }, [namespace, podUid, podName, containerName, previous, permission, revision, key]);
+
+  React.useEffect(() => {
+    if (
+      permission !== 'allowed' ||
+      !namespace ||
+      !podUid ||
+      !podName ||
+      !containerName ||
+      previous !== false ||
+      latest?.revision !== revision ||
+      latest.result.status !== PodLogSnapshotStatus.READY
+    ) {
+      return undefined;
+    }
+    const appliedText = latest.result.text;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      timer = setTimeout(() => {
+        const controller = new AbortController();
+        probeController.current = controller;
+        fetchPodLogSnapshot({
+          namespace,
+          podName,
+          containerName,
+          previous: false,
+          signal: controller.signal,
+        }).then(
+          (text) => {
+            if (!active || controller.signal.aborted) return;
+            setSnapshot((current) => {
+              if (
+                current?.key !== key ||
+                current.revision !== revision ||
+                current.result.status !== PodLogSnapshotStatus.READY
+              )
+                return current;
+              return {
+                ...current,
+                result: { ...current.result, hasNewOutput: Boolean(text) && text !== appliedText },
+              };
+            });
+          },
+          (error: unknown) => {
+            if (!active || controller.signal.aborted) return;
+            const failure = classifyFailure(error, false);
+            if (
+              failure.status === PodLogSnapshotStatus.DENIED ||
+              failure.status === PodLogSnapshotStatus.UNAVAILABLE
+            ) {
+              setSnapshot({ key, revision, result: failure });
+            } else {
+              schedule();
+            }
+          },
+        );
+      }, POLL_INTERVAL);
+    };
+    schedule();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      probeController.current?.abort();
+      probeController.current = undefined;
+    };
+  }, [namespace, podUid, podName, containerName, previous, permission, revision, key, latest]);
 
   let state: PodLogSnapshotState;
   if (!namespace) {
@@ -172,10 +253,11 @@ export const useDeploymentLogSnapshot = (
 
   return {
     state,
-    refresh: () => {
+    refresh: React.useCallback(() => {
       if (latest?.revision === revision && latest.result.status !== PodLogSnapshotStatus.DENIED) {
+        probeController.current?.abort();
         setRevision((value) => (value === revision ? value + 1 : value));
       }
-    },
+    }, [latest, revision]),
   };
 };

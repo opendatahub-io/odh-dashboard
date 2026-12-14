@@ -118,6 +118,8 @@ export type Deployment<
   /** Model-scoped Pods and watch state, independent of the subset used for status. */
   podDiscovery?: {
     pods: readonly PodKind[];
+    /** Optional platform-provided role descriptions for the Pod selector, keyed by UID. */
+    rolesByUid?: Readonly<Record<string, string | undefined>>;
     loaded: boolean;
     error?: Error;
   };

@@ -2,7 +2,7 @@
   {
     "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortal.cy.ts",
     "owner": "quality-e2e-testing-reviewers",
-    "reason": "Requires MaaS Portal Keycloak users, organization, and group claims that standard Cypress CI does not provision; run explicitly with ENABLE_MAAS_PORTAL_E2E."
+    "reason": "The spec temporarily changes the default MaaS tenant OIDC issuer and creates Keycloak and model resources; run only on a dedicated E2E cluster until the full flow is verified."
   },
   {
     "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts",

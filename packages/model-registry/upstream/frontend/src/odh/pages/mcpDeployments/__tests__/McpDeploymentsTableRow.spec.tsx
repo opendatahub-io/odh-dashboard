@@ -106,17 +106,17 @@ describe('McpDeploymentsTableRow', () => {
     );
   });
 
-  it('should render Available status label when Ready condition is True', () => {
+  it('should render Available status label for a running server', () => {
     renderRow(createMockDeployment({ conditions: createReadyConditions() }));
     expect(screen.getByTestId('mcp-deployment-status-label')).toHaveTextContent('Available');
   });
 
-  it('should render Initializing status label when Ready is False with Initializing reason', () => {
+  it('should render Initializing status label for a starting server', () => {
     renderRow(createMockDeployment({ conditions: createInitializingConditions() }));
     expect(screen.getByTestId('mcp-deployment-status-label')).toHaveTextContent('Initializing');
   });
 
-  it('should render Unavailable status label when Ready is False with DeploymentUnavailable reason', () => {
+  it('should render Unavailable status label for a crash looping server', () => {
     renderRow(createMockDeployment({ conditions: createFailedConditions() }));
     expect(screen.getByTestId('mcp-deployment-status-label')).toHaveTextContent('Unavailable');
   });
@@ -139,7 +139,13 @@ describe('McpDeploymentsTableRow', () => {
   });
 
   it('should render dash when deployment is not ready', () => {
-    renderRow(createMockDeployment({ conditions: createFailedConditions() }));
+    renderRow(
+      createMockDeployment({
+        conditions: createFailedConditions(),
+        address: { url: 'kubernetes-test:8080' },
+      }),
+    );
     expect(screen.getByTestId('mcp-deployment-service-unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('mcp-deployment-service-view')).not.toBeInTheDocument();
   });
 });

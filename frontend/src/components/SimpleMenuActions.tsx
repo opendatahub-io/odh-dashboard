@@ -28,6 +28,8 @@ type SimpleDropdownProps = {
   toggleLabel?: string;
   toggleProps?: Partial<MenuToggleProps>;
   variant?: React.ComponentProps<typeof MenuToggle>['variant'];
+  /** Menu mount target; portal outside overflow containers to avoid clipping. */
+  menuAppendTo?: 'inline' | HTMLElement | (() => HTMLElement);
 } & Omit<
   React.ComponentProps<typeof Dropdown>,
   'isOpen' | 'isPlain' | 'popperProps' | 'toggle' | 'onChange'
@@ -39,6 +41,7 @@ const SimpleMenuActions: React.FC<SimpleDropdownProps> = ({
   toggleLabel,
   toggleProps,
   variant,
+  menuAppendTo = 'inline',
   ...props
 }) => {
   const [open, setOpen] = React.useState(false);
@@ -62,7 +65,7 @@ const SimpleMenuActions: React.FC<SimpleDropdownProps> = ({
         </MenuToggle>
       )}
       popperProps={
-        !toggleLabel ? { position: 'right', appendTo: 'inline' } : { appendTo: 'inline' }
+        !toggleLabel ? { position: 'right', appendTo: menuAppendTo } : { appendTo: menuAppendTo }
       }
     >
       <DropdownList>

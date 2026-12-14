@@ -33,10 +33,16 @@ import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { Link, useLocation } from 'react-router-dom';
 import TruncatedText from '@odh-dashboard/ui-core/components/TruncatedText';
 import UnauthorizedError from '@odh-dashboard/ui-core/components/UnauthorizedError';
-import { createConnection, isConnectionAccessForbidden, verifyConnection } from '~/app/api/dch';
+import {
+  createConnection,
+  isConnectionAccessForbidden,
+  updateConnection,
+  verifyConnection,
+} from '~/app/api/dch';
 import ConnectionDeleteModal from '~/app/components/ConnectionDeleteModal';
 import CreateConnectionButton from '~/app/components/CreateConnectionButton';
 import CreateConnectionWizard from '~/app/components/CreateConnectionWizard';
+import EditConnectionWizard from '~/app/components/EditConnectionWizard';
 import { ConnectionTypeLabel } from '~/app/components/ConnectionType';
 import { useConnections } from '~/app/hooks/useConnections';
 import type { Connection } from '~/app/types';
@@ -49,6 +55,7 @@ import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import { getConnectionAccessTooltip } from '~/app/utilities/connectionAccess';
 import {
   hasVerificationOutcome,
+  isVerificationStale,
   isValidTimestamp,
   statusVariant,
 } from '~/app/utilities/connectionStatus';
@@ -80,7 +87,29 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
   );
   const connectionTypesAccess = useConnectionAccess(namespace, 'get', 'data-connection-types');
   const { isAllowed: canReadTypes, loaded: typesAccessLoaded } = connectionTypesAccess;
+  const { isAllowed: canUpdateConnection, loaded: updateAccessLoaded } = useConnectionAccess(
+    namespace,
+    'update',
+  );
+  const { isAllowed: canReadSecrets, loaded: secretsAccessLoaded } = useConnectionAccess(
+    namespace,
+    'get',
+    'secrets',
+  );
+  const { isAllowed: canUpdateSecrets, loaded: updateSecretsAccessLoaded } = useConnectionAccess(
+    namespace,
+    'update',
+    'secrets',
+  );
   const isVerifyAccessDisabled = !canVerifyConnection || !verifyAccessLoaded;
+  const isEditAccessLoaded =
+    updateAccessLoaded && secretsAccessLoaded && updateSecretsAccessLoaded && typesAccessLoaded;
+  const isEditAccessDisabled =
+    !isEditAccessLoaded ||
+    !canUpdateConnection ||
+    !canReadSecrets ||
+    !canUpdateSecrets ||
+    !canReadTypes;
   const [connections, loaded, error, refresh] = useConnections(namespace, isActive, {
     resolveConnectionTypes: typesAccessLoaded && canReadTypes,
     enabled: typesAccessLoaded,
@@ -93,11 +122,19 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
   const [verificationErrors, setVerificationErrors] = React.useState<Map<string, Error>>(new Map());
   const [verificationResponses, setVerificationResponses] = React.useState<Set<string>>(new Set());
   const verifyingIdsRef = React.useRef<Set<string>>(new Set());
-  const [verificationBaselines, setVerificationBaselines] = React.useState<
-    Map<string, string | undefined>
-  >(new Map());
   const [deleteTarget, setDeleteTarget] = React.useState<Connection>();
+  const [editTarget, setEditTarget] = React.useState<Connection>();
   const [isCreateModalOpen, setIsCreateModalOpen] = React.useState(false);
+  // Pass the latest connection for the edit target so the wizard sees upstream
+  // changes (e.g. a rename committed by a failed save) after a refresh. The
+  // wizard keeps its own session baseline separately.
+  const editConnection = React.useMemo(
+    () =>
+      editTarget
+        ? (connections.find((item) => item.metadata.id === editTarget.metadata.id) ?? editTarget)
+        : undefined,
+    [connections, editTarget],
+  );
   const nameFilterTrackingTimerRef = React.useRef<number>();
   const [sortColumn, setSortColumn] = React.useState<'name' | 'type' | 'status'>('name');
   const [sortDirection, setSortDirection] = React.useState<'asc' | 'desc'>('asc');
@@ -144,16 +181,14 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
   React.useEffect(() => {
     if (previousConnections.current !== connections) {
       previousConnections.current = connections;
+      // Clear "verifying" only once the verify request has settled and recorded a
+      // response. A refreshed status timestamp alone must not release the guard,
+      // or Edit could become enabled while verifyConnection is still running.
       setVerifying((current) => {
         const next = new Set(current);
         let changed = false;
         current.forEach((id) => {
-          const connection = connections.find((item) => item.metadata.id === id);
-          const baseline = verificationBaselines.get(id);
-          if (
-            verificationResponses.has(id) ||
-            (connection?.status.updated_at && connection.status.updated_at !== baseline)
-          ) {
+          if (verificationResponses.has(id)) {
             next.delete(id);
             verifyingIdsRef.current.delete(id);
             changed = true;
@@ -162,7 +197,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
         return changed ? next : current;
       });
     }
-  }, [connections, verificationBaselines, verificationResponses]);
+  }, [connections, verificationResponses]);
 
   if (!namespace) {
     return null;
@@ -273,8 +308,6 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
       return;
     }
     verifyingIdsRef.current.add(id);
-    const connection = connections.find((item) => item.metadata.id === id);
-    setVerificationBaselines((current) => new Map(current).set(id, connection?.status.updated_at));
     setVerificationErrors((current) => {
       const next = new Map(current);
       next.delete(id);
@@ -301,11 +334,6 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
       refresh();
       setVerifying((current) => {
         const next = new Set(current);
-        next.delete(id);
-        return next;
-      });
-      setVerificationBaselines((current) => {
-        const next = new Map(current);
         next.delete(id);
         return next;
       });
@@ -493,6 +521,8 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
               sorted.map((connection) => {
                 const connectionTypeId = connection.resource.data_connection_type_id;
                 const connectionType = getType(connectionTypeId);
+                const isVerifyingConnection = verifying.has(connection.metadata.id);
+                const isEditDisabledForConnection = isEditAccessDisabled || isVerifyingConnection;
 
                 return (
                   <Tr key={connection.metadata.id}>
@@ -529,7 +559,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                     </Td>
                     <Td dataLabel="Type">
                       {connectionType?.resource.name ?? connectionTypeId}
-                      {connectionType && connectionType?.status?.flight_ready && (
+                      {connectionType?.status?.flight_ready && (
                         <ConnectionTypeLabel
                           className="pf-v6-u-ml-sm"
                           connectionType={connectionType}
@@ -546,7 +576,8 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                           Verifying
                         </Label>
                       ) : isValidTimestamp(connection.status.updated_at) &&
-                        hasVerificationOutcome(connection) ? (
+                        hasVerificationOutcome(connection) &&
+                        !isVerificationStale(connection) ? (
                         <>
                           <Label variant="outline" status={statusVariant[connection.status.state]}>
                             {connection.status.state === 'ready' ? 'Verified' : 'Failed'}
@@ -612,6 +643,38 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                           >
                             Verify connection
                           </DropdownItem>
+                          <DropdownItem
+                            isAriaDisabled={isEditDisabledForConnection}
+                            tooltipProps={
+                              isEditDisabledForConnection
+                                ? {
+                                    content: isVerifyingConnection
+                                      ? 'Wait for verification to finish before editing.'
+                                      : !isEditAccessLoaded
+                                        ? 'Checking access...'
+                                        : !canUpdateConnection
+                                          ? getConnectionAccessTooltip('update')
+                                          : !canReadSecrets
+                                            ? getConnectionAccessTooltip('get', 'secrets')
+                                            : !canUpdateSecrets
+                                              ? getConnectionAccessTooltip('update', 'secrets')
+                                              : getConnectionAccessTooltip(
+                                                  'get',
+                                                  'data-connection-types',
+                                                ),
+                                  }
+                                : undefined
+                            }
+                            onClick={() => {
+                              if (isEditDisabledForConnection) {
+                                return;
+                              }
+                              setActionsFor(undefined);
+                              setEditTarget(connection);
+                            }}
+                          >
+                            Edit
+                          </DropdownItem>
                           <Divider />
                           <DropdownItem
                             isAriaDisabled={!canDeleteConnection || !deleteAccessLoaded}
@@ -661,6 +724,20 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
           onSuccess={refresh}
         />
       )}
+      <EditConnectionWizard
+        isOpen={Boolean(editTarget)}
+        namespace={namespace}
+        connection={editConnection}
+        onClose={() => setEditTarget(undefined)}
+        onUpdate={async (data, selectedNamespace, connectionId) => {
+          try {
+            return await updateConnection('')({}, selectedNamespace, connectionId, data);
+          } finally {
+            // A failed update can still have partially persisted upstream state.
+            refresh();
+          }
+        }}
+      />
       <CreateConnectionWizard
         isOpen={isCreateModalOpen}
         namespace={namespace}

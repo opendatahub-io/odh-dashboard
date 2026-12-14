@@ -1,4 +1,4 @@
-import type { ConnectionType } from '~/types/connection-type';
+import type { ConnectionType } from './connection-type';
 
 export type Connection<CT extends ConnectionType = ConnectionType> = {
   metadata: {

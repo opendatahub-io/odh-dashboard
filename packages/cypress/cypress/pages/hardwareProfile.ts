@@ -303,6 +303,52 @@ class TolerationRow extends TableRow {
 class ManageHardwareProfile {
   k8sNameDescription = new K8sNameDescriptionField('hardware-profile-name-desc');
 
+  findScrollContainer() {
+    return cy.findByTestId('applications-page-scroll-content');
+  }
+
+  private positionToggleNearScrollBoundary(toggle: Cypress.Chainable<JQuery<HTMLElement>>): void {
+    this.findScrollContainer().then(($scroll) => {
+      toggle.then(($toggle) => {
+        const scroll = $scroll[0];
+        scroll.scrollTop = 0;
+        const regionBottom = scroll.getBoundingClientRect().bottom;
+        const toggleBottomAtTop = $toggle[0].getBoundingClientRect().bottom;
+        scroll.scrollTop = Math.max(0, toggleBottomAtTop - (regionBottom - 40));
+      });
+    });
+  }
+
+  shouldBeOutsideScrollContainer(element: Cypress.Chainable<JQuery<HTMLElement>>) {
+    element.should(($element) => {
+      expect(
+        $element.closest('[data-testid="applications-page-scroll-content"]'),
+        'menu is portaled outside the hardware profile form scroll region',
+      ).to.have.length(0);
+    });
+    return this;
+  }
+
+  findSelectWorkloadsRadio() {
+    return cy.get('#limited-features');
+  }
+
+  findWorkloadVisibilitySelect() {
+    return cy.findByTestId('workload-visibility-select');
+  }
+
+  findWorkloadVisibilityOption(name: string) {
+    return cy.findByTestId(`select-multi-typeahead-${name.replace(/[^a-zA-Z0-9]+/g, '-')}`);
+  }
+
+  positionWorkloadVisibilitySelectNearScrollBoundary(): void {
+    this.positionToggleNearScrollBoundary(this.findWorkloadVisibilitySelect());
+  }
+
+  positionWorkloadPrioritySelectNearScrollBoundary(): void {
+    this.positionToggleNearScrollBoundary(this.findWorkloadPrioritySelect());
+  }
+
   findDescriptionTextBox() {
     return cy.findByTestId('hardware-profile-name-desc-description');
   }

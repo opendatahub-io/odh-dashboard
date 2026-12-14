@@ -81,9 +81,9 @@ describe('useCollectionsQuery', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
+    // No limit: fetch-all mode, where the BFF aggregates every upstream page.
     expect(mockGetCollections).toHaveBeenCalledWith('', {
       namespace: 'test-ns',
-      limit: 200,
       scope: 'system',
       sortBy: 'curation_order',
     });
@@ -117,7 +117,7 @@ describe('useCollectionsQuery', () => {
 
     const { result } = renderHook(
       () =>
-        useCollectionsQuery('test-ns', 'system', 200, undefined, {
+        useCollectionsQuery('test-ns', 'system', undefined, undefined, {
           domains: ['agent_tools'],
           industries: ['healthcare'],
           evaluationTargets: ['agent'],
@@ -129,7 +129,6 @@ describe('useCollectionsQuery', () => {
 
     expect(mockGetCollections).toHaveBeenCalledWith('', {
       namespace: 'test-ns',
-      limit: 200,
       scope: 'system',
       sortBy: 'curation_order',
       domains: ['agent_tools'],

@@ -18,6 +18,14 @@ recreating them. It also repairs a drifted Service port list before apply when
 an associative-list key changes, preserving an allocated `nodePort`; resources
 annotated `opendatahub.io/managed: "false"` are not changed.
 
+On OpenShift, setting `opendatahub.io/managed: "true"` on the live core
+Dashboard Deployment (`odh-dashboard` or `rhods-dashboard`) restores its
+rendered resource requests, limits, and replica count. Before applying the
+manifest, the operator clears overrides for fields the manifest omits, such as
+an added CPU limit. The repair uses the observed Deployment resource version,
+so reconciliation retries if a concurrent edit changes the Deployment. With
+the annotation unset, the operator preserves resource and replica overrides.
+
 The cluster-scoped CR can own resources in more than one namespace. On CR
 deletion, or soft removal when a retained MaaS Portal no longer needs them, the
 controller explicitly removes labeled observability resources across namespaces,
@@ -32,8 +40,15 @@ hash-triggered rollout as built-in modules. See [Community Plugin
 Registration](community-plugin-registration.md) for its schema and ownership.
 
 `dashboard-operator-config` is optional. Its `reconcileInterval` duration
-defaults to `0` (no periodic requeue); a missing or malformed ConfigMap does
-not block reconciliation.
+enables periodic requeue when set. Durations are clamped to 5s–1h, and
+malformed values use 5m. Inspect the ConfigMap events for
+`InvalidReconcileInterval` to see the effective duration. Omitting the key
+disables this optional requeue.
+
+The operator validates configured related-image references at startup. An invalid
+reference prevents startup and identifies the environment variable in the error.
+Tag-based references remain supported and appear in a startup diagnostic.
+Digest-pinned images can use any registry, including a disconnected mirror.
 
 ## TLS And Webhooks
 

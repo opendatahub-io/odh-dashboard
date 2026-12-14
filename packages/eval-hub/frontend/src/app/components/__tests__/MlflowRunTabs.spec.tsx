@@ -1,6 +1,6 @@
 /* eslint-disable camelcase */
 import * as React from 'react';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { loadRemote } from '@module-federation/runtime';
 import { setupTrackingTest } from '~/__tests__/unit/testUtils/setupTrackingTest';
 import MlflowRunTabs from '~/app/components/MlflowRunTabs';
@@ -69,7 +69,95 @@ describe('MlflowRunTabs', () => {
     render(<MlflowRunTabs {...defaultProps} />);
 
     await waitFor(() => expect(screen.getByTestId('remote-run-tabs')).toBeInTheDocument());
-    expect(RemoteComponent).toHaveBeenCalledWith(defaultProps, expect.anything());
+    expect(RemoteComponent).toHaveBeenCalledWith(
+      expect.objectContaining(defaultProps),
+      expect.anything(),
+    );
+  });
+
+  it('should keep the current run in place until the next run is ready', async () => {
+    const mockRemoteMount = jest.fn();
+    const mockRemoteUnmount = jest.fn();
+    const StatefulRemote = ({
+      runUuid,
+      onTabChange,
+    }: {
+      runUuid: string;
+      onTabChange?: (tabName: string) => void;
+    }) => {
+      const [initialRunUuid] = React.useState(runUuid);
+      React.useEffect(() => {
+        mockRemoteMount();
+        return () => mockRemoteUnmount();
+      }, []);
+      return (
+        <div data-testid="remote-run-tabs">
+          {initialRunUuid}
+          <button onClick={() => onTabChange?.('overview')}>Ready</button>
+        </div>
+      );
+    };
+    mockLoadRemote.mockResolvedValue({ default: StatefulRemote });
+
+    const { rerender } = render(<MlflowRunTabs {...defaultProps} />);
+    await waitFor(() =>
+      expect(screen.getByTestId('mlflow-run-tabs-active')).toHaveTextContent('run-1'),
+    );
+
+    const nextProps = { ...defaultProps, runUuid: 'run-2' };
+    rerender(<MlflowRunTabs {...nextProps} />);
+
+    expect(screen.getByTestId('mlflow-run-tabs-active')).toHaveTextContent('run-1');
+    const pending = screen.getByTestId('mlflow-run-tabs-pending');
+    expect(pending).toHaveTextContent('run-2');
+    expect(pending).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByTestId('mlflow-run-tabs-active').parentElement).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    expect(screen.queryByTestId('mlflow-run-tabs-loading')).not.toBeInTheDocument();
+    expect(mockRemoteMount).toHaveBeenCalledTimes(2);
+    expect(mockRemoteUnmount).not.toHaveBeenCalled();
+
+    fireEvent.click(within(pending).getByRole('button', { name: 'Ready', hidden: true }));
+
+    expect(screen.getByTestId('mlflow-run-tabs-active')).toHaveTextContent('run-2');
+    expect(screen.queryByTestId('mlflow-run-tabs-pending')).not.toBeInTheDocument();
+    expect(mockRemoteMount).toHaveBeenCalledTimes(2);
+    expect(mockRemoteUnmount).toHaveBeenCalledTimes(1);
+    expect(mockLoadRemote).toHaveBeenCalledTimes(1);
+  });
+
+  it('should ignore a stale ready callback after a newer run is selected', async () => {
+    const readyCallbacks = new Map<string, () => void>();
+    const StatefulRemote = ({
+      runUuid,
+      onTabChange,
+    }: {
+      runUuid: string;
+      onTabChange?: (tabName: string) => void;
+    }) => {
+      readyCallbacks.set(runUuid, () => onTabChange?.('overview'));
+      return <div>{runUuid}</div>;
+    };
+    mockLoadRemote.mockResolvedValue({ default: StatefulRemote });
+
+    const { rerender } = render(<MlflowRunTabs {...defaultProps} />);
+    await waitFor(() =>
+      expect(screen.getByTestId('mlflow-run-tabs-active')).toHaveTextContent('run-1'),
+    );
+
+    rerender(<MlflowRunTabs {...defaultProps} runUuid="run-2" />);
+    rerender(<MlflowRunTabs {...defaultProps} runUuid="run-3" />);
+
+    act(() => readyCallbacks.get('run-2')?.());
+    expect(screen.getByTestId('mlflow-run-tabs-active')).toHaveTextContent('run-1');
+    expect(screen.getByTestId('mlflow-run-tabs-pending')).toHaveTextContent('run-3');
+
+    act(() => readyCallbacks.get('run-3')?.());
+    expect(screen.getByTestId('mlflow-run-tabs-active')).toHaveTextContent('run-3');
+    expect(screen.queryByTestId('mlflow-run-tabs-pending')).not.toBeInTheDocument();
+    expect(mockLoadRemote).toHaveBeenCalledTimes(1);
   });
 
   it('should render nothing when the remote resolves without a component', async () => {

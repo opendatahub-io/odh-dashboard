@@ -2,6 +2,8 @@ import '@testing-library/jest-dom';
 import * as React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import type { McpDeploySpec, McpServer } from '~/app/types/mcpCatalogTypes';
 import {
   mockMcpDeploySpec,
@@ -23,7 +25,6 @@ import McpRegisterModal from '~/odh/components/McpRegisterModal';
 
 type StubCodeEditorProps = { code: string; onCodeChange: (value: string) => void };
 type StubProjectSelectorProps = { onSelection: (namespace: string) => void };
-
 jest.mock('@patternfly/react-code-editor', () => ({
   CodeEditor: ({ code, onCodeChange }: StubCodeEditorProps) => (
     <textarea
@@ -90,6 +91,13 @@ jest.mock(
 jest.mock('@odh-dashboard/ui-core', () => ({
   useThemeContext: () => ({ theme: 'light' }),
 }));
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
+}));
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn(),
+}));
 
 const mockNotificationSuccess = jest.fn();
 const mockNotificationWarning = jest.fn();
@@ -116,6 +124,8 @@ const mockRegisterMcpServer = jest.mocked(registerMcpServer);
 
 jest.mock('~/app/hooks/useMcpServerCatalog');
 const mockUseMcpServerToolList = jest.mocked(useMcpServerToolList);
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 const mockServerWithSourceId = (sourceId: string) =>
   mockMcpServer({
@@ -133,6 +143,7 @@ const renderModal = (
       server={server}
       registriesNamespace="test-namespace"
       deploySpec={deploySpec}
+      workspace="test-project"
       onClose={onClose}
     />,
   );
@@ -156,6 +167,15 @@ describe('McpRegisterModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseMcpServerToolList.mockReturnValue([mockMcpToolList(), true, undefined, jest.fn()]);
+    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: null,
+      projects: [],
+      selectProject: jest.fn(),
+      status: 'provider-absent',
+    });
   });
 
   it('should prefill server.json from the server prop', () => {
@@ -229,7 +249,7 @@ describe('McpRegisterModal', () => {
     expect(screen.getByTestId('stub-tag-0')).toHaveTextContent('=');
   });
 
-  it('should keep Register disabled until a namespace is selected, and enable it once one is', async () => {
+  it('should keep Register disabled until a project is entered, and enable it once one is', async () => {
     const user = userEvent.setup();
     renderModal();
 
@@ -541,6 +561,55 @@ describe('McpRegisterModal', () => {
     unmount();
 
     expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  it('should keep the workspace captured when the modal opens after the active project changes', async () => {
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'project-a' },
+      projects: [{ name: 'project-a' }, { name: 'project-b' }],
+      selectProject: jest.fn(),
+      status: 'listed',
+    });
+    mockRegisterMcpServer.mockResolvedValue({ version: mockMcpServerVersion() });
+    const user = userEvent.setup();
+    const { rerender } = renderModal(jest.fn(), mockMcpServer());
+
+    rerender(
+      <McpRegisterModal
+        server={mockMcpServer()}
+        registriesNamespace="test-namespace"
+        deploySpec={mockMcpDeploySpec()}
+        workspace="project-a"
+        onClose={jest.fn()}
+      />,
+    );
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'project-b' },
+      projects: [{ name: 'project-a' }, { name: 'project-b' }],
+      selectProject: jest.fn(),
+      status: 'listed',
+    });
+    rerender(
+      <McpRegisterModal
+        server={mockMcpServer()}
+        registriesNamespace="test-namespace"
+        deploySpec={mockMcpDeploySpec()}
+        workspace="project-a"
+        onClose={jest.fn()}
+      />,
+    );
+
+    changeServerJson(JSON.stringify({ name: 'catalog/my-server', version: '1.0.0' }));
+    await user.click(screen.getByTestId('modal-submit-button'));
+
+    await waitFor(() => expect(mockRegisterMcpServer).toHaveBeenCalled());
+    expect(mockRegisterMcpServer).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ queryParams: { workspace: 'project-a' } }),
+    );
   });
 
   it('should not show a failure alert when the register request is aborted', async () => {

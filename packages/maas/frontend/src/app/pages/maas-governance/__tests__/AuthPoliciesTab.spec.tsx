@@ -83,14 +83,15 @@ const policyC: MaaSAuthPolicy = {
   subjects: {},
 } as unknown as MaaSAuthPolicy;
 
+// Shares the granite-8b prefix with policyA while referencing only granite-8b-preview
 const policyD: MaaSAuthPolicy = {
-  name: 'policy-granite-preview-team-c',
+  name: 'policy-granite-preview-only',
   modelRefs: [{ name: 'granite-8b-preview', namespace: 'maas' }],
-  subjects: { groups: [{ name: 'team-c' }] },
+  subjects: { groups: [{ name: 'team-d' }] },
 } as unknown as MaaSAuthPolicy;
 
-const renderTab = () => {
-  mockContextValue.policies = [policyA, policyB, policyC, policyD];
+const renderTab = (policies: MaaSAuthPolicy[] = [policyA, policyB, policyC]) => {
+  mockContextValue.policies = policies;
   render(<AuthPoliciesTab />);
   expect(screen.getByTestId('mock-auth-policies-table')).toBeInTheDocument();
 };
@@ -112,7 +113,6 @@ describe('AuthPoliciesTab filtering', () => {
     renderTab();
 
     expect(visiblePolicyNames()).toEqual([
-      'policy-granite-preview-team-c',
       'policy-granite-team-a',
       'policy-mistral-team-b',
       'policy-no-groups',
@@ -120,12 +120,16 @@ describe('AuthPoliciesTab filtering', () => {
   });
 
   it('should filter by an exact model selection, not by name prefix', () => {
-    renderTab();
+    renderTab([policyA, policyB, policyC, policyD]);
 
     setFilter(AuthPoliciesFilterOptions.model, { label: 'granite-8b', value: 'granite-8b' });
 
-    // granite-8b-preview (policyD) shares the prefix but must not match an exact selection
+    // policy-granite-preview-only shares the prefix but must not match an exact selection
     expect(visiblePolicyNames()).toEqual(['policy-granite-team-a']);
+
+    setFilter(AuthPoliciesFilterOptions.model, 'granite-8b');
+
+    expect(visiblePolicyNames()).toEqual(['policy-granite-preview-only', 'policy-granite-team-a']);
   });
 
   it('should filter by a model fragment against names and display names, case-insensitively', () => {
@@ -134,11 +138,7 @@ describe('AuthPoliciesTab filtering', () => {
     // Partial text committed as a fragment matches by inclusion
     setFilter(AuthPoliciesFilterOptions.model, 'GRANITE');
 
-    expect(visiblePolicyNames()).toEqual([
-      'policy-granite-preview-team-c',
-      'policy-granite-team-a',
-      'policy-no-groups',
-    ]);
+    expect(visiblePolicyNames()).toEqual(['policy-granite-team-a', 'policy-no-groups']);
 
     setFilter(AuthPoliciesFilterOptions.model, 'Mistral 7');
     expect(visiblePolicyNames()).toEqual(['policy-mistral-team-b']);

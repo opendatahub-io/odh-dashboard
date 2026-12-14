@@ -4,37 +4,20 @@ const DEV_FEATURE_FLAGS_SESSION_KEY = 'odh-feature-flags';
 const DEV_FEATURE_FLAGS_BANNER_KEY = 'odh.dashboard.devFlag.banner';
 
 class AutomlExperimentsPage {
-  pathWithDefaults(): string {
-    return '/';
-  }
-
-  private clearDevFeatureFlagOverrides() {
-    cy.window().then(({ localStorage, sessionStorage }) => {
+  visit(namespace: string) {
+    const clearDevFeatureFlagOverrides = ({ localStorage, sessionStorage }: Cypress.AUTWindow) => {
       sessionStorage.removeItem(DEV_FEATURE_FLAGS_SESSION_KEY);
       localStorage.removeItem(DEV_FEATURE_FLAGS_BANNER_KEY);
-    });
-  }
-
-  visit(namespace: string) {
-    // First navigate to home to ensure we're authenticated and dashboard is loaded
-    cy.visitWithLogin(this.pathWithDefaults());
-
-    // Remove any overrides left by an earlier test before reloading the app.
-    // This keeps the navigation on the normal, non-dev-override path.
-    this.clearDevFeatureFlagOverrides();
-
-    // Reload once to pick up any recent config changes (e.g., feature flags just enabled)
-    // This ensures the dashboard frontend has the latest OdhDashboardConfig
-    cy.reload();
-
-    // Wait for AutoML nav item to ensure feature is fully loaded in the UI
-    // This prevents 404 errors when feature flag was just enabled
-    // Cypress will automatically retry this assertion until it passes or times out
-    this.findNavItem().should('exist');
-
-    // Now navigate to AutoML experiments page
-    cy.visit(`/develop-train/automl/experiments/${namespace}`, { timeout: 120000 });
+    };
+    // Clear overrides before the dashboard reads them, without reloading the app.
+    cy.on('window:before:load', clearDevFeatureFlagOverrides);
+    cy.visitWithLogin(`/develop-train/automl/experiments/${namespace}`);
+    this.findModuleHeaderIconContainer(120000).should('be.visible');
+    this.findNavItem().should('be.visible');
     this.wait();
+    cy.then(() => {
+      cy.off('window:before:load', clearDevFeatureFlagOverrides);
+    });
   }
 
   private wait() {
@@ -48,8 +31,8 @@ class AutomlExperimentsPage {
 
   // Renders once the lazy AutoML route has actually mounted — the host's loading fallback
   // for lazy routes is empty, so waiting on this proves AutoML content is on the page.
-  findModuleHeaderIconContainer() {
-    return cy.findByTestId('automl-header-icon-container');
+  findModuleHeaderIconContainer(timeout?: number) {
+    return cy.findByTestId('automl-header-icon-container', timeout ? { timeout } : undefined);
   }
 
   findEmptyState(timeout?: number) {

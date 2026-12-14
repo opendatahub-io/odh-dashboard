@@ -4,20 +4,96 @@
 
 ```text
 GET /api/v1/maas/models?namespace=<namespace>&secretName=<secret>
+GET /api/v1/maas/models?namespace=<namespace>&subscription=<subscription>
+GET /api/v1/maas/subscriptions?namespace=<namespace>
 ```
 
-The endpoint is protected by the same namespace and service-access middleware as the other service-backed endpoints. It calls the hosted MaaS API directly; it does not call the MaaS BFF.
+The endpoints are protected by the same namespace and service-access middleware as the other
+service-backed endpoints.
+
+`secretName` and `subscription` are mutually exclusive. The manual Secret path calls the hosted
+MaaS API directly. The subscription path calls the MaaS BFF with the authenticated user token,
+requests the enriched all-model response, and filters models whose returned `subscriptions`
+metadata contains the selected subscription. AutoRAG does not rely on `X-MaaS-Subscription`
+because the MaaS BFF intentionally does not forward that header.
+
+## Subscription source
+
+`GET /api/v1/maas/subscriptions` returns the user's visible subscriptions in deterministic
+priority order:
+
+```json
+{
+  "data": {
+    "subscriptions": [
+      {
+        "name": "enterprise-subscription",
+        "display_name": "Enterprise Subscription",
+        "priority": 10,
+        "secret_name": "autorag-maas-enterprise-subscription-user-a1b2c3d4"
+      }
+    ]
+  }
+}
+```
+
+The `secret_name` is a DNS-safe deterministic name used for namespace-scoped generated Secrets.
+It is metadata only and never exposes credentials. Subscription automation requires a forwarded
+user bearer token; manual Secret access remains available without one.
+
+When a pipeline is submitted with `maas_subscription`, AutoRAG uses a generated Secret scoped to
+the namespace, subscription, and authenticated principal. A valid generated key is reused only
+when its remaining lifetime meets the configured run runway. Near-expiry preparation creates a
+new regular key and writes its expiration timestamp and non-secret ownership metadata to the new
+principal-scoped Secret.
+
+Normal AutoRAG cleanup does not revoke a previous key before natural expiry. This prevents one
+overlapping run from invalidating credentials used by another run. If key creation may have
+succeeded but the response is inconclusive, AutoRAG searches existing MaaS API-key metadata for
+the deterministic key name and never writes a plaintext key that it did not receive. If a Secret
+write response and its verification read are both inconclusive, the installed credential state is
+unknown; AutoRAG returns lifecycle recovery pending rather than claiming that the previous Secret
+was preserved. An unresolved new key may remain until natural expiry.
+
+The user-writable lifecycle journal, rollback snapshots, and lifecycle Lease are no longer
+authoritative parts of the subscription path. Existing legacy resources are not automatically
+adopted by the principal-scoped flow. Never print or copy `MAAS_API_KEY` or any Secret `data`
+field into logs or tickets.
+
+In `user_token` mode, generated Secret preparation requires namespace-scoped `get`, `create`, and
+`patch` access to the principal-scoped Secret. No lifecycle ConfigMap or Lease permissions are
+required by the expiry-based flow. Subscription automation remains unsupported in `internal`
+auth mode until a separate MaaS credential/identity contract is approved.
+
+### Expiry and recovery operations
+
+The following annotations are safe to inspect because they contain no Secret data:
+
+```bash
+kubectl -n "$NAMESPACE" get secret "$SECRET_NAME" \
+  -o jsonpath='{.metadata.annotations.autorag\.opendatahub\.io/maas-principal}{"\n"}{.metadata.annotations.autorag\.opendatahub\.io/maas-key-id}{"\n"}{.metadata.annotations.autorag\.opendatahub\.io/maas-expires-at}{"\n"}'
+```
+
+AutoRAG requests the current 24-hour regular-key lifetime and rotates when the MaaS-reported
+expiration leaves less than 12 hours of runway. Reuse is based on the actual expiration timestamp
+returned by MaaS, not only the requested lifetime. Runs are bounded by the key lifetime; updating
+a Secret does not refresh credentials already loaded into a running workload.
+
+Emergency revocation remains an administrator/MaaS operation. AutoRAG does not replay
+user-writable records to revoke keys automatically.
 
 ## Selected Secret
 
-The selected Kubernetes Secret must contain:
+For a `secretName` request, the selected Kubernetes Secret must contain:
 
-| Key             | Required value                                                                  |
-| --------------- | ------------------------------------------------------------------------------- |
-| `MAAS_BASE_URL` | Hosted MaaS service base URL, such as `https://maas.apps.example.com/maas-api/` |
-| `MAAS_API_KEY`  | API key used for the upstream `Authorization: Bearer` header                    |
+| Key             | Required value                                                        |
+| --------------- | --------------------------------------------------------------------- |
+| `MAAS_BASE_URL` | MaaS gateway origin, such as `https://maas.apps.example.com:443`      |
+| `MAAS_API_KEY`  | API key used for the upstream `Authorization: Bearer` header          |
 
 Both values must be non-empty for this endpoint. Other Secret keys do not affect this per-request credential validation.
+
+`MAAS_BASE_URL` must contain only the MaaS gateway origin; do not append `/maas-api`. The `/maas-api/v1/models` form remains a supported MaaS management URL, but AutoRAG uses the shared Secret value for both model discovery and OpenAI-compatible inference requests.
 
 The BFF calls:
 
@@ -26,11 +102,11 @@ GET {MAAS_BASE_URL}/v1/models
 Authorization: Bearer <MAAS_API_KEY>
 ```
 
-Valid base paths are preserved before `/v1/models` is appended.
+The `/maas-api` path must not be included in `MAAS_BASE_URL`.
 
 ## Response
 
-The response is an AutoRAG-owned envelope containing the complete unfiltered upstream model list:
+The response is an AutoRAG-owned envelope containing the model list for the selected source:
 
 ```json
 {
@@ -55,6 +131,7 @@ Only `id`, optional display metadata, optional `owned_by`, and `ready` are expos
 - `400`: missing or invalid query parameters, incomplete selected Secret, or invalid MaaS URL
 - `401`/`403`: upstream or Kubernetes authorization failure
 - `404`: selected Secret or upstream resource not found
+- `500`: unexpected internal failure
 - `502`: invalid or unreachable upstream response/connection
 - `503`: MaaS temporarily unavailable or timed out
 

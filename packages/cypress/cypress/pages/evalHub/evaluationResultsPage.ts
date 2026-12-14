@@ -23,8 +23,30 @@ class EvaluationResultsPage {
     return cy.findByTestId('evaluation-score-value');
   }
 
+  findSingleBenchmarkResultSummary() {
+    return cy.findByTestId('single-benchmark-result-summary');
+  }
+
+  findCollectionResultSummary() {
+    return cy.findByTestId('collection-result-summary');
+  }
+
+  findCollectionThresholdCount() {
+    return cy.findByTestId('collection-threshold-count');
+  }
+
+  findCollectionBenchmarkSummary() {
+    return cy.findByTestId('collection-benchmark-result-summary');
+  }
+
   findBenchmarksGrid() {
     return cy.findByTestId('benchmarks-grid');
+  }
+
+  findCollectionCategoryTabs() {
+    return cy
+      .findByTestId('collection-category-tabs')
+      .find('[data-testid^="collection-category-tab-"]');
   }
 
   findViewMoreButton() {
@@ -37,6 +59,10 @@ class EvaluationResultsPage {
 
   findBenchmarkResultCards() {
     return this.findBenchmarksGrid().find('[data-testid^="benchmark-result-card-"]');
+  }
+
+  findVisibleBenchmarkResultCards() {
+    return this.findBenchmarkResultCards().filter(':visible');
   }
 
   findBenchmarkResultCardById(benchmarkId: string) {

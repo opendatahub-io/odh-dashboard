@@ -31,7 +31,15 @@ import (
 
 // SetupWithManager constructs and registers the Dashboard controller.
 func SetupWithManager(mgr ctrl.Manager, opts Options) error {
+	unpinned, err := checkRelatedImages()
+	if err != nil {
+		return err
+	}
+	if len(unpinned) > 0 {
+		mgr.GetLogger().Info("Related images without digest pins may change between pulls", "environmentVariables", unpinned)
+	}
 	r := &DashboardReconciler{
+		eventRecorder:                  mgr.GetEventRecorder("dashboard-operator"),
 		Client:                         mgr.GetClient(),
 		APIReader:                      mgr.GetAPIReader(),
 		Scheme:                         mgr.GetScheme(),

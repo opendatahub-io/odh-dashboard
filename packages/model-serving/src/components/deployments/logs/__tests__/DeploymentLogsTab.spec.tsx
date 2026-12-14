@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import { checkAccess } from '@odh-dashboard/k8s-core/api/accessReview';
 import { fetchPodLogSnapshot, PodLogHttpError } from '@odh-dashboard/k8s-core/api/podLogs';
@@ -14,6 +14,7 @@ jest.mock('@odh-dashboard/k8s-core/api/podLogs', () => ({
 }));
 jest.mock('../DeploymentLogViewer', () => ({
   __esModule: true,
+  DEPLOYMENT_LOG_VIEWER_HEIGHT: '40vh',
   default: ({ text }: { text: string }) => <pre>{text}</pre>,
 }));
 
@@ -47,6 +48,263 @@ it('checks namespaced log access and refreshes a bounded snapshot', async () => 
   );
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await waitFor(() => expect(fetchLogs).toHaveBeenCalledTimes(2));
+});
+
+it('should offer a manual refresh and indicate a newer snapshot without applying it', async () => {
+  jest.useFakeTimers();
+  try {
+    render(<DeploymentLogsTab deployment={deployment} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const button = screen.getByRole('button', { name: 'Refresh' });
+    expect(button).toBeEnabled();
+    expect(button).toHaveClass('pf-m-secondary');
+    expect(screen.queryByText('New log output is available.')).not.toBeInTheDocument();
+    fetchLogs.mockResolvedValueOnce('newer logs');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30000);
+    });
+    expect(screen.getByText('hello logs')).toBeVisible();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(500);
+    });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('New log output is available.');
+    expect(button).toHaveClass('pf-m-primary');
+    const onEscape = jest.fn();
+    document.addEventListener('keydown', onEscape, { once: true });
+    try {
+      fireEvent.keyDown(button, { key: 'Escape' });
+      expect(onEscape).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener('keydown', onEscape);
+    }
+    let finishRefresh!: (text: string) => void;
+    fetchLogs.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishRefresh = resolve;
+      }),
+    );
+    fireEvent.click(button);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(button).toHaveClass('pf-m-secondary');
+    expect(screen.getByText('hello logs')).toBeVisible();
+    await act(async () => {
+      finishRefresh('fresh logs');
+    });
+    expect(screen.getByText('fresh logs')).toBeVisible();
+    expect(screen.getByText(/Snapshot · last refreshed/)).toBeVisible();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('should download the displayed Previous snapshot without fetching logs again', async () => {
+  const download = jest
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(function checkDownloadName(this: HTMLAnchorElement) {
+      expect(this.download).toMatch(/^predictor-predictor-previous-.*\.log$/);
+    });
+  const createObjectURL = jest.fn<string, [Blob]>(() => 'blob:test-logs');
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = jest.fn();
+  try {
+    render(<DeploymentLogsTab deployment={deployment} />);
+    const unavailable = screen.getByRole('button', { name: 'Download snapshot' });
+    expect(unavailable).toHaveAttribute('aria-disabled', 'true');
+    expect(unavailable).not.toBeDisabled();
+    fireEvent.click(unavailable);
+    expect(download).not.toHaveBeenCalled();
+    await screen.findByText('hello logs');
+    fetchLogs.mockResolvedValueOnce('terminated instance output');
+    fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
+    fireEvent.click(screen.getByText('Previous'));
+    await screen.findByText('terminated instance output');
+    fireEvent.click(screen.getByRole('button', { name: 'Download snapshot' }));
+    expect(download).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0]?.[0];
+    expect(blob).toBeInstanceOf(Blob);
+    const reader = new FileReader();
+    const text = await new Promise((resolve) => {
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => resolve(reader.error);
+      reader.readAsText(blob);
+    });
+    expect(text).toBe('terminated instance output');
+    expect(fetchLogs).toHaveBeenCalledTimes(2);
+  } finally {
+    download.mockRestore();
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+  }
+});
+
+it('should announce fresh output when Refresh is already focused', async () => {
+  jest.useFakeTimers();
+  try {
+    render(<DeploymentLogsTab deployment={deployment} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.focus(screen.getByRole('button', { name: 'Refresh' }));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    fetchLogs.mockResolvedValueOnce('new logs');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30000);
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('New log output is available.');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('New log output is available.');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('should dismiss the freshness tooltip when switching to Previous', async () => {
+  jest.useFakeTimers();
+  try {
+    render(<DeploymentLogsTab deployment={deployment} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fetchLogs.mockResolvedValueOnce('new logs');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30000);
+    });
+    fireEvent.focus(screen.getByRole('button', { name: 'Refresh' }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(500);
+    });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('New log output is available.');
+    fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
+    fireEvent.click(screen.getByText('Previous'));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('should show known Pod role descriptions and keep complete names available', async () => {
+  const named = mockPodK8sResource({
+    name: 'z-extremely-long-pod-name-to-distinguish-the-selected-predictor',
+    namespace: 'test-project',
+  });
+  named.metadata.uid = 'role-pod';
+  named.metadata.labels = { 'app.kubernetes.io/component': 'decode' };
+  const worker = mockPodK8sResource({ name: 'worker-pod' });
+  worker.metadata.labels = { 'app.kubernetes.io/component': 'unknown', component: 'worker' };
+  const unlabelled = mockPodK8sResource({ name: 'my-model-prefill', namespace: 'test-project' });
+  unlabelled.metadata.labels = { 'app.kubernetes.io/component': 'decode', component: 'epp' };
+  render(
+    <DeploymentLogsTab
+      deployment={{
+        ...deployment,
+        podDiscovery: {
+          pods: [named, unlabelled, worker],
+          loaded: true,
+          rolesByUid: { 'role-pod': 'Prefill' },
+        },
+      }}
+    />,
+  );
+  await screen.findByText('hello logs');
+  fireEvent.click(screen.getByRole('button', { name: 'Pod' }));
+  expect(screen.getByRole('heading', { name: 'Pods' })).toBeInTheDocument();
+  expect(screen.getByText('Prefill')).toBeInTheDocument();
+  expect(screen.getByText('Worker')).toBeInTheDocument();
+  expect(screen.queryByText('Decode')).not.toBeInTheDocument();
+  expect(screen.queryByText('EPP')).not.toBeInTheDocument();
+  expect(screen.getAllByText('my-model-prefill').length).toBeGreaterThan(0);
+  expect(screen.getByText(named.metadata.name)).toHaveAttribute('title', named.metadata.name);
+  fireEvent.click(screen.getByText(named.metadata.name));
+  expect(
+    within(screen.getByRole('button', { name: 'Pod' })).getByTitle(named.metadata.name),
+  ).toBeVisible();
+});
+
+it('should retain the pane shell from discovery through access and snapshot loading', async () => {
+  let resolveAccess!: (allowed: boolean) => void;
+  let resolveSnapshot!: (text: string) => void;
+  access.mockReturnValue(
+    new Promise((resolve) => {
+      resolveAccess = resolve;
+    }),
+  );
+  fetchLogs.mockReturnValue(
+    new Promise((resolve) => {
+      resolveSnapshot = resolve;
+    }),
+  );
+  const { rerender } = render(
+    <DeploymentLogsTab deployment={{ ...deployment, podDiscovery: { pods: [], loaded: false } }} />,
+  );
+  const pane = screen.getByTestId('deployment-log-pane');
+  expect(within(pane).getByLabelText('Loading container logs')).toBeVisible();
+  rerender(<DeploymentLogsTab deployment={deployment} />);
+  expect(screen.getByTestId('deployment-log-pane')).toBe(pane);
+  await act(async () => {
+    resolveAccess(true);
+  });
+  expect(within(pane).getByLabelText('Loading container logs')).toBeVisible();
+  await act(async () => {
+    resolveSnapshot('loaded');
+  });
+  expect(within(pane).getByText('loaded')).toBeVisible();
+  expect(screen.getByText(/Snapshot · last refreshed/)).toBeVisible();
+  fetchLogs.mockReturnValue(
+    new Promise((resolve) => {
+      resolveSnapshot = resolve;
+    }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
+  fireEvent.click(screen.getByText('Previous'));
+  expect(screen.getByTestId('deployment-log-pane')).toBe(pane);
+  expect(screen.queryByText('loaded')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Snapshot · last refreshed/)).not.toBeInTheDocument();
+  expect(within(pane).getByLabelText('Loading container logs')).toBeVisible();
+  await act(async () => {
+    resolveSnapshot('previous');
+  });
+  expect(within(pane).getByText('previous')).toBeVisible();
+});
+
+it('should show full Pod and container names and offer collapse when expanded', async () => {
+  const onToggleExpand = jest.fn();
+  const { rerender } = render(
+    <DeploymentLogsTab deployment={deployment} onToggleExpand={onToggleExpand} />,
+  );
+  await screen.findByText('hello logs');
+  fireEvent.click(screen.getByRole('button', { name: 'Expand logs' }));
+  expect(onToggleExpand).toHaveBeenCalledTimes(1);
+  rerender(
+    <DeploymentLogsTab deployment={deployment} onToggleExpand={onToggleExpand} isExpanded />,
+  );
+  expect(screen.getByRole('button', { name: 'Collapse logs' })).toBeEnabled();
+  expect(
+    within(screen.getByRole('button', { name: 'Pod' })).getByTitle(pod.metadata.name),
+  ).toHaveClass('pf-v6-u-text-wrap');
+  expect(
+    within(screen.getByRole('button', { name: 'Container' })).getByTitle(
+      pod.spec.containers[0].name,
+    ),
+  ).toHaveClass('pf-v6-u-text-wrap');
+  expect(screen.getByText('hello logs')).toBeVisible();
+  expect(fetchLogs).toHaveBeenCalledTimes(1);
+});
+
+it('should use form-style toggles for all log selectors', async () => {
+  render(<DeploymentLogsTab deployment={deployment} />);
+  await screen.findByText('hello logs');
+  expect(screen.getByRole('button', { name: 'Pod' })).toHaveClass('pf-m-form', 'pf-v6-u-max-width');
+  expect(screen.getByRole('button', { name: 'Container' })).toHaveClass('pf-m-form');
+  expect(screen.getByRole('button', { name: 'Container instance' })).toHaveClass('pf-m-form');
 });
 
 it('never fetches after a denied access review', async () => {

@@ -29,6 +29,27 @@ describe('Home page Projects section', () => {
     homeProjectSection.findEmptyProjectCard().should('be.visible');
   });
 
+  it('project cards should opt into the glass surface', () => {
+    homePage.initHomeIntercepts();
+    const projectsMock = mockProjectsK8sList();
+
+    cy.interceptK8sList(ProjectModel, projectsMock);
+    homePage.visit();
+
+    const homeProjectSection = homePage.getHomeProjectSection();
+    homeProjectSection.findProjectCard('ds-project-1').should('have.class', 'pf-m-glass');
+    homeProjectSection.findProjectCard('ds-project-2').should('have.class', 'pf-m-glass');
+    homeProjectSection.findCreateProjectCard().should('have.class', 'pf-m-glass');
+  });
+
+  it('the empty projects card should opt into the glass surface', () => {
+    homePage.initHomeIntercepts();
+    homePage.visit();
+
+    const homeProjectSection = homePage.getHomeProjectSection();
+    homeProjectSection.findEmptyProjectCard().should('have.class', 'pf-m-glass');
+  });
+
   it('should show allow project creation from the empty state when privileged', () => {
     homePage.initHomeIntercepts();
     homePage.visit();

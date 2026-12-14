@@ -130,12 +130,14 @@ const extractReconfigureData = (
   }
   /* eslint-enable camelcase */
 
-  // Collection flow writes pass_criteria at the job level; benchmark flow writes it on the
-  // individual benchmark entry. Fall back to the first benchmark to cover the latter case.
-  const passCriteria = job.pass_criteria ?? firstBenchmark?.pass_criteria;
+  // Benchmark flow writes pass_criteria on the benchmark entry. Fall back to it when
+  // the job has no top-level criterion; collection criteria stay on the collection object.
+  const passCriteria = !isCollectionFlow
+    ? (job.pass_criteria ?? firstBenchmark?.pass_criteria)
+    : undefined;
   const primaryMetric = firstBenchmark?.primary_score?.metric;
   const threshold = passCriteria
-    ? getThresholdInputValue(passCriteria.threshold, isCollectionFlow ? undefined : primaryMetric)
+    ? getThresholdInputValue(passCriteria.threshold, primaryMetric)
     : 0;
 
   let additionalArgs = '';

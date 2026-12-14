@@ -2,6 +2,7 @@ import { Button, Flex, FlexItem } from '@patternfly/react-core';
 import { NoProjects } from '@odh-dashboard/autox-core/ui/components/feature';
 import { ApplicationsPage } from 'mod-arch-shared';
 import React from 'react';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useNavigate, useParams } from 'react-router';
 import AutomlHeader from '~/app/components/common/AutomlHeader/AutomlHeader';
 import ProjectSelectorNavigator from '~/app/components/common/ProjectSelectorNavigator';
@@ -16,10 +17,16 @@ import { automlConfigurePathname, automlExperimentsPathname } from '~/app/utilit
 
 const NoProjectsIcon = () => <img src={emptyStateImage} alt="AutoML Infrastructure" />;
 
-function AutomlExperimentsPage(): React.JSX.Element {
+const LegacyProjectRedirect: React.FC = () => {
   usePreferredNamespaceRedirect();
+  return null;
+};
 
+function AutomlExperimentsPage(): React.JSX.Element {
   const navigate = useNavigate();
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   const { namespace } = useParams();
   const { namespaces, namespacesLoaded, namespacesLoadError } =
     useNamespaceSelectorWithPersistence();
@@ -56,13 +63,15 @@ function AutomlExperimentsPage(): React.JSX.Element {
       alignItems={{ default: 'alignItemsCenter' }}
       className="pf-v6-u-w-100"
     >
-      <FlexItem>
-        <ProjectSelectorNavigator
-          namespace={namespace}
-          getRedirectPath={getRedirectPath}
-          showTitle
-        />
-      </FlexItem>
+      {!unifiedProjectSelectorEnabled ? (
+        <FlexItem>
+          <ProjectSelectorNavigator
+            namespace={namespace}
+            getRedirectPath={getRedirectPath}
+            showTitle
+          />
+        </FlexItem>
+      ) : null}
       {showHeaderCreateExperimentButton ? (
         <FlexItem>
           <Button
@@ -82,25 +91,28 @@ function AutomlExperimentsPage(): React.JSX.Element {
   );
 
   return (
-    <ApplicationsPage
-      title={<AutomlHeader />}
-      headerContent={headerContent}
-      description={<p>Automatically configure and optimize your machine learning workflows.</p>}
-      empty={showEmpty}
-      emptyStatePage={
-        noNamespaces ? (
-          <NoProjects productName="AutoML" icon={NoProjectsIcon} />
-        ) : (
-          <InvalidProject namespace={namespace} getRedirectPath={getRedirectPath} />
-        )
-      }
-      loadError={namespacesLoadError}
-      loaded={namespacesLoaded}
-      provideChildrenPadding
-      removeChildrenTopPadding
-    >
-      <AutomlExperiments onExperimentsListStatus={setExperimentsListStatus} />
-    </ApplicationsPage>
+    <>
+      {!unifiedProjectSelectorEnabled ? <LegacyProjectRedirect /> : null}
+      <ApplicationsPage
+        title={<AutomlHeader />}
+        headerContent={headerContent}
+        description={<p>Automatically configure and optimize your machine learning workflows.</p>}
+        empty={showEmpty}
+        emptyStatePage={
+          noNamespaces ? (
+            <NoProjects productName="AutoML" icon={NoProjectsIcon} />
+          ) : (
+            <InvalidProject namespace={namespace} getRedirectPath={getRedirectPath} />
+          )
+        }
+        loadError={namespacesLoadError}
+        loaded={namespacesLoaded}
+        provideChildrenPadding
+        removeChildrenTopPadding
+      >
+        <AutomlExperiments onExperimentsListStatus={setExperimentsListStatus} />
+      </ApplicationsPage>
+    </>
   );
 }
 
