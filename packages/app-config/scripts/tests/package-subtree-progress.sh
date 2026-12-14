@@ -76,6 +76,10 @@ fi
   git add .
   git commit -qm 'downstream baseline'
 
+  # The sync clones upstream, so use a fixture-local global config for that clone.
+  export GIT_CONFIG_GLOBAL="$downstream/.git/test.gitconfig"
+  git config --global color.ui always
+  git config --global diff.noprefix true
   bash "$SCRIPT_DIR/package-subtree.sh" --package=fixture
   [ "$(git rev-parse HEAD:pkg/content)" = "$(git -C "$fixture" rev-parse "$target^{tree}")" ]
   [ "$(jq -r .subtree.commit pkg/package.json)" = "$target" ]

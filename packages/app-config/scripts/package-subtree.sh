@@ -369,7 +369,8 @@ _git_upstream_cmd() {
 }
 
 _write_upstream_patch() {
-  git diff --binary --full-index --no-ext-diff "$3" "$1" "$2" --
+  git diff --binary --full-index --no-ext-diff --no-color \
+    --src-prefix=a/ --dst-prefix=b/ "$3" "$1" "$2" --
 }
 
 _filter_rev_list() {
