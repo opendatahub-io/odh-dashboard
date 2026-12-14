@@ -61,10 +61,11 @@ memory_filter='
     (test("(^/|/$|//|(^|/)\\.\\.?(/|$)|[\\\\\\r\\n<>])") | not);
   def safe_text: type == "string" and length > 0 and length <= 4000;
   if type == "object"
-     and ((keys - ["version", "head_sha", "base_ref", "findings"]) | length == 0)
+     and ((keys - ["version", "head_sha", "base_ref", "base_sha", "findings"]) | length == 0)
      and .version == 1
      and (.head_sha | type == "string" and test("^[0-9a-f]{40}$"))
      and (.base_ref == null or (.base_ref | type == "string" and test("^[A-Za-z0-9._/-]{1,255}$")))
+     and (.base_sha == null or (.base_sha | type == "string" and test("^[0-9a-f]{40}$")))
      and (.findings | type == "array" and length == 0)
      and all(.findings[];
        type == "object"
@@ -116,23 +117,50 @@ capture() {
   fi
 }
 
-# check-base: PR_BASE_REF. A checkpoint covers the PR diff against the base
-# branch it was written for. A retargeted PR has a different diff, so the
-# checkpoint (and one written before base_ref was recorded) is dropped.
+# The commit the PR diff is taken from (merge base of the base branch tip and
+# the head), or nothing. Uses GH_TOKEN from the caller.
+merge_base() {
+  [[ "${REPO:-}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && "${PR_BASE_SHA:-}" =~ ^[0-9a-f]{40}$ \
+     && "${PR_HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || return 0
+  gh api "repos/${REPO}/compare/${PR_BASE_SHA}...${PR_HEAD_SHA}?per_page=1" --jq '.merge_base_commit.sha' 2>/dev/null \
+    | grep -E '^[0-9a-f]{40}$' || true
+}
+
+# check-base: PR_BASE_REF, and REPO, PR_BASE_SHA, PR_HEAD_SHA, GH_TOKEN for
+# the merge base. A checkpoint covers the PR diff against the base branch it
+# was written for. A retargeted PR has a different diff, so the checkpoint
+# (and one written before base_ref was recorded) is dropped. For the same
+# head, the adapter reuses the earlier result, so the checkpoint must also be
+# for the same merge base: a base branch rewritten under an unchanged head
+# changes the diff. A new head is scoped by its own compare (scope-base).
 check_base() {
-  local base="${PR_BASE_REF:-}" recorded
+  local base="${PR_BASE_REF:-}" recorded mb recorded_mb
+  mkdir -p "${_RUN_DIR}"
   if [[ "${base}" =~ ^[A-Za-z0-9._/-]{1,255}$ ]]; then
-    mkdir -p "${_RUN_DIR}"
     printf '%s\n' "${base}" > "${_RUN_DIR}/coderabbit-base-ref"
   else
     rm -f "${_RUN_DIR}/coderabbit-base-ref"
     base=""
+  fi
+  mb="$(merge_base)"
+  if [[ -n "${mb}" ]]; then
+    printf '%s\n' "${mb}" > "${_RUN_DIR}/coderabbit-merge-base"
+  else
+    rm -f "${_RUN_DIR}/coderabbit-merge-base"
   fi
   [[ -s "${_RUN_DIR}/coderabbit-prior.json" ]] || return 0
   recorded="$(jq -r '.base_ref // empty' "${_RUN_DIR}/coderabbit-prior.json" 2>/dev/null || true)"
   if [[ -z "${base}" || "${recorded}" != "${base}" ]]; then
     rm -f "${_RUN_DIR}/coderabbit-prior.json"
     echo "CodeRabbit memory: written for base '${recorded:-unknown}', the PR targets '${base:-unknown}'; full CodeRabbit review"
+    return 0
+  fi
+  if [[ "$(prior_sha)" == "${PR_HEAD_SHA:-}" ]]; then
+    recorded_mb="$(jq -r '.base_sha // empty' "${_RUN_DIR}/coderabbit-prior.json" 2>/dev/null || true)"
+    if [[ -z "${mb}" || "${recorded_mb}" != "${mb}" ]]; then
+      rm -f "${_RUN_DIR}/coderabbit-prior.json"
+      echo "CodeRabbit memory: the same head against merge base '${mb:-unknown}', reviewed against '${recorded_mb:-unknown}'; full CodeRabbit review"
+    fi
   fi
 }
 
@@ -199,10 +227,11 @@ scope() {
 # then reviews in full). Findings the relay merged into a reviewer's finding
 # belong to the reviewer ledger, not here.
 marker() {
-  local result="$1" unfiltered="${2:-$1}" payload encoded base=""
+  local result="$1" unfiltered="${2:-$1}" payload encoded base="" mb=""
   [[ -f "${unfiltered}" ]] || unfiltered="${result}"
   base="$(head -n1 "${_RUN_DIR}/coderabbit-base-ref" 2>/dev/null || true)"
-  payload="$(jq -c --slurpfile unfiltered "${unfiltered}" --arg base "${base}" '
+  mb="$(head -n1 "${_RUN_DIR}/coderabbit-merge-base" 2>/dev/null || true)"
+  payload="$(jq -c --slurpfile unfiltered "${unfiltered}" --arg base "${base}" --arg mb "${mb}" '
     # Only when every CodeRabbit finding this review posts is in the ledger:
     # one still in the adapter category (the relay dropped it or failed) is
     # not, so the next CodeRabbit run reviews the whole branch again. Nor
@@ -212,6 +241,7 @@ marker() {
        and any(.producers.adapters[]?; .id == "coderabbit" and .status == "ok" and .reason != "incomplete-review")
        and all(.findings[]?, $unfiltered[0].findings[]?; .category != "coderabbit")
     then {version: 1, head_sha, findings: []} + (if $base == "" then {} else {base_ref: $base} end)
+      + (if $mb == "" then {} else {base_sha: $mb} end)
     else empty end' "${result}" 2>/dev/null)" || return 0
   [[ -n "${payload}" ]] || return 0
   payload="$(jq -c "${memory_filter}" <<<"${payload}" 2>/dev/null)" || return 0
@@ -283,7 +313,30 @@ run_self_test() {
       [[ -z "$(prior_sha)" ]] && ok "check-base drops a checkpoint for base ${recorded}" || no "check-base drops a checkpoint for base ${recorded}"
     fi
   done
-  rm -f "${_RUN_DIR}/coderabbit-prior.json" "${_RUN_DIR}/coderabbit-base-ref"
+  # The same head: reused only for the same merge base.
+  local mb_a mb_b
+  mb_a="$(printf 'a%.0s' {1..40})"; mb_b="$(printf 'b%.0s' {1..40})"
+  merge_base() { printf '%s\n' "${TEST_MB:-}"; }
+  TEST_MB="${mb_a}" PR_BASE_REF=main check_base >/dev/null
+  [[ "$(marker "${t}/result.json" | sed -E 's/^<!-- coderabbit-memory-v1:(.*) -->$/\1/' | base64 --decode | jq -r .base_sha)" == "${mb_a}" ]] \
+    && ok "marker records the merge base" || no "marker records the merge base"
+  for case in same moved unknown new-head; do
+    jq -n --arg sha "${prior}" --arg mb "${mb_a}" '{version: 1, head_sha: $sha, base_ref: "main", base_sha: $mb, findings: []}' > "${_RUN_DIR}/coderabbit-prior.json"
+    case "${case}" in
+      same) TEST_MB="${mb_a}" PR_HEAD_SHA="${prior}" PR_BASE_REF=main check_base >/dev/null ;;
+      moved) TEST_MB="${mb_b}" PR_HEAD_SHA="${prior}" PR_BASE_REF=main check_base >/dev/null ;;
+      unknown) TEST_MB="" PR_HEAD_SHA="${prior}" PR_BASE_REF=main check_base >/dev/null ;;
+      new-head) TEST_MB="${mb_b}" PR_HEAD_SHA="$(printf 'c%.0s' {1..40})" PR_BASE_REF=main check_base >/dev/null ;;
+    esac
+    if [[ "${case}" == same || "${case}" == new-head ]]; then
+      [[ "$(prior_sha)" == "${prior}" ]] && ok "check-base keeps the checkpoint (${case})" || no "check-base keeps the checkpoint (${case})"
+    else
+      [[ -z "$(prior_sha)" ]] && ok "check-base drops the checkpoint for the same head when the merge base is ${case}" \
+        || no "check-base drops the checkpoint for the same head when the merge base is ${case}"
+    fi
+  done
+  unset -f merge_base
+  rm -f "${_RUN_DIR}/coderabbit-prior.json" "${_RUN_DIR}/coderabbit-base-ref" "${_RUN_DIR}/coderabbit-merge-base"
 
   # capture: verified provenance, exactly one marker in the current section,
   # and the head the runner says the prior review evaluated.

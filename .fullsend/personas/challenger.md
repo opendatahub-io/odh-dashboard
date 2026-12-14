@@ -254,7 +254,10 @@ remove or justify it on the same evidence bar. Three things differ:
   the same defect, in the same code, as a reviewer's finding, merge the
   relayed one into the reviewer's, whatever their severities, and keep the
   higher severity only if the source supports it. Two relayed findings that
-  repeat each other are merged like any other duplicates.
+  repeat each other are merged like any other duplicates. A finding that
+  carries a prior `id` is the exception: it is always the survivor (see
+  Findings that carry a prior id), so a relayed one with an id absorbs the
+  reviewer's finding, not the other way round.
 
 ### Findings that carry a prior id
 

@@ -174,7 +174,8 @@ id and the note "Still open from an earlier review: <severity> <category> in
 <file>:<line>", so the verdict, counts, Status, TODO and outcome label include
 it, and a high or critical one blocks approval through the same policy as a
 new finding. One below the posting threshold stays in the ledger and is not
-shown. If this step fails, the review cannot approve. The agent's
+shown; so does a finding raised for the first time below it, with a new id.
+If this step fails, the review cannot approve. The agent's
 dispositions (`resolved_by_change`, `reclassified`) reach the ledger, so a
 finding the reviewer resolved stays closed.
 When a finding cannot be represented or a reviewer failed, the payload is a
@@ -183,7 +184,8 @@ the marker on the first line, which is where the host writes it.
 
 When CodeRabbit completed, every CodeRabbit finding is in the ledger, and the
 ledger was not withheld, the second line is a `<!-- coderabbit-memory-v1:<base64> -->` checkpoint: the head
-CodeRabbit reviewed through, the PR base branch, and no finding text. None is
+CodeRabbit reviewed through, the PR base branch, the merge base the PR diff
+was taken from, and no finding text. None is
 written after a partial CodeRabbit review (files it did not review, or
 findings cut to the most severe); that review is listed among what the run
 could not verify and caps confidence. The next run reads it (see
@@ -455,7 +457,8 @@ GitHub.
   reclassified. On the same head the CLI does not run again. After a rebase
   or force push, or without a usable checkpoint, CodeRabbit reviews the whole
   PR, and so it does when the PR now targets another base branch than the
-  checkpoint was written for. Envelope `review.memory` records how the run was scoped;
+  checkpoint was written for, or when the head is the same but its merge base
+  is not (the base branch was rewritten). Envelope `review.memory` records how the run was scoped;
   `review.scope_base` records the base of a scoped run.
 - **Prior findings on changed code.**
   [`ledger-changed-code.sh`](scripts/ledger-changed-code.sh) runs after the

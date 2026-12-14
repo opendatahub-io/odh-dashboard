@@ -488,7 +488,8 @@ run_host_adapters() {
   # The head the previous review's CodeRabbit findings describe (captured in
   # main). With the same head, the adapter does not run the CLI again. When
   # this head only adds commits to it, CodeRabbit reviews just those commits.
-  PR_BASE_REF="${PR_BASE_REF:-}" bash "${_SCRIPT_DIR}/coderabbit-memory.sh" check-base \
+  PR_BASE_REF="${PR_BASE_REF:-}" PR_BASE_SHA="${PR_BASE_SHA:-}" PR_HEAD_SHA="${PR_HEAD_SHA}" REPO="${REPO}" \
+  GH_TOKEN="${REVIEW_TOKEN}" bash "${_SCRIPT_DIR}/coderabbit-memory.sh" check-base \
     || rm -f "${_SCRIPT_DIR}/../.run/coderabbit-prior.json"
   CODERABBIT_PRIOR_SHA="$(jq -r '.head_sha // empty' "${_SCRIPT_DIR}/../.run/coderabbit-prior.json" 2>/dev/null || true)"
   CODERABBIT_SCOPE_BASE="$(REPO="${REPO}" PR_HEAD_SHA="${PR_HEAD_SHA}" GH_TOKEN="${REVIEW_TOKEN}" \

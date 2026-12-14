@@ -1015,7 +1015,7 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
         # id was lost), and that policy lets author text clear it.
         prior_open = prior_open_findings()
         policy = justification_policy(config_dir)
-        reported = {f.get("id") for f in agent_findings if f.get("id")}
+        reported_finding_ids = {f.get("id") for f in agent_findings if f.get("id")}
         place = lambda f: ((f.get("file") or "N/A"), f.get("line"), f.get("category"))
         justified_ids = set()
         removed = []
@@ -1027,7 +1027,7 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
             if action == "justified" and prior_open:
                 if not (fid and FINDING_ID_RE.fullmatch(fid)):
                     fid = next((pid for pid, row in prior_open.items()
-                                if pid not in reported and pid not in justified_ids
+                                if pid not in reported_finding_ids and pid not in justified_ids
                                 and place(row) == place(finding)), None)
                 row = prior_open.get(fid) if fid else None
                 if row is not None:
@@ -1035,7 +1035,13 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
                             or (row.get("file") or "N/A") != (finding.get("file") or "N/A")):
                         row = None
                 if row is not None:
-                    if not justifiable({**row, "dimension": row.get("dimension") or finding.get("dimension")}, policy):
+                    # Policy holds for the earlier classification (a downgrade
+                    # cannot make a finding justifiable) and for the current
+                    # one (a finding reclassified up to critical stays).
+                    current = [f for f in agent_findings if f.get("id") == fid] + [finding]
+                    dimension = row.get("dimension") or finding.get("dimension")
+                    if not all(justifiable({**c, "dimension": c.get("dimension") or dimension}, policy)
+                               for c in [row] + current):
                         # Policy says author text cannot clear it: it stays a
                         # finding, at its prior severity, and blocks.
                         notes.append(f"A Justifications claim for a {row['severity']} {row['category']} finding "
@@ -3346,18 +3352,20 @@ carry_open_prior_findings() {
       | ([ ($prior.findings // [])[] | select(type == "object" and (.id | valid_id)) ]) as $pf
       | ([ $pf[] | .id as $id | ($pdisp | map(select(.id == $id)) | last) as $d
            | select($d == null or ($d.status | closed_status | not)) | .id ] | unique) as $open_ids
-      | ([ ((.findings // []), ($unfiltered[0].findings // []))[] | .id? | select(valid_id) ]) as $reported_ids
+      # Open prior findings a Justifications claim took out of this review
+      # (normalize checked the id, place and policy). Not carried, not
+      # counted; the ledger keeps them open at their prior severity. They are
+      # still reported, so a resolved_by_change answer for one is no answer.
+      | ([ ($unfiltered[0].producers.challenger.removed_findings // [])[]?
+           | select(type == "object" and .challenger_action == "justified") | .id | select(valid_id) ]) as $justified_ids
+      | ([ ((.findings // []), ($unfiltered[0].findings // []))[] | .id? | select(valid_id) ]) as $carrying_ids
+      | ($carrying_ids + $justified_ids) as $reported_ids
       # The stock rules: resolved while still reported, or reclassified with
       # no finding carrying the id, is no answer.
       | ([ (.dispositions // [])[] | select(type == "object" and .status == "resolved_by_change"
              and (IN(.id; $reported_ids[]) | not)) | .id ]) as $resolved_ids
       | ([ (.dispositions // [])[] | select(type == "object" and .status == "reclassified"
-             and IN(.id; $reported_ids[])) | .id ]) as $reclassified_ids
-      # Open prior findings a Justifications claim took out of this review
-      # (normalize checked the id, place and policy). Not carried, not
-      # counted; the ledger keeps them open at their prior severity.
-      | ([ ($unfiltered[0].producers.challenger.removed_findings // [])[]?
-           | select(type == "object" and .challenger_action == "justified") | .id | select(valid_id) ]) as $justified_ids
+             and IN(.id; $carrying_ids[])) | .id ]) as $reclassified_ids
       # An open prior id keeps its prior severity and category; only a
       # supported reclassification changes them.
       | (reduce ($pf[] | select(IN(.id; $open_ids[]))) as $p ({}; .[$p.id] = {severity: $p.severity, category: $p.category})) as $prior_class
@@ -3461,7 +3469,8 @@ append_prior_findings_projection() {
   mints="$(od -An -N"$(( mint_count * 8 ))" -tx1 /dev/urandom | tr -d ' \n' | fold -w16 | head -n "${mint_count}" | sed 's/^/f_/' | jq -R . | jq -sc .)"
   if [[ -f "${registry}" && -f "${unfiltered_file}" ]]; then
     projected="$(jq -c --slurpfile unfiltered "${unfiltered_file}" --slurpfile registry "${registry}" \
-      --slurpfile stock "${stock_categories}" --slurpfile priorf <(printf '%s' "${prior}") --argjson mints "${mints}" '
+      --slurpfile stock "${stock_categories}" --slurpfile priorf <(printf '%s' "${prior}") --argjson mints "${mints}" \
+      --arg threshold "${REVIEW_FINDING_SEVERITY_THRESHOLD:-low}" '
       def host_category:
         IN($registry[0].dimensions[] | select(.kind == "cli-adapter") | .categories[]?);
       def allowed_category:
@@ -3536,13 +3545,21 @@ append_prior_findings_projection() {
           # As in the stock post-script, an answer the findings contradict
           # leaves the finding open: resolved while this review still reports
           # its id, or reclassified with no finding carrying its id.
-          | ([ ($unfiltered[0].findings // [])[] | .id | select(valid_id) ]) as $reported_ids
+          # Reported: what this review found (the unfiltered findings, and an
+          # id carry gave back to a finding restated without one; not the rows
+          # carry added), and earlier findings a Justifications claim took
+          # out of this review only.
+          | ([ ($unfiltered[0].findings // [])[] | .id | select(valid_id) ]
+             + [ $findings[] | select(.carried != true) | .id | select(valid_id) ]) as $carrying_ids
+          | ([ ($unfiltered[0].producers.challenger.removed_findings // [])[]?
+               | select(type == "object" and .challenger_action == "justified") | .id | select(valid_id) ]) as $justified_ids
+          | ($carrying_ids + $justified_ids) as $reported_ids
           | (reduce ((.dispositions // [])[]
                 | select(type == "object" and (.id | valid_id) and IN(.id; $prior_open_ids[])
                          and (.status | IN("open", "resolved_by_change", "reclassified"))))
                as $d ({}; .[$d.id] = {id: $d.id, status:
                    (if $d.status == "resolved_by_change" and IN($d.id; $reported_ids[]) then "open"
-                    elif $d.status == "reclassified" and (IN($d.id; $reported_ids[]) | not) then "open"
+                    elif $d.status == "reclassified" and (IN($d.id; $carrying_ids[]) | not) then "open"
                     else $d.status end)}) | [.[]]) as $answered
           | ([ $answered[] | select(.status | closed_status) | .id ]) as $newly_closed_ids
           # As in the stock post-script, an open prior id keeps its prior
@@ -3571,6 +3588,19 @@ append_prior_findings_projection() {
                    and ($f | (non_dimensional_finding or (.category | host_category)) | not)
                    and ($f | projectable)
                 then . + [$f | project | anchor] else . end)) as $restated_hidden
+          # Raised for the first time below the posting threshold: not shown,
+          # but in the ledger with a new id, like an earlier one. Otherwise
+          # a CodeRabbit finding hidden this way would be lost once the
+          # checkpoint moves past the code it is on.
+          | def rank: {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}[.] // 1;
+            .
+          | (reduce ($unfiltered[0].findings // [])[] as $f ({out: [], i: $acc.i};
+                if (($f.id | valid_id) and IN($f.id; $prior_open_ids[], $prior_closed_ids[])) | not
+                   and (($f.severity | rank) < ($threshold | rank))
+                   and ($f | (non_dimensional_finding or (.category | host_category)) | not)
+                   and ($f | projectable)
+                then .out += [$f + {id: $mints[.i]} | project] | .i += 1 else . end)) as $new_hidden_acc
+          | ($restated_hidden + $new_hidden_acc.out) as $restated_hidden
           | ([ $restated_hidden[].id ]) as $restated_ids
           # Normally empty: carry_open_prior_findings already added these to
           # the findings. Kept so the ledger holds them if that step failed.
@@ -6308,6 +6338,36 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     echo "PASS a finding re-reported without its id takes back its prior id and severity; CodeRabbit rows get a reviewer"
   fi
 
+  # The same, with the agent also answering the recovered id resolved: the
+  # finding is still reported, so the answer is no answer and the id stays.
+  jq '.dispositions = [{id: "f_rrrrrrrrrrrrrrrr", status: "resolved_by_change", rationale: "r", evidence: "e"}]' "${tmp}/rematch-cur.json" > "${tmp}/rematch-res.json"
+  PRIOR_REVIEW_FILE="${tmp}/rematch-prior.json" carry_open_prior_findings "${tmp}/rematch-res.json" "${tmp}/rematch-res.json" > "${tmp}/rematch-res-carried.json"
+  PRIOR_REVIEW_FILE="${tmp}/rematch-prior.json" append_prior_findings_projection "${tmp}/rematch-res-carried.json" "${tmp}/rematch-res.json" > "${tmp}/rematch-res-out.json"
+  if ! _projection_of "${tmp}/rematch-res-out.json" \
+       | jq -e '([.findings[] | .id] == ["f_rrrrrrrrrrrrrrrr"]) and ([.dispositions[]? | select(.status == "resolved_by_change")] == [])' >/dev/null; then
+    echo "FAIL rematch: a resolved answer for an id recovered by place closed it, and the restatement got a second id" >&2
+    _projection_of "${tmp}/rematch-res-out.json" >&2
+    fail=1
+  else
+    echo "PASS a resolved answer for an id recovered by place is no answer; the finding keeps its one id"
+  fi
+
+  # A new finding below the posting threshold is not shown, and the ledger
+  # holds it with a new id, so the CodeRabbit checkpoint never moves past a
+  # finding the ledger does not have.
+  printf '%s' '{"action":"approve","body":"b","findings":[]}' > "${tmp}/hidden-new.json"
+  printf '%s' '{"action":"approve","body":"b","findings":[{"severity":"info","category":"edge-case","file":"h.ts","line":2,"description":"Hidden.","dimension":"coderabbit"}]}' > "${tmp}/hidden-new-unfiltered.json"
+  PRIOR_REVIEW_FILE=/dev/null append_prior_findings_projection "${tmp}/hidden-new.json" "${tmp}/hidden-new-unfiltered.json" > "${tmp}/hidden-new-out.json"
+  if ! _projection_of "${tmp}/hidden-new-out.json" \
+       | jq -e '[.findings[] | [.severity, .file, .dimension, (.id | test("^f_[0-9a-f]{16}$"))]] == [["info", "h.ts", "correctness", true]]' >/dev/null \
+     || jq -e '.findings != []' "${tmp}/hidden-new-out.json" >/dev/null; then
+    echo "FAIL hidden new: a new finding below the threshold is missing from the ledger, or is shown" >&2
+    _projection_of "${tmp}/hidden-new-out.json" >&2
+    fail=1
+  else
+    echo "PASS a new finding below the posting threshold is in the ledger with a new id and is not shown"
+  fi
+
   # Carried below the posting threshold: kept in the ledger, not shown.
   printf '%s' '{"version":2,"findings":[{"severity":"info","category":"edge-case","file":"i.ts","line":2,"id":"f_iiiiiiiiiiiiiiii"}]}' > "${tmp}/info-prior.json"
   printf '%s' '{"action":"approve","body":"b","findings":[]}' > "${tmp}/info-cur.json"
@@ -6352,14 +6412,15 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     if ! jq -e '([.findings[] | select(.id == "f_jjjjjjjjjjjjjjjj")] == [])
                 and ([.producers.challenger.removed_findings[] | [.id, .challenger_action, .severity]] == [["f_jjjjjjjjjjjjjjjj", "justified", "high"]])' "${case_dir}/normalized.json" >/dev/null \
        || ! jq -e '[.findings[] | select(.carried)] == []' "${case_dir}/carried.json" >/dev/null \
-       || ! jq -e '.action != "request-changes" and .findings == []' "${case_dir}/out.json" >/dev/null \
+       || ! jq -e '.action == "approve" and .findings == []
+                   and ([.producers.skipped[]? | select(.reason == "did not report") | .id] == [])' "${case_dir}/out.json" >/dev/null \
        || ! jq -r '.body' "${case_dir}/out.json" | grep -qE '^### Justified \(1\)$' \
        || ! _projection_of "${case_dir}/projected.json" \
             | jq -e '[.findings[] | select(.id == "f_jjjjjjjjjjjjjjjj") | .severity] == ["high"]
                      and ([.dispositions[]? | select(.id == "f_jjjjjjjjjjjjjjjj" and (.status | IN("resolved_by_change", "dismissed_by_human")))] == [])' >/dev/null; then
       echo "FAIL justified prior (${variant}): not taken out of the verdict, not listed as Justified, or not kept open at high in the ledger" >&2
       jq -c '{f: .findings, r: .producers.challenger.removed_findings, n: .inspected}' "${case_dir}/normalized.json" >&2
-      jq -c "{action, confidence, risk, todo, inspected}" "${case_dir}/out.json" >&2; jq -r .body "${case_dir}/out.json" | grep -iE "waiting|human|status" | head -5 >&2
+      jq -c '{action, findings: [.findings[] | [.id, .severity, .carried]], skipped: .producers.skipped}' "${case_dir}/out.json" >&2
       fail=1
     else
       echo "PASS a justified earlier finding (${variant}) leaves this review's verdict, is listed as Justified, and stays open at high in the ledger"
@@ -6377,6 +6438,45 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     fail=1
   else
     echo "PASS a Justifications claim cannot clear an earlier finding policy forbids (security), and the review says so"
+  fi
+
+  # A finding reclassified up to critical cannot be cleared by a
+  # justification, although its earlier severity was high.
+  cf='{"severity":"critical","category":"pattern-violation","file":"src/j.ts","line":5,"description":"Docs say to use the shared hook.","id":"f_jjjjjjjjjjjjjjjj","dimension":"correctness"}'
+  just_round just-critical "[${cf}]" "[$(jq -c '. + {challenger_action: "justified", challenger_reason: "The ADR allows it."}' <<<"${cf}")]" "${jprior}"
+  if ! jq -e '[.findings[] | select(.id == "f_jjjjjjjjjjjjjjjj")] != []
+              and ([.producers.challenger.removed_findings[]? | select(.id == "f_jjjjjjjjjjjjjjjj")] == [])' "${case_dir}/normalized.json" >/dev/null; then
+    echo "FAIL justified prior: a finding now critical was cleared because its earlier severity was high" >&2
+    fail=1
+  else
+    echo "PASS a justification cannot clear a finding now critical, whatever its earlier severity"
+  fi
+
+  # A justification for one earlier finding does not clear a new finding at
+  # the same file, line and category, and a resolved answer for the justified
+  # id does not close it.
+  nf='{"severity":"high","category":"pattern-violation","file":"src/j.ts","line":5,"description":"A second, different problem here.","dimension":"correctness"}'
+  just_round just-reserve "[${jf},${nf}]" "${jaudit}" "${jprior}"
+  jq '.dispositions = [{id: "f_jjjjjjjjjjjjjjjj", status: "resolved_by_change", rationale: "r", evidence: "e"}]' "${case_dir}/normalized.json" > "${case_dir}/n2.json"
+  (
+    export FULLSEND_CONFIG_DIR="${case_dir}/config" PRIOR_REVIEW_FILE="${case_dir}/prior.json"
+    cd "${case_dir}"
+    carry_open_prior_findings n2.json n2.json > c2.json
+    transform_review_result c2.json > o2.json
+    append_prior_findings_projection o2.json n2.json > p2.json
+  )
+  if ! jq -e '.action == "request-changes"
+              and ([.findings[] | select(.description == "A second, different problem here.") | .id // null] == [null])' "${case_dir}/o2.json" >/dev/null \
+     || ! _projection_of "${case_dir}/p2.json" \
+          | jq -e '([.findings[] | select(.id == "f_jjjjjjjjjjjjjjjj") | .severity] == ["high"])
+                   and ([.dispositions[]? | select(.id == "f_jjjjjjjjjjjjjjjj") | .status] | all(. == "open"))
+                   and ([.findings[] | select(.id != "f_jjjjjjjjjjjjjjjj" and .file == "src/j.ts")] | length == 1)' >/dev/null; then
+    echo "FAIL justified prior: the justified id was given to a new finding at its place, or a resolved answer closed it" >&2
+    jq -c '{action, findings: [.findings[] | [.id, .severity, .description[0:30]]]}' "${case_dir}/o2.json" >&2
+    _projection_of "${case_dir}/p2.json" | jq -c . >&2
+    fail=1
+  else
+    echo "PASS a justification clears only its own finding, and a resolved answer for it leaves it open"
   fi
 
   # The same policy on a first review: a justified security or critical

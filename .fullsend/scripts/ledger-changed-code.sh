@@ -54,7 +54,11 @@ place_filter='
   # lines above it pull it up.
   def moved($ev): . as $line | $line + ([ $ev[] | select((.d == 1 and .o <= $line) or (.d == -1 and .o < $line)) | .d ] | add // 0);
   ($changes.files // []) as $files
-  | def file_of($name): first($files[] | select(.filename == $name or .previous_filename == $name)) // null;
+  # A rename source wins over a file now at the old path: a push that renames
+  # a.ts to z.ts and adds a new a.ts moves the finding with its code, to z.ts.
+  | def file_of($name):
+      first(($files[] | select(.previous_filename == $name)),
+            ($files[] | select(.filename == $name and ((.previous_filename // "") == "")))) // null;
   ([.dispositions[]? | select(.status | closed_status) | .id]) as $closed
   # Open findings move to the new head: new name, shifted line, or no line.
   # Dispositions are never written here.
@@ -123,8 +127,11 @@ run_self_test() {
   # replaced; c.ts renamed to c2.ts unchanged; d.ts untouched; e.ts changed
   # with no patch (binary or too large); g.ts: line 100 replaced inside three
   # context lines each side (removed at old line 100, added before 101: 104
-  # is 3 lines from a change, 105 is 4); h.ts removed.
+  # is 3 lines from a change, 105 is 4); h.ts removed; k.ts renamed to z.ts
+  # and a new k.ts added, listed first.
   GH_STUB='{"status":"ahead","files":[
+    {"filename":"k.ts","status":"added","patch":"@@ -0,0 +1,1 @@\n+new"},
+    {"filename":"z.ts","previous_filename":"k.ts","status":"renamed","patch":"","changes":0},
     {"filename":"a.ts","status":"modified","patch":"@@ -3,0 +4,2 @@\n+x\n+y\n@@ -38,1 +40,1 @@\n-a\n+b"},
     {"filename":"b.ts","status":"modified","patch":"@@ -4,1 +4,1 @@\n-a\n+b"},
     {"filename":"c2.ts","previous_filename":"c.ts","status":"renamed","patch":"","changes":0},
@@ -144,21 +151,22 @@ run_self_test() {
       {id: "f_g104", severity: "medium", category: "logic-error", file: "g.ts", line: 104},
       {id: "f_g105", severity: "medium", category: "logic-error", file: "g.ts", line: 105},
       {id: "f_g107", severity: "medium", category: "logic-error", file: "g.ts", line: 107},
-      {id: "f_h9", severity: "medium", category: "logic-error", file: "h.ts", line: 9}],
+      {id: "f_h9", severity: "medium", category: "logic-error", file: "h.ts", line: 9},
+      {id: "f_k3", severity: "medium", category: "logic-error", file: "k.ts", line: 3}],
     dispositions: [{id: "f_old", status: "dismissed_by_human"}, {id: "f_d7", status: "reclassified"}]}' > "${t}/ledger.json"
   cp "${t}/ledger.json" "${t}/orig.json"
   PRIOR_REVIEW_FILE="${t}/ledger.json" PRIOR_REVIEW_SHA="${prior}" REPO=o/r PR_HEAD_SHA="${head}" place >/dev/null
   loc() { jq -c --arg id "$1" '.findings[] | select(.id == $id) | [.file, .line]' "${t}/ledger.json"; }
-  jq -e --slurpfile o "${t}/orig.json" '.dispositions == $o[0].dispositions and (.findings | length == 13)' "${t}/ledger.json" >/dev/null \
+  jq -e --slurpfile o "${t}/orig.json" '.dispositions == $o[0].dispositions and (.findings | length == 14)' "${t}/ledger.json" >/dev/null \
     && [[ "$(loc f_a39)" == '["a.ts",null]' && "$(loc f_b5)" == '["b.ts",null]' \
           && "$(loc f_g103)" == '["g.ts",null]' && "$(loc f_g104)" == '["g.ts",null]' && "$(loc f_h9)" == '["h.ts",null]' ]] \
     && ok "a change near a finding, or a removed file, closes nothing: the finding stays open with no line" \
     || { no "a change near a finding, or a removed file, closes nothing: the finding stays open with no line"; jq -c '[.dispositions, [.findings[] | [.id, .line]]]' "${t}/ledger.json" >&2; }
   [[ "$(loc f_a10)" == '["a.ts",12]' && "$(loc f_g105)" == '["g.ts",105]' && "$(loc f_g107)" == '["g.ts",107]' && "$(loc f_c1)" == '["c2.ts",1]' \
      && "$(loc f_e2)" == '["e.ts",null]' && "$(loc f_d7)" == '["d.ts",7]' && "$(loc f_bnl)" == '["b.ts",null]' \
-     && "$(loc f_old)" == '["a.ts",40]' ]] \
-    && ok "open findings move to the new head: shifted lines, renamed files, no line without a patch; context lines are not changes; 3 lines from a change is near, 4 is not" \
-    || { no "open findings move to the new head: shifted lines, renamed files, no line without a patch; context lines are not changes; 3 lines from a change is near, 4 is not"; jq -c '[.findings[] | [.id, .file, .line]]' "${t}/ledger.json" >&2; }
+     && "$(loc f_old)" == '["a.ts",40]' && "$(loc f_k3)" == '["z.ts",3]' ]] \
+    && ok "open findings move to the new head: shifted lines, renamed files (also with a new file at the old path), no line without a patch; context lines are not changes; 3 lines from a change is near, 4 is not" \
+    || { no "open findings move to the new head: shifted lines, renamed files (also with a new file at the old path), no line without a patch; context lines are not changes; 3 lines from a change is near, 4 is not"; jq -c '[.findings[] | [.id, .file, .line]]' "${t}/ledger.json" >&2; }
 
   # A compare patch larger than one command-line argument may be (128 KB
   # on Linux) is still read: the finding moves instead of losing its line.
