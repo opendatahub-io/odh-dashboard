@@ -113,35 +113,45 @@ export const ensureAutoragEnvironmentReady = (environment: AutoragEnvironment): 
   state.ready = true;
 };
 
+const cleanupAutoragS3Prefixes = (environment: AutoragEnvironment): Cypress.Chainable<void> =>
+  Array.from(environment.ownedS3Prefixes).reduce<Cypress.Chainable<void>>(
+    (chain, prefix) =>
+      chain.then(
+        () =>
+          deleteAutoXS3TestFiles(environment.projectName, environment.awsBucket, `*${prefix}*`)
+            .then((result) => {
+              if (result.exitCode === 0) {
+                environment.ownedS3Prefixes.delete(prefix);
+                return;
+              }
+              cy.log(
+                `AutoRAG S3 cleanup was incomplete for ${prefix} in ${environment.projectName}; ` +
+                  'retaining the prefix for a final teardown attempt.',
+              );
+            })
+            .then(() => undefined) as unknown as Cypress.Chainable<void>,
+      ) as unknown as Cypress.Chainable<void>,
+    cy.wrap(undefined as void),
+  );
+
 /**
  * Reset mutable test-owned state while preserving the project, DSPA, and
  * (when enabled) PGVector deployment.
  */
 export const resetAutoragEnvironment = (
   environment: AutoragEnvironment,
+  options: { allowIncompleteRuns?: boolean } = {},
 ): Cypress.Chainable<void> => {
   const state = environment;
   const cleanupSteps: Array<{
     label: string;
     operation: () => Cypress.Chainable<void>;
-  }> = [
-    {
-      label: 'pipeline run',
-      operation: () => deleteAutoragPipelineRuns(state.projectName, state.ownedRunIds),
-    },
-  ];
+  }> = [];
 
-  for (const prefix of state.ownedS3Prefixes) {
-    cleanupSteps.push({
-      label: 'S3 object',
-      operation: () =>
-        deleteAutoXS3TestFiles(
-          state.projectName,
-          state.awsBucket,
-          `*${prefix}*`,
-        ) as unknown as Cypress.Chainable<void>,
-    });
-  }
+  cleanupSteps.push({
+    label: 'S3 object',
+    operation: () => cleanupAutoragS3Prefixes(state),
+  });
 
   cleanupSteps.push({
     label: 'AutoRAG connection',
@@ -155,19 +165,39 @@ export const resetAutoragEnvironment = (
     });
   }
 
-  return cleanupSteps
-    .reduce<Cypress.Chainable<void>>(
-      (chain, step) =>
-        chain.then(() =>
-          runBestEffortCleanup(step.label, step.operation),
-        ) as unknown as Cypress.Chainable<void>,
-      cy.wrap(undefined as void),
-    )
-    .then(() => {
-      state.ownedRunIds.clear();
-      state.ownedS3Prefixes.clear();
-      state.connectionOwnership.maasSecretCreated = false;
-      state.connectionOwnership.vectorDbSecretCreated = false;
+  return deleteAutoragPipelineRuns(state.projectName, state.ownedRunIds)
+    .then((runsCleaned) => {
+      if (!runsCleaned) {
+        // User decision: shared-project reset must not clear S3, connection, or PGVector
+        // state while an owned run remains active; full teardown may continue to project deletion.
+        cy.log(
+          `AutoRAG run cleanup did not finish in ${state.projectName}; ` +
+            'skipping shared-state reset until the run is terminal.',
+        );
+        if (!options.allowIncompleteRuns) {
+          throw new Error(
+            `AutoRAG run cleanup did not finish in ${state.projectName}; refusing to reset shared state.`,
+          );
+        }
+        return false;
+      }
+
+      return cleanupSteps
+        .reduce<Cypress.Chainable<void>>(
+          (chain, step) =>
+            chain.then(() =>
+              runBestEffortCleanup(step.label, step.operation),
+            ) as unknown as Cypress.Chainable<void>,
+          cy.wrap(undefined as void),
+        )
+        .then(() => true);
+    })
+    .then((runsCleaned) => {
+      if (runsCleaned) {
+        state.ownedRunIds.clear();
+        state.connectionOwnership.maasSecretCreated = false;
+        state.connectionOwnership.vectorDbSecretCreated = false;
+      }
     }) as unknown as Cypress.Chainable<void>;
 };
 
@@ -179,7 +209,10 @@ export const destroyAutoragEnvironment = (
   environment: AutoragEnvironment,
 ): Cypress.Chainable<void> => {
   const state = environment;
-  return resetAutoragEnvironment(state)
+  return resetAutoragEnvironment(state, { allowIncompleteRuns: true })
+    .then(() =>
+      runBestEffortCleanup('AutoRAG S3 final retry', () => cleanupAutoragS3Prefixes(state)),
+    )
     .then(() =>
       runBestEffortCleanup('AutoRAG infrastructure', () =>
         cleanupAutoragInfrastructure(

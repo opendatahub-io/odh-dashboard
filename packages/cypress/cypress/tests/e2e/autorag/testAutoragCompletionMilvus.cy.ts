@@ -1,3 +1,14 @@
-import { defineAutoragCompletionSuite } from './autoragCompletionSuite';
+import { setupAutoragCompletionSuite } from './autoragCompletionSuite';
 
-defineAutoragCompletionSuite('milvus', 'Milvus');
+describe('AutoRAG Milvus completion/results', () => {
+  const completeRunAndVerifyResults = setupAutoragCompletionSuite('milvus');
+
+  it(
+    'completes a Milvus run and exercises the full results matrix',
+    {
+      tags: ['@AutoRAG', '@AutoRAGOptimization', '@AutoRAGRegression', '@Featureflagged'],
+      retries: { runMode: 0, openMode: 0 },
+    },
+    completeRunAndVerifyResults,
+  );
+});

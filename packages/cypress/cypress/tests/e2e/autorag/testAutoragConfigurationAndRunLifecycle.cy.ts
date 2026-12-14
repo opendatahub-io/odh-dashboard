@@ -67,9 +67,18 @@ describe(
     };
 
     const stopRun = (runId: string): void => {
+      cy.intercept('POST', '**/autorag/api/v1/pipeline-runs/*/terminate*').as(
+        'autoragTerminateRun',
+      );
       autoragResultsPage.findStopRunButton().click();
       autoragResultsPage.findStopRunModal().should('be.visible');
       autoragResultsPage.findConfirmStopRunButton().click();
+      cy.wait('@autoragTerminateRun').then(({ request, response }) => {
+        expect(request.url).to.include(
+          `/autorag/api/v1/pipeline-runs/${encodeURIComponent(runId)}/terminate`,
+        );
+        expect(response?.statusCode).to.equal(200);
+      });
       verifyAutoragRunTerminated(environment.projectName, runId);
     };
 
@@ -80,7 +89,7 @@ describe(
           baseTestData = yaml.load(yamlContent) as AutoragTestData;
           environment = createAutoragEnvironment(
             baseTestData,
-            `cy-e2e-autorag-fast-${suiteSuffix}`,
+            `${baseTestData.projectNamePrefix}-${suiteSuffix}`,
           );
         })
         .then(() => checkAutoragMaaSReadiness(baseTestData))
@@ -215,9 +224,11 @@ describe(
         autoragConfigurePage.findPresetRadio('balanced').click();
         autoragConfigurePage.findOptimizationMetricSelect().click();
         autoragConfigurePage.findMetricOption('ragas:faithfulness').click();
-        autoragConfigurePage.findMaxRagPatternsInputField().type('{selectall}3').blur();
+        // PatternFly's controlled NumberInput ignores its transient empty value, so select the
+        // current value after clearing before entering the validation value.
+        autoragConfigurePage.findMaxRagPatternsInputField().clear().type('{selectall}3').blur();
         autoragConfigurePage.findCreateRunButton().should('be.disabled');
-        autoragConfigurePage.findMaxRagPatternsInputField().type('{selectall}4').blur();
+        autoragConfigurePage.findMaxRagPatternsInputField().clear().type('{selectall}4').blur();
         submitAutoragRun(
           testData,
           environment.projectName,
@@ -302,7 +313,14 @@ describe(
           stopRun(runId);
           autoragExperimentsPage.visit(environment.projectName);
           autoragResultsPage.findRunActionsToggle(runId).click();
+          cy.intercept('POST', '**/autorag/api/v1/pipeline-runs/*/retry*').as('autoragRetryRun');
           autoragResultsPage.findRetryRunAction().click();
+          cy.wait('@autoragRetryRun').then(({ request, response }) => {
+            expect(request.url).to.include(
+              `/autorag/api/v1/pipeline-runs/${encodeURIComponent(runId)}/retry`,
+            );
+            expect(response?.statusCode).to.be.within(200, 299);
+          });
           autoragExperimentsPage.visit(environment.projectName);
           autoragResultsPage.findRunActionsToggle(runId).click();
           autoragResultsPage.findReconfigureRunAction().click();

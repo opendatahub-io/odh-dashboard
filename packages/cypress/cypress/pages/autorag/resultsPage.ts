@@ -60,6 +60,10 @@ class AutoragResultsPage {
     return cy.findByTestId(`organize-by-option-${label}`);
   }
 
+  findOptimizationMetricsPreset() {
+    return cy.findByTestId('organize-by-option-Optimization metrics');
+  }
+
   findManageColumnsPresetToggle() {
     return cy.findByTestId('organize-by-toggle');
   }

@@ -1,3 +1,5 @@
+import { AUTORAG_CANCELLATION_TIMEOUT_MS } from '../../support/timeouts';
+
 const getRunState = (body: unknown): string | undefined => {
   if (typeof body !== 'object' || body === null || !('data' in body)) {
     return undefined;
@@ -15,8 +17,8 @@ const isTerminalRunState = (state?: string): boolean =>
 const waitForAutoragPipelineRunTerminal = (
   namespace: string,
   runId: string,
-  attempt = 0,
-): Cypress.Chainable<void> =>
+  deadline = Date.now() + AUTORAG_CANCELLATION_TIMEOUT_MS,
+): Cypress.Chainable<boolean> =>
   cy
     .request({
       method: 'GET',
@@ -27,21 +29,26 @@ const waitForAutoragPipelineRunTerminal = (
     })
     .then((response) => {
       if (response.status === 404 || isTerminalRunState(getRunState(response.body))) {
-        return cy.wrap(undefined as void);
+        return cy.wrap(true);
       }
-      if (attempt >= 60) {
-        // User decision: a failed run cleanup must not prevent project deletion.
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        // User decision: full environment teardown must still reach project deletion, while
+        // shared-project reset treats this unresolved run as an incomplete cleanup.
         cy.log(`AutoRAG run ${runId} did not reach a terminal state during cleanup.`);
-        return cy.wrap(undefined as void);
+        return cy.wrap(false);
       }
       // Bounded state polling is used only after an active run is terminated.
       // eslint-disable-next-line cypress/no-unnecessary-waiting
       return cy
-        .wait(1000)
-        .then(() => waitForAutoragPipelineRunTerminal(namespace, runId, attempt + 1));
+        .wait(Math.min(1000, remainingMs))
+        .then(() => waitForAutoragPipelineRunTerminal(namespace, runId, deadline));
     });
 
-const terminateAutoragPipelineRun = (namespace: string, runId: string): Cypress.Chainable<void> =>
+const terminateAutoragPipelineRun = (
+  namespace: string,
+  runId: string,
+): Cypress.Chainable<boolean> =>
   cy
     .request({
       method: 'POST',
@@ -53,7 +60,7 @@ const terminateAutoragPipelineRun = (namespace: string, runId: string): Cypress.
     .then((response) => {
       if (![200, 204, 400, 404].includes(response.status)) {
         cy.log(`AutoRAG run termination returned HTTP ${response.status} for run ${runId}.`);
-        return cy.wrap(undefined as void);
+        return cy.wrap(false);
       }
       return waitForAutoragPipelineRunTerminal(namespace, runId);
     });
@@ -82,31 +89,41 @@ const deleteAutoragPipelineRunRequest = (
 export const deleteAutoragPipelineRun = (
   namespace: string,
   runId: string,
-): Cypress.Chainable<void> => {
+): Cypress.Chainable<boolean> => {
   const cleanup = deleteAutoragPipelineRunRequest(namespace, runId).then((status) => {
     if (status === 400) {
       return terminateAutoragPipelineRun(namespace, runId)
-        .then(() => deleteAutoragPipelineRunRequest(namespace, runId))
+        .then((terminated): Cypress.Chainable<number> => {
+          if (!terminated) {
+            return cy.wrap(400);
+          }
+          return deleteAutoragPipelineRunRequest(namespace, runId);
+        })
         .then((finalStatus) => {
           if (![200, 204, 404].includes(finalStatus)) {
             cy.log(`AutoRAG run cleanup returned HTTP ${finalStatus} for run ${runId}.`);
+            return false;
           }
-          return undefined as void;
+          return true;
         });
     }
     if (![200, 204, 404].includes(status)) {
       cy.log(`AutoRAG run cleanup returned HTTP ${status} for run ${runId}.`);
+      return false;
     }
-    return undefined as void;
+    return true;
   });
-  return cleanup as unknown as Cypress.Chainable<void>;
+  return cleanup as unknown as Cypress.Chainable<boolean>;
 };
 
 export const deleteAutoragPipelineRuns = (
   namespace: string,
   runIds: Iterable<string>,
-): Cypress.Chainable<void> =>
-  Array.from(runIds).reduce<Cypress.Chainable<void>>(
-    (chain, runId) => chain.then(() => deleteAutoragPipelineRun(namespace, runId)),
-    cy.wrap(undefined as void),
+): Cypress.Chainable<boolean> =>
+  Array.from(runIds).reduce<Cypress.Chainable<boolean>>(
+    (chain, runId) =>
+      chain.then((allCleaned) =>
+        deleteAutoragPipelineRun(namespace, runId).then((cleaned) => allCleaned && cleaned),
+      ),
+    cy.wrap(true),
   );

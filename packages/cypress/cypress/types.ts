@@ -1335,6 +1335,8 @@ export type AutoragTestData = {
   runDescription: string;
   documentFile: string;
   evaluationFile: string;
+  evaluationQuestion: string;
+  evaluationAnswer: string;
   awsBucket: 'BUCKET_2' | 'BUCKET_3';
   maxRagPatterns: number;
   preset?: string;

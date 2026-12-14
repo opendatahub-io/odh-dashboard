@@ -387,16 +387,23 @@ export const getVectorDatabaseConnection = (namespace: string): AutoragVectorDat
  */
 export const resetAutoragPgvectorCollections = (namespace: string): Cypress.Chainable<void> => {
   const adminUser = 'postgres';
-  const resetCommand =
-    `tables=$(psql -U ${shellQuote(adminUser)} -d ${shellQuote(PGVECTOR_DATABASE)} ` +
-    `-Atc ${shellQuote(
-      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'vs_%';",
-    )}); ` +
-    `for table in $tables; do ` +
-    `psql -v ON_ERROR_STOP=1 -U ${shellQuote(adminUser)} -d ${shellQuote(
-      PGVECTOR_DATABASE,
-    )} -c "DROP TABLE IF EXISTS \\"$table\\" CASCADE;"; ` +
-    `done`;
+  const resetCommand = `psql -v ON_ERROR_STOP=1 -U ${shellQuote(adminUser)} -d ${shellQuote(
+    PGVECTOR_DATABASE,
+  )} -c ${shellQuote(
+    `DO $$
+DECLARE
+  table_name text;
+BEGIN
+  FOR table_name IN
+    SELECT tablename
+    FROM pg_tables
+    WHERE schemaname = 'public' AND tablename LIKE 'vs_%'
+  LOOP
+    EXECUTE format('DROP TABLE IF EXISTS %I.%I CASCADE', 'public', table_name);
+  END LOOP;
+END
+$$;`,
+  )}`;
 
   return cy
     .exec(

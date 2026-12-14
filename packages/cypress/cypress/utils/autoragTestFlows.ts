@@ -9,10 +9,13 @@ import {
 import { AWS_BUCKETS } from './s3Buckets';
 import { resolveAutoXS3Endpoint } from './autoXS3';
 import type { AutoragEnvironment } from './autoragEnvironment';
-import { AUTORAG_CANCELLATION_TIMEOUT_MS, AUTORAG_COMPLETION_TIMEOUT_MS } from './autoragTimeouts';
 import { autoragExperimentsPage } from '../pages/autorag/experimentsPage';
 import { autoragConfigurePage } from '../pages/autorag/configurePage';
 import { autoragResultsPage } from '../pages/autorag/resultsPage';
+import {
+  AUTORAG_CANCELLATION_TIMEOUT_MS,
+  AUTORAG_COMPLETION_TIMEOUT_MS,
+} from '../support/timeouts';
 import type { AutoragTestData } from '../types';
 
 const RESOURCES_PATH = 'resources/autorag';
@@ -182,12 +185,11 @@ const readAutoragVectorDbConfig = (
   return undefined;
 };
 
-const getTrimmedConfigValue = (value: unknown): string | undefined => {
+const getConfiguredValue = (value: unknown): string | undefined => {
   if (typeof value !== 'string') {
     return undefined;
   }
-  const trimmed = value.trim();
-  return trimmed && !/[*{}<>]/.test(trimmed) ? trimmed : undefined;
+  return value.trim() ? value : undefined;
 };
 
 /**
@@ -205,7 +207,7 @@ export const resolveAutoragVectorDbFixture = (
     return undefined;
   }
 
-  const uri = getTrimmedConfigValue(config.uri);
+  const uri = getConfiguredValue(config.uri);
   if (!uri) {
     return undefined;
   }
@@ -215,13 +217,13 @@ export const resolveAutoragVectorDbFixture = (
       provider,
       fields: {
         uri,
-        token: getTrimmedConfigValue(config.token),
-        caCert: getTrimmedConfigValue(config.caCert),
+        token: getConfiguredValue(config.token),
+        caCert: getConfiguredValue(config.caCert),
       },
     };
   }
 
-  const password = getTrimmedConfigValue(config.password);
+  const password = getConfiguredValue(config.password);
   if (!password) {
     return undefined;
   }
@@ -230,10 +232,10 @@ export const resolveAutoragVectorDbFixture = (
     provider,
     fields: {
       uri,
-      username: getTrimmedConfigValue(config.username),
+      username: getConfiguredValue(config.username),
       password,
-      database: getTrimmedConfigValue(config.database),
-      caCert: getTrimmedConfigValue(config.caCert),
+      database: getConfiguredValue(config.database),
+      caCert: getConfiguredValue(config.caCert),
     },
   };
 };
@@ -471,26 +473,41 @@ const createVectorDbConnection = (
   autoragConfigurePage.findVectorDbConnectionNameInput().clear().type(testData.vectorDbSecretName);
 
   if (provider === 'milvus') {
-    autoragConfigurePage.findMilvusInput('uri').type(fixture.fields.uri);
+    autoragConfigurePage
+      .findMilvusInput('uri')
+      .type(fixture.fields.uri, { parseSpecialCharSequences: false });
     if (fixture.fields.token) {
-      autoragConfigurePage.findMilvusInput('token').type(fixture.fields.token, { log: false });
+      autoragConfigurePage
+        .findMilvusInput('token')
+        .type(fixture.fields.token, { log: false, parseSpecialCharSequences: false });
     }
     if (fixture.fields.caCert) {
-      autoragConfigurePage.findMilvusInput('ca-cert').type(fixture.fields.caCert, { log: false });
+      autoragConfigurePage
+        .findMilvusInput('ca-cert')
+        .type(fixture.fields.caCert, { log: false, parseSpecialCharSequences: false });
     }
   } else {
-    autoragConfigurePage.findNeo4jInput('uri').type(fixture.fields.uri);
-    if (fixture.fields.username) {
-      autoragConfigurePage.findNeo4jInput('username').type(fixture.fields.username);
-    }
     autoragConfigurePage
-      .findNeo4jInput('password')
-      .type(fixture.fields.password ?? '', { log: false });
+      .findNeo4jInput('uri')
+      .type(fixture.fields.uri, { parseSpecialCharSequences: false });
+    if (fixture.fields.username) {
+      autoragConfigurePage
+        .findNeo4jInput('username')
+        .type(fixture.fields.username, { parseSpecialCharSequences: false });
+    }
+    autoragConfigurePage.findNeo4jInput('password').type(fixture.fields.password ?? '', {
+      log: false,
+      parseSpecialCharSequences: false,
+    });
     if (fixture.fields.database) {
-      autoragConfigurePage.findNeo4jInput('database').type(fixture.fields.database);
+      autoragConfigurePage
+        .findNeo4jInput('database')
+        .type(fixture.fields.database, { parseSpecialCharSequences: false });
     }
     if (fixture.fields.caCert) {
-      autoragConfigurePage.findNeo4jInput('ca-cert').type(fixture.fields.caCert, { log: false });
+      autoragConfigurePage
+        .findNeo4jInput('ca-cert')
+        .type(fixture.fields.caCert, { log: false, parseSpecialCharSequences: false });
     }
   }
 
@@ -655,10 +672,18 @@ export const configureAutoragRun = (
   );
   const uploadFileName =
     existingInputDataFile?.key ?? `${documentStem}-${uuid}${documentExtension}`;
+  const evalFileName = `${testData.evaluationFile.replace('.json', '')}-${uuid}.json`;
   options.environment?.ownedS3Prefixes.add(uuid);
+  cy.intercept('POST', '**/autorag/api/v1/s3/files/**', (request) => {
+    if (request.url.includes(encodeURIComponent(uploadFileName))) {
+      Object.assign(request, { alias: 'autoragS3FileUpload' });
+    }
+    if (request.url.includes(encodeURIComponent(evalFileName))) {
+      Object.assign(request, { alias: 'autoragEvaluationS3FileUpload' });
+    }
+  });
   if (!existingInputDataFile) {
     cy.step('Upload document file');
-    cy.intercept('POST', '**/autorag/api/v1/s3/files/**').as('autoragS3FileUpload');
     autoragConfigurePage.findUploadFileToggle().click();
     autoragConfigurePage
       .findUploadFileInput()
@@ -703,13 +728,13 @@ export const configureAutoragRun = (
     cy.step('Create evaluation file via creator modal');
     autoragConfigurePage.findEvaluationCreateButton().should('exist').click();
     autoragConfigurePage.findEvaluationCreatorModal().should('be.visible');
-    autoragConfigurePage.findEvalQuestion().type('What information does this document contain?');
-    autoragConfigurePage.findEvalAnswer().type('It contains test data for AutoRAG evaluation.');
+    autoragConfigurePage.findEvalQuestion().type(testData.evaluationQuestion);
+    autoragConfigurePage.findEvalAnswer().type(testData.evaluationAnswer);
     autoragConfigurePage.findEvalAddRow().should('be.enabled');
     autoragConfigurePage.findEvalAddRow().click();
     autoragConfigurePage
       .findEvalEntriesTable()
-      .contains('What information does this document contain?')
+      .contains(testData.evaluationQuestion)
       .should('be.visible');
     autoragConfigurePage.findEvalSubmit().should('be.enabled');
     autoragConfigurePage.findEvalSubmit().click();
@@ -723,7 +748,6 @@ export const configureAutoragRun = (
     autoragConfigurePage.findEvaluationFileValue().should('have.value', '');
 
     cy.step('Upload evaluation dataset JSON');
-    const evalFileName = `${testData.evaluationFile.replace('.json', '')}-${uuid}.json`;
     cy.readFile(`${RESOURCES_PATH}/${testData.evaluationFile}`, null).then((evaluationData) => {
       const renderedEvaluationData = renderAutoragEvaluationData(
         evaluationData.toString('utf8'),
@@ -738,7 +762,7 @@ export const configureAutoragRun = (
         },
         { force: true },
       );
-      cy.wait('@autoragS3FileUpload', { timeout: 120000 }).then(({ response }) => {
+      cy.wait('@autoragEvaluationS3FileUpload', { timeout: 120000 }).then(({ response }) => {
         expect(response?.statusCode, 'AutoRAG evaluation upload status').to.be.within(200, 299);
       });
     });
@@ -843,6 +867,12 @@ export const submitAutoragRun = (
   return cy
     .wait('@autoragCreateRun')
     .then(({ request, response }) => {
+      const runId = response?.body?.data?.run_id;
+      if (typeof runId !== 'string' || !runId) {
+        throw new Error('AutoRAG create response did not include the submitted run ID.');
+      }
+      environment?.ownedRunIds.add(runId);
+
       const body = request.body as Record<string, unknown>;
       expect(body.input_data_keys).to.deep.equal([inputDataKey]);
       expect(body.maas_secret_name).to.equal(testData.maasSecretName);
@@ -855,11 +885,6 @@ export const submitAutoragRun = (
       expect(body.preset).to.equal(testData.preset ?? 'speed');
       expect(body.optimization_max_rag_patterns).to.equal(testData.maxRagPatterns);
 
-      const runId = response?.body?.data?.run_id;
-      if (typeof runId !== 'string' || !runId) {
-        throw new Error('AutoRAG create response did not include the submitted run ID.');
-      }
-      environment?.ownedRunIds.add(runId);
       return runId;
     })
     .then((runId) => {
@@ -980,7 +1005,7 @@ export const verifyAutoragResultsInteraction = (): void => {
     }
   });
   autoragResultsPage.findManageColumnsPresetToggle().click();
-  autoragResultsPage.findManageColumnsPreset('Optimization metrics').click();
+  autoragResultsPage.findOptimizationMetricsPreset().click();
   autoragResultsPage.findManageColumnsSaveButton().click();
   autoragResultsPage.findVisibleManageColumnsModal().should('not.exist');
   autoragResultsPage.findManageColumnsButton().click();
@@ -1061,6 +1086,8 @@ export const verifyAutoragResultsInteraction = (): void => {
       cy.wrap($action).click();
       autoragResultsPage.findPlaygroundDrawerPanel().should('be.visible');
       autoragResultsPage.findPlaygroundDrawerClose().click();
+      autoragResultsPage.findPatternLink(1).click();
+      autoragResultsPage.findPatternDetailsModal().should('be.visible');
     } else {
       autoragResultsPage.findPatternDetailsActionsToggle().click();
     }
@@ -1072,6 +1099,8 @@ export const verifyAutoragResultsInteraction = (): void => {
       autoragResultsPage.findRunIndexingPipelineModal().should('be.visible');
       autoragResultsPage.findCancelRunIndexingPipelineButton().click();
       autoragResultsPage.findRunIndexingPipelineModal().should('not.exist');
+      autoragResultsPage.findPatternLink(1).click();
+      autoragResultsPage.findPatternDetailsModal().should('be.visible');
     } else {
       autoragResultsPage.findPatternDetailsActionsToggle().click();
     }
