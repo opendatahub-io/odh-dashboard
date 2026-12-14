@@ -453,7 +453,7 @@ paths:
       description: >-
         Returns the namespaces from the caller's visible namespace list where every requested
         access check is allowed for the caller. Checks that cannot be completed are reported in
-        `metadata.failedChecks`; the affected namespaces are omitted from `data`. When the internal
+        `metadata.failedChecks`; the affected namespaces are omitted from `data`. When the request
         deadline expires, namespaces whose checks completed are still returned and the unfinished
         ones are reported as failures; a canceled request fails instead. Cluster administrators
         receive all visible namespaces without per-namespace access reviews. The endpoint does not

@@ -4,6 +4,16 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
+)
+
+const (
+	// DefaultHTTPWriteTimeout is the HTTP server's write deadline.
+	DefaultHTTPWriteTimeout = 60 * time.Second
+	// DefaultNamespaceAccessTimeout budgets namespace discovery, the cluster-admin review, the
+	// per-namespace access checks, and response writing for the namespace access endpoint. It must
+	// stay below DefaultHTTPWriteTimeout so partial results can still be written.
+	DefaultNamespaceAccessTimeout = 40 * time.Second
 )
 
 const (

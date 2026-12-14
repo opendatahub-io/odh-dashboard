@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"sync"
-	"time"
+
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
 
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/models"
@@ -33,7 +34,7 @@ type NamespaceAccessFailure struct {
 const namespaceAccessWorkers = 16
 
 // A variable so tests can shorten the deadline.
-var namespaceAccessTimeout = 60 * time.Second
+var namespaceAccessTimeout = config.DefaultNamespaceAccessTimeout
 
 func NewNamespaceRepository() *NamespaceRepository {
 	return &NamespaceRepository{}
@@ -140,13 +141,14 @@ func (r *NamespaceRepository) GetNamespacesWithAccess(
 	wg.Wait()
 
 	// A canceled parent request means the caller is gone; do not synthesize a partial response.
-	if parentCtx.Err() != nil {
+	if parentCtx.Err() == context.Canceled {
 		return nil, failures, fmt.Errorf("namespace access checks did not complete: %w", parentCtx.Err())
 	}
 
-	// The internal deadline is different: return the namespaces whose checks completed and record
-	// the ones that did not, so the caller can use the partial list and warn about it.
-	if ctx.Err() == context.DeadlineExceeded {
+	// A deadline (the repository's own or the handler's request budget) is different: return the
+	// namespaces whose checks completed and record the ones that did not, so the caller can use the
+	// partial list and warn about it before the HTTP write deadline.
+	if ctx.Err() == context.DeadlineExceeded || parentCtx.Err() == context.DeadlineExceeded {
 		firstCheck := checks[0]
 		mu.Lock()
 		for _, namespace := range namespaces {

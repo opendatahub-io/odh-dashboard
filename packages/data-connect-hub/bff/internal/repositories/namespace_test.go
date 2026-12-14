@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -323,5 +324,14 @@ func TestGetNamespacesWithAccessFailsWhenParentContextIsCanceled(t *testing.T) {
 	_, _, err := repository.GetNamespacesWithAccess(ctx, client, &k8s.RequestIdentity{}, connectionChecks)
 	if err == nil {
 		t.Fatal("expected an error when the parent request is canceled")
+	}
+}
+
+func TestNamespaceAccessTimeoutLeavesHTTPWriteMargin(t *testing.T) {
+	if namespaceAccessTimeout >= config.DefaultHTTPWriteTimeout {
+		t.Fatalf(
+			"namespace access timeout %s must stay below the HTTP write timeout %s",
+			namespaceAccessTimeout, config.DefaultHTTPWriteTimeout,
+		)
 	}
 }

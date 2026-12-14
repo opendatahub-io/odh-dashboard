@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
 	k8s "github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/repositories"
@@ -24,13 +26,21 @@ type namespaceAccessTestClient struct {
 	namespacesErr     error
 	allowedNamespaces map[string]bool
 	checkErr          error
+	namespaceDelays   map[string]time.Duration
 }
 
 func (c *namespaceAccessTestClient) GetNamespaces(context.Context, *k8s.RequestIdentity) ([]corev1.Namespace, error) {
 	return c.namespaces, c.namespacesErr
 }
 
-func (c *namespaceAccessTestClient) CanAccessResource(_ context.Context, _ *k8s.RequestIdentity, namespace, _, _, _ string) (bool, error) {
+func (c *namespaceAccessTestClient) CanAccessResource(ctx context.Context, _ *k8s.RequestIdentity, namespace, _, _, _ string) (bool, error) {
+	if delay := c.namespaceDelays[namespace]; delay > 0 {
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
 	if c.checkErr != nil {
 		return false, c.checkErr
 	}
@@ -215,4 +225,60 @@ func TestToRepositoryAccessChecksRejectsInvalidRequests(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNamespaceAccessRequestTimeoutLeavesHTTPWriteMargin(t *testing.T) {
+	if namespaceAccessRequestTimeout >= config.DefaultHTTPWriteTimeout {
+		t.Fatalf(
+			"request budget %s must stay below the HTTP write timeout %s",
+			namespaceAccessRequestTimeout, config.DefaultHTTPWriteTimeout,
+		)
+	}
+}
+
+func TestGetNamespacesWithAccessHandlerWritesPartialResultsBeforeWriteTimeout(t *testing.T) {
+	previousTimeout := namespaceAccessRequestTimeout
+	namespaceAccessRequestTimeout = 200 * time.Millisecond
+	defer func() { namespaceAccessRequestTimeout = previousTimeout }()
+
+	client := &namespaceAccessTestClient{
+		namespaces: []corev1.Namespace{
+			{ObjectMeta: metav1.ObjectMeta{Name: "fast"}},
+			{ObjectMeta: metav1.ObjectMeta{Name: "slow"}},
+		},
+		allowedNamespaces: map[string]bool{"fast": true, "slow": true},
+		namespaceDelays:   map[string]time.Duration{"slow": 5 * time.Second},
+	}
+	app := newNamespaceAccessApp(client)
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity := &k8s.RequestIdentity{UserID: "test-user", Token: "test-token"}
+		ctx := context.WithValue(r.Context(), constants.RequestIdentityKey, identity)
+		app.GetNamespacesWithAccessHandler(w, r.WithContext(ctx), nil)
+	})
+	server := httptest.NewUnstartedServer(handler)
+	server.Config.WriteTimeout = 2 * time.Second
+	server.Start()
+	defer server.Close()
+
+	request, err := http.NewRequest(
+		http.MethodPost, server.URL, bytes.NewBufferString(validNamespaceAccessBody),
+	)
+	require.NoError(t, err)
+	request.Header.Set("Content-Type", "application/json")
+
+	httpClient := &http.Client{Timeout: 5 * time.Second}
+	response, err := httpClient.Do(request)
+	require.NoError(t, err, "partial results must be written before the server write timeout")
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	var envelope NamespacesWithAccessEnvelope
+	require.NoError(t, json.Unmarshal(body, &envelope))
+	require.Len(t, envelope.Data, 1)
+	require.Equal(t, "fast", envelope.Data[0].Name)
+	require.Len(t, envelope.Metadata.FailedChecks, 1)
+	require.Equal(t, "slow", envelope.Metadata.FailedChecks[0].Namespace)
 }

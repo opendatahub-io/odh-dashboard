@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/constants"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/models"
@@ -14,6 +16,9 @@ import (
 )
 
 const maxNamespaceAccessChecks = 8
+
+// A variable so tests can shorten the request budget.
+var namespaceAccessRequestTimeout = config.DefaultNamespaceAccessTimeout
 
 type NamespaceAccessRequest struct {
 	Checks []NamespaceAccessCheck `json:"checks"`
@@ -91,7 +96,8 @@ func toRepositoryAccessChecks(request NamespaceAccessRequest) ([]repositories.Na
 }
 
 func (app *App) GetNamespacesWithAccessHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
-	ctx := r.Context()
+	ctx, cancel := context.WithTimeout(r.Context(), namespaceAccessRequestTimeout)
+	defer cancel()
 	identity, ok := ctx.Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
 	if !ok || identity == nil {
 		app.badRequestResponse(w, r, fmt.Errorf("missing RequestIdentity in context"))
