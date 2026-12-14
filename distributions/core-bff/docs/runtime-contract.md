@@ -143,8 +143,8 @@ Headers are consulted in the configured order.
 
 ### Failing closed
 
-Every route except the public ones (`/healthcheck`, the OpenAPI document, the static SPA shell and
-the OpenShift-only NIM status routes) requires a credential. A protected route without one returns
+Every route except the public ones (`/healthcheck`, the OpenAPI document and the static SPA shell)
+requires a credential. A protected route without one returns
 `401` under the [error contract](./error-contract.md), which keeps it distinct from upstream
 transport and availability failures (`502`/`503`/`504`); the request log records
 `CREDENTIALS_MISSING` or `CREDENTIALS_INVALID`, never the value. The
