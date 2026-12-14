@@ -29,6 +29,7 @@
  * `img-src legacy-images.example.com`.
  */
 import { type DocumentWindow, readDocumentPolicy } from '../utils/csp/readDocumentPolicy';
+import { isMaaSPortalUrl } from '../utils/maasPortalUrl';
 import {
   type CspViolationRecord,
   type DocumentLoad,
@@ -152,6 +153,13 @@ const classifyLoad = async (
   win: ClassifiableWindow,
   load: DocumentLoad,
 ): Promise<DocumentLoadStatus> => {
+  // The MaaS Portal is a separate React application mounted on the same gateway. Its
+  // `#root` element does not identify it as the Dashboard shell, so its response is
+  // outside the Dashboard CSP document-policy check.
+  if (isMaaSPortalUrl(load.url)) {
+    return 'not-a-dashboard-document';
+  }
+
   const origin = dashboardOrigin(win);
   if (origin && originOf(load.url) !== origin) {
     // A document on another origin is not the dashboard's document and fetching it would
@@ -231,7 +239,11 @@ afterEach(() => {
     // not to its URL: client-side navigation rewrites `location.href` without a new load.
     // `loads.at(-1)` covers a document restored without a fresh `window:before:load`.
     const currentLoad = documentLoadFor(loads, win.document) ?? loads.at(-1);
-    if (win.document.querySelector('#root') && currentLoad?.status !== 'verified') {
+    if (
+      win.document.querySelector('#root') &&
+      !isMaaSPortalUrl(win.location.href) &&
+      currentLoad?.status !== 'verified'
+    ) {
       violations = [];
       throw new Error(
         'The CSP guard could not verify the dashboard document policy: the loaded document ' +
