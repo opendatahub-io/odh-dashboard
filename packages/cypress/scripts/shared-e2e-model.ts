@@ -1,0 +1,306 @@
+import { spawnSync } from 'child_process';
+import { createHash } from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import YAML, { type Document } from 'yaml';
+import type { SharedE2EModel, TestConfig } from '../cypress/types';
+
+const fixtureName = 'qwen35-08b';
+const maasNamespace = 'models-as-a-service';
+const maasApi = 'maas.opendatahub.io/v1alpha1';
+const serviceKind = 'llminferenceservice.serving.kserve.io';
+const modelRefKind = 'maasmodelref.maas.opendatahub.io';
+
+type Resource = {
+  apiVersion: string;
+  kind: string;
+  metadata: { name: string; namespace?: string; labels?: Record<string, string> };
+};
+
+type ResourceRef = { kind: string; name: string; namespace?: string };
+
+// The exec session is authenticated to Kubernetes. The vLLM pod serves the model with a local TLS certificate.
+const directProbe = `
+import http.client, json, ssl, sys
+
+connection = http.client.HTTPSConnection('127.0.0.1', 8000, context=ssl._create_unverified_context(), timeout=75)
+connection.request('POST', '/v1/chat/completions', json.dumps({
+    'model': sys.argv[1],
+    'messages': [{'role': 'user', 'content': 'Reply with exactly the word READY.'}],
+    'temperature': 0,
+    'max_tokens': 16,
+    'chat_template_kwargs': {'enable_thinking': False},
+}), {'Content-Type': 'application/json'})
+response = connection.getresponse()
+if response.status != 200:
+    raise SystemExit(f'The shared model returned HTTP {response.status} during the readiness probe.')
+choices = json.load(response).get('choices') or []
+if not choices or not (choices[0].get('message', {}).get('content') or '').strip():
+    raise SystemExit('The shared model did not return a generated reply.')
+`;
+
+const oc = (args: string[], options: { input?: string; timeout?: number } = {}): string => {
+  const result = spawnSync('oc', args, {
+    encoding: 'utf8',
+    input: options.input,
+    timeout: options.timeout ?? 30_000,
+  });
+  const command = args.find((arg) => !arg.startsWith('-')) ?? 'command';
+  if (result.error) {
+    throw new Error(`oc ${command} failed: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const diagnostics = result.stderr.trim().replace(/(\bUser ")[^"]+("\s)/g, '$1[redacted]$2');
+    throw new Error(`oc ${command} failed: ${diagnostics || `exit ${String(result.status)}`}`);
+  }
+  return result.stdout.trim();
+};
+
+const saveConfig = (configPath: string, doc: Document): void => {
+  const tempDir = fs.mkdtempSync(path.join(path.dirname(configPath), '.shared-e2e-config-'));
+  try {
+    const tempPath = path.join(tempDir, 'test-variables.yml');
+    fs.writeFileSync(tempPath, doc.toString(), { mode: 0o600 });
+    fs.renameSync(tempPath, configPath);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+};
+
+const main = (): void => {
+  const [action, runId] = process.argv.slice(2);
+  if ((action !== 'setup' && action !== 'cleanup') || !runId) {
+    throw new Error(
+      'Usage: node --import tsx scripts/shared-e2e-model.ts <setup|cleanup> <run-id>',
+    );
+  }
+  if (!process.env.CY_TEST_CONFIG) {
+    throw new Error('CY_TEST_CONFIG must point to the runner’s test variables.');
+  }
+
+  const configPath = fs.realpathSync(process.env.CY_TEST_CONFIG);
+  const document = YAML.parseDocument(fs.readFileSync(configPath, 'utf8'));
+  if (document.errors.length) {
+    throw new Error('CY_TEST_CONFIG contains invalid YAML.');
+  }
+  const config: Partial<TestConfig> | undefined = document.toJSON();
+  const fixture = config?.SHARED_E2E_MODEL_FIXTURE;
+  if (fixture == null || fixture === '') {
+    return;
+  }
+  if (fixture !== fixtureName) {
+    throw new Error(`SHARED_E2E_MODEL_FIXTURE must be ${fixtureName}.`);
+  }
+  if (!config?.OCP_API_URL) {
+    throw new Error('OCP_API_URL is required in CY_TEST_CONFIG for the shared model.');
+  }
+
+  const target = new URL(config.OCP_API_URL);
+  const active = new URL(oc(['whoami', '--show-server']));
+  if (target.protocol !== 'https:' || active.origin !== target.origin) {
+    throw new Error('The logged-in OpenShift cluster must match OCP_API_URL in CY_TEST_CONFIG.');
+  }
+  const run = (args: string[], options?: Parameters<typeof oc>[1]): string =>
+    oc([`--server=${target.origin}`, ...args], options);
+  const id = createHash('sha256').update(`${target.origin}\0${runId}`).digest('hex').slice(0, 12);
+  const namespace = `shared-e2e-model-${id}`;
+  const labels = {
+    'app.kubernetes.io/managed-by': 'dashboard-shared-e2e-model',
+    'opendatahub.io/e2e-run': id,
+  };
+
+  const project = { kind: 'namespace', name: namespace };
+  const subscription = {
+    kind: 'maassubscription.maas.opendatahub.io',
+    name: namespace,
+    namespace: maasNamespace,
+  };
+  const policy = {
+    kind: 'maasauthpolicy.maas.opendatahub.io',
+    name: namespace,
+    namespace: maasNamespace,
+  };
+  const workload = { kind: serviceKind, name: fixtureName, namespace };
+  const modelRef = { kind: modelRefKind, name: fixtureName, namespace };
+  const refArgs = ({ kind, name, namespace: ns }: ResourceRef): string[] => [
+    kind,
+    name,
+    ...(ns ? ['-n', ns] : []),
+  ];
+  const existingOwnedResource = (ref: ResourceRef): boolean => {
+    const raw = run(['get', ...refArgs(ref), '--ignore-not-found', '-o', 'json']);
+    if (!raw) {
+      return false;
+    }
+    const resource: Resource = JSON.parse(raw);
+    if (Object.entries(labels).some(([key, value]) => resource.metadata.labels?.[key] !== value)) {
+      throw new Error(`Ownership check failed for ${ref.kind}/${ref.name}.`);
+    }
+    return true;
+  };
+  const apply = (ref: ResourceRef, resource: Resource): void => {
+    existingOwnedResource(ref);
+    run(['apply', '-f', '-'], {
+      input: JSON.stringify({
+        ...resource,
+        metadata: { ...resource.metadata, labels: { ...resource.metadata.labels, ...labels } },
+      }),
+    });
+  };
+
+  const cleanup = (): void => {
+    const errors: string[] = [];
+    // Remove governance resources before the model’s namespace, so their controllers can finalize.
+    [subscription, policy, project].forEach((ref) => {
+      try {
+        if (existingOwnedResource(ref)) {
+          run(['delete', ...refArgs(ref), '--ignore-not-found', '--timeout=2m'], {
+            timeout: 125_000,
+          });
+        }
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : String(error));
+      }
+    });
+    if (errors.length) {
+      throw new Error(`Shared model cleanup failed for run ${namespace}: ${errors.join('\n')}`);
+    }
+    if (config.SHARED_E2E_MODEL?.namespace === namespace) {
+      document.delete('SHARED_E2E_MODEL');
+      saveConfig(configPath, document);
+    }
+  };
+  if (action === 'cleanup') {
+    cleanup();
+    return;
+  }
+
+  const username = config.OCP_ADMIN_USER?.USERNAME;
+  if (typeof username !== 'string' || !username.trim()) {
+    throw new Error(
+      'OCP_ADMIN_USER.USERNAME is required for the shared model’s MaaS subscription.',
+    );
+  }
+  const user = username.trim();
+  const manifestPath = path.join(
+    __dirname,
+    '../cypress/fixtures/resources/shared-e2e-model',
+    `${fixture}.yaml`,
+  );
+  const manifest: Resource = YAML.parse(
+    fs
+      .readFileSync(manifestPath, 'utf8')
+      .replaceAll('{{MODEL_NAMESPACE}}', namespace)
+      .replaceAll('{{MODEL_NAME}}', fixtureName),
+  );
+
+  try {
+    console.log(`[shared E2E model] Preparing ${namespace}/${fixtureName}`);
+    apply(project, { apiVersion: 'v1', kind: 'Namespace', metadata: { name: namespace } });
+    apply(workload, manifest);
+    run(['wait', '--for=condition=Ready', ...refArgs(workload), '--timeout=8m'], {
+      timeout: 485_000,
+    });
+    run(
+      [
+        'exec',
+        '-n',
+        namespace,
+        `deployment/${fixtureName}-kserve`,
+        '-c',
+        'main',
+        '--',
+        'python3',
+        '-c',
+        directProbe,
+        fixtureName,
+      ],
+      { timeout: 95_000 },
+    );
+
+    const maasResource = (kind: string, ref: ResourceRef, spec: object) => ({
+      apiVersion: maasApi,
+      kind,
+      metadata: {
+        name: ref.name,
+        namespace: ref.namespace,
+        annotations: { 'openshift.io/display-name': ref.name },
+      },
+      spec,
+    });
+    const subjects = { groups: [], users: [user] };
+    const publishedModel = { name: fixtureName, namespace };
+    apply(
+      modelRef,
+      maasResource('MaaSModelRef', modelRef, {
+        modelRef: { kind: 'LLMInferenceService', name: fixtureName },
+      }),
+    );
+    apply(
+      policy,
+      maasResource('MaaSAuthPolicy', policy, { modelRefs: [publishedModel], subjects }),
+    );
+    apply(
+      subscription,
+      maasResource('MaaSSubscription', subscription, {
+        modelRefs: [{ ...publishedModel, tokenRateLimits: [{ limit: 10_000, window: '1h' }] }],
+        owner: subjects,
+        inferencePriority: 1,
+      }),
+    );
+    [policy, subscription].forEach((ref) => {
+      run(['wait', '--for=jsonpath={.status.phase}=Active', ...refArgs(ref), '--timeout=3m'], {
+        timeout: 185_000,
+      });
+    });
+    run(['wait', '--for=condition=Ready', ...refArgs(modelRef), '--timeout=3m'], {
+      timeout: 185_000,
+    });
+    const modelAlias = run([
+      'get',
+      ...refArgs(modelRef),
+      '-o',
+      'jsonpath={.status.resolvedModelAlias}',
+    ]);
+    if (!modelAlias) {
+      throw new Error('The Ready MaaSModelRef did not publish its model alias.');
+    }
+    const service = `${fixtureName}-kserve-workload-svc`;
+    const port = run([
+      'get',
+      'service',
+      service,
+      '-n',
+      namespace,
+      '-o',
+      'jsonpath={.spec.ports[?(@.name=="https")].port}',
+    ]);
+    if (port !== '8000') {
+      throw new Error('The shared model workload service must expose HTTPS on port 8000.');
+    }
+    const sharedModel: SharedE2EModel = {
+      namespace,
+      name: fixtureName,
+      modelId: fixtureName,
+      endpoint: `https://${service}.${namespace}.svc:${port}/v1`,
+      maas: { modelAlias, subscriptionName: subscription.name },
+    };
+    document.set('SHARED_E2E_MODEL', sharedModel);
+    saveConfig(configPath, document);
+    console.log(`[shared E2E model] Published ${namespace}/${fixtureName} in CY_TEST_CONFIG`);
+  } catch (error) {
+    try {
+      cleanup();
+    } catch (cleanupError) {
+      console.error(cleanupError instanceof Error ? cleanupError.message : cleanupError);
+    }
+    throw error;
+  }
+};
+
+try {
+  main();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+}

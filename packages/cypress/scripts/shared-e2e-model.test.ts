@@ -1,0 +1,181 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+import YAML from 'yaml';
+import type { SharedE2EModel } from '../cypress/types';
+
+const script = path.join(__dirname, 'shared-e2e-model.ts');
+const server = 'https://api.shared-model.example.test:6443';
+const variables = `# Keep the existing test configuration.
+OCP_API_URL: ${server}
+OCP_ADMIN_USER:
+  USERNAME: test-admin
+SHARED_E2E_MODEL_FIXTURE: qwen35-08b
+`;
+const unrelatedNamespace = {
+  metadata: { name: 'another-run', labels: { 'opendatahub.io/e2e-run': 'another-run' } },
+};
+
+const fakeOc = String.raw`#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const [verb, kind, name] = args[0].startsWith('--server=') ? args.slice(1) : args;
+const records = JSON.parse(fs.readFileSync(process.env.FAKE_OC_RESOURCES, 'utf8'));
+const nsIndex = args.indexOf('-n');
+const ns = nsIndex < 0 ? '' : args[nsIndex + 1];
+const key = [kind, ns, name].join('/');
+const resource = verb === 'apply' ? JSON.parse(fs.readFileSync(0, 'utf8')) : null;
+fs.appendFileSync(process.env.FAKE_OC_CALLS, JSON.stringify({ args, resourceKind: resource?.kind }) + '\n');
+
+switch (verb) {
+  case 'whoami':
+    console.log(process.env.FAKE_OC_SERVER);
+    break;
+  case 'get':
+    if (args.includes('jsonpath={.status.resolvedModelAlias}')) {
+      console.log('test-model-alias');
+    } else if (kind === 'service') {
+      console.log('8000');
+    } else if (records[key]) {
+      console.log(JSON.stringify(records[key]));
+    }
+    break;
+  case 'apply': {
+    const resourceGroup = resource.apiVersion.split('/')[0];
+    const resourceType = resource.kind.toLowerCase() + (resourceGroup === 'v1' ? '' : '.' + resourceGroup);
+    records[[resourceType, resource.metadata.namespace ?? '', resource.metadata.name].join('/')] = resource;
+    break;
+  }
+  case 'delete':
+    delete records[key];
+    if (kind === 'namespace') {
+      for (const deployed of Object.keys(records)) {
+        if (records[deployed].metadata.namespace === name) {
+          delete records[deployed];
+        }
+      }
+    }
+    break;
+  case 'wait':
+    break;
+  case 'exec':
+    if (!args.some((arg) => arg.includes('/v1/chat/completions')) || process.env.FAKE_OC_FAIL_PROBE === '1') {
+      console.error('Completion probe failed');
+      process.exit(1);
+    }
+    break;
+  default:
+    throw new Error('Unexpected fake oc command: ' + verb);
+}
+fs.writeFileSync(process.env.FAKE_OC_RESOURCES, JSON.stringify(records));
+`;
+
+describe('shared E2E model setup and cleanup', () => {
+  let directory: string;
+  let configPath: string;
+  let callsPath: string;
+  let resourcesPath: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-e2e-model-test-'));
+    configPath = path.join(directory, 'test-variables.yml');
+    callsPath = path.join(directory, 'calls.jsonl');
+    resourcesPath = path.join(directory, 'resources.json');
+    fs.writeFileSync(configPath, variables);
+    fs.writeFileSync(callsPath, '');
+    fs.writeFileSync(
+      resourcesPath,
+      JSON.stringify({ 'namespace//another-run': unrelatedNamespace }),
+    );
+    fs.writeFileSync(path.join(directory, 'oc'), fakeOc, { mode: 0o700 });
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  const run = (action: 'setup' | 'cleanup', activeCluster = server, failProbe = false) =>
+    spawnSync(
+      process.execPath,
+      ['--import', require.resolve('tsx'), script, action, 'test-run-1'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${directory}${path.delimiter}${process.env.PATH ?? ''}`,
+          CY_TEST_CONFIG: configPath,
+          FAKE_OC_SERVER: activeCluster,
+          FAKE_OC_CALLS: callsPath,
+          FAKE_OC_RESOURCES: resourcesPath,
+          FAKE_OC_FAIL_PROBE: failProbe ? '1' : '0',
+        },
+        timeout: 15_000,
+      },
+    );
+
+  const readCalls = (): { args: string[]; resourceKind?: string }[] =>
+    fs
+      .readFileSync(callsPath, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+
+  const readResources = () => JSON.parse(fs.readFileSync(resourcesPath, 'utf8'));
+
+  test('refuses to mutate a cluster that does not match the test configuration', () => {
+    const setup = run('setup', 'https://api.other.example.test:6443');
+
+    expect(setup.status).toBe(1);
+    expect(setup.stderr).toContain('must match OCP_API_URL');
+    expect(readCalls()).toEqual([{ args: ['whoami', '--show-server'] }]);
+    expect(fs.readFileSync(configPath, 'utf8')).toBe(variables);
+  });
+
+  test('keeps the configuration intact and rolls back the run when generation fails', () => {
+    const setup = run('setup', server, true);
+
+    expect(setup.status).toBe(1);
+    expect(setup.stderr).toContain('Completion probe failed');
+    expect(
+      readCalls()
+        .map(({ resourceKind }) => resourceKind)
+        .filter(Boolean),
+    ).toEqual(['Namespace', 'LLMInferenceService']);
+    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+    expect(fs.readFileSync(configPath, 'utf8')).toBe(variables);
+  });
+
+  test('publishes the connection details after generation and removes only this run on cleanup', () => {
+    const setup = run('setup');
+    expect(setup.status).toBe(0);
+    const configText = fs.readFileSync(configPath, 'utf8');
+    const config: { SHARED_E2E_MODEL: SharedE2EModel } = YAML.parse(configText);
+    const { namespace } = config.SHARED_E2E_MODEL;
+    expect(namespace).toMatch(/^shared-e2e-model-[a-f0-9]{12}$/);
+    expect(configText).toContain('# Keep the existing test configuration.');
+    expect(config).toEqual({
+      ...YAML.parse(variables),
+      SHARED_E2E_MODEL: {
+        namespace,
+        name: 'qwen35-08b',
+        modelId: 'qwen35-08b',
+        endpoint: `https://qwen35-08b-kserve-workload-svc.${namespace}.svc:8000/v1`,
+        maas: { modelAlias: 'test-model-alias', subscriptionName: namespace },
+      },
+    });
+    const calls = readCalls();
+    const probe = calls.findIndex(({ args }) => args.includes('exec'));
+    expect(probe).toBeGreaterThan(-1);
+    expect(calls.slice(probe + 1).some(({ resourceKind }) => resourceKind === 'MaaSModelRef')).toBe(
+      true,
+    );
+
+    const cleanup = run('cleanup');
+    expect(cleanup.status).toBe(0);
+    expect(YAML.parse(fs.readFileSync(configPath, 'utf8'))).toEqual(YAML.parse(variables));
+    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+  });
+});

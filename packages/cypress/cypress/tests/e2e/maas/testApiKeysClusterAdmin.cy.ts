@@ -19,7 +19,7 @@ import { retryableBefore } from '../../../utils/retryableHooks';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
 import { HTPASSWD_CLUSTER_ADMIN_USER } from '../../../utils/e2eUsers';
 import { loadMaaSFixture } from '../../../utils/dataLoader';
-import type { ModelAsAServiceTestData } from '../../../types';
+import type { ModelAsAServiceTestData, SharedE2EModel } from '../../../types';
 import { apiKeysPage } from '../../../pages/modelsAsAService';
 import {
   createMaaSApiKeyAndVerifyInference,
@@ -36,7 +36,7 @@ let testResources:
       projectName: string;
       modelName: string;
       subscriptionName: string;
-      policyName: string;
+      policyName?: string;
       apiKeyName: string;
     }
   | undefined;
@@ -44,17 +44,35 @@ let testResources:
 describe('MaaS API keys with htpasswd cluster-admin authentication', () => {
   retryableBefore(() =>
     loadMaaSFixture('e2e/maas/testApiKeys.yaml').then((fixtureData: ModelAsAServiceTestData) => {
-      testResources = {
-        projectName: `${fixtureData.projectResourceName}-${uuid}`,
-        modelName: `${fixtureData.singleModelName}-${uuid}`,
-        subscriptionName: `${fixtureData.subscriptionName}-${uuid}`,
-        policyName: `${fixtureData.policiesName}-${uuid}`,
-        apiKeyName: `${fixtureData.apiKeyName}-${uuid}`,
-      };
-      const { projectName, modelName, subscriptionName, policyName, apiKeyName } = testResources;
+      const apiKeyName = `${fixtureData.apiKeyName}-${uuid}`;
+      if (Cypress.env('SHARED_E2E_MODEL_FIXTURE')) {
+        const sharedModel = Cypress.env('SHARED_E2E_MODEL') as Partial<SharedE2EModel> | undefined;
+        if (!sharedModel?.namespace || !sharedModel.name || !sharedModel.maas?.subscriptionName) {
+          throw new Error('The selected shared E2E model fixture is missing its MaaS descriptor');
+        }
+        testResources = {
+          projectName: sharedModel.namespace,
+          modelName: sharedModel.name,
+          subscriptionName: sharedModel.maas.subscriptionName,
+          apiKeyName,
+        };
+      } else {
+        testResources = {
+          projectName: `${fixtureData.projectResourceName}-${uuid}`,
+          modelName: `${fixtureData.singleModelName}-${uuid}`,
+          subscriptionName: `${fixtureData.subscriptionName}-${uuid}`,
+          policyName: `${fixtureData.policiesName}-${uuid}`,
+          apiKeyName,
+        };
+      }
+      const { projectName, modelName, subscriptionName, policyName } = testResources;
 
       ensureAdminOcSession();
       cleanupApiKeys(apiKeyName);
+      if (policyName === undefined) {
+        return;
+      }
+
       createCleanProject(projectName);
 
       cy.step('Create the test MaaS model and subscription');
@@ -97,8 +115,13 @@ describe('MaaS API keys with htpasswd cluster-admin authentication', () => {
     const { projectName, subscriptionName, policyName, apiKeyName } = testResources;
 
     ensureAdminOcSession();
-    cy.step('Clean up the API key and namespaced MaaS test resources');
+    cy.step('Clean up the test API key');
     cleanupApiKeys(apiKeyName);
+    if (policyName === undefined) {
+      return;
+    }
+
+    cy.step('Clean up the MaaS resources created by this test');
     cleanupSubscription(subscriptionName, modelsAsAServiceNamespace);
     cleanupAuthPolicy(policyName, modelsAsAServiceNamespace);
     deleteOpenShiftProject(projectName, { ignoreNotFound: true });
@@ -111,7 +134,7 @@ describe('MaaS API keys with htpasswd cluster-admin authentication', () => {
       if (!testResources) {
         throw new Error('MaaS cluster-admin test resources were not initialized');
       }
-      const { projectName, modelName, subscriptionName, apiKeyName } = testResources;
+      const { projectName, modelName, subscriptionName, apiKeyName, policyName } = testResources;
 
       cy.step('Sign in to the dashboard as the htpasswd cluster admin');
       cy.visitWithLogin('/', HTPASSWD_CLUSTER_ADMIN_USER);
@@ -125,6 +148,7 @@ describe('MaaS API keys with htpasswd cluster-admin authentication', () => {
       createMaaSApiKeyAndVerifyInference(subscriptionName, apiKeyName, {
         projectName,
         modelName,
+        requireGeneratedReply: policyName === undefined,
       });
 
       revokeMaaSApiKeyAndVerifyRevoked(apiKeyName);

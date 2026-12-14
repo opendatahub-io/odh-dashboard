@@ -97,3 +97,28 @@ The dedicated-cluster requirement also protects OIDC-token API calls through
 the default MaaS Gateway, as described above. The spec remains in
 `non-ci-specs.json` until the complete run is verified on representative
 clusters. Do not commit live tokens or credentials.
+
+## Shared E2E model
+
+Set `SHARED_E2E_MODEL_FIXTURE: qwen35-08b` in the test variables for a run that
+should provision the shared model. Set `CY_TEST_CONFIG` to the runner’s writable
+test variables file and log `oc` in to the cluster specified by `OCP_API_URL` in
+that file. The default MaaS gateway and KServe must already be available. The
+Qwen fixture uses the pinned amd64 BF16 vLLM CPU image.
+
+Run setup once before starting any Cypress processes. Run cleanup after they
+finish, including when setup or a suite fails. Use the same run ID, cluster and
+test variables file for both commands. Allocate a distinct run ID for each job
+attempt sharing a cluster.
+
+```bash
+node --import tsx scripts/shared-e2e-model.ts setup "$RUN_ID"
+node --import tsx scripts/shared-e2e-model.ts cleanup "$RUN_ID"
+```
+
+Setup creates a run-owned namespace, waits for a real chat completion, and
+provisions a MaaS policy and subscription for `OCP_ADMIN_USER.USERNAME`. It writes
+the model name, namespace, internal HTTPS service endpoint, and MaaS alias and
+subscription name into `SHARED_E2E_MODEL`. The MaaS API-key smoke case uses that
+subscription and owns the lifecycle of its test key. Direct service consumers
+need network access to the workload service and trust for its TLS certificate.
