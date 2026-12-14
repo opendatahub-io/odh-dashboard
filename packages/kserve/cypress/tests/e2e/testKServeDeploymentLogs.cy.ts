@@ -18,9 +18,11 @@ const markers = {
   previous: 'e2e-previous',
 };
 
-describe('Standard KServe deployment Logs', () => {
-  const project = `cy-serving-logs-${globalThis.crypto.randomUUID().slice(0, 12)}`;
+const project = `cy-serving-logs-${globalThis.crypto.randomUUID().slice(0, 12)}`;
+const selector = `serving.kserve.io/inferenceservice=${model}`;
+const makeFreshMarker = () => `e2e-fresh-${globalThis.crypto.randomUUID().slice(0, 8)}`;
 
+describe('Standard KServe deployment Logs', () => {
   before(() => {
     ensureAdminOcSession();
     createOpenShiftProject(project);
@@ -40,8 +42,7 @@ describe('Standard KServe deployment Logs', () => {
     },
     () => {
       // The same Pod keeps any output emitted by a previous attempt.
-      const freshMarker = `e2e-fresh-${globalThis.crypto.randomUUID().slice(0, 8)}`;
-      const selector = `serving.kserve.io/inferenceservice=${model}`;
+      const freshMarker = makeFreshMarker();
       waitForServingPod(project, selector, 1).then((pod) => {
         readServingPodLogs(project, pod, true).should('contain', markers.previous);
         cy.on('window:before:load', (win) => Object.assign(win, { POLL_INTERVAL: 2000 }));

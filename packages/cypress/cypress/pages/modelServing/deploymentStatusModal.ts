@@ -24,11 +24,11 @@ class DeploymentStatusModal {
   }
 
   findDeploymentEventSearch() {
-    return this.findDeploymentStatusModal().findByRole('textbox', { name: 'Search Events' });
+    return this.findDeploymentStatusModal().findByTestId('deployment-event-search').find('input');
   }
 
   findDeploymentEventSeverity() {
-    return this.findDeploymentStatusModal().findByRole('button', { name: /^Severity:/ });
+    return this.findDeploymentStatusModal().findByTestId('deployment-event-severity');
   }
 
   findDeploymentEventSeverityOption(severity: 'All' | 'Warning' | 'Normal') {
@@ -36,7 +36,7 @@ class DeploymentStatusModal {
   }
 
   findDeploymentEventAutoRefresh() {
-    return this.findDeploymentStatusModal().findByRole('switch', { name: 'Auto-refresh' });
+    return this.findDeploymentStatusModal().findByTestId('deployment-event-auto-refresh');
   }
 
   findDeploymentEventAutoRefreshLabel() {
@@ -56,7 +56,7 @@ class DeploymentStatusModal {
   }
 
   findDeploymentLogsTab() {
-    return this.findDeploymentStatusModal().findByRole('tab', { name: 'Logs' });
+    return this.findDeploymentStatusModal().findByTestId('deployment-status-logs-tab');
   }
 
   findDeploymentLogPane() {
@@ -68,15 +68,15 @@ class DeploymentStatusModal {
   }
 
   findDeploymentLogPod() {
-    return this.findDeploymentStatusModal().findByRole('button', { name: 'Pod' });
+    return this.findDeploymentStatusModal().findByTestId('deployment-log-pod');
   }
 
   findDeploymentLogContainer() {
-    return this.findDeploymentStatusModal().findByRole('button', { name: 'Container' });
+    return this.findDeploymentStatusModal().findByTestId('deployment-log-container');
   }
 
   findDeploymentLogInstance() {
-    return this.findDeploymentStatusModal().findByRole('button', { name: 'Container instance' });
+    return this.findDeploymentStatusModal().findByTestId('deployment-log-instance');
   }
 
   findDeploymentLogOption(key: string) {
@@ -84,15 +84,15 @@ class DeploymentStatusModal {
   }
 
   findDeploymentLogRefresh() {
-    return this.findDeploymentStatusModal().findByRole('button', { name: 'Refresh' });
+    return this.findDeploymentStatusModal().findByTestId('deployment-log-refresh');
   }
 
   findDeploymentLogRefreshCue() {
-    return cy.findByRole('tooltip', { name: 'New log output is available.' });
+    return cy.findByTestId('deployment-log-refresh-cue');
   }
 
   findDeploymentLogDownload() {
-    return this.findDeploymentStatusModal().findByRole('button', { name: 'Download snapshot' });
+    return this.findDeploymentStatusModal().findByTestId('deployment-log-download');
   }
 
   expectDeploymentEventAbsentFor(uid: string, durationMs: number) {

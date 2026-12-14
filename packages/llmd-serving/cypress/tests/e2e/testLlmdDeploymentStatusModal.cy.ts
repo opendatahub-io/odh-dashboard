@@ -1,3 +1,4 @@
+import { parse } from 'yaml';
 import { deploymentStatusModal as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing/deploymentStatusModal';
 import {
   applyOpenShiftYaml,
@@ -13,6 +14,8 @@ import {
 
 const model = 'e2e-llmd';
 const eventMessage = 'e2e-epp-scheduler-event';
+const project = `cy-serving-epp-${globalThis.crypto.randomUUID().slice(0, 12)}`;
+const selector = `app.kubernetes.io/name=${model},app.kubernetes.io/component=llminferenceservice`;
 
 // Take a message near the end of the snapshot, where the virtualized viewer opens.
 // The simulator uses quoted klog messages and EPP emits JSON with a body field.
@@ -29,10 +32,26 @@ const distinguishingMessage = (text: string, otherText: string): string => {
 };
 
 describe('llm-d deployment status modal', () => {
-  const project = `cy-serving-epp-${globalThis.crypto.randomUUID().slice(0, 12)}`;
-  const selector = `app.kubernetes.io/name=${model},app.kubernetes.io/component=llminferenceservice`;
+  let expectedSchedulerLabel: string;
+  let resourceKind: 'llmisvc' | 'inferenceservice' = 'llmisvc';
 
   before(() => {
+    cy.fixture('e2e/deploymentStatusModal/llmdAssertions.yaml', 'utf8').then((text: string) => {
+      const data: unknown = parse(text);
+      if (
+        typeof data !== 'object' ||
+        !data ||
+        !('resourceKind' in data) ||
+        data.resourceKind !== 'llmisvc' ||
+        !('schedulerLabel' in data) ||
+        typeof data.schedulerLabel !== 'string' ||
+        !data.schedulerLabel
+      ) {
+        throw new Error('Invalid llm-d status modal fixture');
+      }
+      resourceKind = data.resourceKind;
+      expectedSchedulerLabel = data.schedulerLabel;
+    });
     ensureAdminOcSession();
     createOpenShiftProject(project);
     cy.fixture('e2e/deploymentStatusModal/llmdScheduler.yaml', 'utf8').then((manifest: string) =>
@@ -41,12 +60,21 @@ describe('llm-d deployment status modal', () => {
   });
 
   after(() => {
-    deleteTestDeploymentAndProject(project, 'llmisvc', model);
+    deleteTestDeploymentAndProject(project, resourceKind, model);
   });
 
   it(
     'shows scheduler Events and workload and EPP Pod logs for an llm-d deployment',
-    { tags: ['@Dashboard', '@ModelServing', '@ModelServingCI', '@LLMDServingCI'] },
+    {
+      tags: [
+        '@Smoke',
+        '@SmokeSet3',
+        '@Dashboard',
+        '@ModelServing',
+        '@ModelServingCI',
+        '@LLMDServingCI',
+      ],
+    },
     () => {
       cy.step('Wait for the real workload and EPP Pods, not the gateway-dependent service');
       waitForServingPod(project, `${selector}-workload`)
@@ -88,7 +116,10 @@ describe('llm-d deployment status modal', () => {
           serving.findDeploymentLogOption(workload.uid).click();
           serving.findDeploymentLogLine(workloadLine).should('exist');
           serving.findDeploymentLogPod().click();
-          serving.findDeploymentLogOption(scheduler.uid).should('contain.text', 'EPP').click();
+          serving
+            .findDeploymentLogOption(scheduler.uid)
+            .should('contain.text', expectedSchedulerLabel)
+            .click();
           serving.findDeploymentLogLine(schedulerLine).should('exist');
           serving.findDeploymentLogLine(workloadLine).should('not.exist');
         });
