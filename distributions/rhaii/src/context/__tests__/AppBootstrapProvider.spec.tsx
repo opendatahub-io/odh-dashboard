@@ -95,6 +95,20 @@ describe('AppBootstrapProvider', () => {
     expect(screen.queryByTestId('resolved-namespace')).not.toBeInTheDocument();
   });
 
+  it('should offer a full-page sign-in link when bootstrap returns unauthorized', async () => {
+    globalThis.fetch = createBootstrapFetch({ '/api/status': errorResponse(401) });
+
+    render(
+      <AppBootstrapProvider>
+        <BootstrapStateConsumer />
+      </AppBootstrapProvider>,
+    );
+
+    expect(await screen.findByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(screen.queryByTestId('resolved-namespace')).not.toBeInTheDocument();
+  });
+
   it('should recover through the retry button', async () => {
     let statusResponse: Response = {
       ok: false,

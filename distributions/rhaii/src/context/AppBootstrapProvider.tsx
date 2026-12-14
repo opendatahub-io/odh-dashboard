@@ -3,6 +3,7 @@ import {
   Bullseye,
   Button,
   EmptyState,
+  EmptyStateActions,
   EmptyStateBody,
   EmptyStateFooter,
   Spinner,
@@ -43,13 +44,18 @@ const AppBootstrapProvider: FC<PropsWithChildren> = ({ children }) => {
           titleText="Unable to start the dashboard"
         >
           <EmptyStateBody>
-            {errorSentence} Verify the deployment configuration, sign in again, and retry. If the
-            problem persists, contact your administrator.
+            {errorSentence} If the problem persists, ask your administrator to verify the deployment
+            configuration.
           </EmptyStateBody>
           <EmptyStateFooter>
-            <Button variant="primary" onClick={reload}>
-              Retry
-            </Button>
+            <EmptyStateActions>
+              <Button variant="primary" onClick={reload}>
+                Retry
+              </Button>
+              <Button component="a" href="/" variant="secondary" data-testid="bootstrap-sign-in">
+                Sign in again
+              </Button>
+            </EmptyStateActions>
           </EmptyStateFooter>
         </EmptyState>
       </Bullseye>
