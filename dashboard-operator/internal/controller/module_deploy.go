@@ -604,7 +604,7 @@ func (r *DashboardReconciler) workbenchesV2Managed(ctx context.Context) (bool, e
 	clusters := &unstructured.UnstructuredList{}
 	clusters.SetGroupVersionKind(dscGVK.GroupVersion().WithKind("DataScienceClusterList"))
 	if err := r.apiReader().List(ctx, clusters); err != nil {
-		if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
+		if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) || apierrors.IsForbidden(err) {
 			return false, nil
 		}
 		return false, fmt.Errorf("reading DataScienceCluster for notebooks: %w", err)
