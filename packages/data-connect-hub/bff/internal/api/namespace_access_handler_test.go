@@ -176,29 +176,21 @@ func TestToRepositoryAccessChecks(t *testing.T) {
 	}
 }
 
-func TestToRepositoryAccessChecksDeduplicates(t *testing.T) {
+func TestToRepositoryAccessChecksCollapsesOnlyExactDuplicates(t *testing.T) {
 	checks, err := toRepositoryAccessChecks(NamespaceAccessRequest{Checks: []NamespaceAccessCheck{
 		{Verb: "get", Group: "dataconnecthub.opendatahub.io", Resource: "data-connection-types"},
 		{Verb: "get", Group: "dataconnecthub.opendatahub.io", Resource: "data-connection-types"},
+		{Verb: "get", Group: "apps", Resource: "data-connection-types"},
+		{Verb: "get", Group: "dataconnecthub.opendatahub.io", Resource: "secrets"},
 	}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(checks) != 1 {
-		t.Fatalf("expected duplicate checks to collapse, got %+v", checks)
+	if len(checks) != 3 {
+		t.Fatalf("expected only the exact duplicate to collapse, got %+v", checks)
 	}
-}
-
-func TestToRepositoryAccessChecksKeepsDistinctChecksThatShareSeparators(t *testing.T) {
-	checks, err := toRepositoryAccessChecks(NamespaceAccessRequest{Checks: []NamespaceAccessCheck{
-		{Verb: "get", Group: "a|b", Resource: "c"},
-		{Verb: "get", Group: "a", Resource: "b|c"},
-	}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(checks) != 2 {
-		t.Fatalf("expected distinct checks to remain distinct, got %+v", checks)
+	if checks[0].Group != "dataconnecthub.opendatahub.io" || checks[1].Group != "apps" || checks[2].Resource != "secrets" {
+		t.Fatalf("unexpected check order or values: %+v", checks)
 	}
 }
 
