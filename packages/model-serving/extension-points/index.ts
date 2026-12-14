@@ -12,6 +12,7 @@ import type { K8sResourceCommon } from '@openshift/dynamic-plugin-sdk-utils';
 import type { ComponentCodeRef } from '@odh-dashboard/plugin-core';
 import type { KueueWorkloadStatusWithMessage } from '@odh-dashboard/k8s-core/kueue/types';
 import type { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
+import type { CreateConnectionData, ModelLocationData } from '../src/shared/types/form-data';
 
 export type DeploymentConditionStatus = 'True' | 'False' | 'Warning' | 'Unknown';
 
@@ -90,6 +91,13 @@ export type ServerResourceType = K8sResourceCommon & {
   };
 };
 
+export type ModelLocationState = {
+  form: ModelLocationData;
+  /** The model-owned location identity when the form entered YAML. */
+  entryIdentity: string;
+  createConnectionData?: CreateConnectionData;
+};
+
 export type ModelResourceType = K8sResourceCommon & {
   metadata: {
     name: string;
@@ -111,6 +119,11 @@ export type Deployment<
   modelServingPlatformId: string;
   model: ModelResource;
   server?: ServerResource;
+  /**
+   * A non-YAML snapshot of the wizard's model-location fields. It preserves form-only state
+   * across a YAML round trip; the model still owns every field it represents.
+   */
+  modelLocation?: ModelLocationState;
   status?: DeploymentStatus;
   endpoints?: DeploymentEndpoint[];
   apiProtocol?: string;

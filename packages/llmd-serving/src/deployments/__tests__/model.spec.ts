@@ -1,5 +1,196 @@
+import { mockConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
+import { ModelLocationType } from '@odh-dashboard/model-serving/shared/types/form-data';
 import { mockLLMInferenceServiceK8sResource } from '../../__mocks__/mockLLMInferenceServiceK8sResource';
-import { applyDefaultScheduler, applyK8sNameAndNamespace } from '../model';
+import {
+  applyDefaultScheduler,
+  applyK8sNameAndNamespace,
+  applyModelLocation,
+  extractModelLocationData,
+} from '../model';
+
+const s3ConnectionType = mockConnectionTypeConfigMapObj({ name: 's3', fields: [] });
+const ociConnectionType = mockConnectionTypeConfigMapObj({ name: 'oci-v1', fields: [] });
+const uriConnectionType = mockConnectionTypeConfigMapObj({ name: 'uri-v1', fields: [] });
+
+const modelWithStaleLocation = () => {
+  const model = mockLLMInferenceServiceK8sResource({
+    modelUri: 'oci://old-host/model:old',
+    secretName: 'old-connection',
+    additionalAnnotations: { 'opendatahub.io/connection-path': 'old/path' },
+  });
+  return model;
+};
+
+describe('applyModelLocation', () => {
+  it('should normalize an existing S3 location and remove stale OCI fields', () => {
+    const result = applyModelLocation(modelWithStaleLocation(), {
+      type: ModelLocationType.EXISTING,
+      connectionTypeObject: s3ConnectionType,
+      connection: 'existing-s3',
+      fieldValues: {},
+      additionalFields: { modelPath: 's3/path' },
+    });
+
+    expect(result.metadata.annotations).toMatchObject({
+      'opendatahub.io/connections': 'existing-s3',
+      'opendatahub.io/connection-path': 's3/path',
+    });
+    expect(result.spec.model.uri).toBe('');
+  });
+
+  it('should normalize an existing OCI location and remove a stale S3 path', () => {
+    const result = applyModelLocation(modelWithStaleLocation(), {
+      type: ModelLocationType.EXISTING,
+      connectionTypeObject: ociConnectionType,
+      connection: 'existing-oci',
+      fieldValues: {},
+      additionalFields: { modelUri: 'oci://new-host/model:new' },
+    });
+
+    expect(result.metadata.annotations).toMatchObject({
+      'opendatahub.io/connections': 'existing-oci',
+    });
+    expect(result.metadata.annotations).not.toHaveProperty('opendatahub.io/connection-path');
+    expect(result.spec.model.uri).toBe('oci://new-host/model:new');
+  });
+
+  it('should apply a saved new URI connection', () => {
+    const result = applyModelLocation(
+      modelWithStaleLocation(),
+      {
+        type: ModelLocationType.NEW,
+        connectionTypeObject: uriConnectionType,
+        connection: 'typed-connection',
+        fieldValues: { URI: 'https://new-host/model' },
+        additionalFields: {},
+      },
+      undefined,
+      { saveConnection: true, nameDesc: undefined },
+    );
+
+    expect(result.metadata.annotations).toMatchObject({
+      'opendatahub.io/connections': 'typed-connection',
+    });
+    expect(result.spec.model.uri).toBe('https://new-host/model');
+  });
+
+  it('should not put a typed name on an unsaved generated connection', () => {
+    const result = applyModelLocation(
+      modelWithStaleLocation(),
+      {
+        type: ModelLocationType.NEW,
+        connectionTypeObject: uriConnectionType,
+        connection: 'typed-connection',
+        fieldValues: { URI: 'https://new-host/model' },
+        additionalFields: {},
+      },
+      undefined,
+      { saveConnection: false, nameDesc: undefined },
+    );
+
+    expect(result.metadata.annotations).not.toHaveProperty('opendatahub.io/connections');
+    expect(result.spec.model.uri).toBe('https://new-host/model');
+  });
+
+  it('should replace a stale URI with the selected PVC location', () => {
+    const result = applyModelLocation(modelWithStaleLocation(), {
+      type: ModelLocationType.PVC,
+      fieldValues: { URI: 'pvc://test-pvc/model' },
+      additionalFields: { pvcConnection: 'test-pvc' },
+    });
+
+    expect(result.metadata.annotations).not.toHaveProperty('opendatahub.io/connections');
+    expect(result.metadata.annotations).not.toHaveProperty('opendatahub.io/connection-path');
+    expect(result.spec.model.uri).toBe('pvc://test-pvc/model');
+  });
+
+  it('should omit the connection annotation during a dry run', () => {
+    const result = applyModelLocation(
+      modelWithStaleLocation(),
+      {
+        type: ModelLocationType.EXISTING,
+        connectionTypeObject: s3ConnectionType,
+        connection: 'existing-s3',
+        fieldValues: {},
+        additionalFields: { modelPath: 's3/path' },
+      },
+      undefined,
+      undefined,
+      true,
+    );
+
+    expect(result.metadata.annotations).not.toHaveProperty('opendatahub.io/connections');
+    expect(result.metadata.annotations).toMatchObject({
+      'opendatahub.io/connection-path': 's3/path',
+    });
+  });
+
+  it('should leave extension-managed NIM model fields untouched', () => {
+    const model = modelWithStaleLocation();
+    const result = applyModelLocation(model, {
+      type: ModelLocationType.NIM,
+      fieldValues: {},
+      additionalFields: {},
+    });
+
+    expect(result.spec.model.uri).toBe(model.spec.model.uri);
+  });
+});
+
+describe('extractModelLocationData', () => {
+  it('should extract an existing S3 path when the backend has not filled the model URI', () => {
+    const model = mockLLMInferenceServiceK8sResource({
+      modelUri: '',
+      secretName: 'existing-s3',
+      additionalAnnotations: { 'opendatahub.io/connection-path': 's3/path' },
+    });
+
+    expect(extractModelLocationData({ model })).toStrictEqual({
+      type: ModelLocationType.EXISTING,
+      connection: 'existing-s3',
+      fieldValues: {},
+      additionalFields: { modelPath: 's3/path' },
+    });
+  });
+
+  it('should extract an existing OCI model URI', () => {
+    const model = mockLLMInferenceServiceK8sResource({
+      modelUri: 'oci://test.io/model:latest',
+      secretName: 'existing-oci',
+    });
+
+    expect(extractModelLocationData({ model })).toStrictEqual({
+      type: ModelLocationType.EXISTING,
+      connection: 'existing-oci',
+      fieldValues: {},
+      additionalFields: { modelUri: 'oci://test.io/model:latest' },
+    });
+  });
+
+  it('should extract a direct URI as a new location', () => {
+    const model = mockLLMInferenceServiceK8sResource({
+      modelUri: 'https://test.io/model:latest',
+    });
+
+    expect(extractModelLocationData({ model })).toStrictEqual({
+      type: ModelLocationType.NEW,
+      fieldValues: { URI: 'https://test.io/model:latest' },
+      additionalFields: { modelUri: 'https://test.io/model:latest' },
+    });
+  });
+
+  it('should extract a PVC location', () => {
+    const model = mockLLMInferenceServiceK8sResource({
+      modelUri: 'pvc://test-pvc/path/to/model',
+    });
+
+    expect(extractModelLocationData({ model })).toStrictEqual({
+      type: ModelLocationType.PVC,
+      fieldValues: { URI: 'pvc://test-pvc/path/to/model' },
+      additionalFields: { pvcConnection: 'test-pvc' },
+    });
+  });
+});
 
 describe('applyDefaultScheduler', () => {
   it('should preserve a configured scheduler when llm-d is selected', () => {

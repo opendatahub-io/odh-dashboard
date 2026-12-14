@@ -102,6 +102,7 @@ export type DeploymentAssemblyFn<D extends Deployment = Deployment> = (deploymen
 export type DeploymentAssemblyResources<D extends Deployment = Deployment> = {
   model?: D['model'];
   server?: D['server'];
+  modelLocation?: D['modelLocation'];
 };
 
 export type DeployMethodActivationInput = Pick<WizardFormData['state'], 'deploymentMethod'> & {

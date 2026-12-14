@@ -1,7 +1,9 @@
 import { testHook } from '@odh-dashboard/jest-config/hooks';
+import { mockConnectionTypeConfigMapObj } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
 import { useDashboardNamespace } from '@odh-dashboard/plugin-core';
 import useFetch from '@odh-dashboard/ui-core/hooks/useFetch';
-import type { Deployment } from '../../../../extension-points';
+import type { Deployment, ModelLocationState } from '../../../../extension-points';
+import { ModelLocationType } from '../../../shared/types/form-data';
 import { useDeploymentAuthTokens } from '../../../concepts/auth';
 import { useResolvedDeploymentExtension } from '../../../concepts/extensionUtils';
 import {
@@ -118,6 +120,57 @@ describe('useExtractFormDataFromDeployment', () => {
     expect(renderResult.result.current.loaded).toBe(true);
     expect(renderResult.result.current.errors).toStrictEqual([]);
     expect(renderResult.result.current.formData).toBeDefined();
+  });
+
+  it('should restore form-only model-location state from the YAML sidecar', () => {
+    const connectionType = mockConnectionTypeConfigMapObj({ name: 's3', fields: [] });
+    const modelLocation: ModelLocationState = {
+      form: {
+        type: ModelLocationType.EXISTING,
+        connectionTypeObject: connectionType,
+        connection: 's3-connection',
+        fieldValues: {},
+        additionalFields: { modelPath: 'form/path' },
+      },
+      entryIdentity: 'existing:s3-connection',
+      createConnectionData: { saveConnection: false },
+    };
+    const deploymentWithLocation = structuredClone(mockDeployment) as Deployment;
+    deploymentWithLocation.modelLocation = modelLocation;
+
+    mockUseResolvedDeploymentExtension.mockReturnValue([
+      {
+        properties: {
+          extractHardwareProfileConfig: () => ({ data: undefined }),
+          extractReplicas: () => ({ data: undefined }),
+          extractModelLocationData: () => ({
+            type: ModelLocationType.EXISTING,
+            connection: 's3-connection',
+            fieldValues: {},
+            additionalFields: { modelPath: 'yaml/path' },
+          }),
+          extractRuntimeArgs: () => undefined,
+          extractEnvironmentVariables: () => undefined,
+          extractModelAvailabilityData: () => undefined,
+          extractModelServerTemplate: () => undefined,
+        },
+      },
+      true,
+      [],
+    ] as unknown as ReturnType<typeof useResolvedDeploymentExtension>);
+
+    const renderResult = testHook(useExtractFormDataFromDeployment)(deploymentWithLocation);
+
+    expect(renderResult.result.current.formData?.modelLocationData).toStrictEqual({
+      type: ModelLocationType.EXISTING,
+      connectionTypeObject: connectionType,
+      connection: 's3-connection',
+      fieldValues: {},
+      additionalFields: { modelPath: 'yaml/path' },
+    });
+    expect(renderResult.result.current.formData?.createConnectionData).toStrictEqual({
+      saveConnection: false,
+    });
   });
 
   it('should report a failed wizard field extractor without form data, so it cannot be applied', () => {

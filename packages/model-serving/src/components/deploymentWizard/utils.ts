@@ -50,9 +50,17 @@ export const getDeploymentWizardRoute = (): string => {
   return '/ai-hub/models/deployments/deploy';
 };
 
-export const getConnectionSecret = (wizardFormState: WizardFormState): string | undefined =>
-  wizardFormState.modelLocationData.data?.connection ??
-  wizardFormState.createConnectionData.data.nameDesc?.k8sName.value;
+export const getConnectionSecret = (wizardFormState: WizardFormState): string | undefined => {
+  const modelLocationData = wizardFormState.modelLocationData.data;
+  const createConnectionData = wizardFormState.createConnectionData.data;
+
+  // An unsaved connection is generated during deploy. Its name must not leak into the assembled
+  // model: before the Secret exists, the form cannot resolve that annotation after a YAML round trip.
+  if (modelLocationData?.type === ModelLocationType.NEW && !createConnectionData.saveConnection) {
+    return undefined;
+  }
+  return modelLocationData?.connection ?? createConnectionData.nameDesc?.k8sName.value ?? undefined;
+};
 
 export const isExistingModelLocation = (data?: ModelLocationData): data is ModelLocationData => {
   return data?.type === ModelLocationType.EXISTING;

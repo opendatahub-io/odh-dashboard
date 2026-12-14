@@ -10,6 +10,7 @@ import { isModelServingDeploymentFormDataExtension } from '../../../extension-po
 import { isModelServingAuthExtension } from '../../../extension-points';
 import { useResolvedDeploymentExtension } from '../../concepts/extensionUtils';
 import { useDeploymentAuthTokens } from '../../concepts/auth';
+import { mergeModelLocationData } from '../../concepts/modelLocation';
 import type { HuggingFaceApiKeyFieldData } from '../../shared/wizard-fields';
 
 const collectExtractionErrors = (
@@ -201,9 +202,15 @@ export const useExtractFormDataFromDeployment = (
 
         numReplicas: replicasResult?.data ?? undefined,
 
-        // Extract model location data (where the model is stored)
-        modelLocationData:
-          formDataExtension?.properties.extractModelLocationData(deployment) ?? undefined,
+        // Extract model location data (where the model is stored), then restore form-only
+        // fields from the snapshot taken when the form entered YAML
+        modelLocationData: mergeModelLocationData(
+          formDataExtension?.properties.extractModelLocationData(deployment),
+          deployment.modelLocation,
+        ),
+
+        // Restore the save-connection choice; an unsaved connection has no model representation
+        createConnectionData: deployment.modelLocation?.createConnectionData,
 
         // Determine if external route is enabled for this deployment
         externalRoute: getExternalRouteFromDeployment(deployment),
