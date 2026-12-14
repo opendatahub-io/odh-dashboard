@@ -157,7 +157,7 @@ safe_git_commit_if_changes() {
   local target_path="$2"
 
   git add "$target_path"
-  if ! git diff --cached --quiet; then
+  if ! git diff --cached --no-textconv --quiet; then
     if ! git commit -q -m "$commit_message"; then
       error_msg "Failed to commit changes"
       return 1
@@ -216,7 +216,7 @@ check_working_tree_clean() {
     # Break Actions log-command sequences that can appear in filenames.
     printf '%s\n' "$dirty_paths" | sed -e 's/::/: :/g' -e 's/##\[/# #[/g'
     echo ""
-    if ! git diff --cached --quiet; then
+    if ! git diff --cached --no-textconv --quiet; then
       error_msg "There are staged changes in the working tree"
       echo "You have staged changes that need to be committed."
       echo ""

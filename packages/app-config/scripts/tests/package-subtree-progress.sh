@@ -15,7 +15,8 @@ git config commit.gpgsign false
 git config tag.gpgsign false
 
 printf 'fork\n' > history.txt
-git add history.txt
+printf 'history.txt diff=normalized\n' > .gitattributes
+git add history.txt .gitattributes
 git commit -qm 'fork'
 fork=$(git rev-parse HEAD)
 
@@ -76,10 +77,26 @@ fi
   git add .
   git commit -qm 'downstream baseline'
 
+  # A legacy conflict can belong to a side commit rather than the next merge.
+  git -C "$fixture" show "$side:side.txt" > pkg/content/side.txt
+  git add pkg/content/side.txt
+  original_head=$(git rev-parse HEAD)
+  staged_tree=$(git write-tree)
+  if output=$(bash "$SCRIPT_DIR/package-subtree.sh" --package=fixture --continue 2>&1); then
+    echo 'Accepted a legacy resolution without a pinned target' >&2
+    exit 1
+  fi
+  [[ "$output" == *'run --continue with the version'* ]]
+  [ "$(git rev-parse HEAD)" = "$original_head" ]
+  [ "$(git write-tree)" = "$staged_tree" ]
+  git restore --source=HEAD --staged --worktree -- pkg/content/side.txt
+
   # The sync clones upstream, so use a fixture-local global config for that clone.
   export GIT_CONFIG_GLOBAL="$downstream/.git/test.gitconfig"
   git config --global color.ui always
   git config --global diff.noprefix true
+  # This driver hides every change to history.txt in a display diff.
+  git config --global diff.normalized.textconv true
   bash "$SCRIPT_DIR/package-subtree.sh" --package=fixture
   [ "$(git rev-parse HEAD:pkg/content)" = "$(git -C "$fixture" rev-parse "$target^{tree}")" ]
   [ "$(jq -r .subtree.commit pkg/package.json)" = "$target" ]

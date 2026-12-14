@@ -100,6 +100,11 @@ fi
 
 cd "$MONOREPO_ROOT"
 
+SYNC_TARGET_COMMIT=$(jq -r '.subtree.syncTarget // ""' "$PACKAGE_JSON")
+if [ "$CONTINUE_MODE" = true ] && [ -z "$SYNC_TARGET_COMMIT" ]; then
+  clean_exit 1 "Cannot resume without a pinned upstream target. Keep your staged resolution and run --continue with the version of the subtree scripts that started this sync."
+fi
+
 # Handle --pr option to temporarily override repo and branch
 if [ -n "$PR_URL" ]; then
   if ! command -v gh >/dev/null 2>&1; then
@@ -195,7 +200,6 @@ UPSTREAM_SUBDIR=$(jq -r '.subtree.src // ""' "$PACKAGE_JSON")
 TARGET_RELATIVE=$(jq -r '.subtree.target' "$PACKAGE_JSON")
 CURRENT_COMMIT=$(jq -r '.subtree.commit // ""' "$PACKAGE_JSON")
 SYNC_BASE_COMMIT=$(jq -r '.subtree.syncBase // .subtree.commit // ""' "$PACKAGE_JSON")
-SYNC_TARGET_COMMIT=$(jq -r '.subtree.syncTarget // ""' "$PACKAGE_JSON")
 UPSTREAM_BRANCH=$(jq -r '.subtree.branch // "main"' "$PACKAGE_JSON")
 DO_NOT_MERGE_FLAG=$(jq -r '.subtree.DO_NOT_MERGE_OVERRIDDEN_FOR_PR // ""' "$PACKAGE_JSON")
 
@@ -243,7 +247,7 @@ if [ "$CONTINUE_MODE" = true ]; then
     done
   fi
 
-  if git diff --cached --quiet; then
+  if git diff --cached --no-textconv --quiet; then
     error_msg "No staged changes found"
     echo -e "Please stage your resolved conflicts: ${YELLOW}git add $WORKSPACE_LOCATION${NC}"
     clean_exit 1 "" true
@@ -369,7 +373,7 @@ _git_upstream_cmd() {
 }
 
 _write_upstream_patch() {
-  git diff --binary --full-index --no-ext-diff --no-color \
+  git diff --binary --full-index --no-ext-diff --no-textconv --no-color \
     --src-prefix=a/ --dst-prefix=b/ "$3" "$1" "$2" --
 }
 
@@ -426,7 +430,7 @@ if ! jq --arg commit "$TARGET_COMMIT" '.subtree.commit = $commit | del(.subtree.
 fi
 mv "$PACKAGE_JSON.tmp" "$PACKAGE_JSON"
 git add "$PACKAGE_JSON"
-if ! git diff --cached --quiet; then
+if ! git diff --cached --no-textconv --quiet; then
   git commit -q -m "${COMMIT_PREFIX}Update $PACKAGE_NAME tracking to $TARGET_COMMIT (sync complete)"
 fi
 
