@@ -621,6 +621,52 @@ def build_todo(out, config_dir):
     return todo
 
 
+JUSTIFICATION_DEFAULTS = {
+    "never_categories": ["protected-path", "approach-rejected"],
+    "never_severities": ["critical"],
+    "never_dimensions": ["security"],
+}
+
+
+def justification_policy(config_dir):
+    """rating-policy.json `justification`: what a Justifications claim can
+    never take out of the verdict, with the host defaults."""
+    policy = {k: list(v) for k, v in JUSTIFICATION_DEFAULTS.items()}
+    loaded = load_json(os.path.join(config_dir, "rating-policy.json")) if config_dir else None
+    section = loaded.get("justification") if isinstance(loaded, dict) else None
+    if isinstance(section, dict):
+        for key in policy:
+            if isinstance(section.get(key), list):
+                policy[key] = [str(v).lower() for v in section[key] if isinstance(v, str)]
+    # protected-path and approach-rejected are host gates, never optional.
+    for gate in JUSTIFICATION_DEFAULTS["never_categories"]:
+        if gate not in policy["never_categories"]:
+            policy["never_categories"].append(gate)
+    return policy
+
+
+def justifiable(finding, policy):
+    dims = [d.strip().lower() for d in (finding.get("dimension") or "").split(",") if d.strip()]
+    return ((finding.get("category") or "").lower() not in policy["never_categories"]
+            and (finding.get("severity") or "").lower() not in policy["never_severities"]
+            and not any(d in policy["never_dimensions"] for d in dims))
+
+
+def prior_open_findings():
+    """Open findings of the prior ledger (PRIOR_REVIEW_FILE), by id."""
+    path = os.environ.get("PRIOR_REVIEW_FILE") or ""
+    ledger = load_json(path) if path and os.path.isfile(path) else None
+    if not isinstance(ledger, dict) or not isinstance(ledger.get("findings"), list):
+        return {}
+    last = {}
+    for d in ledger.get("dispositions") or []:
+        if isinstance(d, dict) and isinstance(d.get("id"), str):
+            last[d["id"]] = d.get("status")
+    return {f["id"]: f for f in ledger["findings"]
+            if isinstance(f, dict) and FINDING_ID_RE.fullmatch(f.get("id") or "")
+            and last.get(f["id"]) not in ("resolved_by_change", "dismissed_by_human")}
+
+
 def normalize(result_path, side_dir, manifest_path, transcripts_dir):
     result = load_json(result_path)
     if not isinstance(result, dict):
@@ -960,15 +1006,50 @@ def normalize(result_path, side_dir, manifest_path, transcripts_dir):
         challenger = {"status": "failed"}
     elif adjudicated is not None:
         count = lambda *actions: sum(1 for _, action, _ in adjudicated if action in actions)
+        # A Sufficient Justifications claim on an earlier, still open finding
+        # takes it out of this review's verdict, for this review only: the
+        # ledger keeps it open at its prior severity, and the next review
+        # weighs the claim again. The challenger returns it kept and records
+        # `justified` with its id. The host checks the id is an open prior
+        # finding at that category and file (or matches one by place when the
+        # id was lost), and that policy lets author text clear it.
+        prior_open = prior_open_findings()
+        policy = justification_policy(config_dir)
+        reported = {f.get("id") for f in agent_findings if f.get("id")}
+        place = lambda f: ((f.get("file") or "N/A"), f.get("line"), f.get("category"))
+        justified_ids = set()
         removed = []
         for finding, action, reason in adjudicated:
-            if action in ("removed", "justified"):
-                entry = dict(finding)
-                entry.pop("id", None)
-                entry["challenger_action"] = action
-                if reason:
-                    entry["removal_reason"] = reason
-                removed.append(entry)
+            if action not in ("removed", "justified"):
+                continue
+            entry = dict(finding)
+            fid = entry.pop("id", None)
+            if action == "justified" and prior_open:
+                if not (fid and FINDING_ID_RE.fullmatch(fid)):
+                    fid = next((pid for pid, row in prior_open.items()
+                                if pid not in reported and pid not in justified_ids
+                                and place(row) == place(finding)), None)
+                row = prior_open.get(fid) if fid else None
+                if row is not None:
+                    if (row.get("category") != finding.get("category")
+                            or (row.get("file") or "N/A") != (finding.get("file") or "N/A")):
+                        row = None
+                if row is not None:
+                    if not justifiable({**row, "dimension": row.get("dimension") or finding.get("dimension")}, policy):
+                        # Policy says author text cannot clear it: it stays a
+                        # finding, at its prior severity, and blocks.
+                        notes.append(f"A Justifications claim for a {row['severity']} {row['category']} finding "
+                                     f"in {row.get('file') or 'the PR'} was not applied: policy does not let one clear it.")
+                        continue
+                    entry["id"] = fid
+                    entry["severity"], entry["category"] = row["severity"], row["category"]
+                    justified_ids.add(fid)
+            entry["challenger_action"] = action
+            if reason:
+                entry["removal_reason"] = reason
+            removed.append(entry)
+        if justified_ids:
+            agent_findings = [f for f in agent_findings if f.get("id") not in justified_ids]
         challenger = {
             "status": "ran",
             "input": len(as_raised),
@@ -1119,6 +1200,13 @@ DEFAULT_POLICY = {
         },
     },
     "confidence_cap": {"incomplete_review": "medium"},
+    # What a PR Justifications claim can never take out of the verdict.
+    # protected-path and approach-rejected are host gates on top of this.
+    "justification": {
+        "never_categories": [],
+        "never_severities": ["critical"],
+        "never_dimensions": ["security"],
+    },
 }
 
 def _lower_set(values):
@@ -2323,10 +2411,16 @@ def challenger_prose(result):
     return clean(status)
 
 def justification_allowed(finding):
-    """Host policy categories cannot be cleared via Justifications."""
+    """What rating-policy.json `justification` lets a Justifications claim
+    clear. protected-path needs a human and approach-rejected maps to reject,
+    whatever the policy says."""
+    policy = POLICY.get("justification") if isinstance(POLICY.get("justification"), dict) else {}
+    lower = lambda key: {str(v).lower() for v in (policy.get(key) or []) if isinstance(v, str)}
     category = (finding.get("category") or "").lower()
-    # protected-path needs human; approach-rejected maps to reject.
-    return category not in ("protected-path", "approach-rejected")
+    dims = {d.strip().lower() for d in (finding.get("dimension") or "").split(",") if d.strip()}
+    return (category not in ({"protected-path", "approach-rejected"} | lower("never_categories"))
+            and (finding.get("severity") or "").lower() not in lower("never_severities")
+            and not (dims & lower("never_dimensions")))
 
 # Fields allowed on result.findings[] (schema $defs.finding). Audit-only
 # keys on removed_finding (removal_reason, challenger_action) must not land here.
@@ -3259,6 +3353,11 @@ carry_open_prior_findings() {
              and (IN(.id; $reported_ids[]) | not)) | .id ]) as $resolved_ids
       | ([ (.dispositions // [])[] | select(type == "object" and .status == "reclassified"
              and IN(.id; $reported_ids[])) | .id ]) as $reclassified_ids
+      # Open prior findings a Justifications claim took out of this review
+      # (normalize checked the id, place and policy). Not carried, not
+      # counted; the ledger keeps them open at their prior severity.
+      | ([ ($unfiltered[0].producers.challenger.removed_findings // [])[]?
+           | select(type == "object" and .challenger_action == "justified") | .id | select(valid_id) ]) as $justified_ids
       # An open prior id keeps its prior severity and category; only a
       # supported reclassification changes them.
       | (reduce ($pf[] | select(IN(.id; $open_ids[]))) as $p ({}; .[$p.id] = {severity: $p.severity, category: $p.category})) as $prior_class
@@ -3281,7 +3380,8 @@ carry_open_prior_findings() {
       # reclassification; otherwise the finding is carried at its prior severity.
       | ([ (.findings[] | .id? | select(valid_id)),
            (($unfiltered[0].findings // [])[] | .id? | select(valid_id and IN(.; $reclassified_ids[]))) ]) as $present_ids
-      | (reduce ($pf[] | select(IN(.id; $open_ids[]) and (IN(.id; $present_ids[], $resolved_ids[]) | not)))
+      | .findings |= map(select((.id | valid_id and IN(.; $justified_ids[])) | not))
+      | (reduce ($pf[] | select(IN(.id; $open_ids[]) and (IN(.id; $present_ids[], $resolved_ids[], $justified_ids[]) | not)))
            as $f ([]; if any(.[]; .id == $f.id) then . else . + [$f] end)) as $carried
       # Below the posting threshold a carried finding stays in the ledger
       # (append_prior_findings_projection) and is not shown.
@@ -6219,6 +6319,80 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
     fail=1
   else
     echo "PASS an open finding below the posting threshold stays in the ledger and is not shown"
+  fi
+
+  # Justified earlier findings. A Sufficient Justifications claim on an open
+  # prior finding takes it out of this review's verdict and lists it under
+  # Justified; the ledger keeps it open at its prior severity. Matched by id,
+  # or by place when the id was lost; never for a category policy forbids.
+  just_round() {  # <case> <agent findings> <audit adjudicated> <prior findings>
+    norm_setup "$1"
+    jq --argjson f "$2" '.findings = $f' "${case_dir}/output/agent-result.json" > "${case_dir}/a.tmp" && mv "${case_dir}/a.tmp" "${case_dir}/output/agent-result.json"
+    jq -n --argjson a "$3" '{as_raised: [$a[] | del(.challenger_action, .challenger_reason)], adjudicated: $a}' > "${case_dir}/output/odh/challenger.json"
+    jq -n --argjson f "$4" '{version: 2, findings: $f}' > "${case_dir}/prior.json"
+    (
+      export FULLSEND_CONFIG_DIR="${case_dir}/config" PRIOR_REVIEW_FILE="${case_dir}/prior.json"
+      unset FULLSEND_PERSONAS_FILE
+      cd "${case_dir}"
+      normalize_stock_result output/agent-result.json output/odh "$(find_personas_file output/agent-result.json)" output/../transcripts > normalized.json
+      carry_open_prior_findings normalized.json normalized.json > carried.json
+      transform_review_result carried.json > out.json
+      append_prior_findings_projection out.json normalized.json > projected.json
+    )
+  }
+  jf='{"severity":"high","category":"pattern-violation","file":"src/j.ts","line":5,"description":"Docs say to use the shared hook.","id":"f_jjjjjjjjjjjjjjjj","dimension":"correctness"}'
+  jprior='[{"severity":"high","category":"pattern-violation","file":"src/j.ts","line":5,"id":"f_jjjjjjjjjjjjjjjj","dimension":"correctness"}]'
+  jaudit="[$(jq -c '. + {challenger_action: "justified", challenger_reason: "The hook does not support streaming; the PR Justifications name the ADR and src/j.ts:5 shows the stream."}' <<<"${jf}")]"
+  for variant in with-id lost-id; do
+    if [[ "${variant}" == with-id ]]; then
+      just_round "just-${variant}" "[${jf}]" "${jaudit}" "${jprior}"
+    else
+      just_round "just-${variant}" '[]' "$(jq -c '[.[] | del(.id)]' <<<"${jaudit}")" "${jprior}"
+    fi
+    if ! jq -e '([.findings[] | select(.id == "f_jjjjjjjjjjjjjjjj")] == [])
+                and ([.producers.challenger.removed_findings[] | [.id, .challenger_action, .severity]] == [["f_jjjjjjjjjjjjjjjj", "justified", "high"]])' "${case_dir}/normalized.json" >/dev/null \
+       || ! jq -e '[.findings[] | select(.carried)] == []' "${case_dir}/carried.json" >/dev/null \
+       || ! jq -e '.action != "request-changes" and .findings == []' "${case_dir}/out.json" >/dev/null \
+       || ! jq -r '.body' "${case_dir}/out.json" | grep -qE '^### Justified \(1\)$' \
+       || ! _projection_of "${case_dir}/projected.json" \
+            | jq -e '[.findings[] | select(.id == "f_jjjjjjjjjjjjjjjj") | .severity] == ["high"]
+                     and ([.dispositions[]? | select(.id == "f_jjjjjjjjjjjjjjjj" and (.status | IN("resolved_by_change", "dismissed_by_human")))] == [])' >/dev/null; then
+      echo "FAIL justified prior (${variant}): not taken out of the verdict, not listed as Justified, or not kept open at high in the ledger" >&2
+      jq -c '{f: .findings, r: .producers.challenger.removed_findings, n: .inspected}' "${case_dir}/normalized.json" >&2
+      jq -c "{action, confidence, risk, todo, inspected}" "${case_dir}/out.json" >&2; jq -r .body "${case_dir}/out.json" | grep -iE "waiting|human|status" | head -5 >&2
+      fail=1
+    else
+      echo "PASS a justified earlier finding (${variant}) leaves this review's verdict, is listed as Justified, and stays open at high in the ledger"
+    fi
+  done
+  sf='{"severity":"high","category":"xss","file":"src/s.ts","line":2,"description":"Unescaped HTML.","id":"f_ssssssssssssssss","dimension":"security"}'
+  just_round just-denied "[${sf}]" "[$(jq -c '. + {challenger_action: "justified", challenger_reason: "The author says it is trusted."}' <<<"${sf}")]" \
+    '[{"severity":"high","category":"xss","file":"src/s.ts","line":2,"id":"f_ssssssssssssssss","dimension":"security"}]'
+  if ! jq -e '[.findings[] | select(.id == "f_ssssssssssssssss") | .severity] == ["high"]
+              and ([.producers.challenger.removed_findings[]? | select(.id == "f_ssssssssssssssss")] == [])
+              and (.inspected.could_not_verify | any(.[]; contains("was not applied")))' "${case_dir}/normalized.json" >/dev/null \
+     || ! jq -e '.action == "request-changes"' "${case_dir}/out.json" >/dev/null; then
+    echo "FAIL justified prior: a security finding policy forbids clearing was taken out of the verdict" >&2
+    jq -c '{f: .findings, r: .producers.challenger.removed_findings, n: .inspected}' "${case_dir}/normalized.json" >&2
+    fail=1
+  else
+    echo "PASS a Justifications claim cannot clear an earlier finding policy forbids (security), and the review says so"
+  fi
+
+  # The same policy on a first review: a justified security or critical
+  # finding goes back into the findings and blocks.
+  jq -n '{action: "approve", findings: [], confidence: {level: "high", why: "c"}, risk: {level: "low", why: "r"},
+          producers: {dispatched: ["security"], returned: ["security"], skipped: [], adapters: [], raised: {},
+            challenger: {status: "ran", input: 1, kept: 0, removed: 1, merged: 0, downgraded: 0,
+              removed_findings: [{severity: "high", category: "xss", dimension: "security", file: "s.ts", line: 2,
+                description: "Unescaped HTML.", challenger_action: "justified", removal_reason: "Author says trusted."}]}}}' > "${tmp}/just-new-sec.json"
+  transform_review_result "${tmp}/just-new-sec.json" > "${tmp}/just-new-sec-out.json"
+  if ! jq -e '.action == "request-changes" and ([.findings[] | .category] == ["xss"])' "${tmp}/just-new-sec-out.json" >/dev/null; then
+    echo "FAIL justified new: a justified security finding was cleared" >&2
+    jq -c '{action, findings}' "${tmp}/just-new-sec-out.json" >&2
+    fail=1
+  else
+    echo "PASS a Justifications claim cannot clear a new security finding"
   fi
 
   # Each side file missing, then malformed.

@@ -144,6 +144,7 @@
         "remediation": { "type": "string", "minLength": 1 },
         "why": { "type": "string", "minLength": 1 },
         "actionable": { "type": "boolean" },
+        "id": { "type": "string", "pattern": "^f_[A-Za-z0-9]+$", "description": "An open earlier finding a Justifications claim took out of this review's verdict. The ledger keeps it open." },
         "removal_reason": { "type": "string", "minLength": 1 },
         "challenger_action": { "type": "string", "enum": ["removed", "merged", "justified"] }
       },
