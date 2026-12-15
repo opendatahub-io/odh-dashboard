@@ -20,6 +20,7 @@ import { LineageClickProvider, useLineageClick } from './LineageClickContext';
 import { useLineageCenter } from './context/LineageCenterContext';
 import { useDebouncedCenter } from './useDebouncedCenter';
 import LineageNodeFocusOverlay from './LineageNodeFocusOverlay';
+import './lineage.scss';
 
 const LineageInner: React.FC<LineageProps> = ({
   data,

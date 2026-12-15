@@ -64,7 +64,8 @@ type App struct {
 	// proxied requests (Prometheus, model-serving) when the identity has no real token.
 	devFallbackToken string
 	// probeSemaphore limits concurrent connection test probes
-	probeSemaphore chan struct{}
+	probeSemaphore    chan struct{}
+	stopBrandingRetry context.CancelFunc
 	// brand keeps the brand of --branding-ui current; nil when branding is off.
 	brand *brandLoader
 }
@@ -172,6 +173,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 
 	app.initBrand()
 
+	app.stopBrandingRetry = app.clusterInfo.startBrandingRetry(logger, brandingRetryDelay, brandingRetryMaxDelay)
 	return app, nil
 }
 
@@ -285,6 +287,9 @@ func (app *App) ServeTLSWithoutClusterProfile() bool {
 
 func (app *App) Shutdown() error {
 	app.logger.Info("shutting down app...")
+	if app.stopBrandingRetry != nil {
+		app.stopBrandingRetry()
+	}
 	if app.brand != nil {
 		app.brand.stop()
 	}
