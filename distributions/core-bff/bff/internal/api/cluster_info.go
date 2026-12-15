@@ -156,11 +156,6 @@ type consoleConfig struct {
 	} `yaml:"customization"`
 }
 
-func queryClusterBranding(client kubernetes.Interface, logger *slog.Logger) string {
-	branding, _ := readClusterBranding(context.Background(), client, logger)
-	return branding
-}
-
 func readClusterBranding(parent context.Context, client kubernetes.Interface, logger *slog.Logger) (string, error) {
 	if client == nil {
 		return defaultClusterBranding, nil
@@ -205,6 +200,7 @@ func (ci *clusterInfo) startBrandingRetry(logger *slog.Logger, delay, maxDelay t
 	go func() {
 		timer := time.NewTimer(delay)
 		defer timer.Stop()
+		warnedAtCap := false
 		for {
 			select {
 			case <-ctx.Done():
@@ -218,6 +214,11 @@ func (ci *clusterInfo) startBrandingRetry(logger *slog.Logger, delay, maxDelay t
 				return
 			}
 			delay = min(delay*2, maxDelay)
+			if delay == maxDelay && !warnedAtCap {
+				logger.Warn("console-config ConfigMap still unreadable; retries now capped",
+					slog.Duration("retryEvery", maxDelay), slog.Any("error", err))
+				warnedAtCap = true
+			}
 			timer.Reset(delay)
 		}
 	}()

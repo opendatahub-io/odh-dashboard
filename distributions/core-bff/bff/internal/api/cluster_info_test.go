@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -39,13 +40,13 @@ func TestQueryClusterBranding_Success(t *testing.T) {
 		},
 	}
 	client := k8sfake.NewSimpleClientset(cm)
-	branding := queryClusterBranding(client, testLogger())
+	branding, _ := readClusterBranding(context.Background(), client, testLogger())
 	assert.Equal(t, "ocp", branding)
 }
 
 func TestQueryClusterBranding_NotFound(t *testing.T) {
 	client := k8sfake.NewSimpleClientset()
-	branding := queryClusterBranding(client, testLogger())
+	branding, _ := readClusterBranding(context.Background(), client, testLogger())
 	assert.Equal(t, defaultClusterBranding, branding)
 }
 
@@ -60,7 +61,7 @@ func TestQueryClusterBranding_MissingField(t *testing.T) {
 		},
 	}
 	client := k8sfake.NewSimpleClientset(cm)
-	branding := queryClusterBranding(client, testLogger())
+	branding, _ := readClusterBranding(context.Background(), client, testLogger())
 	assert.Equal(t, defaultClusterBranding, branding)
 }
 
@@ -75,7 +76,7 @@ func TestQueryClusterBranding_MissingConfigKey(t *testing.T) {
 		},
 	}
 	client := k8sfake.NewSimpleClientset(cm)
-	branding := queryClusterBranding(client, testLogger())
+	branding, _ := readClusterBranding(context.Background(), client, testLogger())
 	assert.Equal(t, defaultClusterBranding, branding)
 }
 
