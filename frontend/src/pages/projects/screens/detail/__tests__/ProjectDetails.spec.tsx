@@ -94,6 +94,7 @@ describe('ProjectDetails', () => {
     mockUseProjectRolesTabVisible.mockReturnValue([false, true]);
   });
 
+
   describe('Kueue managed indicator', () => {
     it('should show positive Kueue indicator when project is Kueue-managed and feature is enabled', () => {
       mockUseKueueConfiguration.mockReturnValue({
