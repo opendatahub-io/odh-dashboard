@@ -47,7 +47,9 @@ func Slots() []Slot { return slices.Clone(slots) }
 func (s Slot) Extensions() []string { return slices.Clone(s.extensions) }
 
 var contentTypes = map[string]string{
-	".svg": "image/svg+xml",
+	// A charset in the header wins over the file's XML declaration, so a browser that opens the file
+	// reads it as UTF-8, as the SVG checker did.
+	".svg": "image/svg+xml; charset=utf-8",
 	".png": "image/png",
 	".ico": "image/x-icon",
 }

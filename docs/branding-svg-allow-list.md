@@ -11,11 +11,24 @@ administrator must re-export the artwork. Illustration tools are granted one car
 editor namespace URIs under [allow-list](#allow-list). Elements and attributes in those
 namespaces may remain, but every descendant is still validated. No other exceptions apply—external
 URLs, `<style>` nodes, scripts, and event handlers are always blocked.
+The values of attributes in an editor namespace are not checked (an `rdf:resource` URL, for one):
+browsers do not act on attributes in these namespaces.
 
 - Validation uses a hardened XML pipeline with entity expansion disabled. DOCTYPE and ENTITY
   are disallowed; the only processing instruction allowed is the optional `xml` declaration; the
-  document must
-  contain a single root `<svg>`, whether or not it carries the SVG namespace.
+  document must contain a single root `<svg>` in the SVG namespace
+  (`xmlns="http://www.w3.org/2000/svg"`). A root without it parses, but an image of it shows nothing.
+- The file must be UTF-8, with no control character from U+0000 to U+001F other than tab, line feed
+  and carriage return.
+- An XML declaration, if there is one, must be `<?xml version="1.0"`, then optionally
+  ` encoding="UTF-8"` (any letter case) and ` standalone="yes"` or ` standalone="no"`, in that order,
+  with one space before each, no space around `=`, single or double quotes, and `?>` (one space before
+  it is allowed). Go's XML decoder and browsers read other forms differently: Go ignores a spaced
+  `encoding = "..."`, a browser does not.
+- SVG files are served as `image/svg+xml; charset=utf-8`. The header charset wins over any encoding
+  the file declares, so a browser that opens the file reads it as UTF-8, as the checker did.
+- A comment that holds `<` or `>` is refused: an HTML parser can end a comment early (at `<!-->`, for
+  one), so its content could read as markup there.
 - Allowed markup is limited to elements, attributes, and CSS functions enumerated in the
   [allow-list](#allow-list); anything beyond that set is rejected. Backslash characters are forbidden
   inside attribute values. Failure messages do not reproduce the user's submitted SVG.
@@ -28,13 +41,16 @@ URLs, `<style>` nodes, scripts, and event handlers are always blocked.
   - `a <use> inside a clip path, mask or pattern`;
   - `a clip path, mask or pattern that refers to another one` (inherited fill, stroke and style
     references count).
+- On an element in an editor namespace, an unprefixed attribute may have any name except one that
+  starts with `on` (in any letter case), and its value is checked like any other attribute value.
+- No rule limits rendering cost: filter regions, blur radius (`stdDeviation`), morphology `radius` and
+  the number of elements within 128 KiB are not checked.
 - These are also refused, with the general text in the next bullet: an element nested more than 128
   levels deep (the root `<svg>` is level 1), a file that starts with a UTF-8 byte order mark, an
   attribute given twice on one element (compared after namespace prefixes are resolved), text other
   than whitespace or a second element outside the root `<svg>`, and an XML declaration that is not the
-  first thing in the file.
-- On an element in an editor namespace, an unprefixed attribute may have any name except one that
-  starts with `on` (in any letter case), and its value is checked like any other attribute value.
+  first thing in the file; and, from the bullets above, a control character, an XML declaration in
+  another form, a comment holding `<` or `>` and a root outside the SVG namespace.
 - All remaining SVG validation failures report: `the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)`.
 
 ## Allow-List
@@ -90,7 +106,6 @@ http://web.resource.org/cc/
 http://www.bohemiancoding.com/sketch/ns
 http://www.serif.com/
 https://boxy-svg.com
-http://www.w3.org/2000/xmlns/
 http://schemas.microsoft.com/visio/2003/SVGExtensions/
 
 CSS functions in attribute values (compared in lower case):

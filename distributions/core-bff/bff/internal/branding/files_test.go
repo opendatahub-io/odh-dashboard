@@ -116,7 +116,7 @@ func TestSlotLookups(t *testing.T) {
 		assert.False(t, ok)
 	})
 	t.Run("the content type comes from the extension", func(t *testing.T) {
-		for name, want := range map[string]string{"logo-light.svg": "image/svg+xml", "logo-light.png": "image/png", "favicon.ico": "image/x-icon"} {
+		for name, want := range map[string]string{"logo-light.svg": "image/svg+xml; charset=utf-8", "logo-light.png": "image/png", "favicon.ico": "image/x-icon"} {
 			ct, ok := ContentTypeFor(name)
 			assert.True(t, ok)
 			assert.Equal(t, want, ct, name)

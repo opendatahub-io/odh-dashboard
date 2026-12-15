@@ -51,7 +51,7 @@ func readSVGs(t testing.TB, dir string) map[string][]byte {
 func TestSVGAcceptsRealExports(t *testing.T) {
 	files := readSVGs(t, "accept")
 	require.Contains(t, files, "inkscape-export.svg", "a real Inkscape export with editor metadata is kept as a test file")
-	require.Len(t, files, 5)
+	require.Len(t, files, 6)
 	for name, data := range files {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, svgRule(""), checkSVG(data))
@@ -98,6 +98,7 @@ var svgHostileFiles = map[string]svgRule{
 	"xinclude.svg":                            svgElementNamespace,
 	"xhtml-default-namespace.svg":             svgElementNamespace,
 	"unbound-prefix.svg":                      svgElementNamespace,
+	"element-in-xmlns-namespace.svg":          svgElementNamespace,
 	// Style
 	"style-element.svg":           svgElementNotAllowed,
 	"style-element-import.svg":    svgElementNotAllowed,
@@ -109,8 +110,11 @@ var svgHostileFiles = map[string]svgRule{
 	"css-function-image-set.svg":  svgCSSFunction,
 	"css-function-attr.svg":       svgCSSFunction,
 	"css-function-mixed-case.svg": svgCSSFunction,
-	"backslash.svg":               svgBackslash,
-	"attribute-mixed-case.svg":    svgAttributeNotAllowed,
+	// Layer names with parentheses, as editors write them, read as a CSS function call. The CSS function
+	// check skips only the doc's five label attributes, so data-* values are checked too.
+	"data-name-with-parentheses.svg": svgCSSFunction,
+	"backslash.svg":                  svgBackslash,
+	"attribute-mixed-case.svg":       svgAttributeNotAllowed,
 	// The XML read
 	"doctype.svg":                           svgDeclaration,
 	"entity-expansion.svg":                  svgDeclaration,
@@ -121,14 +125,22 @@ var svgHostileFiles = map[string]svgRule{
 	"processing-instruction-inside.svg":     svgProcessingInstruction,
 	"xml-declaration-not-first.svg":         svgProcessingInstruction,
 	"encoding-not-utf8.svg":                 svgNotWellFormed,
-	"second-root.svg":                       svgSecondRoot,
-	"trailing-text.svg":                     svgTextOutsideRoot,
-	"trailing-cdata.svg":                    svgTextOutsideRoot,
-	"root-html.svg":                         svgRootNotSVG,
-	"root-editor-namespace.svg":             svgRootNotSVG,
-	"root-mixed-case.svg":                   svgRootNotSVG,
-	"duplicate-attribute.svg":               svgDuplicateAttribute,
-	"not-well-formed.svg":                   svgNotWellFormed,
+	// Go reads the encoding only from the exact text encoding=, a browser also from encoding = "...". A
+	// Shift_JIS reader joins the last byte of a UTF-8 character with the ] after it, so ]]> does not end
+	// the CDATA section there.
+	"encoding-spaced-equals.svg":      svgXMLDeclarationForm,
+	"multibyte-before-cdata-end.svg":  svgXMLDeclarationForm,
+	"declaration-extra-attribute.svg": svgXMLDeclarationForm,
+	"comment-ends-early-in-html.svg":  svgCommentMarkup,
+	"second-root.svg":                 svgSecondRoot,
+	"trailing-text.svg":               svgTextOutsideRoot,
+	"trailing-cdata.svg":              svgTextOutsideRoot,
+	"root-html.svg":                   svgRootNotSVG,
+	"root-editor-namespace.svg":       svgRootNotSVG,
+	"root-mixed-case.svg":             svgRootNotSVG,
+	"root-without-namespace.svg":      svgRootNamespace,
+	"duplicate-attribute.svg":         svgDuplicateAttribute,
+	"not-well-formed.svg":             svgNotWellFormed,
 	// Structure
 	"use-chain.svg":                      svgUseChain,
 	"use-self.svg":                       svgUseChain,
@@ -178,6 +190,22 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"a byte that is not UTF-8 is refused", svgWith("<text>caf\xe9</text>"), svgNotUTF8},
 		{"UTF-16 is refused", []byte("\xff\xfe<\x00s\x00v\x00g\x00/\x00>\x00"), svgNotUTF8},
 		{"a UTF-8 byte order mark is refused", append([]byte{0xEF, 0xBB, 0xBF}, svgWith("")...), svgByteOrderMark},
+		{"ESC in a comment is refused", svgWith("<!-- \x1b$B -->"), svgControlCharacter},
+		{"ESC after a spaced ISO-2022-JP declaration is refused", append([]byte(`<?xml version="1.0" encoding = "ISO-2022-JP"?>`), svgWith("<!-- \x1b$B --></g><g><!-- \x1b(B -->")...), svgControlCharacter},
+		{"a form feed is refused", svgWith("<text>a\fb</text>"), svgControlCharacter},
+		{"a NUL is refused", svgWith("<text>a\x00b</text>"), svgControlCharacter},
+		{"a control character in an attribute value is refused", svgWith("<rect data-x=\"\x01\"/>"), svgControlCharacter},
+		{"a declaration with a space before = is refused", append([]byte(`<?xml version ="1.0"?>`), svgWith("")...), svgXMLDeclarationForm},
+		{"a declaration with a space after = is refused", append([]byte(`<?xml version="1.0" encoding= "UTF-8"?>`), svgWith("")...), svgXMLDeclarationForm},
+		{"a declaration with two spaces is refused", append([]byte(`<?xml  version="1.0"?>`), svgWith("")...), svgXMLDeclarationForm},
+		{"a declaration split over lines is refused", append([]byte("<?xml version=\"1.0\"\nencoding=\"UTF-8\"?>"), svgWith("")...), svgXMLDeclarationForm},
+		{"a declaration with encoding before version is refused", append([]byte(`<?xml encoding="UTF-8" version="1.0"?>`), svgWith("")...), svgXMLDeclarationForm},
+		{"a declaration without version is refused", append([]byte(`<?xml encoding="UTF-8"?>`), svgWith("")...), svgXMLDeclarationForm},
+		{"a declaration with mixed quotes is refused", append([]byte(`<?xml version="1.0'?>`), svgWith("")...), svgXMLDeclarationForm},
+		{"a declaration with a standalone value other than yes or no is refused", append([]byte(`<?xml version="1.0" standalone="maybe"?>`), svgWith("")...), svgXMLDeclarationForm},
+		{"a comment holding > is refused", svgWith("<!-- a > b -->"), svgCommentMarkup},
+		{"a comment holding < is refused", svgWith("<!-- a < b -->"), svgCommentMarkup},
+		{"a comment that HTML ends at <!---> is refused", svgWith("<!--->-->"), svgCommentMarkup},
 		{"a comment alone has no root", []byte("<!-- logo -->"), svgNoRoot},
 		{"an empty document has no root", []byte(" \n"), svgNoRoot},
 		{"an attribute given twice is refused", svgWith(`<rect fill="#fff" fill="#000"/>`), svgDuplicateAttribute},
@@ -218,9 +246,14 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		rule string
 		data []byte
 	}{
-		{"no xmlns", []byte(`<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>`)},
-		{"an empty svg", []byte(`<svg/>`)},
-		{"whitespace and comments around the root", []byte("<?xml version=\"1.0\"?>\n<!-- a -->\n<svg/>\n<!-- b -->\n")},
+		{"an empty svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)},
+		{"whitespace and comments around the root", []byte("<?xml version=\"1.0\"?>\n<!-- a -->\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n<!-- b -->\n")},
+		{"the full declaration in single quotes with a space before ?>", append([]byte(`<?xml version='1.0' encoding='UTF-8' standalone='no' ?>`), svgWith("")...)},
+		{"the declaration with encoding utf-8 in lower case", append([]byte(`<?xml version="1.0" encoding="utf-8"?>`), svgWith("")...)},
+		{"the declaration with standalone only", append([]byte(`<?xml version="1.0" standalone="yes"?>`), svgWith("")...)},
+		{"tab, LF and CR", svgWith("<g\tfill=\"#fff\"\r\n/>")},
+		// Served with charset=utf-8, so a browser reads the same characters as Go.
+		{"a multibyte character before ]]> in a file read as UTF-8", svgWith("<text><![CDATA[あ]]></text>")},
 		{"svg: prefixed elements", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>`)},
 		{"editor attributes keep backslashes", svgWith(`<g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" sodipodi:absref="C:\logo.png"/>`)},
 		{"url(#id) in quotes and with spaces", svgWith(`<rect fill="url( '#r' )" stroke='url("#r")'/>`)},
@@ -269,7 +302,9 @@ func TestSVGRefusalsNeverRepeatTheFile(t *testing.T) {
 		{"an attribute value", svgWith(`<use href="https://` + canary + `.invalid/"/>`)},
 		{"a namespace", svgWith(`<x:a xmlns:x="urn:` + canary + `"/>`)},
 		{"a missing id", svgWith(`<use href="#` + canary + `"/>`)},
-		{"text after the root", []byte(`<svg/>` + canary)},
+		{"text after the root", []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>` + canary)},
+		{"a comment", svgWith("<!-- <" + canary + "> -->")},
+		{"an XML declaration", append([]byte(`<?xml version="1.0" encoding = "`+canary+`"?>`), svgWith("")...)},
 		{"broken XML", []byte(`<svg><` + canary + `></svg>`)},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
@@ -373,6 +408,9 @@ func keys(set map[string]bool) []string {
 
 // FuzzSVG feeds the checker the corpus and mutations of it. It must not panic, must answer with one of the
 // fixed texts, and whatever it accepts must pass svgOracle, a second and simpler reading of the rules.
+// svgOracle reads the file with the same Go decoder as the checker, so the fuzzer cannot find a file that
+// Go and a browser read differently (a parser differential); the corpus files cover those cases. Only the
+// oracle's byte checks (control characters, the declaration's spacing and encoding) do not use the decoder.
 func FuzzSVG(f *testing.F) {
 	for _, dir := range []string{"accept", "refuse"} {
 		for _, data := range readSVGs(f, dir) {
@@ -397,11 +435,27 @@ func FuzzSVG(f *testing.F) {
 }
 
 // svgOracle checks an accepted file for the things that must never pass, without the checker's functions (it shares only the editor namespace list):
-// declarations, other processing instructions, elements outside the lists, event handlers, links that
-// leave the file, url( that is not url(#…), backslashes and more than 32 <use> elements.
+// control characters, a spaced or non-UTF-8 XML declaration, declarations, other processing instructions,
+// comments holding < or >, a root outside the SVG namespace, elements outside the lists, event handlers,
+// links that leave the file, url( that is not url(#id), backslashes and more than 32 <use> elements.
 func svgOracle(data []byte) string {
 	if !strings.HasPrefix(strings.TrimLeft(string(data), " \t\r\n"), "<") {
 		return "it does not start with <"
+	}
+	for _, r := range string(data) {
+		if r < ' ' && r != '\t' && r != '\n' && r != '\r' {
+			return "it has a control character"
+		}
+	}
+	if decl, ok := strings.CutPrefix(string(data), "<?xml"); ok {
+		decl, _, _ = strings.Cut(decl, "?>")
+		if strings.Contains(decl, " =") || strings.Contains(decl, "= ") || strings.Contains(decl, "  ") {
+			return "it has a spaced XML declaration"
+		}
+		lower := strings.ToLower(decl)
+		if strings.Contains(lower, "encoding") && !strings.Contains(lower, `encoding="utf-8"`) && !strings.Contains(lower, `encoding='utf-8'`) {
+			return "it declares an encoding other than UTF-8"
+		}
 	}
 	d := xml.NewDecoder(bytes.NewReader(data))
 	depth, roots, nUses := 0, 0, 0
@@ -420,6 +474,10 @@ func svgOracle(data []byte) string {
 			if t.Target != "xml" || !first {
 				return "it has a processing instruction"
 			}
+		case xml.Comment:
+			if strings.ContainsAny(string(t), "<>") {
+				return "it has a comment holding < or >"
+			}
 		case xml.CharData:
 			if depth == 0 && strings.TrimSpace(string(t)) != "" {
 				return "it has text outside the root"
@@ -429,6 +487,9 @@ func svgOracle(data []byte) string {
 		case xml.StartElement:
 			if depth == 0 {
 				roots++
+				if t.Name.Space != svgNamespace {
+					return "its root is not in the SVG namespace"
+				}
 			}
 			depth++
 			editor := svgEditorNamespaces[t.Name.Space]

@@ -42,11 +42,15 @@ const (
 const (
 	svgNotUTF8               svgRule = "not UTF-8"
 	svgByteOrderMark         svgRule = "a byte order mark"
+	svgControlCharacter      svgRule = "a control character other than tab, line feed or carriage return"
 	svgNotWellFormed         svgRule = "not well-formed XML"
 	svgDeclaration           svgRule = "a DOCTYPE, ENTITY or other declaration"
 	svgProcessingInstruction svgRule = "a processing instruction other than the XML declaration at the start"
+	svgXMLDeclarationForm    svgRule = "an XML declaration not in the accepted form"
+	svgCommentMarkup         svgRule = "a comment holding < or >"
 	svgNoRoot                svgRule = "no root element"
 	svgRootNotSVG            svgRule = "a root element other than svg"
+	svgRootNamespace         svgRule = "a root svg not in the SVG namespace"
 	svgSecondRoot            svgRule = "a second root element"
 	svgTextOutsideRoot       svgRule = "text outside the root element"
 	svgTooDeep               svgRule = "elements nested more than 128 deep"
@@ -133,7 +137,6 @@ var svgEditorNamespaces = setOf(`
 	http://www.bohemiancoding.com/sketch/ns
 	http://www.serif.com/
 	https://boxy-svg.com
-	http://www.w3.org/2000/xmlns/
 	http://schemas.microsoft.com/visio/2003/SVGExtensions/`)
 
 // svgCSSFunctions are looked up case-insensitively. None load remote resources; svgLocalURL restricts url() to url(#id).
@@ -158,6 +161,12 @@ var (
 	svgStyleDanger = regexp.MustCompile(`(?i)@import|expression\s*\(|javascript:|behavior\s*:|-moz-binding`)
 	// svgFunctionName picks out CSS function calls: identifier immediately followed by "(".
 	svgFunctionName = regexp.MustCompile(`[A-Za-z_-][A-Za-z0-9_-]*\(`)
+	// svgXMLDeclaration is the one accepted form of the XML declaration: version 1.0, then optionally
+	// encoding UTF-8 (in any letter case) and standalone yes or no, in that order, one space before each,
+	// no space around "=", optionally one space before "?>". Go's decoder reads the encoding only from the
+	// exact text encoding=, while a browser also reads forms such as encoding = "...", so the two could
+	// decode one file differently; in this form both read UTF-8.
+	svgXMLDeclaration = regexp.MustCompile(`^<\?xml version=(?:"1\.0"|'1\.0')(?: encoding=(?:"(?i:utf-8)"|'(?i:utf-8)'))?(?: standalone=(?:"(?:yes|no)"|'(?:yes|no)'))? ?\?>`)
 )
 
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
@@ -180,9 +189,18 @@ func checkSVG(data []byte) svgRule {
 	if bytes.HasPrefix(data, utf8BOM) {
 		return svgByteOrderMark
 	}
+	// XML 1.0 allows no C0 control character but tab, LF and CR. Go's decoder does not check comment
+	// text, and ESC switches the character set of an ISO-2022 reader.
+	for _, b := range data {
+		if b < 0x20 && b != '\t' && b != '\n' && b != '\r' {
+			return svgControlCharacter
+		}
+	}
 	d := xml.NewDecoder(bytes.NewReader(data))
-	// Strict mode is default; setting it documents the dependency. Entity nil and no CharsetReader leave only the five
-	// predefined entities plus character references, and non–UTF-8 declared encodings fail.
+	// Strict mode is the default; setting it documents the dependency. Entity nil leaves only the five
+	// predefined entities and character references. With no CharsetReader the decoder fails on an encoding
+	// other than UTF-8, but only when it is written exactly encoding="..."; it ignores a spaced
+	// encoding = "...". svgXMLDeclaration refuses every declaration but one plain UTF-8 form.
 	d.Strict = true
 	var tree svgTree
 	depth, roots := 0, 0
@@ -202,6 +220,16 @@ func checkSVG(data []byte) svgRule {
 			if t.Target != "xml" || i != 0 {
 				return svgProcessingInstruction
 			}
+			// Token 0 and no byte order mark: the declaration starts at byte 0 of data.
+			if !svgXMLDeclaration.Match(data) {
+				return svgXMLDeclarationForm
+			}
+		case xml.Comment:
+			// An HTML parser can end a comment early, at "<!-->" for one, so a comment that is one comment to
+			// an XML parser could hold markup for HTML. A comment with no < or > reads the same in both.
+			if bytes.ContainsAny(t, "<>") {
+				return svgCommentMarkup
+			}
 		case xml.CharData:
 			// After the root closes, the decoder may still surface character data; XML permits only whitespace there.
 			if depth == 0 && len(bytes.Trim(t, " \t\r\n")) > 0 {
@@ -215,6 +243,10 @@ func checkSVG(data []byte) svgRule {
 				}
 				if t.Name.Local != "svg" || !inSVGNamespace(t.Name.Space) {
 					return svgRootNotSVG
+				}
+				// A root with no namespace parses, but an image of it shows nothing.
+				if t.Name.Space != svgNamespace {
+					return svgRootNamespace
 				}
 			}
 			if depth++; depth > svgMaxDepth {

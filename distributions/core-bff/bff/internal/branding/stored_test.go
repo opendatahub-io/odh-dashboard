@@ -85,7 +85,7 @@ func TestParseStoredAccepts(t *testing.T) {
 		assert.Len(t, s.files, 3)
 		for _, b := range []*Brand{s.For(UIDashboard), s.For(UIPortal)} {
 			assert.Equal(t, "logo-light.svg", b.LogoLight.Name)
-			assert.Equal(t, "image/svg+xml", b.LogoLight.ContentType)
+			assert.Equal(t, "image/svg+xml; charset=utf-8", b.LogoLight.ContentType)
 			assert.Equal(t, svgFile(1), b.LogoLight.Data)
 			assert.Equal(t, svgFile(2), b.LogoDark.Data, "the file under data is served as it is stored")
 		}

@@ -93,7 +93,7 @@ func TestBrandFileServesSVGWithTheSandboxHeaders(t *testing.T) {
 	rr := serveBrand(app, http.MethodGet, "/branding/logo-light.svg?v="+logo.Hash)
 	require.Equal(t, http.StatusOK, rr.Code)
 	h := rr.Header()
-	assert.Equal(t, "image/svg+xml", h.Get("Content-Type"))
+	assert.Equal(t, "image/svg+xml; charset=utf-8", h.Get("Content-Type"))
 	assert.Equal(t, "nosniff", h.Get("X-Content-Type-Options"))
 	assert.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; sandbox", h.Get("Content-Security-Policy"))
 	assert.Equal(t, "same-origin", h.Get("Cross-Origin-Resource-Policy"))
