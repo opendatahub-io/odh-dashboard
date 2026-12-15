@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/config"
@@ -295,6 +296,36 @@ func TestBrandSettingsRequestLeavesWhileAReadRuns(t *testing.T) {
 	within(t, time.Second, "the other read", func() { <-polled })
 }
 
+// Settings requests that queue behind a read that hangs share one budget, the read timeout, for
+// waiting for that read and for their own: all of them answer Loading within it, not one read
+// timeout after another.
+func TestBrandSettingsRequestsQueuedBehindAHangingRead(t *testing.T) {
+	src := newHangingVersionSource(brandCM("8"))
+	app := newSettingsApp(t, src, brandCM("7"))
+	app.brand.readTimeout = 150 * time.Millisecond
+	polled := make(chan struct{})
+	go func() {
+		defer close(polled)
+		app.brand.read(app.brand.ctx, false)
+	}()
+	<-src.started
+
+	answers := make([]*httptest.ResponseRecorder, 7)
+	within(t, 2*app.brand.readTimeout, "seven settings requests behind a hanging read", func() {
+		var wg sync.WaitGroup
+		for i := range answers {
+			wg.Go(func() { answers[i] = serveSettings(app, BrandSettingsPath, settingsAdmin.Token) })
+		}
+		wg.Wait()
+	})
+	for i, rr := range answers {
+		out := decodeSettings(t, rr)
+		assert.Equal(t, "8", out.ResourceVersion, i)
+		assert.Equal(t, models.BrandingStatus{State: models.BrandingStateLoading}, out.Status, i)
+	}
+	within(t, time.Second, "the hanging read", func() { <-polled })
+}
+
 // Settings requests while the poll loop runs and the stored brand changes: every answer is whole,
 // and once the changes stop, an answer reports the last stored version as Live.
 func TestBrandSettingsWhileThePollRuns(t *testing.T) {
@@ -386,6 +417,65 @@ func TestBrandSettingsFile(t *testing.T) {
 	missing := newSettingsApp(t, &memoryBrandSource{}, nil)
 	assert.Equal(t, http.StatusNotFound, serveSettings(missing, BrandSettingsPath+"/files/logoLight", settingsAdmin.Token).Code,
 		"a missing ConfigMap")
+}
+
+// A slot with more than one stored file is a brand the rules refuse ("there are two files"). The
+// settings API then shows and sends the file the rules name first: the slot's extensions in order
+// (.png before .ico, wherever each is stored), and for one key binaryData before data.
+func TestBrandSettingsCompetingFilesForOneSlot(t *testing.T) {
+	for name, tc := range map[string]struct {
+		slot        string
+		binaryData  map[string][]byte
+		data        map[string]string
+		key         string
+		contentType string
+		want        []byte
+	}{
+		"png and ico, both in binaryData": {
+			slot:       "favicon",
+			binaryData: map[string][]byte{"favicon.png": testPNG(4), "favicon.ico": testICO(5)},
+			key:        "favicon.png", contentType: "image/png", want: testPNG(4),
+		},
+		"png in data, ico in binaryData": {
+			slot:       "favicon",
+			binaryData: map[string][]byte{"favicon.ico": testICO(5)},
+			data:       map[string]string{"favicon.png": string(testPNG(6))},
+			key:        "favicon.png", contentType: "image/png", want: testPNG(6),
+		},
+		"one png key in binaryData and in data": {
+			slot:       "logoLight",
+			binaryData: map[string][]byte{"logo-light.png": testPNG(7)},
+			data:       map[string]string{"logo-light.png": string(testPNG(8))},
+			key:        "logo-light.png", contentType: "image/png", want: testPNG(7),
+		},
+		"one ico key in binaryData and in data": {
+			slot:       "portalFavicon",
+			binaryData: map[string][]byte{"portal-favicon.ico": testICO(9)},
+			data:       map[string]string{"portal-favicon.ico": string(testICO(10))},
+			key:        "portal-favicon.ico", contentType: "image/x-icon", want: testICO(9),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cm := &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: branding.ConfigMapName, ResourceVersion: "7"},
+				Data:       tc.data,
+				BinaryData: tc.binaryData,
+			}
+			_, err := branding.ParseStored(cm.Data, cm.BinaryData)
+			require.ErrorContains(t, err, "there are two files, "+strconv.Quote(tc.key),
+				"the brand rules name the same file first")
+
+			app := newSettingsApp(t, storedSource(cm), nil)
+			out := getBrandSettings(t, app)
+			assert.Equal(t, map[string]models.BrandSettingsFile{tc.slot: settingsFile(tc.key, tc.contentType, tc.want)}, out.Files)
+			assert.Equal(t, models.BrandingStateInvalid, out.Status.State)
+
+			rr := serveSettings(app, BrandSettingsPath+"/files/"+tc.slot, settingsAdmin.Token)
+			require.Equal(t, http.StatusOK, rr.Code)
+			assert.Equal(t, tc.contentType, rr.Header().Get("Content-Type"))
+			assert.Equal(t, tc.want, rr.Body.Bytes())
+		})
+	}
 }
 
 func TestBrandSettingsAccess(t *testing.T) {
