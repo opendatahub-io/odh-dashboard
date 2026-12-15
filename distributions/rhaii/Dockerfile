@@ -5,7 +5,7 @@
 #   docker build -f distributions/rhaii/Dockerfile -t rhaii-dashboard:latest .
 #
 ARG NODE_BASE_IMAGE=registry.access.redhat.com/ubi9/nodejs-22:latest
-ARG GOLANG_BASE_IMAGE=registry.access.redhat.com/ubi9/go-toolset:1.27.4-1797222830
+ARG GOLANG_BASE_IMAGE=registry.access.redhat.com/ubi9/go-toolset:1.26
 ARG RUNTIME_BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-minimal:latest
 ARG BUILDPLATFORM
 
