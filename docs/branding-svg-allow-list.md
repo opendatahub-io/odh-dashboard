@@ -11,6 +11,10 @@ administrator must re-export the artwork. Illustration tools are granted one car
 editor namespace URIs under [allow-list](#allow-list). Elements and attributes in those
 namespaces may remain, but every descendant is still validated. No other exceptions apply—external
 URLs, `<style>` nodes, scripts, and event handlers are always blocked.
+An element in an editor namespace gets no element-name check; its attributes in no namespace are
+still checked. Editor namespaces are accepted only when bound to a prefix, such as
+`xmlns:inkscape="..."`: a default `xmlns` other than the SVG namespace, `xmlns=""` included, is
+refused.
 The values of attributes in an editor namespace are not checked (an `rdf:resource` URL, for one):
 browsers do not act on attributes in these namespaces.
 
@@ -50,7 +54,8 @@ browsers do not act on attributes in these namespaces.
   attribute given twice on one element (compared after namespace prefixes are resolved), text other
   than whitespace or a second element outside the root `<svg>`, and an XML declaration that is not the
   first thing in the file; and, from the bullets above, a control character, an XML declaration in
-  another form, a comment holding `<` or `>` and a root outside the SVG namespace.
+  another form, a comment holding `<` or `>`, a root outside the SVG namespace and a default `xmlns`
+  other than the SVG namespace.
 - All remaining SVG validation failures report: `the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)`.
 
 ## Allow-List

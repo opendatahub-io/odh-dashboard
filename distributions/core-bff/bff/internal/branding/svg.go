@@ -55,6 +55,7 @@ const (
 	svgTextOutsideRoot       svgRule = "text outside the root element"
 	svgTooDeep               svgRule = "elements nested more than 128 deep"
 	svgElementNamespace      svgRule = "an element in a namespace other than SVG or an editor's"
+	svgDefaultNamespace      svgRule = "a default namespace other than SVG"
 	svgElementNotAllowed     svgRule = "an element not on the allow-list"
 	svgDuplicateAttribute    svgRule = "an attribute given twice on one element"
 	svgAttributeNamespace    svgRule = "an attribute in a namespace that is not allowed"
@@ -304,7 +305,13 @@ func checkSVGAttribute(a xml.Attr, onEditorElement bool) svgRule {
 	switch {
 	case svgEditorNamespaces[a.Name.Space]:
 		return ""
-	case a.Name.Space == "xmlns", a.Name.Space == "" && a.Name.Local == "xmlns":
+	case a.Name.Space == "xmlns":
+	case a.Name.Space == "" && a.Name.Local == "xmlns":
+		// An editor namespace as the default would make every unprefixed child an editor element, whose
+		// name is not checked, and an HTML parser ignores xmlns. Editor namespaces pass only with a prefix.
+		if a.Value != svgNamespace {
+			return svgDefaultNamespace
+		}
 	case a.Name.Space == xmlNamespace:
 		if a.Name.Local != "space" && a.Name.Local != "lang" {
 			return svgAttributeNamespace

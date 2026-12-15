@@ -99,6 +99,12 @@ var svgHostileFiles = map[string]svgRule{
 	"xhtml-default-namespace.svg":             svgElementNamespace,
 	"unbound-prefix.svg":                      svgElementNamespace,
 	"element-in-xmlns-namespace.svg":          svgElementNamespace,
+	// An editor namespace as the default would make every unprefixed child an editor element, whose name
+	// is not checked; an HTML parser ignores xmlns and reads script, foreignObject or iframe as markup.
+	"default-namespace-editor-script.svg":         svgDefaultNamespace,
+	"default-namespace-editor-foreign-object.svg": svgDefaultNamespace,
+	"default-namespace-editor-iframe.svg":         svgDefaultNamespace,
+	"default-namespace-other-editor.svg":          svgDefaultNamespace,
 	// Style
 	"style-element.svg":           svgElementNotAllowed,
 	"style-element-import.svg":    svgElementNotAllowed,
@@ -227,7 +233,10 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"an editor element's xlink:href must be #id", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="https://example.invalid/"/>`), svgExternalHref},
 		{"an xml: attribute other than space and lang is refused", svgWith(`<rect xml:id="x"/>`), svgAttributeNamespace},
 		{"an attribute in an unbound prefix is refused", svgWith(`<rect ev:event="click"/>`), svgAttributeNamespace},
-		{"an editor namespace as the default does not hide an SVG script", svgWith(`<g xmlns="http://www.inkscape.org/namespaces/inkscape"><script xmlns="http://www.w3.org/2000/svg"/></g>`), svgElementNotAllowed},
+		{"an editor namespace as the default is refused, even around an SVG script", svgWith(`<g xmlns="http://www.inkscape.org/namespaces/inkscape"><script xmlns="http://www.w3.org/2000/svg"/></g>`), svgDefaultNamespace},
+		{"an editor namespace as the default on an editor element is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns="http://ns.adobe.com/AdobeIllustrator/10.0/"><script/></i:pgf>`), svgDefaultNamespace},
+		{"an empty default namespace is refused", svgWith(`<g xmlns=""><rect/></g>`), svgDefaultNamespace},
+		{"the XHTML namespace as the default is refused", svgWith(`<g xmlns="http://www.w3.org/1999/xhtml"><rect/></g>`), svgElementNamespace},
 		{"a mask whose content uses another mask is refused", svgWith(`<mask id="a"><rect/></mask><mask id="b"><rect mask="url(#a)"/></mask>`), svgNestedPaintServer},
 		{"a <use> in a mask is refused", svgWith(`<mask id="m"><use href="#r"/></mask>`), svgUseInPaintServer},
 		{"a mask's own fill counts", svgWith(`<pattern id="p"/><mask id="m" fill="url(#p)"><rect/></mask>`), svgNestedPaintServer},
@@ -269,6 +278,8 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		// A mask inside a mask is never drawn on its own, and the outer one does not refer to it.
 		{"a mask inside a mask that does not refer to it", svgWith(`<mask id="a"><mask id="b"/></mask>`)},
 		{"an href with a colon in the id", svgWith(`<path id="a:b"/><use href="#a:b"/>`)},
+		{"the SVG namespace as the default on a nested element", svgWith(`<g xmlns="http://www.w3.org/2000/svg"><g xmlns="http://www.w3.org/2000/svg"><rect/></g></g>`)},
+		{"editor elements in prefixed editor namespaces", svgWith(`<sodipodi:namedview xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" pagecolor="#ffffff"><inkscape:page xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" x="0" y="0"/></sodipodi:namedview>`)},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			assert.Equal(t, svgRule(""), checkSVG(tc.data))
@@ -409,7 +420,7 @@ func keys(set map[string]bool) []string {
 // FuzzSVG feeds the checker the corpus and mutations of it. It must not panic, must answer with one of the
 // fixed texts, and whatever it accepts must pass svgOracle, a second and simpler reading of the rules.
 // svgOracle reads the file with the same Go decoder as the checker, so the fuzzer cannot find a file that
-// Go and a browser read differently (a parser differential); the corpus files cover those cases. Only the
+// Go and a browser read differently (a parser differential); the corpus files cover the known cases. Only the
 // oracle's byte checks (control characters, the declaration's spacing and encoding) do not use the decoder.
 func FuzzSVG(f *testing.F) {
 	for _, dir := range []string{"accept", "refuse"} {
@@ -503,6 +514,9 @@ func svgOracle(data []byte) string {
 				nUses++
 			}
 			for _, a := range t.Attr {
+				if a.Name.Space == "" && a.Name.Local == "xmlns" && a.Value != svgNamespace {
+					return "it has a default namespace other than SVG"
+				}
 				if svgEditorNamespaces[a.Name.Space] {
 					continue
 				}
