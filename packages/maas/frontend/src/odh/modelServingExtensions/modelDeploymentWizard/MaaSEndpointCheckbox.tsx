@@ -4,8 +4,11 @@ import {
   CardBody,
   CardHeader,
   CardTitle,
+  FormHelperText,
   Grid,
   GridItem,
+  HelperText,
+  HelperTextItem,
   Stack,
   StackItem,
 } from '@patternfly/react-core';
@@ -21,6 +24,7 @@ import type {
 import { isLLMInferenceServiceActive } from '@odh-dashboard/llmd-serving/formUtils';
 import { ModelDeploymentMode } from '~/app/types/event-tracking';
 import { MAAS_DEFAULT_GATEWAY } from './maasDeploymentTransformer';
+import { useMaaSAudiencePermission } from './useMaaSAudiencePermission';
 import {
   endMaaSPublishTrackingSession,
   isDeploymentWizardPath,
@@ -49,6 +53,7 @@ const isMaaSFieldValue = (value: unknown): value is MaaSFieldValue =>
 type MaaSTrackingDependencies = {
   addedAsMaas: boolean;
   isEditing?: boolean;
+  accessEditorDeployment?: InitialWizardFormData['accessEditorDeployment'];
 };
 
 const resolveMaaSTrackingDependencies = (
@@ -59,6 +64,7 @@ const resolveMaaSTrackingDependencies = (
   return {
     addedAsMaas: isMaaSFieldValue(raw) ? raw.isChecked : false,
     isEditing: initialData?.isEditing,
+    accessEditorDeployment: initialData?.accessEditorDeployment,
   };
 };
 
@@ -103,6 +109,8 @@ const useMaaSPublishTrackingSession = (
 type MaaSFieldProps = {
   id: string;
   value?: MaaSFieldValue;
+  initialValue?: MaaSFieldValue;
+  dependencies?: MaaSTrackingDependencies;
   onChange: (value: MaaSFieldValue) => void;
   isDisabled?: boolean;
 };
@@ -123,47 +131,77 @@ const audienceOptions = [
   },
 ];
 
-const MaaSField: React.FC<MaaSFieldProps> = ({ id, value, onChange, isDisabled }) => {
+const MaaSField: React.FC<MaaSFieldProps> = ({
+  id,
+  value,
+  initialValue,
+  dependencies,
+  onChange,
+  isDisabled,
+}) => {
   const groupId = React.useId();
+  const isCurrentlySubscribed = initialValue?.isChecked ?? false;
+  const permission = useMaaSAudiencePermission(
+    dependencies?.accessEditorDeployment,
+    isCurrentlySubscribed,
+  );
 
   return (
-    <Grid hasGutter span={12} md={6} role="radiogroup" aria-label="Users">
-      {audienceOptions.map(({ key, title, description, isMaaS }) => {
-        const radioId = `${groupId}-${key}`;
-        const titleId = `${radioId}-title`;
-        const descriptionId = `${radioId}-description`;
+    <>
+      <Grid hasGutter span={12} md={6} role="radiogroup" aria-label="Users">
+        {audienceOptions.map(({ key, title, description, isMaaS }) => {
+          const radioId = `${groupId}-${key}`;
+          const titleId = `${radioId}-title`;
+          const descriptionId = `${radioId}-description`;
+          const disabled = isDisabled || (isMaaS !== isCurrentlySubscribed && !permission.allowed);
 
-        return (
-          <GridItem key={key}>
-            <Card
-              isSelectable
-              isSelected={Boolean(value?.isChecked) === isMaaS}
-              isDisabled={isDisabled}
-              isFullHeight
-              data-testid={`${key}-card`}
-            >
-              <CardHeader
-                selectableActions={{
-                  selectableActionId: radioId,
-                  selectableActionAriaLabelledby: titleId,
-                  name: groupId,
-                  variant: 'single',
-                  hasNoOffset: true,
-                  onChange: () => onChange({ isChecked: isMaaS }),
-                  selectableActionProps: {
-                    'aria-describedby': descriptionId,
-                    'data-testid': isMaaS ? id : 'project-members-radio',
-                  },
-                }}
+          return (
+            <GridItem key={key}>
+              <Card
+                isSelectable
+                isSelected={Boolean(value?.isChecked) === isMaaS}
+                isDisabled={disabled}
+                isFullHeight
+                data-testid={`${key}-card`}
               >
-                <CardTitle id={titleId}>{title}</CardTitle>
-              </CardHeader>
-              <CardBody id={descriptionId}>{description}</CardBody>
-            </Card>
-          </GridItem>
-        );
-      })}
-    </Grid>
+                <CardHeader
+                  selectableActions={{
+                    selectableActionId: radioId,
+                    selectableActionAriaLabelledby: titleId,
+                    name: groupId,
+                    variant: 'single',
+                    hasNoOffset: true,
+                    onChange: () => {
+                      if (!disabled) {
+                        onChange({ isChecked: isMaaS });
+                      }
+                    },
+                    selectableActionProps: {
+                      'aria-describedby': descriptionId,
+                      'data-testid': isMaaS ? id : 'project-members-radio',
+                    },
+                  }}
+                >
+                  <CardTitle id={titleId}>{title}</CardTitle>
+                </CardHeader>
+                <CardBody id={descriptionId}>{description}</CardBody>
+              </Card>
+            </GridItem>
+          );
+        })}
+      </Grid>
+      {!permission.allowed && (
+        <FormHelperText>
+          <HelperText>
+            <HelperTextItem>
+              {permission.loaded
+                ? 'You do not have permission to change who can access this model.'
+                : 'Checking permissions to change user access.'}
+            </HelperTextItem>
+          </HelperText>
+        </FormHelperText>
+      )}
+    </>
   );
 };
 

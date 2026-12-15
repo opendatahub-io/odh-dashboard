@@ -179,6 +179,7 @@ describe('DeploymentsTableRow', () => {
             onDelete={onDelete}
             rowIndex={0}
             showUserAccess
+            onEditUserAccess={jest.fn()}
           />
         </tbody>
       </table>,

@@ -1,16 +1,11 @@
 import React from 'react';
 import { Form, Spinner } from '@patternfly/react-core';
-import { useHostApiInfra } from '@odh-dashboard/plugin-core';
+import { useAccessReview, useHostApiInfra } from '@odh-dashboard/plugin-core';
 import ContentModal from '@odh-dashboard/ui-core/components/ContentModal';
-import useFetch from '@odh-dashboard/ui-core/hooks/useFetch';
 import { LABEL_SELECTOR_DASHBOARD_RESOURCE } from '@odh-dashboard/ui-core/utilities';
 import { isEqual } from 'lodash-es';
 import UsersAndAvailabilityForm from './UsersAndAvailabilityForm';
-import {
-  getAvailabilityModel,
-  saveUsersAndAvailability,
-  type AvailabilityEditor,
-} from './saveUsersAndAvailability';
+import { saveUsersAndAvailability, type AvailabilityEditor } from './saveUsersAndAvailability';
 import type { Deployment } from '../../../extension-points';
 import type { UsersAndAvailabilitySettings } from '../../../extension-points/deployment-wizard';
 import { resolveFieldValue, type InitialWizardFormData } from '../../shared/types/form-data';
@@ -35,8 +30,9 @@ type AvailabilityModalProps = {
 const EditUsersAndAvailabilityContent: React.FC<
   AvailabilityModalProps & {
     initialData: InitialWizardFormData;
+    authTokensAvailable: boolean;
   }
-> = ({ deployment, editor, initialData, onClose }) => {
+> = ({ deployment, editor, initialData, authTokensAvailable, onClose }) => {
   const { getSecretsByLabel } = useHostApiInfra();
   const [externalData, setExternalData] = React.useState<ExternalDataMap>({});
   const [editedFields, setEditedFields] = React.useState<ReadonlySet<string>>(() => new Set());
@@ -89,13 +85,14 @@ const EditUsersAndAvailabilityContent: React.FC<
   );
 
   const { modelAvailability, tokenAuthentication, canCreateRoleBindings } = state;
+  const canEditTokenAuthentication =
+    authTokensAvailable && canCreateRoleBindings && !tokenAuthentication.isDisabled;
   const availabilityChanged =
     modelAvailability.data.saveAsAiAsset !==
       (initialData.modelAvailability?.saveAsAiAsset ?? true) ||
     (modelAvailability.data.useCase ?? '') !== (initialData.modelAvailability?.useCase ?? '');
   const tokenAuthChanged =
-    canCreateRoleBindings &&
-    !tokenAuthentication.isDisabled &&
+    canEditTokenAuthentication &&
     !isEqual(tokenAuthentication.data ?? [], initialData.tokenAuthentication ?? []);
   const settings: UsersAndAvailabilitySettings = {
     ...(modelAvailability.showField &&
@@ -103,9 +100,7 @@ const EditUsersAndAvailabilityContent: React.FC<
     (audienceChanged || (!modelAvailability.isDisabled && availabilityChanged))
       ? { modelAvailability: modelAvailability.data }
       : {}),
-    ...(audienceChanged || tokenAuthChanged
-      ? { tokenAuthentication: tokenAuthentication.data ?? [] }
-      : {}),
+    ...(tokenAuthChanged ? { tokenAuthentication: tokenAuthentication.data ?? [] } : {}),
   };
 
   const { applyAllFieldDataFn, applyExtensionsLoaded, applyExtensionErrors } = useWizardFieldApply(
@@ -153,7 +148,7 @@ const EditUsersAndAvailabilityContent: React.FC<
         applyFields: applyAllFieldDataFn,
         runPreDeploy,
         runPostDeploy,
-        canCreateRoleBindings,
+        canEditTokenAuthentication,
         existingAuthTokens: initialData.existingAuthTokens,
         listSecrets: (namespace) => getSecretsByLabel(LABEL_SELECTOR_DASHBOARD_RESOURCE, namespace),
       });
@@ -205,6 +200,9 @@ const EditUsersAndAvailabilityContent: React.FC<
               <UsersAndAvailabilityForm
                 externalData={externalData}
                 allowCreate={canCreateRoleBindings}
+                tokenAuthUnavailableMessage={
+                  authTokensAvailable ? undefined : 'Token authentication settings are unavailable.'
+                }
                 wizardState={{
                   ...wizard,
                   fields,
@@ -229,23 +227,24 @@ const EditUsersAndAvailabilityModal: React.FC<AvailabilityModalProps> = ({
   editor,
   onClose,
 }) => {
-  // Read once on open so the editor does not depend on the timing of the table's watch.
-  const [rowDeployment] = React.useState(deployment);
-  const modelType = editor.model;
-  const loadDeployment = React.useCallback(async () => {
-    const { model } = await getAvailabilityModel(rowDeployment, modelType);
-    return { ...rowDeployment, model };
-  }, [rowDeployment, modelType]);
-  const { data: originalDeployment, error } = useFetch<Deployment | null>(loadDeployment, null);
-  const { formData, loaded, errors } = useExtractFormDataFromDeployment(originalDeployment);
-  const loadError = error ?? errors?.[0];
-  const isLoading = !loadError && (!originalDeployment || !loaded);
+  const [canListSecrets, secretAccessLoaded] = useAccessReview({
+    resource: 'secrets',
+    verb: 'list',
+    namespace: deployment.model.metadata.namespace,
+  });
+  const { formData, loaded, errors, authTokensAvailable } = useExtractFormDataFromDeployment(
+    deployment,
+    { availabilityOnly: true, canListSecrets },
+  );
+  const loadError = errors?.[0];
+  const isLoading = !loadError && (!loaded || !secretAccessLoaded);
 
-  return originalDeployment && loaded && formData ? (
+  return !isLoading && formData ? (
     <EditUsersAndAvailabilityContent
-      deployment={originalDeployment}
+      deployment={deployment}
       editor={editor}
       initialData={formData}
+      authTokensAvailable={authTokensAvailable === true}
       onClose={onClose}
     />
   ) : (

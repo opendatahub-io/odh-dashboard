@@ -2,9 +2,11 @@ import React from 'react';
 import { SortableData, Table } from '@odh-dashboard/ui-core';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
-import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { DeploymentRow } from './row/DeploymentsTableRow';
+import EditUsersAndAvailabilityModal from './EditUsersAndAvailabilityModal';
+import type { AvailabilityEditor } from './saveUsersAndAvailability';
+import { useDeploymentUserAccess } from './useDeploymentUserAccess';
 import {
   isDataHook,
   PlatformExtensionDataLoader,
@@ -14,11 +16,9 @@ import { deploymentNameSort, deploymentLastDeployedSort } from '../../concepts/d
 import {
   Deployment,
   isDeployedModelServingDetails,
-  isModelServingDeploymentUserAccess,
   type DeploymentsTableColumn,
 } from '../../../extension-points';
 import DeleteModelServingModal from '../deleteModal/DeleteModelServingModal';
-import { userAccessColumn } from '../../shared/components/ModelUserAccess';
 
 const expandedInfoColumn: SortableData<Deployment> = {
   field: 'expand',
@@ -90,16 +90,12 @@ const DeploymentsTable: React.FC<DeploymentsTableProps> = ({
 }) => {
   const trackEvent = useTrackEvent();
   const [deleteDeployment, setDeleteDeployment] = React.useState<Deployment | undefined>(undefined);
+  const [accessEdit, setAccessEdit] = React.useState<{
+    deployment: Deployment;
+    editor: AvailabilityEditor;
+  }>();
   const isCapabilitiesEnabled = useIsAreaAvailable(SupportedArea.MODEL_CAPABILITIES).status;
-  const [userAccessExtensions] = useResolvedExtensions(isModelServingDeploymentUserAccess);
-  const showUserAccess = userAccessExtensions.length > 0;
-  const getUserAccess = React.useCallback(
-    (deployment: Deployment) =>
-      userAccessExtensions.find(
-        ({ properties }) => properties.platform === deployment.modelServingPlatformId,
-      )?.properties,
-    [userAccessExtensions],
-  );
+  const { column: userAccessColumn, getUserAccess } = useDeploymentUserAccess();
   const allColumns: SortableData<Deployment>[] = React.useMemo(
     () => [
       ...(showExpandedToggleColumn ? [expandedInfoColumn] : []),
@@ -109,25 +105,10 @@ const DeploymentsTable: React.FC<DeploymentsTableProps> = ({
       ...(isCapabilitiesEnabled ? [capabilitiesColumn] : []),
       ...genericColumns.slice(-2),
       { label: '', field: 'stateToggle', sortable: false },
-      ...(showUserAccess
-        ? [
-            {
-              ...userAccessColumn,
-              sortable: (a: Deployment, b: Deployment) =>
-                Number(getUserAccess(a)?.isSubscribed(a) ?? false) -
-                Number(getUserAccess(b)?.isSubscribed(b) ?? false),
-            },
-          ]
-        : []),
+      ...(userAccessColumn ? [userAccessColumn] : []),
       { label: '', field: 'kebab', sortable: false },
     ],
-    [
-      platformColumns,
-      showExpandedToggleColumn,
-      isCapabilitiesEnabled,
-      showUserAccess,
-      getUserAccess,
-    ],
+    [platformColumns, showExpandedToggleColumn, isCapabilitiesEnabled, userAccessColumn],
   );
   const lastDeployedColumnIndex = React.useMemo(() => {
     return allColumns.findIndex((column) => column.field === 'lastDeployed');
@@ -162,9 +143,10 @@ const DeploymentsTable: React.FC<DeploymentsTableProps> = ({
             deployment={row}
             platformColumns={platformColumns ?? []}
             onDelete={() => setDeleteDeployment(row)}
+            onEditUserAccess={setAccessEdit}
             showExpandedToggle={showExpandedToggleColumn}
             showCapabilities={isCapabilitiesEnabled}
-            showUserAccess={showUserAccess}
+            showUserAccess={!!userAccessColumn}
             userAccess={getUserAccess(row)}
             servingDetailsEntry={extensionDataMap[row.modelServingPlatformId]}
           />
@@ -173,6 +155,13 @@ const DeploymentsTable: React.FC<DeploymentsTableProps> = ({
         alertContent={alertContent}
         {...tableProps}
       />
+      {accessEdit && (
+        <EditUsersAndAvailabilityModal
+          deployment={accessEdit.deployment}
+          editor={accessEdit.editor}
+          onClose={() => setAccessEdit(undefined)}
+        />
+      )}
       {deleteDeployment && (
         <DeleteModelServingModal
           deployment={deleteDeployment}

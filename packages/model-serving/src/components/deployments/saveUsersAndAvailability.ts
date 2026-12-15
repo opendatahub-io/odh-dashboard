@@ -1,4 +1,5 @@
 import { applyK8sAPIOptions, type SecretKind } from '@odh-dashboard/k8s-core';
+import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
 import { createPatchesFromDiff } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import { assembleSecretSA } from '@odh-dashboard/k8s-core/api/secrets';
 import type { ResolvedExtension } from '@openshift/dynamic-plugin-sdk';
@@ -10,7 +11,12 @@ import type {
   ModelServingAvailabilityEditor,
   UsersAndAvailabilitySettings,
 } from '../../../extension-points/deployment-wizard';
-import { getTokenNames, setUpTokenAuth, type TokenAuthEntry } from '../../concepts/auth';
+import {
+  filterSecretsForServiceAccount,
+  getTokenNames,
+  setUpTokenAuth,
+  type TokenAuthEntry,
+} from '../../concepts/auth';
 import type { RunPreDeployFns } from '../deploymentWizard/deploying/useWizardFieldPreDeploy';
 import type { RunPostDeployFns } from '../deploymentWizard/deploying/useWizardFieldPostDeploy';
 
@@ -23,12 +29,12 @@ type SaveUsersAndAvailabilityOptions = {
   applyFields: DeploymentAssemblyFn;
   runPreDeploy: RunPreDeployFns;
   runPostDeploy: RunPostDeployFns;
-  canCreateRoleBindings: boolean;
+  canEditTokenAuthentication: boolean;
   existingAuthTokens?: SecretKind[];
   listSecrets: (namespace: string) => Promise<SecretKind[]>;
 };
 
-export const getAvailabilityModel = async (
+const getAvailabilityModel = async (
   deployment: Deployment,
   modelType: AvailabilityEditor['model'],
 ): Promise<{
@@ -41,10 +47,16 @@ export const getAvailabilityModel = async (
 }> => {
   const { name, namespace, uid } = deployment.model.metadata;
   const resource = { model: modelType, queryOptions: { name, ns: namespace } };
-  const model = await k8sGetResource<Deployment['model']>(resource);
+  const unavailableMessage = 'This deployment is no longer available for editing.';
+  const model = await k8sGetResource<Deployment['model']>(resource).catch((error: unknown) => {
+    if (getGenericErrorCode(error) === 404) {
+      throw new Error(unavailableMessage);
+    }
+    throw error;
+  });
   const { resourceVersion } = model.metadata;
   if (!resourceVersion || model.metadata.uid !== uid || model.metadata.deletionTimestamp) {
-    throw new Error('This deployment is no longer available for editing.');
+    throw new Error(unavailableMessage);
   }
   return { model, resource, resourceVersion };
 };
@@ -57,9 +69,9 @@ const prepareTokenChanges = async (
 ) => {
   const { name, namespace, uid } = deployment.metadata;
   const { serviceAccountName } = getTokenNames(name, namespace);
-  const currentSecrets = (await listSecrets(namespace)).filter(
-    (secret) =>
-      secret.metadata.annotations?.['kubernetes.io/service-account.name'] === serviceAccountName,
+  const currentSecrets = filterSecretsForServiceAccount(
+    await listSecrets(namespace),
+    serviceAccountName,
   );
   const remainingOriginalSecrets = existingAuthTokens.filter((original) =>
     currentSecrets.some(
@@ -97,7 +109,7 @@ export const saveUsersAndAvailability = async ({
   applyFields,
   runPreDeploy,
   runPostDeploy,
-  canCreateRoleBindings,
+  canEditTokenAuthentication,
   existingAuthTokens = [],
   listSecrets,
 }: SaveUsersAndAvailabilityOptions): Promise<void> => {
@@ -108,7 +120,12 @@ export const saveUsersAndAvailability = async ({
     resourceVersion,
   } = await getAvailabilityModel(deployment, editor.model);
 
-  const updated = applyFields({ ...deployment, model: editor.apply(currentModel, settings) });
+  const { tokenAuthentication, ...availabilitySettings } = settings;
+  const tokens = canEditTokenAuthentication ? tokenAuthentication : undefined;
+  const updated = applyFields({
+    ...deployment,
+    model: editor.apply(currentModel, { ...availabilitySettings, tokenAuthentication: tokens }),
+  });
   const patches = createPatchesFromDiff(currentModel, updated.model);
   const hasConflict = patches.some(({ path }) => {
     const keys = path
@@ -139,9 +156,8 @@ export const saveUsersAndAvailability = async ({
         )
       : Promise.resolve(currentModel);
 
-  const tokens = settings.tokenAuthentication;
   const tokenChanges =
-    canCreateRoleBindings && tokens && (tokens.length || existingAuthTokens.length)
+    tokens && (tokens.length || existingAuthTokens.length)
       ? await prepareTokenChanges(tokens, existingAuthTokens, currentModel, listSecrets)
       : undefined;
   const updateTokens = (owner: Deployment['model'], dryRun: boolean) =>

@@ -36,7 +36,7 @@ import DeploymentStatus from '../DeploymentStatus';
 import DeployedModelsVersion from '../DeployedModelsVersion';
 import ModelServingStopModal from '../ModelServingStopModal';
 import DeploymentStatusModal from '../DeploymentStatusModal';
-import EditUsersAndAvailabilityModal from '../EditUsersAndAvailabilityModal';
+import type { AvailabilityEditor } from '../saveUsersAndAvailability';
 import {
   useDeploymentExtension,
   useResolvedDeploymentExtension,
@@ -68,6 +68,7 @@ export const DeploymentRow: React.FC<{
   deployment: Deployment;
   platformColumns: DeploymentsTableColumn[];
   onDelete: (deployment: Deployment) => void;
+  onEditUserAccess?: (selection: { deployment: Deployment; editor: AvailabilityEditor }) => void;
   rowIndex: number;
   showExpandedToggle?: boolean;
   showCapabilities?: boolean;
@@ -78,6 +79,7 @@ export const DeploymentRow: React.FC<{
   deployment,
   platformColumns,
   onDelete,
+  onEditUserAccess,
   rowIndex,
   showExpandedToggle,
   showCapabilities,
@@ -97,7 +99,6 @@ export const DeploymentRow: React.FC<{
   const [isOpenConfirm, setOpenConfirm] = React.useState(false);
   const [isStatusModalOpen, setStatusModalOpen] = React.useState(false);
   const [isEditLoading, setEditLoading] = React.useState(false);
-  const [isAvailabilityEditorOpen, setAvailabilityEditorOpen] = React.useState(false);
 
   const { watchDeployment } = useModelDeploymentNotification(deployment);
 
@@ -118,8 +119,8 @@ export const DeploymentRow: React.FC<{
     !!availabilityEditor && !deletionTimestamp,
   );
   const openUserAccess =
-    availabilityEditor && canPatchAvailability && !isDeleting
-      ? () => setAvailabilityEditorOpen(true)
+    onEditUserAccess && availabilityEditor && canPatchAvailability && !isDeleting
+      ? () => onEditUserAccess({ deployment, editor: availabilityEditor.properties })
       : undefined;
   const isSubscribed = userAccess?.isSubscribed(deployment) ?? false;
   const PendingIndicator = userAccess?.PendingIndicator;
@@ -390,13 +391,6 @@ export const DeploymentRow: React.FC<{
                 }
           }
           isEditLoading={isEditLoading}
-        />
-      )}
-      {isAvailabilityEditorOpen && availabilityEditor && openUserAccess && (
-        <EditUsersAndAvailabilityModal
-          deployment={deployment}
-          editor={availabilityEditor.properties}
-          onClose={() => setAvailabilityEditorOpen(false)}
         />
       )}
     </>

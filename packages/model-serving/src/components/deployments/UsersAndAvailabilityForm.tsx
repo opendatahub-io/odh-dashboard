@@ -20,12 +20,14 @@ type UsersAndAvailabilityFormProps = {
   wizardState: UseModelDeploymentWizardState;
   externalData: ExternalDataMap;
   allowCreate: boolean;
+  tokenAuthUnavailableMessage?: string;
 };
 
 const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
   wizardState,
   externalData,
   allowCreate,
+  tokenAuthUnavailableMessage,
 }) => {
   if (!wizardState.loaded.externalDataLoaded) {
     return <Spinner data-testid="spinner" />;
@@ -132,12 +134,16 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
         >
           <TokenAuthenticationField
             tokens={tokenAuthentication.data}
-            allowCreate={allowCreate && !tokenAuthentication.isDisabled}
+            allowCreate={
+              allowCreate && !tokenAuthentication.isDisabled && !tokenAuthUnavailableMessage
+            }
             onChange={tokenAuthentication.setData}
             shouldAutoCheck={shouldAutoCheckTokens}
             isExternalRouteVisible={isExternalRouteVisible}
             externalRouteData={externalRoute.data}
-            disabledHelperText={tokenAuthentication.disabledHelperText}
+            disabledHelperText={
+              tokenAuthentication.disabledHelperText ?? tokenAuthUnavailableMessage
+            }
           />
         </FormGroup>
       </StackItem>

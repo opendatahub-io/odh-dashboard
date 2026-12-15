@@ -3,7 +3,7 @@ import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/
 import { mockMaaSModelRef } from '@odh-dashboard/internal/__mocks__/mockMaaSModelRefResource';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
-import { mock403Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
+import { mock403Error, mock404Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { mockSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
@@ -12,7 +12,8 @@ import { mockStandardModelServingTemplateK8sResources } from '@odh-dashboard/mod
 import { mockConnectionTypeConfigMap } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
 import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
-import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
+import { SecretModel, SelfSubjectAccessReviewModel } from '@odh-dashboard/k8s-core/api/models';
+import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
 import { hardwareProfileSection } from '../../../pages/components/HardwareProfileSection';
 import { ModelLocationSelectOption, ModelTypeLabel } from '../../../utils/modelServingConstants';
 import { maasWizardField } from '../../../pages/modelsAsAService';
@@ -155,14 +156,18 @@ describe('MaaS Deployment Wizard', () => {
     ).as('updateMaaSModelRef');
   };
 
-  const mockAvailabilityDeployment = () => {
+  const mockAvailabilityDeployment = (isMaaS = true) => {
     initMaaSDeploymentIntercepts();
-    const deployment = mockLLMInferenceServiceK8sResource({ isMaaS: true, replicas: 2 });
+    const deployment = mockLLMInferenceServiceK8sResource({
+      isMaaS,
+      replicas: 2,
+      additionalAnnotations: { 'security.opendatahub.io/enable-auth': 'true' },
+    });
     const list = { model: LLMInferenceServiceModel, ns: deployment.metadata.namespace };
     const resource = { ...list, name: deployment.metadata.name };
     cy.interceptK8sList(list, mockK8sResourceList([deployment]));
     cy.interceptK8s('GET', resource, deployment);
-    return { deployment, resource };
+    return { deployment, list, resource };
   };
 
   const openAvailabilityEditor = () => {
@@ -206,7 +211,7 @@ describe('MaaS Deployment Wizard', () => {
   });
 
   it('should prefill and save only access settings when changing the audience', () => {
-    const { deployment, resource } = mockAvailabilityDeployment();
+    const { deployment, list, resource } = mockAvailabilityDeployment();
     const saved = {
       ...deployment,
       metadata: { ...deployment.metadata, resourceVersion: '5188931' },
@@ -217,6 +222,7 @@ describe('MaaS Deployment Wizard', () => {
     openAvailabilityEditor();
     maasWizardField.findSubscribedUsersRadio().should('be.checked');
     editAvailabilityModal().findByRole('button', { name: 'Save' }).should('be.disabled');
+    maasWizardField.findProjectMembersRadio().should('be.enabled');
     maasWizardField.findProjectMembersCard().click();
     editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
 
@@ -231,11 +237,117 @@ describe('MaaS Deployment Wizard', () => {
     editAvailabilityModal().should('not.exist');
 
     cy.interceptK8s('GET', resource, saved);
+    cy.interceptK8sList(list, mockK8sResourceList([saved]));
+    cy.wsK8s('MODIFIED', LLMInferenceServiceModel, saved);
+    cy.findByTestId('model-user-access').should('contain.text', 'Project members');
     modelServingGlobal
       .getModelRow('Test LLM Inference Service')
       .findKebabAction('User access')
       .click();
     maasWizardField.findProjectMembersRadio().should('be.checked');
+  });
+
+  it('should save an audience change without modifying token authentication when Secrets are unavailable', () => {
+    const { deployment, resource } = mockAvailabilityDeployment();
+    cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+      const { resourceAttributes } = req.body.spec;
+      req.reply(
+        mockSelfSubjectAccessReview({
+          ...resourceAttributes,
+          allowed: !(
+            (resourceAttributes.resource === 'secrets' && resourceAttributes.verb === 'list') ||
+            resourceAttributes.resource === 'rolebindings'
+          ),
+        }),
+      );
+    });
+    cy.interceptK8s('PATCH', resource, deployment).as('patchAccessSettings');
+
+    openAvailabilityEditor();
+    maasWizardField.findProjectMembersRadio().should('be.enabled');
+    maasWizardField.findProjectMembersCard().click();
+    editAvailabilityModal().findByTestId('token-authentication-checkbox').should('be.disabled');
+    editAvailabilityModal().should(
+      'contain.text',
+      'Token authentication settings are unavailable.',
+    );
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+
+    cy.wait('@patchAccessSettings').then(({ request }) => {
+      expect(request.body).to.deep.include({ op: 'remove', path: '/spec/router/gateway/refs' });
+      expect(JSON.stringify(request.body)).not.to.include('enable-auth');
+    });
+    cy.wait('@patchAccessSettings').then(({ request }) => {
+      expect(JSON.stringify(request.body)).not.to.include('enable-auth');
+    });
+    editAvailabilityModal().should('not.exist');
+  });
+
+  it('should publish a project deployment from User access and create its MaaSModelRef', () => {
+    const { deployment, resource } = mockAvailabilityDeployment(false);
+    const { name, namespace } = deployment.metadata;
+    cy.interceptK8s(
+      'GET',
+      {
+        model: {
+          apiGroup: 'maas.opendatahub.io',
+          apiVersion: 'v1alpha1',
+          kind: 'MaaSModelRef',
+          plural: 'maasmodelrefs',
+        },
+        ns: namespace,
+        name,
+      },
+      { statusCode: 404, body: mock404Error({}) },
+    );
+    cy.intercept(
+      { method: 'PUT', pathname: `/maas/api/v1/maasmodel/${namespace}/${name}` },
+      { statusCode: 404, body: { error: { code: '404', message: 'MaaSModelRef not found' } } },
+    ).as('missingMaaSModelRefUpdate');
+    cy.interceptK8s('PATCH', resource, deployment).as('patchAccessSettings');
+
+    openAvailabilityEditor();
+    maasWizardField.findProjectMembersRadio().should('be.checked');
+    maasWizardField.findSubscribedUsersRadio().should('be.enabled');
+    maasWizardField.findSubscribedUsersCard().click();
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+
+    cy.wait('@missingMaaSModelRefUpdate').its('response.statusCode').should('eq', 404);
+    cy.wait('@createMaaSModelRef').its('request.url').should('include', 'dryRun=true');
+    cy.wait('@patchAccessSettings').its('request.url').should('include', 'dryRun=All');
+    cy.wait('@patchAccessSettings').then(({ request }) => {
+      expect(request.body).to.deep.include({
+        op: 'add',
+        path: '/spec/router/gateway/refs',
+        value: [{ name: 'maas-default-gateway', namespace: 'openshift-ingress' }],
+      });
+    });
+    cy.wait('@createMaaSModelRef').its('request.url').should('not.include', 'dryRun=true');
+    editAvailabilityModal().should('not.exist');
+  });
+
+  it('should explain when changing the audience requires permission to remove the MaaS reference', () => {
+    mockAvailabilityDeployment();
+    cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+      const { resourceAttributes } = req.body.spec;
+      req.reply(
+        mockSelfSubjectAccessReview({
+          ...resourceAttributes,
+          allowed: !(
+            resourceAttributes.resource === 'maasmodelrefs' && resourceAttributes.verb === 'delete'
+          ),
+        }),
+      );
+    });
+
+    openAvailabilityEditor();
+    maasWizardField.findSubscribedUsersRadio().should('be.checked');
+    maasWizardField.findProjectMembersRadio().should('be.disabled');
+    editAvailabilityModal().should(
+      'contain.text',
+      'You do not have permission to change who can access this model.',
+    );
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).should('be.disabled');
   });
 
   it('should show a save error and let the user discard edits', () => {
@@ -246,6 +358,7 @@ describe('MaaS Deployment Wizard', () => {
     }).as('rejectAccessUpdate');
 
     openAvailabilityEditor();
+    maasWizardField.findProjectMembersRadio().should('be.enabled');
     maasWizardField.findProjectMembersCard().click();
     editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
     cy.wait('@rejectAccessUpdate').its('request.url').should('include', 'dryRun=All');

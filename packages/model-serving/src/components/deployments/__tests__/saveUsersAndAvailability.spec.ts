@@ -1,8 +1,16 @@
 import { k8sGetResource, k8sPatchResource } from '@openshift/dynamic-plugin-sdk-utils';
+import { assembleSecretSA } from '@odh-dashboard/k8s-core/api/secrets';
+import { K8sStatusError } from '@odh-dashboard/k8s-core';
+import { mock404Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import type { Deployment } from '../../../../extension-points';
+import { setUpTokenAuth } from '../../../concepts/auth';
 import { saveUsersAndAvailability, type AvailabilityEditor } from '../saveUsersAndAvailability';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils');
+jest.mock('../../../concepts/auth', () => ({
+  ...jest.requireActual('../../../concepts/auth'),
+  setUpTokenAuth: jest.fn(),
+}));
 
 const getModel = jest.mocked(k8sGetResource);
 const patchModel = jest.mocked(k8sPatchResource);
@@ -46,13 +54,16 @@ const createOptions = () => {
     applyFields: jest.fn().mockImplementation((model: Deployment) => model),
     runPreDeploy: jest.fn().mockResolvedValue(deployment),
     runPostDeploy: jest.fn().mockResolvedValue(undefined),
-    canCreateRoleBindings: false,
+    canEditTokenAuthentication: false,
     listSecrets: jest.fn().mockResolvedValue([]),
   };
 };
 
 describe('saveUsersAndAvailability', () => {
-  beforeEach(() => jest.resetAllMocks());
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.mocked(setUpTokenAuth).mockResolvedValue(undefined);
+  });
 
   it('should only patch access changes against the latest deployment revision', async () => {
     const options = createOptions();
@@ -97,6 +108,120 @@ describe('saveUsersAndAvailability', () => {
     );
     expect(patchModel).not.toHaveBeenCalled();
     expect(options.runPreDeploy).not.toHaveBeenCalled();
+  });
+
+  it('should omit token changes from the model patch when token edits are unauthorized', async () => {
+    const options = createOptions();
+    const { model } = options.deployment;
+    model.metadata.annotations = { 'security.opendatahub.io/enable-auth': 'true' };
+    const apply = jest.fn(options.editor.apply);
+    getModel.mockResolvedValue(model);
+    patchModel.mockResolvedValue(model);
+
+    await saveUsersAndAvailability({
+      ...options,
+      editor: { ...options.editor, apply },
+      settings: { ...options.settings, tokenAuthentication: [] },
+    });
+
+    expect(apply).toHaveBeenCalledWith(model, {
+      modelAvailability: options.settings.modelAvailability,
+      tokenAuthentication: undefined,
+    });
+    expect(options.listSecrets).not.toHaveBeenCalled();
+    expect(setUpTokenAuth).not.toHaveBeenCalled();
+  });
+
+  it('should report that a removed deployment is unavailable before writing', async () => {
+    const options = createOptions();
+    getModel.mockRejectedValue(new K8sStatusError(mock404Error({})));
+
+    await expect(saveUsersAndAvailability(options)).rejects.toThrow(
+      'This deployment is no longer available for editing.',
+    );
+    expect(patchModel).not.toHaveBeenCalled();
+    expect(options.runPreDeploy).not.toHaveBeenCalled();
+  });
+
+  it('should reject a token secret that was replaced while the form was open', async () => {
+    const options = createOptions();
+    const secret = assembleSecretSA('existing', 'model-sa', 'project');
+    getModel.mockResolvedValue(options.deployment.model);
+    options.listSecrets.mockResolvedValue([
+      { ...secret, metadata: { ...secret.metadata, uid: 'replacement' } },
+    ]);
+
+    await expect(
+      saveUsersAndAvailability({
+        ...options,
+        canEditTokenAuthentication: true,
+        existingAuthTokens: [{ ...secret, metadata: { ...secret.metadata, uid: 'original' } }],
+        settings: {
+          tokenAuthentication: [
+            { uuid: 'original', displayName: 'existing', k8sName: secret.metadata.name },
+          ],
+        },
+      }),
+    ).rejects.toThrow('The deployment tokens changed while you were editing.');
+    expect(patchModel).not.toHaveBeenCalled();
+    expect(setUpTokenAuth).not.toHaveBeenCalled();
+  });
+
+  it('should reuse its token secret and retry the MaaS update after a partial save', async () => {
+    const options = createOptions();
+    const token = { uuid: 'new-token', displayName: 'new-token' };
+    const secret = assembleSecretSA(token.displayName, 'model-sa', 'project');
+    const savedModel = {
+      ...options.deployment.model,
+      metadata: {
+        ...options.deployment.model.metadata,
+        resourceVersion: '2',
+        labels: { 'opendatahub.io/genai-asset': 'true' },
+      },
+    };
+    getModel.mockResolvedValueOnce(options.deployment.model).mockResolvedValueOnce(savedModel);
+    patchModel.mockResolvedValue(savedModel);
+    options.listSecrets.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        ...secret,
+        metadata: {
+          ...secret.metadata,
+          ownerReferences: [
+            {
+              uid: 'model-uid',
+              apiVersion: savedModel.apiVersion,
+              kind: savedModel.kind,
+              name: savedModel.metadata.name,
+            },
+          ],
+        },
+      },
+    ]);
+    options.runPostDeploy
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('MaaS update failed'));
+    const save = () =>
+      saveUsersAndAvailability({
+        ...options,
+        canEditTokenAuthentication: true,
+        settings: { ...options.settings, tokenAuthentication: [token] },
+      });
+
+    await expect(save()).rejects.toThrow('MaaS update failed');
+    await expect(save()).resolves.toBeUndefined();
+
+    expect(patchModel).toHaveBeenCalledTimes(2);
+    expect(options.runPostDeploy).toHaveBeenCalledTimes(4);
+    expect(setUpTokenAuth).toHaveBeenLastCalledWith(
+      [{ ...token, k8sName: secret.metadata.name }],
+      'model',
+      'project',
+      true,
+      savedModel,
+      'llminferenceservices',
+      [],
+      { dryRun: false },
+    );
   });
 
   it('should propagate a MaaS update error after the model patch', async () => {

@@ -51,6 +51,7 @@ model-serving defines extension points that platform packages implement.
 |---|---|
 | `model-serving.deployments-table` | Platform-specific table columns |
 | `model-serving.deployments-table/start-stop-action` | Start/stop toggle per platform |
+| `model-serving.deployments-table/user-access` | Provides audience selection state and MaaS readiness for the User access column |
 | `model-serving.deployed-model/serving-runtime` | Serving runtime details component per platform |
 | `model-serving.platform/project-details-tab` | Override project details tab per platform |
 | `model-serving.platform/overview-section` | Override overview section per platform |
@@ -61,6 +62,7 @@ model-serving defines extension points that platform packages implement.
 | Type String | Purpose |
 |---|---|
 | `model-serving.deployment/form-data` | Extract form data from existing deployments |
+| `model-serving.deployment/availability-editor` | Supplies the platform resource and field applicator for access-only edits of existing deployments |
 | `model-serving.deployment/deploy` | Execute deployment with full wizard state |
 | `model-serving.deployment/assemble-model-resource` | Assemble the K8s model resource from wizard data |
 | `model-serving.deployment/wizard-field` | Add a standalone dynamic wizard field |
@@ -102,6 +104,7 @@ The `package.json` `exports` field defines the public API. Key categories:
 | `./shared`, `./shared/types`, `./shared/types/form-data` | Shared types | K8s resource types, wizard form data types, enums, utilities |
 | `./shared/types/deploy-prefill` | Types | `ModelDeployPrefillInfo` for deploy-from-registry/catalog flow |
 | `./shared/components` | Components | `ModelServingPlatformSelectErrorAlert`, `ModelStatusIcon`, `TokensDescriptionItem` |
+| `./shared/components/ModelUserAccess` | Components | Shared User access column header and audience cell for internal and external deployments |
 | `./shared/wizard-fields` | Types | `ModelTypeFieldData`, `ModelServerSelectFieldData` for wizard field extensions |
 | `./concepts/auth`, `./concepts/versions` | Utilities | Token auth setup, serving runtime version extraction |
 | `./hooks/useServingPlatformStatuses`, `./hooks/useIsNIMAvailable` | Hooks | Platform status and NIM availability |
