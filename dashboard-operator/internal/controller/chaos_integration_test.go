@@ -15,6 +15,7 @@ import (
 
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 	"github.com/opendatahub-io/operator-chaos/pkg/sdk"
+	chaosclient "github.com/opendatahub-io/operator-chaos/pkg/sdk/client"
 
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 	ctrlpkg "github.com/opendatahub-io/odh-dashboard/dashboard-operator/internal/controller"
@@ -35,7 +36,7 @@ import (
 //     restore fails gracefully while the fault is active, then a fault-free
 //     reconcile must restore the desired state via Server-Side Apply.
 //   - Client-boundary faults (transient/intermittent API errors): the
-//     reconciler is wired to a sdk.ChaosClient that injects errors on specific
+//     reconciler is wired to a chaosclient.ChaosClient that injects errors on specific
 //     controller-runtime operations, verifying the controller surfaces the
 //     failure through status conditions and recovers when faults clear.
 //
@@ -48,7 +49,7 @@ const coreConfigMapName = "dashboard-core-config"
 // shared envtest client, so the given fault config governs every client
 // operation the reconciler performs.
 func newChaosReconciler(manifests string, faults *sdk.FaultConfig) *ctrlpkg.DashboardReconciler {
-	return newReconcilerWithClient(sdk.NewChaosClient(k8sClient, faults), manifests)
+	return newReconcilerWithClient(chaosclient.NewChaosClient(k8sClient, faults), manifests)
 }
 
 // setupChaosDashboard creates a Managed Dashboard with the given modules enabled
