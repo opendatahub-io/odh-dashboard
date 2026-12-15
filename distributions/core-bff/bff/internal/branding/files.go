@@ -52,6 +52,11 @@ var contentTypes = map[string]string{
 	".ico": "image/x-icon",
 }
 
+// textFileTypes are the file types that may also be stored as text under data. PNG and ICO are binary and
+// belong under binaryData: data holds UTF-8 text, so their bytes can be changed there. None is allowed yet;
+// a text type such as SVG is allowed by adding it here.
+var textFileTypes = map[string]bool{}
+
 // SlotByFormName looks up the slot whose settings API name equals name.
 func SlotByFormName(name string) (Slot, bool) {
 	for _, s := range slots {
@@ -105,8 +110,8 @@ func fileProblem(ext string, data []byte) string {
 	if len(data) == 0 || len(data) > MaxFileBytes {
 		return fmt.Sprintf("the file must be 1 to %d bytes (%d KiB)", MaxFileBytes, MaxFileBytes/1024)
 	}
-	// Each allowed extension in slots must have a case arm below; TestEveryAllowedTypeHasAContentCheck breaks if
-	// you add an extension to a slot without updating this switch.
+	// Each allowed extension in slots must have a case arm below; a type without one is refused by
+	// default, and TestEveryAllowedTypeAcceptsAValidFile breaks when you add an extension to a slot without one.
 	switch ext {
 	case ".png":
 		if !bytes.HasPrefix(data, pngSignature) {
@@ -116,6 +121,8 @@ func fileProblem(ext string, data []byte) string {
 		if !bytes.HasPrefix(data, icoHeader) {
 			return "the file is not an ICO icon"
 		}
+	default:
+		return "the file type is not supported"
 	}
 	return ""
 }

@@ -25,6 +25,7 @@ type Repositories struct {
 	Prometheus                 *PrometheusRepository
 	OperatorSubscriptionStatus *OperatorSubscriptionStatusRepository
 	GatewayDiscovery           *GatewayDiscoveryRepository
+	Brand                      *BrandRepository
 }
 
 // RepositoriesConfig holds the dependencies needed to construct all repositories.
@@ -92,5 +93,6 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 		Prometheus:                 NewPrometheusRepository(cfg.Prometheus),
 		OperatorSubscriptionStatus: NewOperatorSubscriptionStatusRepository(cfg.SADynClient, cfg.OperatorNamespace),
 		GatewayDiscovery:           &GatewayDiscoveryRepository{clients: clients},
+		Brand:                      NewBrandRepository(cfg.SAClientset, cfg.Namespace),
 	}
 }

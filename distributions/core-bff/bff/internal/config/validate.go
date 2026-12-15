@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/validation"
+
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 )
 
 // ValidationError collects every configuration problem found at startup so one
@@ -104,6 +106,13 @@ func (c EnvConfig) validateCore(add func(string, ...any)) {
 	default:
 		add("ODH_PLATFORM_TYPE/--platform-type is not a supported value (value omitted); it must be %q, %q, or empty to auto-detect",
 			PlatformOpenShift, PlatformXKS)
+	}
+
+	switch branding.UI(c.BrandingUI) {
+	case branding.UIDashboard, branding.UIPortal, branding.UINone:
+	default:
+		add("BRANDING_UI/--branding-ui is not a supported value (value omitted); it must be %q, %q, or empty for no branding",
+			branding.UIDashboard, branding.UIPortal)
 	}
 
 	switch c.AdmissionMode {
