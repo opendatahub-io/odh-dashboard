@@ -136,7 +136,6 @@ func (app *App) newCombinedMux(serviceMux *http.ServeMux, staticHandler http.Han
 	mux := http.NewServeMux()
 
 	app.registerPublicHealthcheckRoute(mux)
-	app.registerPublicNIMRoutes(mux)
 	app.registerPublicOpenAPIRoutes(mux)
 	mux.Handle("/", app.publicRoute(staticHandler))
 

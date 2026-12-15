@@ -1,6 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { setUtilsConfig } from '@openshift/dynamic-plugin-sdk-utils';
-import { useAccessReview, useHostApiCore } from '@odh-dashboard/plugin-core/host-api';
+import {
+  useAccessReview,
+  useHostApiCore,
+  useServingConnections,
+} from '@odh-dashboard/plugin-core/host-api';
 import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
 import HostApiProvider from '../HostApiProvider';
 import { k8sFetch } from '../k8sFetch';
@@ -184,6 +188,21 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
       wrapper: HostApiProvider,
     });
     expect(result.current).toEqual([false, false]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('RHAII host serving connections', () => {
+  it('should return an empty result without querying Secrets', async () => {
+    const { result, rerender } = renderHook(
+      (namespace) => useServingConnections(namespace, true, false),
+      { initialProps: 'first-project', wrapper: HostApiProvider },
+    );
+    expect(result.current).toEqual([[], true, undefined, expect.any(Function)]);
+
+    rerender('second-project');
+    expect(result.current).toEqual([[], true, undefined, expect.any(Function)]);
+    await expect(result.current[3]()).resolves.toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
