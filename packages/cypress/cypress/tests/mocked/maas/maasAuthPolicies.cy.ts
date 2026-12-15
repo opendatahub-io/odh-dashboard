@@ -343,15 +343,27 @@ describe('View Auth Policy Page', () => {
     cy.url().should('include', `/maas/maas-governance/auth-policies/view/${policyName}`);
 
     viewAuthPolicyPage.findTitle().should('contain.text', policyDisplayName);
+    viewAuthPolicyPage.findSubtitle().should('contain.text', 'Authorization policy');
+    viewAuthPolicyPage.findHeader().should('exist');
+    viewAuthPolicyPage.findStickyHeaderGroup().should('exist');
+    viewAuthPolicyPage.findStickyHeaderGroup().should('not.have.class', 'pf-m-fill');
+    viewAuthPolicyPage.findStickyHeaderGroup().findByTestId('app-page-header').should('exist');
 
     viewAuthPolicyPage
       .findDetailsSection()
-      .should('contain.text', policyName)
+      .should('contain.text', 'Authorization policy details')
+      .and('contain.text', policyName)
       .and('contain.text', 'Status')
       .and('contain.text', 'Ready')
       .and('contain.text', 'Name')
       .and('contain.text', 'Resource name')
+      .and('contain.text', 'Description')
       .and('contain.text', 'Created');
+
+    // Governance details use card layout with responsive compact horizontal lists
+    cy.get('.pf-v6-c-card').should('have.length.at.least', 3);
+    cy.get('.pf-v6-l-grid').should('exist');
+    cy.get('.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal').should('exist');
 
     viewAuthPolicyPage.findGroupsSection().should('exist');
     viewAuthPolicyPage.findGroupsTable().should('contain.text', 'premium-users');
@@ -361,6 +373,10 @@ describe('View Auth Policy Page', () => {
       .findModelsTable()
       .should('contain.text', 'granite-3-8b-instruct Display')
       .and('contain.text', 'maas-models');
+
+    // Verify sticky header remains visible after scrolling content
+    cy.get('.pf-v6-c-page__main-group.pf-m-sticky-top').scrollIntoView();
+    viewAuthPolicyPage.findHeader().should('be.visible');
 
     viewAuthPolicyPage.findBreadcrumbPoliciesLink().click();
     cy.url().should('include', '/maas/maas-governance/auth-policies');

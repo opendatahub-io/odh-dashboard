@@ -206,6 +206,18 @@ class MySubscriptionsPage {
     return cy.findByTestId('app-page-title');
   }
 
+  findSubtitle(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('app-page-subtitle');
+  }
+
+  findHeader(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('app-page-header');
+  }
+
+  findStickyHeaderGroup(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.get('.pf-v6-c-page__main-group.pf-m-sticky-top');
+  }
+
   private wait(): void {
     cy.findByTestId('app-page-title').should('exist');
     cy.findByTestId('my-subscription-details-section').should('exist');
@@ -1224,6 +1236,18 @@ class ViewSubscriptionPage {
     return cy.findByTestId('app-page-title');
   }
 
+  findSubtitle(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('app-page-subtitle');
+  }
+
+  findHeader(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('app-page-header');
+  }
+
+  findStickyHeaderGroup(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.get('.pf-v6-c-page__main-group.pf-m-sticky-top');
+  }
+
   findBreadcrumb(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('app-page-breadcrumb');
   }
@@ -1643,6 +1667,18 @@ class ViewAuthPolicyPage {
 
   findTitle(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('app-page-title');
+  }
+
+  findSubtitle(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('app-page-subtitle');
+  }
+
+  findHeader(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('app-page-header');
+  }
+
+  findStickyHeaderGroup(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.get('.pf-v6-c-page__main-group.pf-m-sticky-top');
   }
 
   findBreadcrumbPoliciesLink(): Cypress.Chainable<JQuery<HTMLElement>> {

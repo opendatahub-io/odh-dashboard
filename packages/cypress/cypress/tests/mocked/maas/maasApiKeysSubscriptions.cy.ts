@@ -255,10 +255,27 @@ describe('API keys - Subscription Tab', () => {
     mySubscriptionsPage.visit('premium-team-sub');
     cy.wait('@initialSearch');
     mySubscriptionsPage.findTitle().should('contain.text', 'Premium Team');
+    mySubscriptionsPage.findSubtitle().should('contain.text', 'Subscription');
+    mySubscriptionsPage.findHeader().should('exist');
+    mySubscriptionsPage.findStickyHeaderGroup().should('exist');
+    mySubscriptionsPage.findStickyHeaderGroup().should('not.have.class', 'pf-m-fill');
     mySubscriptionsPage.findDetailsSection().should('exist');
-    mySubscriptionsPage.findDetailsSection().should('contain.text', 'premium-team-sub');
-    mySubscriptionsPage.findDetailsSection().should('contain.text', 'Premium Team');
-    mySubscriptionsPage.findDetailsSection().should('contain.text', 'Premium Team Subscription');
+    mySubscriptionsPage
+      .findDetailsSection()
+      .should('contain.text', 'Name')
+      .and('contain.text', 'ID')
+      .and('contain.text', 'Description')
+      .and('contain.text', 'premium-team-sub')
+      .and('contain.text', 'Premium Team')
+      .and('contain.text', 'Premium Team Subscription');
+    // Consumer fields occupy the left column via compact horizontal grid
+    cy.get('.pf-v6-l-grid').should('exist');
+    cy.get('.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal').should('exist');
+    cy.get('.pf-v6-l-grid__item').should('have.length.at.least', 1);
+    // Verify sticky header remains visible after scroll
+    cy.get('.pf-v6-c-page__main-group.pf-m-sticky-top').scrollIntoView();
+    mySubscriptionsPage.findHeader().should('be.visible');
+
     mySubscriptionsPage.findModelsSection().should('contain.text', 'granite-3-8b-instruct');
     mySubscriptionsPage.findModelsSection().should('contain.text', 'flan-t5-small');
     mySubscriptionsPage.findModelsSection().should('contain.text', '100,000 / 24 hours');
@@ -268,6 +285,28 @@ describe('API keys - Subscription Tab', () => {
     mySubscriptionsPage.findApiKeysTable().should('not.contain.text', 'ci-pipeline');
     mySubscriptionsPage.findApiKeysTable().should('contain.text', 'old-service-key');
     mySubscriptionsPage.findApiKeysTable().should('not.contain.text', 'development-testing');
+  });
+
+  it('should show placeholder when consumer description is missing', () => {
+    cy.intercept('GET', '/maas/api/v1/subscriptions/*', (req) => {
+      const id = req.url.split('/').pop();
+      const sub = mockSubscriptionListItems().find((s) => s.subscription_id_header === id);
+      if (sub) {
+        req.reply({
+          // eslint-disable-next-line camelcase
+          data: { ...sub, subscription_description: '', display_name: sub.display_name },
+        });
+      } else {
+        req.reply({ statusCode: 404, body: { error: 'not found' } });
+      }
+    }).as('getSubNoDescription');
+
+    mySubscriptionsPage.visit('premium-team-sub');
+    cy.wait('@initialSearch');
+    mySubscriptionsPage.findDetailsSection().should('contain.text', 'Description');
+    mySubscriptionsPage.findDetailsSection().should('contain.text', '—');
+    mySubscriptionsPage.findDetailsSection().should('contain.text', 'Name');
+    mySubscriptionsPage.findDetailsSection().should('contain.text', 'ID');
   });
   it('should prefill the api key form with the subscription details', () => {
     mySubscriptionsPage.visit('premium-team-sub');
