@@ -46,9 +46,7 @@ func (r *DashboardReconciler) ensureBrandConfigMap(ctx context.Context) error {
 	key := types.NamespacedName{Name: brandConfigMapName, Namespace: r.ApplicationsNamespace}
 	// Metadata fetch only: persisted brand content may approach the 1 MiB ConfigMap cap;
 	// this code path only needs to detect presence.
-	existing := &metav1.PartialObjectMetadata{}
-	existing.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("ConfigMap"))
-	err := r.apiReader().Get(ctx, key, existing)
+	err := r.apiReader().Get(ctx, key, newConfigMapMetadata())
 	if err == nil {
 		return nil
 	}
@@ -81,19 +79,28 @@ func addBrandConfigMapWatch(mgr ctrl.Manager, controllerBuilder *builder.Builder
 	if r.Platform == cluster.XKS {
 		return nil
 	}
-	brandCache, err := newSelectedConfigMapCache(mgr, r.ApplicationsNamespace, nil, fields.OneTermEqualSelector("metadata.name", brandConfigMapName))
+	// Only the delete event is needed, so the cache holds metadata, not the brand data.
+	brandCache, err := newSelectedResourceCache(mgr, newConfigMapMetadata(), r.ApplicationsNamespace, nil, fields.OneTermEqualSelector("metadata.name", brandConfigMapName))
 	if err != nil {
-		return fmt.Errorf("creating ConfigMap cache for %q: %w", brandConfigMapName, err)
+		return fmt.Errorf("creating ConfigMap metadata cache for %q: %w", brandConfigMapName, err)
 	}
 	controllerBuilder.WatchesRawSource(source.Kind(
 		brandCache,
-		&corev1.ConfigMap{},
-		handler.TypedEnqueueRequestsFromMapFunc(func(_ context.Context, cm *corev1.ConfigMap) []reconcile.Request {
+		newConfigMapMetadata(),
+		handler.TypedEnqueueRequestsFromMapFunc(func(_ context.Context, cm *metav1.PartialObjectMetadata) []reconcile.Request {
 			return r.mapBrandConfigMapToDashboard(cm)
 		}),
 		brandConfigMapDeletedPredicate(),
 	))
 	return nil
+}
+
+// newConfigMapMetadata returns an empty metadata-only ConfigMap for reads and
+// watches that never need the data.
+func newConfigMapMetadata() *metav1.PartialObjectMetadata {
+	configMap := &metav1.PartialObjectMetadata{}
+	configMap.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("ConfigMap"))
+	return configMap
 }
 
 func (r *DashboardReconciler) mapBrandConfigMapToDashboard(cm client.Object) []reconcile.Request {
@@ -105,11 +112,11 @@ func (r *DashboardReconciler) mapBrandConfigMapToDashboard(cm client.Object) []r
 
 // brandConfigMapDeletedPredicate allows delete events only. Brand payload is outside
 // operator control, so create and update must not trigger reconcile.
-func brandConfigMapDeletedPredicate() predicate.TypedPredicate[*corev1.ConfigMap] {
-	return predicate.TypedFuncs[*corev1.ConfigMap]{
-		CreateFunc:  func(event.TypedCreateEvent[*corev1.ConfigMap]) bool { return false },
-		UpdateFunc:  func(event.TypedUpdateEvent[*corev1.ConfigMap]) bool { return false },
-		DeleteFunc:  func(event.TypedDeleteEvent[*corev1.ConfigMap]) bool { return true },
-		GenericFunc: func(event.TypedGenericEvent[*corev1.ConfigMap]) bool { return false },
+func brandConfigMapDeletedPredicate() predicate.TypedPredicate[*metav1.PartialObjectMetadata] {
+	return predicate.TypedFuncs[*metav1.PartialObjectMetadata]{
+		CreateFunc:  func(event.TypedCreateEvent[*metav1.PartialObjectMetadata]) bool { return false },
+		UpdateFunc:  func(event.TypedUpdateEvent[*metav1.PartialObjectMetadata]) bool { return false },
+		DeleteFunc:  func(event.TypedDeleteEvent[*metav1.PartialObjectMetadata]) bool { return true },
+		GenericFunc: func(event.TypedGenericEvent[*metav1.PartialObjectMetadata]) bool { return false },
 	}
 }

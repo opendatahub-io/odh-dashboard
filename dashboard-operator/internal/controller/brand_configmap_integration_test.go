@@ -146,9 +146,9 @@ func TestIntegration_BrandConfigMapManagedStates(t *testing.T) {
 		portalState string
 		wantBrand   bool
 	}{
-		{name: "RHOAI dashboard only", platform: cluster.SelfManagedRhoai, coreState: "Managed", portalState: "Removed", wantBrand: true},
-		{name: "RHOAI portal only", platform: cluster.SelfManagedRhoai, coreState: "Removed", portalState: "Managed", wantBrand: true},
-		{name: "RHOAI nothing on", platform: cluster.SelfManagedRhoai, coreState: "Removed", portalState: "Removed", wantBrand: false},
+		{name: "self-managed RHOAI dashboard only", platform: cluster.SelfManagedRhoai, coreState: "Managed", portalState: "Removed", wantBrand: true},
+		{name: "self-managed RHOAI portal only", platform: cluster.SelfManagedRhoai, coreState: "Removed", portalState: "Managed", wantBrand: true},
+		{name: "self-managed RHOAI nothing on", platform: cluster.SelfManagedRhoai, coreState: "Removed", portalState: "Removed", wantBrand: false},
 		{name: "ODH dashboard only", platform: cluster.OpenDataHub, coreState: "Managed", portalState: "Removed", wantBrand: true},
 		{name: "ODH portal requested but unsupported", platform: cluster.OpenDataHub, coreState: "Removed", portalState: "Managed", wantBrand: false},
 	} {
@@ -182,6 +182,63 @@ func TestIntegration_BrandConfigMapManagedStates(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestIntegration_BrandConfigMapSurvivesRHOAIRemovalAndDeletion turns off the
+// dashboard and the portal on self-managed RHOAI, then deletes the Dashboard
+// resource. A stored brand must come through both unchanged.
+func TestIntegration_BrandConfigMapSurvivesRHOAIRemovalAndDeletion(t *testing.T) {
+	ctx := context.Background()
+	deleteBrandConfigMap(t)
+	base := createIntegrationManifests(t, []string{"maas", "gen-ai"})
+	writeMaaSPortalManifest(t, base)
+	r := newManifestReconciler(base)
+	r.Platform = cluster.SelfManagedRhoai
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		ManagementSpec: common.ManagementSpec{ManagementState: "Managed"},
+		Gateway:        &v1alpha1.GatewaySpec{Domain: "test.example.com"},
+		Modules:        disableAllModulesExcept("maas", "genAi"),
+		MaaSPortal:     &v1alpha1.MaaSPortalSpec{ManagementState: "Managed"},
+		Observability:  &v1alpha1.ObservabilitySpec{Enabled: false},
+	})
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() {
+		deleteDashboard(t)
+		cleanupMaaSPortalResources(t, r)
+		cleanupModuleResources(t)
+	})
+	reconcile(t, r)
+	reconcile(t, r)
+	require.NotNil(t, getConfigMap(t, "dashboard-core-config"))
+	require.NotNil(t, getPortalResource(t, "rbac.authorization.k8s.io/v1", "Role", "maas-portal-dashboard-brand"))
+
+	created := getBrandConfigMap(t)
+	require.NotNil(t, created)
+	created.Data = map[string]string{"productName": "Example AI"}
+	created.BinaryData = map[string][]byte{"logo-light.png": {0x89, 'P', 'N', 'G'}}
+	require.NoError(t, k8sClient.Update(ctx, created))
+	stored := getBrandConfigMap(t)
+
+	// Removed for both: core teardown and portal cleanup run, the brand stays.
+	updated := getDashboard(t)
+	updated.Spec.ManagementState = "Removed"
+	updated.Spec.MaaSPortal = &v1alpha1.MaaSPortalSpec{ManagementState: "Removed"}
+	require.NoError(t, k8sClient.Update(ctx, updated))
+	reconcile(t, r)
+	reconcile(t, r)
+	assert.Nil(t, getConfigMap(t, "dashboard-core-config"), "core teardown should have run")
+	assert.Nil(t, getPortalResource(t, "rbac.authorization.k8s.io/v1", "Role", "maas-portal-dashboard-brand"), "portal cleanup should have run")
+	assert.Equal(t, stored, getBrandConfigMap(t), "Removed must keep the brand with the same UID, resourceVersion and data")
+
+	// Deleting the Dashboard resource runs the finalizer; the brand stays.
+	current := getDashboard(t)
+	require.NotEmpty(t, current.Finalizers)
+	require.NoError(t, k8sClient.Delete(ctx, current))
+	reconcile(t, r)
+	require.Eventually(t, func() bool {
+		return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(current), &v1alpha1.Dashboard{}))
+	}, 5*time.Second, 50*time.Millisecond, "Dashboard finalizer did not complete")
+	assert.Equal(t, stored, getBrandConfigMap(t), "deleting the Dashboard resource must keep the brand unchanged")
 }
 
 func TestIntegration_BrandConfigMapCreateFailureRetries(t *testing.T) {
@@ -308,6 +365,49 @@ func TestIntegration_MaaSPortalBrandAccess(t *testing.T) {
 // editing it does not.
 func TestIntegration_BrandConfigMapDeleteEnqueues(t *testing.T) {
 	deleteBrandConfigMap(t)
+	ctx := context.Background()
+	requests := startBrandWatchManager(t, cluster.OpenDataHub)
+
+	brand := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: brandConfigMapName, Namespace: integrationNamespace}}
+	require.NoError(t, k8sClient.Create(ctx, brand))
+	t.Cleanup(func() { deleteIgnoreNotFound(t, brand) })
+	assertNoDashboardRequest(t, requests)
+
+	brand.Data = map[string]string{"productName": "Example AI"}
+	require.NoError(t, k8sClient.Update(ctx, brand))
+	assertNoDashboardRequest(t, requests)
+
+	require.NoError(t, k8sClient.Delete(ctx, brand))
+	waitForDashboardRequest(t, requests)
+	settleDashboardRequests(requests)
+
+	unrelated := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "brand-watch-unrelated", Namespace: integrationNamespace}}
+	require.NoError(t, k8sClient.Create(ctx, unrelated))
+	require.NoError(t, k8sClient.Delete(ctx, unrelated))
+	assertNoDashboardRequest(t, requests)
+}
+
+// TestIntegration_BrandConfigMapNotWatchedOnXKS proves through SetupWithManager
+// that XKS registers no brand watch: deleting the brand enqueues nothing.
+func TestIntegration_BrandConfigMapNotWatchedOnXKS(t *testing.T) {
+	deleteBrandConfigMap(t)
+	ctx := context.Background()
+	requests := startBrandWatchManager(t, cluster.XKS)
+
+	brand := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: brandConfigMapName, Namespace: integrationNamespace}}
+	require.NoError(t, k8sClient.Create(ctx, brand))
+	t.Cleanup(func() { deleteIgnoreNotFound(t, brand) })
+	assertNoDashboardRequest(t, requests)
+
+	require.NoError(t, k8sClient.Delete(ctx, brand))
+	assertNoDashboardRequest(t, requests)
+}
+
+// startBrandWatchManager starts the production watches for the platform with
+// an observer in place of the reconciler, creates a Removed Dashboard and
+// returns the request channel once the first requests have settled.
+func startBrandWatchManager(t *testing.T, platform cluster.Platform) <-chan ctrl.Request {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	requests := make(chan ctrl.Request, 32)
 	mgr, err := ctrl.NewManager(restCfg, ctrl.Options{
@@ -319,7 +419,7 @@ func TestIntegration_BrandConfigMapDeleteEnqueues(t *testing.T) {
 	})
 	require.NoError(t, err)
 	options := ctrlpkg.Options{
-		Platform:              cluster.OpenDataHub,
+		Platform:              platform,
 		Namespace:             integrationNamespace,
 		ApplicationsNamespace: integrationNamespace,
 	}
@@ -342,22 +442,5 @@ func TestIntegration_BrandConfigMapDeleteEnqueues(t *testing.T) {
 	t.Cleanup(func() { deleteIgnoreNotFound(t, dashboard) })
 	waitForDashboardRequest(t, requests)
 	settleDashboardRequests(requests)
-
-	brand := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: brandConfigMapName, Namespace: integrationNamespace}}
-	require.NoError(t, k8sClient.Create(ctx, brand))
-	t.Cleanup(func() { deleteIgnoreNotFound(t, brand) })
-	assertNoDashboardRequest(t, requests)
-
-	brand.Data = map[string]string{"productName": "Example AI"}
-	require.NoError(t, k8sClient.Update(ctx, brand))
-	assertNoDashboardRequest(t, requests)
-
-	require.NoError(t, k8sClient.Delete(ctx, brand))
-	waitForDashboardRequest(t, requests)
-	settleDashboardRequests(requests)
-
-	unrelated := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "brand-watch-unrelated", Namespace: integrationNamespace}}
-	require.NoError(t, k8sClient.Create(ctx, unrelated))
-	require.NoError(t, k8sClient.Delete(ctx, unrelated))
-	assertNoDashboardRequest(t, requests)
+	return requests
 }

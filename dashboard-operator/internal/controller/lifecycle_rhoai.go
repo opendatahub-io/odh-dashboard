@@ -61,7 +61,8 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 	r := l.reconciler
 	cm.ClearCondition(conditionModelRegistryConfigValid)
 	portalManaged := r.maasPortalManaged(dashboard)
-	// The portal reads the brand too, so a portal-only install keeps it.
+	// On self-managed RHOAI the portal reads the brand too, so a portal-only
+	// install keeps it.
 	var brandRetryAfter time.Duration
 	if portalManaged {
 		brandRetryAfter = r.reconcileBrandConfigMap(ctx)

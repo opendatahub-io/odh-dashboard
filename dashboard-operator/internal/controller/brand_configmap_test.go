@@ -145,16 +145,23 @@ func TestReconcileBrandConfigMap_FailureRetriesAfterAMinute(t *testing.T) {
 
 func TestBrandConfigMapDeletedPredicate(t *testing.T) {
 	p := brandConfigMapDeletedPredicate()
-	cm := storedBrand()
-	assert.False(t, p.Create(event.TypedCreateEvent[*corev1.ConfigMap]{Object: cm}))
-	assert.False(t, p.Update(event.TypedUpdateEvent[*corev1.ConfigMap]{ObjectOld: cm, ObjectNew: cm}))
-	assert.False(t, p.Generic(event.TypedGenericEvent[*corev1.ConfigMap]{Object: cm}))
-	assert.True(t, p.Delete(event.TypedDeleteEvent[*corev1.ConfigMap]{Object: cm}))
+	cm := storedBrandMetadata()
+	assert.False(t, p.Create(event.TypedCreateEvent[*metav1.PartialObjectMetadata]{Object: cm}))
+	assert.False(t, p.Update(event.TypedUpdateEvent[*metav1.PartialObjectMetadata]{ObjectOld: cm, ObjectNew: cm}))
+	assert.False(t, p.Generic(event.TypedGenericEvent[*metav1.PartialObjectMetadata]{Object: cm}))
+	assert.True(t, p.Delete(event.TypedDeleteEvent[*metav1.PartialObjectMetadata]{Object: cm}))
+}
+
+// storedBrandMetadata is the stored brand as the metadata-only watch sees it.
+func storedBrandMetadata() *metav1.PartialObjectMetadata {
+	brand := newConfigMapMetadata()
+	brand.ObjectMeta = storedBrand().ObjectMeta
+	return brand
 }
 
 func TestMapBrandConfigMapToDashboard(t *testing.T) {
 	r := &DashboardReconciler{ApplicationsNamespace: brandTestNamespace}
-	brand := storedBrand()
+	brand := storedBrandMetadata()
 	assert.Equal(t, []reconcile.Request{{NamespacedName: types.NamespacedName{Name: v1alpha1.DashboardInstanceName}}}, r.mapBrandConfigMapToDashboard(brand))
 
 	otherName := brand.DeepCopy()
