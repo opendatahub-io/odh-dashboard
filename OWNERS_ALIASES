@@ -317,6 +317,7 @@ aliases:
   observability-approvers:
     - christianvogt
     - dpanshug
+    - claudialphonse78
   observability-reviewers:
     - christianvogt
     - dpanshug
