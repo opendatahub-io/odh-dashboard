@@ -1,11 +1,11 @@
 import React from 'react';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { Tab, Tabs, TabTitleText, TabContent, PageSection, Flex } from '@patternfly/react-core';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
   LineageCenterProvider,
   useLineageCenter,
-} from '@odh-dashboard/internal/components/lineage/context/LineageCenterContext';
-import { useTrackEvent } from '@odh-dashboard/analytics/react';
+} from './components/lineage/context/LineageCenterContext';
 import FeatureStoreProjectSelectorNavigator from './screens/components/FeatureStoreProjectSelectorNavigator';
 import {
   FEATURE_STORE_EVENTS,
