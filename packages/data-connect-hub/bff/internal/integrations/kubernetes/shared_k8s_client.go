@@ -26,15 +26,22 @@ type SharedClientLogic struct {
 
 func (kc *SharedClientLogic) BearerToken() (string, error) { return kc.Token.Raw(), nil }
 
-// subjectAccessReviewResult converts an access-review status into a decision. A nonempty
-// EvaluationError means the authorizer could not reach a conclusion, so it must surface as an
-// error rather than a conclusive denial; callers then report the check as incomplete instead of
-// silently omitting the namespace.
+// subjectAccessReviewResult converts an access-review status into a decision. A conclusive
+// Allowed or Denied decision wins even when EvaluationError is set, since the API server can still
+// determine the outcome despite a partial failure. Only an inconclusive status (neither allowed
+// nor denied) with an EvaluationError becomes an error, so callers report the check as incomplete
+// instead of silently omitting the namespace.
 func subjectAccessReviewResult(status authv1.SubjectAccessReviewStatus) (bool, error) {
+	if status.Allowed {
+		return true, nil
+	}
+	if status.Denied {
+		return false, nil
+	}
 	if status.EvaluationError != "" {
 		return false, fmt.Errorf("access review evaluation failed: %s", status.EvaluationError)
 	}
-	return status.Allowed, nil
+	return false, nil
 }
 
 func (kc *SharedClientLogic) GetGroups(ctx context.Context) ([]string, error) { return []string{}, nil }

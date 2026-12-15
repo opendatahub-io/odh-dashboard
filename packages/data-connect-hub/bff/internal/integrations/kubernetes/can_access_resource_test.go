@@ -54,6 +54,15 @@ func TestCanAccessResourceConclusiveAndInconclusiveStatus(t *testing.T) {
 			status: authv1.SubjectAccessReviewStatus{Allowed: false, Denied: true},
 		},
 		{
+			name:        "allowed with an evaluation diagnostic",
+			status:      authv1.SubjectAccessReviewStatus{Allowed: true, EvaluationError: "partial authorizer failure"},
+			wantAllowed: true,
+		},
+		{
+			name:   "denied with an evaluation diagnostic",
+			status: authv1.SubjectAccessReviewStatus{Allowed: false, Denied: true, EvaluationError: "partial authorizer failure"},
+		},
+		{
 			name:    "inconclusive evaluation error",
 			status:  authv1.SubjectAccessReviewStatus{Allowed: false, Denied: false, EvaluationError: "authorizer unavailable"},
 			wantErr: true,

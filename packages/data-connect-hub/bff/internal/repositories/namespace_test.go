@@ -399,3 +399,40 @@ func TestGetNamespacesWithAccessReportsInconclusiveReviewsAsFailures(t *testing.
 		}
 	}
 }
+
+func TestGetNamespacesWithAccessKeepsNamespacesAllowedDespiteDiagnostic(t *testing.T) {
+	clientset := fake.NewSimpleClientset(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "alpha"}},
+	)
+	clientset.PrependReactor("create", "selfsubjectaccessreviews", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		sar := action.(k8stesting.CreateAction).GetObject().(*authv1.SelfSubjectAccessReview)
+		if sar.Spec.ResourceAttributes != nil && sar.Spec.ResourceAttributes.Verb == "*" {
+			return true, &authv1.SelfSubjectAccessReview{
+				Status: authv1.SubjectAccessReviewStatus{Allowed: false},
+			}, nil
+		}
+		// A conclusive allow can still carry an evaluation diagnostic; it must remain allowed.
+		return true, &authv1.SelfSubjectAccessReview{
+			Status: authv1.SubjectAccessReviewStatus{
+				Allowed:         true,
+				EvaluationError: "partial authorizer failure",
+			},
+		}, nil
+	})
+	client := &k8s.TokenKubernetesClient{
+		SharedClientLogic: k8s.SharedClientLogic{Client: clientset, Logger: slog.Default()},
+	}
+
+	result, failures, err := NewNamespaceRepository().GetNamespacesWithAccess(
+		context.Background(), client, &k8s.RequestIdentity{}, connectionChecks,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(result) != 1 || result[0].Name != "alpha" {
+		t.Fatalf("expected the allowed namespace to be kept, got %+v", result)
+	}
+	if len(failures) != 0 {
+		t.Fatalf("expected no failures for a conclusive allow, got %+v", failures)
+	}
+}
