@@ -376,6 +376,7 @@ type svgTree struct {
 	refs   [][]string // href targets and url(#id) references from other attributes
 	paint  [][]string // fill, stroke, or style url(#id) values inherited by descendants
 	uses   []string   // href targets on <use> elements
+	useAt  []int      // index of the <use> element for each entry in uses
 	nUses  int        // count of <use> elements whether or not href is set
 	open   []int      // stack of elements awaiting end tags
 }
@@ -406,6 +407,7 @@ func (r *svgTree) start(t xml.StartElement) svgRule {
 			refs = append(refs, target)
 			if local == "use" {
 				r.uses = append(r.uses, target)
+				r.useAt = append(r.useAt, i)
 			}
 		}
 		inherited := a.Name.Space == "" && (a.Name.Local == "fill" || a.Name.Local == "stroke" || a.Name.Local == "style")
@@ -451,11 +453,17 @@ func (r *svgTree) check() svgRule {
 
 	// holdsUse[i] marks element i as containing a <use> somewhere in its subtree. Because children follow parents in the
 	// slice, scanning backward visits every descendant before its ancestor.
+	// holdsServer[i] marks element i as being or containing a clip path, mask or pattern, the same way.
 	holdsUse := make([]bool, len(r.parent))
+	holdsServer := make([]bool, len(r.parent))
 	for i := len(r.parent) - 1; i >= 0; i-- {
 		holdsUse[i] = holdsUse[i] || r.local[i] == "use"
+		holdsServer[i] = holdsServer[i] || svgPaintServers[r.local[i]]
 		if holdsUse[i] && r.parent[i] >= 0 {
 			holdsUse[r.parent[i]] = true
+		}
+		if holdsServer[i] && r.parent[i] >= 0 {
+			holdsServer[r.parent[i]] = true
 		}
 	}
 	// When a <use> targets its own subtree, holdsUse flags the target and chain detection fires.
@@ -495,6 +503,14 @@ func (r *svgTree) check() svgRule {
 			return svgUseInPaintServer
 		}
 		if pointsAtPaintServer(r.refs[i]) || pointsAtPaintServer(r.paint[i]) {
+			return svgNestedPaintServer
+		}
+	}
+	// The copy a <use> makes inherits fill, stroke and style from the <use>, not from the target's ancestors. A <use>
+	// that paints with a clip path, mask or pattern, itself or through an ancestor, must not copy one of them.
+	// Overrides inside the target are not read, as for a plain ancestor.
+	for k, use := range r.uses {
+		if inherits[r.useAt[k]] && holdsServer[byID[use]] {
 			return svgNestedPaintServer
 		}
 	}

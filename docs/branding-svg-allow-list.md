@@ -44,7 +44,8 @@ browsers do not act on attributes in these namespaces.
   - `duplicate ids`;
   - `a <use> inside a clip path, mask or pattern`;
   - `a clip path, mask or pattern that refers to another one` (inherited fill, stroke and style
-    references count).
+    references count, including those a `<use>` passes to the copy it makes of a target that holds a
+    clip path, mask or pattern).
 - On an element in an editor namespace, an unprefixed attribute may have any name except one that
   starts with `on` (in any letter case), and its value is checked like any other attribute value.
 - No rule limits rendering cost: filter regions, blur radius (`stdDeviation`), morphology `radius` and

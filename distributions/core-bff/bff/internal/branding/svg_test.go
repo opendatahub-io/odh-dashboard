@@ -163,6 +163,10 @@ var svgHostileFiles = map[string]svgRule{
 	"pattern-template-pattern.svg":       svgNestedPaintServer,
 	"pattern-filled-by-itself.svg":       svgNestedPaintServer,
 	"clip-path-refers-to-clip-path.svg":  svgNestedPaintServer,
+	"use-fill-into-mask.svg":             svgNestedPaintServer,
+	"use-stroke-into-pattern.svg":        svgNestedPaintServer,
+	"use-style-into-clip-path.svg":       svgNestedPaintServer,
+	"use-ancestor-fill-into-mask.svg":    svgNestedPaintServer,
 }
 
 func TestSVGRefusesHostileFiles(t *testing.T) {
@@ -246,6 +250,10 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"a mask whose content uses another mask is refused", svgWith(`<mask id="a"><rect/></mask><mask id="b"><rect mask="url(#a)"/></mask>`), svgNestedPaintServer},
 		{"a <use> in a mask is refused", svgWith(`<mask id="m"><use href="#r"/></mask>`), svgUseInPaintServer},
 		{"a mask's own fill counts", svgWith(`<pattern id="p"/><mask id="m" fill="url(#p)"><rect/></mask>`), svgNestedPaintServer},
+		// The copy a <use> makes inherits from the <use>, so its paint reaches any clip path, mask or pattern in the target.
+		{"a <use> with a pattern fill pointing at a pattern is refused", svgWith(`<pattern id="p"/><pattern id="q"/><use href="#q" fill="url(#p)"/>`), svgNestedPaintServer},
+		{"an xlink:href <use> with a pattern stroke pointing at a group with a mask is refused", svgWith(`<pattern id="p"/><g id="g"><mask id="m"/></g><use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#g" stroke="url(#p)"/>`), svgNestedPaintServer},
+		{"a <use> under a mask-filled group pointing at a nested pattern is refused", svgWith(`<mask id="k"/><g id="g"><g><pattern id="q"/></g></g><g style="fill:url(#k)"><use href="#g"/></g>`), svgNestedPaintServer},
 		{"a gradient inside a pattern that points at a pattern is refused", svgWith(`<pattern id="a"/><pattern id="b"><linearGradient href="#a"/></pattern>`), svgNestedPaintServer},
 		{"a <use> pointing at a group that holds a <use> is refused", svgWith(`<g id="g"><use href="#r"/></g><use href="#g"/>`), svgUseChain},
 		{"an id on an editor element counts for duplicates", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" id="r"/>`), svgDuplicateID},
@@ -287,6 +295,8 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"the SVG namespace as the default on a nested element", svgWith(`<g xmlns="http://www.w3.org/2000/svg"><g xmlns="http://www.w3.org/2000/svg"><rect/></g></g>`)},
 		{"editor elements in prefixed editor namespaces", svgWith(`<sodipodi:namedview xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" pagecolor="#ffffff"><inkscape:page xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" x="0" y="0"/></sodipodi:namedview>`)},
 		{"literal whitespace before and after the root", []byte("\n \t<svg xmlns=\"http://www.w3.org/2000/svg\"/>\r\n \t\n")},
+		{"a <use> with a pattern fill pointing at content without a paint server", svgWith(`<pattern id="p"><rect/></pattern><g id="g"><rect/></g><use href="#g" fill="url(#p)"/>`)},
+		{"a <use> with a gradient fill pointing at content with a mask", svgWith(`<linearGradient id="l"/><g id="g"><mask id="m"/></g><use href="#g" fill="url(#l)"/>`)},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			assert.Equal(t, svgRule(""), checkSVG(tc.data))
