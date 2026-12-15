@@ -21,6 +21,7 @@ export const getModelDeploymentQuotaCapacity = (
     /^Requested resources \(([^()\r\n]+)\) exceed (?:the maximum )?queue quota \(([^()\r\n]+)\)\.?$/i.exec(
       message,
     );
+  if (quota) return { requested: quota[1], maximum: quota[2] };
   const capacityMessage = /^couldn't assign flavors to pod set [^:]+: (.+)$/.exec(message);
   const capacities = capacityMessage?.[1]
     .split(/, (?=insufficient quota for )/)
@@ -29,15 +30,16 @@ export const getModelDeploymentQuotaCapacity = (
         part,
       ),
     );
+  if (!capacities?.every((capacity) => capacity !== null)) return undefined;
   const resourceLabel = (resource: string) => {
     if (resource === 'cpu') return 'CPU';
     if (resource === 'memory') return 'memory';
     return 'GPUs';
   };
-  const parsed = capacities?.every((capacity) => capacity !== null) ? capacities : undefined;
-  const requested = quota?.[1] ?? parsed?.map((c) => `${c[2]} ${resourceLabel(c[1])}`).join(', ');
-  const maximum = quota?.[2] ?? parsed?.map((c) => `${c[3]} ${resourceLabel(c[1])}`).join(', ');
-  return requested && maximum ? { requested, maximum } : undefined;
+  return {
+    requested: capacities.map((c) => `${c[2]} ${resourceLabel(c[1])}`).join(', '),
+    maximum: capacities.map((c) => `${c[3]} ${resourceLabel(c[1])}`).join(', '),
+  };
 };
 
 /** Determines if a workload condition is an inadmissible quota condition.

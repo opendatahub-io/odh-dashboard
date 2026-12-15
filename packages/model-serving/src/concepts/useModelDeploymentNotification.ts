@@ -30,7 +30,9 @@ export const useModelDeploymentNotification = (
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(
     projects.find((project) => project.metadata.name === namespace),
   );
-  const kueueAlertsEnabled = isKueueFeatureEnabled && isProjectKueueEnabled;
+  // Registered poll callbacks must read the latest configuration after project loading.
+  const kueueAlertsEnabled = React.useRef(false);
+  kueueAlertsEnabled.current = isKueueFeatureEnabled && isProjectKueueEnabled;
 
   const [fetchDeploymentExtension, fetchDeploymentExtensionLoaded] =
     useResolvedDeploymentExtension<ModelServingPlatformFetchDeploymentStatus>(
@@ -61,6 +63,9 @@ export const useModelDeploymentNotification = (
             deployment.model.metadata.name,
             deployment.model.metadata.namespace,
           );
+          if (fetchedDeployment?.model.metadata.uid !== deployment.model.metadata.uid) {
+            return { status: NotificationResponseStatus.STOP };
+          }
           const deploymentStatus = fetchedDeployment?.status;
 
           const currentStatus = deploymentStatus;
@@ -70,7 +75,7 @@ export const useModelDeploymentNotification = (
 
           // Kueue can reject the workload while the deployment itself remains Pending.
           if (
-            kueueAlertsEnabled &&
+            kueueAlertsEnabled.current &&
             (currentStatus.kueueStatus?.status === KueueWorkloadStatus.Failed ||
               currentStatus.kueueStatus?.status === KueueWorkloadStatus.Inadmissible)
           ) {
@@ -168,7 +173,6 @@ export const useModelDeploymentNotification = (
   }, [
     registerNotification,
     deployment.model,
-    kueueAlertsEnabled,
     navigate,
     namespace,
     notification,
