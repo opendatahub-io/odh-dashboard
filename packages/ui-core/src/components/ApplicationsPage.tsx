@@ -202,7 +202,9 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
         {breadcrumb && <PageBreadcrumb hasBodyWrapper={false}>{breadcrumb}</PageBreadcrumb>}
       </FlexItem>
       {isHeaderSticky && !noHeader ? (
-        <PageGroup stickyOnBreakpoint={{ default: 'top' }}>{renderHeader()}</PageGroup>
+        <PageGroup isFilled={false} stickyOnBreakpoint={{ default: 'top' }}>
+          {renderHeader()}
+        </PageGroup>
       ) : (
         <FlexItem>{!noHeader && renderHeader()}</FlexItem>
       )}
