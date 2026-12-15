@@ -43,6 +43,7 @@ const (
 	svgNotUTF8               svgRule = "not UTF-8"
 	svgByteOrderMark         svgRule = "a byte order mark"
 	svgControlCharacter      svgRule = "a control character other than tab, line feed or carriage return"
+	svgNotXMLCharacter       svgRule = "U+FFFE or U+FFFF, which XML does not allow"
 	svgNotWellFormed         svgRule = "not well-formed XML"
 	svgDeclaration           svgRule = "a DOCTYPE, ENTITY or other declaration"
 	svgProcessingInstruction svgRule = "a processing instruction other than the XML declaration at the start"
@@ -190,11 +191,15 @@ func checkSVG(data []byte) svgRule {
 	if bytes.HasPrefix(data, utf8BOM) {
 		return svgByteOrderMark
 	}
-	// XML 1.0 allows no C0 control character but tab, LF and CR. Go's decoder does not check comment
-	// text, and ESC switches the character set of an ISO-2022 reader.
-	for _, b := range data {
-		if b < 0x20 && b != '\t' && b != '\n' && b != '\r' {
+	// XML 1.0 allows no C0 control character but tab, LF and CR, and neither U+FFFE nor U+FFFF; valid
+	// UTF-8 holds no surrogate, so these are all the characters outside the XML Char production. Go's
+	// decoder does not check comment text, and ESC switches the character set of an ISO-2022 reader.
+	for _, r := range string(data) {
+		switch {
+		case r < 0x20 && r != '\t' && r != '\n' && r != '\r':
 			return svgControlCharacter
+		case !svgXMLChar(r):
+			return svgNotXMLCharacter
 		}
 	}
 	d := xml.NewDecoder(bytes.NewReader(data))
@@ -275,6 +280,11 @@ func checkSVG(data []byte) svgRule {
 // inSVGNamespace is true when space names the SVG namespace or is empty. Unprefixed elements are validated as SVG,
 // so missing xmlns still gets full rules.
 func inSVGNamespace(space string) bool { return space == svgNamespace || space == "" }
+
+// svgXMLChar reports whether r is in the XML 1.0 Char production.
+func svgXMLChar(r rune) bool {
+	return r == '\t' || r == '\n' || r == '\r' || r >= 0x20 && r <= 0xD7FF || r >= 0xE000 && r <= 0xFFFD || r >= 0x10000 && r <= 0x10FFFF
+}
 
 // checkSVGElement validates the element and every attribute regardless of position—metadata and editor subtrees included.
 func checkSVGElement(t xml.StartElement) svgRule {

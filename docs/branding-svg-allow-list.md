@@ -23,7 +23,8 @@ browsers do not act on attributes in these namespaces.
   document must contain a single root `<svg>` in the SVG namespace
   (`xmlns="http://www.w3.org/2000/svg"`). A root without it parses, but an image of it shows nothing.
 - The file must be UTF-8, with no control character from U+0000 to U+001F other than tab, line feed
-  and carriage return.
+  and carriage return, and no U+FFFE or U+FFFF (XML 1.0 allows neither; Go's decoder does not check
+  them in a comment).
 - An XML declaration, if there is one, must be `<?xml version="1.0"`, then optionally
   ` encoding="UTF-8"` (any letter case) and ` standalone="yes"` or ` standalone="no"`, in that order,
   with one space before each, no space around `=`, single or double quotes, and `?>` (one space before
@@ -55,7 +56,7 @@ browsers do not act on attributes in these namespaces.
   attribute given twice on one element (compared after namespace prefixes are resolved), text other
   than literal whitespace (a CDATA section or a character reference included) or a second element
   outside the root `<svg>`, and an XML declaration that is not the
-  first thing in the file; and, from the bullets above, a control character, an XML declaration in
+  first thing in the file; and, from the bullets above, a control character, U+FFFE or U+FFFF, an XML declaration in
   another form, a comment holding `<` or `>`, a root outside the SVG namespace and a default `xmlns`
   other than the SVG namespace.
 - All remaining SVG validation failures report: `the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)`.

@@ -138,6 +138,8 @@ var svgHostileFiles = map[string]svgRule{
 	"multibyte-before-cdata-end.svg":   svgXMLDeclarationForm,
 	"declaration-extra-attribute.svg":  svgXMLDeclarationForm,
 	"comment-ends-early-in-html.svg":   svgCommentMarkup,
+	"comment-with-u-fffe.svg":          svgNotXMLCharacter,
+	"comment-with-u-ffff.svg":          svgNotXMLCharacter,
 	"second-root.svg":                  svgSecondRoot,
 	"trailing-text.svg":                svgTextOutsideRoot,
 	"trailing-cdata.svg":               svgTextOutsideRoot,
@@ -207,6 +209,12 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"a form feed is refused", svgWith("<text>a\fb</text>"), svgControlCharacter},
 		{"a NUL is refused", svgWith("<text>a\x00b</text>"), svgControlCharacter},
 		{"a control character in an attribute value is refused", svgWith("<rect data-x=\"\x01\"/>"), svgControlCharacter},
+		// Go's decoder refuses U+FFFE and U+FFFF in text, attribute values and CDATA, but not in a comment.
+		{"U+FFFE in a comment before the root is refused", append([]byte("<!-- \uFFFE -->"), svgWith("")...), svgNotXMLCharacter},
+		{"U+FFFE in text is refused", svgWith("<text>a\uFFFEb</text>"), svgNotXMLCharacter},
+		{"U+FFFF in an attribute value is refused", svgWith("<rect data-x=\"\uFFFF\"/>"), svgNotXMLCharacter},
+		{"U+FFFE in a CDATA section is refused", svgWith("<text><![CDATA[\uFFFE]]></text>"), svgNotXMLCharacter},
+		{"a character reference to U+FFFE is not well-formed", svgWith("<text>&#xFFFE;</text>"), svgNotWellFormed},
 		{"a declaration with a space before = is refused", append([]byte(`<?xml version ="1.0"?>`), svgWith("")...), svgXMLDeclarationForm},
 		{"a declaration with a space after = is refused", append([]byte(`<?xml version="1.0" encoding= "UTF-8"?>`), svgWith("")...), svgXMLDeclarationForm},
 		{"a declaration with two spaces is refused", append([]byte(`<?xml  version="1.0"?>`), svgWith("")...), svgXMLDeclarationForm},
@@ -277,6 +285,7 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"tab, LF and CR", svgWith("<g\tfill=\"#fff\"\r\n/>")},
 		// Served with charset=utf-8, so a browser reads the same characters as Go.
 		{"a multibyte character before ]]> in a file read as UTF-8", svgWith("<text><![CDATA[あ]]></text>")},
+		{"text in other scripts and at the edges of the XML character range", svgWith("<text>café 日本語 \u00a0\ud7ff\ue000\ufffd\U0001F600\U00010000\U0010FFFF</text>")},
 		{"svg: prefixed elements", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>`)},
 		{"editor attributes keep backslashes", svgWith(`<g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" sodipodi:absref="C:\logo.png"/>`)},
 		{"url(#id) in quotes and with spaces", svgWith(`<rect fill="url( '#r' )" stroke='url("#r")'/>`)},
@@ -438,7 +447,7 @@ func keys(set map[string]bool) []string {
 // fixed texts, and whatever it accepts must pass svgOracle, a second and simpler reading of the rules.
 // svgOracle reads the file with the same Go decoder as the checker, so the fuzzer cannot find a file that
 // Go and a browser read differently (a parser differential); the corpus files cover the known cases. Only the
-// oracle's byte checks (control characters, the declaration's spacing and encoding) do not use the decoder.
+// oracle's byte checks (control characters, U+FFFE and U+FFFF, the declaration's spacing and encoding) do not use the decoder.
 func FuzzSVG(f *testing.F) {
 	for _, dir := range []string{"accept", "refuse"} {
 		for _, data := range readSVGs(f, dir) {
@@ -463,7 +472,7 @@ func FuzzSVG(f *testing.F) {
 }
 
 // svgOracle checks an accepted file for the things that must never pass, without the checker's functions (it shares only the editor namespace list):
-// control characters, a spaced or non-UTF-8 XML declaration, declarations, other processing instructions,
+// control characters, U+FFFE and U+FFFF, a spaced or non-UTF-8 XML declaration, declarations, other processing instructions,
 // comments holding < or >, a root outside the SVG namespace, elements outside the lists, event handlers,
 // links that leave the file, url( that is not url(#id), backslashes and more than 32 <use> elements.
 func svgOracle(data []byte) string {
@@ -473,6 +482,9 @@ func svgOracle(data []byte) string {
 	for _, r := range string(data) {
 		if r < ' ' && r != '\t' && r != '\n' && r != '\r' {
 			return "it has a control character"
+		}
+		if r == 0xFFFE || r == 0xFFFF {
+			return "it has U+FFFE or U+FFFF"
 		}
 	}
 	if decl, ok := strings.CutPrefix(string(data), "<?xml"); ok {
