@@ -11,6 +11,17 @@ jest.mock('https', () => {
     request: jest.fn(),
   };
 });
+// @kubernetes/client-node >= 0.22 re-exports its classes as non-configurable getters, so
+// `jest.spyOn(k8s, 'KubeConfig')` throws. Replace the export with a configurable mock that
+// defaults to the real class; `spyKubeConfigForMockApi` overrides it per describe block.
+jest.mock('@kubernetes/client-node', () => {
+  const actual =
+    jest.requireActual<typeof import('@kubernetes/client-node')>('@kubernetes/client-node');
+  return {
+    ...actual,
+    KubeConfig: jest.fn(() => new actual.KubeConfig()),
+  };
+});
 import {
   constructRegistryProxyUrl,
   createFeatureStoreResponse,
@@ -115,7 +126,7 @@ const createMockKubeFastify = (mockApi = createMockApi()) =>
  */
 const spyKubeConfigForMockApi = (getMockApi: () => ReturnType<typeof createMockApi>) => {
   const loadFromClusterAndUser = jest.fn();
-  jest.spyOn(k8s, 'KubeConfig').mockImplementation(
+  jest.mocked(k8s.KubeConfig).mockImplementation(
     () =>
       ({
         loadFromClusterAndUser,
