@@ -12,8 +12,9 @@ const S3_CA_FILE = 'ca.pem';
 const S3_CA_PATH = `${S3_CA_MOUNT_DIR}/${S3_CA_FILE}`;
 const S3_CA_SECRET_KEY = 'AWS_CA_BUNDLE_PEM';
 
-/** Fallback image mirrored for disconnected regression clusters. */
-const DEFAULT_AWS_CLI_IMAGE = 'docker.io/amazon/aws-cli:2.31.0';
+/** Pinned fallback image for clusters that can pull from the public registry. */
+const DEFAULT_AWS_CLI_IMAGE =
+  'amazon/aws-cli:2.27.50@sha256:48c3d4212e2f5b0e24bdc6af7708f9412ce65425a79575e0f78b8f8c0dcd70ab';
 
 const K8S_DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 
