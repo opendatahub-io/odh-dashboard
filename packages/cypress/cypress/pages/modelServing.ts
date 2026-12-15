@@ -929,7 +929,7 @@ class ModelServingSection {
   }
 
   findModelServerDeployedName(name: string, options?: Partial<Cypress.Timeoutable>) {
-    return this.find().findByTestId('deployed-model-name').contains(name, options);
+    return this.find().findByTestId('deployed-model-name', options).contains(name, options);
   }
 
   findModelMetricsLink(name: string) {
