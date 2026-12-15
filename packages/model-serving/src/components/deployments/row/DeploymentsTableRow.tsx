@@ -20,6 +20,9 @@ import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { useAccessReview } from '@odh-dashboard/plugin-core';
 import type { ResolvedExtension } from '@openshift/dynamic-plugin-sdk';
 import UnderlinedTruncateButton from '@odh-dashboard/ui-core/components/UnderlinedTruncateButton';
+import ModelUserAccess, {
+  userAccessColumn,
+} from '@odh-dashboard/ui-core/components/ModelUserAccess';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import {
   ModelStatusIcon,
@@ -58,7 +61,6 @@ import { DeploymentMetricsLink } from '../../metrics/DeploymentMetricsLink';
 import { shouldShowDeploymentMetricsLink } from '../../../concepts/deploymentUtils';
 import useStopModalPreference from '../../../concepts/useStopModalPreference';
 import { ExtensionDataEntry } from '../../../concepts/extensionHelpers/usePlatformExtensionDataMap';
-import ModelUserAccess, { userAccessColumn } from '../../../shared/components/ModelUserAccess';
 import {
   DeploymentTrackingEvent,
   fireDeploymentStatusEvent,

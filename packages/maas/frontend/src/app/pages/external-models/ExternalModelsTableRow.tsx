@@ -4,7 +4,7 @@ import { ResourceTr, SortableData } from '@odh-dashboard/ui-core';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import ModelUserAccess, {
   userAccessColumn,
-} from '@odh-dashboard/model-serving/shared/components/ModelUserAccess';
+} from '@odh-dashboard/ui-core/components/ModelUserAccess';
 import TableRowTitleDescription from '@odh-dashboard/internal/components/table/TableRowTitleDescription';
 import { ActionsColumn, Tbody, Td, Tr } from '@patternfly/react-table';
 import { Button, Flex, FlexItem, Icon, Label, Stack, StackItem } from '@patternfly/react-core';

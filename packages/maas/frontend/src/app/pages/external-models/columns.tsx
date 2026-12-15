@@ -1,6 +1,6 @@
 import type { TrackEvent } from '@odh-dashboard/analytics/types';
 import { SortableData } from '@odh-dashboard/ui-core';
-import { userAccessColumn } from '@odh-dashboard/model-serving/shared/components/ModelUserAccess';
+import { userAccessColumn } from '@odh-dashboard/ui-core/components/ModelUserAccess';
 import {
   ExternalModelsInfoPopoverLocation,
   MaaSEvents,

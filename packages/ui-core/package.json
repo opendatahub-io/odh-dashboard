@@ -40,6 +40,7 @@
     "./components/AILabel": "./src/components/AILabel.tsx",
     "./components/UserMenu": "./src/components/UserMenu.tsx",
     "./components/ProjectScopedPopover": "./src/components/ProjectScopedPopover.tsx",
+    "./components/ModelUserAccess": "./src/components/ModelUserAccess.tsx",
     "./components/LastDeployed": "./src/components/LastDeployed.tsx",
     "./components/searchSelector": "./src/components/searchSelector/index.ts",
     "./components/searchSelector/SearchSelector": "./src/components/searchSelector/SearchSelector.tsx",

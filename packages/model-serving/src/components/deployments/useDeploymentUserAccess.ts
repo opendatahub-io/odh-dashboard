@@ -1,13 +1,13 @@
 import React from 'react';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import type { SortableData } from '@odh-dashboard/ui-core';
+import { userAccessColumn } from '@odh-dashboard/ui-core/components/ModelUserAccess';
 import type { ResolvedExtension } from '@openshift/dynamic-plugin-sdk';
 import {
   isModelServingDeploymentUserAccess,
   type Deployment,
   type ModelServingDeploymentUserAccess,
 } from '../../../extension-points';
-import { userAccessColumn } from '../../shared/components/ModelUserAccess';
 
 export const useDeploymentUserAccess = (): {
   column: SortableData<Deployment> | undefined;
