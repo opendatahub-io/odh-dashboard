@@ -114,6 +114,11 @@ func TestIntegration_BrandConfigMapLifecycle(t *testing.T) {
 	assertEmptyBrandConfigMap(t, recreated)
 	assert.NotEqual(t, stored.UID, recreated.UID)
 
+	// An admin label that core teardown selects must not get the brand deleted.
+	recreated.Labels = map[string]string{"platform.opendatahub.io/part-of": "dashboard"}
+	require.NoError(t, k8sClient.Update(ctx, recreated))
+	recreated = getBrandConfigMap(t)
+
 	// Turning the dashboard off leaves the brand in place.
 	updated = getDashboard(t)
 	updated.Spec.ManagementState = "Removed"
@@ -123,7 +128,7 @@ func TestIntegration_BrandConfigMapLifecycle(t *testing.T) {
 	assert.Nil(t, getConfigMap(t, "dashboard-core-config"), "core teardown should have run")
 	afterRemoval := getBrandConfigMap(t)
 	require.NotNil(t, afterRemoval, "setting the dashboard to Removed must keep the brand")
-	assert.Equal(t, recreated.UID, afterRemoval.UID)
+	assert.Equal(t, recreated, afterRemoval, "the labelled brand must be unchanged")
 
 	// Deleting the Dashboard resource leaves the brand in place.
 	current := getDashboard(t)
@@ -135,7 +140,7 @@ func TestIntegration_BrandConfigMapLifecycle(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond, "Dashboard finalizer did not complete")
 	afterDeletion := getBrandConfigMap(t)
 	require.NotNil(t, afterDeletion, "deleting the Dashboard resource must keep the brand")
-	assert.Equal(t, recreated.UID, afterDeletion.UID)
+	assert.Equal(t, recreated, afterDeletion, "the labelled brand must be unchanged")
 }
 
 func TestIntegration_BrandConfigMapManagedStates(t *testing.T) {
@@ -216,6 +221,8 @@ func TestIntegration_BrandConfigMapSurvivesRHOAIRemovalAndDeletion(t *testing.T)
 	require.NotNil(t, created)
 	created.Data = map[string]string{"productName": "Example AI"}
 	created.BinaryData = map[string][]byte{"logo-light.png": {0x89, 'P', 'N', 'G'}}
+	// An admin label that portal cleanup selects must not get the brand deleted.
+	created.Labels = map[string]string{"platform.opendatahub.io/part-of": "maas-portal"}
 	require.NoError(t, k8sClient.Update(ctx, created))
 	stored := getBrandConfigMap(t)
 

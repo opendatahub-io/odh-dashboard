@@ -761,6 +761,11 @@ func (r *DashboardReconciler) teardownManagedResources(ctx context.Context, dash
 				(items[i].GetLabels()[moduleComponentLabel] == observabilityComponent || isLegacyObservabilityResource(items[i])) {
 				continue
 			}
+			// The brand belongs to the admins: a part-of label they add must not
+			// make teardown delete it.
+			if kind == "ConfigMap" && items[i].GetName() == brandConfigMapName {
+				continue
+			}
 			if isOperatorOwned(operatorResources, kind, items[i].GetName()) || shouldPreserve(items[i]) {
 				continue
 			}

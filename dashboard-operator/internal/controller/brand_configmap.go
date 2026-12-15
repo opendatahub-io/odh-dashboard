@@ -39,8 +39,9 @@ const (
 
 // ensureBrandConfigMap provisions an empty brand ConfigMap when the cluster has none.
 // When the object is already present, administrators own branding data; the operator
-// does not change data, labels, or annotations. With no owner reference or part-of
-// label, Dashboard uninstall, cleanup, or upgrade does not delete it, and release
+// does not change data, labels, or annotations. It has no owner reference, and
+// teardown and portal cleanup skip its name, so Dashboard uninstall, cleanup, or
+// upgrade does not delete it even when an admin adds a part-of label; release
 // manifests do not ship it.
 func (r *DashboardReconciler) ensureBrandConfigMap(ctx context.Context) error {
 	key := types.NamespacedName{Name: brandConfigMapName, Namespace: r.ApplicationsNamespace}

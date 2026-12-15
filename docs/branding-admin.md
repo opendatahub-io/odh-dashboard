@@ -35,9 +35,9 @@ binaryData:
   `illegal base64 data at input byte 0`.
 - The dashboard-operator seeds an empty ConfigMap. `oc replace` depends on that resource; if absent you see
   `configmaps "dashboard-brand-default" not found`. When it does not exist yet, use `oc create` or `oc apply --server-side` first.
-- Do not add the label `platform.opendatahub.io/part-of` to `dashboard-brand-default`. The dashboard-operator deletes
-  ConfigMaps that carry `platform.opendatahub.io/part-of: dashboard` or `maas-portal` when the dashboard or the portal is
-  set to `Removed` or the Dashboard resource is deleted, and the brand would be deleted with them.
+- Do not add the label `platform.opendatahub.io/part-of` to `dashboard-brand-default`. The dashboard-operator keeps the
+  brand when the dashboard or the portal is removed, but with `part-of: dashboard` or `maas-portal` its ConfigMap watch
+  receives every saved version and holds a full copy of the brand, logos included, in the operator's memory.
 - Applying the ConfigMap through `oc` or GitOps requires sufficient permissions—yours or the pipeline's—on that object. The
   dashboard-admin role permits saving from the Branding page alone: it does not authorize reading the
   ConfigMap, so users limited to that role cannot use `oc get`, `oc patch`, or client-side `oc apply`.

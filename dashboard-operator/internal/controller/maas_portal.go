@@ -463,6 +463,12 @@ func (r *DashboardReconciler) cleanupMaaSPortalResourceList(ctx context.Context,
 		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
 			return obj.GetName() != maasPortalBrandRBACName
 		})
+	// The brand belongs to the admins: a part-of label they add must not make
+	// portal cleanup delete it.
+	case *corev1.ConfigMapList:
+		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
+			return obj.GetName() == brandConfigMapName
+		})
 	}
 	r.cleanupMaaSPortalObjects(ctx, cleanup, objects...)
 }
