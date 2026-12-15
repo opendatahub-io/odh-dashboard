@@ -9,6 +9,7 @@ import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import useK8sWatchResourceList from '../useK8sWatchResourceList';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
+  useK8sModel: () => [undefined, false],
   useK8sWatchResource: jest.fn(),
 }));
 

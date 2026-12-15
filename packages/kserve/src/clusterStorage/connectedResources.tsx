@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { PersistentVolumeClaimKind, ProjectKind } from '@odh-dashboard/k8s-core';
 import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import type { InferenceServiceKind, ServingRuntimeKind } from '@odh-dashboard/model-serving/shared';
+import { modelServingResourceUsesResource } from '@odh-dashboard/model-serving/shared/utils/connectedResources';
 import type {
   ClusterStorageConnectedResources,
   ConnectedResourceLabel,
@@ -61,8 +62,9 @@ export type KServePVCDependentDeployment = {
 };
 
 /**
- * Finds InferenceServices whose selected ServingRuntime mounts the requested PVC.
- * The selected InferenceService can be excluded by resource name when it is being deleted.
+ * Finds InferenceServices that reference the requested PVC directly in their model storage URI or
+ * whose selected ServingRuntime mounts it. The selected InferenceService can be excluded by
+ * resource name when it is being deleted.
  */
 export const getKServePVCDependentDeploymentsFromResources = (
   inferenceServices: InferenceServiceKind[],
@@ -84,12 +86,14 @@ export const getKServePVCDependentDeploymentsFromResources = (
   return inferenceServices.flatMap((inferenceService) => {
     const { name } = inferenceService.metadata;
     const runtimeName = inferenceService.spec.predictor.model?.runtime;
-    if (
-      !name ||
-      name === excludeInferenceServiceName ||
-      typeof runtimeName !== 'string' ||
-      !runtimeNamesUsingPVC.has(runtimeName)
-    ) {
+    const runtimeUsesPVC = typeof runtimeName === 'string' && runtimeNamesUsingPVC.has(runtimeName);
+    const storageUriUsesPVC = modelServingResourceUsesResource(
+      { storageUri: inferenceService.spec.predictor.model?.storageUri },
+      pvcName,
+      'pvc',
+    );
+
+    if (!name || name === excludeInferenceServiceName || (!runtimeUsesPVC && !storageUriUsesPVC)) {
       return [];
     }
 
@@ -130,8 +134,8 @@ export const getKServePVCDependentDeployments = async (
 };
 
 /**
- * Returns a label descriptor for each inference service whose serving runtime mounts `pvc` as a
- * volume (matching `claimName`).
+ * Returns a label descriptor for each inference service that references `pvc` directly or through a
+ * serving-runtime volume.
  */
 export const getConnectedKServeResourceLabels = (
   pvc: PersistentVolumeClaimKind,

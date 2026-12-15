@@ -63,11 +63,13 @@
     "@odh-dashboard/cypress": "workspace:*",
     "@odh-dashboard/eslint-config": "workspace:*",
     "@odh-dashboard/jest-config": "workspace:*",
-    "@odh-dashboard/tsconfig": "workspace:*"
+    "@odh-dashboard/tsconfig": "workspace:*",
+    "@types/js-yaml": "^4.0.9",
+    "js-yaml": "^4.1.1"
   },
   "peerDependencies": {
     "@openshift/dynamic-plugin-sdk-utils": "^5",
-    "@patternfly/react-charts": "^8",
+    "@patternfly/react-charts": "^8.7.0",
     "@patternfly/react-core": "^6",
     "@tanstack/react-query": "^4.44.0",
     "react": "^18",

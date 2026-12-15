@@ -24,6 +24,7 @@
     "./__mocks__/mockTrustyAIServiceK8sResource": "./src/__mocks__/mockTrustyAIServiceK8sResource.ts",
     "./api/models": "./src/api/models.ts",
     "./api/accessReview": "./src/api/accessReview.ts",
+    "./api/podLogs": "./src/api/podLogs.ts",
     "./api/apiResource": "./src/api/apiResource.ts",
     "./api/operatorSubscriptionStatus": "./src/api/operatorSubscriptionStatus.ts",
     "./api/secrets": "./src/api/secrets.ts",

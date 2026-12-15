@@ -313,6 +313,30 @@ describe('extractReconfigureData', () => {
     expect(result.primaryMetric).toBe('output_tokens_per_second');
   });
 
+  it('should retain the collection job threshold outside the reconfigure form', () => {
+    const job = mockEvaluationJob({ collectionId: 'guidellm-performance' });
+    job.collection = {
+      id: 'guidellm-performance',
+      benchmarks: [
+        {
+          id: 'throughput',
+          provider_id: 'guidellm',
+          primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
+        },
+      ],
+    };
+    job.benchmarks = null;
+    job.pass_criteria = { threshold: 119.5 };
+
+    const result = extractReconfigureData(job, []);
+
+    expect(result.threshold).toBe(0);
+    expect(result.collection?.pass_criteria).toEqual({ threshold: 119.5 });
+    expect(result.collection?.benchmarks?.[0].primary_score?.metric).toBe(
+      'output_tokens_per_second',
+    );
+  });
+
   it('should default threshold to 0 when no pass_criteria', () => {
     const job = mockEvaluationJob();
 

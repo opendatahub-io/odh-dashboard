@@ -1,8 +1,7 @@
-# AGENTS.md - Modular Architecture Starter
+# AGENTS.md - Data Registry Dashboard
 
-This document provides guidance for AI agents and developers working on mod-arch-starter projects.
-This is a **starter template** for building modular architecture applications with a React frontend
-and Go backend-for-frontend (BFF).
+This document provides guidance for AI agents and developers working on the Data Registry Dashboard
+package. The package contains a React frontend, a Go backend-for-frontend (BFF), and contract tests.
 
 ## Mandatory Development Flow
 
@@ -27,14 +26,14 @@ shapes. Consume generated types instead of duplicating schemas.
 ### 4. Production BFF Last
 
 Replace mocks with Kubernetes-aware logic (repositories, clients, RBAC) before shipping. Verify the
-BFF against a real cluster or the manifests in `manifests/`.
+BFF against a real cluster or the documented local integration workflow.
 
 ---
 
 ## Project Structure
 
 ```text
-mod-arch-starter/
+packages/data-registry/
 ├── bff/                         # Go Backend-for-Frontend
 │   ├── cmd/
 │   │   └── main.go              # Application entrypoint and wiring
@@ -77,14 +76,8 @@ mod-arch-starter/
 │   ├── docs/                    # Frontend documentation
 │   ├── package.json             # Node.js dependencies and scripts
 │   └── README.md                # Frontend documentation
-├── manifests/                   # Kubernetes manifests
-│   ├── base/                    # Base Kustomize resources
-│   └── overlays/                # Environment-specific overlays
-├── docs/                        # Project documentation
-│   ├── install.md               # Installation guide
-│   ├── local-deployment-guide.md
-│   ├── local-deployment-guide-ui.md
-│   └── kubeflow-development-guide.md
+├── contract-tests/              # Backend contract tests
+├── docs/                        # Package documentation; start with README.md
 ├── scripts/                     # Utility scripts
 ├── Dockerfile                   # Container image build
 ├── Makefile                     # Root-level make commands
@@ -102,7 +95,7 @@ mod-arch-starter/
 
 ### BFF
 
-- **Go**: >= 1.24.3
+- **Go**: >= 1.26.0
 
 ---
 
@@ -128,10 +121,8 @@ make dev-frontend    # Frontend dev server
 # Standalone mode (default for local development)
 make dev-start
 
-# Kubeflow mode (connects to real cluster)
-make dev-start-kubeflow
-
-# Federated mode (micro-frontend with PatternFly theme)
+# Federated mode (micro-frontend with PatternFly theme; see docs/environment-setup.md
+# for the required cluster port-forward and API URL)
 make dev-start-federated
 ```
 
@@ -183,9 +174,10 @@ Data Registry API contract that the proxy routes forward to lives alongside it a
   cross-file `$ref`s into `data-registry-api.yaml` rather than duplicated, since the BFF relays
   those responses verbatim
 - **Exception to the dashboard's error envelope**: proxy route success and error bodies are passed
-  through byte-for-byte from the upstream Iceberg REST Catalog, not wrapped in the dashboard's
-  `BffErrorEnvelope`. Only the BFF-native routes (`/healthcheck`, `/api/v1/user`,
-  `/api/v1/namespaces`) use the standard envelope
+  through byte-for-byte from the upstream Data Registry API, not wrapped in the dashboard's
+  `BffErrorEnvelope`. BFF-native routes use endpoint-specific response shapes: `/api/v1/user`,
+  `/api/v1/namespaces`, `/api/v1/connections/{namespace}`, and `/api/v1/registry-access` use
+  `data`/`metadata` envelopes, while `/healthcheck` returns its health payload directly
 - Add examples for every schema and response so mock servers can generate useful data
 - After updating the spec, regenerate clients/types for both Go and TypeScript if your workflow
   requires them
@@ -193,12 +185,14 @@ Data Registry API contract that the proxy routes forward to lives alongside it a
 
 ### Current Endpoints
 
-| Method | Path                   | Description                                                                                                                                                         |
-| ------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/healthcheck`         | Liveness probe                                                                                                                                                      |
-| GET    | `/api/v1/user`         | Returns authenticated user info                                                                                                                                     |
-| GET    | `/api/v1/namespaces`   | List namespaces (dev/mock mode only)                                                                                                                                |
-| \*     | `/api/v1/*` (catchall) | Data Registry API proxy — see [bff/README.md](bff/README.md#data-registry-api-proxy) and [`bff/openapi/src/data-registry.yaml`](bff/openapi/src/data-registry.yaml) |
+| Method | Path                                 | Description                                                                                                                                                         |
+| ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/healthcheck`                       | Liveness probe                                                                                                                                                      |
+| GET    | `/api/v1/user`                       | Returns authenticated user info                                                                                                                                     |
+| GET    | `/api/v1/namespaces`                 | List namespaces (dev/mock mode only)                                                                                                                                |
+| GET    | `/api/v1/connections/{namespace}`    | List Data Connections available in the selected project                                                                                                             |
+| GET    | `/api/v1/registry-access?namespace=` | Caller create, patch, and delete decisions for `registries.dataregistry.opendatahub.io` in the selected project                                                     |
+| \*     | `/api/v1/*` (catchall)               | Data Registry API proxy — see [bff/README.md](bff/README.md#data-registry-api-proxy) and [`bff/openapi/src/data-registry.yaml`](bff/openapi/src/data-registry.yaml) |
 
 ---
 
@@ -237,7 +231,7 @@ Data Registry API contract that the proxy routes forward to lives alongside it a
 | Flag                               | Env Var                           | Description                                                      | Default              |
 | ---------------------------------- | --------------------------------- | ---------------------------------------------------------------- | -------------------- |
 | `-port`                            | `PORT`                            | Listen port                                                      | 4000                 |
-| `-deployment-mode`                 | `DEPLOYMENT_MODE`                 | `standalone`, `kubeflow`, or `federated`                         | standalone           |
+| `-deployment-mode`                 | `DEPLOYMENT_MODE`                 | `standalone` or `federated`                                      | standalone           |
 | `-dev-mode`                        | `DEV_MODE`                        | Enables relaxed behaviors                                        | false                |
 | `-mock-k8s-client`                 | `MOCK_K8S_CLIENT`                 | Use in-memory stub for k8s                                       | false                |
 | `-bff-clients-allow-insecure-http` | `BFF_CLIENTS_ALLOW_INSECURE_HTTP` | Allow plaintext inter-BFF HTTP only with `DEV_MODE=true`         | false                |
@@ -398,7 +392,7 @@ make test   # Run tests
 
 ## Project-Wide Expectations
 
-1. Use **Go 1.24+** for the BFF and **Node 22+** for the frontend
+1. Use **Go 1.26+** for the BFF and **Node 22+** for the frontend
 2. Keep tooling in sync with `package.json` and `go.mod`
 3. Stick to **PatternFly components** and utilities; Material UI appears only when Kubeflow flavor
    explicitly requires it
@@ -410,39 +404,11 @@ make test   # Run tests
 
 ---
 
-## Installation via CLI
-
-Bootstrap a fresh copy without cloning the repo:
-
-```bash
-pnpm dlx mod-arch-installer my-module --flavor kubeflow
-```
-
-### CLI Options
-
-| Flag                           | Description                              | Default  |
-| ------------------------------ | ---------------------------------------- | -------- |
-| `--flavor <kubeflow\|default>` | Kubeflow (MUI) or PatternFly-only flavor | kubeflow |
-| `--skip-install`               | Skip `pnpm install` in frontend          | false    |
-| `--no-git`                     | Skip git initialization                  | false    |
-
-### Flavor Differences
-
-| Aspect            | Kubeflow Flavor   | Default Flavor           |
-| ----------------- | ----------------- | ------------------------ |
-| Theme             | Material UI       | PatternFly only          |
-| mod-arch-core     | Included          | Included                 |
-| mod-arch-shared   | Included          | **Not included**         |
-| mod-arch-kubeflow | Included          | **Not included**         |
-| ThemeProvider     | MUI ThemeProvider | None (PatternFly native) |
-
----
-
 ## Additional Resources
 
-- [Installation Guide](docs/install.md)
-- [Local Deployment Guide](docs/local-deployment-guide.md)
-- [Kubeflow Development Guide](docs/kubeflow-development-guide.md)
+- [Data Registry Documentation](docs/README.md)
+- [Local Development](docs/dev-setup.md)
+- [Local Dashboard Integration](docs/environment-setup.md)
 - [Frontend Dev Setup](frontend/docs/dev-setup.md)
 - [Frontend Testing](frontend/docs/testing.md)
 - [BFF Documentation](bff/README.md)

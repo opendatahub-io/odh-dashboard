@@ -28,8 +28,15 @@ import {
   TrashIcon,
 } from '@patternfly/react-icons';
 import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
-import { createLabel, deleteLabel, isConflictError } from '~/app/api/dataRegistry';
+import { createLabel, deleteLabel, is403Error, isConflictError } from '~/app/api/dataRegistry';
 import { RegistryAsset } from '~/app/hooks/useAssets';
+import { GuardedButton } from '~/app/components/AccessAction';
+import {
+  registryAccessBlockReason,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 
 type ManageLabelsModalProps = {
   isOpen: boolean;
@@ -37,6 +44,7 @@ type ManageLabelsModalProps = {
   project: string;
   labels: string[];
   assets: RegistryAsset[];
+  access: RegistryAccess;
   onRefresh: () => void;
 };
 
@@ -51,8 +59,19 @@ const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
   project,
   labels,
   assets,
+  access,
   onRefresh,
 }) => {
+  const createReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('create', 'a label'),
+  );
+  const deleteReason = registryAccessBlockReason(
+    access,
+    access.delete,
+    registryPermissionTooltip('delete', 'this label'),
+  );
   const [filterText, setFilterText] = React.useState('');
   const [isCreating, setIsCreating] = React.useState(false);
   const [newLabelName, setNewLabelName] = React.useState('');
@@ -81,6 +100,9 @@ const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
   const showCreationEmptyState = !hasLabels && !isCreating;
 
   const handleStartCreate = () => {
+    if (createReason) {
+      return;
+    }
     if (!hasLabels) {
       setFilterText('');
     }
@@ -90,7 +112,7 @@ const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
 
   const handleCreateLabel = async () => {
     const trimmed = newLabelName.trim();
-    if (!trimmed) {
+    if (!trimmed || createReason) {
       return;
     }
     setIsSubmitting(true);
@@ -103,6 +125,9 @@ const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
     } catch (err) {
       if (isConflictError(err)) {
         setActionError(`Label "${trimmed}" already exists.`);
+      } else if (is403Error(err)) {
+        setActionError(registryPermissionDeniedMessage('create', 'a label'));
+        access.refresh();
       } else {
         setActionError(err instanceof Error ? err.message : 'Failed to create label');
       }
@@ -112,13 +137,21 @@ const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
   };
 
   const handleDeleteLabel = async (label: string) => {
+    if (deleteReason) {
+      return;
+    }
     setActionError(null);
     setDeletingLabel(label);
     try {
       await deleteLabel(project, label);
       onRefresh();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to delete label');
+      if (is403Error(err)) {
+        setActionError(registryPermissionDeniedMessage('delete', 'this label'));
+        access.refresh();
+      } else {
+        setActionError(err instanceof Error ? err.message : 'Failed to delete label');
+      }
     } finally {
       setDeletingLabel(null);
     }
@@ -159,13 +192,14 @@ const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
             <EmptyStateBody>Create a label to organize and filter your data assets.</EmptyStateBody>
             <EmptyStateFooter>
               <EmptyStateActions>
-                <Button
+                <GuardedButton
                   variant="primary"
                   onClick={handleStartCreate}
+                  reason={createReason}
                   data-testid="create-label-button"
                 >
                   Create label
-                </Button>
+                </GuardedButton>
               </EmptyStateActions>
             </EmptyStateFooter>
           </EmptyState>
@@ -184,14 +218,15 @@ const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
                     />
                   </ToolbarItem>
                   <ToolbarItem>
-                    <Button
+                    <GuardedButton
                       variant="primary"
                       onClick={handleStartCreate}
+                      reason={createReason}
                       isDisabled={isCreating}
                       data-testid="create-label-button"
                     >
                       Create label
-                    </Button>
+                    </GuardedButton>
                   </ToolbarItem>
                 </ToolbarContent>
               </Toolbar>
@@ -221,7 +256,9 @@ const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
                             isDisabled={isSubmitting}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') {
-                                handleCreateLabel();
+                                if (!createReason) {
+                                  void handleCreateLabel();
+                                }
                               } else if (e.key === 'Escape') {
                                 setIsCreating(false);
                                 setNewLabelName('');
@@ -234,15 +271,18 @@ const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
                         </FlexItem>
                         <FlexItem grow={{ default: 'grow' }} />
                         <FlexItem>
-                          <Button
+                          <GuardedButton
                             variant="plain"
                             aria-label="Confirm create label"
-                            onClick={handleCreateLabel}
+                            onClick={() => {
+                              void handleCreateLabel();
+                            }}
+                            reason={createReason}
                             isDisabled={isSubmitting || !newLabelName.trim()}
                             data-testid="confirm-create-label"
                           >
                             <CheckIcon />
-                          </Button>
+                          </GuardedButton>
                         </FlexItem>
                         <FlexItem>
                           <Button
@@ -300,15 +340,18 @@ const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
                       {labelInfo.assetNames.length > 0 ? labelInfo.assetNames.join(', ') : '–'}
                     </Td>
                     <Td isActionCell>
-                      <Button
+                      <GuardedButton
                         variant="plain"
                         aria-label={`Delete label ${labelInfo.name}`}
-                        onClick={() => handleDeleteLabel(labelInfo.name)}
+                        onClick={() => {
+                          void handleDeleteLabel(labelInfo.name);
+                        }}
+                        reason={deleteReason}
                         isDisabled={deletingLabel !== null}
                         data-testid={`delete-label-${labelInfo.name}`}
                       >
                         <TrashIcon />
-                      </Button>
+                      </GuardedButton>
                     </Td>
                   </Tr>
                 ))}

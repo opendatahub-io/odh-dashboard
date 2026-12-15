@@ -11,28 +11,55 @@ import {
   StackItem,
   TextInput,
 } from '@patternfly/react-core';
+import { is403Error } from '~/app/api/dataRegistry';
+import { GuardedButton } from '~/app/components/AccessAction';
+import {
+  registryAccessBlockReason,
+  registryPermissionDeniedMessage,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 
 type DeleteAssetModalProps = {
   assetName: string;
+  access: RegistryAccess;
   onDelete: () => Promise<void>;
   onClose: () => void;
 };
 
-const DeleteAssetModal: React.FC<DeleteAssetModalProps> = ({ assetName, onDelete, onClose }) => {
+const DeleteAssetModal: React.FC<DeleteAssetModalProps> = ({
+  assetName,
+  access,
+  onDelete,
+  onClose,
+}) => {
+  const deleteReason = registryAccessBlockReason(
+    access,
+    access.delete,
+    registryPermissionTooltip('delete', 'this data asset'),
+  );
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [error, setError] = React.useState<string>();
   const [confirmation, setConfirmation] = React.useState('');
 
   const handleDelete = React.useCallback(async () => {
+    if (deleteReason || confirmation !== assetName) {
+      return;
+    }
     setIsDeleting(true);
     setError(undefined);
     try {
       await onDelete();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to delete asset');
+      if (is403Error(e)) {
+        setError(registryPermissionDeniedMessage('delete', 'this data asset'));
+        access.refresh();
+      } else {
+        setError(e instanceof Error ? e.message : 'Failed to delete asset');
+      }
       setIsDeleting(false);
     }
-  }, [onDelete]);
+  }, [access, assetName, confirmation, deleteReason, onDelete]);
 
   return (
     <Modal
@@ -80,15 +107,18 @@ const DeleteAssetModal: React.FC<DeleteAssetModalProps> = ({ assetName, onDelete
         </Stack>
       </ModalBody>
       <ModalFooter>
-        <Button
+        <GuardedButton
           variant="danger"
-          onClick={handleDelete}
+          onClick={() => {
+            void handleDelete();
+          }}
+          reason={deleteReason}
           isLoading={isDeleting}
           isDisabled={isDeleting || confirmation !== assetName}
           data-testid="delete-asset-confirm"
         >
           Delete
-        </Button>
+        </GuardedButton>
         <Button variant="link" onClick={onClose} isDisabled={isDeleting}>
           Cancel
         </Button>

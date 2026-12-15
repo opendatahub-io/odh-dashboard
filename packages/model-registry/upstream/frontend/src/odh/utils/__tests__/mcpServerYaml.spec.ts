@@ -1,13 +1,13 @@
 import yaml from 'js-yaml';
 import type { MCPServerCR } from '~/odh/types/mcpDeploymentTypes';
-import { mcpServerCRToYaml } from '~/odh/utils/mcpServerYaml';
+import { getYamlEnvVars, mcpServerCRToYaml } from '~/odh/utils/mcpServerYaml';
 
 const makeCR = (specOverrides: Partial<MCPServerCR['spec']> = {}): MCPServerCR => ({
-  apiVersion: 'mcp.x-k8s.io/v1alpha1',
+  apiVersion: 'mcp.x-k8s.io/v1',
   kind: 'MCPServer',
   metadata: { name: 'test-server' },
   spec: {
-    source: { type: 'containerImage', containerImage: { ref: 'quay.io/test:latest' } },
+    source: { type: 'ContainerImage', containerImage: { ref: 'quay.io/test:latest' } },
     config: { port: 8080 },
     ...specOverrides,
   },
@@ -57,6 +57,30 @@ describe('mcpServerCRToYaml', () => {
     expect(yamlStr).toContain('serviceAccountName: my-sa');
     expect(yamlStr).toContain('path: /mcp');
     expect(yamlStr).toContain('port: 9090');
+  });
+
+  it('should serialize runtime resource requests and limits', () => {
+    const sizes = { cpu: '250m', memory: '512Mi' };
+    const cr = makeCR({
+      config: { port: 8080 },
+      runtime: { resources: { requests: sizes, limits: sizes } },
+    });
+
+    expect(mcpServerCRToYaml(cr)).toBe(
+      [
+        'runtime:',
+        '  resources:',
+        '    requests:',
+        '      cpu: 250m',
+        '      memory: 512Mi',
+        '    limits:',
+        '      cpu: 250m',
+        '      memory: 512Mi',
+        'config:',
+        '  port: 8080',
+        '',
+      ].join('\n'),
+    );
   });
 
   it('should serialize env vars with plain values', () => {
@@ -223,5 +247,96 @@ describe('mcpServerCRToYaml', () => {
     expect(yamlStr).not.toContain('spec:');
     expect(yamlStr).toContain('config:');
     expect(yamlStr).toContain('runtime:');
+  });
+});
+
+describe('getYamlEnvVars', () => {
+  it('should tell variables with a value or a reference from ones still holding a placeholder', () => {
+    const cr = makeCR({
+      config: {
+        port: 8080,
+        env: [
+          { name: 'HOST', value: '<HOST>' },
+          { name: 'MODE', value: 'http' },
+          { name: 'TOKEN', valueFrom: { secretKeyRef: { name: 'creds', key: 'token' } } },
+          { name: 'TENANT', value: '<TENANT>' },
+        ],
+      },
+    });
+
+    expect(getYamlEnvVars(mcpServerCRToYaml(cr))).toEqual({
+      set: ['MODE', 'TOKEN'],
+      placeholders: ['HOST', 'TENANT'],
+      empty: [],
+      hasEnvFrom: false,
+    });
+  });
+
+  it('should count a value that only contains angle brackets or another name as set', () => {
+    const yamlStr = [
+      'config:',
+      '  env:',
+      '    - name: FILTER',
+      "      value: 'a < b > c'",
+      '    - name: HOST',
+      '      value: <OTHER>',
+    ].join('\n');
+
+    expect(getYamlEnvVars(yamlStr)).toEqual({
+      set: ['FILTER', 'HOST'],
+      placeholders: [],
+      empty: [],
+      hasEnvFrom: false,
+    });
+  });
+
+  it('should not count a variable without a value as set', () => {
+    const yamlStr = [
+      'config:',
+      '  env:',
+      '    - name: BARE',
+      '    - name: EMPTY',
+      "      value: ''",
+      '    - name: NULLED',
+      '      value:',
+      '    - name: PORT',
+      '      value: 8080',
+      '    - name: FLAG',
+      '      value: false',
+    ].join('\n');
+
+    expect(getYamlEnvVars(yamlStr)).toEqual({
+      set: ['PORT', 'FLAG'],
+      placeholders: [],
+      empty: ['BARE', 'EMPTY', 'NULLED'],
+      hasEnvFrom: false,
+    });
+  });
+
+  it('should find no variables when there are none or the YAML is not an object', () => {
+    const none = { set: [], placeholders: [], empty: [], hasEnvFrom: false };
+    expect(getYamlEnvVars('')).toEqual(none);
+    expect(getYamlEnvVars('config:\n  port: 8080\n')).toEqual(none);
+    expect(getYamlEnvVars('just a string')).toEqual(none);
+    expect(getYamlEnvVars('config:\n  env: nope\n')).toEqual(none);
+  });
+
+  it('should say whether envFrom may set variables that env does not list', () => {
+    const withEnvFrom = (envFrom: string) =>
+      getYamlEnvVars(
+        `config:\n  env:\n    - name: MODE\n      value: http\n  envFrom: ${envFrom}\n`,
+      );
+    expect(withEnvFrom('\n    - secretRef:\n        name: creds')).toEqual({
+      set: ['MODE'],
+      placeholders: [],
+      empty: [],
+      hasEnvFrom: true,
+    });
+    expect(withEnvFrom('[]')?.hasEnvFrom).toBe(false);
+    expect(withEnvFrom('nope')?.hasEnvFrom).toBe(false);
+  });
+
+  it('should return undefined when the YAML cannot be parsed', () => {
+    expect(getYamlEnvVars('config:\n  env: [\n')).toBeUndefined();
   });
 });

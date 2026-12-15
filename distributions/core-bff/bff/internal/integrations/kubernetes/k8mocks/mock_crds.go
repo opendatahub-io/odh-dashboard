@@ -9,9 +9,9 @@ import (
 func DefaultCRDs() []*apiextensionsv1.CustomResourceDefinition {
 	return []*apiextensionsv1.CustomResourceDefinition{
 		CreateServingRuntimeCRD(),
-		CreateNIMAccountCRD(),
 		createOperatorMetadataCRD("datasciencecluster.opendatahub.io", "v2", "datascienceclusters", "DataScienceCluster", apiextensionsv1.ClusterScoped),
 		createOperatorMetadataCRD("operators.coreos.com", "v1alpha1", "subscriptions", "Subscription", apiextensionsv1.NamespaceScoped),
+		createGatewayCRD(),
 	}
 }
 
@@ -64,30 +64,13 @@ func CreateServingRuntimeCRD() *apiextensionsv1.CustomResourceDefinition {
 	}
 }
 
-// CreateNIMAccountCRD creates a minimal CRD for NIM Account so envtest accepts the type.
-func CreateNIMAccountCRD() *apiextensionsv1.CustomResourceDefinition {
-	preserveUnknown := true
-	return &apiextensionsv1.CustomResourceDefinition{
-		ObjectMeta: metav1.ObjectMeta{Name: "accounts.nim.opendatahub.io"},
-		Spec: apiextensionsv1.CustomResourceDefinitionSpec{
-			Group: "nim.opendatahub.io",
-			Versions: []apiextensionsv1.CustomResourceDefinitionVersion{{
-				Name: "v1", Served: true, Storage: true,
-				Schema: &apiextensionsv1.CustomResourceValidation{
-					OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
-						Type: "object",
-						Properties: map[string]apiextensionsv1.JSONSchemaProps{
-							"spec":   {Type: "object", XPreserveUnknownFields: &preserveUnknown},
-							"status": {Type: "object", XPreserveUnknownFields: &preserveUnknown},
-						},
-					},
-				},
-			}},
-			Scope: apiextensionsv1.NamespaceScoped,
-			Names: apiextensionsv1.CustomResourceDefinitionNames{
-				Plural: "accounts", Singular: "account",
-				Kind: "Account", ListKind: "AccountList",
-			},
-		},
+// createGatewayCRD creates a minimal Gateway API Gateway CRD for the native xKS
+// gateway discovery route. *.k8s.io groups need the API approval annotation;
+// the upstream CRDs carry the same one.
+func createGatewayCRD() *apiextensionsv1.CustomResourceDefinition {
+	crd := createOperatorMetadataCRD("gateway.networking.k8s.io", "v1", "gateways", "Gateway", apiextensionsv1.NamespaceScoped)
+	crd.Annotations = map[string]string{
+		"api-approved.kubernetes.io": "https://github.com/kubernetes-sigs/gateway-api/pull/2466",
 	}
+	return crd
 }

@@ -629,7 +629,7 @@ const EvaluationsTable: React.FC<EvaluationsTableProps> = ({
                 modifier="nowrap"
                 info={{
                   popover:
-                    'The primary metric score for this evaluation run. For collections, this is the weighted average of all benchmark scores.',
+                    'Percentage scores are shown when available. Otherwise, this shows benchmark thresholds met out of the total configured for the run.',
                 }}
               >
                 Result

@@ -17,8 +17,8 @@ import {
 import { MultiSelection, SelectionOptions } from '@odh-dashboard/ui-core/components/MultiSelection';
 import FieldGroupHelpLabelIcon from '@odh-dashboard/ui-core/components/FieldGroupHelpLabelIcon';
 import { ProjectSectionType } from '@odh-dashboard/model-serving/shared/wizard-fields';
-import type { GatewayOption } from '@odh-dashboard/model-serving/shared/api/gatewayDiscovery';
-import { useGetGatewayOptions } from '@odh-dashboard/model-serving/shared/hooks/useGatewayOptions';
+import { useGetGatewayOptions } from './useGatewayOptions';
+import type { GatewayOption } from '../../api/gatewayDiscovery';
 import { isLLMInferenceServiceActive } from '../../formUtils';
 import { LLMD_GATEWAY_FIELD_ID } from '../../const';
 

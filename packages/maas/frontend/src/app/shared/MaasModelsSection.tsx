@@ -3,7 +3,6 @@ import {
   Bullseye,
   Button,
   Content,
-  Divider,
   Dropdown,
   DropdownItem,
   DropdownList,
@@ -28,10 +27,12 @@ import { PhaseResourceType } from '~/app/utilities/phaseLabelUtils';
 
 type ModelColumnKey = 'name' | 'project' | 'status' | 'tokenLimits';
 
+const DEFAULT_TOKEN_LIMITS_LABEL = 'Token limits';
+
 const COLUMNS: { key: ModelColumnKey; label: string; width?: ThProps['width'] }[] = [
   { key: 'name', label: 'Name', width: 30 },
   { key: 'project', label: 'Project', width: 20 },
-  { key: 'tokenLimits', label: 'Token limits', width: 20 },
+  { key: 'tokenLimits', label: DEFAULT_TOKEN_LIMITS_LABEL, width: 20 },
   { key: 'status', label: 'Status', width: 15 }, //model status
 ];
 
@@ -42,6 +43,7 @@ export type MaasModelsSectionProps = {
   titleHeadingLevel?: React.ComponentProps<typeof Title>['headingLevel'];
   titleSize?: React.ComponentProps<typeof Title>['size'];
   editable?: boolean;
+  tokenLimitsLabel?: string;
   onAddModels?: () => void;
   onEditLimits?: (index: number) => void;
   onRemoveModel?: (index: number) => void;
@@ -63,6 +65,7 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
   titleHeadingLevel = 'h2',
   titleSize = 'xl',
   editable = false,
+  tokenLimitsLabel = editable ? 'Token rate limit' : DEFAULT_TOKEN_LIMITS_LABEL,
   onAddModels,
   onEditLimits,
   onRemoveModel,
@@ -85,7 +88,7 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
         <Tr>
           {visibleColumns.map((col) => (
             <Th key={col.key} width={col.width}>
-              {col.label}
+              {col.key === 'tokenLimits' ? tokenLimitsLabel : col.label}
             </Th>
           ))}
           {editable && <Th screenReaderText="Actions" />}
@@ -93,6 +96,15 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
       </Thead>
       <Tbody>
         {modelRefSummaries.map((modelRef, index) => {
+          const modelName = modelRef.displayName ?? modelRef.name;
+          const editLimits = () => {
+            setOpenKebabIndex(null);
+            onEditLimits?.(index);
+          };
+          const removeModel = () => {
+            setOpenKebabIndex(null);
+            onRemoveModel?.(index);
+          };
           const tokenLimitsLines = formatTokenLimits(
             modelRefsWithRateLimits,
             modelRef.namespace,
@@ -109,7 +121,7 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
             name: (
               <Td key="name" dataLabel="Name">
                 <TableRowTitleDescription
-                  title={<strong>{modelRef.displayName ?? modelRef.name}</strong>}
+                  title={<strong>{modelName}</strong>}
                   subtitle={<code>{modelRef.name}</code>}
                   description={modelRef.description}
                   truncateDescriptionLines={2}
@@ -126,7 +138,7 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
                 <PhaseLabel
                   phase={modelRef.phase}
                   resourceType={PhaseResourceType.MODEL}
-                  resourceName={modelRef.displayName ?? modelRef.name}
+                  resourceName={modelName}
                   reason={modelRef.reason}
                   statusMessage={modelRef.statusMessage}
                   status={modelRef.status}
@@ -137,10 +149,15 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
               </Td>
             ),
             tokenLimits: (
-              <Td key="tokenLimits" dataLabel="Token limits">
+              <Td key="tokenLimits" dataLabel={tokenLimitsLabel}>
                 {editable && onEditLimits ? (
                   tokenLimitsLines.length > 0 ? (
-                    <Button variant="link" isInline onClick={() => onEditLimits(index)}>
+                    <Button
+                      variant="link"
+                      isInline
+                      onClick={editLimits}
+                      data-testid={`edit-token-limits-${index}`}
+                    >
                       {tokenLimitsDisplay}
                     </Button>
                   ) : (
@@ -150,7 +167,7 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
                           variant="link"
                           isInline
                           icon={<PlusCircleIcon />}
-                          onClick={() => onEditLimits(index)}
+                          onClick={editLimits}
                           data-testid={`add-token-limit-${index}`}
                         >
                           Add token limit
@@ -163,7 +180,7 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
                               variant="error"
                               data-testid={`token-limit-required-error-${index}`}
                             >
-                              At least one token limit is required
+                              Choose Unlimited or configure a token limit.
                             </HelperTextItem>
                           </HelperText>
                         </FormHelperText>
@@ -185,13 +202,16 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
                   <Dropdown
                     isOpen={openKebabIndex === index}
                     onOpenChange={(open) => setOpenKebabIndex(open ? index : null)}
+                    shouldFocusToggleOnSelect
                     toggle={(toggleRef) => (
                       <MenuToggle
                         ref={toggleRef}
                         variant="plain"
+                        size={onEditLimits ? 'sm' : 'default'}
                         onClick={() => setOpenKebabIndex(openKebabIndex === index ? null : index)}
                         isExpanded={openKebabIndex === index}
                         aria-label={`Actions for ${modelRef.name}`}
+                        data-testid={`model-actions-${index}`}
                       >
                         <EllipsisVIcon />
                       </MenuToggle>
@@ -200,27 +220,13 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
                   >
                     <DropdownList>
                       {onEditLimits && (
-                        <DropdownItem
-                          key="edit-token-limits"
-                          onClick={() => {
-                            onEditLimits(index);
-                            setOpenKebabIndex(null);
-                          }}
-                        >
-                          Edit token limits
+                        <DropdownItem onClick={editLimits}>Manage token rate limit</DropdownItem>
+                      )}
+                      {onRemoveModel && (
+                        <DropdownItem isDanger={!onEditLimits} onClick={removeModel}>
+                          {onEditLimits ? 'Remove model' : 'Remove'}
                         </DropdownItem>
                       )}
-                      {onRemoveModel && <Divider component="li" />}
-                      <DropdownItem
-                        key="remove"
-                        isDanger
-                        onClick={() => {
-                          onRemoveModel?.(index);
-                          setOpenKebabIndex(null);
-                        }}
-                      >
-                        Remove
-                      </DropdownItem>
                     </DropdownList>
                   </Dropdown>
                 </Td>
@@ -239,8 +245,8 @@ const MaasModelsSection: React.FC<MaasModelsSectionProps> = ({
           <StackItem>
             {helperText ?? (
               <Content>
-                Select models to make available to members of this {resourceType}, then set token
-                limits for each one.
+                Select models to make available to members of this {resourceType}. Token limits are
+                unlimited by default.
               </Content>
             )}
           </StackItem>

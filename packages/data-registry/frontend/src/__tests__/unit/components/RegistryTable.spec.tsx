@@ -4,6 +4,11 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import RegistryTable from '~/app/components/RegistryTable';
+import {
+  CHECKING_ACCESS_MESSAGE,
+  grantedRegistryAccess,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 import { RegistryAsset } from '~/app/hooks/useAssets';
 import { mockAssetResponse } from '~/__mocks__/mockAssetResponse';
 import { mockRhaiConnection } from '~/__mocks__/mockConnection';
@@ -16,6 +21,7 @@ const mockTrackEvent = jest.fn();
 const mockAssets: RegistryAsset[] = [
   {
     name: 'claims-data',
+    resourceName: 'claims-data',
     description: 'Claims processing data',
     format: 'parquet',
     assetType: 'table',
@@ -31,6 +37,7 @@ const mockAssets: RegistryAsset[] = [
   },
   {
     name: 'raw-documents',
+    resourceName: 'raw-documents',
     description: 'PDF documents',
     format: 'documents',
     assetType: 'volume',
@@ -65,6 +72,7 @@ const renderTable = (props?: Partial<RegistryTableProps>) => {
     onManageLabels: jest.fn(),
     onRegisterData: jest.fn(),
     onRetry: jest.fn(),
+    access: grantedRegistryAccess(),
   };
   const renderView = (nextProps: Partial<RegistryTableProps>) => (
     <MemoryRouter>
@@ -89,6 +97,18 @@ describe('RegistryTable', () => {
     renderTable();
     expect(screen.getByText('claims-data')).toBeTruthy();
     expect(screen.getByText('raw-documents')).toBeTruthy();
+  });
+
+  it('should display the display name while linking with the resource name', () => {
+    renderTable({
+      assets: [{ ...mockAssets[0], name: 'Claims data', resourceName: 'claims-data' }],
+    });
+
+    expect(screen.queryByText('claims-data')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Claims data' })).toHaveAttribute(
+      'href',
+      '/ai-hub/data/browse/assets/table/test-project/analytics/claims-data',
+    );
   });
 
   it('should render format badges', () => {
@@ -412,17 +432,77 @@ describe('RegistryTable', () => {
     expect(screen.getByTestId('registry-kebab')).toBeTruthy();
   });
 
-  it('should disable per-asset edit and delete actions without write access', () => {
-    renderTable({ hasWriteAccess: false });
+  it('should explain unavailable edit and delete actions for a viewer', async () => {
+    const user = userEvent.setup();
+    const viewer: RegistryAccess = {
+      create: false,
+      patch: false,
+      delete: false,
+      loaded: true,
+      refresh: jest.fn(),
+    };
+    const onRegisterData = jest.fn();
+    renderTable({ access: viewer, assets: [], onRegisterData });
 
-    fireEvent.click(screen.getByTestId('asset-actions-table-analytics-claims-data'));
+    const registerButton = screen.getByTestId('empty-register-data-button');
+    expect(registerButton).toHaveAttribute('aria-disabled', 'true');
+    registerButton.focus();
+    expect(
+      await screen.findByText('To register this data asset, contact your administrator.'),
+    ).toBeInTheDocument();
+    await user.click(registerButton);
+    expect(onRegisterData).not.toHaveBeenCalled();
+  });
 
-    expect(screen.getByTestId('asset-edit-table-analytics-claims-data')).toHaveClass(
-      'pf-m-disabled',
-    );
-    expect(screen.getByTestId('asset-delete-table-analytics-claims-data')).toHaveClass(
-      'pf-m-disabled',
-    );
+  it('shows a checking message until the permission lookup finishes', async () => {
+    renderTable({
+      assets: [],
+      access: {
+        create: false,
+        patch: false,
+        delete: false,
+        loaded: false,
+        refresh: jest.fn(),
+      },
+    });
+
+    screen.getByTestId('empty-register-data-button').focus();
+    expect(await screen.findByText(CHECKING_ACCESS_MESSAGE)).toBeInTheDocument();
+  });
+
+  it('should gate browse actions independently for mixed permissions', async () => {
+    const user = userEvent.setup();
+    renderTable({
+      access: {
+        create: false,
+        patch: true,
+        delete: false,
+        loaded: true,
+        refresh: jest.fn(),
+      },
+    });
+
+    expect(screen.getByTestId('register-data-button')).toHaveAttribute('aria-disabled', 'true');
+    await user.click(screen.getByTestId('registry-kebab'));
+    expect(
+      within(screen.getByTestId('manage-collections-action')).getByRole('menuitem'),
+    ).toHaveAttribute('aria-disabled', 'true');
+    expect(
+      within(screen.getByTestId('manage-labels-action')).getByRole('menuitem'),
+    ).toHaveAttribute('aria-disabled', 'true');
+
+    await user.click(screen.getByTestId('asset-actions-table-analytics-claims-data'));
+    expect(
+      within(screen.getByTestId('asset-edit-table-analytics-claims-data')).getByRole('menuitem'),
+    ).not.toHaveAttribute('aria-disabled', 'true');
+    const deleteAction = within(
+      screen.getByTestId('asset-delete-table-analytics-claims-data'),
+    ).getByRole('menuitem');
+    expect(deleteAction).toHaveAttribute('aria-disabled', 'true');
+    await user.hover(deleteAction);
+    expect(
+      await screen.findByText('To delete this data asset, contact your administrator.'),
+    ).toBeInTheDocument();
   });
 
   it('styles the per-asset delete action as dangerous', () => {

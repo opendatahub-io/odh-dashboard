@@ -60,7 +60,7 @@ describe('ConnectionTypeDetails', () => {
     mockCreateConnectionWizard.mockImplementation(({ isOpen, onClose, onCreate }) =>
       isOpen ? (
         <div data-testid="mock-create-connection-wizard">
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={() => onClose('cancelled')}>
             Close mocked wizard
           </button>
           <button type="button" onClick={() => void onCreate?.(createRequest, 'new-project')}>
@@ -155,6 +155,31 @@ describe('ConnectionTypeDetails', () => {
     expect(screen.queryByTestId('mock-create-connection-wizard')).toBeNull();
   });
 
+  it('should disable creating a connection when connection types cannot be read', async () => {
+    const user = userEvent.setup();
+    mockUseConnectionType.mockReturnValue([mockConnectionType(), true, undefined]);
+    mockUseConnectionAccess.mockImplementation(
+      (_namespace: string, verb: string, resource = 'data-connections') => ({
+        isAllowed: verb === 'create' && resource === 'data-connections',
+        loaded: true,
+      }),
+    );
+
+    renderDetails();
+    const button = screen.getByTestId('connection-type-details-create-connection');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+
+    await user.hover(button);
+    expect(
+      screen.getByText(
+        'This action requires the get permission on data-connection-types. To request permission, contact your administrator.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(button);
+    expect(screen.queryByTestId('mock-create-connection-wizard')).toBeNull();
+  });
+
   it('should preserve the query string in the breadcrumb link', () => {
     mockUseConnectionType.mockReturnValue([mockConnectionType(), true, undefined]);
 
@@ -173,7 +198,7 @@ describe('ConnectionTypeDetails', () => {
   });
 
   it('should render the loading state', () => {
-    mockUseConnectionType.mockReturnValue([undefined, false, undefined]);
+    mockUseConnectionType.mockReturnValue([null, false, undefined]);
 
     renderDetails();
 
@@ -184,7 +209,7 @@ describe('ConnectionTypeDetails', () => {
   });
 
   it('should render the load error', () => {
-    mockUseConnectionType.mockReturnValue([undefined, false, new Error('request failed')]);
+    mockUseConnectionType.mockReturnValue([null, false, new Error('request failed')]);
 
     renderDetails();
 
@@ -195,7 +220,7 @@ describe('ConnectionTypeDetails', () => {
   });
 
   it('should render the not-found state for an empty successful response', () => {
-    mockUseConnectionType.mockReturnValue([undefined, true, undefined]);
+    mockUseConnectionType.mockReturnValue([null, true, undefined]);
 
     renderDetails('/connection-types/missing?project=test-project');
 

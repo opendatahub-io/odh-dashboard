@@ -68,13 +68,13 @@ import {
 } from '@odh-dashboard/k8s-core/kueue/messageUtils';
 import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import { getKueueStatusInfo } from '@odh-dashboard/ui-core/kueue/statusInfo';
+import { QueueNameText, QueuePositionText } from '@odh-dashboard/ui-core/kueue/KueueSubtitleText';
 import { useKueueConfiguration } from '#~/concepts/hardwareProfiles/kueueUtils';
 import { getClusterQueueNameFromLocalQueues } from '#~/pages/hardwareProfiles/utils';
 import { ProjectDetailsContext } from '#~/pages/projects/ProjectDetailsContext';
 import { useNotebookProgress, getNotebookDisplayName } from '#~/utilities/notebookControllerUtils';
 import { EventKind, NotebookKind } from '#~/k8sTypes';
 import { EventStatus, NotebookStatus } from '#~/types';
-import { QueueNameText, QueuePositionText } from '#~/concepts/kueue/KueueSubtitleText';
 import EventLog from '#~/concepts/k8s/EventLog/EventLog';
 import { fireMiscTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUtils';
 import {
@@ -258,7 +258,7 @@ const StartNotebookModal: React.FC<StartNotebookModalProps> = ({
     localQueueName ?? undefined,
     notebook != null ? notebook.metadata.name : undefined,
   );
-  const quotaSource = clusterQueue?.spec.cohortName ?? '-';
+  const quotaSource = clusterQueue?.spec.cohortName;
   const consumedResources = clusterQueue
     ? getAllConsumedResources(clusterQueue, assignedFlavorName)
     : [];
@@ -472,18 +472,20 @@ const StartNotebookModal: React.FC<StartNotebookModalProps> = ({
                 Quotas and consumption
               </Title>
             </StackItem>
-            <StackItem>
-              <DescriptionList isHorizontal horizontalTermWidthModifier={{ default: '10ch' }}>
-                <DescriptionListGroup>
-                  <DescriptionListTerm style={{ fontWeight: 'normal' }}>
-                    Quota source:
-                  </DescriptionListTerm>
-                  <DescriptionListDescription data-testid="quota-source-value">
-                    {hasClusterQueueError ? '-' : quotaSource}
-                  </DescriptionListDescription>
-                </DescriptionListGroup>
-              </DescriptionList>
-            </StackItem>
+            {!hasClusterQueueError && quotaSource && (
+              <StackItem>
+                <DescriptionList isHorizontal horizontalTermWidthModifier={{ default: '10ch' }}>
+                  <DescriptionListGroup>
+                    <DescriptionListTerm style={{ fontWeight: 'normal' }}>
+                      Quota source:
+                    </DescriptionListTerm>
+                    <DescriptionListDescription data-testid="quota-source-value">
+                      {quotaSource}
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                </DescriptionList>
+              </StackItem>
+            )}
             {hasClusterQueueError ? (
               <StackItem>
                 <Content>Unable to load consumption data.</Content>
@@ -679,6 +681,7 @@ const StartNotebookModal: React.FC<StartNotebookModalProps> = ({
             </FlexItem>
             <FlexItem>
               <NotebookStatusLabel
+                variant="filled"
                 isCompact
                 isStarting={isStarting && !isRunning}
                 isStopping={isStopping}

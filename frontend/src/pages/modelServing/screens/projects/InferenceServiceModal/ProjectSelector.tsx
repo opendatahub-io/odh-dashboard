@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert, FormGroup, MenuItem, Stack, StackItem, Truncate } from '@patternfly/react-core';
 import { Link } from 'react-router-dom';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
-import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
+import { getDisplayNameFromK8sResource, matchesNameOrDisplayName } from '@odh-dashboard/k8s-core';
 import SearchSelector from '@odh-dashboard/ui-core/components/searchSelector/SearchSelector';
 import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
 import { ProjectSectionID } from '#~/pages/projects/screens/detail/types';
@@ -22,8 +22,11 @@ const ProjectSelector: React.FC<ProjectSelectorProps> = ({
   const [searchText, setSearchText] = React.useState('');
   const bySearchText = React.useCallback(
     (project: ProjectKind) =>
-      !searchText ||
-      getDisplayNameFromK8sResource(project).toLowerCase().includes(searchText.toLowerCase()),
+      matchesNameOrDisplayName(
+        searchText,
+        project.metadata.name,
+        getDisplayNameFromK8sResource(project),
+      ),
     [searchText],
   );
 

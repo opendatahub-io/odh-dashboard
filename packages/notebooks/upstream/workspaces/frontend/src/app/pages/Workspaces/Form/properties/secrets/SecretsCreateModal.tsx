@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@patternfly/react-core/dist/esm/components/Button';
 import { Form, FormGroup } from '@patternfly/react-core/dist/esm/components/Form';
 import { TextInput } from '@patternfly/react-core/dist/esm/components/TextInput';
@@ -9,7 +9,6 @@ import {
   ModalVariant,
   ModalHeader,
   ModalBody,
-  ModalFooter,
 } from '@patternfly/react-core/dist/esm/components/Modal';
 import { Alert, AlertVariant } from '@patternfly/react-core/dist/esm/components/Alert';
 import { Select } from '@patternfly/react-core/dist/esm/components/Select';
@@ -17,10 +16,11 @@ import { MenuToggle } from '@patternfly/react-core/dist/esm/components/MenuToggl
 import { HelperText } from '@patternfly/react-core/dist/esm/components/HelperText';
 import { useThemeContext } from 'mod-arch-kubeflow';
 import { useNotebookAPI } from '~/app/hooks/useNotebookAPI';
-import { SecretsSecretListItem, V1SecretType } from '~/generated/data-contracts';
+import { SecretsSecretData, SecretsSecretListItem, V1SecretType } from '~/generated/data-contracts';
 import ThemeAwareFormGroupWrapper from '~/shared/components/ThemeAwareFormGroupWrapper';
+import { ModalErrorFooter } from '~/shared/components/ModalErrorFooter';
 import useSecret, { SecretKeyValuePair } from '~/app/hooks/useSecret';
-import { EditableRowsTable } from '~/app/pages/WorkspaceKinds/Form/EditableRowsTable';
+import { SecretsDataTable } from '~/app/pages/Workspaces/Form/properties/secrets/SecretsDataTable';
 
 interface SecretsCreateModalProps {
   isOpen: boolean;
@@ -33,7 +33,16 @@ interface SecretsCreateModalProps {
   onSecretUpdated?: (secretName: string) => void;
 }
 
-const EMPTY_KEY_VALUE_PAIR: SecretKeyValuePair = { key: '', value: '' };
+const EMPTY_KEY_VALUE_PAIR: SecretKeyValuePair = { key: '', kind: 'new', value: '' };
+
+const encodeSecretText = (text: string): string => {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return btoa(binary);
+};
 
 // DNS-1123 subdomain regex - lowercase alphanumeric, hyphens, dots
 // Must start and end with alphanumeric, max 253 chars
@@ -58,7 +67,9 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
   const [secretName, setSecretName] = useState('');
   const [keyValuePairs, setKeyValuePairs] = useState<SecretKeyValuePair[]>([EMPTY_KEY_VALUE_PAIR]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Only errors returned by the API live in state; validation errors are derived from the form values below
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [immutable, setImmutable] = useState(false);
 
   const [secretDetails, isSecretLoaded, secretLoadError] = useSecret({
@@ -76,22 +87,19 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
 
   // Sync fetched secret data to form state
   useEffect(() => {
-    if (isSecretLoaded) {
-      if (secretDetails.keyValuePairs.length > 0) {
-        setKeyValuePairs(secretDetails.keyValuePairs);
-      }
-      if (isEditMode) {
-        setImmutable(secretDetails.immutable);
-      }
+    if (isOpen && isEditMode && isSecretLoaded) {
+      setKeyValuePairs(secretDetails.keyValuePairs);
+      setImmutable(secretDetails.immutable);
     }
-  }, [isSecretLoaded, secretDetails, isEditMode]);
+  }, [isOpen, isSecretLoaded, secretDetails, isEditMode]);
 
-  // Set error from secret fetch
-  useEffect(() => {
-    if (secretLoadError) {
-      setError('Failed to load secret contents');
-    }
-  }, [secretLoadError]);
+  const isEditBlocked =
+    isEditMode &&
+    (!isSecretLoaded || !!secretLoadError || secretDetails.immutable || !secretToEdit.canUpdate);
+  const isFormDisabled = isSubmitting || isEditBlocked;
+  const secretType = isEditMode ? secretDetails.type : V1SecretType.SecretTypeOpaque;
+
+  const loadError = secretLoadError ? 'Failed to load secret contents' : null;
 
   const validateSecretName = useCallback(
     (name: string): string | null => {
@@ -139,9 +147,6 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
       if (keyError) {
         return `${keyError} (pair ${i + 1})`;
       }
-      if (!pair.value) {
-        return `Value is required (pair ${i + 1})`;
-      }
       if (seenKeys.has(pair.key)) {
         return 'Duplicate keys are not allowed';
       }
@@ -151,30 +156,39 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
     return null;
   }, [secretName, keyValuePairs, validateSecretName, validateKey]);
 
+  // Recomputed from the current values, so it clears as soon as the input becomes valid
+  const validationError = useMemo(() => validateForm(), [validateForm]);
+
+  // A load failure blocks the whole form, so it takes priority; validation errors are only shown
+  // after the first submit attempt and then follow the current values
+  const error = loadError ?? submitError ?? (hasAttemptedSubmit ? validationError : null);
+
   const resetForm = useCallback(() => {
     setSecretName('');
     setKeyValuePairs([EMPTY_KEY_VALUE_PAIR]);
     setImmutable(false);
-    setError(null);
+    setSubmitError(null);
+    setHasAttemptedSubmit(false);
   }, []);
 
   const buildContentsPayload = useCallback(() => {
-    const contents: Record<string, { base64?: string }> = {};
-    keyValuePairs.forEach((pair) => {
-      contents[pair.key] = { base64: btoa(pair.value) };
-    });
+    const contents: SecretsSecretData = Object.fromEntries(
+      keyValuePairs.map((pair) => [
+        pair.key,
+        pair.kind === 'unchanged' ? {} : { base64: encodeSecretText(pair.value) },
+      ]),
+    );
     return contents;
   }, [keyValuePairs]);
 
   const handleSubmit = useCallback(async () => {
-    const validationError = validateForm();
-    if (validationError) {
-      setError(validationError);
+    setHasAttemptedSubmit(true);
+    if (validationError || isFormDisabled) {
       return;
     }
 
     setIsSubmitting(true);
-    setError(null);
+    setSubmitError(null);
 
     try {
       const contents = buildContentsPayload();
@@ -183,7 +197,7 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
       if (isEditMode) {
         await api.secrets.updateSecret(namespace, secretName, {
           data: {
-            type: V1SecretType.SecretTypeOpaque,
+            type: secretType,
             immutable,
             contents,
           },
@@ -206,14 +220,16 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
       }
     } catch (err) {
       const action = isEditMode ? 'update' : 'create';
-      setError(
+      setSubmitError(
         err instanceof Error ? err.message : `Failed to ${action} secret. Please try again.`,
       );
     } finally {
       setIsSubmitting(false);
     }
   }, [
-    validateForm,
+    validationError,
+    isFormDisabled,
+    secretType,
     buildContentsPayload,
     secretName,
     isEditMode,
@@ -246,11 +262,6 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
     >
       <ModalHeader title={modalTitle} labelId="create-secret-modal-title" />
       <ModalBody>
-        {error && (
-          <Alert variant={AlertVariant.danger} isInline title="Error" data-testid="error-alert">
-            {error}
-          </Alert>
-        )}
         {isEditMode && !isSecretLoaded && !secretLoadError && (
           <Alert variant={AlertVariant.info} isInline title="Loading">
             Loading secret data...
@@ -275,7 +286,10 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
               data-testid="secret-name-input"
               isRequired
               value={secretName}
-              onChange={(_event, value) => setSecretName(value)}
+              onChange={(_event, value) => {
+                setSecretName(value);
+                setSubmitError(null);
+              }}
               aria-label="Secret name"
               isDisabled={isEditMode}
             />
@@ -310,13 +324,16 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
                 </div>
               }
               isChecked={immutable}
-              onChange={(_event, checked) => setImmutable(checked)}
-              isDisabled={isEditMode && secretDetails.immutable}
+              onChange={(_event, checked) => {
+                setImmutable(checked);
+                setSubmitError(null);
+              }}
+              isDisabled={isFormDisabled}
             />
           </FormGroup>
           <ThemeAwareFormGroupWrapper label="Secret type" isRequired fieldId="secret-type">
             <Select
-              selected="Opaque"
+              selected={secretType}
               toggle={(toggleRef) => (
                 <MenuToggle
                   isFullWidth
@@ -335,36 +352,29 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
                   isDisabled
                   data-testid="secret-type-select"
                 >
-                  Opaque
+                  {secretType}
                 </MenuToggle>
               )}
             />
           </ThemeAwareFormGroupWrapper>
-          <EditableRowsTable
+          <SecretsDataTable
             rows={keyValuePairs}
-            setRows={setKeyValuePairs}
-            title="Secret data"
-            description="Key/value pairs stored in the secret."
-            buttonLabel="key-value pair"
-            valueInputType="password"
-            addButtonTestId="another-key-value-pair-button"
-            isExpanded
-            minRows={1}
+            setRows={(rows) => {
+              setKeyValuePairs(rows);
+              setSubmitError(null);
+            }}
+            isDisabled={isFormDisabled}
+            isEditMode={isEditMode}
           />
         </Form>
       </ModalBody>
-      <ModalFooter>
+      <ModalErrorFooter error={error} errorTestId="error-alert">
         <Button
           key="submit"
           variant="primary"
           onClick={handleSubmit}
           isLoading={isSubmitting}
-          isDisabled={
-            isSubmitting ||
-            (isEditMode && !isSecretLoaded) ||
-            (isEditMode && secretDetails.immutable) ||
-            (isEditMode && !secretToEdit.canUpdate)
-          }
+          isDisabled={isFormDisabled}
           data-testid="secret-modal-submit-button"
         >
           {submitButtonText}
@@ -378,7 +388,7 @@ export const SecretsCreateModal: React.FC<SecretsCreateModalProps> = ({
         >
           Cancel
         </Button>
-      </ModalFooter>
+      </ModalErrorFooter>
     </Modal>
   );
 };

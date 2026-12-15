@@ -1,10 +1,11 @@
 /* eslint-disable camelcase -- test data matches API response field names */
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import { AutoXApiProvider } from '@odh-dashboard/autox-core/ui/context';
 import { BFF_API_VERSION, URL_PREFIX } from '~/app/utilities/const';
 import { useS3GetFileSchemaQuery } from '~/app/hooks/useS3GetFileSchemaQuery';
+import { useS3GetFileRowCountQuery } from '~/app/hooks/useS3GetFileRowCountQuery';
 import { useModelEvaluationArtifactsQuery } from '~/app/hooks/useModelEvaluationArtifactsQuery';
 
 const getS3JsonQueryKey = (
@@ -53,13 +54,709 @@ const createWrapper = () => {
 };
 
 afterEach(async () => {
+  onlineManager.setOnline(true);
   await Promise.all([...queryClients].map((queryClient) => queryClient.cancelQueries()));
   queryClients.forEach((queryClient) => queryClient.clear());
   queryClients.clear();
   (global.fetch as jest.Mock).mockReset();
 });
 
+describe('useS3GetFileRowCountQuery', () => {
+  it('should distinguish schema revisions with the same update timestamp', async () => {
+    const { Wrapper, queryClient } = createWrapper();
+    const key = ['files', 'ns', 'secret', 'bucket', 'data.csv'];
+    const original = {
+      columns: [{ name: 'original', type: 'string', task_type: 'binary' }],
+      sampleRows: [],
+      sampleSize: 0,
+      parseWarnings: 0,
+    };
+    queryClient.setQueryData(key, original, { updatedAt: 100 });
+    jest.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => null },
+      blob: async () => new Blob([JSON.stringify({ data: { row_count: 144 } })]),
+    } as unknown as Response);
+    const { result } = renderHook(
+      () => ({
+        schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+        count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv'),
+      }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(result.current.count.data?.rowCount).toBe(144));
+    const countedRevision = result.current.count.data?.schemaRevision;
+    expect(countedRevision).toBe(result.current.schema.schemaRevision);
+    act(() => {
+      queryClient.setQueryData(
+        key,
+        {
+          ...original,
+          columns: [{ name: 'replacement', type: 'string', task_type: 'binary' }],
+        },
+        { updatedAt: 100 },
+      );
+    });
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('replacement'));
+    expect(result.current.schema.dataUpdatedAt).toBe(100);
+    expect(result.current.schema.schemaRevision).toBeGreaterThan(countedRevision ?? 0);
+    expect(result.current.count.data?.schemaRevision).toBe(countedRevision);
+  });
+  it.each([false, true])(
+    'should refresh a fresh standalone count and schema on reactivation (offline: %s)',
+    async (offline) => {
+      let version = 'original';
+      let rowCount = 144;
+      jest.mocked(global.fetch).mockImplementation(async (url) => {
+        const counting = typeof url === 'string' && url.includes('view=row-count');
+        const data = counting
+          ? { row_count: rowCount, etag: version }
+          : { columns: [{ name: version, type: 'string', task_type: 'binary' }], etag: version };
+        return {
+          ok: true,
+          headers: { get: () => null },
+          blob: async () => new Blob([JSON.stringify({ data })]),
+        } as unknown as Response;
+      });
+      const { Wrapper, queryClient } = createWrapper();
+      queryClient.setDefaultOptions({ queries: { retry: false, staleTime: 30000 } });
+      const { result, rerender } = renderHook(
+        ({ automatic }) => ({
+          schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+          count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv', automatic),
+        }),
+        { initialProps: { automatic: true }, wrapper: Wrapper },
+      );
+      await waitFor(() => expect(result.current.count.data?.rowCount).toBe(144));
+      expect(result.current.schema.sample?.etag).toBe('original');
+      expect(result.current.count.data?.etag).toBe('original');
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      rerender({ automatic: false });
+      version = 'replacement';
+      rowCount = 250;
+      if (offline) {
+        onlineManager.setOnline(false);
+      }
+      rerender({ automatic: true });
+      // Cached matching ETags must not be presented as a completed verification.
+      expect(result.current.count.isFetching || result.current.count.isPaused).toBe(true);
+      if (offline) {
+        expect(result.current.count.isPaused).toBe(true);
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        await act(async () => onlineManager.setOnline(true));
+      }
+      await waitFor(() => expect(result.current.count.data?.rowCount).toBe(250));
+      expect(result.current.schema.data[0]?.name).toBe('replacement');
+      expect(result.current.schema.sample?.etag).toBe('replacement');
+      expect(result.current.count.data?.etag).toBe('replacement');
+      expect(result.current.count.data?.schemaRevision).toBe(result.current.schema.schemaRevision);
+      expect(global.fetch).toHaveBeenCalledTimes(4);
+    },
+  );
+
+  it('should await a required schema refresh that pauses after counting is activated', async () => {
+    jest.mocked(global.fetch).mockImplementation(
+      async (url) =>
+        ({
+          ok: true,
+          headers: { get: () => null },
+          blob: async () =>
+            new Blob([
+              JSON.stringify({
+                data:
+                  typeof url === 'string' && url.includes('view=row-count')
+                    ? { row_count: 144 }
+                    : { columns: [{ name: 'value', type: 'string', task_type: 'binary' }] },
+              }),
+            ]),
+        }) as unknown as Response,
+    );
+    const { Wrapper, queryClient } = createWrapper();
+    const { result, rerender } = renderHook(
+      ({ automatic }) => ({
+        schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+        count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv', automatic),
+      }),
+      { initialProps: { automatic: false }, wrapper: Wrapper },
+    );
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('value'));
+    const schemaQuery = queryClient
+      .getQueryCache()
+      .find({ queryKey: ['files', 'ns', 'secret', 'bucket', 'data.csv'], exact: true });
+    if (!schemaQuery) {
+      throw new Error('Expected the selected schema query');
+    }
+    const fetchSchema = schemaQuery.fetch.bind(schemaQuery);
+    jest.spyOn(schemaQuery, 'fetch').mockImplementationOnce((options, fetchOptions) => {
+      onlineManager.setOnline(false);
+      return fetchSchema(options, fetchOptions);
+    });
+    rerender({ automatic: true });
+    await waitFor(() => expect(result.current.schema.isPaused).toBe(true));
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(result.current.count.data).toBeUndefined();
+    await act(async () => {
+      onlineManager.setOnline(true);
+    });
+    await waitFor(() => expect(result.current.count.data?.rowCount).toBe(144));
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
+  it('should not count after a required schema refresh fails and should retry the schema', async () => {
+    let schemaFails = false;
+    jest.mocked(global.fetch).mockImplementation(async (url) => {
+      if (typeof url === 'string' && url.includes('view=schema') && schemaFails) {
+        throw new Error('Schema offline');
+      }
+      return {
+        ok: true,
+        headers: { get: () => null },
+        blob: async () =>
+          new Blob([
+            JSON.stringify({
+              data:
+                typeof url === 'string' && url.includes('view=row-count')
+                  ? { row_count: 144 }
+                  : { columns: [{ name: 'value', type: 'string', task_type: 'binary' }] },
+            }),
+          ]),
+      } as unknown as Response;
+    });
+    const { result, rerender } = renderHook(
+      ({ automatic }) => ({
+        schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+        count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv', automatic),
+      }),
+      { initialProps: { automatic: false }, wrapper: createWrapper().Wrapper },
+    );
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('value'));
+    schemaFails = true;
+    rerender({ automatic: true });
+    await waitFor(() => expect(result.current.count.isError).toBe(true));
+    expect(global.fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining('view=row-count'),
+      expect.anything(),
+    );
+    schemaFails = false;
+    await act(async () => {
+      await result.current.count.refetch();
+    });
+    expect(result.current.count.data?.rowCount).toBe(144);
+    expect(result.current.schema.isSuccess).toBe(true);
+  });
+
+  it('should wait for connectivity before refreshing the schema and counting', async () => {
+    jest.mocked(global.fetch).mockImplementation(
+      async (url) =>
+        ({
+          ok: true,
+          headers: { get: () => null },
+          blob: async () =>
+            new Blob([
+              JSON.stringify({
+                data:
+                  typeof url === 'string' && url.includes('view=row-count')
+                    ? { row_count: 144 }
+                    : { columns: [{ name: 'value', type: 'string', task_type: 'binary' }] },
+              }),
+            ]),
+        }) as unknown as Response,
+    );
+    const { result, rerender } = renderHook(
+      ({ automatic }) => ({
+        schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+        count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv', automatic),
+      }),
+      { initialProps: { automatic: false }, wrapper: createWrapper().Wrapper },
+    );
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('value'));
+    onlineManager.setOnline(false);
+    rerender({ automatic: true });
+    await waitFor(() => expect(result.current.count.isPaused).toBe(true));
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      onlineManager.setOnline(true);
+    });
+    await waitFor(() => expect(result.current.count.data?.rowCount).toBe(144));
+    expect(result.current.schema.isSuccess).toBe(true);
+  });
+
+  it.each([false, true])(
+    'should recover an object-version mismatch once (keeps changing: %s)',
+    async (keepsChanging) => {
+      let version = 1;
+      let countReads = 0;
+      jest.mocked(global.fetch).mockImplementation(async (url) => {
+        const counting = typeof url === 'string' && url.includes('view=row-count');
+        if (counting && (version === 1 || keepsChanging)) {
+          version += 1;
+        }
+        if (counting) {
+          countReads += 1;
+        }
+        return {
+          ok: true,
+          headers: { get: () => null },
+          blob: async () =>
+            new Blob([
+              JSON.stringify({
+                data: counting
+                  ? { row_count: countReads * 250, etag: `v${version}` }
+                  : {
+                      columns: [
+                        { name: `column-v${version}`, type: 'string', task_type: 'binary' },
+                      ],
+                      etag: `v${version}`,
+                    },
+              }),
+            ]),
+        } as unknown as Response;
+      });
+      const { result } = renderHook(
+        () => ({
+          schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+          count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv'),
+        }),
+        { wrapper: createWrapper().Wrapper },
+      );
+      if (keepsChanging) {
+        await waitFor(() => expect(result.current.count.isError).toBe(true));
+        expect(result.current.count.data).toBeUndefined();
+      } else {
+        await waitFor(() =>
+          expect(result.current.count.data).toMatchObject({ rowCount: 500, etag: 'v2' }),
+        );
+        expect(result.current.schema.sample?.etag).toBe('v2');
+        expect(result.current.count.data?.verification).toBe('verified');
+      }
+      expect(global.fetch).toHaveBeenCalledTimes(4);
+    },
+  );
+  it.each([
+    { sampleEtag: undefined, countEtag: undefined },
+    { sampleEtag: 'v1', countEtag: undefined },
+    { sampleEtag: undefined, countEtag: 'v1' },
+    { sampleEtag: 'v1', countEtag: 'v1' },
+  ])(
+    'should verify a count only when both object versions match: %j',
+    async ({ sampleEtag, countEtag }) => {
+      const { Wrapper, queryClient } = createWrapper();
+      queryClient.setQueryData(['files', 'ns', 'secret', 'bucket', 'data.csv'], {
+        columns: [],
+        sampleRows: [],
+        sampleSize: 0,
+        parseWarnings: 0,
+        etag: sampleEtag,
+      });
+      jest.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => null },
+        blob: async () => new Blob([JSON.stringify({ data: { row_count: 144, etag: countEtag } })]),
+      } as unknown as Response);
+      const { result } = renderHook(
+        () => useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv'),
+        { wrapper: Wrapper },
+      );
+      await waitFor(() => expect(result.current.data?.rowCount).toBe(144));
+      expect(result.current.data?.verification).toBe(
+        sampleEtag && countEtag ? 'verified' : 'unverified',
+      );
+    },
+  );
+  it('should load the total row count independently of the schema sample', async () => {
+    jest.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => null },
+      blob: async () => new Blob([JSON.stringify({ data: { row_count: 144 } })]),
+    } as unknown as Response);
+    const { result, rerender } = renderHook(
+      () => useS3GetFileRowCountQuery('test-namespace', 'test-secret', 'test-bucket', 'data.csv'),
+      { wrapper: createWrapper().Wrapper },
+    );
+
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.data?.rowCount).toBe(144));
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('view=row-count'),
+      expect.anything(),
+    );
+    rerender();
+    expect(result.current.data?.rowCount).toBe(144);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('should reuse both the schema and row count when returning to the selected file', async () => {
+    const columns = [{ name: 'value', type: 'string', task_type: 'binary' }];
+    jest.mocked(global.fetch).mockImplementation(
+      async (url) =>
+        ({
+          ok: true,
+          headers: { get: () => null },
+          blob: async () =>
+            new Blob([
+              JSON.stringify({
+                data:
+                  typeof url === 'string' && url.includes('view=row-count')
+                    ? { row_count: 144 }
+                    : { columns },
+              }),
+            ]),
+        }) as unknown as Response,
+    );
+    const { Wrapper } = createWrapper();
+    const useDataset = () => ({
+      schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+      count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv'),
+    });
+    const first = renderHook(useDataset, { wrapper: Wrapper });
+    await waitFor(() => {
+      expect(first.result.current.schema.data).toEqual(columns);
+      expect(first.result.current.count.data?.rowCount).toBe(144);
+    });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    first.unmount();
+
+    const second = renderHook(useDataset, { wrapper: Wrapper });
+    // Flush effects and queued query notifications so background requests are observable.
+    await act(() => Promise.resolve());
+    expect(second.result.current.schema.data).toEqual(columns);
+    expect(second.result.current.count.data?.rowCount).toBe(144);
+    expect(second.result.current.schema.isFetching).toBe(false);
+    expect(second.result.current.count.isFetching).toBe(false);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await second.result.current.count.refetch();
+    });
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining('view=row-count'),
+      expect.anything(),
+    );
+  });
+
+  it('should keep the counted schema snapshot distinct from a later schema-only refresh', async () => {
+    let name = 'original';
+    let rowCount = 144;
+    jest.mocked(global.fetch).mockImplementation(
+      async (url) =>
+        ({
+          ok: true,
+          headers: { get: () => null },
+          blob: async () =>
+            new Blob([
+              JSON.stringify({
+                data:
+                  typeof url === 'string' && url.includes('view=row-count')
+                    ? { row_count: rowCount }
+                    : { columns: [{ name, type: 'string', task_type: 'binary' }] },
+              }),
+            ]),
+        }) as unknown as Response,
+    );
+    const { result } = renderHook(
+      () => ({
+        schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+        count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv'),
+      }),
+      { wrapper: createWrapper().Wrapper },
+    );
+    await waitFor(() => expect(result.current.count.data?.rowCount).toBe(144));
+    const originalSnapshot = result.current.count.data;
+    expect(originalSnapshot?.schemaRevision).toBe(result.current.schema.schemaRevision);
+    name = 'replacement';
+    rowCount = 250;
+    await act(async () => {
+      await result.current.schema.refetch();
+    });
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('replacement'));
+    expect(result.current.count.data).toBe(originalSnapshot);
+    expect(result.current.count.data?.schemaRevision).not.toBe(
+      result.current.schema.schemaRevision,
+    );
+    // A schema-only refresh makes no count request, so it cannot form a refetch cycle.
+    expect(
+      jest
+        .mocked(global.fetch)
+        .mock.calls.filter(([url]) => typeof url === 'string' && url.includes('view=row-count')),
+    ).toHaveLength(1);
+    await act(async () => {
+      await result.current.count.refetch();
+    });
+    await waitFor(() => expect(result.current.count.data?.rowCount).toBe(250));
+    expect(result.current.count.data?.schemaRevision).toBe(result.current.schema.schemaRevision);
+  });
+
+  it('should refresh a cached separate-mode schema before counting the file in automatic mode', async () => {
+    let name = 'original';
+    let releaseRefresh: () => void = () => {
+      throw new Error('Refresh has not started');
+    };
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const columns = () => [{ name, type: 'string', task_type: 'binary' }];
+    jest.mocked(global.fetch).mockImplementation(async (url) => {
+      if (typeof url === 'string' && !url.includes('view=row-count') && name === 'replacement') {
+        await refreshGate;
+      }
+      return {
+        ok: true,
+        headers: { get: () => null },
+        blob: async () =>
+          new Blob([
+            JSON.stringify({
+              data:
+                typeof url === 'string' && url.includes('view=row-count')
+                  ? { row_count: 250 }
+                  : { columns: columns() },
+            }),
+          ]),
+      } as unknown as Response;
+    });
+    const { result, rerender } = renderHook(
+      ({ automatic }) => ({
+        schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+        count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv', automatic),
+      }),
+      { initialProps: { automatic: false }, wrapper: createWrapper().Wrapper },
+    );
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('original'));
+    expect(result.current.count.data).toBeUndefined();
+
+    name = 'replacement';
+    rerender({ automatic: true });
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+    expect(result.current.schema.isFetching).toBe(true);
+    expect(global.fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining('view=row-count'),
+      expect.anything(),
+    );
+    expect(result.current.count.data).toBeUndefined();
+    await act(async () => releaseRefresh());
+    await waitFor(() => expect(result.current.count.data?.rowCount).toBe(250));
+    expect(result.current.schema.data[0]?.name).toBe('replacement');
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('should supersede a pending activation when switching back to automatic mode', async () => {
+    let name = 'original';
+    let rowCount = 200;
+    let releaseRefresh!: () => void;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    let supersededBodyRead: Promise<string> | undefined;
+    jest.mocked(global.fetch).mockImplementation(async (url) => {
+      const isCount = typeof url === 'string' && url.includes('view=row-count');
+      const requestedName = name;
+      if (!isCount && requestedName === 'first-refresh') {
+        await refreshGate;
+      }
+      return {
+        ok: true,
+        headers: { get: () => null },
+        blob: async () => {
+          const blob = new Blob([
+            JSON.stringify({
+              data: isCount
+                ? { row_count: rowCount }
+                : { columns: [{ name: requestedName, type: 'string', task_type: 'binary' }] },
+            }),
+          ]);
+          if (!isCount && requestedName === 'first-refresh') {
+            const readText = blob.text.bind(blob);
+            blob.text = () => {
+              supersededBodyRead = readText();
+              return supersededBodyRead;
+            };
+          }
+          return blob;
+        },
+      } as unknown as Response;
+    });
+    const { result, rerender } = renderHook(
+      ({ automatic }) => ({
+        schema: useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+        count: useS3GetFileRowCountQuery('ns', 'secret', 'bucket', 'data.csv', automatic),
+      }),
+      { initialProps: { automatic: false }, wrapper: createWrapper().Wrapper },
+    );
+    await waitFor(() => expect(result.current.schema.data[0]?.name).toBe('original'));
+
+    name = 'first-refresh';
+    rerender({ automatic: true });
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+    rerender({ automatic: false });
+    expect(result.current.count.data).toBeUndefined();
+
+    name = 'replacement';
+    rowCount = 300;
+    rerender({ automatic: true });
+    await waitFor(() => expect(result.current.count.data?.rowCount).toBe(300));
+    expect(result.current.schema.data[0]?.name).toBe('replacement');
+    await act(async () => {
+      releaseRefresh();
+      // Cancellation settles the query early; wait for the ignored transport's body too.
+      await waitFor(() => expect(supersededBodyRead).toBeDefined());
+      await supersededBodyRead;
+    });
+    await waitFor(() => {
+      expect(result.current.schema.data[0]?.name).toBe('replacement');
+      expect(result.current.count.data?.schemaRevision).toBe(result.current.schema.schemaRevision);
+    });
+    expect(global.fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([undefined, -1, 1.5, '144'])(
+    'should reject an invalid row count (%s)',
+    async (rowCount) => {
+      jest.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => null },
+        blob: async () => new Blob([JSON.stringify({ data: { row_count: rowCount } })]),
+      } as unknown as Response);
+      const { result } = renderHook(
+        () => useS3GetFileRowCountQuery('test-namespace', 'test-secret', 'test-bucket', 'data.csv'),
+        { wrapper: createWrapper().Wrapper },
+      );
+      await waitFor(() => expect(result.current.isError).toBe(true));
+      expect(result.current.data).toBeUndefined();
+      expect(result.current.error?.message).toBe(
+        'Unexpected API response: CSV row count is missing or invalid',
+      );
+    },
+  );
+
+  it('should clear the previous count while loading a replacement file', async () => {
+    jest
+      .mocked(global.fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => null },
+        blob: async () => new Blob([JSON.stringify({ data: { row_count: 144 } })]),
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => null },
+        blob: async () => new Blob([JSON.stringify({ data: { row_count: 250 } })]),
+      } as unknown as Response);
+    const { result, rerender } = renderHook(
+      ({ file }) => useS3GetFileRowCountQuery('test-namespace', 'test-secret', 'test-bucket', file),
+      { initialProps: { file: 'first.csv' }, wrapper: createWrapper().Wrapper },
+    );
+    await waitFor(() => expect(result.current.data?.rowCount).toBe(144));
+    rerender({ file: 'second.csv' });
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.data?.rowCount).toBe(250));
+  });
+
+  it('should remain disabled for separate datasets', () => {
+    const { result } = renderHook(
+      () =>
+        useS3GetFileRowCountQuery(
+          'test-namespace',
+          'test-secret',
+          'test-bucket',
+          'data.csv',
+          false,
+        ),
+      { wrapper: createWrapper().Wrapper },
+    );
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe('useS3GetFileSchemaQuery', () => {
+  it.each([
+    { sample_rows: null, sample_size: null, parse_warnings: null },
+    { sample_rows: [], sample_size: 0, parse_warnings: 0 },
+    { sample_rows: Array.from({ length: 100 }, () => ['value']) },
+    { sample_size: 100 },
+    { parse_warnings: null },
+    { parse_warnings: -1 },
+  ])('should reject null, short, or partial sample metadata: %j', async (metadata) => {
+    jest.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => null },
+      blob: async () =>
+        new Blob([
+          JSON.stringify({
+            data: {
+              columns: [{ name: 'value', type: 'string', task_type: 'binary' }],
+              ...metadata,
+            },
+          }),
+        ]),
+    } as unknown as Response);
+    const { result } = renderHook(
+      () => useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+      { wrapper: createWrapper().Wrapper },
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.sample?.sampleRows ?? []).toEqual([]);
+  });
+  it.each([undefined, 0, 2])(
+    'should preserve columns from a legacy schema response with parse_warnings %s',
+    async (parseWarnings) => {
+      const columns = [{ name: 'value', type: 'string', task_type: 'binary' }];
+      jest.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => null },
+        blob: async () =>
+          new Blob([JSON.stringify({ data: { columns, parse_warnings: parseWarnings } })]),
+      } as unknown as Response);
+      const { result } = renderHook(
+        () => useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv'),
+        { wrapper: createWrapper().Wrapper },
+      );
+      await waitFor(() => expect(result.current.data).toEqual(columns));
+      expect(result.current.sample).toEqual({
+        columns,
+        sampleRows: [],
+        sampleSize: 0,
+        parseWarnings: parseWarnings ?? 0,
+      });
+    },
+  );
+  it('should refresh a preview reopened for a file replaced under the same key', async () => {
+    let name = 'original';
+    jest.mocked(global.fetch).mockImplementation(
+      async () =>
+        ({
+          ok: true,
+          headers: { get: () => null },
+          blob: async () =>
+            new Blob([
+              JSON.stringify({
+                data: {
+                  columns: [{ name, type: 'string', task_type: 'binary' }],
+                  sample_rows: Array.from({ length: 100 }, () => [name]),
+                  sample_size: 100,
+                  parse_warnings: 0,
+                },
+              }),
+            ]),
+        }) as unknown as Response,
+    );
+    const { Wrapper } = createWrapper();
+    const usePreview = () => useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'data.csv', true);
+    const first = renderHook(usePreview, { wrapper: Wrapper });
+    await waitFor(() =>
+      expect(first.result.current.sample?.sampleRows).toEqual(
+        Array.from({ length: 100 }, () => ['original']),
+      ),
+    );
+    first.unmount();
+    name = 'replacement';
+    const second = renderHook(usePreview, { wrapper: Wrapper });
+    await waitFor(() =>
+      expect(second.result.current.sample?.sampleRows).toEqual(
+        Array.from({ length: 100 }, () => ['replacement']),
+      ),
+    );
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
   beforeEach(() => {
     jest.clearAllMocks();
     (global.fetch as jest.Mock).mockReset();
@@ -98,6 +795,59 @@ describe('useS3GetFileSchemaQuery', () => {
     expect(result.current.fetchStatus).toBe('idle');
   });
 
+  it('should return bounded raw sample rows and clear them when the file changes', async () => {
+    const response = {
+      data: {
+        columns: [{ name: 'value', type: 'string', task_type: 'binary' }],
+        sample_rows: Array.from({ length: 100 }, () => ['001']),
+        sample_size: 100,
+        parse_warnings: 2,
+      },
+    };
+    jest.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => null },
+      blob: async () => new Blob([JSON.stringify(response)]),
+    } as unknown as Response);
+    const { result, rerender } = renderHook(
+      ({ file }) => useS3GetFileSchemaQuery('ns', 'secret', 'bucket', file),
+      {
+        initialProps: { file: 'first.csv' },
+        wrapper: createWrapper().Wrapper,
+      },
+    );
+    await waitFor(() =>
+      expect(result.current.sample?.sampleRows).toEqual(Array.from({ length: 100 }, () => ['001'])),
+    );
+    expect(result.current.sample?.sampleSize).toBe(100);
+    expect(result.current.sample?.parseWarnings).toBe(2);
+    rerender({ file: 'second.csv' });
+    expect(result.current.sample?.sampleRows).toEqual([]);
+    expect(result.current.data).toEqual([]);
+  });
+
+  it('should reject preview rows that do not match the schema width', async () => {
+    const response = {
+      data: {
+        columns: [{ name: 'value', type: 'string', task_type: 'binary' }],
+        sample_rows: Array.from({ length: 100 }, () => ['one', 'two']),
+        sample_size: 100,
+        parse_warnings: 0,
+      },
+    };
+    jest.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => null },
+      blob: async () => new Blob([JSON.stringify(response)]),
+    } as unknown as Response);
+    const { result } = renderHook(
+      () => useS3GetFileSchemaQuery('ns', 'secret', 'bucket', 'file.csv'),
+      { wrapper: createWrapper().Wrapper },
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error?.message).toContain('row and column counts do not match');
+  });
+
   it('should construct URL with all parameters including bucket', async () => {
     const mockResponse = {
       data: {
@@ -105,8 +855,6 @@ describe('useS3GetFileSchemaQuery', () => {
           { name: 'id', type: 'integer' },
           { name: 'name', type: 'string' },
         ],
-        // eslint-disable-next-line camelcase
-        parse_warnings: 0,
       },
     };
 
@@ -141,8 +889,6 @@ describe('useS3GetFileSchemaQuery', () => {
     const mockResponse = {
       data: {
         columns: [{ name: 'id', type: 'integer' }],
-        // eslint-disable-next-line camelcase
-        parse_warnings: 0,
       },
     };
 
@@ -184,8 +930,6 @@ describe('useS3GetFileSchemaQuery', () => {
     const mockResponse = {
       data: {
         columns: mockColumns,
-        // eslint-disable-next-line camelcase
-        parse_warnings: 0,
       },
     };
 
@@ -232,7 +976,7 @@ describe('useS3GetFileSchemaQuery', () => {
       await result.current.refetch();
     });
 
-    expect(result.current.data).toEqual(secondColumns);
+    await waitFor(() => expect(result.current.data).toEqual(secondColumns));
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -362,7 +1106,12 @@ describe('useS3GetFileSchemaQuery', () => {
       bucket: 'test-bucket',
       view: 'schema',
     });
-    queryClient.setQueryData(queryKey, [{ name: 'stale-column' }]);
+    queryClient.setQueryData(queryKey, {
+      columns: [{ name: 'stale-column' }],
+      sampleRows: [],
+      sampleSize: 0,
+      parseWarnings: 0,
+    });
     queryClient.setQueryData(s3JsonQueryKey, { data: { columns: [] } });
     queryClient.setQueryData(
       ['files', 'test-namespace', 'test-secret', 'other-bucket', 'data.csv'],
@@ -376,7 +1125,12 @@ describe('useS3GetFileSchemaQuery', () => {
 
     act(() => result.current.resetSchemaCache());
 
-    expect(queryClient.getQueryData(queryKey)).toEqual([]);
+    expect(queryClient.getQueryData(queryKey)).toEqual({
+      columns: [],
+      sampleRows: [],
+      sampleSize: 0,
+      parseWarnings: 0,
+    });
     expect(queryClient.getQueryState(s3JsonQueryKey)?.isInvalidated).toBe(true);
     expect(
       queryClient.getQueryData([
@@ -393,8 +1147,6 @@ describe('useS3GetFileSchemaQuery', () => {
     const mockResponse = {
       data: {
         columns: [{ name: 'id', type: 'integer' }],
-        // eslint-disable-next-line camelcase
-        parse_warnings: 0,
       },
     };
 

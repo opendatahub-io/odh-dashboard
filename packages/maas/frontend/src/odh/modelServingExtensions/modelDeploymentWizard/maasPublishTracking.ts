@@ -1,4 +1,4 @@
-import { fireFormTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import type { TrackEvent } from '@odh-dashboard/analytics/types';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import {
   MaaSEvents,
@@ -14,6 +14,7 @@ type MaaSPublishTrackingSession = {
   mode: ModelDeploymentMode;
   completed: boolean;
   submitAttempted: boolean;
+  trackEvent: TrackEvent;
 };
 
 let session: MaaSPublishTrackingSession | null = null;
@@ -21,16 +22,22 @@ let session: MaaSPublishTrackingSession | null = null;
 export const isDeploymentWizardPath = (pathname: string): boolean =>
   pathname.includes(DEPLOYMENT_WIZARD_PATH);
 
-export const startMaaSPublishTrackingSession = (mode: ModelDeploymentMode): void => {
+export const startMaaSPublishTrackingSession = (
+  mode: ModelDeploymentMode,
+  trackEvent: TrackEvent,
+): void => {
   if (!session) {
     session = {
       addedAsMaas: false,
       mode,
       completed: false,
       submitAttempted: false,
+      trackEvent,
     };
   } else {
+    // Repeated start updates mode and callback without resetting completion state.
     session.mode = mode;
+    session.trackEvent = trackEvent;
   }
 };
 
@@ -65,7 +72,8 @@ const buildProperties = (
 
 /**
  * Fires the Model as Maas Published event once per wizard session when the
- * Subscribed users field is active.
+ * Subscribed users field is active. Uses the callback stored in the active
+ * session; with no session or an already-completed session, emits nothing.
  */
 export const fireMaaSPublishTrackingEvent = (
   outcome: TrackingOutcome,
@@ -73,11 +81,12 @@ export const fireMaaSPublishTrackingEvent = (
   overrides?: Partial<Pick<ModelAsMaasPublishedProperties, 'addedAsMaas' | 'mode'>>,
 ): void => {
   const properties = buildProperties(outcome, success, overrides);
-  if (!properties) {
+  if (!properties || !session) {
     return;
   }
-  session = session ? { ...session, completed: true } : null;
-  fireFormTrackingEvent(
+  const { trackEvent } = session;
+  session = { ...session, completed: true };
+  trackEvent(
     MaaSEvents.MODEL_AS_MAAS_PUBLISHED,
     properties satisfies ModelAsMaasPublishedProperties,
   );
@@ -89,14 +98,17 @@ export const fireMaaSPublishTrackingEvent = (
  * field only becomes inactive while still on the wizard route, clears without firing.
  */
 export const endMaaSPublishTrackingSession = (leftWizard: boolean): void => {
-  if (leftWizard && session && !session.completed) {
-    if (session.submitAttempted) {
-      fireMaaSPublishTrackingEvent(TrackingOutcome.submit, false);
-    } else {
-      fireMaaSPublishTrackingEvent(TrackingOutcome.cancel, false);
+  try {
+    if (leftWizard && session && !session.completed) {
+      if (session.submitAttempted) {
+        fireMaaSPublishTrackingEvent(TrackingOutcome.submit, false);
+      } else {
+        fireMaaSPublishTrackingEvent(TrackingOutcome.cancel, false);
+      }
     }
+  } finally {
+    session = null;
   }
-  session = null;
 };
 
 /** Test-only: reset module session between tests. */

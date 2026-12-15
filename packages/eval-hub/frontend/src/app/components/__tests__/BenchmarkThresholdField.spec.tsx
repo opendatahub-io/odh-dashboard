@@ -47,6 +47,30 @@ describe('BenchmarkThresholdField', () => {
     expect(onChange).toHaveBeenCalledWith(1250);
   });
 
+  it('should allow fractional negative aggregate thresholds without a percentage slider', () => {
+    const onChange = jest.fn();
+    render(
+      <BenchmarkThresholdField
+        value={-20}
+        metric={null}
+        label="Collection threshold"
+        onChange={onChange}
+        allowNegative
+        allowDecimals
+      />,
+    );
+
+    const input = screen.getByRole('spinbutton', { name: 'Collection threshold' });
+    expect(input).toHaveValue(-20);
+    expect(input).toHaveAttribute('step', 'any');
+    expect(input).not.toHaveAttribute('min');
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '-19.5' } });
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenCalledWith(-19.5);
+  });
+
   it('should render Inspect accuracy thresholds with a percentage slider', () => {
     render(<BenchmarkThresholdField value={75} metric="Accuracy/accuracy" onChange={jest.fn()} />);
 

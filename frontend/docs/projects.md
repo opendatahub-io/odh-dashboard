@@ -25,6 +25,8 @@
 - Index route is project detail: **horizontal tab host** (`GenericHorizontalBar`); visible tabs from `SupportedArea` and SSAR results.
 - Tab changes only update the query string; provider and polls keep running—avoids refetch storms when switching tabs.
 - `ProjectsContext` at app root: full project list, preferred project, helpers (e.g. waiting after create).
+  When `listingUnavailable` is `true`, the host could not list projects, but `projects` may still
+  contain projects discovered by name. A successful listing can also return an empty `projects` array.
 - `CurrentProjectContext` in `@odh-dashboard/ui-core`: the resolved `ProjectKind` for the current namespace. Feature packages that only need the project (e.g. model-serving) consume this instead of the full `ProjectDetailsContext`.
 - **Project detail** is centralized on `/:namespace`: `ProjectDetailsContext` aggregates notebooks, PVCs, connections, serving resources, secrets, role bindings, hardware/Kueue data, etc. It wraps children in both `CurrentProjectContext.Provider` and `ProjectDetailsContext.Provider`.
 - Tab components read that context instead of duplicate fetches for resources the provider already loads.

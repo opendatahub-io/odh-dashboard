@@ -121,6 +121,7 @@ export {
   kindApiVersion,
   getPvcAccessMode,
   hasProtocolAnnotation,
+  matchesNameOrDisplayName,
 } from './k8sResourceUtils';
 export type {
   AdditionalCriteriaForTranslation,

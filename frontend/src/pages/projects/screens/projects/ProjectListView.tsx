@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { DashboardEmptyTableView, Table } from '@odh-dashboard/ui-core';
-import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
+import { getDisplayNameFromK8sResource, matchesNameOrDisplayName } from '@odh-dashboard/k8s-core';
 import { useBrowserStorage } from '@odh-dashboard/ui-core/utilities';
 import { getProjectOwner, isAiProject } from '#~/concepts/projects/utils';
 import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
@@ -49,7 +49,7 @@ const ProjectListView: React.FC<ProjectListViewProps> = ({ allowCreate }) => {
   const filteredProjects = React.useMemo(
     () =>
       projects.filter((project) => {
-        const nameFilter = filterData.Name?.toLowerCase();
+        const nameFilter = filterData.Name;
         const userFilter = filterData.User?.toLowerCase();
         const aiProjectFilter = projectFilter === aiProjectFilterKey;
 
@@ -58,7 +58,11 @@ const ProjectListView: React.FC<ProjectListViewProps> = ({ allowCreate }) => {
         }
         if (
           nameFilter &&
-          !getDisplayNameFromK8sResource(project).toLowerCase().includes(nameFilter)
+          !matchesNameOrDisplayName(
+            nameFilter,
+            project.metadata.name,
+            getDisplayNameFromK8sResource(project),
+          )
         ) {
           return false;
         }

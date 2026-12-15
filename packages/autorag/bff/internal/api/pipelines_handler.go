@@ -168,7 +168,10 @@ func (h *PipelinesHandler) CreatePipelineRunHandler(w http.ResponseWriter, r *ht
 			WriteTo(w)
 		return
 	}
-
+	if req.HasBothMaaSSelectors() {
+		badRequestResponse(h.logger, w, r, "provide exactly one of maas_secret_name or maas_subscription")
+		return
+	}
 	run, err := h.repo.CreateRun(r.Context(), namespace, req)
 	if err != nil {
 		h.mapPipelineError(w, r, err)
@@ -217,7 +220,6 @@ func (h *PipelinesHandler) CreateIndexingPipelineRunHandler(w http.ResponseWrite
 		badRequestResponse(h.logger, w, r, "request body must contain only a single JSON object")
 		return
 	}
-
 	// Validate request semantics at the handler boundary, before the
 	// repository is invoked; the repository re-runs the same check as defense
 	// in depth for non-HTTP callers.
@@ -317,6 +319,33 @@ func (h *PipelinesHandler) mapPipelineError(w http.ResponseWriter, r *http.Reque
 	}
 	if errors.Is(err, repositories.ErrValidation) {
 		badRequestResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSSubscriptionNotFound) {
+		badRequestResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSSecretCollision) {
+		conflictResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSGeneratedSecretManual) {
+		badRequestResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, kubernetes.ErrConflict) {
+		conflictResponse(h.logger, w, r, err.Error())
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSSubscriptionUnavailable) {
+		serviceUnavailableResponse(h.logger, w, r, err)
+		return
+	}
+	if errors.Is(err, repositories.ErrMaaSLifecycleRecoveryPending) {
+		conflictResponse(h.logger, w, r, "MaaS subscription access is unresolved; retry after recovery is complete")
+		return
+	}
+	if mapMaaSBFFError(h.logger, w, r, err) {
 		return
 	}
 	if errors.Is(err, pipelines.ErrInvalidInput) || errors.Is(err, pipelines.ErrInvalidRunState) {

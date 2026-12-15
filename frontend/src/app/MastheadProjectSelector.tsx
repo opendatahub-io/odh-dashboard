@@ -18,33 +18,43 @@ const createProjectResource: AccessReviewResourceAttributes = {
 
 const MastheadProjectSelector: React.FC = () => {
   const { projects } = React.useContext(ProjectsContext);
-  const { projects: workingProjects, selectProject } = useWorkingProject();
+  const { projects: workingProjects, activeProject } = useWorkingProject();
   const notification = useNotification();
   const [allowCreate, permissionsLoaded] = useAccessReview(createProjectResource);
   const [creation, setCreation] = React.useState<'empty' | 'create' | null>(null);
   const [pendingProjectName, setPendingProjectName] = React.useState<string | null>(null);
+  const [pendingNotificationProjectName, setPendingNotificationProjectName] = React.useState<
+    string | null
+  >(null);
   const projectByName = React.useMemo(
     () => new Map(projects.map((project) => [project.metadata.name, project])),
     [projects],
   );
 
   React.useEffect(() => {
-    if (!pendingProjectName) {
-      return;
-    }
-    const createdProject = workingProjects.find(({ name }) => name === pendingProjectName);
-    if (createdProject) {
-      selectProject(createdProject);
-      notification.info(
-        'Working project updated',
-        <>
-          You&apos;re now working in{' '}
-          <strong>{createdProject.displayName || createdProject.name}</strong>.
-        </>,
-      );
+    if (pendingProjectName && pendingProjectName === activeProject?.name) {
       setPendingProjectName(null);
     }
-  }, [pendingProjectName, workingProjects, selectProject, notification]);
+  }, [pendingProjectName, activeProject?.name]);
+
+  React.useEffect(() => {
+    if (!pendingNotificationProjectName) {
+      return;
+    }
+    const createdProject = workingProjects.find(
+      ({ name }) => name === pendingNotificationProjectName,
+    );
+    if (createdProject) {
+      setPendingNotificationProjectName(null);
+      notification.success(
+        'Project created',
+        <>
+          <strong>{createdProject.displayName || createdProject.name}</strong> was created
+          successfully.
+        </>,
+      );
+    }
+  }, [pendingNotificationProjectName, workingProjects, notification]);
 
   return (
     <>
@@ -59,20 +69,36 @@ const MastheadProjectSelector: React.FC = () => {
         }}
         aiLabel={<AILabel />}
         getProjectHref={(name) => `/projects/${encodeURIComponent(name)}`}
-        emptyListContent={<EmptyProjects allowCreate={false} />}
-        onProjectSelected={(project) =>
+        emptyListContent={(onClose) => (
+          <EmptyProjects
+            allowCreate={Boolean(permissionsLoaded && allowCreate)}
+            onCancel={onClose}
+            onCreateProject={() => {
+              onClose();
+              if (permissionsLoaded && allowCreate) {
+                setCreation('empty');
+              }
+            }}
+          />
+        )}
+        projectToReview={
+          pendingProjectName !== activeProject?.name ? pendingProjectName ?? undefined : undefined
+        }
+        onProjectReviewClosed={() => setPendingProjectName(null)}
+        onProjectSelected={(project) => {
+          setPendingNotificationProjectName(null);
+          setPendingProjectName(null);
+          if (project.name === activeProject?.name) {
+            return;
+          }
           notification.info(
             'Working project updated',
             <>
               You&apos;re now working in <strong>{project.displayName || project.name}</strong>.
             </>,
-          )
-        }
-        onCreateProject={
-          permissionsLoaded && allowCreate
-            ? (isEmpty) => setCreation(isEmpty ? 'empty' : 'create')
-            : undefined
-        }
+          );
+        }}
+        onCreateProject={permissionsLoaded && allowCreate ? () => setCreation('create') : undefined}
       />
       {creation && (
         <ManageProjectModal
@@ -85,6 +111,7 @@ const MastheadProjectSelector: React.FC = () => {
           onClose={(name) => {
             if (name) {
               setPendingProjectName(name);
+              setPendingNotificationProjectName(name);
             }
             setCreation(null);
           }}

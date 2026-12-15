@@ -12,6 +12,7 @@ import {
   Stack,
   Flex,
   FlexItem,
+  Divider,
 } from '@patternfly/react-core';
 import './ApplicationsPage.scss';
 
@@ -36,6 +37,9 @@ export type ApplicationsPageProps = {
   noHeader?: boolean;
   noTitle?: boolean;
   keepBodyWrapper?: boolean;
+  footer?: React.ReactNode;
+  scrollableContentId?: string;
+  scrollableContentAriaLabel?: string;
 };
 
 const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
@@ -59,9 +63,16 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
   loadingContent,
   noHeader,
   noTitle,
+  footer,
+  scrollableContentId,
+  scrollableContentAriaLabel = 'Form content',
 }) => {
   const renderHeader = () => (
-    <PageSection hasBodyWrapper={false} className="odh-dashboard-applications-page-header">
+    <PageSection
+      hasBodyWrapper={false}
+      className="odh-dashboard-applications-page-header"
+      data-testid="app-page-header"
+    >
       <Stack hasGutter>
         <StackItem>
           <Flex
@@ -103,6 +114,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
             titleText={errorMessage !== undefined ? errorMessage : 'Error loading components'}
             variant={EmptyStateVariant.lg}
             data-id="error-empty-state"
+            data-testid="error-empty-state"
           >
             <EmptyStateBody data-testid="error-empty-state-body">
               {loadError.message}
@@ -123,6 +135,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
               titleText="Loading"
               variant={EmptyStateVariant.lg}
               data-id="loading-empty-state"
+              data-testid="loading-empty-state"
             >
               <Spinner size="xl" />
             </EmptyState>
@@ -167,21 +180,42 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
     <Flex
       direction={{ default: 'column' }}
       flexWrap={{ default: 'nowrap' }}
-      style={{ height: '100%' }}
+      className="pf-v6-u-h-100"
     >
       <FlexItem>
         {breadcrumb && <PageBreadcrumb hasBodyWrapper={false}>{breadcrumb}</PageBreadcrumb>}
       </FlexItem>
       <FlexItem>{!noHeader && renderHeader()}</FlexItem>
-      <FlexItem flex={{ default: 'flex_1' }}>
-        <Flex
-          direction={{ default: 'column' }}
-          style={{ height: '100%' }}
-          flexWrap={{ default: 'nowrap' }}
-        >
-          {renderContents()}
-        </Flex>
-      </FlexItem>
+      {footer && loaded && !empty && !loadError ? (
+        <>
+          <PageSection
+            isFilled
+            hasOverflowScroll
+            hasBodyWrapper={false}
+            padding={{ default: 'noPadding' }}
+            className="odh-dashboard-applications-page__scroll-content"
+            aria-label={scrollableContentAriaLabel}
+            id={scrollableContentId}
+            data-testid={scrollableContentId ?? 'applications-page-scroll-content'}
+          >
+            {renderContents()}
+          </PageSection>
+          <Divider />
+          <PageSection component="footer" hasBodyWrapper={false}>
+            {footer}
+          </PageSection>
+        </>
+      ) : (
+        <FlexItem flex={{ default: 'flex_1' }}>
+          <Flex
+            direction={{ default: 'column' }}
+            className="pf-v6-u-h-100"
+            flexWrap={{ default: 'nowrap' }}
+          >
+            {renderContents()}
+          </Flex>
+        </FlexItem>
+      )}
     </Flex>
   );
 };

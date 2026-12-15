@@ -63,7 +63,7 @@ Do **not** create separate `TestMain` functions. All integration tests in the pa
 
 ## Test Structure
 
-Each integration test follows a consistent pattern:
+Most integration tests follow the direct-reconciliation pattern below:
 
 1. **Create manifests** — Use `createIntegrationManifests(t, moduleSlugs)` to build a temp dir with minimal kustomize manifests
 2. **Create the Dashboard CR** — Use `newDashboard(spec)` with a `DashboardSpec`
@@ -104,6 +104,11 @@ func TestIntegration_Example(t *testing.T) {
     assert.Len(t, deps, 1)
 }
 ```
+
+Tests that verify controller-runtime event routing use a separate production-watch
+pattern: start an envtest manager, register the controller with `SetupWithManager`,
+drive real API creates and updates, and observe the resulting reconcile requests.
+`TestIntegration_ProductionWatchEventsEnqueue` is the reference implementation.
 
 ## Helper Functions
 

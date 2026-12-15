@@ -50,6 +50,35 @@ func (r *conflictOnUpdateSubscriptionsRepo) UpdateSubscription(
 var _ = Describe("SubscriptionHandlers", Ordered, func() {
 	identity := &kubernetes.RequestIdentity{UserID: "user@example.com"}
 
+	DescribeTable("rejects invalid token limit modes on create and update", func(fields string) {
+		body := json.RawMessage(fmt.Sprintf(`{"data":{
+			"name":"invalid-rate-limit-sub",
+			"owner":{"groups":[{"name":"users"}]},
+			"modelRefs":[{"name":"granite-3-8b-instruct","namespace":"maas-models"%s}]
+		}}`, fields))
+
+		for _, endpoint := range []struct {
+			method string
+			path   string
+		}{
+			{http.MethodPost, "/api/v1/new-subscription"},
+			{http.MethodPut, "/api/v1/update-subscription/invalid-rate-limit-sub"},
+		} {
+			_, response, err := setupApiTest[map[string]any](
+				endpoint.method, endpoint.path, body, k8Factory, identity,
+			)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(response.StatusCode).To(Equal(http.StatusBadRequest), "%s %s", endpoint.method, endpoint.path)
+		}
+	},
+		Entry("neither mode", ""),
+		Entry("empty numeric limits", `,"tokenRateLimits":[]`),
+		Entry("null unlimited flag with numeric limits", `,"unlimited":null,"tokenRateLimits":[{"limit":1000,"window":"1h"}]`),
+		Entry("unlimited with numeric limits", `,"unlimited":true,"tokenRateLimits":[{"limit":1000,"window":"1h"}]`),
+		Entry("unlimited with empty limits", `,"unlimited":true,"tokenRateLimits":[]`),
+		Entry("unlimited with null limits", `,"unlimited":true,"tokenRateLimits":null`),
+	)
+
 	var _ = Describe("CreateSubscriptionHandler", Ordered, func() {
 		It("returns 201 and the created subscription with auth policy", func() {
 			subName := fmt.Sprintf("test-sub-%d", GinkgoRandomSeed())
@@ -303,9 +332,13 @@ var _ = Describe("SubscriptionHandlers", Ordered, func() {
 			Expect(premium.ModelRefs[0].Name).To(Equal("granite-3-8b-instruct"))
 			Expect(premium.ModelRefs[0].Namespace).To(Equal("maas-models"))
 			Expect(premium.ModelRefs[0].DisplayName).To(Equal("Granite 3 8B Instruct"))
+			Expect(premium.ModelRefs[0].Unlimited).To(BeFalse())
 			Expect(premium.ModelRefs[0].TokenRateLimits).To(HaveLen(1))
 			Expect(premium.ModelRefs[0].TokenRateLimits[0].Limit).To(Equal(int64(100000)))
 			Expect(premium.ModelRefs[0].TokenRateLimits[0].Window).To(Equal("24h"))
+			Expect(premium.ModelRefs[1].Name).To(Equal("flan-t5-small"))
+			Expect(premium.ModelRefs[1].Unlimited).To(BeTrue())
+			Expect(premium.ModelRefs[1].TokenRateLimits).To(BeNil())
 		})
 
 		It("does not read Kubernetes resources", func() {
@@ -599,87 +632,126 @@ var _ = Describe("SubscriptionHandlers", Ordered, func() {
 			Expect(userMap["name"]).To(Equal("injected-user"))
 		})
 
-		It("preserves spec.modelRefs[*].billingRate set outside the UI when updating via the API", func() {
-			subName := fmt.Sprintf("preserve-billing-sub-%d", GinkgoRandomSeed())
+		It("switches both token limit modes without losing existing model metadata", func() {
+			const namespace = "maas-models"
+			const granite = "granite-3-8b-instruct"
+			const flan = "flan-t5-small"
+			subName := fmt.Sprintf("mixed-rate-limits-sub-%d", GinkgoRandomSeed())
+			ctx := context.Background()
+			resource := dynamicClient.Resource(constants.MaaSSubscriptionGvr).Namespace("maas-system")
+			DeferCleanup(func() {
+				if err := resource.Delete(ctx, subName, metav1.DeleteOptions{}); !k8sErrors.IsNotFound(err) {
+					Expect(err).NotTo(HaveOccurred())
+				}
+			})
 
-			// Create a subscription via the API (no billingRate — as the UI does)
-			_, rs, err := setupApiTest[Envelope[*models.CreateSubscriptionResponse, None]](
+			type wireSubscription struct {
+				Name      string
+				ModelRefs []map[string]any
+			}
+			type wireSubscriptionResponse struct {
+				Subscription wireSubscription
+			}
+			assertModes := func(refs any, unlimitedModel, limitedModel string, limit int64) {
+				Expect(refs).To(ConsistOf(
+					SatisfyAll(
+						HaveKeyWithValue("name", unlimitedModel),
+						HaveKeyWithValue("namespace", namespace),
+						HaveKeyWithValue("unlimited", true),
+						Not(HaveKey("tokenRateLimits")),
+					),
+					SatisfyAll(
+						HaveKeyWithValue("name", limitedModel),
+						HaveKeyWithValue("namespace", namespace),
+						Not(HaveKey("unlimited")),
+						HaveKeyWithValue("tokenRateLimits", ConsistOf(SatisfyAll(
+							HaveKeyWithValue("limit", BeEquivalentTo(limit)),
+							HaveKeyWithValue("window", "1h"),
+						))),
+					),
+				))
+			}
+
+			created, rs, err := setupApiTest[Envelope[wireSubscriptionResponse, None]](
 				http.MethodPost,
 				"/api/v1/new-subscription",
-				Envelope[models.CreateSubscriptionRequest, None]{
-					Data: models.CreateSubscriptionRequest{
-						Name: subName,
-						Owner: models.OwnerSpec{
-							Groups: []models.GroupReference{{Name: "users"}},
-						},
-						ModelRefs: []models.ModelSubscriptionRef{
-							{Name: "granite-3-8b-instruct", Namespace: "maas-models", TokenRateLimits: []models.TokenRateLimit{{Limit: 1000, Window: "1h"}}},
-						},
+				Envelope[map[string]any, None]{Data: map[string]any{
+					"name":  subName,
+					"owner": models.OwnerSpec{Groups: []models.GroupReference{{Name: "users"}}},
+					"modelRefs": []map[string]any{
+						{"name": granite, "namespace": namespace, "unlimited": false, "tokenRateLimits": []models.TokenRateLimit{{Limit: 1000, Window: "1h"}}},
+						{"name": flan, "namespace": namespace, "unlimited": true},
 					},
-				},
+				}},
 				k8Factory,
 				identity,
 			)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(rs.StatusCode).To(Equal(http.StatusCreated))
+			assertModes(created.Data.Subscription.ModelRefs, flan, granite, 1000)
 
-			// Directly inject billingRate into the model ref on the live K8s object (simulating a YAML apply)
-			ctx := context.Background()
-			existing, err := dynamicClient.Resource(constants.MaaSSubscriptionGvr).Namespace("maas-system").Get(ctx, subName, metav1.GetOptions{})
+			existing, err := resource.Get(ctx, subName, metav1.GetOptions{})
 			Expect(err).NotTo(HaveOccurred())
+			modelRefs, found, err := unstructured.NestedSlice(existing.Object, "spec", "modelRefs")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeTrue())
+			assertModes(modelRefs, flan, granite, 1000)
 
-			modelRefs, _, _ := unstructured.NestedSlice(existing.Object, "spec", "modelRefs")
-			Expect(modelRefs).To(HaveLen(1))
-			mrMap, ok := modelRefs[0].(map[string]interface{})
-			Expect(ok).To(BeTrue())
-			mrMap["billingRate"] = map[string]interface{}{"perToken": "0.001"}
+			// Add metadata as a Kubernetes client would, then omit it from the UI update.
+			billingRate := map[string]any{"perToken": "0.001"}
+			for _, rawRef := range modelRefs {
+				ref := rawRef.(map[string]any)
+				if ref["name"] == granite {
+					ref["billingRate"] = billingRate
+				}
+			}
 			Expect(unstructured.SetNestedSlice(existing.Object, modelRefs, "spec", "modelRefs")).To(Succeed())
-			_, err = dynamicClient.Resource(constants.MaaSSubscriptionGvr).Namespace("maas-system").Update(ctx, existing, metav1.UpdateOptions{})
+			_, err = resource.Update(ctx, existing, metav1.UpdateOptions{})
 			Expect(err).NotTo(HaveOccurred())
 
-			// Update via the API (no billingRate — simulating a normal UI save)
-			_, rs, err = setupApiTest[Envelope[*models.CreateSubscriptionResponse, None]](
+			updated, rs, err := setupApiTest[Envelope[wireSubscriptionResponse, None]](
 				http.MethodPut,
 				"/api/v1/update-subscription/"+subName,
-				Envelope[models.UpdateSubscriptionRequest, None]{
-					Data: models.UpdateSubscriptionRequest{
-						Owner: models.OwnerSpec{
-							Groups: []models.GroupReference{{Name: "premium-users"}},
-						},
-						ModelRefs: []models.ModelSubscriptionRef{
-							{Name: "granite-3-8b-instruct", Namespace: "maas-models", TokenRateLimits: []models.TokenRateLimit{{Limit: 2000, Window: "1h"}}},
-						},
+				Envelope[map[string]any, None]{Data: map[string]any{
+					"owner": models.OwnerSpec{Groups: []models.GroupReference{{Name: "users"}}},
+					"modelRefs": []map[string]any{
+						{"name": flan, "namespace": namespace, "tokenRateLimits": []models.TokenRateLimit{{Limit: 2000, Window: "1h"}}},
+						{"name": granite, "namespace": namespace, "unlimited": true},
 					},
-				},
+				}},
 				k8Factory,
 				identity,
 			)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(rs.StatusCode).To(Equal(http.StatusOK))
+			assertModes(updated.Data.Subscription.ModelRefs, granite, flan, 2000)
 
-			// Read the raw K8s object and verify billingRate was not removed
-			updated, err := dynamicClient.Resource(constants.MaaSSubscriptionGvr).Namespace("maas-system").Get(ctx, subName, metav1.GetOptions{})
+			persisted, err := resource.Get(ctx, subName, metav1.GetOptions{})
 			Expect(err).NotTo(HaveOccurred())
+			persistedRefs, found, err := unstructured.NestedSlice(persisted.Object, "spec", "modelRefs")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeTrue())
+			assertModes(persistedRefs, granite, flan, 2000)
+			Expect(persistedRefs).To(ContainElement(SatisfyAll(
+				HaveKeyWithValue("name", granite),
+				HaveKeyWithValue("billingRate", billingRate),
+			)))
 
-			updatedRefs, found, err := unstructured.NestedSlice(updated.Object, "spec", "modelRefs")
+			detail, rs, err := setupApiTest[Envelope[wireSubscriptionResponse, None]](
+				http.MethodGet, "/api/v1/subscription-info/"+subName, nil, k8Factory, identity,
+			)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(found).To(BeTrue(), "spec.modelRefs should still be present after UI update")
-			Expect(updatedRefs).To(HaveLen(1))
-			refMap, ok := updatedRefs[0].(map[string]interface{})
-			Expect(ok).To(BeTrue(), "modelRef entry should be a map")
-			billingRate, billingFound, err := unstructured.NestedMap(refMap, "billingRate")
-			Expect(err).NotTo(HaveOccurred())
-			Expect(billingFound).To(BeTrue(), "billingRate should still be present after UI update")
-			Expect(billingRate["perToken"]).To(Equal("0.001"))
+			Expect(rs.StatusCode).To(Equal(http.StatusOK))
+			assertModes(detail.Data.Subscription.ModelRefs, granite, flan, 2000)
 
-			// Also verify the UI-managed field was actually updated (not just that billingRate survived)
-			trls, trlFound, err := unstructured.NestedSlice(refMap, "tokenRateLimits")
+			all, rs, err := setupApiTest[Envelope[[]wireSubscription, None]](
+				http.MethodGet, "/api/v1/all-subscriptions", nil, k8Factory, identity,
+			)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(trlFound).To(BeTrue(), "tokenRateLimits should be present after UI update")
-			Expect(trls).To(HaveLen(1))
-			trlMap, ok := trls[0].(map[string]interface{})
-			Expect(ok).To(BeTrue(), "tokenRateLimits entry should be a map")
-			Expect(trlMap["limit"]).To(BeEquivalentTo(2000), "tokenRateLimits limit should have been updated by the UI")
+			Expect(rs.StatusCode).To(Equal(http.StatusOK))
+			var listed wireSubscription
+			Expect(all.Data).To(ContainElement(HaveField("Name", subName), &listed))
+			assertModes(listed.ModelRefs, granite, flan, 2000)
 		})
 
 		It("returns 409 when update hits a resource version conflict", func() {

@@ -25,9 +25,20 @@ import TypeaheadSelect, {
   TypeaheadSelectOption,
 } from '@odh-dashboard/ui-core/components/TypeaheadSelect';
 import { EditAssetFormData } from '~/app/schemas/editAsset.schema';
-import { RegisterDataFormData } from '~/app/schemas/registerData.schema';
+import {
+  RegisterDataFormData,
+  RESOURCE_NAME_MAX_LENGTH,
+  RESOURCE_NAME_REGEX,
+} from '~/app/schemas/registerData.schema';
 import { useLabels } from '~/app/hooks/useLabels';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
+import { GuardedButton } from '~/app/components/AccessAction';
+import {
+  canManageRegistryResources,
+  registryAccessBlockReason,
+  registryPermissionTooltip,
+  type RegistryAccess,
+} from '~/app/utilities/access';
 import { DATA_REGISTRY_EVENT_NAMES } from '~/app/utilities/tracking';
 import {
   DEFAULT_FORMATS,
@@ -43,69 +54,199 @@ type EditModeProps = {
   project?: string;
 };
 
-export const RegistrationIdentitySection: React.FC<EditModeProps> = ({ isEditMode = false }) => {
-  const {
-    control,
-    getValues,
-    formState: { errors },
-  } = useFormContext<AssetFormData>();
+type RegistrationIdentitySectionProps = EditModeProps & {
+  isEditingResourceName?: boolean;
+  onEditingResourceNameChange?: (isEditing: boolean) => void;
+};
+
+const ResourceNameLabelHelp: React.FC = () => (
+  <Popover bodyContent="The resource name is the immutable technical identifier used in API paths and integrations. It is generated from the data asset name and cannot be changed after registration.">
+    <FormGroupLabelHelp aria-label="Resource name help" />
+  </Popover>
+);
+
+export const toResourceName = (value: string): string => {
+  if (!value.trim()) {
+    return '';
+  }
+  const generated = value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 30)
+    .replace(/-+$/g, '');
+  return generated || 'data-asset';
+};
+
+export const RegistrationIdentitySection: React.FC<RegistrationIdentitySectionProps> = ({
+  isEditMode = false,
+  project,
+  isEditingResourceName = false,
+  onEditingResourceNameChange,
+}) => {
+  const form = useFormContext<AssetFormData>();
+  const isResourceNameCustomized = !!form.formState.dirtyFields.name;
+  const resourceName = form.watch('name').trim();
+  const resourceNameError = form.formState.errors.name?.message;
+  const isResourceNameTooLong = resourceName.length > RESOURCE_NAME_MAX_LENGTH;
+  const isResourceNameFormatInvalid =
+    resourceName.length > 0 && !RESOURCE_NAME_REGEX.test(resourceName);
+  const hasStandaloneResourceNameError =
+    resourceNameError &&
+    resourceNameError !== 'Cannot exceed 30 characters' &&
+    resourceNameError !==
+      'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).';
 
   return (
-    <>
-      <FormGroup label="Asset name" isRequired={!isEditMode} fieldId="data-name">
-        {isEditMode ? (
+    <FormSection title="Data asset details" titleElement="h2">
+      {!isEditMode ? (
+        <FormGroup label="Project" isRequired fieldId="data-project">
           <TextInput
-            id="data-name"
-            value={getValues('name')}
+            id="data-project"
+            value={project ?? ''}
             readOnlyVariant="default"
-            data-testid="data-name-input"
+            data-testid="data-project-input"
           />
-        ) : (
-          <Controller
-            name="name"
-            control={control}
-            render={({ field }) => (
-              <TextInput
-                id="data-name"
-                {...field}
-                isRequired
-                validated={errors.name ? 'error' : 'default'}
-                data-testid="data-name-input"
-              />
-            )}
-          />
-        )}
-        {errors.name && !isEditMode ? (
+        </FormGroup>
+      ) : null}
+
+      <FormGroup label="Data asset name" isRequired fieldId="data-name">
+        <Controller
+          name="displayName"
+          control={form.control}
+          render={({ field }) => (
+            <TextInput
+              id="data-name"
+              {...field}
+              isRequired
+              validated={form.formState.errors.displayName ? 'error' : 'default'}
+              data-testid="data-name-input"
+              onChange={(_event, value) => {
+                field.onChange(value);
+                if (!isEditMode && !isResourceNameCustomized) {
+                  form.setValue('name', toResourceName(value), { shouldValidate: true });
+                }
+              }}
+            />
+          )}
+        />
+        {form.formState.errors.displayName ? (
           <FormHelperText>
             <HelperText>
-              <HelperTextItem variant="error">{errors.name.message}</HelperTextItem>
+              <HelperTextItem variant="error">
+                {form.formState.errors.displayName.message}
+              </HelperTextItem>
             </HelperText>
           </FormHelperText>
         ) : null}
       </FormGroup>
 
+      {isEditMode ? (
+        <FormGroup
+          label="Resource name"
+          fieldId="data-resource-name"
+          labelHelp={<ResourceNameLabelHelp />}
+        >
+          <TextInput
+            id="data-resource-name"
+            value={form.getValues('name')}
+            readOnlyVariant="default"
+            data-testid="data-resource-name-input"
+          />
+        </FormGroup>
+      ) : null}
+
+      {!isEditMode ? (
+        isEditingResourceName ? (
+          <Controller
+            name="name"
+            control={form.control}
+            render={({ field }) => (
+              <FormGroup
+                label="Resource name"
+                isRequired
+                fieldId="data-resource-name"
+                labelHelp={<ResourceNameLabelHelp />}
+              >
+                <TextInput
+                  id="data-resource-name"
+                  {...field}
+                  isRequired
+                  validated={form.formState.errors.name ? 'error' : 'default'}
+                  data-testid="data-resource-name-input"
+                  onChange={(_event, value) =>
+                    form.setValue('name', value, { shouldDirty: true, shouldValidate: true })
+                  }
+                />
+                <HelperText>
+                  <HelperTextItem variant={isResourceNameTooLong ? 'error' : 'default'}>
+                    Cannot exceed 30 characters.
+                  </HelperTextItem>
+                  <HelperTextItem variant={isResourceNameFormatInvalid ? 'error' : 'default'}>
+                    Must start and end with a letter or number. Valid characters include lowercase
+                    letters, numbers, and hyphens (-).
+                  </HelperTextItem>
+                  {hasStandaloneResourceNameError ? (
+                    <HelperTextItem variant="error">{resourceNameError}</HelperTextItem>
+                  ) : null}
+                  <HelperTextItem>
+                    <Button
+                      variant="link"
+                      isInline
+                      onClick={() => onEditingResourceNameChange?.(false)}
+                    >
+                      Hide resource name
+                    </Button>
+                  </HelperTextItem>
+                </HelperText>
+              </FormGroup>
+            )}
+          />
+        ) : (
+          <HelperText>
+            <HelperTextItem>
+              The resource name will be <b>{form.watch('name')}</b>.
+            </HelperTextItem>
+            <HelperTextItem>
+              <Button
+                variant="link"
+                isInline
+                onClick={() => onEditingResourceNameChange?.(true)}
+                data-testid="data-edit-resource-name"
+              >
+                Edit resource name
+              </Button>
+            </HelperTextItem>
+          </HelperText>
+        )
+      ) : null}
+
       <Controller
         name="description"
-        control={control}
+        control={form.control}
         render={({ field }) => (
           <FormGroup label="Description" fieldId="data-description">
             <TextArea
               id="data-description"
               {...field}
-              validated={errors.description ? 'error' : 'default'}
+              validated={form.formState.errors.description ? 'error' : 'default'}
               data-testid="data-description-input"
             />
-            {errors.description ? (
+            {form.formState.errors.description ? (
               <FormHelperText>
                 <HelperText>
-                  <HelperTextItem variant="error">{errors.description.message}</HelperTextItem>
+                  <HelperTextItem variant="error">
+                    {form.formState.errors.description.message}
+                  </HelperTextItem>
                 </HelperText>
               </FormHelperText>
             ) : null}
           </FormGroup>
         )}
       />
-    </>
+    </FormSection>
   );
 };
 
@@ -264,17 +405,41 @@ export const RegistrationAssetFormatSection: React.FC<EditModeProps> = ({
 type RegistrationOrganizationSectionProps = EditModeProps & {
   project: string;
   collections?: string[];
+  access: RegistryAccess;
   onManageCollections?: () => void;
   onManageLabels?: () => void;
+  onCreatedLabelsChange?: (labels: string[]) => void;
 };
 
 export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationSectionProps> = ({
   project,
   collections = [],
+  access,
   isEditMode = false,
   onManageCollections,
   onManageLabels,
+  onCreatedLabelsChange,
 }) => {
+  const createCollectionReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('create', 'a collection'),
+  );
+  const createLabelReason = registryAccessBlockReason(
+    access,
+    access.create,
+    registryPermissionTooltip('create', 'a label'),
+  );
+  const manageCollectionsReason = registryAccessBlockReason(
+    access,
+    canManageRegistryResources(access),
+    registryPermissionTooltip('manage', 'collections'),
+  );
+  const manageLabelsReason = registryAccessBlockReason(
+    access,
+    canManageRegistryResources(access),
+    registryPermissionTooltip('manage', 'labels'),
+  );
   const {
     control,
     formState: { errors },
@@ -298,6 +463,12 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
   if (labelIdsRef.current.length > labels.length) {
     labelIdsRef.current.length = labels.length;
   }
+
+  const onCreatedLabelsChangeRef = React.useRef(onCreatedLabelsChange);
+  onCreatedLabelsChangeRef.current = onCreatedLabelsChange;
+  React.useEffect(() => {
+    onCreatedLabelsChangeRef.current?.(createdLabels);
+  }, [createdLabels]);
 
   const labelOptions = React.useMemo<TypeaheadSelectOption[]>(
     () =>
@@ -343,14 +514,15 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
       >
         <Content component="p">
           Organize this data into a collection.{' '}
-          <Button
+          <GuardedButton
             variant="link"
             isInline
+            reason={onManageCollections ? manageCollectionsReason : undefined}
             isDisabled={!onManageCollections}
-            onClick={onManageCollections}
+            onClick={() => onManageCollections?.()}
           >
             Manage collections
-          </Button>
+          </GuardedButton>
         </Content>
         {isEditMode ? (
           <TextInput
@@ -370,7 +542,9 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
                 onSelect={(_event, value) => {
                   if (value === '__create_new__') {
                     setIsCollectionOpen(false);
-                    onManageCollections?.();
+                    if (!createCollectionReason) {
+                      onManageCollections?.();
+                    }
                     return;
                   }
                   const newCollection = String(value);
@@ -406,10 +580,20 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
                       {collection}
                     </SelectOption>
                   ))}
-                  <SelectOption key="__create_new__" value="__create_new__">
-                    <Button variant="link" isInline icon={<PlusCircleIcon />}>
+                  <SelectOption
+                    key="__create_new__"
+                    value="__create_new__"
+                    isDisabled={Boolean(createCollectionReason)}
+                  >
+                    <GuardedButton
+                      variant="link"
+                      isInline
+                      icon={<PlusCircleIcon />}
+                      reason={createCollectionReason}
+                      onClick={() => onManageCollections?.()}
+                    >
                       Create new collection
-                    </Button>
+                    </GuardedButton>
                   </SelectOption>
                 </SelectList>
               </Select>
@@ -428,9 +612,15 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
       <FormGroup label="Labels" fieldId="data-labels" isStack className={styles.describedGroup}>
         <Content component="p">
           Optionally add labels to this data asset to make it easier to find later.{' '}
-          <Button variant="link" isInline isDisabled={!onManageLabels} onClick={onManageLabels}>
+          <GuardedButton
+            variant="link"
+            isInline
+            reason={onManageLabels ? manageLabelsReason : undefined}
+            isDisabled={!onManageLabels}
+            onClick={() => onManageLabels?.()}
+          >
             Manage labels
-          </Button>
+          </GuardedButton>
           .
         </Content>
         {labels.map((label, index) => (
@@ -444,7 +634,7 @@ export const RegistrationOrganizationSection: React.FC<RegistrationOrganizationS
               <TypeaheadSelect
                 selectOptions={labelOptions}
                 selected={label}
-                isCreatable
+                isCreatable={!createLabelReason}
                 isRequired={false}
                 placeholder="e.g. gold, team a"
                 createOptionMessage={(newValue) => `Create "${newValue}"`}

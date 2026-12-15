@@ -118,6 +118,38 @@ describe('Felt theme (RHAI-19115)', () => {
     cy.screenshot('felt-theme-glass-off');
   });
 
+  it('keeps keyboard focus in the appearance switcher until Escape', () => {
+    initIntercepts();
+    cy.visitWithLogin('/projects');
+
+    cy.findByTestId('appearance-settings-button').type('{enter}');
+    cy.findByTestId('appearance-settings-button').should('have.attr', 'aria-expanded', 'true');
+    appChrome.findColorSchemeToggle('System').should('be.focused');
+
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findColorSchemeToggle('Light').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findColorSchemeToggle('Dark').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findContrastModeToggle('System').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findContrastModeToggle('Default').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findContrastModeToggle('High contrast').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findContrastModeToggle('Glass').should('be.focused');
+    cy.press(Cypress.Keyboard.Keys.ENTER);
+    appChrome.findContrastModeToggle('Glass').should('be.focused');
+    cy.get('html').should('have.class', 'pf-v6-theme-glass');
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    appChrome.findColorSchemeToggle('System').should('be.focused');
+
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.findByTestId('appearance-settings-button')
+      .should('be.focused')
+      .and('have.attr', 'aria-expanded', 'false');
+  });
+
   it('persists color scheme and contrast mode preferences across reload', () => {
     initIntercepts();
     cy.visitWithLogin('/projects');

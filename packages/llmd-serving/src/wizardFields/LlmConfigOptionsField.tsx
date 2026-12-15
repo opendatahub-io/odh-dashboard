@@ -152,6 +152,8 @@ const LLMConfigOptionsField: LLMConfigOptionsFieldType['component'] = ({
   return (
     <ModelServerTemplateSelectField
       label="Accelerator configuration"
+      isLoading={!externalData?.loaded}
+      loadError={externalData?.loadError}
       helperText="Select the hardware accelerator configuration for this deployment."
       modelServerState={{
         data: value?.data,

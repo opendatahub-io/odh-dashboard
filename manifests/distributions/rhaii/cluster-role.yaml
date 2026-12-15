@@ -3,11 +3,16 @@ kind: ClusterRole
 metadata:
   name: rhaii-dashboard
 rules:
-  # Model-serving promotion changes labels and annotations on the selected
-  # namespace, which is a cluster-scoped Kubernetes resource.
+  # kube-rbac-proxy authenticates and authorizes forwarded user tokens.
   - apiGroups:
-      - ''
+      - authentication.k8s.io
     resources:
-      - namespaces
+      - tokenreviews
     verbs:
-      - patch
+      - create
+  - apiGroups:
+      - authorization.k8s.io
+    resources:
+      - subjectaccessreviews
+    verbs:
+      - create

@@ -31,9 +31,12 @@ COPY --chown=default:root prefetch/pnpm/package.json prefetch/pnpm/package-lock.
 ### Workspace setup
 # Copy root workspace manifest and lockfile for pnpm workspace resolution
 COPY --chown=default:root package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY --chown=default:root patches ./patches/
 COPY --chown=default:root .npmrc ./
 # Copy the frontend workspace manifest so its dependencies can be resolved if referenced
 COPY --chown=default:root frontend/package.json ./frontend/
+# Copy the module workspace manifest so pnpm can resolve dependencies inherited by its frontend.
+COPY --chown=default:root packages/${MODULE_NAME}/package.json ./packages/${MODULE_NAME}/
 # Copy required shared workspace packages needed for module builds
 COPY --chown=default:root packages/app-config/ ./packages/app-config/
 COPY --chown=default:root packages/foundation/ ./packages/foundation/
@@ -42,6 +45,10 @@ COPY --chown=default:root packages/plugin-core/ ./packages/plugin-core/
 COPY --chown=default:root packages/analytics/ ./packages/analytics/
 COPY --chown=default:root packages/tsconfig/ ./packages/tsconfig/
 COPY --chown=default:root packages/ui-core/ ./packages/ui-core/
+# The Data Registry UI consumes the public DCH embeddable wizard facade directly.
+# Include its workspace manifest for pnpm resolution and its exported source for bundling.
+COPY --chown=default:root packages/data-connect-hub/package.json ./packages/data-connect-hub/
+COPY --chown=default:root packages/data-connect-hub/frontend/src/ ./packages/data-connect-hub/frontend/src/
 # Copy only the frontend source (not the entire frontend build artifacts) for cross-module imports
 COPY --chown=default:root frontend/src/ ./frontend/src/
 # Copy build scripts required by webpack/jest configs

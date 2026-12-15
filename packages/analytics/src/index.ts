@@ -10,5 +10,8 @@ export {
   firePageEvent,
   fireIdentifyEvent,
   computeAnonymousUserId,
+  isSegmentReady,
+  subscribeToSegmentReady,
+  notifySegmentReady,
 } from './segmentUtils';
 export type { BaseTrackingEventProperties } from './segmentUtils';

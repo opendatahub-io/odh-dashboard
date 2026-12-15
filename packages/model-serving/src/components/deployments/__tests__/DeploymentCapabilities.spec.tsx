@@ -52,20 +52,20 @@ describe('DeploymentCapabilities', () => {
     expect(screen.queryByTestId('deployment-capabilities')).not.toBeInTheDocument();
   });
 
-  it('should render a single capability label', () => {
+  it('should render a canonical capability label as stored', () => {
     render(
       <DeploymentCapabilities
         deployment={mockDeployment({
-          [MODEL_CAPABILITIES_ANNOTATION]: JSON.stringify(['Vision']),
+          [MODEL_CAPABILITIES_ANNOTATION]: JSON.stringify(['vision']),
         })}
       />,
     );
     expect(screen.getByTestId('deployment-capabilities')).toBeInTheDocument();
-    expect(screen.getByText('Vision')).toBeInTheDocument();
+    expect(screen.getByTestId('deployment-capability-label')).toHaveTextContent(/^vision$/);
     expect(screen.queryByText(/^\+\d/)).not.toBeInTheDocument();
   });
 
-  it('should render two capability labels without overflow', () => {
+  it('should render legacy capability labels as stored', () => {
     render(
       <DeploymentCapabilities
         deployment={mockDeployment({
@@ -83,16 +83,16 @@ describe('DeploymentCapabilities', () => {
       <DeploymentCapabilities
         deployment={mockDeployment({
           [MODEL_CAPABILITIES_ANNOTATION]: JSON.stringify([
-            'Vision',
-            'Transcription',
+            'vision',
+            'audio-transcription',
             'CodeGen',
             'Summarization',
           ]),
         })}
       />,
     );
-    expect(screen.getByText('Vision')).toBeInTheDocument();
-    expect(screen.getByText('Transcription')).toBeInTheDocument();
+    expect(screen.getByText('vision')).toBeInTheDocument();
+    expect(screen.getByText('audio-transcription')).toBeInTheDocument();
     expect(screen.getByText('+2')).toBeInTheDocument();
     expect(screen.queryByText('CodeGen')).not.toBeInTheDocument();
     expect(screen.queryByText('Summarization')).not.toBeInTheDocument();

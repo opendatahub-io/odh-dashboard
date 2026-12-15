@@ -2,7 +2,10 @@ import {
   mockSubscriptionListItems,
   mockSubscriptions,
 } from '@odh-dashboard/cypress/cypress/__mocks__/maasFixtures';
-import { subscriptionsPage } from '@odh-dashboard/cypress/cypress/pages/modelsAsAService';
+import {
+  subscriptionsPage,
+  viewSubscriptionPage,
+} from '@odh-dashboard/cypress/cypress/pages/modelsAsAService';
 import { portal } from '../../pages/portal';
 import { maasApi, portalPath, setupPortalMocks } from '../../support/portal';
 
@@ -21,10 +24,21 @@ describe('Grid Model access', () => {
     cy.findByRole('columnheader', { name: 'Status' }).should('not.exist');
     cy.findByRole('button', { name: /create subscription/i }).should('not.exist');
     cy.findByTestId('subscription-actions').should('not.exist');
-    cy.findByRole('link', { name: 'Premium Team Subscription' }).click();
+
+    const premiumRow = subscriptionsPage.getRow('Premium Team Subscription');
+    premiumRow.findExpandModelButton().click();
+    premiumRow
+      .findModelsExpandedPanel()
+      .findByRole('columnheader', { name: 'Token limits' })
+      .should('be.visible');
+    premiumRow.findTitleButton().click();
     cy.wait('@subscriptionDetails');
     cy.location('pathname').should('eq', portalPath('/maas/model-access/view/premium-team-sub'));
     cy.findByTestId('app-page-title').should('contain.text', 'Premium Team');
+    viewSubscriptionPage
+      .findModelsTable()
+      .findByRole('columnheader', { name: 'Token limits' })
+      .should('be.visible');
     cy.reload();
     cy.findByTestId('breadcrumb-model-access-link').should(
       'have.attr',
@@ -80,30 +94,39 @@ describe('Grid Model access', () => {
     });
   });
 
-  it('filters admin subscriptions by free-text search across subscription details', () => {
+  it('filters admin subscriptions by typeahead selections across categories', () => {
     setupPortalMocks({ isMaaSAdmin: true });
     portal.visit('/maas/model-access');
     cy.findByTestId('subscriptions-table').should('contain.text', 'Premium Team Subscription');
 
     // Matches the subscription display name
-    cy.findByTestId('model-access-subscription-filter-input').type('Basic Team');
+    subscriptionsPage.filterByTypeahead('subscription', 'Basic Team', undefined, 'model-access');
     cy.findAllByTestId('subscription-row').should('have.length', 1);
     cy.findByRole('link', { name: 'Basic Team Subscription' }).should('be.visible');
     cy.findByRole('link', { name: 'Premium Team Subscription' }).should('not.exist');
+    subscriptionsPage.findFilterResetButton().click();
 
-    // Matches the group name
-    cy.findByTestId('model-access-subscription-filter-input').clear().type('beta-testers');
+    // Matches the group name through the separate group category
+    subscriptionsPage.filterByTypeahead('group', 'beta-testers', 'beta-testers', 'model-access');
     cy.findAllByTestId('subscription-row').should('have.length', 1);
+    cy.findByRole('link', { name: 'Basic Team Subscription' }).should('not.exist');
+    subscriptionsPage.findFilterResetButton().click();
 
     // Matches the model display name across multiple subscriptions
-    cy.findByTestId('model-access-subscription-filter-input').clear().type('Flan T5');
+    subscriptionsPage.filterByTypeahead('model', 'Flan T5', undefined, 'model-access');
     cy.findAllByTestId('subscription-row').should('have.length', 3);
     cy.findByRole('link', { name: 'Basic Team Subscription' }).should('be.visible');
     cy.findByRole('link', { name: 'Premium Team Subscription' }).should('be.visible');
     cy.findByRole('link', { name: 'Enterprise Multi-Group Llama Access' }).should('not.exist');
+    subscriptionsPage.findFilterResetButton().click();
 
     // A search with no matches empties the table until cleared
-    cy.findByTestId('model-access-subscription-filter-input').clear().type('missing-subscription');
+    subscriptionsPage.filterByTypeahead(
+      'subscription',
+      'missing-subscription',
+      undefined,
+      'model-access',
+    );
     cy.findAllByTestId('subscription-row').should('not.exist');
     cy.findAllByRole('button', { name: 'Clear all filters' }).first().click();
     cy.findByTestId('subscriptions-table').should('contain.text', 'Premium Team Subscription');
@@ -159,7 +182,12 @@ describe('Grid Model access', () => {
     portal.visit('/maas/model-access');
     cy.wait(['@whoami', '@adminSubscriptions']);
 
-    cy.findByTestId('model-access-subscription-filter-input').type('Grid Tenant 2/ai-grid-bob');
+    subscriptionsPage.filterByTypeahead(
+      'group',
+      'Grid Tenant 2/ai-grid-bob',
+      'Grid Tenant 2/ai-grid-bob',
+      'model-access',
+    );
     cy.findAllByTestId('subscription-row').should('have.length', 1);
     cy.findByRole('link', { name: 'Premium Team Subscription' }).should('be.visible');
   });

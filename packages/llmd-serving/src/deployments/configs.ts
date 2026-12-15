@@ -4,7 +4,13 @@ import {
 } from '@odh-dashboard/k8s-core';
 import type { DeploymentHookPayloadFor } from '@odh-dashboard/model-serving/extension-points';
 import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
-import { CONFIG_TYPE_LABEL, type LLMdDeployment, LLMInferenceServiceConfigKind } from '../types';
+import {
+  CONFIG_TYPE_LABEL,
+  ROUTING_TYPE_ANNOTATION,
+  SUPPORTED_TOPOLOGIES_ANNOTATION,
+  type LLMdDeployment,
+  LLMInferenceServiceConfigKind,
+} from '../types';
 import {
   createLLMInferenceServiceConfig,
   deleteLLMInferenceServiceConfig,
@@ -32,17 +38,23 @@ export const createLocalConfigName = (
 };
 
 /**
- * Metadata for a deployment-local copy of an admin config. Carries over the config-type label
- * (so the copy's topology type is still discoverable) and marks the display name as a local copy.
+ * Metadata for a deployment-local copy of an admin config. Carries over the config-type label and
+ * routing compatibility annotations, and marks the display name as a local copy.
  */
 export const createLocalConfigMetadata = (
   config: LLMInferenceServiceConfigKind,
 ): { annotations: Record<string, string>; labels: Record<string, string> } => {
   const configType = config.metadata.labels?.[CONFIG_TYPE_LABEL];
+  const routingType = config.metadata.annotations?.[ROUTING_TYPE_ANNOTATION];
+  const supportedTopologies = config.metadata.annotations?.[SUPPORTED_TOPOLOGIES_ANNOTATION];
   return {
     annotations: {
       'openshift.io/display-name': `${getDisplayNameFromK8sResource(config)} (Local Copy)`,
       'openshift.io/description': getDescriptionFromK8sResource(config),
+      ...(routingType && { [ROUTING_TYPE_ANNOTATION]: routingType }),
+      ...(supportedTopologies && {
+        [SUPPORTED_TOPOLOGIES_ANNOTATION]: supportedTopologies,
+      }),
     },
     labels: {
       ...(configType && { [CONFIG_TYPE_LABEL]: configType }),

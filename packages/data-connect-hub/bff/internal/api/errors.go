@@ -69,6 +69,32 @@ func (app *App) serverErrorResponse(w http.ResponseWriter, r *http.Request, err 
 	app.errorResponse(w, r, httpError)
 }
 
+func (app *App) unprocessableEntityResponse(w http.ResponseWriter, r *http.Request, message string) {
+	httpError := &HTTPError{
+		StatusCode: http.StatusUnprocessableEntity,
+		Error:      ErrorPayload{Code: strconv.Itoa(http.StatusUnprocessableEntity), Message: message},
+	}
+	app.errorResponse(w, r, httpError)
+}
+
+func (app *App) serviceUnavailableResponse(w http.ResponseWriter, r *http.Request, cause error) {
+	app.logger.Warn(
+		"Data Connect Hub backend is unavailable",
+		"error", cause,
+		"method", r.Method,
+		"uri", r.URL.RequestURI(),
+	)
+
+	httpError := &HTTPError{
+		StatusCode: http.StatusServiceUnavailable,
+		Error: ErrorPayload{
+			Code:    strconv.Itoa(http.StatusServiceUnavailable),
+			Message: "Data Connect Hub backend is unavailable",
+		},
+	}
+	app.errorResponse(w, r, httpError)
+}
+
 func (app *App) notFoundResponse(w http.ResponseWriter, r *http.Request) {
 
 	httpError := &HTTPError{StatusCode: http.StatusNotFound, Error: ErrorPayload{Code: strconv.Itoa(http.StatusNotFound), Message: "the requested resource could not be found"}}

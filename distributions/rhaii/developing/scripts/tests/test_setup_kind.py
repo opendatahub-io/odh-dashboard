@@ -42,11 +42,11 @@ def fixture_cli():
             attempts = int(counter.read_text()) if counter.exists() else 0
             counter.write_text(str(attempts + 1))
             return 1 if attempts < config.get("readiness_failures", 0) else 0
-        if args[:3] == ["create", "namespace", "opendatahub"]:
-            print("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: opendatahub")
+        if args[:3] == ["create", "namespace", "redhat-ods-applications"]:
+            print("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: redhat-ods-applications")
             return 0
         if args == ["apply", "-f", "-"]:
-            return 0 if "name: opendatahub" in sys.stdin.read() else 1
+            return 0 if "name: redhat-ods-applications" in sys.stdin.read() else 1
         return 2
 
     runtime = config["installed"].get(name)

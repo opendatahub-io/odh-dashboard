@@ -59,6 +59,7 @@ const isMaaSSubscriptionRef = (v: unknown): v is ModelSubscriptionRef =>
   isRecord(v) &&
   typeof v.name === 'string' &&
   typeof v.namespace === 'string' &&
+  (v.unlimited === undefined || typeof v.unlimited === 'boolean') &&
   (v.tokenRateLimits == null ||
     (Array.isArray(v.tokenRateLimits) && v.tokenRateLimits.every(isTokenRateLimit))) &&
   (v.billingRate === undefined || typeof v.billingRate === 'object') &&
@@ -118,7 +119,7 @@ export const isMaaSAuthPolicy = (v: unknown): v is MaaSAuthPolicy =>
   (v.meteringMetadata === undefined || isTokenMetadata(v.meteringMetadata)) &&
   (v.deletionTimestamp === undefined || typeof v.deletionTimestamp === 'string');
 
-/** Coerce null tokenRateLimits (Go nil slice → JSON null) to empty arrays. */
+/** Normalize omitted or null token limits to an empty array. */
 const normalizeSubscription = (sub: MaaSSubscription): MaaSSubscription => ({
   ...sub,
   modelRefs: sub.modelRefs.map((ref) => ({
@@ -146,6 +147,7 @@ const isModelRefInfo = (v: unknown): v is ModelRefInfo =>
   typeof v.name === 'string' &&
   (v.model_name === undefined || typeof v.model_name === 'string') &&
   (v.namespace === undefined || typeof v.namespace === 'string') &&
+  (v.unlimited === undefined || typeof v.unlimited === 'boolean') &&
   (v.token_rate_limits == null ||
     (Array.isArray(v.token_rate_limits) && v.token_rate_limits.every(isTokenRateLimitInfo)));
 

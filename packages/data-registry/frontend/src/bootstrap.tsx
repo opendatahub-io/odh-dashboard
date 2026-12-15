@@ -3,6 +3,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { NoopAnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
+import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
 import { BrowserRouter as Router } from 'react-router-dom';
 import {
   BrowserStorageContextProvider,
@@ -27,18 +28,31 @@ const modularArchConfig: ModularArchConfig = {
   mandatoryNamespace: MANDATORY_NAMESPACE,
 };
 
+const notAvailable = (name: string) => () =>
+  Promise.reject(new Error(`Standalone HostApiCore: ${name} is not available`));
+
+const standaloneHostApiCore = {
+  dashboardNamespace: '',
+  checkAccess: async () => true,
+  fetchDashboardConfig: notAvailable('fetchDashboardConfig'),
+  fetchClusterSettings: notAvailable('fetchClusterSettings'),
+  updateClusterSettings: notAvailable('updateClusterSettings'),
+};
+
 root.render(
   <React.StrictMode>
-    <NoopAnalyticsTrackingProvider>
-      <Router>
-        <ModularArchContextProvider config={modularArchConfig}>
-          <BrowserStorageContextProvider>
-            <NotificationContextProvider>
-              <App />
-            </NotificationContextProvider>
-          </BrowserStorageContextProvider>
-        </ModularArchContextProvider>
-      </Router>
-    </NoopAnalyticsTrackingProvider>
+    <HostApiCoreContext.Provider value={standaloneHostApiCore}>
+      <NoopAnalyticsTrackingProvider>
+        <Router>
+          <ModularArchContextProvider config={modularArchConfig}>
+            <BrowserStorageContextProvider>
+              <NotificationContextProvider>
+                <App />
+              </NotificationContextProvider>
+            </BrowserStorageContextProvider>
+          </ModularArchContextProvider>
+        </Router>
+      </NoopAnalyticsTrackingProvider>
+    </HostApiCoreContext.Provider>
   </React.StrictMode>,
 );

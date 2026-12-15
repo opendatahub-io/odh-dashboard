@@ -106,6 +106,63 @@ func (kc *TokenKubernetesClient) RESTConfig() *rest.Config { //nolint:unused
 	return kc.restConfig
 }
 
+const (
+	registryAPIGroup  = "dataregistry.opendatahub.io"
+	registryResource  = "registries"
+	registryAccessTTL = 30 * time.Second
+)
+
+// GetRegistryAccess asks whether the token can create, patch, and delete Data Registry
+// resources in the selected project. Feast maps label, collection, table, and volume writes
+// to this resource. Name and subresource stay empty. A denied verb is false; an API or
+// evaluation failure is an error so the caller can retry instead of treating it as a denial.
+func (kc *TokenKubernetesClient) GetRegistryAccess(ctx context.Context, namespace string) (RegistryAccess, error) {
+	ctx, cancel := context.WithTimeout(ctx, registryAccessTTL)
+	defer cancel()
+
+	var access RegistryAccess
+	checks := []struct {
+		verb string
+		set  func(bool)
+	}{
+		{verb: "create", set: func(allowed bool) { access.Create = allowed }},
+		{verb: "patch", set: func(allowed bool) { access.Patch = allowed }},
+		{verb: "delete", set: func(allowed bool) { access.Delete = allowed }},
+	}
+	for _, check := range checks {
+		allowed, err := kc.reviewRegistryVerb(ctx, namespace, check.verb)
+		if err != nil {
+			return RegistryAccess{}, err
+		}
+		check.set(allowed)
+	}
+	return access, nil
+}
+
+func (kc *TokenKubernetesClient) reviewRegistryVerb(ctx context.Context, namespace, verb string) (bool, error) {
+	sar := &authv1.SelfSubjectAccessReview{
+		Spec: authv1.SelfSubjectAccessReviewSpec{
+			ResourceAttributes: &authv1.ResourceAttributes{
+				Group:     registryAPIGroup,
+				Verb:      verb,
+				Resource:  registryResource,
+				Namespace: namespace,
+			},
+		},
+	}
+
+	resp, err := kc.Client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, sar, metav1.CreateOptions{})
+	if err != nil {
+		kc.Logger.Error("registry access review failed", "namespace", namespace, "verb", verb, "error", err)
+		return false, fmt.Errorf("registry access review failed for verb %q", verb)
+	}
+	if resp.Status.EvaluationError != "" && !resp.Status.Allowed {
+		kc.Logger.Error("registry access review could not be completed", "namespace", namespace, "verb", verb)
+		return false, fmt.Errorf("registry access review failed for verb %q", verb)
+	}
+	return resp.Status.Allowed, nil
+}
+
 // RequestIdentity is unused because the token already represents the user identity.
 func (kc *TokenKubernetesClient) CanListServicesInNamespace(ctx context.Context, _ *RequestIdentity, namespace string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

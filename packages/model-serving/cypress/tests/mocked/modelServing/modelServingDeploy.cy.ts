@@ -73,11 +73,13 @@ const initIntercepts = ({
   rejectAddSupportServingPlatformProject = false,
   vLLMDeploymentOnMaaS = false,
   hardwareProfileDRA = false,
+  disableKServe = false,
 }: {
   modelType?: ServingRuntimeModelType;
   rejectAddSupportServingPlatformProject?: boolean;
   vLLMDeploymentOnMaaS?: boolean;
   hardwareProfileDRA?: boolean;
+  disableKServe?: boolean;
 }) => {
   cy.interceptOdh(
     'GET /api/dsc/status',
@@ -94,7 +96,8 @@ const initIntercepts = ({
     'GET /api/config',
     mockDashboardConfig({
       disableNIMModelServing: true,
-      disableKServe: false,
+      disableKServe,
+      disableLLMd: false,
       deploymentWizardYAMLViewer: true,
       vLLMDeploymentOnMaaS,
       genAiStudio: true,
@@ -190,7 +193,14 @@ const initIntercepts = ({
     }),
   );
 
-  cy.interceptK8sList(ProjectModel, mockK8sResourceList([mockProjectK8sResource({})]));
+  cy.interceptK8sList(
+    ProjectModel,
+    mockK8sResourceList([
+      mockProjectK8sResource({
+        enableKServe: !disableKServe,
+      }),
+    ]),
+  );
 
   cy.interceptK8sList(PVCModel, mockK8sResourceList([mockPVCK8sResource({})]));
 
@@ -362,6 +372,29 @@ describe('Model Serving Deploy Wizard', () => {
     cy.url().should('include', 'projects/test-project?section=model-server');
   });
 
+  it('Hides Predictive model type when KServe is disabled', () => {
+    initIntercepts({ disableKServe: true });
+    cy.interceptK8sList(
+      { model: InferenceServiceModel, ns: 'test-project' },
+      mockK8sResourceList([]),
+    );
+    cy.interceptK8sList(
+      { model: ServingRuntimeModel, ns: 'test-project' },
+      mockK8sResourceList([]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.selectSingleServingModelButtonIfExists();
+    modelServingGlobal.findDeployModelButton().click();
+
+    modelServingWizard.findModelSourceStep().should('be.enabled');
+    modelServingWizard.findModelTypeSelect().contains(ModelTypeLabel.GENERATIVE).should('exist');
+    modelServingWizard
+      .findModelTypeSelect()
+      .contains(ModelTypeLabel.PREDICTIVE)
+      .should('not.exist');
+  });
+
   it('Create a new legacy generative deployment and submit', () => {
     initIntercepts({ modelType: ServingRuntimeModelType.GENERATIVE, vLLMDeploymentOnMaaS: true });
     cy.interceptK8sList(
@@ -443,22 +476,24 @@ describe('Model Serving Deploy Wizard', () => {
     modelServingWizard.findTokenAuthenticationCheckbox().click();
     modelServingWizard.findTokenWarningAlert().should('exist');
     modelServingWizard.findTokenAuthenticationCheckbox().click();
-    modelServingWizard.findServiceAccountByIndex(0).should('have.value', 'default-name');
-    modelServingWizard.findAddServiceAccountButton().click();
-    modelServingWizard.findServiceAccountByIndex(1).should('have.value', 'default-name');
-    modelServingWizard.findServiceNameAlert().should('exist');
-    modelServingWizard.findServiceAccountByIndex(1).clear().type('new-name');
-    modelServingWizard.findServiceNameAlert().should('not.exist');
-    modelServingWizard.findRemoveServiceAccountByIndex(1).click();
-    modelServingWizard.findServiceAccountByIndex(0).clear();
+    modelServingWizard.findSecretNameByIndex(0).should('have.value', 'default-name');
+    modelServingWizard.findAddSecretButton().click();
+    modelServingWizard.findSecretNameByIndex(1).should('have.value', 'default-name');
+    modelServingWizard.findSecretNameAlert().should('exist');
+    modelServingWizard.findSecretNameByIndex(1).clear().type('new-name');
+    modelServingWizard.findSecretNameAlert().should('not.exist');
+    modelServingWizard.findRemoveSecretByIndex(1).click();
+    modelServingWizard.findSecretNameByIndex(0).clear();
     modelServingWizard.findNextButton().should('be.disabled');
-    modelServingWizard.findServiceAccountByIndex(0).clear().type('new name');
+    modelServingWizard.findSecretNameByIndex(0).clear().type('new name');
 
     modelServingWizard.findDeploymentStrategySection().should('exist');
     modelServingWizard.findDeploymentStrategyRollingOption().should('be.checked');
     modelServingWizard.findNextButton().should('be.enabled').click();
 
     // Step 4: Summary
+    modelServingWizard.findReviewTokenSecrets().should('contain.text', 'Token Secrets');
+    modelServingWizard.findReviewTokenSecretsValue().should('have.text', 'new name');
     modelServingWizard.findSubmitButton().should('be.enabled').click();
 
     // dry run request
@@ -1566,7 +1601,7 @@ describe('Model Serving Deploy Wizard', () => {
     modelServingWizardEdit.findAdvancedOptionsStep().should('be.enabled');
     modelServingWizardEdit.findExternalRouteCheckbox().should('be.checked');
     modelServingWizardEdit.findTokenAuthenticationCheckbox().click();
-    modelServingWizardEdit.findServiceAccountByIndex(0).should('have.value', 'default-name');
+    modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'default-name');
     modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
     modelServingWizardEdit.findUpdateDeploymentButton().should('be.enabled').click();

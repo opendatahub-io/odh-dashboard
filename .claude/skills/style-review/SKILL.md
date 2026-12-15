@@ -44,7 +44,7 @@ The user may provide:
 
 This is the most important check. The priority order from `css-patternfly.md` exists because the dashboard uses PatternFly components and mod-arch-shared wrappers as the primary styling system. Custom SCSS or inline styles should only appear when PF genuinely cannot do it.
 
-For every custom SCSS block or inline style introduced, verify the **"Priority order"** from `css-patternfly.md` was followed.
+For every custom SCSS block or inline style introduced, verify the **"Priority order"** from `css-patternfly.md` was followed. Also inspect directly related existing overrides outside the diff, such as styles for the same component or affected ancestor. Flag existing overrides that become redundant when the supported PatternFly approach is applied; broader unrelated cleanup remains out of scope.
 
 Flag SCSS or inline styles where a PF prop, layout component, or utility class would have been sufficient. For SCSS that IS appropriate (step 4), also flag any hardcoded values that should be PF tokens.
 
@@ -55,7 +55,7 @@ Flag SCSS or inline styles where a PF prop, layout component, or utility class w
 3. Add a tracking comment above the custom style, e.g.:
 
 ```scss
-// TODO: PF gap — remove when https://github.com/patternfly/patternfly/issues/XXXX is resolved
+// TODO: PF gap — remove after Dashboard adopts the fix from https://github.com/patternfly/patternfly/issues/XXXX
 // RHAI follow-up: https://redhat.atlassian.net/browse/RHAI-XXXXX
 ```
 

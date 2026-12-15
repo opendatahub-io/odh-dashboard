@@ -296,28 +296,40 @@ describe('Model capabilities in deployment wizard', () => {
     modelServingWizard.findModelCapabilitiesField().should('not.exist');
   });
 
-  it('should check model capabilities submit', () => {
+  it('should show and submit canonical model capabilities', () => {
     initIntercepts({ modelCapabilitiesEnabled: true });
     setupDeploymentLists();
 
     modelServingGlobal.visit('test-project');
     modelServingGlobal.findDeployModelButton().click();
     modelServingWizard.navigateGenerativeLegacyToAdvancedOptions();
-    modelServingWizard.selectWellKnownCapability('Vision');
-    modelServingWizard.selectWellKnownCapability('Transcription');
+    modelServingWizard.openAddCapabilityDropdown();
+    modelServingWizard
+      .findWellKnownCapabilityOption('vision')
+      .should('have.text', 'vision')
+      .click();
+    modelServingWizard.openAddCapabilityDropdown();
+    modelServingWizard
+      .findWellKnownCapabilityOption('audio-transcription')
+      .should('have.text', 'audio-transcription')
+      .click();
+    modelServingWizard.findCapabilityLabel('vision').should('have.text', 'vision');
+    modelServingWizard
+      .findCapabilityLabel('audio-transcription')
+      .should('have.text', 'audio-transcription');
     modelServingWizard.findNextButton().click();
     modelServingWizard.findSubmitButton().click();
 
     cy.wait('@createInferenceService').then((interception) => {
       expect(
         interception.request.body.metadata.annotations?.[MODEL_CAPABILITIES_ANNOTATION],
-      ).to.equal(JSON.stringify(['Vision', 'Transcription']));
+      ).to.equal(JSON.stringify(['vision', 'audio-transcription']));
     });
   });
 
-  it('should show existing model capabilities when editing a deployment', () => {
+  it('should show existing model capabilities as stored when editing a deployment', () => {
     initIntercepts({ modelCapabilitiesEnabled: true });
-    setupEditDeployment(['Vision', 'Existing Custom']);
+    setupEditDeployment(['Vision', 'Transcription', 'Existing Custom']);
 
     modelServingGlobal.visit('test-project');
     modelServingGlobal.getModelRow('Test Inference Service').findKebabAction('Edit').click();
@@ -326,26 +338,39 @@ describe('Model capabilities in deployment wizard', () => {
     modelServingWizardEdit.findNextButton().click();
 
     modelServingWizardEdit.findModelCapabilitiesField().should('exist');
-    modelServingWizardEdit.findCapabilityLabel('Vision').should('exist');
-    modelServingWizardEdit.findCapabilityLabel('Existing Custom').should('exist');
+    modelServingWizardEdit.findCapabilityLabel('Vision').should('have.text', 'Vision');
+    modelServingWizardEdit
+      .findCapabilityLabel('Transcription')
+      .should('have.text', 'Transcription');
+    modelServingWizardEdit
+      .findCapabilityLabel('Existing Custom')
+      .should('have.text', 'Existing Custom');
   });
 
-  it('should add a custom capability and submit', () => {
+  it('should reject blank capabilities and submit custom capabilities verbatim', () => {
     initIntercepts({ modelCapabilitiesEnabled: true });
     setupDeploymentLists();
 
     modelServingGlobal.visit('test-project');
     modelServingGlobal.findDeployModelButton().click();
     modelServingWizard.navigateGenerativeLegacyToAdvancedOptions();
-    modelServingWizard.addCustomCapability('MyCustomCap');
-    modelServingWizard.findCapabilityLabel('MyCustomCap').should('exist');
+    modelServingWizard.selectWellKnownCapability('vision');
+    modelServingWizard.openAddCapabilityDropdown();
+    modelServingWizard.findCustomCapabilityInput().type('   ');
+    modelServingWizard.findAddCustomCapabilityButton().should('be.disabled');
+    modelServingWizard.findCustomCapabilityInput().clear().type('Vision');
+    modelServingWizard.findAddCustomCapabilityButton().click();
+    modelServingWizard.findCustomCapabilityInput().type('Transcription');
+    modelServingWizard.findAddCustomCapabilityButton().click();
+    modelServingWizard.findCapabilityLabel('Vision').should('have.text', 'Vision');
+    modelServingWizard.findCapabilityLabel('Transcription').should('have.text', 'Transcription');
     modelServingWizard.findNextButton().click();
     modelServingWizard.findSubmitButton().click();
 
     cy.wait('@createInferenceService').then((interception) => {
       expect(
         interception.request.body.metadata.annotations?.[MODEL_CAPABILITIES_ANNOTATION],
-      ).to.equal(JSON.stringify(['MyCustomCap']));
+      ).to.equal(JSON.stringify(['vision', 'Vision', 'Transcription']));
     });
   });
 
@@ -356,24 +381,25 @@ describe('Model capabilities in deployment wizard', () => {
     modelServingGlobal.visit('test-project');
     modelServingGlobal.findDeployModelButton().click();
     modelServingWizard.navigateGenerativeLegacyToAdvancedOptions();
-    modelServingWizard.selectWellKnownCapability('Vision');
-    modelServingWizard.addCustomCapability('ToRemove');
-    modelServingWizard.findCapabilityLabel('ToRemove').should('exist');
-    modelServingWizard.removeCapability('ToRemove');
-    modelServingWizard.findCapabilityLabel('ToRemove').should('not.exist');
+    modelServingWizard.selectWellKnownCapability('vision');
+    modelServingWizard.addCustomCapability('Vision');
+    modelServingWizard.findCapabilityLabel('Vision').should('exist');
+    modelServingWizard.removeCapability('Vision');
+    modelServingWizard.findCapabilityLabel('Vision').should('not.exist');
+    modelServingWizard.findCapabilityLabel('vision').should('exist');
     modelServingWizard.findNextButton().click();
     modelServingWizard.findSubmitButton().click();
 
     cy.wait('@createInferenceService').then((interception) => {
       expect(
         interception.request.body.metadata.annotations?.[MODEL_CAPABILITIES_ANNOTATION],
-      ).to.equal(JSON.stringify(['Vision']));
+      ).to.equal(JSON.stringify(['vision']));
     });
   });
 
-  it('should persist changed model capabilities on edit submit', () => {
+  it('should persist a canonical capability alongside existing legacy capabilities', () => {
     initIntercepts({ modelCapabilitiesEnabled: true });
-    const inferenceService = setupEditDeployment(['Vision']);
+    const inferenceService = setupEditDeployment(['Vision', 'Transcription']);
     cy.interceptK8s(
       'PUT',
       { model: InferenceServiceModel, ns: 'test-project', name: 'test-inference-service' },
@@ -388,14 +414,14 @@ describe('Model capabilities in deployment wizard', () => {
 
     modelServingWizardEdit.findNextButton().click();
     modelServingWizardEdit.findNextButton().click();
-    modelServingWizardEdit.selectWellKnownCapability('Transcription');
+    modelServingWizardEdit.selectWellKnownCapability('audio-transcription');
     modelServingWizardEdit.findNextButton().click();
     modelServingWizardEdit.findUpdateDeploymentButton().click();
 
     cy.wait('@updateInferenceService').then((interception) => {
       expect(
         interception.request.body.metadata.annotations?.[MODEL_CAPABILITIES_ANNOTATION],
-      ).to.equal(JSON.stringify(['Vision', 'Transcription']));
+      ).to.equal(JSON.stringify(['Vision', 'Transcription', 'audio-transcription']));
     });
   });
 });

@@ -15,3 +15,9 @@ patches:
     target:
       kind: Deployment
       name: dashboard-operator
+  - path: networkpolicy_webhook_patch.yaml
+    target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: dashboard-operator-metrics

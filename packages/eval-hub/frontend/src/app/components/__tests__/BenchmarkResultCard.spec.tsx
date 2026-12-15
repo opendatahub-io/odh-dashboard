@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { render, screen } from '@testing-library/react';
 import { mockEvaluationJob } from '~/__tests__/unit/testUtils/mockEvaluationData';
+import { mockProvider } from '~/__mocks__/mockProvider';
 import BenchmarkResultCard from '~/app/components/BenchmarkResultCard';
 
 /* eslint-disable camelcase */
@@ -62,6 +63,74 @@ describe('BenchmarkResultCard', () => {
     expect(screen.getByTestId('benchmark-pass-label-default-benchmark-0')).toHaveTextContent(
       'Pass',
     );
+  });
+
+  it('should show the benchmark name, provider, score, and threshold in the card', () => {
+    const provider = mockProvider({
+      title: 'LM Evaluation Harness',
+      benchmarks: [{ id: 'ifeval', name: 'Instruction Following', category: 'accuracy' }],
+    });
+    const job = mockEvaluationJob({
+      benchmarkId: 'ifeval',
+      resultBenchmarks: [
+        { id: 'ifeval', test: { primary_score: 0.71, threshold: 0.7, pass: true } },
+      ],
+    });
+
+    render(
+      <BenchmarkResultCard
+        benchmarkId="ifeval"
+        occurrenceIndex={0}
+        job={job}
+        provider={provider}
+      />,
+    );
+
+    expect(screen.getByText('Instruction Following')).toBeInTheDocument();
+    expect(screen.getByText('ifeval · LM Evaluation Harness')).toBeInTheDocument();
+    expect(screen.getByTestId('benchmark-score-ifeval-0')).toHaveTextContent('71%');
+    expect(screen.getByTestId('benchmark-threshold-ifeval-0')).toHaveTextContent('70%');
+    expect(screen.queryByText('accuracy')).not.toBeInTheDocument();
+  });
+
+  it('should preserve raw metric units in the score and threshold', () => {
+    const job = mockEvaluationJob({
+      benchmarkId: 'load_test',
+      resultBenchmarks: [
+        {
+          id: 'load_test',
+          test: {
+            primary_score: 41.377,
+            primary_score_metric: 'output_tokens_per_second',
+            threshold: 10,
+            pass: true,
+          },
+        },
+      ],
+    });
+
+    render(<BenchmarkResultCard benchmarkId="load_test" occurrenceIndex={0} job={job} />);
+
+    expect(screen.getByTestId('benchmark-score-load_test-0')).toHaveTextContent(
+      '41.38 output tokens/s',
+    );
+    expect(screen.getByTestId('benchmark-threshold-load_test-0')).toHaveTextContent(
+      '10 output tokens/s',
+    );
+  });
+
+  it('should not use the collection threshold as a benchmark threshold', () => {
+    const job = mockEvaluationJob({
+      benchmarkId: 'ifeval',
+      resultBenchmarks: [{ id: 'ifeval', test: { primary_score: 0.71, pass: true } }],
+    });
+    job.collection = { id: 'suite' };
+    job.pass_criteria = { threshold: 0.5 };
+
+    render(<BenchmarkResultCard benchmarkId="ifeval" occurrenceIndex={0} job={job} />);
+
+    expect(screen.getByTestId('benchmark-score-ifeval-0')).toHaveTextContent('71%');
+    expect(screen.queryByTestId('benchmark-threshold-ifeval-0')).not.toBeInTheDocument();
   });
 });
 /* eslint-enable camelcase */

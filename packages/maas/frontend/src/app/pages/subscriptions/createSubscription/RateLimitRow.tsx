@@ -4,13 +4,13 @@ import {
   Dropdown,
   DropdownItem,
   DropdownList,
+  Flex,
+  FlexItem,
   FormHelperText,
   HelperText,
   HelperTextItem,
   MenuToggle,
   NumberInput,
-  Split,
-  SplitItem,
   Stack,
   StackItem,
   ValidatedOptions,
@@ -25,10 +25,9 @@ export type RateLimitRowProps = {
   onChange: (rateLimit: RateLimit) => void;
   onRemove?: () => void;
   showRemove: boolean;
+  validationHintId: string;
   countError?: string;
   timeError?: string;
-  countDigitError?: string;
-  timeDigitError?: string;
 };
 
 const COUNT_STEP = 1000;
@@ -39,31 +38,33 @@ export const RateLimitRow: React.FC<RateLimitRowProps> = ({
   onChange,
   onRemove,
   showRemove,
+  validationHintId,
   countError,
   timeError,
-  countDigitError,
-  timeDigitError,
 }) => {
   const [unitDropdownOpen, setUnitDropdownOpen] = React.useState(false);
 
   // Get the display label for the selected unit, falling back to the raw value
   const selectedUnitLabel =
     UNIT_OPTIONS.find((opt) => opt.value === rateLimit.unit)?.label ?? rateLimit.unit;
-
-  const countMessage = countDigitError ?? countError;
-  const timeMessage = timeDigitError ?? timeError;
-  const hasCountError = countMessage != null;
-  const hasTimeError = timeMessage != null;
+  const errorId = `${id}-helper-text`;
 
   return (
     <Stack hasGutter>
       <StackItem>
-        <Split hasGutter>
-          <SplitItem>
+        <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
+          <FlexItem>
             <NumberInput
-              validated={countMessage != null ? ValidatedOptions.error : ValidatedOptions.default}
+              validated={countError ? ValidatedOptions.error : ValidatedOptions.default}
               id={`${id}-count`}
               data-testid={`${id}-count`}
+              inputAriaLabel="Token count"
+              inputProps={{
+                'aria-describedby': countError
+                  ? `${validationHintId} ${errorId}`
+                  : validationHintId,
+              }}
+              widthChars={7}
               value={Number.isNaN(rateLimit.count) ? '' : rateLimit.count}
               min={1}
               max={Number.MAX_SAFE_INTEGER}
@@ -79,33 +80,29 @@ export const RateLimitRow: React.FC<RateLimitRowProps> = ({
                   count: Math.min(Number.MAX_SAFE_INTEGER, (rateLimit.count || 0) + COUNT_STEP),
                 })
               }
-              onChange={(event: React.FormEvent<HTMLInputElement>) => {
-                const inputValue = event.currentTarget.value;
-                if (inputValue === '') {
-                  onChange({ ...rateLimit, count: NaN });
-                } else {
-                  const parsedValue = parseInt(inputValue, 10);
-                  if (!Number.isNaN(parsedValue)) {
-                    onChange({
-                      ...rateLimit,
-                      count: Math.min(Number.MAX_SAFE_INTEGER, parsedValue),
-                    });
-                  }
-                }
-              }}
+              onChange={({ currentTarget }) =>
+                onChange({ ...rateLimit, count: currentTarget.valueAsNumber })
+              }
             />
-          </SplitItem>
-          <SplitItem style={{ alignSelf: 'center' }}>tokens per</SplitItem>
-          <SplitItem>
+          </FlexItem>
+          <FlexItem>tokens per</FlexItem>
+          <FlexItem>
             <NumberInput
-              validated={timeMessage != null ? ValidatedOptions.error : ValidatedOptions.default}
+              validated={timeError ? ValidatedOptions.error : ValidatedOptions.default}
               id={`${id}-time`}
               data-testid={`${id}-time`}
+              inputAriaLabel="Time period"
+              inputProps={{
+                'aria-describedby': timeError ? `${validationHintId} ${errorId}` : validationHintId,
+              }}
               value={Number.isNaN(rateLimit.time) ? '' : rateLimit.time}
               min={1}
               max={Number.MAX_SAFE_INTEGER}
               onMinus={() =>
-                onChange({ ...rateLimit, time: Math.max(1, (rateLimit.time || 1) - 1) })
+                onChange({
+                  ...rateLimit,
+                  time: Math.max(1, (rateLimit.time || 1) - 1),
+                })
               }
               onPlus={() =>
                 onChange({
@@ -113,33 +110,23 @@ export const RateLimitRow: React.FC<RateLimitRowProps> = ({
                   time: Math.min(Number.MAX_SAFE_INTEGER, (rateLimit.time || 0) + 1),
                 })
               }
-              onChange={(event: React.FormEvent<HTMLInputElement>) => {
-                const inputValue = event.currentTarget.value;
-                if (inputValue === '') {
-                  onChange({ ...rateLimit, time: NaN });
-                } else {
-                  const parsedValue = parseInt(inputValue, 10);
-                  if (!Number.isNaN(parsedValue)) {
-                    onChange({
-                      ...rateLimit,
-                      time: Math.min(Number.MAX_SAFE_INTEGER, parsedValue),
-                    });
-                  }
-                }
-              }}
+              onChange={({ currentTarget }) =>
+                onChange({ ...rateLimit, time: currentTarget.valueAsNumber })
+              }
             />
-          </SplitItem>
-          <SplitItem>
+          </FlexItem>
+          <FlexItem>
             <Dropdown
               isOpen={unitDropdownOpen}
               onOpenChange={setUnitDropdownOpen}
+              popperProps={{ appendTo: 'inline', preventOverflow: true }}
+              shouldFocusToggleOnSelect
               toggle={(toggleRef) => (
                 <MenuToggle
                   ref={toggleRef}
                   onClick={() => setUnitDropdownOpen(!unitDropdownOpen)}
                   isExpanded={unitDropdownOpen}
                   data-testid={`${id}-unit`}
-                  style={{ minWidth: 100 }}
                 >
                   {selectedUnitLabel}
                 </MenuToggle>
@@ -159,9 +146,9 @@ export const RateLimitRow: React.FC<RateLimitRowProps> = ({
                 ))}
               </DropdownList>
             </Dropdown>
-          </SplitItem>
+          </FlexItem>
           {showRemove && (
-            <SplitItem>
+            <FlexItem>
               <Button
                 variant="plain"
                 aria-label="Remove rate limit"
@@ -170,18 +157,20 @@ export const RateLimitRow: React.FC<RateLimitRowProps> = ({
               >
                 <MinusCircleIcon />
               </Button>
-            </SplitItem>
+            </FlexItem>
           )}
-        </Split>
+        </Flex>
       </StackItem>
-      <StackItem>
-        <FormHelperText data-testid={`${id}-helper-text`}>
-          <HelperText>
-            {hasCountError && <HelperTextItem variant="error">{countMessage}</HelperTextItem>}
-            {hasTimeError && <HelperTextItem variant="error">{timeMessage}</HelperTextItem>}
-          </HelperText>
-        </FormHelperText>
-      </StackItem>
+      {countError || timeError ? (
+        <StackItem>
+          <FormHelperText data-testid={errorId}>
+            <HelperText id={errorId} isLiveRegion>
+              {countError && <HelperTextItem variant="error">{countError}</HelperTextItem>}
+              {timeError && <HelperTextItem variant="error">{timeError}</HelperTextItem>}
+            </HelperText>
+          </FormHelperText>
+        </StackItem>
+      ) : null}
     </Stack>
   );
 };

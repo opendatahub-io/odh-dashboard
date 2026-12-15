@@ -204,4 +204,29 @@ export class DashboardCodeEditor extends Contextual<HTMLElement> {
       });
     });
   }
+
+  expectErrorMarkerMessage(matcher: string | RegExp): void {
+    this.waitForReady();
+    this.find().then(($container) => {
+      cy.window().should((win) => {
+        const { monaco } = win as unknown as { monaco?: MonacoGlobal };
+        if (!monaco) {
+          throw new Error('Monaco editor was not found on window');
+        }
+        const markers = this.errorMarkersInContainer(monaco, $container[0]);
+        const messages = markers.map((marker) => marker.message);
+        if (typeof matcher === 'string') {
+          expect(
+            messages.some((message) => message.includes(matcher)),
+            'Monaco error messages',
+          ).to.equal(true);
+          return;
+        }
+        expect(
+          messages.some((message) => matcher.test(message)),
+          'Monaco error messages',
+        ).to.equal(true);
+      });
+    });
+  }
 }

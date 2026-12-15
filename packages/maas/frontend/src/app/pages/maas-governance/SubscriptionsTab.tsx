@@ -8,7 +8,7 @@ import {
   Spinner,
 } from '@patternfly/react-core';
 import { ExclamationCircleIcon } from '@patternfly/react-icons';
-import { fireFormTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
 import { CallerOrganizationContext, groupLabel } from '~/app/shared/GroupName';
@@ -17,7 +17,6 @@ import { SubscriptionsTable } from '~/app/pages/subscriptions/allSubscriptions/S
 import SubscriptionsToolbar from '~/app/pages/subscriptions/allSubscriptions/SubscriptionsToolbar';
 import {
   initialSubscriptionsFilterData,
-  MODEL_TEXT_FILTER_PREFIX,
   SubscriptionsFilterDataType,
   SubscriptionsFilterOptions,
   SubscriptionsFilterSelection,
@@ -33,6 +32,7 @@ import EmptyStatePage from './EmptyStatePage';
 
 type SubscriptionsTabProps = {
   returnTo?: string;
+  tokenLimitsLabel?: string;
   /**
    * Read-only viewer: hides the Status and row-actions columns, the create button,
    * and the delete confirmation modal. Defaults to false (admin governance page).
@@ -43,16 +43,31 @@ type SubscriptionsTabProps = {
   getSubscriptionDetailUrl?: (name: string) => string;
 };
 
+/**
+ * A typeahead selection is stored as { label, value } and matches exactly;
+ * a plain string is a typed partial text fragment and matches by inclusion.
+ */
 const asFilterSelection = (
   value: string | SubscriptionsFilterSelection | undefined,
-): SubscriptionsFilterSelection | undefined =>
-  typeof value === 'string' ? (value ? { label: value, value } : undefined) : value;
+): SubscriptionsFilterSelection | undefined => (typeof value === 'string' ? undefined : value);
+
+const asFilterFragment = (
+  value: string | SubscriptionsFilterSelection | undefined,
+): string | undefined => {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim().toLowerCase();
+  return trimmed || undefined;
+};
 
 const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
   returnTo,
+  tokenLimitsLabel,
   readOnly = false,
   getSubscriptionDetailUrl,
 }) => {
+  const trackEvent = useTrackEvent();
   const {
     subscriptions,
     subscriptionsLoaded: loaded,
@@ -73,50 +88,61 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
   const onClearFilters = React.useCallback(() => setFilterData(initialSubscriptionsFilterData), []);
 
   const filteredSubscriptions = React.useMemo(() => {
-    const subscriptionText = asFilterSelection(
+    const subscriptionFilter = asFilterSelection(
       filterData[SubscriptionsFilterOptions.subscription],
-    )?.value.toLowerCase();
+    );
     const groupFilter = asFilterSelection(filterData[SubscriptionsFilterOptions.group]);
     const modelFilter = asFilterSelection(filterData[SubscriptionsFilterOptions.model]);
-    const modelText = modelFilter?.value.startsWith(MODEL_TEXT_FILTER_PREFIX)
-      ? modelFilter.value.slice(MODEL_TEXT_FILTER_PREFIX.length).toLowerCase()
-      : undefined;
+    const subscriptionFragment = asFilterFragment(
+      filterData[SubscriptionsFilterOptions.subscription],
+    );
+    const groupFragment = asFilterFragment(filterData[SubscriptionsFilterOptions.group]);
+    const modelFragment = asFilterFragment(filterData[SubscriptionsFilterOptions.model]);
 
-    if (!subscriptionText && !groupFilter && !modelFilter) {
+    if (
+      !subscriptionFilter &&
+      !groupFilter &&
+      !modelFilter &&
+      !subscriptionFragment &&
+      !groupFragment &&
+      !modelFragment
+    ) {
       return subscriptions;
     }
 
     return subscriptions.filter((subscription) => {
       if (
-        subscriptionText &&
-        ![
-          subscription.name,
-          subscription.displayName,
-          subscription.description,
-          // The group's name, and on Model access also as it is shown: "<org-name>/<group>".
-          ...subscription.owner.groups.flatMap((group) => [
-            group.name,
-            groupLabel(group.name, organization),
-          ]),
-          ...subscription.modelRefs.flatMap((ref) => [ref.name, ref.displayName]),
-        ].some((text) => text?.toLowerCase().includes(subscriptionText))
+        (subscriptionFilter && subscription.name !== subscriptionFilter.value) ||
+        (subscriptionFragment &&
+          ![subscription.name, subscription.displayName, subscription.description].some((text) =>
+            text?.toLowerCase().includes(subscriptionFragment),
+          ))
       ) {
         return false;
       }
       if (
-        groupFilter &&
-        !subscription.owner.groups.some((group) => group.name === groupFilter.value)
+        (groupFilter &&
+          !subscription.owner.groups.some((group) => group.name === groupFilter.value)) ||
+        (groupFragment &&
+          !subscription.owner.groups.some(
+            (group) =>
+              // The toolbar offers groups by their organization-qualified label, so a
+              // committed fragment must match that label as well as the raw name
+              group.name.toLowerCase().includes(groupFragment) ||
+              groupLabel(group.name, organization).toLowerCase().includes(groupFragment),
+          ))
       ) {
         return false;
       }
       if (
-        modelFilter &&
-        !subscription.modelRefs.some((ref) =>
-          modelText !== undefined
-            ? ref.name.toLowerCase().includes(modelText) ||
-              ref.displayName?.toLowerCase().includes(modelText)
-            : ref.name === modelFilter.value,
-        )
+        (modelFilter && !subscription.modelRefs.some((ref) => ref.name === modelFilter.value)) ||
+        (modelFragment &&
+          !subscription.modelRefs.some(
+            (ref) =>
+              ref.name.toLowerCase().includes(modelFragment) ||
+              ref.displayName?.toLowerCase().includes(modelFragment) ||
+              ref.description?.toLowerCase().includes(modelFragment),
+          ))
       ) {
         return false;
       }
@@ -185,6 +211,7 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
             }
             setDeleteSubscription={setDeleteSubscription}
             returnTo={returnTo}
+            tokenLimitsLabel={tokenLimitsLabel}
             showStatus={!readOnly}
             showActions={!readOnly}
             getSubscriptionDetailUrl={getSubscriptionDetailUrl}
@@ -197,7 +224,7 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
           onClose={(deleted?: boolean) => {
             setDeleteSubscription(undefined);
             if (deleted) {
-              fireFormTrackingEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
+              trackEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
                 resourceType: EventTrackingResourceType.SUBSCRIPTION,
                 source: EventTrackingSource.LIST_KEBAB,
                 resourceStatus: deleteSubscription.phase ?? '',
@@ -205,7 +232,7 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
               } satisfies MaaSResourceDeletedProperties);
               refresh();
             } else {
-              fireFormTrackingEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
+              trackEvent(MaaSEvents.MAAS_RESOURCE_DELETED, {
                 resourceType: EventTrackingResourceType.SUBSCRIPTION,
                 source: EventTrackingSource.LIST_KEBAB,
                 resourceStatus: deleteSubscription.phase ?? '',

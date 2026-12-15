@@ -39,8 +39,8 @@ export const patchDeploymentStoppedStatus = (
   });
 
 const KSERVE_CONDITION_LABELS: Record<string, string> = {
-  PredictorReady: 'Predictor ready',
-  IngressReady: 'Ingress ready',
+  PredictorReady: 'Prepare predictor',
+  IngressReady: 'Prepare ingress',
   LatestDeploymentReady: 'Deployment ready',
 };
 
@@ -72,7 +72,7 @@ export const getKServeDeploymentConditions = (
   const conditions: DeploymentCondition[] = [
     {
       type: 'DeploymentRequested',
-      label: 'Deployment requested',
+      label: 'Request deployment',
       status: 'True',
       lastTransitionTime: inferenceService.metadata.creationTimestamp,
     },
@@ -145,8 +145,13 @@ export const getKServeDeploymentStatus = (
   );
   const modelPodStatus = deploymentPod ? checkModelPodStatus(deploymentPod) : null;
 
-  const state = getInferenceServiceModelState(inferenceService, modelPodStatus);
-  const message = getInferenceServiceStatusMessage(inferenceService, modelPodStatus);
+  const isDeleting = Boolean(inferenceService.metadata.deletionTimestamp);
+  const state = isDeleting
+    ? ModelDeploymentState.DELETING
+    : getInferenceServiceModelState(inferenceService, modelPodStatus);
+  const message = isDeleting
+    ? 'Waiting for Kubernetes and serving controllers to finish deleting this deployment.'
+    : getInferenceServiceStatusMessage(inferenceService, modelPodStatus);
 
   const stoppedStates = getModelDeploymentStoppedStates(
     state,

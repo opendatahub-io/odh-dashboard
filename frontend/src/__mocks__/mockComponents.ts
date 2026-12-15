@@ -117,3 +117,34 @@ export const mockComponents = ({
   },
   ...extraComponents,
 ];
+
+type MockOdhApplicationParams = {
+  name?: string;
+  displayName?: string;
+  isEnabled?: boolean;
+  link?: string | null;
+};
+
+export const mockOdhApplication = ({
+  name = 'test-app',
+  displayName = 'Test application',
+  isEnabled = true,
+  link = 'https://test-app.example.com',
+}: MockOdhApplicationParams = {}): OdhApplication => ({
+  metadata: { name },
+  spec: {
+    category: 'Partner managed',
+    description: 'A test application.',
+    displayName,
+    docsLink: 'https://docs.example.com',
+    getStartedLink: 'https://docs.example.com/get-started',
+    getStartedMarkDown: '# Test application',
+    img: '',
+    quickStart: null,
+    provider: 'Test provider',
+    support: 'test-provider',
+    shownOnEnabledPage: true,
+    isEnabled,
+    link,
+  },
+});

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
@@ -40,6 +41,38 @@ func TestConvertSubscriptionListItemsToMySubscriptionsStripsAdminMetadata(t *tes
 			t.Fatalf("owner groups were not preserved: %+v", items[0].Owner)
 		}
 	}
+}
+
+func TestSubscriptionProjectionsPreserveTokenLimitModes(t *testing.T) {
+	var items []models.SubscriptionListItem
+	err := json.Unmarshal([]byte(`[{"subscription_id_header":"test-sub","model_refs":[
+		{"name":"unlimited-model","namespace":"ns","unlimited":true},
+		{"name":"limited-model","namespace":"ns","token_rate_limits":[{"limit":1000,"window":"1h"}]},
+		{"name":"legacy-model","namespace":"ns","token_rate_limits":[]}
+	]}]`), &items)
+	require.NoError(t, err)
+
+	t.Run("admin", func(t *testing.T) {
+		admin := ConvertSubscriptionListItemsToSubscriptions(items, "maas-system")
+		encoded, err := json.Marshal(admin[0].ModelRefs)
+		require.NoError(t, err)
+		require.JSONEq(t, `[
+			{"name":"unlimited-model","namespace":"ns","unlimited":true},
+			{"name":"limited-model","namespace":"ns","tokenRateLimits":[{"limit":1000,"window":"1h"}]},
+			{"name":"legacy-model","namespace":"ns","tokenRateLimits":[]}
+		]`, string(encoded))
+	})
+
+	t.Run("consumer", func(t *testing.T) {
+		consumer := ConvertSubscriptionListItemsToMySubscriptions(items)
+		encoded, err := json.Marshal(consumer[0].ModelRefs)
+		require.NoError(t, err)
+		require.JSONEq(t, `[
+			{"name":"unlimited-model","namespace":"ns","unlimited":true},
+			{"name":"limited-model","namespace":"ns","token_rate_limits":[{"limit":1000,"window":"1h"}]},
+			{"name":"legacy-model","namespace":"ns","token_rate_limits":[]}
+		]`, string(encoded))
+	})
 }
 
 func TestFilterSubscriptionsForMyViewExcludesOwnerSubscriptions(t *testing.T) {

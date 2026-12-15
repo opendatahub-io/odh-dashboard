@@ -270,7 +270,62 @@ func (r *S3Repository) ObjectExists(ctx context.Context, req S3RequestContext, k
 // csvSchemaRange is the HTTP Range header used when fetching CSV data for schema inference.
 // The streaming parser stops after 100 rows, so only the bytes actually read are transferred;
 // this ceiling prevents runaway transfers for extremely wide rows.
-const csvSchemaRange = "bytes=0-1048575" // 1 MB
+// Fetch one extra byte to distinguish the sample boundary from the object's real EOF.
+const csvSchemaMaxBytes = 1 << 20
+const csvSchemaRange = "bytes=0-1048576"
+
+type csvSchemaReader struct {
+	io.LimitedReader
+}
+
+func (r *csvSchemaReader) Read(p []byte) (int, error) {
+	if r.N > 0 {
+		return r.LimitedReader.Read(p)
+	}
+
+	var extra [1]byte
+	n, err := r.R.Read(extra[:])
+	if n > 0 {
+		return 0, helper.ErrCSVSampleLimit
+	}
+	return 0, err
+}
+
+// GetCSVRowCount counts the entire CSV independently of the bounded schema sample.
+// The range includes one byte beyond the row-count limit to detect oversized files.
+func (r *S3Repository) GetCSVRowCount(ctx context.Context, req S3RequestContext, key string) (CSVRowCountResult, error) {
+	if !strings.HasSuffix(strings.ToLower(key), ".csv") {
+		return CSVRowCountResult{}, fmt.Errorf("%w: only CSV files are supported (must have .csv extension)", ErrCSVUploadValidation)
+	}
+	opts, bucket, err := r.resolveCredsAndBucket(ctx, req)
+	if err != nil {
+		return CSVRowCountResult{}, err
+	}
+	body, _, err := r.s3Service.GetObject(ctx, opts, s3.GetObjectInput{
+		Bucket: bucket,
+		Key:    key,
+		Range:  fmt.Sprintf("bytes=0-%d", s3.MaxCSVRowCountBytes),
+	})
+	// A range starting at byte zero is unsatisfiable only for an empty object.
+	if errors.Is(err, s3.ErrInvalidRange) {
+		return CSVRowCountResult{}, nil
+	}
+	if err != nil {
+		return CSVRowCountResult{}, fmt.Errorf("error retrieving CSV file from S3: %w", err)
+	}
+	defer body.Close()
+	count, err := s3.CountCSVRows(ctx, body)
+	if err != nil {
+		return CSVRowCountResult{}, err
+	}
+	return CSVRowCountResult{RowCount: count, ETag: s3.ObjectETag(body)}, nil
+}
+
+// CSVRowCountResult associates the count with the object read used to produce it.
+type CSVRowCountResult struct {
+	RowCount int64  `json:"row_count"`
+	ETag     string `json:"etag,omitempty"`
+}
 
 // GetCSVSchema resolves credentials from req, fetches the CSV at key from S3, and
 // infers its column schema. Only CSV files (key ending in .csv) are supported.
@@ -287,11 +342,19 @@ func (r *S3Repository) GetCSVSchema(ctx context.Context, req S3RequestContext, k
 
 	body, _, err := r.s3Service.GetObject(ctx, opts, s3.GetObjectInput{Bucket: bucket, Key: key, Range: csvSchemaRange})
 	if err != nil {
+		if errors.Is(err, s3.ErrInvalidRange) {
+			return helper.CSVSchemaResult{}, fmt.Errorf("%w: CSV file is empty", helper.ErrCSVValidation)
+		}
 		return helper.CSVSchemaResult{}, fmt.Errorf("error retrieving CSV file from S3: %w", err)
 	}
 	defer body.Close()
 
-	return helper.InferCSVSchema(body)
+	result, err := helper.InferCSVSchema(&csvSchemaReader{io.LimitedReader{R: body, N: csvSchemaMaxBytes}})
+	if err != nil {
+		return helper.CSVSchemaResult{}, err
+	}
+	result.ETag = s3.ObjectETag(body)
+	return result, nil
 }
 
 // extractAWSS3ConnectionOptions extracts S3 connection options from a Kubernetes secret's

@@ -1,4 +1,9 @@
-import { getCreatorFromK8sResource, hasK8sIdentity, isOOTB } from '../k8sResourceUtils';
+import {
+  getCreatorFromK8sResource,
+  hasK8sIdentity,
+  isOOTB,
+  matchesNameOrDisplayName,
+} from '../k8sResourceUtils';
 import { mockConnectionTypeConfigMapObj } from '../__mocks__/mockConnectionType';
 import type { K8sResourceCommon } from '../k8sTypes';
 
@@ -80,5 +85,34 @@ describe('hasK8sIdentity', () => {
     { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 42 } },
   ])('should reject missing or malformed identity fields in %j', (value) => {
     expect(hasK8sIdentity(value)).toBe(false);
+  });
+});
+
+describe('matchesNameOrDisplayName', () => {
+  it('should match everything when the search is empty or whitespace', () => {
+    expect(matchesNameOrDisplayName('', 'user-troyer', 'User TRoyer')).toBe(true);
+    expect(matchesNameOrDisplayName('   ', 'user-troyer', 'User TRoyer')).toBe(true);
+  });
+
+  it('should match the resource name when the display name differs', () => {
+    expect(matchesNameOrDisplayName('user-t', 'user-troyer', 'User TRoyer')).toBe(true);
+  });
+
+  it('should match the display name case-insensitively', () => {
+    expect(matchesNameOrDisplayName('troyer', 'user-troyer', 'User TRoyer')).toBe(true);
+    expect(matchesNameOrDisplayName('USER TR', 'user-troyer', 'User TRoyer')).toBe(true);
+  });
+
+  it('should trim surrounding whitespace from the search', () => {
+    expect(matchesNameOrDisplayName('  user-t  ', 'user-troyer', 'User TRoyer')).toBe(true);
+  });
+
+  it('should not match when neither name contains the search', () => {
+    expect(matchesNameOrDisplayName('other', 'user-troyer', 'User TRoyer')).toBe(false);
+  });
+
+  it('should match the resource name when there is no display name', () => {
+    expect(matchesNameOrDisplayName('troy', 'user-troyer')).toBe(true);
+    expect(matchesNameOrDisplayName('other', 'user-troyer', undefined)).toBe(false);
   });
 });

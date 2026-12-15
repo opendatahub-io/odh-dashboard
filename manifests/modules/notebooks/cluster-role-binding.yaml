@@ -2,6 +2,14 @@ kind: ClusterRoleBinding
 apiVersion: rbac.authorization.k8s.io/v1
 metadata:
   name: odh-dashboard-notebooks
+  annotations:
+    # Notebooks manages runtime credential Secrets across user project
+    # namespaces. This broad grant needs an RBAC follow-up; it cannot use
+    # resourceNames for Secret creation and is not safely removable without
+    # replacing the module's cross-namespace secret lifecycle. Tracking: RHAI-60105.
+    ignore-check.kube-linter.io/access-to-secrets: >-
+      Cluster-wide Secret lifecycle for notebook credentials across user
+      namespaces; requires an RBAC redesign before re-arming (RHAI-60105).
 subjects:
   - kind: ServiceAccount
     name: odh-dashboard-notebooks

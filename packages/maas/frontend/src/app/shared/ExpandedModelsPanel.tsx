@@ -1,18 +1,20 @@
 import * as React from 'react';
 import { Table, Thead, Tbody, Tr, Th, Td } from '@patternfly/react-table';
-import { Content, ContentVariants } from '@patternfly/react-core';
+import { Content } from '@patternfly/react-core';
 import { ModelRef, ModelSubscriptionRef } from '~/app/types/subscriptions';
 import { formatTokenLimits } from '~/app/utilities/rateLimits';
 
 type ExpandedModelsPanelProps = {
   models: ModelSubscriptionRef[] | ModelRef[];
   showTokenLimits?: boolean;
+  tokenLimitsLabel?: string;
   testIdResource?: string;
 };
 
 const ExpandedModelsPanel: React.FC<ExpandedModelsPanelProps> = ({
   models,
   showTokenLimits = true,
+  tokenLimitsLabel = 'Token limits',
   testIdResource = 'subscription',
 }) => (
   <Table
@@ -24,7 +26,7 @@ const ExpandedModelsPanel: React.FC<ExpandedModelsPanelProps> = ({
     <Thead>
       <Tr>
         <Th width={70}>Model name</Th>
-        {showTokenLimits && <Th width={30}>Token limits</Th>}
+        {showTokenLimits && <Th width={30}>{tokenLimitsLabel}</Th>}
       </Tr>
     </Thead>
     <Tbody>
@@ -55,21 +57,13 @@ const ExpandedModelsPanel: React.FC<ExpandedModelsPanelProps> = ({
                   {model.name}
                 </Content>
               )}
-              {model.description && (
-                <Content
-                  data-testid={`${testIdResource}-expanded-model-description`}
-                  component={ContentVariants.small}
-                >
-                  {model.description}
-                </Content>
-              )}
             </Td>
             {showTokenLimits && 'tokenRateLimits' in model && (
               <Td
-                dataLabel="Token limits"
+                dataLabel={tokenLimitsLabel}
                 data-testid={`${testIdResource}-expanded-model-token-limits`}
               >
-                {formatTokenLimits(model.tokenRateLimits)}
+                {model.unlimited === true ? 'Unlimited' : formatTokenLimits(model.tokenRateLimits)}
               </Td>
             )}
           </Tr>

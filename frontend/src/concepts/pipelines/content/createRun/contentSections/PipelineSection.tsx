@@ -16,13 +16,20 @@ import { PipelineVersionToUse } from '#~/concepts/pipelines/content/createRun/ty
 import PipelineVersionRadioGroup from '#~/concepts/pipelines/content/createRun/contentSections/PipelineVersionRadioGroup';
 import ImportPipelineVersionButton from '#~/concepts/pipelines/content/import/ImportPipelineVersionButton';
 
+// The run form renders in the ApplicationsPage scroll region, whose overflow boundary would
+// clip inline menus; portal them to the document body like the workbench form selectors.
+const appendMenuToDocumentBody = () => document.body;
+
 type PipelineSectionProps = Pick<React.ComponentProps<typeof RunForm>, 'onValueChange'> & {
   pipeline: PipelineKF | null;
   selectedVersion: PipelineVersionKF | null;
   latestVersion: PipelineVersionKF | null;
   latestVersionLoaded: boolean;
   versionToUse: PipelineVersionToUse;
-  updateInputParams: (version: PipelineVersionKF | undefined) => void;
+  updateInputParams: (
+    version: PipelineVersionKF | undefined,
+    setValue: React.ComponentProps<typeof RunForm>['onValueChange'],
+  ) => void;
   setInitialLoadedState: (isInitial: boolean) => void;
   isSchedule: boolean;
 };
@@ -52,7 +59,7 @@ const PipelineSection: React.FC<PipelineSectionProps> = ({
     (args: { value: PipelineVersionKF; versionToUse: PipelineVersionToUse }) => {
       onValueChange('version', args.value);
       onValueChange('versionToUse', args.versionToUse);
-      updateInputParams(args.value);
+      updateInputParams(args.value, onValueChange);
     },
     [onValueChange, updateInputParams],
   );
@@ -65,7 +72,11 @@ const PipelineSection: React.FC<PipelineSectionProps> = ({
       <FormGroup label="Pipeline" isRequired>
         <Stack hasGutter>
           <StackItem>
-            <PipelineSelector selection={pipeline?.display_name} onSelect={onPipelineChange} />
+            <PipelineSelector
+              selection={pipeline?.display_name}
+              onSelect={onPipelineChange}
+              appendTo={appendMenuToDocumentBody}
+            />
           </StackItem>
           <StackItem>
             <ImportPipelineButton
@@ -100,6 +111,7 @@ const PipelineSection: React.FC<PipelineSectionProps> = ({
                   onVersionChange({ value, versionToUse: PipelineVersionToUse.PROVIDED });
                 }}
                 isCreatePage
+                appendTo={appendMenuToDocumentBody}
               />
             </StackItem>
             <StackItem>

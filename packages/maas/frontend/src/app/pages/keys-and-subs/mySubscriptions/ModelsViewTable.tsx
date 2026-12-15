@@ -2,7 +2,7 @@ import { Content, ContentVariants, Flex, FlexItem } from '@patternfly/react-core
 import { ExpandableRowContent, Table, Thead, Tbody, Tr, Th, Td } from '@patternfly/react-table';
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { fireMiscTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
+import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { URL_PREFIX } from '~/app/utilities/const';
 import ApiKeyCountLabel from '~/app/components/ApiKeyCountLabel';
 import {
@@ -22,6 +22,7 @@ const ModelGroupRow: React.FC<{
   rowIndex: number;
 }> = ({ modelGroup, rowIndex }) => {
   const [isExpanded, setIsExpanded] = React.useState(false);
+  const trackEvent = useTrackEvent();
 
   return (
     <Tbody isExpanded={isExpanded} data-testid="model-group-row">
@@ -34,7 +35,7 @@ const ModelGroupRow: React.FC<{
             onToggle: () => {
               setIsExpanded((prev) => {
                 const next = !prev;
-                fireMiscTrackingEvent(MaaSEvents.MY_SUBSCRIPTIONS_ROW_EXPANDED, {
+                trackEvent(MaaSEvents.MY_SUBSCRIPTIONS_ROW_EXPANDED, {
                   currentView: MySubscriptionsGrouping.MODEL,
                   nestedItemCount: modelGroup.subscriptions.length,
                   expanded: next,
@@ -64,34 +65,42 @@ const ModelGroupRow: React.FC<{
         </Td>
       </Tr>
       <Tr isExpanded={isExpanded}>
-        <Td colSpan={2}>
+        {/* Empty cell under the expand control plus noPadding align the nested table with the parent data columns. */}
+        <Td />
+        <Td noPadding>
           <ExpandableRowContent>
             <Table
               aria-label={`Subscriptions for ${modelGroup.displayName || modelGroup.name}`}
               variant="compact"
               borders={false}
+              isNested
             >
               <Thead>
-                <Tr>
+                <Tr resetOffset>
                   <Th width={40}>Subscription</Th>
                   <Th width={30}>API keys</Th>
-                  <Th width={30}>Token limits</Th>
+                  <Th width={30}>Token rate limit</Th>
                 </Tr>
               </Thead>
               <Tbody>
                 {modelGroup.subscriptions.length === 0 ? (
-                  <Tr>
+                  <Tr resetOffset>
                     <Td colSpan={3}>No subscriptions for this model.</Td>
                   </Tr>
                 ) : (
                   modelGroup.subscriptions.map((sub) => (
-                    <Tr key={sub.subscriptionIdHeader} data-testid="model-subscription-row">
+                    <Tr
+                      key={sub.subscriptionIdHeader}
+                      data-testid="model-subscription-row"
+                      resetOffset
+                    >
                       <Td dataLabel="Subscription">
                         <Link
+                          className="pf-v6-u-font-weight-bold"
                           data-testid={`subscription-detail-link-${sub.subscriptionIdHeader}`}
                           to={`${URL_PREFIX}/keys-and-subs/subscriptions/${sub.subscriptionIdHeader}`}
                           onClick={() => {
-                            fireMiscTrackingEvent(MaaSEvents.MY_SUBSCRIPTIONS_DETAIL_NAVIGATED, {
+                            trackEvent(MaaSEvents.MY_SUBSCRIPTIONS_DETAIL_NAVIGATED, {
                               currentView: MySubscriptionsGrouping.MODEL,
                               location: SubscriptionDetailNavLocation.EXPANDED_NESTED_ROW,
                             } satisfies SubscriptionDetailNavigatedProperties);
@@ -103,7 +112,9 @@ const ModelGroupRow: React.FC<{
                       <Td dataLabel="API keys">
                         <ApiKeyCountLabel keyCount={sub.keyCount ?? 0} />
                       </Td>
-                      <Td dataLabel="Token limits">{formatTokenLimit(sub.tokenRateLimits)}</Td>
+                      <Td dataLabel="Token rate limit">
+                        {formatTokenLimit(sub.tokenRateLimits, sub.unlimited)}
+                      </Td>
                     </Tr>
                   ))
                 )}

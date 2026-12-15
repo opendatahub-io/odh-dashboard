@@ -29,6 +29,15 @@ type ModelStatusIconProps = {
   variant?: LabelProps['variant'];
 };
 
+export const isModelDeploymentStarting = (
+  state: ModelDeploymentState,
+  stoppedStates?: ToggleState,
+): boolean =>
+  stoppedStates?.isStarting === true ||
+  state === ModelDeploymentState.LOADING ||
+  state === ModelDeploymentState.PENDING ||
+  state === ModelDeploymentState.STANDBY;
+
 export const ModelStatusIcon: React.FC<ModelStatusIconProps> = ({
   state,
   defaultHeaderContent = 'Status',
@@ -47,6 +56,15 @@ export const ModelStatusIcon: React.FC<ModelStatusIconProps> = ({
     icon: React.ReactNode;
     message?: string;
   } => {
+    if (state === ModelDeploymentState.DELETING) {
+      return {
+        label: 'Deleting',
+        color: 'grey',
+        icon: <InProgressIcon className="ai-u-spin" />,
+        message:
+          'Waiting for Kubernetes and serving controllers to finish deleting this deployment.',
+      };
+    }
     // Highest-priority: service explicitly stopped
     if (stoppedStates?.isStopped) {
       return {
@@ -82,21 +100,10 @@ export const ModelStatusIcon: React.FC<ModelStatusIconProps> = ({
     }
 
     // Show 'Starting' for optimistic updates or for loading/pending states from the backend.
-    if (
-      stoppedStates?.isStarting ||
-      state === ModelDeploymentState.LOADING ||
-      state === ModelDeploymentState.PENDING
-    ) {
-      return {
-        label: 'Starting',
-        color: 'blue',
-        icon: <InProgressIcon className="ai-u-spin" />,
-        message: 'Model deployment is starting.',
-      };
-    }
-
-    // Only check the state if not stopped
-    switch (state) {
+    const displayState = isModelDeploymentStarting(state, stoppedStates)
+      ? ModelDeploymentState.LOADING
+      : state;
+    switch (displayState) {
       case ModelDeploymentState.LOADED:
         return {
           label: 'Ready',
@@ -104,6 +111,8 @@ export const ModelStatusIcon: React.FC<ModelStatusIconProps> = ({
           icon: <CheckCircleIcon />,
           message: 'Model deployment is active.',
         };
+      case ModelDeploymentState.LOADING:
+      case ModelDeploymentState.PENDING:
       case ModelDeploymentState.STANDBY:
         return {
           label: 'Starting',

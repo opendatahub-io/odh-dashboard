@@ -34,6 +34,7 @@ func ConvertSubscriptionListItemsToMySubscriptions(
 				Source:          ref.Source,
 				Description:     ref.Description,
 				Namespace:       ref.Namespace,
+				Unlimited:       ref.Unlimited,
 				TokenRateLimits: ref.TokenRateLimits,
 				BillingRate:     ref.BillingRate,
 			})

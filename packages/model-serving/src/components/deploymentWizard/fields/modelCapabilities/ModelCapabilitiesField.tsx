@@ -31,9 +31,6 @@ import type {
 import {
   WELL_KNOWN_MODEL_CAPABILITIES,
   getModelCapabilityLabelColor,
-  includesModelCapability,
-  isSameModelCapability,
-  normalizeModelCapability,
   type ModelCapability,
 } from '../../../../shared/modelCapabilities';
 import {
@@ -75,33 +72,30 @@ const ModelCapabilitiesFieldComponent: React.FC<ModelCapabilitiesFieldComponentP
   const toggleRef = React.useRef<HTMLButtonElement>(null);
 
   const availableWellKnown = WELL_KNOWN_MODEL_CAPABILITIES.filter(
-    (cap) => !includesModelCapability(selectedCapabilities, cap),
+    (capability) => !selectedCapabilities.includes(capability),
   );
 
-  const handleAddWellKnown = (capability: string) => {
+  const handleAddCapability = (capability: string) => {
     fireCapabilityAdded(trackEvent, toCapabilityEventProps(capability));
     onChange([...selectedCapabilities, capability]);
   };
 
   const handleAddCustom = () => {
-    const trimmed = customInput.trim();
-    if (!trimmed) {
+    if (!customInput.trim()) {
       return;
     }
-    const capability = normalizeModelCapability(trimmed);
-    if (includesModelCapability(selectedCapabilities, capability)) {
+    if (selectedCapabilities.includes(customInput)) {
       setCustomInputError('This capability has already been added.');
       return;
     }
     setCustomInputError('');
-    fireCapabilityAdded(trackEvent, toCapabilityEventProps(capability));
-    onChange([...selectedCapabilities, capability]);
+    handleAddCapability(customInput);
     setCustomInput('');
   };
 
   const handleRemove = (capability: string) => {
     fireCapabilityRemoved(trackEvent, toCapabilityEventProps(capability));
-    onChange(selectedCapabilities.filter((c) => !isSameModelCapability(c, capability)));
+    onChange(selectedCapabilities.filter((selected) => selected !== capability));
   };
 
   const handleCustomKeyDown = (event: React.KeyboardEvent) => {
@@ -147,7 +141,7 @@ const ModelCapabilitiesFieldComponent: React.FC<ModelCapabilitiesFieldComponentP
               isOpen={isOpen}
               onSelect={(_event, dropdownValue) => {
                 if (typeof dropdownValue === 'string') {
-                  handleAddWellKnown(dropdownValue);
+                  handleAddCapability(dropdownValue);
                 }
                 setIsOpen(false);
               }}

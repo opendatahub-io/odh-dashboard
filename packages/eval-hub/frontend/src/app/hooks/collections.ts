@@ -5,7 +5,13 @@ import {
   type UseMutationResult,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import { deleteCollection, getCollections, patchCollection } from '~/app/api/k8s';
+import {
+  deleteCollection,
+  getCollectionCreationAccess,
+  getCollections,
+  importCollection,
+  patchCollection,
+} from '~/app/api/k8s';
 import type {
   CollectionPatchOperation,
   CollectionFilterParams,
@@ -13,9 +19,9 @@ import type {
   CollectionSortBy,
   CollectionsListResponse,
   Collection,
+  ImportCollectionResponse,
   ListCollectionsParams,
 } from '~/app/types';
-import { COLLECTION_FETCH_LIMIT } from '~/app/utilities/const';
 
 export const collectionsQueryKeyPrefix = (namespace: string) =>
   ['evalhub', 'collections', namespace] as const;
@@ -23,7 +29,7 @@ export const collectionsQueryKeyPrefix = (namespace: string) =>
 export const collectionsQueryKey = (
   namespace: string,
   scope?: CollectionScope,
-  limit = COLLECTION_FETCH_LIMIT,
+  limit?: number,
   sortBy?: CollectionSortBy,
   filters?: CollectionFilterParams,
   offset?: number,
@@ -31,7 +37,9 @@ export const collectionsQueryKey = (
   [
     ...collectionsQueryKeyPrefix(namespace),
     scope ?? 'all',
-    limit,
+    // An undefined limit is the BFF fetch-all mode and must cache separately from any
+    // explicit page-size limit.
+    limit ?? 'all',
     offset ?? 0,
     sortBy ?? 'default',
     filters?.domains ?? [],
@@ -44,11 +52,13 @@ export const collectionsQueryKey = (
  * tenant in the BFF request; the BFF forwards it to EvalHub as X-Tenant.
  * The optional scope then narrows which collections are returned within that
  * tenant context (for example, tenant or system collections).
+ * An undefined limit requests the BFF fetch-all mode, which aggregates every
+ * upstream page up to an item cap.
  */
 export const useCollectionsQuery = (
   namespace: string,
   scope?: CollectionScope,
-  limit = COLLECTION_FETCH_LIMIT,
+  limit?: number,
   sortBy: CollectionSortBy | undefined = scope === 'system' ? 'curation_order' : undefined,
   filters?: CollectionFilterParams,
   offset?: number,
@@ -56,7 +66,10 @@ export const useCollectionsQuery = (
   useQuery<CollectionsListResponse, Error>({
     queryKey: collectionsQueryKey(namespace, scope, limit, sortBy, filters, offset),
     queryFn: ({ signal }) => {
-      const params: ListCollectionsParams = { namespace, limit, scope, sortBy, ...filters };
+      const params: ListCollectionsParams = { namespace, scope, sortBy, ...filters };
+      if (limit != null) {
+        params.limit = limit;
+      }
       if (offset != null) {
         params.offset = offset;
       }
@@ -125,3 +138,50 @@ export const usePatchCollectionMutation = (
       queryClient.invalidateQueries({ queryKey: collectionsQueryKeyPrefix(namespace) }),
   });
 };
+
+/**
+ * Imports a collection from raw YAML/JSON file content. The BFF parses,
+ * validates, and creates the collection in one action, returning the created
+ * collection plus advisory warnings. After success, every cached collection
+ * query for the namespace is refreshed so the gallery and collision checks
+ * see the new collection.
+ */
+export const useImportCollectionMutation = (
+  namespace: string,
+): UseMutationResult<ImportCollectionResponse, Error, string> => {
+  const queryClient = useQueryClient();
+
+  return useMutation<ImportCollectionResponse, Error, string>({
+    mutationKey: ['evalhub', 'collections', 'import', namespace],
+    mutationFn: (content) => {
+      if (!namespace) {
+        return Promise.reject(new Error('Namespace is required to import a collection'));
+      }
+      return importCollection('', namespace, content)({});
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: collectionsQueryKeyPrefix(namespace) }),
+    // A failed import (e.g. a server-side name conflict with a collection
+    // created after the list loaded) still needs a fresh list so the
+    // collision check and suggested-name recovery see current names.
+    onError: () =>
+      queryClient.invalidateQueries({ queryKey: collectionsQueryKeyPrefix(namespace) }),
+  });
+};
+
+/**
+ * Reports whether the current user may create collections in the namespace,
+ * including by importing or uploading one, via a BFF SubjectAccessReview.
+ * When the check itself fails the query errors; the server still enforces RBAC
+ * when a collection is created.
+ */
+export const useCanCreateCollections = (namespace: string): UseQueryResult<boolean, Error> =>
+  useQuery<boolean, Error>({
+    queryKey: ['evalhub', 'collections', 'import-access', namespace],
+    queryFn: ({ signal }) =>
+      getCollectionCreationAccess('', namespace)({ signal }).then((response) => response.allowed),
+    // The answer only changes with RBAC changes; avoid refetch churn.
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    enabled: Boolean(namespace),
+  });

@@ -103,7 +103,8 @@ until kubectl --context "kind-${CLUSTER_NAME}" --request-timeout=5s get --raw=/r
   sleep 2
 done
 
-# Ensure the target namespace exists
-kubectl create namespace opendatahub --dry-run=client -o yaml | kubectl apply -f -
+# Ensure the XKS applications namespace exists. Keep the local workload shape
+# aligned with the RHAII bundle's production default.
+kubectl create namespace redhat-ods-applications --dry-run=client -o yaml | kubectl apply -f -
 
 echo "Kind cluster setup complete"

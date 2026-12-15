@@ -7,10 +7,6 @@ class EvaluationsPage {
     return cy.findByTestId('app-page-title', options);
   }
 
-  findCreateEvaluationButton(options?: Partial<Cypress.Timeoutable>) {
-    return cy.findByTestId('create-evaluation-button', options);
-  }
-
   findEvaluateTab(options?: Partial<Cypress.Timeoutable>) {
     return cy.findByTestId('evaluate-tab', options);
   }
@@ -27,8 +23,32 @@ class EvaluationsPage {
     return cy.findByTestId('evaluate-tab-content', options);
   }
 
-  findBrowseAllBenchmarksExplore(options?: Partial<Cypress.Timeoutable>) {
-    return cy.findByTestId('browse-all-benchmarks-explore', options);
+  findIndividualBenchmarksTab(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('individual-benchmarks-tab', options);
+  }
+
+  findIndividualBenchmarksTabContent(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('individual-benchmarks-tab-content', options);
+  }
+
+  findBenchmarkCatalogSearch(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('benchmarks-name-filter', options).find('input').first();
+  }
+
+  findIndividualBenchmarkCardTitleRegion(
+    providerId: string,
+    benchmarkId: string,
+    options?: Partial<Cypress.Timeoutable>,
+  ) {
+    return cy.findByTestId(`benchmark-card-title-region-${providerId}-${benchmarkId}`, options);
+  }
+
+  findBenchmarkDrawerPanel(options?: Partial<Cypress.Timeoutable>) {
+    return cy.findByTestId('benchmark-drawer-panel', options);
+  }
+
+  findBenchmarkDrawerPrimaryAction(options?: Partial<Cypress.Timeoutable>) {
+    return this.findBenchmarkDrawerPanel(options).findByTestId('select-benchmark-button', options);
   }
 
   findBenchmarkSuitesGallery(options?: Partial<Cypress.Timeoutable>) {

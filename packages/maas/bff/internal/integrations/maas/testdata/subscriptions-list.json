@@ -30,9 +30,7 @@
         "source": "External",
         "description": "Flan T5 Small is a small language model that is used for basic tasks.",
         "namespace": "maas-models",
-        "token_rate_limits": [
-          { "limit": 200000, "window": "24h" }
-        ]
+        "unlimited": true
       }
     ],
     "labels": {
@@ -52,9 +50,7 @@
         "description": "Flan T5 Small is a small language model that is used for basic tasks.",
         "source": "External",
         "namespace": "maas-models",
-        "token_rate_limits": [
-          { "limit": 10000, "window": "24h" }
-        ]
+        "unlimited": true
       }
     ]
   }

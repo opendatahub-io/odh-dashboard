@@ -11,12 +11,6 @@
   }
 
   &__partner-badge {
-    // Override the label outline for disabled cards so it shows in dark theme
-    &.pf-m-disabled {
-      .pf-v6-c-label.pf-m-outline {
-        --pf-v6-c-label--m-outline--BorderColor: var(--pf-t--global--text--color--regular);
-      }
-    }
     &.m-hidden {
       visibility: hidden;
     }
@@ -80,10 +74,6 @@
       }
       &.m-hidden {
         visibility: hidden;
-      }
-      &.m-disabled {
-        pointer-events: none;
-        color: var(--pf-t--global--text--color--disabled);
       }
     }
 

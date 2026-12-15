@@ -178,15 +178,9 @@ func CreateSubscriptionHandler(app *App, w http.ResponseWriter, r *http.Request,
 		app.badRequestResponse(w, r, errors.New("name is required"))
 		return
 	}
-	if len(request.Data.ModelRefs) == 0 {
-		app.badRequestResponse(w, r, errors.New("at least one modelRef is required"))
+	if err := validateSubscriptionModelRefs(request.Data.ModelRefs); err != nil {
+		app.badRequestResponse(w, r, err)
 		return
-	}
-	for _, ref := range request.Data.ModelRefs {
-		if len(ref.TokenRateLimits) == 0 {
-			app.badRequestResponse(w, r, fmt.Errorf("modelRef %q requires at least one tokenRateLimit", ref.Name))
-			return
-		}
 	}
 
 	result, err := app.repositories.Subscriptions.CreateSubscription(ctx, request.Data)
@@ -227,15 +221,9 @@ func UpdateSubscriptionHandler(app *App, w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	if len(request.Data.ModelRefs) == 0 {
-		app.badRequestResponse(w, r, errors.New("at least one modelRef is required"))
+	if err := validateSubscriptionModelRefs(request.Data.ModelRefs); err != nil {
+		app.badRequestResponse(w, r, err)
 		return
-	}
-	for _, ref := range request.Data.ModelRefs {
-		if len(ref.TokenRateLimits) == 0 {
-			app.badRequestResponse(w, r, fmt.Errorf("modelRef %q requires at least one tokenRateLimit", ref.Name))
-			return
-		}
 	}
 
 	result, err := app.repositories.Subscriptions.UpdateSubscription(ctx, name, request.Data)
@@ -266,6 +254,18 @@ func UpdateSubscriptionHandler(app *App, w http.ResponseWriter, r *http.Request,
 	if err := app.WriteJSON(w, http.StatusOK, response, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
+}
+
+func validateSubscriptionModelRefs(refs []models.ModelSubscriptionRef) error {
+	if len(refs) == 0 {
+		return errors.New("at least one modelRef is required")
+	}
+	for _, ref := range refs {
+		if !ref.Unlimited && len(ref.TokenRateLimits) == 0 {
+			return fmt.Errorf("modelRef %q requires at least one tokenRateLimit or unlimited: true", ref.Name)
+		}
+	}
+	return nil
 }
 
 // DeleteSubscriptionHandler handles DELETE /api/v1/subscription/:name

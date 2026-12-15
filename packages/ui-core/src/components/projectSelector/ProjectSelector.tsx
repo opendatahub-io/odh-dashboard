@@ -9,7 +9,7 @@ import {
   Truncate,
 } from '@patternfly/react-core';
 import { Link } from 'react-router-dom';
-import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
+import { getDisplayNameFromK8sResource, matchesNameOrDisplayName } from '@odh-dashboard/k8s-core';
 import ProjectNavigatorLink from './ProjectNavigatorLink';
 import { ProjectIconWithSize } from './ProjectIconWithSize';
 import SearchSelector from '../searchSelector/SearchSelector';
@@ -63,8 +63,7 @@ const ProjectSelector: React.FC<ProjectSelectorProps> = ({
   const selection = namespaces.find((n) => n.name === namespace);
   const [searchText, setSearchText] = React.useState('');
   const bySearchText = React.useCallback(
-    (n: Namespace) =>
-      !searchText || n.displayName?.toLowerCase().includes(searchText.toLowerCase()),
+    (n: Namespace) => matchesNameOrDisplayName(searchText, n.name, n.displayName),
     [searchText],
   );
 

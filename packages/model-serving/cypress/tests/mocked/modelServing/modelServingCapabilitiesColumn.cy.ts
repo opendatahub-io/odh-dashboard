@@ -87,7 +87,7 @@ describe('Model Serving Capabilities Column', () => {
   it('should not show Capabilities column when flag is off', () => {
     initIntercepts({
       modelCapabilities: false,
-      inferenceServices: [mockInferenceServiceWithCapabilities(['Vision', 'Transcription'])],
+      inferenceServices: [mockInferenceServiceWithCapabilities(['vision', 'audio-transcription'])],
     });
 
     modelServingGlobal.visit('test-project');
@@ -98,7 +98,7 @@ describe('Model Serving Capabilities Column', () => {
   it('should show Capabilities column when flag is on', () => {
     initIntercepts({
       modelCapabilities: true,
-      inferenceServices: [mockInferenceServiceWithCapabilities(['Vision', 'Transcription'])],
+      inferenceServices: [mockInferenceServiceWithCapabilities(['vision', 'audio-transcription'])],
     });
 
     modelServingGlobal.visit('test-project');
@@ -106,21 +106,21 @@ describe('Model Serving Capabilities Column', () => {
     cy.findByTestId('deployments-table').find('th').contains('Capabilities').should('exist');
   });
 
-  it('should render capability labels for a deployment', () => {
+  it('should render canonical capability labels for a deployment', () => {
     initIntercepts({
       modelCapabilities: true,
-      inferenceServices: [mockInferenceServiceWithCapabilities(['Vision', 'Transcription'])],
+      inferenceServices: [mockInferenceServiceWithCapabilities(['vision', 'audio-transcription'])],
     });
 
     modelServingGlobal.visit('test-project');
     const row = modelServingGlobal.getDeploymentRow('Capabilities Model');
     row.findCapabilitiesGroup().should('exist');
     row.findCapabilityLabels().should('have.length', 2);
-    row.findCapabilityLabels().eq(0).should('contain.text', 'Vision');
-    row.findCapabilityLabels().eq(1).should('contain.text', 'Transcription');
+    row.findCapabilityLabels().eq(0).should('have.text', 'vision');
+    row.findCapabilityLabels().eq(1).should('have.text', 'audio-transcription');
   });
 
-  it('should show overflow indicator when more than 2 capabilities', () => {
+  it('should preserve legacy capability labels and show the overflow indicator', () => {
     initIntercepts({
       modelCapabilities: true,
       inferenceServices: [
@@ -136,6 +136,8 @@ describe('Model Serving Capabilities Column', () => {
     modelServingGlobal.visit('test-project');
     const row = modelServingGlobal.getDeploymentRow('Capabilities Model');
     row.findCapabilityLabels().should('have.length', 2);
+    row.findCapabilityLabels().eq(0).should('have.text', 'Vision');
+    row.findCapabilityLabels().eq(1).should('have.text', 'Transcription');
     row.findCapabilitiesCell().should('contain.text', '+2');
   });
 

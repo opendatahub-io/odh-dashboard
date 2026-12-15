@@ -163,6 +163,7 @@ const ProjectsToolbar: React.FC<ProjectsToolbarProps> = ({
           <ToolbarItem>
             {allowCreate ? (
               <NewProjectButton
+                allowCreate
                 onProjectCreated={(projectName) => navigate(`/projects/${projectName}`)}
               />
             ) : (

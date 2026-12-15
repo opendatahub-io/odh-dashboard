@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
 
 // TokenRateLimitInfo is the rate limit shape returned by the maas-api passthrough.
 type TokenRateLimitInfo struct {
@@ -21,7 +25,8 @@ type ModelRefInfo struct {
 	Source          string               `json:"source,omitempty"`
 	Description     string               `json:"description,omitempty"`
 	Namespace       string               `json:"namespace,omitempty"`
-	TokenRateLimits []TokenRateLimitInfo `json:"token_rate_limits"`
+	Unlimited       bool                 `json:"unlimited,omitempty"`
+	TokenRateLimits []TokenRateLimitInfo `json:"token_rate_limits,omitzero"`
 	BillingRate     *BillingRateInfo     `json:"billing_rate,omitempty"`
 	Subjects        *SubjectSpec         `json:"subjects,omitempty"`
 }
@@ -53,7 +58,8 @@ type MyModelRefInfo struct {
 	Source          string               `json:"source,omitempty"`
 	Description     string               `json:"description,omitempty"`
 	Namespace       string               `json:"namespace,omitempty"`
-	TokenRateLimits []TokenRateLimitInfo `json:"token_rate_limits"`
+	Unlimited       bool                 `json:"unlimited,omitempty"`
+	TokenRateLimits []TokenRateLimitInfo `json:"token_rate_limits,omitzero"`
 	BillingRate     *BillingRateInfo     `json:"billing_rate,omitempty"`
 }
 
@@ -112,7 +118,8 @@ type ModelSubscriptionRef struct {
 	Namespace       string           `json:"namespace"`
 	DisplayName     string           `json:"displayName,omitempty"`
 	Description     string           `json:"description,omitempty"`
-	TokenRateLimits []TokenRateLimit `json:"tokenRateLimits"`
+	Unlimited       bool             `json:"unlimited,omitempty"`
+	TokenRateLimits []TokenRateLimit `json:"tokenRateLimits,omitzero"`
 	BillingRate     *BillingRate     `json:"billingRate,omitempty"`
 	ObjectiveName   string           `json:"objectiveName,omitempty"`
 	// TargetPool is inferencePool.name from status.flowControlStatuses.
@@ -121,6 +128,39 @@ type ModelSubscriptionRef struct {
 	Ready   *bool  `json:"ready,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Message string `json:"message,omitempty"`
+}
+
+func (ref *ModelSubscriptionRef) UnmarshalJSON(data []byte) error {
+	type modelRef ModelSubscriptionRef
+	var input struct {
+		modelRef
+		// A raw message distinguishes an omitted field from an explicit null.
+		Unlimited       json.RawMessage `json:"unlimited"`
+		TokenRateLimits json.RawMessage `json:"tokenRateLimits"`
+	}
+	if err := json.Unmarshal(data, &input); err != nil {
+		return err
+	}
+	if input.Unlimited != nil {
+		var unlimited *bool
+		if err := json.Unmarshal(input.Unlimited, &unlimited); err != nil {
+			return err
+		}
+		if unlimited == nil {
+			return fmt.Errorf("modelRef %q requires a boolean unlimited value", input.Name)
+		}
+		input.modelRef.Unlimited = *unlimited
+	}
+	if input.TokenRateLimits != nil {
+		if input.modelRef.Unlimited {
+			return fmt.Errorf("modelRef %q must omit tokenRateLimits when unlimited is true", input.Name)
+		}
+		if err := json.Unmarshal(input.TokenRateLimits, &input.modelRef.TokenRateLimits); err != nil {
+			return err
+		}
+	}
+	*ref = ModelSubscriptionRef(input.modelRef)
+	return nil
 }
 
 // TokenMetadata contains metadata for token usage attribution and metering.

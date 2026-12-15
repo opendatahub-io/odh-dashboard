@@ -1,10 +1,11 @@
-# Modular Architecture Starter BFF (Minimal)
+# Data Registry Dashboard BFF
 
-Minimal backend-for-frontend providing only core endpoints required by the starter UI.
+Backend-for-frontend providing the Data Registry Dashboard's native endpoints and proxy to the
+upstream Data Registry API.
 
 ## Dependencies
 
-- Go >= 1.24.3
+- Go >= 1.26.0
 
 ## Scope
 
@@ -13,8 +14,10 @@ This service exposes:
 - GET `/healthcheck` – liveness probe
 - GET `/api/v1/user` – returns the authenticated (mock) user
 - GET `/api/v1/namespaces` – list namespaces using the authenticated caller's Kubernetes permissions
-- `/api/v1/*` (catchall, minus `/api/v1/user` and `/api/v1/namespaces` above) – Data Registry API
-  proxy (Iceberg REST Catalog-compatible + RHOAI extensions). See
+- GET `/api/v1/connections/{namespace}` – list Data Connections available in the selected project
+- GET `/api/v1/registry-access?namespace=<project>` – the caller's create, patch, and delete decisions for Data Registry writes in that project
+- `/api/v1/*` (catchall, minus the explicit BFF routes above) – Data Registry API
+  proxy (Iceberg REST-shaped API with RHOAI extensions). See
   [Data Registry API proxy](#data-registry-api-proxy) below.
 
 All former Mod Arch–related endpoints, validation, mocks and OpenAPI dependencies (other than the
@@ -81,7 +84,7 @@ When TLS is enabled (`-cert-file` and `-key-file` both set), the HTTPS listener 
 The BFF directory uses golangci-lint to combine multiple linters for a more comprehensive linting process. To install and run simply use:
 
 ```shell
-cd clients/ui/bff
+cd packages/data-registry/bff
 make lint
 ```
 
@@ -109,6 +112,8 @@ make docker-build
 GET /healthcheck
 GET /api/v1/user
 GET /api/v1/namespaces   (authenticated requests)
+GET /api/v1/connections/<namespace>
+GET /api/v1/registry-access?namespace=<project>
 /api/v1/*                (Data Registry API proxy catchall, see below)
 ```
 
@@ -116,7 +121,7 @@ Static assets (index.html fallback) are also served for any other path.
 
 ### OpenAPI Specification
 
-The BFF's own contract — covering `/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, and every
+The BFF's own contract — covering `/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`, `/api/v1/registry-access`, and every
 Data Registry proxy route below — is documented at
 [`openapi/src/data-registry.yaml`](openapi/src/data-registry.yaml). Proxy route schemas are referenced via
 cross-file `$ref` into the vendored [`openapi/src/data-registry-api.yaml`](openapi/src/data-registry-api.yaml)
@@ -124,7 +129,8 @@ contract described next, since responses are relayed verbatim.
 
 ### Sample local calls
 
-When running with the mocked Kubernetes client (MOCK_K8S_CLIENT=true), the user `user@example.com` has RBAC allowing all three endpoints.
+When running with the mocked Kubernetes client (MOCK_K8S_CLIENT=true), the mock user can call the
+native endpoints that are enabled for the selected development mode.
 
 ```shell
 curl -i localhost:4000/healthcheck
@@ -134,17 +140,18 @@ curl -i -H "x-forwarded-access-token: FAKE_CLUSTER_ADMIN_TOKEN" localhost:4000/a
 
 ### Data Registry API proxy
 
-Under `/api/v1/*` (minus the two explicit `/api/v1/user` and `/api/v1/namespaces` handlers
+Under `/api/v1/*` (minus the explicit `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`, and `/api/v1/registry-access` handlers
 above), the BFF is a **pure passthrough proxy** — a "dumb proxy" — to the upstream Data Registry
-API (an Iceberg REST Catalog-compatible server, plus RHOAI extensions). It performs no
+API (an Iceberg REST-shaped API with RHOAI extensions). It performs no
 authorization, data persistence, or business logic of its own. See
 [RHAI-415](https://redhat.atlassian.net/browse/RHAI-415) and the parent epic
 ([RHAI-366](https://redhat.atlassian.net/browse/RHAI-366)) for background.
 
-- **Contract**: vendored at [`openapi/src/data-registry-api.yaml`](openapi/src/data-registry-api.yaml),
-  fetched from the [data-registry-production](https://gitlab.cee.redhat.com/data-strategy/data-registry-production/-/blob/main/api-contract/data-registry-api.yaml)
-  repo. This is manually synced — re-fetch and re-vendor when the backend contract changes (there
-  is no automated sync yet; this is a known follow-up risk).
+- **Contract**: vendored at [`openapi/src/data-registry-api.yaml`](openapi/src/data-registry-api.yaml)
+  from [opendatahub-io/data-registry](https://github.com/opendatahub-io/data-registry)'s
+  `api-contract/data-registry-api.yaml`. Keep this snapshot synchronized in the implementation PR
+  that changes the backend contract; direct API consumers should use the public contract as the
+  source of truth.
 - **Routing**: a single catchall handler, `DataRegistryReverseProxy`
   (`internal/api/registry_proxy_handler.go`), is mounted once on the `DataRegistryPathPrefix+"/"`
   subtree in `Routes()` (`internal/api/app.go`) — there is no per-operation route list. Any
@@ -348,8 +355,11 @@ export INSECURE_SKIP_VERIFY=true
 
 `GET /api/v1/connections/{namespace}` returns `ConnectionRef` objects in `data`, with
 optional `name` and `connectionType` display fields. Partial type resolution is reported
-through `metadata.warnings`. It calls the DCH BFF's `/api/v1/connections` and
-`/api/v1/connection-types` concurrently with the user's token and selected project.
+through `metadata.warnings`. It makes one request to the DCH BFF's
+`/api/v1/connections?namespace={namespace}&resolve_connection_types=true` endpoint with the user's
+token and selected project; the DCH BFF embeds each resolved type in the connection response. A
+DCH 403, including denied connection-type read access, follows the existing RHOAI Secret fallback
+behavior.
 The project is distinct from the namespace hosting either BFF. Asset routes remain proxies.
 
 An empty `BFF_DCH_SERVICE_NAME` disables DCH. The federated manifest sets it to
@@ -369,13 +379,14 @@ the service name must still be set. Set `BFF_DCH_TLS_ENABLED=false` only for loc
 with `DEV_MODE=true`; startup rejects this setting outside development mode when DCH is enabled.
 Production must keep TLS enabled and certificate verification on.
 
-`BFF_DCH_TIMEOUT_SECONDS` bounds both requests together (default 5 seconds). Network errors,
-timeouts, upstream 5xx, 403 responses, and 404 responses from either DCH collection endpoint
-trigger Secret fallback using the original request context. Treating collection-endpoint 403s
-and 404s as unavailable supports clusters where the DCH BFF is present before its backend API
-and RBAC resources are installed. The fallback uses the current user's token and independently
-enforces project Secret access. A 401, other 4xx responses, and invalid contracts do not trigger
-fallback. DCH authentication failures return 401, and other non-fallback errors return 502.
+`BFF_DCH_TIMEOUT_SECONDS` bounds the DCH request (default 5 seconds). Network errors, timeouts,
+upstream 5xx responses other than `UPSTREAM_INVALID_RESPONSE`, 403 responses, and 404 responses
+from the DCH connections endpoint trigger Secret fallback using the original request context.
+Treating 403s and 404s as unavailable supports clusters where the DCH BFF is present before its
+backend API and RBAC resources are installed. The fallback uses the current user's token and
+independently enforces project Secret access. A 401, other 4xx responses, invalid contracts, and
+`UPSTREAM_INVALID_RESPONSE` do not trigger fallback. Authentication failures return 401, and
+other non-fallback errors return 502.
 A missing connector type omits that connection and returns a warning. The service does not
 probe DCH during startup, cache user connection lists, or convert saved references.
 
@@ -393,7 +404,8 @@ pnpm run test:contract
 BFF_DCH_SERVICE_NAME=mock-dch MOCK_BFF_CLIENTS=true pnpm run test:contract
 ```
 
-The shared API contract is manually synchronized from `data-registry-production`. Version
-0.8.0 requires the upstream server to discard display fields on writes and support volume
-connection replacement. Those server changes and cluster write-and-read tests are separate
-from the BFF's connection lookup and must be completed before declaring the integration ready.
+The shared API contract is synchronized from
+[opendatahub-io/data-registry](https://github.com/opendatahub-io/data-registry)'s
+`api-contract/data-registry-api.yaml` in the implementation PR that changes the contract. Iceberg
+REST table create, update, drop, and rename are documented as `501`. List generic-tables responses
+use `AssetListResponse`.

@@ -4,6 +4,16 @@ import type { InferenceServiceKind } from '@odh-dashboard/model-serving/shared';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { getKServeDeploymentConditions, getKServeDeploymentStatus } from '../deploymentStatus';
 
+describe('getKServeDeploymentStatus', () => {
+  it('should show deletion even while the controller still reports a loaded model', () => {
+    const isvc = mockInferenceServiceK8sResource({ deleted: true });
+    const status = getKServeDeploymentStatus(isvc, []);
+
+    expect(status.state).toBe(ModelDeploymentState.DELETING);
+    expect(status.message).toContain('finish deleting');
+  });
+});
+
 describe('getKServeDeploymentConditions', () => {
   it('should include deployment requested from creationTimestamp', () => {
     const isvc = mockInferenceServiceK8sResource({
@@ -13,7 +23,7 @@ describe('getKServeDeploymentConditions', () => {
 
     expect(conditions[0]).toEqual({
       type: 'DeploymentRequested',
-      label: 'Deployment requested',
+      label: 'Request deployment',
       status: 'True',
       lastTransitionTime: '2026-04-22T15:44:32Z',
     });
@@ -27,7 +37,7 @@ describe('getKServeDeploymentConditions', () => {
 
     const predictorCondition = conditions.find((c) => c.type === 'PredictorReady');
     expect(predictorCondition).toBeDefined();
-    expect(predictorCondition?.label).toBe('Predictor ready');
+    expect(predictorCondition?.label).toBe('Prepare predictor');
     expect(predictorCondition?.lastTransitionTime).toBe('2026-05-26T13:49:27Z');
   });
 

@@ -1,4 +1,4 @@
-import { buildOverviewRows } from '~/app/utilities/buildOverviewRows';
+import { buildOverviewGroups, buildOverviewRows } from '~/app/utilities/buildOverviewRows';
 import type {
   MaaSAuthPolicy,
   MaaSModelRefSummary,
@@ -146,5 +146,97 @@ describe('buildOverviewRows', () => {
     const rows = buildOverviewRows(modelRefs, otherNsSubs, []);
     const granite = rows.find((r) => r.id === 'granite-3-8b-instruct');
     expect(granite?.subscriptions).toEqual([]);
+  });
+});
+
+describe('buildOverviewGroups', () => {
+  it('should produce one row per group sorted by name', () => {
+    const multiGroupSubs: MaaSSubscription[] = [
+      {
+        ...subscriptions[0],
+        owner: { groups: [{ name: 'zeta-users' }, { name: 'alpha-users' }] },
+      },
+    ];
+    const groups = buildOverviewGroups(multiGroupSubs, []);
+    expect(groups.map((g) => g.name)).toEqual(['alpha-users', 'zeta-users']);
+  });
+
+  it('should attach subscriptions and policies to their groups', () => {
+    const groups = buildOverviewGroups(subscriptions, policies);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].name).toBe('premium-users');
+    expect(groups[0].subscriptions.map((s) => s.name)).toEqual(['premium-team-sub']);
+    expect(groups[0].subscriptions[0].modelRefs).toHaveLength(2);
+    expect(groups[0].authPolicies.map((p) => p.name)).toEqual(['premium-team-sub-policy']);
+    expect(groups[0].authPolicies[0].modelRefs).toEqual(policies[0].modelRefs);
+  });
+
+  it('should give group model refs the registered model name and description', () => {
+    const groups = buildOverviewGroups(subscriptions, policies, modelRefs);
+    const expectedRefs = [
+      expect.objectContaining({
+        name: 'granite-3-8b-instruct',
+        displayName: 'Granite 3 8B Instruct',
+        description: 'IBM Granite model',
+      }),
+      expect.objectContaining({ name: 'flan-t5-small', displayName: 'Flan T5 Small' }),
+    ];
+    expect(groups[0].subscriptions[0].modelRefs).toEqual(expectedRefs);
+    expect(groups[0].authPolicies[0].modelRefs).toEqual(expectedRefs);
+  });
+
+  it('should keep a model ref label that the reference already carries', () => {
+    const labelledSubs: MaaSSubscription[] = [
+      {
+        ...subscriptions[0],
+        modelRefs: [
+          {
+            ...subscriptions[0].modelRefs[0],
+            displayName: 'Custom Granite',
+            description: 'Custom description',
+          },
+        ],
+      },
+    ];
+    const groups = buildOverviewGroups(labelledSubs, [], modelRefs);
+    expect(groups[0].subscriptions[0].modelRefs[0]).toEqual(
+      expect.objectContaining({
+        displayName: 'Custom Granite',
+        description: 'Custom description',
+      }),
+    );
+  });
+
+  it('should keep the registered metadata searchable when the reference supplies its own', () => {
+    const labelledSubs: MaaSSubscription[] = [
+      {
+        ...subscriptions[0],
+        modelRefs: [
+          {
+            ...subscriptions[0].modelRefs[0],
+            displayName: 'Custom Granite',
+            description: 'Custom description',
+          },
+        ],
+      },
+    ];
+    const groups = buildOverviewGroups(labelledSubs, [], modelRefs);
+    expect(groups[0].subscriptions[0].modelRefs[0]).toEqual(
+      expect.objectContaining({
+        displayName: 'Custom Granite',
+        description: 'Custom description',
+        searchAliases: ['Granite 3 8B Instruct', 'IBM Granite model'],
+      }),
+    );
+  });
+
+  it('should not add search aliases when the reference omits its own metadata', () => {
+    const groups = buildOverviewGroups(subscriptions, [], modelRefs);
+    expect(groups[0].subscriptions[0].modelRefs[0]).not.toHaveProperty('searchAliases');
+  });
+
+  it('should return an empty array when no groups exist', () => {
+    const noGroupSubs: MaaSSubscription[] = [{ ...subscriptions[0], owner: { groups: [] } }];
+    expect(buildOverviewGroups(noGroupSubs, [])).toEqual([]);
   });
 });

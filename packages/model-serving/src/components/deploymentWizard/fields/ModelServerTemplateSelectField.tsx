@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import {
+  Alert,
   Flex,
   FlexItem,
   FormGroup,
@@ -11,6 +12,7 @@ import {
   LabelGroup,
   MenuItem,
   Radio,
+  Skeleton,
   Truncate,
 } from '@patternfly/react-core';
 import { HardwareProfileKind, IdentifierResourceType, TemplateKind } from '@odh-dashboard/k8s-core';
@@ -95,6 +97,8 @@ type ModelServerTemplateSelectFieldProps = {
   isEditing?: boolean;
   label?: string;
   helperText?: string;
+  isLoading?: boolean;
+  loadError?: Error;
 };
 
 const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldProps> = ({
@@ -102,6 +106,8 @@ const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldPro
   isEditing,
   label = 'Deployment resource',
   helperText,
+  isLoading,
+  loadError,
 }) => {
   const { data, setData, options } = modelServerState;
   const [searchServer, setSearchServer] = React.useState('');
@@ -226,6 +232,11 @@ const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldPro
     ],
   );
 
+  // A failed request can leave isLoading true because it never returned data.
+  const showSkeleton = isLoading && !loadError;
+  // On error, keep the read-only edit selector only if we know the saved selection.
+  const showSelector = loadError ? isEditing && !!selectedTemplate : !showSkeleton;
+
   return (
     <FormGroup
       label={label}
@@ -246,11 +257,16 @@ const ModelServerTemplateSelectField: React.FC<ModelServerTemplateSelectFieldPro
           </HelperText>
         </FormHelperText>
       )}
-      {isEditing ? (
+      {loadError && (
+        <Alert isInline variant="danger" title={`Unable to load ${label.toLowerCase()}s`} />
+      )}
+      {showSkeleton && <Skeleton screenreaderText={`Loading ${label.toLowerCase()}s`} />}
+      {showSelector && isEditing && (
         <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
           {templateDropdown(isEditing)}
         </Flex>
-      ) : (
+      )}
+      {showSelector && !isEditing && (
         <>
           <Radio
             data-testid="model-server-auto-select-radio"

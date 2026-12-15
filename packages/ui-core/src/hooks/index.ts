@@ -3,3 +3,4 @@ export type { SetBrowserStorageHook, BrowserStorageContextType } from './useBrow
 export { BrowserStorageContextProvider } from './useBrowserStorage';
 export { useDeepCompareMemoize } from './useDeepCompareMemoize';
 export { useEventListener } from './useEventListener';
+export { useAppearanceSwitcherFocus } from './useAppearanceSwitcherFocus';

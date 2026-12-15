@@ -5,7 +5,9 @@
 # Minimal on purpose: the real config/manager/manager.yaml mounts webhook/metrics
 # cert secrets (cert-manager) that don't exist in Kind. We run the manager with the
 # webhook disabled (default) and metrics served over HTTP so no certs are required —
-# enough to prove the controller starts and reconciles a Dashboard CR.
+# enough to prove the controller starts and reconciles a Dashboard CR. The staging
+# init container and read-only root filesystem mirror the production contract so
+# this smoke test also exercises the writable params.env path.
 #
 # RELATED_IMAGE_ODH_DASHBOARD_IMAGE and RELATED_IMAGE_ODH_CORE_BFF_IMAGE pin the images the
 # operator writes when it SSA-applies the base manifests. Without them, the operator falls back
@@ -31,12 +33,32 @@ spec:
       serviceAccountName: dashboard-operator
       securityContext:
         runAsNonRoot: true
+      initContainers:
+        - name: stage-manifests
+          image: dashboard-operator:sim-test
+          imagePullPolicy: Never
+          command:
+            - cp
+          args:
+            - -R
+            - /opt/manifests/dashboard/.
+            - /var/lib/odh-dashboard/manifests/
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: manifests
+              mountPath: /var/lib/odh-dashboard/manifests
       containers:
         - name: manager
           image: dashboard-operator:sim-test
           imagePullPolicy: Never
           args:
             - --namespace=opendatahub
+            - --manifests-base-path=/var/lib/odh-dashboard/manifests
             - --secure-metrics=false
             - --health-probe-bind-address=:8081
           env:
@@ -50,8 +72,14 @@ spec:
               value: odh-core-bff:odh-test
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
+          volumeMounts:
+            - name: manifests
+              mountPath: /var/lib/odh-dashboard/manifests
+            - name: tmp
+              mountPath: /tmp
           livenessProbe:
             httpGet:
               path: /healthz
@@ -68,3 +96,10 @@ spec:
             requests:
               cpu: 10m
               memory: 128Mi
+      volumes:
+        - name: manifests
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

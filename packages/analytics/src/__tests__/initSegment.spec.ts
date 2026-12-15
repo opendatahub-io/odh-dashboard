@@ -1,5 +1,6 @@
 import { AnalyticsBrowser } from '@segment/analytics-next';
 import { initSegment } from '../initSegment';
+import { subscribeToSegmentReady } from '../segmentUtils';
 
 jest.mock('@segment/analytics-next', () => ({
   AnalyticsBrowser: {
@@ -34,6 +35,30 @@ describe('initSegment', () => {
       },
     );
     expect(window.analytics).toBeDefined();
+  });
+
+  it('releases readiness subscribers once the client is installed', async () => {
+    // A startup-only buffer drains from initialization alone, with no further event needed.
+    const listener = jest.fn();
+    subscribeToSegmentReady(listener);
+    expect(listener).not.toHaveBeenCalled();
+
+    await initSegment({ ...connection, segmentKey: 'test-key', enabled: true });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not release readiness subscribers when initialization is skipped', async () => {
+    const listener = jest.fn();
+    const unsubscribe = subscribeToSegmentReady(listener);
+    try {
+      await initSegment({ ...connection, segmentKey: '', enabled: true });
+      await initSegment({ ...connection, segmentKey: 'test-key', enabled: false });
+
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('should not initialize when disabled', async () => {

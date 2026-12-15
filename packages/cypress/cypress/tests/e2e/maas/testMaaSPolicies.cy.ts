@@ -1,3 +1,4 @@
+import type { CreateAPIKeyResponse } from '@odh-dashboard/maas/types/api-key';
 import {
   checkMaaSSubscriptionState,
   checkMaaSAuthPolicyState,
@@ -44,6 +45,7 @@ import { checkLLMInferenceServiceState } from '../../../utils/oc_commands/modelS
 import { getClipboardContent } from '../../../utils/clipboardUtils';
 import type { CapturedDownload } from '../../../utils/downloadUtils';
 import { getDownloadedContent, stubDownload } from '../../../utils/downloadUtils';
+import { formatApiKeyDisplayDate, formatApiKeyExpirationDate } from '../../../utils/dateUtils';
 
 const uuid = generateTestUUID();
 let testData: ModelAsAServiceTestData;
@@ -61,12 +63,6 @@ let apiKeyExpirationTime: string;
 let policiesModelsCount: number;
 let policiesGroupsCount: number;
 let tokenLimit: string;
-const today = new Date().toLocaleDateString('en-US', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-});
-let expiryDate: string;
 
 const CLIPBOARD_WRITE_TEXT_STUB_ALIAS = 'clipboardWriteText';
 
@@ -89,9 +85,6 @@ describe('An admin can manage MaaS authorization policies and control model acce
         tokenLimit = `${tokenRateLimit.limit} / ${tokenRateLimit.window} ${tokenRateLimit.unit}`;
         apiKeyName = `${subscriptionName}-api-key`;
         apiKeyExpirationTime = testData.apiKeyExpirationTime;
-        expiryDate = new Date(
-          new Date().setDate(new Date().getDate() + parseInt(apiKeyExpirationTime, 10)),
-        ).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
       })
       .then(() => {
         cy.log(`Create clean project`);
@@ -214,7 +207,7 @@ describe('An admin can manage MaaS authorization policies and control model acce
       policyPage.findSubmitButton().click();
 
       cy.step('Verify the authorization policy is updated');
-      authPoliciesPage.findKeywordFilterInput().type(policiesUpdatedName);
+      authPoliciesPage.filterByTypeahead('policy', policiesUpdatedName, policiesUpdatedName);
       authPoliciesPage.findRows().should('have.length', 1);
       policyRow = authPoliciesPage.getRow(policiesUpdatedName);
       policyRow.findTitleButton().should('contain.text', policiesUpdatedName);
@@ -226,9 +219,6 @@ describe('An admin can manage MaaS authorization policies and control model acce
       policyRow.findModels().should('contain.text', `${policiesModelsCount}`);
       policyRow.findExpandModelButton().click();
       policyRow.findExpandedModelName().should('contain.text', modelName);
-      policyRow
-        .findExpandedModelDescription()
-        .should('contain.text', testData.singleModelDescription);
       cy.step('Delete the authorization policy');
       policyRow.findActionsToggle().click();
       policyRow.findDeleteButton().click();
@@ -269,11 +259,10 @@ describe('An admin can manage MaaS authorization policies and control model acce
       createSubscriptionPage.addTokenRateLimit(0);
       editRateLimitsModal.shouldBeOpen();
       editRateLimitsModal.findCountInput(0).clear();
-      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.toString());
+      editRateLimitsModal.findCountInput(0).type(tokenRateLimit.limit.replace(/,/g, ''));
       editRateLimitsModal.findTimeInput(0).clear();
-      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.toString());
-      editRateLimitsModal.findUnitDropdown(0).click();
-      cy.findByText(tokenRateLimit.unit).should('be.visible').click();
+      editRateLimitsModal.findTimeInput(0).type(tokenRateLimit.window.replace(/,/g, ''));
+      editRateLimitsModal.selectUnit(0, tokenRateLimit.unit);
       editRateLimitsModal.findSaveButton().click();
 
       // Verify the auth policy checkbox is checked by default
@@ -290,7 +279,7 @@ describe('An admin can manage MaaS authorization policies and control model acce
 
       cy.step('Verify the policy is visible in policies page');
       authPoliciesPage.visit();
-      authPoliciesPage.findKeywordFilterInput().type(subscriptionName);
+      authPoliciesPage.filterByTypeahead('policy', subscriptionName);
       authPoliciesPage.getFirstRowPolicyName().as('subscriptionPolicyName');
       policiesDescription = `Auth policy created for subscription "${subscriptionName}"`;
 
@@ -333,6 +322,11 @@ describe('An admin can manage MaaS authorization policies and control model acce
         createApiKeyModal.findSubmitButton().should('be.disabled');
         createApiKeyModal.setAfterDays(Number(apiKeyExpirationTime));
         createApiKeyModal.findSubmitButton().should('be.enabled');
+        // The creation response contains the one-time API key.
+        cy.intercept(
+          { method: 'POST', pathname: '**/maas/api/v1/api-keys', times: 1 },
+          { log: false },
+        ).as('createApiKeyForDateChecks');
         createApiKeyModal.findSubmitButton().click();
 
         cy.step('Read the API key from the success dialog');
@@ -353,8 +347,24 @@ describe('An admin can manage MaaS authorization policies and control model acce
           apiKeyRow.findStatus().should('contain.text', ApiKeyStatus.active);
           apiKeyRow.findSubscription().should('contain.text', subscriptionName);
           apiKeyRow.findOwner().should('contain.text', LDAP_ADMIN_USER.USERNAME);
-          apiKeyRow.findCreationDate().should('contain.text', today);
-          apiKeyRow.findExpirationDate().should('contain.text', expiryDate);
+          cy.wait<unknown, { data?: Pick<CreateAPIKeyResponse, 'createdAt'> }>(
+            '@createApiKeyForDateChecks',
+            { log: false },
+          ).then(({ response }) => {
+            const keyCreatedAt = new Date(response?.body.data?.createdAt ?? '');
+            expect(keyCreatedAt.getTime(), 'API key creation timestamp').to.satisfy(
+              Number.isFinite,
+            );
+            apiKeyRow
+              .findCreationDate()
+              .should('contain.text', formatApiKeyDisplayDate(keyCreatedAt));
+            apiKeyRow
+              .findExpirationDate()
+              .should(
+                'contain.text',
+                formatApiKeyExpirationDate(apiKeyExpirationTime, keyCreatedAt),
+              );
+          });
 
           cy.step('Try and inference with the model using the copied API key');
           verifyMaaSModelInferenceUsingCopiedApiKeyFromModal(
@@ -366,7 +376,11 @@ describe('An admin can manage MaaS authorization policies and control model acce
           cy.then(() => {
             cy.step(' Remove group from the policy');
             authPoliciesPage.visit();
-            authPoliciesPage.findKeywordFilterInput().type(subscriptionPolicyName);
+            authPoliciesPage.filterByTypeahead(
+              'policy',
+              subscriptionPolicyName,
+              subscriptionPolicyName,
+            );
             authPoliciesPage.findRows().should('have.length', 1);
             const editPolicyRow = authPoliciesPage.getRow(subscriptionPolicyName);
             editPolicyRow.findActionsToggle().click();

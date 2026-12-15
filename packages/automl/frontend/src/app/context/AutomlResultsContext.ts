@@ -5,6 +5,7 @@ import type { ComponentStageMap } from '~/app/hooks/useComponentStageMap';
 import type { PipelineRun } from '~/app/types';
 import { DEFAULT_EVAL_METRIC_BY_TASK } from '~/app/utilities/const';
 import { getBestModelFromStageMap, getTaskType, resolveBestModelKey } from '~/app/utilities/utils';
+import type { AutomlInference } from '~/app/hooks/modelSchema';
 
 const configureSchema = createConfigureSchema();
 
@@ -20,6 +21,8 @@ export type AutomlModel = {
   metrics: {
     test_data: Record<string, number>;
   };
+  /** Parsed from model.json's `inference` block; absent in older model.json files. */
+  inference?: AutomlInference;
 };
 /* eslint-enable camelcase */
 
@@ -94,8 +97,30 @@ export function getAutomlContext({
     // Fallback to default task_type even on parse failure
     // eslint-disable-next-line no-console, camelcase
     console.warn('Failed to parse pipeline runtime parameters:', parseResult.error);
-    // eslint-disable-next-line camelcase
-    parameters = { task_type: getTaskType(pipelineRun) ?? 'timeseries' };
+    // Recover fields independently: invalid metadata must not discard a valid dataset location.
+    const recoveredParameters: Partial<ConfigureSchema> = {};
+    for (const name of [
+      'train_data_secret_name',
+      'train_data_bucket_name',
+      'train_data_file_key',
+      'test_data_bucket_name',
+      'test_data_file_key',
+      'label_column',
+      'target',
+      'id_column',
+      'timestamp_column',
+      'known_covariates_names',
+    ] as const) {
+      const fieldResult = baseSchema.shape[name].optional().safeParse(inputParams?.[name]);
+      if (fieldResult.success && fieldResult.data !== undefined) {
+        Object.assign(recoveredParameters, { [name]: fieldResult.data });
+      }
+    }
+    parameters = {
+      ...recoveredParameters,
+      // eslint-disable-next-line camelcase
+      task_type: getTaskType(pipelineRun) ?? 'timeseries',
+    };
   }
 
   // Populate eval_metric with the task-type default when missing from stored parameters

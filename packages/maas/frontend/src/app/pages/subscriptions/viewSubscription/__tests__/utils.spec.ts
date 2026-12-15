@@ -23,6 +23,11 @@ describe('formatTokenLimits', () => {
     expect(formatTokenLimits(refs, Namespace, 'model-a')).toEqual([]);
   });
 
+  it('shows Unlimited when the matching model is explicitly unlimited', () => {
+    const refs = [{ ...makeRef('model-a', []), unlimited: true }];
+    expect(formatTokenLimits(refs, Namespace, 'model-a')).toEqual(['Unlimited']);
+  });
+
   it('formats a single token rate limit correctly', () => {
     const refs = [makeRef('model-a', [{ limit: 5000, window: '1h' }])];
     expect(formatTokenLimits(refs, Namespace, 'model-a')).toEqual(['5,000 / 1 hour']);

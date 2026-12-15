@@ -1,6 +1,6 @@
 approvers:
-  - nim-serving-approvers
+  - model-serving-metrics-approvers
 reviewers:
-  - nim-serving-reviewers
+  - model-serving-metrics-reviewers
 labels:
   - area/nim

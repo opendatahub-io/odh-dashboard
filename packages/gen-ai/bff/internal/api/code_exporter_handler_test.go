@@ -239,7 +239,10 @@ func TestGeneratePythonCode(t *testing.T) {
 		assert.Contains(t, code, "llama3.2:3b")
 		assert.Contains(t, code, "You are a helpful AI assistant")
 		assert.Contains(t, code, "from openai import OpenAI")
-		assert.Contains(t, code, `client = OpenAI(base_url=f"{OGX_URL}/v1", api_key="unused", max_retries=MAX_RETRIES, timeout=REQUEST_TIMEOUT)`)
+		assert.Contains(t, code, `client = OpenAI(`)
+		assert.Contains(t, code, `base_url=f"{OGX_URL}/v1"`)
+		assert.Contains(t, code, `api_key=OGX_API_KEY,`)
+		assert.Contains(t, code, `OGX_API_KEY = "unused"`)
 		assert.Contains(t, code, "MAX_RETRIES = 2")
 		assert.Contains(t, code, "REQUEST_TIMEOUT = 600.0")
 		assert.NotContains(t, code, "ogx_client")
@@ -663,6 +666,17 @@ func TestGeneratePythonCode(t *testing.T) {
 		assert.Contains(t, code, "my-namespace")
 		assert.Contains(t, code, "system_instructions")
 		assert.Contains(t, code, `"instructions": system_instructions`)
+		// Prompt format must handle both plain-string and chat prompts
+		assert.Contains(t, code, "_formatted = prompt.format()")
+		assert.Contains(t, code, "isinstance(_formatted, str)")
+		// Chat prompt messages are carried into the request input, and the
+		// configured instructions are kept when the prompt has no system message
+		assert.Contains(t, code, "_system_messages = [m for m in _formatted if m.get(\"role\") == \"system\"]")
+		assert.Contains(t, code, "_prompt_messages = [m for m in _formatted if m.get(\"role\") != \"system\"]")
+		assert.Contains(t, code, "input_text = _prompt_messages + [{\"role\": \"user\", \"content\": input_text}]")
+		// The prompt's system message takes precedence; the configured
+		// instructions are kept as the fallback when it has none
+		assert.Contains(t, code, `_system_messages[0]["content"] if _system_messages else """Fallback instructions""" or None`)
 	})
 
 	t.Run("should inject MLflow external URL into prompt config", func(t *testing.T) {
@@ -810,6 +824,38 @@ func TestGeneratePythonCode(t *testing.T) {
 		assert.Contains(t, code, "def _guardrail_check(")
 		assert.Contains(t, code, `if _input_result.get("status") == "blocked"`)
 		assert.Contains(t, code, `if _output_result.get("status") == "blocked"`)
+	})
+
+	t.Run("should guardrail the user input, not the message list, when a chat prompt is set", func(t *testing.T) {
+		app := App{
+			llamaStackClientFactory: llamaStackClientFactory,
+			repositories:            repositories.NewRepositories(),
+		}
+
+		config := models.CodeExportRequest{
+			Input: "Tell me something",
+			Model: "llama3.2:3b",
+			Prompt: &models.PromptConfig{
+				Name:    "my-prompt",
+				Version: 1,
+			},
+			GuardrailConfig: &models.CodeExportGuardrailConfig{
+				GuardrailModel: "mistral-7b",
+				InputPrompt:    "Check input: {{ user_input }}",
+			},
+		}
+
+		code, err := app.generatePythonCode(config, "my-namespace", app.repositories.Template)
+
+		if err != nil {
+			t.Skipf("Template system not available in test environment: %v", err)
+		}
+
+		assert.NoError(t, err)
+		// The guardrail must check the user's input text (the final user
+		// message), not the prompt's message list
+		assert.Contains(t, code, `_guardrail_input = input_text[-1]["content"] if isinstance(input_text, list) else input_text`)
+		assert.Contains(t, code, `messages=[{"role": "user", "content": _guardrail_input}]`)
 	})
 
 	t.Run("should not include guardrail code when guardrail config is nil", func(t *testing.T) {
@@ -1014,4 +1060,84 @@ func TestGeneratePythonCode(t *testing.T) {
 		assert.Contains(t, code, "from openai import OpenAI")
 		assert.Contains(t, code, "pip install openai\n")
 	})
+}
+
+func TestModelNameForCodeExport(t *testing.T) {
+	tests := []struct {
+		in, want string
+	}{
+		{"vllm-inference-1/deepseek-aideepseek-r1-distill", "deepseek-aideepseek-r1-distill"},
+		{"vllm-inference-1/facebook/opt-125m", "facebook/opt-125m"},
+		{"maas-vllm-inference-2/llama-2-7b-chat", "llama-2-7b-chat"},
+		{"llama3.2:3b", "llama3.2:3b"},
+		{"genai-bff-proxy/llama-32-1b-instruct", "llama-32-1b-instruct"},
+		{"genai-bff-proxy/maas-publishers/test/models/gemini-proxy", "publishers/test/models/gemini-proxy"},
+		{"genai-bff-proxy/maas-llama", "llama"},
+		{"genai-bff-proxy/maas-vllm-inference-2/llama-2-7b-chat", "llama-2-7b-chat"},
+		{"maas-llama", "maas-llama"}, // literal id — maas- is only a discriminator inside the passthrough provider
+		{"genai-bff-proxy/publishers/test/models/gemini-proxy", "publishers/test/models/gemini-proxy"},
+		{"publishers/test/models/gemini-proxy", "publishers/test/models/gemini-proxy"},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, modelNameForCodeExport(tt.in), tt.in)
+	}
+}
+
+func TestGeneratePythonCodeUsesBareModelID(t *testing.T) {
+	app := App{repositories: repositories.NewRepositories()}
+
+	t.Run("namespace model exports the bare id", func(t *testing.T) {
+		code, err := app.generatePythonCode(models.CodeExportRequest{
+			Input: "Hello",
+			Model: "vllm-inference-1/deepseek-aideepseek-r1-distill",
+		}, "", app.repositories.Template)
+		assert.NoError(t, err)
+		assert.Contains(t, code, `model_name = "deepseek-aideepseek-r1-distill"`)
+		assert.NotContains(t, code, "vllm-inference-1/")
+		assert.NotContains(t, code, "genai-bff-proxy/")
+	})
+
+	t.Run("passthrough-qualified model exports the bare id", func(t *testing.T) {
+		code, err := app.generatePythonCode(models.CodeExportRequest{
+			Input: "Hello",
+			Model: "genai-bff-proxy/maas-llama-2-7b-chat",
+		}, "", app.repositories.Template)
+		assert.NoError(t, err)
+		assert.Contains(t, code, `model_name = "llama-2-7b-chat"`)
+		assert.NotContains(t, code, "genai-bff-proxy/")
+		assert.NotContains(t, code, "maas-llama-2-7b-chat")
+	})
+
+	t.Run("catalog id is preserved verbatim", func(t *testing.T) {
+		code, err := app.generatePythonCode(models.CodeExportRequest{
+			Input: "Hello",
+			Model: "genai-bff-proxy/publishers/test/models/gemini-proxy",
+		}, "", app.repositories.Template)
+		assert.NoError(t, err)
+		assert.Contains(t, code, `model_name = "publishers/test/models/gemini-proxy"`)
+	})
+}
+
+func TestGeneratePythonCodeNeutralAuth(t *testing.T) {
+	app := App{repositories: repositories.NewRepositories()}
+
+	code, err := app.generatePythonCode(models.CodeExportRequest{
+		Input: "Hello",
+		Model: "genai-bff-proxy/llama-32-1b-instruct",
+	}, "", app.repositories.Template)
+	assert.NoError(t, err)
+	// The script targets a user's own OGX instance: a single neutral API key
+	// placeholder, no dashboard-internal routing headers.
+	assert.Contains(t, code, `OGX_API_KEY = "unused"`)
+	assert.Contains(t, code, `api_key=OGX_API_KEY,`)
+	assert.NotContains(t, code, "X-OGX-Provider-Data")
+	assert.NotContains(t, code, "passthrough_api_key")
+	assert.NotContains(t, code, "genai-bff-proxy")
+	// The script resolves the bare model id against the user's OGX registry:
+	// exact match wins, a single suffix match resolves, ambiguity errors.
+	assert.Contains(t, code, "client.models.list()")
+	assert.Contains(t, code, "if model_name not in _available_models:")
+	assert.Contains(t, code, `m.endswith("/" + model_name)`)
+	assert.Contains(t, code, "is not registered on your OGX instance")
+	assert.Contains(t, code, "matches multiple registered models")
 }

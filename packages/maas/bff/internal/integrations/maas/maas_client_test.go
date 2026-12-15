@@ -14,10 +14,6 @@ import (
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 )
 
-func int32Ptr(v int32) *int32 {
-	return &v
-}
-
 // newTestClient spins up an httptest.Server with the given handler and wires it to a MaasClient.
 func newTestClient(t *testing.T, handler http.Handler) *MaasClient {
 	t.Helper()
@@ -210,34 +206,31 @@ func TestListSubscriptionsForApiKeys_NilTokenRateLimitsNormalized(t *testing.T) 
 	}
 }
 
-func TestListSubscriptionsForApiKeys_ValidDataPassedThrough(t *testing.T) {
-	// Upstream returns well-formed data with actual rate limits — must not be altered
-	body := []models.SubscriptionListItem{
-		{
-			SubscriptionIDHeader: "premium-sub",
-			InferencePriority:    int32Ptr(10),
-			ModelRefs: []models.ModelRefInfo{
-				{
-					Name: "granite-3-8b",
-					TokenRateLimits: []models.TokenRateLimitInfo{
-						{Limit: 1000, Window: "1h"},
-					},
-				},
-			},
-		},
-	}
+func TestListSubscriptionsForApiKeys_PreservesTokenLimitModes(t *testing.T) {
+	body := json.RawMessage(`[{"subscription_id_header":"premium-sub","inference_priority":10,
+		"model_refs":[
+			{"name":"granite-3-8b","token_rate_limits":[{"limit":1000,"window":"1h"}]},
+			{"name":"flan-t5-small","unlimited":true,"token_rate_limits":[]}
+		]
+	}]`)
 	client := newTestClient(t, jsonHandler(t, body))
 
 	result, err := client.ListSubscriptionsForApiKeys(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(result) != 1 {
-		t.Fatalf("expected 1 item, got %d", len(result))
+	if len(result) != 1 || len(result[0].ModelRefs) != 2 {
+		t.Fatalf("expected one subscription with two model refs, got %+v", result)
 	}
-	got := result[0].ModelRefs[0].TokenRateLimits[0]
-	if got.Limit != 1000 || got.Window != "1h" {
-		t.Errorf("rate limit data was altered: got %+v", got)
+
+	limited := result[0].ModelRefs[0]
+	if limited.Unlimited || len(limited.TokenRateLimits) != 1 ||
+		limited.TokenRateLimits[0] != (models.TokenRateLimitInfo{Limit: 1000, Window: "1h"}) {
+		t.Errorf("numeric limits were altered: %+v", limited)
+	}
+	unlimited := result[0].ModelRefs[1]
+	if !unlimited.Unlimited || unlimited.TokenRateLimits != nil {
+		t.Errorf("unlimited mode was altered: %+v", unlimited)
 	}
 }
 

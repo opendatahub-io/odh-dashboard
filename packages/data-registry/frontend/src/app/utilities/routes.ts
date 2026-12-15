@@ -1,11 +1,12 @@
 import type { ConnectionRef } from '~/app/types';
 
+export const DATA_REGISTRY_BROWSE_PATH = '/ai-hub/data/browse';
+
 export const browseUrl = (project?: string): string => {
-  const base = '/ai-hub/data/browse';
   if (!project) {
-    return base;
+    return DATA_REGISTRY_BROWSE_PATH;
   }
-  return `${base}?project=${encodeURIComponent(project)}`;
+  return `${DATA_REGISTRY_BROWSE_PATH}?project=${encodeURIComponent(project)}`;
 };
 
 export const assetDetailUrl = (
@@ -14,12 +15,12 @@ export const assetDetailUrl = (
   name: string,
   assetType: 'table' | 'volume' = 'table',
 ): string =>
-  `/ai-hub/data/browse/assets/${assetType}/${encodeURIComponent(project)}/${encodeURIComponent(
+  `${DATA_REGISTRY_BROWSE_PATH}/assets/${assetType}/${encodeURIComponent(project)}/${encodeURIComponent(
     collection,
   )}/${encodeURIComponent(name)}`;
 
 export const collectionDetailUrl = (project: string, collection: string): string =>
-  `/ai-hub/data/browse/collections/${encodeURIComponent(project)}/${encodeURIComponent(
+  `${DATA_REGISTRY_BROWSE_PATH}/collections/${encodeURIComponent(project)}/${encodeURIComponent(
     collection,
   )}`;
 

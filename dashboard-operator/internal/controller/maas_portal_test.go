@@ -43,7 +43,12 @@ func TestMaaSPortalAvailabilityHelpers(t *testing.T) {
 		[]metav1.Condition{{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: 2}},
 		[]metav1.Condition{{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue, ObservedGeneration: 2}},
 	)
-	availableDeployment := appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Generation: 2}, Status: appsv1.DeploymentStatus{ObservedGeneration: 2, Conditions: []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionTrue}}}}
+	foreignParentRoute := portalTestRoute(2,
+		metav1.Condition{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: 2},
+		metav1.Condition{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue, ObservedGeneration: 2},
+	)
+	foreignParentRoute.Status.Parents[0].ParentRef.Name = "foreign-gateway"
+	availableDeployment := appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Generation: 2}, Status: appsv1.DeploymentStatus{ObservedGeneration: 2, AvailableReplicas: 1, Conditions: []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionTrue}}}}
 
 	tests := []struct {
 		name            string
@@ -53,6 +58,7 @@ func TestMaaSPortalAvailabilityHelpers(t *testing.T) {
 		wantDeployReady bool
 	}{
 		{name: "accepted and resolved route with available deployment", route: readyRoute, deployment: availableDeployment, wantRouteReady: true, wantDeployReady: true},
+		{name: "accepted and resolved status for an undeclared parent", route: foreignParentRoute, deployment: availableDeployment, wantDeployReady: true},
 		{name: "route without resolved references", route: portalTestRoute(2, metav1.Condition{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: 2}), deployment: availableDeployment, wantDeployReady: true},
 		{name: "route conditions split across parents", route: splitConditionRoute, deployment: availableDeployment, wantDeployReady: true},
 		{name: "route with stale accepted condition", route: portalTestRoute(2, metav1.Condition{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: 1}, metav1.Condition{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue, ObservedGeneration: 2}), deployment: availableDeployment, wantDeployReady: true},
@@ -62,7 +68,7 @@ func TestMaaSPortalAvailabilityHelpers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.wantRouteReady, portalRouteReady(&tt.route))
+			assert.Equal(t, tt.wantRouteReady, httpRouteAvailable(&tt.route))
 			assert.Equal(t, tt.wantDeployReady, deploymentAvailable(&tt.deployment))
 		})
 	}
@@ -116,25 +122,34 @@ func portalTestRoute(generation int64, conditions ...metav1.Condition) gatewayv1
 func portalTestRouteWithParents(generation int64, conditions ...[]metav1.Condition) gatewayv1.HTTPRoute {
 	parents := make([]gatewayv1.RouteParentStatus, 0, len(conditions))
 	for _, conditionSet := range conditions {
-		parents = append(parents, gatewayv1.RouteParentStatus{Conditions: conditionSet})
+		parents = append(parents, gatewayv1.RouteParentStatus{
+			ParentRef:  gatewayv1.ParentReference{Name: "gateway"},
+			Conditions: conditionSet,
+		})
 	}
 	return gatewayv1.HTTPRoute{
 		ObjectMeta: metav1.ObjectMeta{Generation: generation},
-		Status:     gatewayv1.HTTPRouteStatus{RouteStatus: gatewayv1.RouteStatus{Parents: parents}},
+		Spec: gatewayv1.HTTPRouteSpec{CommonRouteSpec: gatewayv1.CommonRouteSpec{
+			ParentRefs: []gatewayv1.ParentReference{{Name: "gateway"}},
+		}},
+		Status: gatewayv1.HTTPRouteStatus{RouteStatus: gatewayv1.RouteStatus{Parents: parents}},
 	}
 }
 
 func TestReconcileMaaSPortalAvailability(t *testing.T) {
 	readyRoute := &gatewayv1.HTTPRoute{
 		ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace},
-		Status: gatewayv1.HTTPRouteStatus{RouteStatus: gatewayv1.RouteStatus{Parents: []gatewayv1.RouteParentStatus{{Conditions: []metav1.Condition{
+		Spec: gatewayv1.HTTPRouteSpec{CommonRouteSpec: gatewayv1.CommonRouteSpec{
+			ParentRefs: []gatewayv1.ParentReference{{Name: maasPortalGatewayName}},
+		}},
+		Status: gatewayv1.HTTPRouteStatus{RouteStatus: gatewayv1.RouteStatus{Parents: []gatewayv1.RouteParentStatus{{ParentRef: gatewayv1.ParentReference{Name: maasPortalGatewayName}, Conditions: []metav1.Condition{
 			{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue},
 			{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue},
 		}}}}},
 	}
 	availableDeployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace},
-		Status:     appsv1.DeploymentStatus{Conditions: []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionTrue}}},
+		Status:     appsv1.DeploymentStatus{AvailableReplicas: 1, Conditions: []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionTrue}}},
 	}
 	statuses := map[string]v1alpha1.ModuleStatus{
 		"maas":  {Phase: v1alpha1.ModulePhaseDeployed},
@@ -179,7 +194,9 @@ func TestReconcileMaaSPortal_UnsupportedPlatform(t *testing.T) {
 	}
 	r := &DashboardReconciler{Client: fake.NewClientBuilder().WithScheme(s).Build(), Scheme: s, ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.OpenDataHub}
 	cm := maasPortalTestManager(t, dashboard)
-	assert.Zero(t, r.reconcileMaaSPortal(context.Background(), dashboard, cm, nil))
+	retryAfter, err := r.reconcileMaaSPortalWithError(context.Background(), dashboard, cm, nil)
+	require.NoError(t, err)
+	assert.Zero(t, retryAfter)
 	condition := cm.GetCondition(conditionMaaSPortalAvailable)
 	require.NotNil(t, condition)
 	assert.Equal(t, "UnsupportedPlatform", condition.Reason)
@@ -201,7 +218,9 @@ func TestReconcileMaaSPortal_MissingGatewayDomainRetries(t *testing.T) {
 	r := &DashboardReconciler{Client: fake.NewClientBuilder().WithScheme(s).Build(), Scheme: s, ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
 	cm := maasPortalTestManager(t, dashboard)
 
-	assert.Equal(t, maasPortalRetryInterval, r.reconcileMaaSPortal(context.Background(), dashboard, cm, nil))
+	retryAfter, err := r.reconcileMaaSPortalWithError(context.Background(), dashboard, cm, nil)
+	require.NoError(t, err)
+	assert.Equal(t, maasPortalRetryInterval, retryAfter)
 	condition := cm.GetCondition(conditionMaaSPortalAvailable)
 	require.NotNil(t, condition)
 	assert.Equal(t, "MaaSPortalDomainRequired", condition.Reason)
@@ -235,10 +254,11 @@ func TestReconcileMaaSPortal_DeployFailurePreservesURL(t *testing.T) {
 	}
 	r := &DashboardReconciler{Client: fake.NewClientBuilder().WithScheme(s).Build(), Scheme: s, ManifestsBasePath: t.TempDir(), Platform: cluster.SelfManagedRhoai}
 	cm := maasPortalTestManager(t, dashboard)
-	retryAfter := r.reconcileMaaSPortal(context.Background(), dashboard, cm, map[string]v1alpha1.ModuleStatus{
+	retryAfter, err := r.reconcileMaaSPortalWithError(context.Background(), dashboard, cm, map[string]v1alpha1.ModuleStatus{
 		"maas":  {Phase: v1alpha1.ModulePhaseDeployed},
 		"genAi": {Phase: v1alpha1.ModulePhaseDeployed},
 	})
+	require.Error(t, err)
 	condition := cm.GetCondition(conditionMaaSPortalAvailable)
 	require.NotNil(t, condition)
 	assert.Equal(t, metav1.ConditionFalse, condition.Status)
@@ -263,7 +283,9 @@ func TestReconcileMaaSPortal_PreservesEarlierFailure(t *testing.T) {
 		conditions.WithReason("MaaSPortalRequiredModuleUnavailable"),
 		conditions.WithMessage("Required module %q is unavailable", "maas"))
 
-	assert.Equal(t, maasPortalRetryInterval, r.reconcileMaaSPortal(context.Background(), dashboard, cm, nil))
+	retryAfter, err := r.reconcileMaaSPortalWithError(context.Background(), dashboard, cm, nil)
+	require.Error(t, err)
+	assert.Equal(t, maasPortalRetryInterval, retryAfter)
 	condition := cm.GetCondition(conditionMaaSPortalAvailable)
 	require.NotNil(t, condition)
 	assert.Equal(t, "MaaSPortalRequiredModuleUnavailable", condition.Reason)
@@ -366,8 +388,13 @@ func TestReconcileMaaSPortal_LegacyCleanupPendingKeepsAvailable(t *testing.T) {
 				},
 				Status: v1alpha1.DashboardStatus{MaaSPortalURL: previousURL, MaaSConsumerPortalURL: previousURL},
 			}
-			route := &gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace, Generation: 1}}
-			route.Status.Parents = []gatewayv1.RouteParentStatus{{Conditions: []metav1.Condition{
+			route := &gatewayv1.HTTPRoute{
+				ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace, Generation: 1},
+				Spec: gatewayv1.HTTPRouteSpec{CommonRouteSpec: gatewayv1.CommonRouteSpec{
+					ParentRefs: []gatewayv1.ParentReference{{Name: maasPortalGatewayName}},
+				}},
+			}
+			route.Status.Parents = []gatewayv1.RouteParentStatus{{ParentRef: route.Spec.ParentRefs[0], Conditions: []metav1.Condition{
 				{Type: string(gatewayv1.RouteConditionAccepted), Status: metav1.ConditionTrue, ObservedGeneration: 1},
 				{Type: string(gatewayv1.RouteConditionResolvedRefs), Status: metav1.ConditionTrue, ObservedGeneration: 1},
 			}}}
@@ -376,7 +403,9 @@ func TestReconcileMaaSPortal_LegacyCleanupPendingKeepsAvailable(t *testing.T) {
 			r := &DashboardReconciler{Client: cli, ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai, ManifestsBasePath: writeMaaSPortalSubscriptionTestManifest(t)}
 			statuses := map[string]v1alpha1.ModuleStatus{"maas": {Phase: v1alpha1.ModulePhaseDeployed}, "genAi": {Phase: v1alpha1.ModulePhaseDeployed}}
 			cm := maasPortalTestManager(t, dashboard)
-			assert.Equal(t, maasPortalRetryInterval, r.reconcileMaaSPortal(ctx, dashboard, cm, statuses))
+			retryAfter, err := r.reconcileMaaSPortalWithError(ctx, dashboard, cm, statuses)
+			require.NoError(t, err)
+			assert.Equal(t, maasPortalRetryInterval, retryAfter)
 			condition := cm.GetCondition(conditionMaaSPortalAvailable)
 			require.NotNil(t, condition)
 			assert.Equal(t, metav1.ConditionTrue, condition.Status)
@@ -389,7 +418,9 @@ func TestReconcileMaaSPortal_LegacyCleanupPendingKeepsAvailable(t *testing.T) {
 			require.NoError(t, cli.Update(ctx, secret))
 			cm = maasPortalTestManager(t, dashboard)
 			cm.ClearCondition(conditionMaaSPortalAvailable) // Reconcile resets availability at the start of each cycle.
-			assert.Zero(t, r.reconcileMaaSPortal(ctx, dashboard, cm, statuses))
+			retryAfter, err = r.reconcileMaaSPortalWithError(ctx, dashboard, cm, statuses)
+			require.NoError(t, err)
+			assert.Zero(t, retryAfter)
 			assert.Equal(t, metav1.ConditionTrue, cm.GetCondition(conditionMaaSPortalAvailable).Status)
 			assert.Equal(t, "https://apps.example.com/maas-portal/", dashboard.Status.MaaSPortalURL)
 			assert.Equal(t, dashboard.Status.MaaSPortalURL, dashboard.Status.MaaSConsumerPortalURL)
@@ -447,13 +478,21 @@ func TestReconcileDeletion_CleansMaaSPortalResources(t *testing.T) {
 		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "maas-portal-opendatahub-operator-subscription", Namespace: "opendatahub-operator", Labels: portalLabels}},
 		&gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace, Labels: portalLabels}},
 	}
-	cli := fake.NewClientBuilder().WithScheme(s).WithObjects(append(objects, operatorNamespaces...)...).Build()
-	r := &DashboardReconciler{Client: cli, Scheme: s, ApplicationsNamespace: maasPortalTestNamespace}
+	unrelated := []client.Object{
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-role", Labels: portalLabels}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-binding", Labels: portalLabels}},
+	}
+	cli := fake.NewClientBuilder().WithScheme(s).WithObjects(objects...).WithObjects(operatorNamespaces...).WithObjects(unrelated...).Build()
+	r := &DashboardReconciler{Client: cli, Scheme: s, ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
 	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: v1alpha1.DashboardInstanceName}})
 	require.NoError(t, err)
 	for _, object := range objects[1:] {
 		err := cli.Get(context.Background(), client.ObjectKeyFromObject(object), object.DeepCopyObject().(client.Object))
 		assert.Error(t, err, "%T should be removed by the Dashboard finalizer", object)
+	}
+	for _, object := range unrelated {
+		err := cli.Get(context.Background(), client.ObjectKeyFromObject(object), object.DeepCopyObject().(client.Object))
+		assert.NoError(t, err, "%T must survive even when it shares the portal label", object)
 	}
 }
 
@@ -461,7 +500,8 @@ func TestDeleteLabeledMaaSPortalRBACResources_IgnoresAbsentOperatorNamespaces(t 
 	s := maasPortalScheme(t)
 	r := &DashboardReconciler{Client: fake.NewClientBuilder().WithScheme(s).Build()}
 
-	require.NoError(t, r.deleteLabeledMaaSPortalRBACResources(context.Background()))
+	_, err := r.deleteMaaSPortalResources(context.Background())
+	require.NoError(t, err)
 }
 
 // maasPortalTestManager builds a conditions.Manager whose Error-severity dependents

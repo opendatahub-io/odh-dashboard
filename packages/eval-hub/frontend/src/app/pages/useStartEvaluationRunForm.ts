@@ -17,6 +17,7 @@ import {
 import { useEvalHubTracking } from '~/app/tracking/useEvalHubTracking';
 import type { EvalHubTrackingContext } from '~/app/tracking/evalhubTracking';
 import buildEvaluationRequest from '~/app/utils/buildEvaluationRequest';
+import { normalizeInferenceServiceUrl } from '~/app/utils/modelCompatibility';
 import type { ReconfigureFormData } from '~/app/utils/extractReconfigureData';
 import { parseS3DatasetUrl } from '~/app/utils/s3DatasetUrl';
 import { getUrlValidationError } from '~/app/utils/validationUtils';
@@ -32,6 +33,7 @@ import { useConnectionValidation } from '~/app/hooks/useConnectionValidation';
 import { useHardwareProfiles } from '~/app/hooks/useHardwareProfiles';
 import { useKueueAvailability } from '~/app/hooks/useKueueAvailability';
 import {
+  benchmarkParameterValuesSchema,
   startEvaluationRunDefaultValues,
   startEvaluationRunSchema,
   type StartEvaluationRunFormValues,
@@ -42,7 +44,13 @@ import {
   type TestDataRefFormField,
   type TestDataRefFormValues,
 } from '~/app/schemas/testDataRef.schema';
-import type { Collection, FlatBenchmark, InferenceServiceItem, SourceMode } from '~/app/types';
+import type {
+  Collection,
+  FlatBenchmark,
+  InferenceServiceItem,
+  JobPassCriteria,
+  SourceMode,
+} from '~/app/types';
 import { benchmarkRequiresTestData } from '~/app/utilities/testDataRefRequirements';
 
 type ExperimentMode = StartEvaluationRunFormValues['experimentMode'];
@@ -75,13 +83,16 @@ const getTrackingContext = (
 
 type UseStartEvaluationRunFormParams = {
   namespace: string | undefined;
-  benchmark: FlatBenchmark | undefined;
+  benchmark?: FlatBenchmark;
   collection: Collection | undefined;
   isCollectionFlow: boolean;
+  benchmarkParameterValues?: Record<string, unknown>;
+  benchmarkParameterKeys?: string[];
   allowDeferredCollection?: boolean;
   experiments: MlflowExperiment[];
   experimentsLoaded: boolean;
   initialValues?: ReconfigureFormData;
+  initialRunValues?: Partial<StartEvaluationRunFormValues>;
   defaultEvaluationName?: string;
   defaultSourceMode?: SourceMode;
   trackingSource?: string;
@@ -97,6 +108,7 @@ type UseStartEvaluationRunFormParams = {
 const buildDefaultEvaluationName = (
   initialValues: ReconfigureFormData | undefined,
   defaultEvaluationName: string | undefined,
+  benchmarkName: string | undefined,
 ): string => {
   if (initialValues) {
     return initialValues.evaluationName;
@@ -104,7 +116,7 @@ const buildDefaultEvaluationName = (
   if (defaultEvaluationName?.trim()) {
     return defaultEvaluationName.trim();
   }
-  return new Date().toLocaleString('en-US', {
+  const date = new Date().toLocaleString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -112,6 +124,7 @@ const buildDefaultEvaluationName = (
     minute: '2-digit',
     hour12: true,
   });
+  return benchmarkName ? `${benchmarkName} - ${date}` : date;
 };
 
 const buildInitialFormValues = ({
@@ -120,15 +133,17 @@ const buildInitialFormValues = ({
   defaultSourceMode,
   defaultThreshold,
   defaultPrimaryMetric,
+  benchmarkName,
 }: {
   initialValues?: ReconfigureFormData;
   defaultEvaluationName?: string;
   defaultSourceMode?: SourceMode;
   defaultThreshold: number;
   defaultPrimaryMetric?: string;
+  benchmarkName?: string;
 }): StartEvaluationRunFormValues => ({
   ...startEvaluationRunDefaultValues,
-  evaluationName: buildDefaultEvaluationName(initialValues, defaultEvaluationName),
+  evaluationName: buildDefaultEvaluationName(initialValues, defaultEvaluationName, benchmarkName),
   sourceMode: initialValues?.sourceMode ?? defaultSourceMode ?? 'model',
   modelSelection: initialValues?.modelSelection ?? 'cluster',
   selectedInferenceServiceName: initialValues?.selectedInferenceService?.name,
@@ -157,10 +172,13 @@ export function useStartEvaluationRunForm({
   benchmark,
   collection,
   isCollectionFlow,
+  benchmarkParameterValues,
+  benchmarkParameterKeys,
   allowDeferredCollection = false,
   experiments,
   experimentsLoaded,
   initialValues,
+  initialRunValues,
   defaultEvaluationName,
   defaultSourceMode,
   trackingSource = 'evaluations_page',
@@ -208,13 +226,17 @@ export function useStartEvaluationRunForm({
   const form = useForm<StartEvaluationRunFormValues>({
     mode: 'onChange',
     resolver: zodResolver(startEvaluationRunSchema),
-    defaultValues: buildInitialFormValues({
-      initialValues,
-      defaultEvaluationName,
-      defaultSourceMode,
-      defaultThreshold,
-      defaultPrimaryMetric,
-    }),
+    defaultValues: {
+      ...buildInitialFormValues({
+        initialValues,
+        defaultEvaluationName,
+        defaultSourceMode,
+        defaultThreshold,
+        defaultPrimaryMetric,
+        benchmarkName: benchmark?.name,
+      }),
+      ...initialRunValues,
+    },
   });
 
   const {
@@ -284,18 +306,26 @@ export function useStartEvaluationRunForm({
     ],
   });
 
-  const thresholdTouched = !!form.formState.dirtyFields.threshold || isReconfigure;
-  const primaryMetricTouched = !!form.formState.dirtyFields.primaryMetric || isReconfigure;
+  const thresholdTouched =
+    !!form.formState.dirtyFields.threshold ||
+    isReconfigure ||
+    initialRunValues?.threshold !== undefined;
+  const primaryMetricTouched =
+    !!form.formState.dirtyFields.primaryMetric ||
+    isReconfigure ||
+    initialRunValues?.primaryMetric !== undefined;
 
   React.useEffect(() => {
     if (!thresholdTouched) {
-      form.setValue('threshold', defaultThreshold, { shouldValidate: true });
+      form.register('threshold');
+      form.resetField('threshold', { defaultValue: defaultThreshold });
     }
   }, [defaultThreshold, thresholdTouched, form]);
 
   React.useEffect(() => {
     if (!primaryMetricTouched) {
-      form.setValue('primaryMetric', defaultPrimaryMetric, { shouldValidate: true });
+      form.register('primaryMetric');
+      form.resetField('primaryMetric', { defaultValue: defaultPrimaryMetric });
     }
   }, [defaultPrimaryMetric, primaryMetricTouched, form]);
 
@@ -340,7 +370,8 @@ export function useStartEvaluationRunForm({
   );
 
   const setEvaluationName = React.useCallback(
-    (value: string) => form.setValue('evaluationName', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('evaluationName', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
 
@@ -365,13 +396,19 @@ export function useStartEvaluationRunForm({
     (value: string | undefined, inferenceServices: InferenceServiceItem[]) => {
       const isExternal = value === EXTERNAL_ENDPOINT_VALUE;
       if (isExternal) {
-        form.setValue('modelSelection', 'external', { shouldValidate: true });
-        form.setValue('selectedInferenceServiceName', undefined, { shouldValidate: true });
+        form.setValue('modelSelection', 'external', { shouldDirty: true, shouldValidate: true });
+        form.setValue('selectedInferenceServiceName', undefined, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
         selectedInferenceServiceRef.current = undefined;
       } else {
-        form.setValue('modelSelection', 'cluster', { shouldValidate: true });
+        form.setValue('modelSelection', 'cluster', { shouldDirty: true, shouldValidate: true });
         const is = inferenceServices.find((s) => s.name === value);
-        form.setValue('selectedInferenceServiceName', is?.name, { shouldValidate: true });
+        form.setValue('selectedInferenceServiceName', is?.name, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
         selectedInferenceServiceRef.current = is;
       }
       setConnectionValidation({ status: 'idle' });
@@ -389,7 +426,7 @@ export function useStartEvaluationRunForm({
 
   const handleSourceModeChange = React.useCallback(
     (mode: SourceMode) => {
-      form.setValue('sourceMode', mode, { shouldValidate: true });
+      form.setValue('sourceMode', mode, { shouldDirty: true, shouldValidate: true });
       setConnectionValidation({ status: 'idle' });
 
       const props: RunSourceSelectedProperties = { sourceType: mode };
@@ -418,26 +455,32 @@ export function useStartEvaluationRunForm({
       return;
     }
 
+    // Async defaults become the pristine baseline, rather than appearing as user edits
+    // when React Hook Form next recomputes dirty fields.
+    form.register('experimentMode');
+    form.register('selectedExperimentName');
+    form.register('newExperimentName');
+
     if (initialValues?.experimentName) {
       const match = experiments.find((e) => e.name === initialValues.experimentName);
       if (match) {
-        form.setValue('experimentMode', 'existing', { shouldValidate: true });
-        form.setValue('selectedExperimentName', match.name, { shouldValidate: true });
+        form.resetField('experimentMode', { defaultValue: 'existing' });
+        form.resetField('selectedExperimentName', { defaultValue: match.name });
       } else {
-        form.setValue('experimentMode', 'new', { shouldValidate: true });
-        form.setValue('newExperimentName', initialValues.experimentName, { shouldValidate: true });
+        form.resetField('experimentMode', { defaultValue: 'new' });
+        form.resetField('newExperimentName', { defaultValue: initialValues.experimentName });
       }
       return;
     }
 
     if (experiments.length === 0) {
-      form.setValue('experimentMode', 'new', { shouldValidate: true });
-      form.setValue('newExperimentName', DEFAULT_EXPERIMENT_NAME, { shouldValidate: true });
+      form.resetField('experimentMode', { defaultValue: 'new' });
+      form.resetField('newExperimentName', { defaultValue: DEFAULT_EXPERIMENT_NAME });
     } else {
       const defaultExp = experiments.find((e) => e.name === DEFAULT_EXPERIMENT_NAME);
-      form.setValue('experimentMode', 'existing', { shouldValidate: true });
-      form.setValue('selectedExperimentName', (defaultExp ?? experiments[0]).name, {
-        shouldValidate: true,
+      form.resetField('experimentMode', { defaultValue: 'existing' });
+      form.resetField('selectedExperimentName', {
+        defaultValue: (defaultExp ?? experiments[0]).name,
       });
     }
   }, [experimentsLoaded, experiments, namespace, experimentAutoSelected, initialValues, form]);
@@ -453,8 +496,8 @@ export function useStartEvaluationRunForm({
       return;
     }
     const defaultExp = experiments.find((e) => e.name === DEFAULT_EXPERIMENT_NAME);
-    form.setValue('selectedExperimentName', (defaultExp ?? experiments[0]).name, {
-      shouldValidate: true,
+    form.resetField('selectedExperimentName', {
+      defaultValue: (defaultExp ?? experiments[0]).name,
     });
   }, [
     experimentAutoSelected,
@@ -581,12 +624,24 @@ export function useStartEvaluationRunForm({
   const hardwareProfileSelectionLost =
     !!hardwareProfile && hardwareProfileManuallySelectedRef.current && !selectedHardwareProfile;
 
+  const benchmarkParameterErrors = React.useMemo(() => {
+    const result = benchmarkParameterValuesSchema.safeParse(benchmarkParameterValues ?? {});
+    if (result.success) {
+      return {};
+    }
+
+    return Object.fromEntries(
+      result.error.issues.map((issue): [string, string] => [String(issue.path[0]), issue.message]),
+    );
+  }, [benchmarkParameterValues]);
+
   const isValid = React.useMemo(() => {
     if (
       !hardwareProfilesLoaded ||
       evaluationName.trim() === '' ||
       !hasBenchmarks ||
-      !hasExperiment
+      !hasExperiment ||
+      Object.keys(benchmarkParameterErrors).length > 0
     ) {
       return false;
     }
@@ -625,6 +680,7 @@ export function useStartEvaluationRunForm({
     sourceName,
     selectedInferenceServiceName,
     hardwareProfilesLoaded,
+    benchmarkParameterErrors,
     hardwareProfileSelectionLost,
   ]);
 
@@ -639,56 +695,69 @@ export function useStartEvaluationRunForm({
   }, [requiresConnectionValidation, connectionValidation.status, endpointUrlError, endpointUrl]);
 
   const setModelName = React.useCallback(
-    (value: string) => form.setValue('modelName', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('modelName', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setAgentName = React.useCallback(
-    (value: string) => form.setValue('agentName', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('agentName', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setEndpointUrl = React.useCallback(
-    (value: string) => form.setValue('endpointUrl', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('endpointUrl', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setApiKeySecretRef = React.useCallback(
-    (value: string) => form.setValue('apiKeySecretRef', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('apiKeySecretRef', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setSourceName = React.useCallback(
-    (value: string) => form.setValue('sourceName', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('sourceName', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setDatasetUrl = React.useCallback(
-    (value: string) => form.setValue('datasetUrl', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('datasetUrl', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setAccessToken = React.useCallback(
-    (value: string) => form.setValue('accessToken', value, { shouldValidate: true }),
+    (value: string) =>
+      form.setValue('accessToken', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setTestDataRef = React.useCallback(
-    (value: TestDataRefFormValues) => form.setValue('testDataRef', value, { shouldValidate: true }),
+    (value: TestDataRefFormValues) =>
+      form.setValue('testDataRef', value, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setExperimentMode = React.useCallback(
-    (mode: ExperimentMode) => form.setValue('experimentMode', mode, { shouldValidate: true }),
+    (mode: ExperimentMode) =>
+      form.setValue('experimentMode', mode, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
   const setSelectedExperiment = React.useCallback(
     (experiment: MlflowExperiment | undefined) =>
-      form.setValue('selectedExperimentName', experiment?.name, { shouldValidate: true }),
+      form.setValue('selectedExperimentName', experiment?.name, {
+        shouldDirty: true,
+        shouldValidate: true,
+      }),
     [form],
   );
   const setNewExperimentName = React.useCallback(
     (value: string | ((prev: string) => string)) => {
       const nextValue =
         typeof value === 'function' ? value(form.getValues('newExperimentName')) : value;
-      form.setValue('newExperimentName', nextValue, { shouldValidate: true });
+      form.setValue('newExperimentName', nextValue, { shouldDirty: true, shouldValidate: true });
     },
     [form],
   );
   const setShowAdditionalArgs = React.useCallback(
-    (checked: boolean) => form.setValue('showAdditionalArgs', checked, { shouldValidate: true }),
+    (checked: boolean) =>
+      form.setValue('showAdditionalArgs', checked, { shouldDirty: true, shouldValidate: true }),
     [form],
   );
 
@@ -699,8 +768,8 @@ export function useStartEvaluationRunForm({
       // user-touched so a later list refresh losing the selection blocks
       // submission; see hardwareProfileManuallySelectedRef above.
       hardwareProfileManuallySelectedRef.current = true;
-      form.setValue('hardwareProfile', profile?.name, { shouldValidate: true });
-      form.setValue('queue', profile?.queue_name, { shouldValidate: true });
+      form.setValue('hardwareProfile', profile?.name, { shouldDirty: true, shouldValidate: true });
+      form.setValue('queue', profile?.queue_name, { shouldDirty: true, shouldValidate: true });
     },
     [form, hardwareProfiles],
   );
@@ -714,7 +783,7 @@ export function useStartEvaluationRunForm({
       const reader = new FileReader();
       reader.onload = () => {
         const text = typeof reader.result === 'string' ? reader.result : '';
-        form.setValue('additionalArgs', text, { shouldValidate: true });
+        form.setValue('additionalArgs', text, { shouldDirty: true, shouldValidate: true });
       };
       reader.onerror = () => {
         notification.error('File read failed', `Unable to read file "${file.name}".`);
@@ -727,14 +796,14 @@ export function useStartEvaluationRunForm({
 
   const handleAdditionalArgsTextChange = React.useCallback(
     (_event: React.ChangeEvent<HTMLTextAreaElement>, value: string) => {
-      form.setValue('additionalArgs', value, { shouldValidate: true });
+      form.setValue('additionalArgs', value, { shouldDirty: true, shouldValidate: true });
     },
     [form],
   );
 
   const handleAdditionalArgsClear = React.useCallback(() => {
     setAdditionalArgsFilename('');
-    form.setValue('additionalArgs', '', { shouldValidate: true });
+    form.setValue('additionalArgs', '', { shouldDirty: true, shouldValidate: true });
   }, [form]);
 
   const handleCancel = React.useCallback(() => {
@@ -814,6 +883,26 @@ export function useStartEvaluationRunForm({
           setIsSubmitting(false);
           return;
         }
+
+        const conflictingParameterKeys = Object.keys(parsed).filter((key) =>
+          benchmarkParameterKeys?.includes(key),
+        );
+        if (conflictingParameterKeys.length > 0) {
+          notification.error(
+            'Conflicting benchmark parameters',
+            `Use the dedicated fields for ${conflictingParameterKeys.join(
+              ', ',
+            )}. Remove them from the advanced JSON.`,
+          );
+          trackEvalHubEvent(
+            EVAL_HUB_EVENTS.JOB_CREATE_VALIDATION_FAILED,
+            { validation_error_category: 'duplicate_benchmark_parameter_keys' },
+            submissionTrackingContext,
+          );
+          setIsSubmitting(false);
+          return;
+        }
+
         Object.assign(parsedArgs, parsed);
 
         for (const [key, val] of Object.entries(parsedArgs)) {
@@ -845,20 +934,27 @@ export function useStartEvaluationRunForm({
       }
     }
 
+    // Benchmark-declared fields take precedence over advanced JSON values with the same key.
+    Object.assign(parsedArgs, benchmarkParameterValues);
+
     const isNewExperiment = values.experimentMode === 'new';
     const experimentName = isNewExperiment
       ? values.newExperimentName.trim()
       : values.selectedExperimentName;
 
     const shouldIncludeThreshold = thresholdTouched || defaultThreshold > 0;
-    const passCriteriaOverride = shouldIncludeThreshold
-      ? {
-          threshold: getThresholdRequestValue(
-            values.threshold,
-            isCollectionFlow ? undefined : values.primaryMetric,
-          ),
-        }
-      : undefined;
+    let passCriteriaOverride: JobPassCriteria | undefined;
+    if (isCollectionFlow) {
+      // The collection threshold is not editable here; keep saved values in their API scale.
+      passCriteriaOverride = activeCollection?.pass_criteria;
+      if (!passCriteriaOverride && !isReconfigure && shouldIncludeThreshold) {
+        passCriteriaOverride = { threshold: getThresholdRequestValue(values.threshold) };
+      }
+    } else if (shouldIncludeThreshold) {
+      passCriteriaOverride = {
+        threshold: getThresholdRequestValue(values.threshold, values.primaryMetric),
+      };
+    }
 
     const primaryScoreOverride = values.primaryMetric
       ? {
@@ -888,15 +984,7 @@ export function useStartEvaluationRunForm({
           return '';
         }
         try {
-          const url = new URL(serviceUrl);
-          // URL parses non-HTTP(S) schemes (e.g. ftp:) successfully; reject them so the
-          // submission fails with the invalid-endpoint error instead of creating a job.
-          if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-            throw new Error('unsupported protocol');
-          }
-          const pathname = url.pathname.replace(/\/+$/, '');
-          url.pathname = pathname.endsWith('/v1') ? pathname : `${pathname}/v1`;
-          return url.toString();
+          return normalizeInferenceServiceUrl(serviceUrl);
         } catch {
           clusterUrlParseError = new Error('The selected model endpoint URL is invalid.');
           return '';
@@ -1032,7 +1120,9 @@ export function useStartEvaluationRunForm({
             if (compatibility?.compatible === false) {
               notification.warning(
                 'Hardware profile may be undersized',
-                `"${selectedHardwareProfile.display_name ?? selectedHardwareProfile.name}" may not meet the benchmark provider's minimum resource requirements. The evaluation is still submitted and may wait for resources or fail to schedule.`,
+                `"${
+                  selectedHardwareProfile.display_name ?? selectedHardwareProfile.name
+                }" may not meet the benchmark provider's minimum resource requirements. The evaluation is still submitted and may wait for resources or fail to schedule.`,
               );
             }
           } catch {
@@ -1119,6 +1209,8 @@ export function useStartEvaluationRunForm({
 
   return {
     form,
+    // Automatic defaults do not mark fields dirty; only user edits require confirmation.
+    isDirty: Object.keys(form.formState.dirtyFields).length > 0,
     evaluationName,
     setEvaluationName,
     sourceMode,
@@ -1160,6 +1252,7 @@ export function useStartEvaluationRunForm({
     handleAdditionalArgsClear,
     isSubmitting,
     isValid,
+    benchmarkParameterErrors,
     handleSubmit,
     handleCancel,
     benchmarkDisplayName,

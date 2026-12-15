@@ -143,12 +143,6 @@ func (r *DashboardReconciler) deleteLegacyMaaSPortalResources(ctx context.Contex
 			result.Pending = result.Pending || deleted.Pending
 			errs = append(errs, err)
 		}
-		for _, list := range []client.ObjectList{&rbacv1.ClusterRoleList{}, &rbacv1.ClusterRoleBindingList{}} {
-			deleted, err := r.deleteLegacyMaaSPortalResourceList(ctx, list, legacyMaaSPortalResource, seen,
-				client.MatchingLabels{label: legacyMaaSPortalName})
-			result.Pending = result.Pending || deleted.Pending
-			errs = append(errs, err)
-		}
 		// Subscription grants can be legacy-labelled in a previous operator
 		// namespace. This is the intentionally cross-namespace discovery path.
 		for _, list := range []client.ObjectList{&rbacv1.RoleList{}, &rbacv1.RoleBindingList{}} {
@@ -287,17 +281,25 @@ func legacyMaaSPortalResourceName(name string) bool {
 }
 
 func (r *DashboardReconciler) deleteLegacyMaaSPortalObject(ctx context.Context, obj client.Object) (maasPortalMigrationResult, error) {
-	// Use the observed UID so a concurrently replaced object is never deleted.
-	uid := obj.GetUID()
-	err := r.Delete(ctx, obj, client.Preconditions{UID: &uid})
-	// Ignore NotFound, but surface UID conflicts so reconciliation re-evaluates
-	// the replacement object instead of retrying deletion without the precondition.
+	pending, err := r.deleteMaaSPortalObjectAndWait(ctx, obj)
+	return maasPortalMigrationResult{Pending: pending}, err
+}
+
+func (r *DashboardReconciler) deleteMaaSPortalObjectAndWait(ctx context.Context, obj client.Object) (bool, error) {
+	// Use a known UID, including for metadata-only objects from the cache.
+	key := client.ObjectKeyFromObject(obj)
+	var opts []client.DeleteOption
+	if uid := obj.GetUID(); uid != "" {
+		opts = append(opts, client.Preconditions{UID: &uid})
+	}
+	err := r.Delete(ctx, obj, opts...)
 	if client.IgnoreNotFound(err) != nil {
-		return maasPortalMigrationResult{}, fmt.Errorf("deleting legacy MaaS Portal %T %s/%s: %w", obj, obj.GetNamespace(), obj.GetName(), err)
+		return false, fmt.Errorf("deleting MaaS Portal %T %s: %w", obj, key, err)
 	}
 	remaining := obj.DeepCopyObject().(client.Object)
-	if err := r.apiReader().Get(ctx, client.ObjectKeyFromObject(obj), remaining); err != nil {
-		return maasPortalMigrationResult{}, client.IgnoreNotFound(err)
+	err = r.apiReader().Get(ctx, key, remaining)
+	if err != nil {
+		return false, client.IgnoreNotFound(err)
 	}
-	return maasPortalMigrationResult{Pending: true}, nil
+	return true, nil
 }

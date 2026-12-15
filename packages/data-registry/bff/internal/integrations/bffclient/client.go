@@ -161,6 +161,16 @@ func (c *HTTPBFFClient) handleErrorResponse(statusCode int, body []byte) error {
 	if message == "" {
 		message = http.StatusText(statusCode)
 	}
+	// UPSTREAM_INVALID_RESPONSE is a DCH contract, so other targets keep generic mapping.
+	// Only 5xx: a 401/403/404 must keep its auth and not-found semantics.
+	if c.target == BFFTargetDCH && statusCode >= http.StatusInternalServerError && hasUpstreamInvalidResponseCode(body) {
+		return NewBFFClientErrorWithTarget(
+			ErrCodeUpstreamInvalidResponse,
+			"upstream returned an invalid response",
+			c.target,
+			statusCode,
+		)
+	}
 
 	switch statusCode {
 	case http.StatusBadRequest:
@@ -179,6 +189,18 @@ func (c *HTTPBFFClient) handleErrorResponse(statusCode int, body []byte) error {
 		}
 		return NewBFFClientErrorWithTarget(ErrCodeInternalError, message, c.target, statusCode)
 	}
+}
+
+func hasUpstreamInvalidResponseCode(body []byte) bool {
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return false
+	}
+	return envelope.Error.Code == ErrCodeUpstreamInvalidResponse
 }
 
 // IsAvailable performs a best-effort health check to the target BFF

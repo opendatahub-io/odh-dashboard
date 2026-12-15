@@ -18,6 +18,12 @@ export type ProjectsContextType = {
 
   loaded: boolean;
   loadError: Error | undefined;
+  /**
+   * True when the host reports that listing projects is unavailable.
+   * `projects` may still contain projects discovered by name. Hosts that do
+   * not report a separate listing status can omit this field.
+   */
+  listingUnavailable?: boolean;
 };
 
 export const ProjectsContext = React.createContext<ProjectsContextType>({
@@ -28,5 +34,6 @@ export const ProjectsContext = React.createContext<ProjectsContextType>({
   updatePreferredProject: () => undefined,
   loaded: false,
   loadError: new Error('Not in project provider'),
+  listingUnavailable: false,
   waitForProject: () => Promise.resolve(),
 });

@@ -12,6 +12,8 @@ const MANDATORY_NAMESPACE = process.env.MANDATORY_NAMESPACE || undefined;
 const URL_PREFIX = '/data-registry';
 const BFF_API_VERSION = 'v1';
 const COMPANY_URI = process.env.COMPANY_URI || 'oci://odh.io';
+const DATA_REGISTRY_DESCRIPTION =
+  'View and manage this project’s data assets. Data assets are metadata records that help users discover and understand external data. They store information like location, format, and schema, but not the data itself.';
 
 export {
   STYLE_THEME,
@@ -25,6 +27,7 @@ export {
   BFF_API_VERSION,
   MANDATORY_NAMESPACE,
   COMPANY_URI,
+  DATA_REGISTRY_DESCRIPTION,
 };
 
 export const FindAdministratorOptions = [

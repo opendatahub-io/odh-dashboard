@@ -5,9 +5,11 @@ import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 
 const renderHookWithAccess = (
   checkAccess: HostApiCoreServices['checkAccess'],
-  verb: 'create' | 'delete',
+  verb: 'create' | 'delete' | 'get',
+  resource?: 'data-connections' | 'data-connection-types',
+  enabled = true,
 ) =>
-  renderHook(() => useConnectionAccess('test-project', verb), {
+  renderHook(() => useConnectionAccess('test-project', verb, resource, enabled), {
     wrapper: ({ children }: { children: React.ReactNode }) => (
       <HostApiCoreContext.Provider value={{ checkAccess } as HostApiCoreServices}>
         {children}
@@ -16,6 +18,14 @@ const renderHookWithAccess = (
   });
 
 describe('useConnectionAccess', () => {
+  it('does not review access when disabled', () => {
+    const checkAccess = jest.fn(() => Promise.resolve(true));
+    const { result } = renderHookWithAccess(checkAccess, 'create', undefined, false);
+
+    expect(result.current).toEqual({ isAllowed: false, loaded: false });
+    expect(checkAccess).not.toHaveBeenCalled();
+  });
+
   it('checks create access for data connections in the namespace', async () => {
     const checkAccess = jest.fn(() => Promise.resolve(true));
     const { result } = renderHookWithAccess(checkAccess, 'create');
@@ -38,6 +48,16 @@ describe('useConnectionAccess', () => {
     await waitFor(() => expect(result.current).toEqual({ isAllowed: false, loaded: true }));
     expect(checkAccess).toHaveBeenCalledWith(
       expect.objectContaining({ resource: 'data-connections', verb: 'delete' }),
+    );
+  });
+
+  it('checks get access for data connection types in the namespace', async () => {
+    const checkAccess = jest.fn(() => Promise.resolve(true));
+    const { result } = renderHookWithAccess(checkAccess, 'get', 'data-connection-types');
+
+    await waitFor(() => expect(result.current).toEqual({ isAllowed: true, loaded: true }));
+    expect(checkAccess).toHaveBeenCalledWith(
+      expect.objectContaining({ resource: 'data-connection-types', verb: 'get' }),
     );
   });
 

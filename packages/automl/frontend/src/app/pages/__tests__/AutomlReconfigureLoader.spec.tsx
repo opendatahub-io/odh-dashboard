@@ -5,7 +5,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import AutomlReconfigureLoader from '~/app/pages/AutomlReconfigureLoader';
 import type { PipelineRun } from '~/app/types';
-import type { ConfigureSchema } from '~/app/schemas/configure.schema';
+import { createConfigureSchema, type ConfigureSchema } from '~/app/schemas/configure.schema';
 
 // ============================================================================
 // Mocks
@@ -25,6 +25,24 @@ jest.mock('mod-arch-core', () => ({
     namespacesLoaded: true,
     namespacesLoadError: undefined,
   }),
+}));
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn().mockReturnValue({ status: false }),
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn().mockReturnValue({
+    projects: [],
+    activeProject: null,
+    selectProject: jest.fn(),
+    status: 'listed',
+  }),
+  WorkingProjectStatusValue: {
+    Loading: 'loading',
+    Listed: 'listed',
+  },
 }));
 
 const mockUsePipelineRunQuery = jest.fn();
@@ -156,6 +174,18 @@ describe('AutomlReconfigureLoader', () => {
     capturedProps = {};
     mockUseParams.mockReturnValue({ namespace: 'test-ns', runId: 'run-123' });
 
+    const { useIsAreaAvailable } = jest.requireMock('@odh-dashboard/plugin-core/areas');
+    const { useWorkingProject } = jest.requireMock(
+      '@odh-dashboard/ui-core/context/WorkingProjectContext',
+    );
+    useIsAreaAvailable.mockReturnValue({ status: false });
+    useWorkingProject.mockReturnValue({
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
+      status: 'listed',
+    });
+
     const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
     useNamespaceSelector.mockReturnValue({
       namespaces: [{ name: 'test-ns' }],
@@ -224,6 +254,39 @@ describe('AutomlReconfigureLoader', () => {
   });
 
   describe('empty states', () => {
+    it('should load reconfigure from a valid UPS project even when the legacy namespace hook has an error', async () => {
+      const { useIsAreaAvailable } = jest.requireMock('@odh-dashboard/plugin-core/areas');
+      const { useWorkingProject } = jest.requireMock(
+        '@odh-dashboard/ui-core/context/WorkingProjectContext',
+      );
+      const { useNamespaceSelector } = jest.requireMock('mod-arch-core');
+
+      useIsAreaAvailable.mockReturnValue({ status: true });
+      useWorkingProject.mockReturnValue({
+        projects: [{ name: 'test-ns', displayName: 'Test project' }],
+        activeProject: { name: 'test-ns', displayName: 'Test project' },
+        selectProject: jest.fn(),
+        status: 'listed',
+      });
+      useNamespaceSelector.mockReturnValue({
+        namespaces: [],
+        updatePreferredNamespace: jest.fn(),
+        namespacesLoaded: false,
+        namespacesLoadError: new Error('legacy namespace request failed'),
+      });
+      mockUsePipelineRunQuery.mockReturnValue({
+        data: createMockPipelineRun(),
+        isPending: false,
+        isError: false,
+        error: null,
+      });
+
+      renderPage();
+
+      expect(await screen.findByTestId('configure-page')).toBeInTheDocument();
+      expect(screen.queryByTestId('invalid-project')).not.toBeInTheDocument();
+    });
+
     it('should render InvalidPipelineRun when run ID is not found (404)', () => {
       mockUsePipelineRunQuery.mockReturnValue({
         data: undefined,
@@ -300,6 +363,31 @@ describe('AutomlReconfigureLoader', () => {
   });
 
   describe('passing initialValues to AutomlConfigurePage', () => {
+    it('should pass the UPS route namespace and run ID to the configure page', async () => {
+      const { useIsAreaAvailable } = jest.requireMock('@odh-dashboard/plugin-core/areas');
+      const { useWorkingProject } = jest.requireMock(
+        '@odh-dashboard/ui-core/context/WorkingProjectContext',
+      );
+      useIsAreaAvailable.mockReturnValue({ status: true });
+      useWorkingProject.mockReturnValue({
+        projects: [{ name: 'test-ns' }],
+        activeProject: { name: 'test-ns' },
+        selectProject: jest.fn(),
+        status: 'listed',
+      });
+      mockUsePipelineRunQuery.mockReturnValue({
+        data: createMockPipelineRun(),
+        isPending: false,
+        isError: false,
+        error: null,
+      });
+
+      renderPage();
+
+      expect(await screen.findByTestId('source-run-id')).toHaveTextContent('run-123');
+      expect(capturedProps.sourceRunId).toBe('run-123');
+    });
+
     it('should pass sourceRunId to AutomlConfigurePage', async () => {
       mockUsePipelineRunQuery.mockReturnValue({
         data: createMockPipelineRun(),
@@ -428,6 +516,156 @@ describe('AutomlReconfigureLoader', () => {
         top_n: 7,
         display_name: 'Run A - 1',
       });
+    });
+
+    it('should preserve both test-data parameters when submitting restored separate datasets', async () => {
+      const params: Partial<ConfigureSchema> = {
+        task_type: 'binary',
+        train_data_secret_name: 'my-secret',
+        train_data_bucket_name: 'my-bucket',
+        train_data_file_key: 'train.csv',
+        test_data_bucket_name: 'my-bucket',
+        test_data_file_key: 'test.csv',
+        label_column: 'label',
+      };
+      mockUsePipelineRunQuery.mockReturnValue({
+        data: createMockPipelineRun({}, params),
+        isPending: false,
+        isError: false,
+        error: null,
+      });
+
+      renderPage();
+      await screen.findByTestId('configure-page');
+
+      expect(capturedProps.initialValues?.dataset_split_mode).toBe('separate');
+      const request = createConfigureSchema().full.parse(capturedProps.initialValues);
+      expect(request).toMatchObject({
+        test_data_bucket_name: 'my-bucket',
+        test_data_file_key: 'test.csv',
+      });
+      expect(request).not.toHaveProperty('dataset_split_mode');
+    });
+
+    it('should recover both dataset pairs when an unrelated parameter is invalid', async () => {
+      const run = createMockPipelineRun(
+        {},
+        {
+          top_n: -1,
+          train_data_secret_name: 'saved-secret',
+          train_data_bucket_name: 'saved-bucket',
+          train_data_file_key: 'saved-train.csv',
+          test_data_bucket_name: 'saved-bucket',
+          test_data_file_key: 'saved-test.csv',
+        },
+      );
+      mockUsePipelineRunQuery.mockReturnValue({
+        data: run,
+        isPending: false,
+        isError: false,
+        error: null,
+      });
+
+      renderPage();
+      await screen.findByTestId('configure-page');
+      expect(capturedProps.initialValues).toMatchObject({
+        dataset_split_mode: 'separate',
+        train_data_secret_name: 'saved-secret',
+        train_data_bucket_name: 'saved-bucket',
+        train_data_file_key: 'saved-train.csv',
+        test_data_bucket_name: 'saved-bucket',
+        test_data_file_key: 'saved-test.csv',
+      });
+      expect(capturedProps.initialValues?.top_n).toBeUndefined();
+    });
+
+    it.each([undefined, -1])(
+      'should preserve distinct S3 keys with surrounding whitespace (top_n: %s)',
+      async (topN) => {
+        mockUsePipelineRunQuery.mockReturnValue({
+          data: createMockPipelineRun(
+            {},
+            {
+              train_data_bucket_name: 'my-bucket',
+              train_data_file_key: 'data.csv',
+              test_data_bucket_name: 'my-bucket',
+              test_data_file_key: ' data.csv',
+              ...(topN !== undefined && { top_n: topN }),
+            },
+          ),
+          isPending: false,
+          isError: false,
+          error: null,
+        });
+        renderPage();
+        await screen.findByTestId('configure-page');
+        expect(capturedProps.initialValues).toMatchObject({
+          dataset_split_mode: 'separate',
+          train_data_file_key: 'data.csv',
+          test_data_file_key: ' data.csv',
+          test_data_bucket_name: 'my-bucket',
+        });
+      },
+    );
+
+    it.each([
+      {
+        train_data_bucket_name: 'my-bucket',
+        train_data_file_key: 'train.csv',
+        test_data_bucket_name: 'my-bucket',
+        test_data_file_key: 'train.csv',
+      },
+      {},
+      { test_data_bucket_name: '', test_data_file_key: '' },
+      {
+        top_n: -1,
+        train_data_bucket_name: 'my-bucket',
+        test_data_bucket_name: 'my-bucket',
+        test_data_file_key: 'test.csv',
+      },
+      { test_data_bucket_name: 'my-bucket' },
+      { test_data_file_key: 'test.csv' },
+      { test_data_bucket_name: 'my-bucket', test_data_file_key: ' ' },
+      { test_data_bucket_name: ' ', test_data_file_key: 'test.csv' },
+      {
+        train_data_bucket_name: 'my-bucket',
+        test_data_bucket_name: 'other-bucket',
+        test_data_file_key: 'test.csv',
+      },
+    ])('should restore automatic mode without a usable test-data pair: %j', async (params) => {
+      mockUsePipelineRunQuery.mockReturnValue({
+        data: createMockPipelineRun({}, params),
+        isPending: false,
+        isError: false,
+        error: null,
+      });
+
+      renderPage();
+      await screen.findByTestId('configure-page');
+
+      expect(capturedProps.initialValues?.dataset_split_mode).toBe('auto');
+      expect(capturedProps.initialValues).not.toHaveProperty('test_data_bucket_name');
+      expect(capturedProps.initialValues).not.toHaveProperty('test_data_file_key');
+      if (
+        Object.entries(params).some(
+          ([key, value]) => key.startsWith('test_data_') && value != null && value !== '',
+        )
+      ) {
+        expect(mockNotification.warning).toHaveBeenCalledWith(
+          'Unable to restore test dataset',
+          expect.stringContaining('Automatic splitting is selected'),
+        );
+        expect(
+          mockNotification.warning.mock.calls.filter(
+            ([title]) => title === 'Unable to restore test dataset',
+          ),
+        ).toHaveLength(1);
+      } else {
+        expect(mockNotification.warning).not.toHaveBeenCalledWith(
+          'Unable to restore test dataset',
+          expect.anything(),
+        );
+      }
     });
 
     it('should pass timeseries parameters as initialValues', async () => {

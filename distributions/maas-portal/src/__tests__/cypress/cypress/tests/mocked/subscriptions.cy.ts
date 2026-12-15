@@ -27,12 +27,12 @@ describe('Portal subscriptions', () => {
       cy.get('[data-testid="subscription-model-row"]')
         .eq(0)
         .should('contain.text', 'Granite 3 8B Instruct')
-        .find('[data-label="Token limits"]')
+        .find('[data-label="Token rate limit"]')
         .should('contain.text', '100,000 / 24 hours');
       cy.get('[data-testid="subscription-model-row"]')
         .eq(1)
         .should('contain.text', 'Flan T5 Small')
-        .find('[data-label="Token limits"]')
+        .find('[data-label="Token rate limit"]')
         .should('contain.text', '200,000 / 24 hours');
     });
   });

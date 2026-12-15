@@ -1,5 +1,6 @@
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { isValidK8sName, KnownLabels, NamespacePhase } from '@odh-dashboard/k8s-core';
+import { isRecord } from '../utils/typeGuards';
 
 type K8sNamespaceItem = {
   name?: string;
@@ -11,9 +12,6 @@ type K8sNamespaceItem = {
 type K8sNamespaceList = {
   items?: K8sNamespaceItem[];
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
 
 const parseNamespaceList = (value: unknown): K8sNamespaceList => {
   if (!isRecord(value)) {
@@ -41,6 +39,8 @@ const namespaceToProject = (
     ...(typeof displayName === 'string' && {
       annotations: { 'openshift.io/display-name': displayName },
     }),
+    // The BFF derives isAiProject from this label; reconstruct it for isAiProject() consumers.
+    // This is display classification, not an authorization decision.
     ...(isAiProject === true && {
       labels: { [KnownLabels.DASHBOARD_RESOURCE]: 'true' },
     }),
@@ -54,6 +54,9 @@ const namespaceToProject = (
 export const FETCH_TIMEOUT_MS = 30_000;
 
 export class NamespaceListUnavailableError extends Error {}
+
+/** A confirmed lookup denial or missing namespace, not a retryable service failure. */
+export class NamespaceUnavailableError extends Error {}
 
 type NamespaceResponse = {
   data?: { name?: unknown; displayName?: unknown; phase?: unknown; isAiProject?: unknown };
@@ -69,7 +72,7 @@ export const fetchNamespaceByName = async (
   const response = await fetch(`/api/v1/namespaces/${encodeURIComponent(name)}`, { signal });
   if (!response.ok) {
     if (response.status === 403 || response.status === 404) {
-      throw new Error('No access to that project, or it does not exist.');
+      throw new NamespaceUnavailableError('No access to that project, or it does not exist.');
     }
     if (response.status === 401) {
       throw new Error('Sign in again to search for projects.');

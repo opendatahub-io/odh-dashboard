@@ -36,7 +36,8 @@ export type UseExtractFormDataFromDeploymentReturn = {
  * This hook processes deployment data and transforms it into the format expected by
  * the deployment wizard form, enabling users to edit existing deployments.
  *
- * @param deployment - The deployment object to extract form data from
+ * @param deployment - The deployment object to extract form data from. Deployments from YAML must
+ * pass the platform's `validateResources` first (see `useFormYamlResources`).
  * @returns Object containing form data, loading state, and error information
  *
  * @example
@@ -85,7 +86,7 @@ export const useExtractFormDataFromDeployment = (
   } = useDeploymentAuthTokens(deployment);
 
   // Extract dynamic field data from packages for the deployment
-  const { extractedFieldData, extractorsLoaded, extractorErrors } =
+  const { extractedFieldData, fieldExtractionErrors, extractorsLoaded, extractorErrors } =
     useWizardFieldExtractors(deployment);
 
   const extractHuggingFaceApiKeyFn = formDataExtension?.properties.extractHuggingFaceApiKey;
@@ -148,15 +149,30 @@ export const useExtractFormDataFromDeployment = (
   ]);
 
   /**
-   * Platform extractors assume a well-formed spec, but the YAML view only guarantees the resource
-   * shell (apiVersion/kind/metadata). A partially invalid spec must not crash the wizard, so all
-   * synchronous extraction is guarded and a throw is reported as an extraction error instead.
+   * Platform extractors assume a well-formed spec. YAML deployments already passed the platform's
+   * `validateResources`, but its schema doesn't model everything, so all synchronous extraction is
+   * guarded and a throw is reported as an extraction error instead of crashing the wizard.
    */
-  const extraction = React.useMemo(() => {
+  const extraction = React.useMemo((): {
+    formData: InitialWizardFormData | undefined;
+    fieldErrors: string[];
+    errors: Error[];
+  } => {
     // Only extract form data if everything is loaded and there are no loading errors
     if (!deployment || !loaded || loadingError) {
-      return { formData: undefined, fieldErrors: [], error: undefined };
+      return { formData: undefined, fieldErrors: [], errors: [] };
     }
+    // A field that can't read this resource can't be applied onto it either, so there's no
+    // form data to continue with (see `useWizardFieldExtractors`)
+    if (fieldExtractionErrors.length > 0) {
+      return {
+        formData: undefined,
+        fieldErrors: [],
+        errors: fieldExtractionErrors.map((message) => new Error(message)),
+      };
+    }
+
+    const isExistingResource = !!deployment.model.metadata.resourceVersion;
 
     try {
       const hardwareProfileResult =
@@ -170,7 +186,10 @@ export const useExtractFormDataFromDeployment = (
             : undefined,
 
         // Setup K8s name and description fields with deployment model data
-        k8sNameDesc: setupDefaults({ initialData: deployment.model }),
+        k8sNameDesc: setupDefaults({
+          initialData: deployment.model,
+          editableK8sName: !isExistingResource,
+        }),
 
         hardwareProfile: hardwareProfileResult?.data ?? undefined,
 
@@ -213,7 +232,9 @@ export const useExtractFormDataFromDeployment = (
           formDataExtension?.properties.extractEnvironmentVariables(deployment) ?? undefined,
 
         huggingFaceApiKey: huggingFaceApiKey ?? undefined,
-        requiresHuggingFaceApiKey: Boolean(huggingFaceApiKey),
+        // Only assert what the deployment shows: no key doesn't mean the model isn't gated, so
+        // leave the flag unset and keep what the caller knows (e.g. a catalog prefill)
+        ...(huggingFaceApiKey ? { requiresHuggingFaceApiKey: true } : {}),
 
         // Extract model availability data
         modelAvailability:
@@ -226,7 +247,7 @@ export const useExtractFormDataFromDeployment = (
             dashboardNamespace,
           ) ?? undefined,
         // Set to true if resource already exists
-        isEditing: !!deployment.model.metadata.resourceVersion,
+        isEditing: isExistingResource,
         // Include extracted data from dynamic wizard fields (spread as top-level properties)
         ...extractedFieldData,
       };
@@ -235,10 +256,10 @@ export const useExtractFormDataFromDeployment = (
         formData,
         // Field-level extraction failures are reported, the rest of the form data is still usable
         fieldErrors: collectExtractionErrors(hardwareProfileResult, replicasResult),
-        error: undefined,
+        errors: [],
       };
     } catch (error) {
-      return { formData: undefined, fieldErrors: [], error: toExtractionError(error) };
+      return { formData: undefined, fieldErrors: [], errors: [toExtractionError(error)] };
     }
   }, [
     deployment,
@@ -248,15 +269,16 @@ export const useExtractFormDataFromDeployment = (
     loaded,
     loadingError,
     extractedFieldData,
+    fieldExtractionErrors,
     platformAuthCheck,
     huggingFaceApiKey,
   ]);
 
-  const { formData, fieldErrors, error: extractionError } = extraction;
+  const { formData, fieldErrors, errors: extractionErrors } = extraction;
 
   // Collect errors from platform-specific extract functions and validation
   const validationErrors = React.useMemo((): Error[] => {
-    if (!deployment || loadingError || extractionError || !formData) {
+    if (!deployment || loadingError || !formData) {
       return [];
     }
 
@@ -281,15 +303,11 @@ export const useExtractFormDataFromDeployment = (
       return errors.map((e) => new Error(e));
     }
     return [];
-  }, [deployment, formData, formDataExtension, fieldErrors, loadingError, extractionError]);
+  }, [deployment, formData, formDataExtension, fieldErrors, loadingError]);
 
   const errors = React.useMemo(
-    () => [
-      ...(loadingError ? [loadingError] : []),
-      ...(extractionError ? [extractionError] : []),
-      ...validationErrors,
-    ],
-    [loadingError, extractionError, validationErrors],
+    () => [...(loadingError ? [loadingError] : []), ...extractionErrors, ...validationErrors],
+    [loadingError, extractionErrors, validationErrors],
   );
 
   return React.useMemo(

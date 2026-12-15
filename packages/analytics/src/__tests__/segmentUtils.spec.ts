@@ -3,6 +3,9 @@ import {
   firePageEvent,
   fireIdentifyEvent,
   computeAnonymousUserId,
+  isSegmentReady,
+  subscribeToSegmentReady,
+  notifySegmentReady,
 } from '../segmentUtils';
 
 const mockTrack = jest.fn();
@@ -197,5 +200,50 @@ describe('computeAnonymousUserId', () => {
 
     const result = await computeAnonymousUserId('user');
     expect(result).toBe('00010f');
+  });
+});
+
+describe('segment readiness', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    delete window.analytics;
+  });
+
+  it('reports readiness from the presence of the SDK client', () => {
+    expect(isSegmentReady()).toBe(false);
+    window.analytics = { track: mockTrack } as never;
+    expect(isSegmentReady()).toBe(true);
+  });
+
+  it('does not run a subscriber until readiness is signalled', () => {
+    const listener = jest.fn();
+    subscribeToSegmentReady(listener);
+
+    expect(listener).not.toHaveBeenCalled();
+
+    window.analytics = { track: mockTrack } as never;
+    notifySegmentReady();
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a subscriber immediately when the SDK is already ready', () => {
+    window.analytics = { track: mockTrack } as never;
+    const listener = jest.fn();
+
+    subscribeToSegmentReady(listener);
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops notifying after unsubscribe', () => {
+    const listener = jest.fn();
+    const unsubscribe = subscribeToSegmentReady(listener);
+    unsubscribe();
+
+    window.analytics = { track: mockTrack } as never;
+    notifySegmentReady();
+
+    expect(listener).not.toHaveBeenCalled();
   });
 });

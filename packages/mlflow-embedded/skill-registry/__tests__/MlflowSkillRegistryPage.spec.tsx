@@ -3,6 +3,8 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import useIsMlflowCRAvailable from '@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { renderWithTracking as render } from '../../shared/__tests__/TrackingProvider';
 import MlflowSkillRegistryPage, {
   MlflowSkillRegistryWrapperProps,
@@ -81,8 +83,17 @@ jest.mock('@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable'
   __esModule: true,
   default: jest.fn(),
 }));
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
+}));
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn(),
+}));
 
 const mockUseIsMlflowCRAvailable = jest.mocked(useIsMlflowCRAvailable);
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 const getWrapperProps = (): MlflowSkillRegistryWrapperProps => {
   if (!capturedLazyProps) {
@@ -105,6 +116,12 @@ describe('MlflowSkillRegistryPage', () => {
     capturedPageProps = undefined;
     mockWorkspace = 'my-project';
     mockUseIsMlflowCRAvailable.mockReturnValue({ available: true, loaded: true, error: false });
+    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({ activeProject: null } as ReturnType<
+      typeof useWorkingProject
+    >);
   });
 
   it('should pass the Skills base path to the MLflow wrapper', () => {
@@ -135,6 +152,21 @@ describe('MlflowSkillRegistryPage', () => {
     expect(screen.getByText('Skills')).toBeInTheDocument();
     expect(screen.getByText('Project')).toBeInTheDocument();
     expect(screen.getByTestId('project-selector')).toBeInTheDocument();
+  });
+
+  it('should hide the legacy selector and show the active UPS project', () => {
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'working-project', displayName: 'Working Project' },
+    } as ReturnType<typeof useWorkingProject>);
+
+    render(<MlflowSkillRegistryPage />);
+
+    expect(screen.queryByTestId('project-selector')).not.toBeInTheDocument();
+    expect(screen.queryByText('Project')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('skill-registry-working-project')).not.toBeInTheDocument();
   });
 
   it('should show the page description on the catalog and hide it on skill detail', () => {
@@ -221,6 +253,35 @@ describe('MlflowSkillRegistryPage', () => {
       ['MLflow Project Switched', { projectName: 'other-project' }],
     ]);
     expect(tracking.trackPageEvent).not.toHaveBeenCalled();
+  });
+
+  it('should fire a tracking event when the UPS active project changes', () => {
+    const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({ activeProject: { name: 'my-project' } } as ReturnType<
+      typeof useWorkingProject
+    >);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    const { rerender } = render(<MlflowSkillRegistryPage />, tracking);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    rerender(<MlflowSkillRegistryPage />);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'other-project' },
+    } as ReturnType<typeof useWorkingProject>);
+    rerender(<MlflowSkillRegistryPage />);
+
+    expect(tracking.trackEvent).toHaveBeenCalledTimes(1);
+    expect(tracking.trackEvent).toHaveBeenCalledWith('MLflow Project Switched', {
+      projectName: 'other-project',
+    });
   });
 
   it('should show the not-configured empty state when MLflow is not set up on the cluster', () => {
