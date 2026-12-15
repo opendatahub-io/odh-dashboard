@@ -431,7 +431,10 @@ func TestForwardURL_DeadForwardDetection(t *testing.T) {
 	pfm.mu.Lock()
 	if fwd, ok := pfm.forwards["ns/svc:8080"]; ok {
 		select {
-		case <-fwd.errChan:
+		case err := <-fwd.errChan:
+			if err == nil {
+				t.Error("expected non-nil error on errChan")
+			}
 			// Dead forward detected — remove it from cache
 			delete(pfm.forwards, "ns/svc:8080")
 		default:
