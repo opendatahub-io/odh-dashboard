@@ -260,6 +260,40 @@ describe('EditExternalModelPage', () => {
     expect(screen.getByTestId('no-projects-page')).toBeTruthy();
   });
 
+  it('should render model-not-found state when the project exists but the model is missing', () => {
+    mockUseExternalModelsContext.mockReturnValue({
+      externalProvidersLoaded: true,
+      externalProvidersError: undefined,
+      externalModelsLoaded: true,
+      externalModelsError: undefined,
+      externalModels: [],
+    } as never);
+    mockUseExternalModelsNamespace.mockReturnValue({
+      urlNamespace: 'test-project',
+      resolvedNamespace: 'test-project',
+      namespacesLoaded: true,
+      namespacesLoadError: undefined,
+      shouldRedirect: false,
+      noProjects: false,
+      noProjectSelected: false,
+      isRouteInvalid: false,
+    });
+
+    render(
+      <MemoryRouter
+        initialEntries={['/ai-hub/models/deployments/external/test-project/missing-model/edit']}
+      >
+        <EditExternalModelPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('empty-state-error-message').textContent).toContain(
+      'External model not found',
+    );
+    expect(screen.queryByTestId('no-projects-page')).toBeNull();
+    expect(screen.queryByTestId('edit-external-model-form')).toBeNull();
+  });
+
   it('should render namespace load error', () => {
     mockUseExternalModelsNamespace.mockReturnValue({
       urlNamespace: 'test-project',

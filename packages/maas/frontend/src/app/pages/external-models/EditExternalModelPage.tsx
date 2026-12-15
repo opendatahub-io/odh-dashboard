@@ -53,6 +53,7 @@ const EditExternalModelPage: React.FC = () => {
   const externalModel = externalModels.find((model) => model.name === modelName);
   const displayName = externalModel?.displayName ?? modelName;
   const hasTerminalProjectState = noProjects || noProjectSelected || isRouteInvalid;
+  const modelNotFound = loaded && !hasTerminalProjectState && !externalModel;
 
   return (
     <ApplicationsPage
@@ -89,6 +90,11 @@ const EditExternalModelPage: React.FC = () => {
           <EmptyStateErrorMessage
             title="Select a project to begin"
             bodyText="Choose a project from the project selector to continue."
+          />
+        ) : modelNotFound ? (
+          <EmptyStateErrorMessage
+            title="External model not found"
+            bodyText="The requested external model could not be found in this project."
           />
         ) : (
           <NoProjectsPage />
