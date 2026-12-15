@@ -3,6 +3,7 @@ import { mockModArchResponse } from 'mod-arch-core';
 import { mockRhaiConnection } from '~/__mocks__/mockConnection';
 import { mockNamespace } from '~/__mocks__/mockNamespace';
 import { mockUserSettings } from '~/__mocks__/mockUserSettings';
+import { noProjectsEmptyState } from '~/__tests__/cypress/cypress/pages/components/noProjectsEmptyState';
 
 const REGISTRY_API = '/data-registry/api/v1';
 const MAIN_API = '/data-registry/api/v1';
@@ -156,12 +157,12 @@ describe('Registry Table', () => {
     });
 
     cy.visit('/ai-hub/data/browse');
-    cy.findByTestId('no-projects-empty-state').should('exist');
+    noProjectsEmptyState.find().should('exist');
     cy.findByRole('img', { name: 'No projects' }).should('be.visible');
     cy.findByRole('heading', { name: 'No projects' }).should('exist');
     cy.contains('To create and use data assets, first create a project.').should('exist');
-    cy.findByRole('button', { name: "Who's my administrator?" }).should('exist');
-    cy.findByRole('button', { name: 'Create project' }).should('not.exist');
+    noProjectsEmptyState.findAdministratorHelp().should('exist');
+    noProjectsEmptyState.findCreateProjectButton().should('not.exist');
   });
 
   it('should filter assets by search text', () => {

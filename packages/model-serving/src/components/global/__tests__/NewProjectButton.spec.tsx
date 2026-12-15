@@ -47,6 +47,13 @@ describe('NewProjectButton', () => {
     expect(screen.getByTestId('create-project')).toBeInTheDocument();
   });
 
+  it('should hide project creation and administrator help while the review is pending', () => {
+    mockUseAccessReview.mockReturnValue([false, false]);
+    render(<NewProjectButton />);
+    expect(screen.queryByTestId('create-project')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('create-project-admin-help')).not.toBeInTheDocument();
+  });
+
   it('should show administrator help when the user cannot create projects', () => {
     mockUseAccessReview.mockReturnValue([false, true]);
     render(<NewProjectButton />);

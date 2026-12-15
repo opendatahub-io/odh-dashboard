@@ -77,9 +77,7 @@ describe('NoProjectsPage', () => {
 
     fireEvent.click(screen.getByTestId('create-project-admin-help'));
     expect(
-      await screen.findByText(
-        'Ask your administrator for access to an existing deployment namespace.',
-      ),
+      await screen.findByText('To request a new project, contact your administrator.'),
     ).toBeInTheDocument();
     expect(checkAccess).not.toHaveBeenCalled();
   });

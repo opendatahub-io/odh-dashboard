@@ -28,10 +28,16 @@ const NewProjectButton: React.FC<NewProjectButtonProps> = ({ onProjectCreated })
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<Error>();
 
-  if (!supportsProjectCreation) {
+  const isAccessReviewPending = supportsProjectCreation && !rbacLoaded;
+  if (isAccessReviewPending) {
+    return null;
+  }
+
+  const canCreateProject = supportsProjectCreation && allowCreate;
+  if (!canCreateProject) {
     return (
       <WhosMyAdministrator
-        leadText="Ask your administrator for access to an existing deployment namespace."
+        leadText="To request a new project, contact your administrator."
         linkTestId="create-project-admin-help"
         contentTestId="create-project-admin-help-content"
       />
@@ -87,20 +93,6 @@ const NewProjectButton: React.FC<NewProjectButtonProps> = ({ onProjectCreated })
     handleClose();
     onProjectCreated?.(projectName);
   };
-
-  if (!rbacLoaded) {
-    return null;
-  }
-
-  if (!allowCreate) {
-    return (
-      <WhosMyAdministrator
-        leadText="To request a new project, contact your administrator."
-        linkTestId="create-project-admin-help"
-        contentTestId="create-project-admin-help-content"
-      />
-    );
-  }
 
   return (
     <>
