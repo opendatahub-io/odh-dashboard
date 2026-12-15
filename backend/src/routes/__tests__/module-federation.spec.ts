@@ -239,6 +239,27 @@ describe('module federation proxy targets', () => {
     expect(mlflow).not.toHaveProperty('connect');
   });
 
+  it('should pick the core-bff by its entry name, not by the proxy path', async () => {
+    jest.mocked(getModuleFederationConfigs).mockReturnValueOnce([
+      {
+        name: 'otherModule',
+        proxyService: [
+          {
+            path: '/core-bff/api',
+            tls: true,
+            service: { name: 'other', namespace: 'opendatahub', port: 8443 },
+          },
+        ],
+      },
+    ]);
+
+    await moduleFederation(createFastify());
+
+    const options = registeredOptions('/core-bff/api');
+    expect(options).not.toHaveProperty('upstream');
+    expect(options).not.toHaveProperty('connect');
+  });
+
   it('should use the local service target for the core-bff API in local development', async () => {
     jest.replaceProperty(constants, 'DEV_MODE', true);
     jest.mocked(getModuleFederationConfigs).mockReturnValueOnce([

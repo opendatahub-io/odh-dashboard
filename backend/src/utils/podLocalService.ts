@@ -1,8 +1,11 @@
 import { DEV_MODE } from './constants';
 import { getServiceUpstream, ProxyConnectOptions } from './proxy';
 
-/** Module-federation proxy route for the core-bff API. */
-export const CORE_BFF_API_PATH = '/core-bff/api';
+/**
+ * Federation entry identifier for core-bff: dashboard-operator persists it as
+ * `coreBffFederationName`, and core-bff consumes the same value as `coreBffEntryName`.
+ */
+export const CORE_BFF_FEDERATION_NAME = 'coreBff';
 
 /** 127.0.0.1 talks only to containers on this pod; dashboard probes hit the same address. */
 const POD_LOOPBACK_HOST = '127.0.0.1';

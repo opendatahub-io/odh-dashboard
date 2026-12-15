@@ -262,16 +262,25 @@ export const registerProxy = async (
     headers?: Record<string, string>;
     /** Sends the traffic here instead of the service address. */
     upstream?: string;
-    /** Added to the trusted CA bundle options when TLS is used. */
+    /** Only its `servername` is used, added to the trusted CA bundle options when TLS is used. */
     connect?: ProxyConnectOptions;
   },
 ): Promise<void> => {
   const useTls = tls !== false;
   const upstream = upstreamOverride ?? getServiceUpstream({ tls, service, local });
   const tlsOptions = useTls ? getUndiciTLSOptions() : undefined;
+  // Only `servername` is taken from `connect`, and certificate checks are set on explicitly, so a
+  // caller cannot widen these options. Proxies without `connect` keep the options they had.
   const undici =
     useTls && connect
-      ? { ...tlsOptions, connect: { ...tlsOptions?.connect, ...connect } }
+      ? {
+          ...tlsOptions,
+          connect: {
+            ...tlsOptions?.connect,
+            servername: connect.servername,
+            rejectUnauthorized: true,
+          },
+        }
       : tlsOptions;
   fastify.log.info(`Proxy setup for: ${prefix} -> ${upstream}, rewritePrefix: ${rewritePrefix}`);
   return fastify.register(httpProxy, {

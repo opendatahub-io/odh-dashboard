@@ -1,7 +1,7 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { getModuleFederationConfigs, type ModuleFederationConfig } from '@odh-dashboard/app-config';
 import { registerProxy } from '../utils/proxy';
-import { CORE_BFF_API_PATH, getPodLocalServiceAddress } from '../utils/podLocalService';
+import { CORE_BFF_FEDERATION_NAME, getPodLocalServiceAddress } from '../utils/podLocalService';
 import {
   rewriteNoStoreCacheHeaders,
   rewriteStaticProxyCacheHeaders,
@@ -69,7 +69,7 @@ export default async (fastify: KubeFastifyInstance): Promise<void> => {
           rewriteHeaders: rewriteNoStoreCacheHeaders,
           // Multiple replicas let the Service steer a write and the follow-up read to separate
           // pods; this pod's core-bff handles both legs of that flow.
-          ...(proxy.path === CORE_BFF_API_PATH
+          ...(name === CORE_BFF_FEDERATION_NAME
             ? getPodLocalServiceAddress({ tls: proxy.tls, service, local: proxy.localService })
             : {}),
         });

@@ -1,6 +1,6 @@
 import httpProxy from '@fastify/http-proxy';
 import { KubeFastifyInstance } from '../../types';
-import { proxyService, registerProxy } from '../proxy';
+import { ProxyConnectOptions, proxyService, registerProxy } from '../proxy';
 import { getUndiciTLSOptions } from '../caBundles';
 
 jest.mock('@fastify/http-proxy', () => ({
@@ -78,6 +78,9 @@ describe('proxy registration', () => {
 
   it('should send registerProxy traffic to a given address and check its certificate by name', async () => {
     const fastify = createFastify();
+    // Production getUndiciTLSOptions reuses one object; if we mutated it, the test would catch that.
+    const sharedTLSOptions = { connect: { ca: [Buffer.from('service-ca')] } };
+    jest.mocked(getUndiciTLSOptions).mockReturnValueOnce(sharedTLSOptions);
 
     await registerProxy(fastify, {
       prefix: '/core-bff/api',
@@ -93,11 +96,35 @@ describe('proxy registration', () => {
       connect: {
         ca: [Buffer.from('service-ca')],
         servername: 'odh-dashboard.opendatahub.svc.cluster.local',
+        rejectUnauthorized: true,
       },
     });
-    expect(options.undici.connect.rejectUnauthorized).toBeUndefined();
-    // Other proxies still see the same shared trusted CA settings; this path does not mutate them.
-    expect(getUndiciTLSOptions()).toEqual(expectedUndiciOptions);
+    // The common trusted-CA connect settings that other proxies share must stay untouched.
+    expect(sharedTLSOptions).toEqual({ connect: { ca: [Buffer.from('service-ca')] } });
+    expect(options.undici.connect).not.toBe(sharedTLSOptions.connect);
+  });
+
+  it('should take only the certificate name from connect and keep certificate checks on', async () => {
+    const fastify = createFastify();
+    const widerConnect = {
+      servername: 'odh-dashboard.opendatahub.svc.cluster.local',
+      rejectUnauthorized: false,
+      ca: [Buffer.from('caller-ca')],
+    } as ProxyConnectOptions;
+
+    await registerProxy(fastify, {
+      prefix: '/core-bff/api',
+      service: { name: 'odh-dashboard', namespace: 'opendatahub', port: 8943 },
+      upstream: 'https://127.0.0.1:8943',
+      connect: widerConnect,
+    });
+
+    const options = (fastify.register as jest.Mock).mock.calls[0][1];
+    expect(options.undici.connect).toEqual({
+      ca: [Buffer.from('service-ca')],
+      servername: 'odh-dashboard.opendatahub.svc.cluster.local',
+      rejectUnauthorized: true,
+    });
   });
 
   it('should keep the Service address for registerProxy when no address is given', async () => {
