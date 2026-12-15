@@ -35,7 +35,10 @@ const waitForAutoragPipelineRunTerminal = (
       if (remainingMs <= 0) {
         // User decision: full environment teardown must still reach project deletion, while
         // shared-project reset treats this unresolved run as an incomplete cleanup.
-        cy.log(`AutoRAG run ${runId} did not reach a terminal state during cleanup.`);
+        Cypress.log({
+          name: 'AutoRAG cleanup',
+          message: `AutoRAG run ${runId} did not reach a terminal state during cleanup.`,
+        });
         return cy.wrap(false);
       }
       // Bounded state polling is used only after an active run is terminated.
@@ -59,7 +62,10 @@ const terminateAutoragPipelineRun = (
     })
     .then((response) => {
       if (![200, 204, 400, 404].includes(response.status)) {
-        cy.log(`AutoRAG run termination returned HTTP ${response.status} for run ${runId}.`);
+        Cypress.log({
+          name: 'AutoRAG cleanup',
+          message: `AutoRAG run termination returned HTTP ${response.status} for run ${runId}.`,
+        });
         return cy.wrap(false);
       }
       return waitForAutoragPipelineRunTerminal(namespace, runId);
@@ -101,14 +107,20 @@ export const deleteAutoragPipelineRun = (
         })
         .then((finalStatus) => {
           if (![200, 204, 404].includes(finalStatus)) {
-            cy.log(`AutoRAG run cleanup returned HTTP ${finalStatus} for run ${runId}.`);
+            Cypress.log({
+              name: 'AutoRAG cleanup',
+              message: `AutoRAG run cleanup returned HTTP ${finalStatus} for run ${runId}.`,
+            });
             return false;
           }
           return true;
         });
     }
     if (![200, 204, 404].includes(status)) {
-      cy.log(`AutoRAG run cleanup returned HTTP ${status} for run ${runId}.`);
+      Cypress.log({
+        name: 'AutoRAG cleanup',
+        message: `AutoRAG run cleanup returned HTTP ${status} for run ${runId}.`,
+      });
       return false;
     }
     return true;

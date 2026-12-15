@@ -37,7 +37,7 @@ class AutoragResultsPage {
   }
 
   findManageColumnsModal() {
-    return cy.get('[data-testid="manage-columns-modal"], [role="dialog"]').first();
+    return cy.findByTestId('manage-columns-modal');
   }
 
   findVisibleManageColumnsModal() {
@@ -80,6 +80,17 @@ class AutoragResultsPage {
 
   findLeaderboardHeader(testId: string) {
     return cy.findByTestId(testId);
+  }
+
+  findLeaderboardHeaderIds() {
+    return this.findLeaderboardTable()
+      .find('thead [data-testid]')
+      .then(($headers) =>
+        $headers
+          .toArray()
+          .map((header) => header.getAttribute('data-testid'))
+          .filter((testId): testId is string => Boolean(testId)),
+      );
   }
 
   findTopRankLabel() {
@@ -175,9 +186,12 @@ class AutoragResultsPage {
     );
   }
 
-  findFirstPatternOptionIfPresent() {
+  findDifferentPatternOptionIfPresent(currentPattern: string) {
     return this.findPatternDetailsModal().then(($modal) =>
-      $modal.find('[data-testid^="pattern-option-"]').first(),
+      $modal
+        .find('[data-testid^="pattern-option-"]')
+        .filter((_, option) => option.textContent.trim() !== currentPattern.trim())
+        .first(),
     );
   }
 

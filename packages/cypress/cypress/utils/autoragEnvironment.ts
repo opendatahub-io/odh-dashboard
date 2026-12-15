@@ -124,10 +124,12 @@ const cleanupAutoragS3Prefixes = (environment: AutoragEnvironment): Cypress.Chai
                 environment.ownedS3Prefixes.delete(prefix);
                 return;
               }
-              cy.log(
-                `AutoRAG S3 cleanup was incomplete for ${prefix} in ${environment.projectName}; ` +
+              Cypress.log({
+                name: 'AutoRAG cleanup',
+                message:
+                  `AutoRAG S3 cleanup was incomplete for ${prefix} in ${environment.projectName}; ` +
                   'retaining the prefix for a final teardown attempt.',
-              );
+              });
             })
             .then(() => undefined) as unknown as Cypress.Chainable<void>,
       ) as unknown as Cypress.Chainable<void>,
@@ -170,10 +172,12 @@ export const resetAutoragEnvironment = (
       if (!runsCleaned) {
         // User decision: shared-project reset must not clear S3, connection, or PGVector
         // state while an owned run remains active; full teardown may continue to project deletion.
-        cy.log(
-          `AutoRAG run cleanup did not finish in ${state.projectName}; ` +
+        Cypress.log({
+          name: 'AutoRAG cleanup',
+          message:
+            `AutoRAG run cleanup did not finish in ${state.projectName}; ` +
             'skipping shared-state reset until the run is terminal.',
-        );
+        });
         if (!options.allowIncompleteRuns) {
           throw new Error(
             `AutoRAG run cleanup did not finish in ${state.projectName}; refusing to reset shared state.`,

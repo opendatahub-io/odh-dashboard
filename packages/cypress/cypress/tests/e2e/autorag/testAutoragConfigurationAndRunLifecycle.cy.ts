@@ -99,10 +99,21 @@ describe(
         }),
     );
 
-    afterEach(() => resetAutoragEnvironment(environment));
+    // Setup can fail or be skipped before the retryable hook assigns the environment.
+    afterEach(() => {
+      const currentEnvironment = environment as AutoragEnvironment | undefined;
+      if (!currentEnvironment) {
+        return;
+      }
+      return resetAutoragEnvironment(currentEnvironment);
+    });
 
     after(() => {
-      return destroyAutoragEnvironment(environment);
+      const currentEnvironment = environment as AutoragEnvironment | undefined;
+      if (!currentEnvironment) {
+        return;
+      }
+      return destroyAutoragEnvironment(currentEnvironment);
     });
 
     it(
@@ -178,7 +189,7 @@ describe(
       () => {
         const testData = dataFor('existing');
         const uuid = `${suiteSuffix}-existing`;
-        cy.readFile('resources/autorag/autorag-evaluation-data.json').then(
+        cy.readFile(`resources/autorag/${testData.evaluationFile}`).then(
           (evaluationData: unknown) => {
             const inputDataKey = getAutoragInputDataKey(testData, uuid);
             const evaluationKey = `${testData.evaluationFile.replace('.json', '')}-${uuid}.json`;
