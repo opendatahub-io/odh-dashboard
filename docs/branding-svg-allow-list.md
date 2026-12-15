@@ -52,7 +52,8 @@ browsers do not act on attributes in these namespaces.
 - These are also refused, with the general text in the next bullet: an element nested more than 128
   levels deep (the root `<svg>` is level 1), a file that starts with a UTF-8 byte order mark, an
   attribute given twice on one element (compared after namespace prefixes are resolved), text other
-  than whitespace or a second element outside the root `<svg>`, and an XML declaration that is not the
+  than literal whitespace (a CDATA section or a character reference included) or a second element
+  outside the root `<svg>`, and an XML declaration that is not the
   first thing in the file; and, from the bullets above, a control character, an XML declaration in
   another form, a comment holding `<` or `>`, a root outside the SVG namespace and a default `xmlns`
   other than the SVG namespace.

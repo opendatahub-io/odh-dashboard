@@ -206,6 +206,7 @@ func checkSVG(data []byte) svgRule {
 	var tree svgTree
 	depth, roots := 0, 0
 	for i := 0; ; i++ {
+		offset := d.InputOffset()
 		// Token (not RawToken): namespaces are resolved from prefixes; validation keys off namespaces, not prefix strings.
 		tok, err := d.Token()
 		if errors.Is(err, io.EOF) {
@@ -232,8 +233,9 @@ func checkSVG(data []byte) svgRule {
 				return svgCommentMarkup
 			}
 		case xml.CharData:
-			// After the root closes, the decoder may still surface character data; XML permits only whitespace there.
-			if depth == 0 && len(bytes.Trim(t, " \t\r\n")) > 0 {
+			// Outside the root XML allows only literal whitespace. The decoder also returns a CDATA section or a
+			// character reference as character data, so the bytes of the token are checked, not its text.
+			if depth == 0 && len(bytes.Trim(data[offset:d.InputOffset()], " \t\r\n")) > 0 {
 				return svgTextOutsideRoot
 			}
 		case xml.StartElement:

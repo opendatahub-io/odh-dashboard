@@ -134,19 +134,21 @@ var svgHostileFiles = map[string]svgRule{
 	// Go reads the encoding only from the exact text encoding=, a browser also from encoding = "...". A
 	// Shift_JIS reader joins the last byte of a UTF-8 character with the ] after it, so ]]> does not end
 	// the CDATA section there.
-	"encoding-spaced-equals.svg":      svgXMLDeclarationForm,
-	"multibyte-before-cdata-end.svg":  svgXMLDeclarationForm,
-	"declaration-extra-attribute.svg": svgXMLDeclarationForm,
-	"comment-ends-early-in-html.svg":  svgCommentMarkup,
-	"second-root.svg":                 svgSecondRoot,
-	"trailing-text.svg":               svgTextOutsideRoot,
-	"trailing-cdata.svg":              svgTextOutsideRoot,
-	"root-html.svg":                   svgRootNotSVG,
-	"root-editor-namespace.svg":       svgRootNotSVG,
-	"root-mixed-case.svg":             svgRootNotSVG,
-	"root-without-namespace.svg":      svgRootNamespace,
-	"duplicate-attribute.svg":         svgDuplicateAttribute,
-	"not-well-formed.svg":             svgNotWellFormed,
+	"encoding-spaced-equals.svg":       svgXMLDeclarationForm,
+	"multibyte-before-cdata-end.svg":   svgXMLDeclarationForm,
+	"declaration-extra-attribute.svg":  svgXMLDeclarationForm,
+	"comment-ends-early-in-html.svg":   svgCommentMarkup,
+	"second-root.svg":                  svgSecondRoot,
+	"trailing-text.svg":                svgTextOutsideRoot,
+	"trailing-cdata.svg":               svgTextOutsideRoot,
+	"trailing-cdata-whitespace.svg":    svgTextOutsideRoot,
+	"trailing-character-reference.svg": svgTextOutsideRoot,
+	"root-html.svg":                    svgRootNotSVG,
+	"root-editor-namespace.svg":        svgRootNotSVG,
+	"root-mixed-case.svg":              svgRootNotSVG,
+	"root-without-namespace.svg":       svgRootNamespace,
+	"duplicate-attribute.svg":          svgDuplicateAttribute,
+	"not-well-formed.svg":              svgNotWellFormed,
 	// Structure
 	"use-chain.svg":                      svgUseChain,
 	"use-self.svg":                       svgUseChain,
@@ -213,6 +215,10 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"a comment holding < is refused", svgWith("<!-- a < b -->"), svgCommentMarkup},
 		{"a comment that HTML ends at <!---> is refused", svgWith("<!--->-->"), svgCommentMarkup},
 		{"a comment alone has no root", []byte("<!-- logo -->"), svgNoRoot},
+		// The decoder returns both as whitespace, but XML allows neither outside the root element.
+		{"a CDATA section before the root is refused", []byte(`<![CDATA[ ]]><svg xmlns="http://www.w3.org/2000/svg"/>`), svgTextOutsideRoot},
+		{"a character reference before the root is refused", []byte(`&#32;<svg xmlns="http://www.w3.org/2000/svg"/>`), svgTextOutsideRoot},
+		{"a CDATA section with a newline after the root is refused", []byte("<svg xmlns=\"http://www.w3.org/2000/svg\"/><![CDATA[\n]]>"), svgTextOutsideRoot},
 		{"an empty document has no root", []byte(" \n"), svgNoRoot},
 		{"an attribute given twice is refused", svgWith(`<rect fill="#fff" fill="#000"/>`), svgDuplicateAttribute},
 		{"an href with a trailing newline is refused", svgWith(`<use href="#r&#10;"/>`), svgExternalHref},
@@ -280,6 +286,7 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"an href with a colon in the id", svgWith(`<path id="a:b"/><use href="#a:b"/>`)},
 		{"the SVG namespace as the default on a nested element", svgWith(`<g xmlns="http://www.w3.org/2000/svg"><g xmlns="http://www.w3.org/2000/svg"><rect/></g></g>`)},
 		{"editor elements in prefixed editor namespaces", svgWith(`<sodipodi:namedview xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" pagecolor="#ffffff"><inkscape:page xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" x="0" y="0"/></sodipodi:namedview>`)},
+		{"literal whitespace before and after the root", []byte("\n \t<svg xmlns=\"http://www.w3.org/2000/svg\"/>\r\n \t\n")},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			assert.Equal(t, svgRule(""), checkSVG(tc.data))
