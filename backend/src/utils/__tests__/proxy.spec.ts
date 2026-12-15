@@ -76,6 +76,43 @@ describe('proxy registration', () => {
     expect(getUndiciTLSOptions).not.toHaveBeenCalled();
   });
 
+  it('should send registerProxy traffic to a given address and check its certificate by name', async () => {
+    const fastify = createFastify();
+
+    await registerProxy(fastify, {
+      prefix: '/core-bff/api',
+      service: { name: 'odh-dashboard', namespace: 'opendatahub', port: 8943 },
+      upstream: 'https://127.0.0.1:8943',
+      connect: { servername: 'odh-dashboard.opendatahub.svc.cluster.local' },
+    });
+
+    const options = (fastify.register as jest.Mock).mock.calls[0][1];
+    expect(options.upstream).toBe('https://127.0.0.1:8943');
+    expect(options.replyOptions.getUpstream()).toBe('https://127.0.0.1:8943');
+    expect(options.undici).toEqual({
+      connect: {
+        ca: [Buffer.from('service-ca')],
+        servername: 'odh-dashboard.opendatahub.svc.cluster.local',
+      },
+    });
+    expect(options.undici.connect.rejectUnauthorized).toBeUndefined();
+    // Other proxies still see the same shared trusted CA settings; this path does not mutate them.
+    expect(getUndiciTLSOptions()).toEqual(expectedUndiciOptions);
+  });
+
+  it('should keep the Service address for registerProxy when no address is given', async () => {
+    const fastify = createFastify();
+
+    await registerProxy(fastify, {
+      prefix: '/perses/api',
+      service: { name: 'perses', namespace: 'observability', port: 8080 },
+    });
+
+    const options = (fastify.register as jest.Mock).mock.calls[0][1];
+    expect(options.upstream).toBe('https://perses.observability.svc.cluster.local:8080');
+    expect(options.undici).toEqual(expectedUndiciOptions);
+  });
+
   it('should not load undici TLS options for registerProxy when TLS is disabled', async () => {
     const fastify = createFastify();
 
