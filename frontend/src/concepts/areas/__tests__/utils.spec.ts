@@ -365,7 +365,6 @@ describe('isAreaAvailable', () => {
         expect(isAvailable.status).toBe(true);
         expect(isAvailable.devFlags).toEqual({ [testDevFlag]: 'on' });
       });
-
     });
 
     describe('customCondition', () => {

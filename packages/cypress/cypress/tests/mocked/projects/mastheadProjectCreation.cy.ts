@@ -28,7 +28,7 @@ describe('Masthead project creation', () => {
       { applied: true },
     );
 
-    cy.visitWithLogin('/projects?devFeatureFlags=unifiedProjectSelector=true');
+    cy.visitWithLogin('/projects');
     appChrome.findMainContent().should('be.visible');
     cy.testA11y();
     appChrome.findWorkingProjectSelector().should('contain.text', 'No projects').click();
