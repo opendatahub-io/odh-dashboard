@@ -43,7 +43,7 @@ bug: fix the code, or fix the doc in the same PR.
   - It reads the ConfigMap with the uncached API reader (straight from the API server, not from the
     operator's cache) and creates it with only its name and namespace. AlreadyExists counts as success.
   - It ensures the ConfigMap from the ODH and RHOAI reconcile paths while the dashboard is Managed, and on
-    RHOAI also while only the MaaS portal is Managed. It does not when nothing is Managed.
+    self-managed RHOAI also while only the MaaS portal is Managed. It does not when nothing is Managed.
   - On an error it logs `Failed to ensure the default brand ConfigMap` and requeues after one minute; the
     rest of the reconcile still runs.
   - After a delete it creates the ConfigMap again at once. It watches only that ConfigMap (a dedicated
