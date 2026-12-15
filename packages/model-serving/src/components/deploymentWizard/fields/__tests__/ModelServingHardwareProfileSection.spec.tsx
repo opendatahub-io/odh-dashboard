@@ -76,12 +76,43 @@ describe('ModelServingHardwareProfileSection', () => {
       }),
     );
     rerender(section('existing'));
+    expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isLocalQueueMissing: false }),
+      expect.anything(),
+    );
     await act(async () => resolveLookup([queue]));
     await waitFor(() =>
       expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
         expect.objectContaining({ isLocalQueueMissing: false }),
         expect.anything(),
       ),
+    );
+  });
+
+  it('should clear the missing-queue warning while a new lookup loads or fails', async () => {
+    jest.mocked(listLocalQueues).mockResolvedValueOnce([]);
+    const { rerender } = render(section('missing'));
+    await waitFor(() =>
+      expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
+        expect.objectContaining({ isLocalQueueMissing: true }),
+        expect.anything(),
+      ),
+    );
+    let rejectLookup!: (error: Error) => void;
+    jest.mocked(listLocalQueues).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectLookup = reject;
+      }),
+    );
+    rerender(section('another-queue'));
+    expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isLocalQueueMissing: false }),
+      expect.anything(),
+    );
+    await act(async () => rejectLookup(new Error('Queue lookup failed')));
+    expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isLocalQueueMissing: false }),
+      expect.anything(),
     );
   });
 

@@ -39,16 +39,19 @@ const recordEvent = (events: Set<string>, eventKey: string): void => {
     const oldest = events.values().next().value;
     if (oldest !== undefined) {
       events.delete(oldest);
+      if (events === observedAlertEvents) alertedKueueEvents.delete(oldest);
     }
   }
   events.add(eventKey);
 };
 
 const releaseModelEvents = (modelKey: string, baselinedEvents: Set<string>): void => {
+  for (const event of baselinedEvents) {
+    if (event.startsWith(`${modelKey}/`)) baselinedEvents.delete(event);
+  }
   for (const event of observedAlertEvents) {
     if (event.startsWith(`${modelKey}/`)) {
       alertedKueueEvents.delete(event);
-      baselinedEvents.delete(event);
       observedAlertEvents.delete(event);
     }
   }
@@ -191,8 +194,11 @@ export const useKueueDeploymentAlerts = (
         continue;
       }
 
-      const transition = `${info.workloadName ?? ''}/${info.status}`;
       const eventKey = getEventKey(deployment.model, info);
+      const transition =
+        info.status === KueueWorkloadStatus.Preempted
+          ? eventKey
+          : `${info.workloadName ?? ''}/${info.status}`;
       // Only list-observed alerts can be cleared by recovery, including after remounting.
       if (ALERT_STATUSES.has(info.status)) {
         recordEvent(observedAlertEvents, eventKey);

@@ -147,7 +147,11 @@ describe('useKueueDeploymentAlerts', () => {
     hook.rerender([withStatus(model, { status: KueueWorkloadStatus.Queued })], true);
     expect(notify).not.toHaveBeenCalled();
     hook.rerender([failed], true);
-    hook.rerender([withStatus(model, { ...info, timestamp: 'T2', message: 'Updated' })], true);
+    const updatedTimestamp = status === KueueWorkloadStatus.Preempted ? timestamp : 'T2';
+    hook.rerender(
+      [withStatus(model, { ...info, timestamp: updatedTimestamp, message: 'Updated' })],
+      true,
+    );
     hook.rerender([withStatus(model)], false);
     hook.rerender([failed], true);
     expect(notify).toHaveBeenCalledTimes(1);
@@ -167,6 +171,49 @@ describe('useKueueDeploymentAlerts', () => {
     hook.rerender([withStatus(model, { ...info, timestamp: 'T3' })], true);
     expect(notify).toHaveBeenCalledTimes(4);
   });
+
+  it('should notify new preemption timestamps without an observed recovery', () => {
+    const info = {
+      status: KueueWorkloadStatus.Preempted,
+      workloadName: 'workload-1',
+      timestamp: '2026-12-15T10:00:00Z',
+    };
+    const hook = testHook(useAlerts)([withStatus(model, info)], true);
+    expect(warning).not.toHaveBeenCalled();
+    for (const timestamp of ['2026-12-15T11:00:00Z', '2026-12-15T12:00:00Z']) {
+      hook.rerender([withStatus(model, { ...info, timestamp })], true);
+      hook.rerender([withStatus(model, { ...info, timestamp, message: 'Updated' })], true);
+    }
+    expect(warning).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([true, false])(
+    'should allow recovery after observation eviction (initially baselined: %s)',
+    (baselined) => {
+      const failed = withStatus(model, {
+        status: KueueWorkloadStatus.Inadmissible,
+        workloadName: 'workload-1',
+      });
+      const hook = testHook(useAlerts)([baselined ? failed : model], true);
+      hook.rerender([failed], true);
+      expect(warning).toHaveBeenCalledTimes(baselined ? 0 : 1);
+
+      // Another watcher baselines enough existing failures to evict this observation.
+      const otherModels = Array.from({ length: 200 }, (_, index) => ({
+        ...failed,
+        model: {
+          ...failed.model,
+          metadata: { ...failed.model.metadata, uid: `other-${index}` },
+        },
+      }));
+      const other = testHook(useAlerts)(otherModels, true);
+      expect(warning).toHaveBeenCalledTimes(baselined ? 0 : 1);
+      hook.rerender([model], true);
+      hook.rerender([failed], true);
+      expect(warning).toHaveBeenCalledTimes(baselined ? 1 : 2);
+      other.unmount();
+    },
+  );
 
   it.each([KueueWorkloadStatus.Queued, KueueWorkloadStatus.Admitted])(
     'should retain startup alert suppression when the list reports %s',
