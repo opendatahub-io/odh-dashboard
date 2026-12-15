@@ -76,6 +76,9 @@ The checks run in this order:
 1. Two files for one slot are refused: `<slot>: there are two files, "<key>" and "<key>"; keep one`.
    The two keys are named in the order of the slot's allowed types in [File Slots](#file-slots). A key
    present in both `data` and `binaryData` counts as two files.
+1. A PNG or ICO file under `data` is refused: `<slot>: must be under binaryData, not data`. PNG and ICO
+   are binary, and `data` holds UTF-8 text, so their bytes can be changed there. An SVG file may be
+   under `data` or `binaryData`.
 1. `productName` (required in any non-empty brand; missing or blank, it is refused with `productName: must not be empty`).
 1. `portalName` when not blank, then `aboutText`.
 1. Each file, in slot order.
@@ -100,7 +103,17 @@ What each UI shows:
 ## Text Settings
 
 Text keys, under `data` only. Characters are counted as Unicode code points, not bytes. "Control
-characters" means Go's `unicode.IsControl` (it includes C1).
+characters" means Go's `unicode.IsControl` (it includes C1) and these invisible or direction-changing
+characters: U+202A to U+202E and U+2066 to U+2069 (bidi embeddings, overrides and isolates), U+200B,
+U+2060, U+FEFF, and the line and paragraph separators U+2028 and U+2029. The zero-width non-joiner and joiner (U+200C,
+U+200D), the soft hyphen (U+00AD) and the direction marks (U+200E, U+200F, U+061C) are allowed, so names
+in Persian, Indic and right-to-left scripts and emoji sequences keep working.
+
+- The invisible and direction-changing characters are checked before trimming, so one at the start or
+  the end of a name or the About text is refused too. A name that holds one is refused with
+  `must not contain <, > or control characters`, even when it holds nothing else; such a `portalName` is
+  refused, not ignored.
+- In the About text LF is the only line break: U+2028 and U+2029 are refused.
 
 | Key           | Required               | Rule                                                                                                                                                   |
 | ------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -115,8 +128,10 @@ characters" means Go's `unicode.IsControl` (it includes C1).
 
 ## File Slots
 
-Six slots, one file each, under `binaryData` (or `data`). The key is the slot's base name plus the
-extension.
+Six slots, one file each. PNG and ICO files are under `binaryData` (one under `data` is refused, see
+[Brand Rules](#brand-rules)); an SVG file may be under `binaryData` or `data`
+(`oc create configmap --from-file` puts UTF-8 files under `data`). The key is the slot's base name plus
+the extension.
 
 | Slot (API and form name) | Key base            | Allowed types          |
 | ------------------------ | ------------------- | ---------------------- |
@@ -129,7 +144,7 @@ extension.
 
 - Each file is 1 to 131072 bytes (128 KiB). PNG must start with the PNG signature. ICO is allowed only in
   the two tab-icon slots and must start with the ICO header. SVG must pass [SVG Files](#svg-files).
-- Content types by extension: `.svg` `image/svg+xml`, `.png` `image/png`, `.ico` `image/x-icon`.
+- Content types by extension: `.svg` `image/svg+xml; charset=utf-8`, `.png` `image/png`, `.ico` `image/x-icon`.
 - Refusal texts, each reported as `<slot>: <text>; upload another file or remove it`: `the file must be 1 to 131072 bytes (128 KiB)`, `the file is not a PNG image`, `the file is not an ICO icon`, and the SVG
   texts in [Branding: SVG Files](branding-svg-allow-list.md#rules).
 
@@ -137,7 +152,8 @@ extension.
 
 An SVG file must pass the checker in [Branding: SVG Files](branding-svg-allow-list.md): a strict XML
 parse, an allow-list of elements, attributes and CSS functions, and six structure rules, each with its
-refusal text.
+refusal text. It may be under `binaryData` or `data`, and it is served as
+`image/svg+xml; charset=utf-8`.
 
 ## The Page
 

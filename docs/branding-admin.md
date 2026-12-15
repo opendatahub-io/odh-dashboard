@@ -11,7 +11,7 @@ Use this guide to configure, validate, update, and roll back branding on the RHO
 
 ## Set a Brand with oc or GitOps
 
-When only the MaaS portal is installed, the Branding UI is not available—set branding through `oc` or GitOps instead. You must define the complete ConfigMap. String fields go under `data`; file bodies belong in `binaryData`, encoded in base64.
+When only the MaaS portal is installed, the Branding UI is not available—set branding through `oc` or GitOps instead. You must define the complete ConfigMap. String fields go under `data`; PNG and ICO files must be in `binaryData`, encoded in base64, and a PNG or ICO file under `data` refuses the brand with `<slot>: must be under binaryData, not data`. An SVG file may be in `binaryData` or, as plain UTF-8 text, in `data`. Logos may be SVG or PNG; tab icons may be SVG, PNG or ICO.
 
 ```yaml
 apiVersion: v1
