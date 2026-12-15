@@ -325,6 +325,7 @@ export const getNotebooks = async (
     undefined,
     undefined,
     undefined,
+    undefined,
     labels,
   );
   return kubeResponse.body as NotebookList;
@@ -771,6 +772,7 @@ export const getRoute = async (
       'v1',
       namespace,
       'routes',
+      undefined,
       undefined,
       undefined,
       undefined,
