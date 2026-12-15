@@ -312,6 +312,20 @@ aliases:
     - Gkrumbach07
     - DaoDaoNoCode
 
+  # Observability (Perses dashboards)
+  # (2026-12-15) Tangerine Scrum
+  observability-approvers:
+    - christianvogt
+    - dpanshug
+  observability-reviewers:
+    - christianvogt
+    - dpanshug
+    - claudialphonse78
+    - pnaik1
+    - Philip-Carneiro
+    - PR3MM
+    - kanishka-commits
+
   # Distributions
   # (2026-11-19) Pewter Scrum
   distributions-approvers:
