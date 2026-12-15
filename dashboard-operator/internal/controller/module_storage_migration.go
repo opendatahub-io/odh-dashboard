@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/resources"
 
@@ -39,8 +40,8 @@ func (c moduleDeploymentClient) Get(ctx context.Context, key client.ObjectKey, o
 	return c.Client.Get(ctx, key, obj, opts...)
 }
 
-// The deployer's merge strategy preserves live container resources. Remove the
-// old default before that merge and mark the Deployment so later customizations
+// migrateModuleEphemeralStorageLimit removes the legacy limit before the deployer
+// merges live container resources. It marks the Deployment so later customizations
 // can reuse the same value. Fresh Deployments get the marker on creation.
 //
 // TODO(RHAI-135781): Remove this migration once supported upgrade paths all
@@ -116,6 +117,7 @@ func (r *DashboardReconciler) migrateModuleEphemeralStorageLimit(
 			if err := r.Patch(ctx, current, client.RawPatch(patch.Type(), data)); err != nil {
 				return nil, fmt.Errorf("removing legacy limit from Deployment %s: %w", key, err)
 			}
+			log.FromContext(ctx).Info("Removed legacy ephemeral-storage limit", "deployment", key, "container", containerName)
 			break
 		}
 	}
