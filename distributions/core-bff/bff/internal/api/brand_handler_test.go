@@ -80,6 +80,26 @@ func TestBrandFileResponseHeaders(t *testing.T) {
 	}
 }
 
+// An SVG file runs nothing when it is opened on its own: it is served with its image type, nosniff and a
+// sandbox CSP that allows no script, like the other brand files.
+func TestBrandFileServesSVGWithTheSandboxHeaders(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>`
+	cm := nameOnlyCM("Acme", "7")
+	cm.Data["logo-light.svg"] = svg
+	app := newBrandApp(t, branding.UIDashboard, storedSource(cm), cm)
+	logo := app.brand.current().brand.LogoLight
+	require.NotNil(t, logo)
+
+	rr := serveBrand(app, http.MethodGet, "/branding/logo-light.svg?v="+logo.Hash)
+	require.Equal(t, http.StatusOK, rr.Code)
+	h := rr.Header()
+	assert.Equal(t, "image/svg+xml", h.Get("Content-Type"))
+	assert.Equal(t, "nosniff", h.Get("X-Content-Type-Options"))
+	assert.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; sandbox", h.Get("Content-Security-Policy"))
+	assert.Equal(t, "same-origin", h.Get("Cross-Origin-Resource-Policy"))
+	assert.Equal(t, svg, rr.Body.String())
+}
+
 func TestBrandFileByName(t *testing.T) {
 	app := newBrandApp(t, branding.UIDashboard, storedSource(brandCM("7")), brandCM("7"))
 	favicon := app.brand.current().brand.Favicon
@@ -200,7 +220,7 @@ func TestBrandFileRequestsThatDoNotRead(t *testing.T) {
 		"/branding/favicon.ico",
 		"/branding/logo-light.png",
 		"/branding/whatever?v=1",
-		"/branding/favicon.svg?v=1",
+		"/branding/favicon.gif?v=1",
 		"/branding/acme/favicon.ico?v=1",
 		"/branding/favicon.ico?v=" + app.brand.current().brand.Favicon.Hash,
 	} {

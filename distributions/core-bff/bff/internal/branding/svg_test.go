@@ -1,0 +1,492 @@
+package branding
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// svgAllowListDoc is the design doc's allow-list, read by TestSVGAllowListIsTheDesignDocs.
+const svgAllowListDoc = "../../../../../docs/branding-svg-allow-list.md"
+
+// svgOK is a small file that passes; the inline cases below add one construct to it.
+const svgOK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect id="r" width="10" height="10" fill="#06c"/>%s</svg>`
+
+func svgWith(inner string) []byte { return []byte(strings.Replace(svgOK, "%s", inner, 1)) }
+
+// The admin-facing texts, written out: the admin sees them and the design doc names them.
+var svgTexts = []string{
+	"the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)",
+	"the file is not an accepted SVG: more than 32 <use> elements",
+	"the file is not an accepted SVG: a <use> that points to content holding another <use>",
+	"the file is not an accepted SVG: a <use> pointing to an id not in the file",
+	"the file is not an accepted SVG: duplicate ids",
+	"the file is not an accepted SVG: a <use> inside a clip path, mask or pattern",
+	"the file is not an accepted SVG: a clip path, mask or pattern that refers to another one",
+}
+
+func readSVGs(t testing.TB, dir string) map[string][]byte {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join("testdata", "svg", dir, "*.svg"))
+	require.NoError(t, err)
+	files := map[string][]byte{}
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		require.NoError(t, err)
+		files[filepath.Base(p)] = data
+	}
+	return files
+}
+
+func TestSVGAcceptsRealExports(t *testing.T) {
+	files := readSVGs(t, "accept")
+	require.Contains(t, files, "inkscape-export.svg", "a real Inkscape export with editor metadata is kept as a test file")
+	require.Len(t, files, 5)
+	for name, data := range files {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, svgRule(""), checkSVG(data))
+			assert.Empty(t, fileProblem(".svg", data))
+		})
+	}
+}
+
+// Each hostile file adds one construct to an otherwise accepted file, and is refused by the rule for that
+// construct, not by accident.
+var svgHostileFiles = map[string]svgRule{
+	// Scripts and event handlers
+	"script.svg":                          svgElementNotAllowed,
+	"script-in-metadata.svg":              svgElementNotAllowed,
+	"script-in-editor-element.svg":        svgElementNotAllowed,
+	"script-prefixed-svg-namespace.svg":   svgElementNotAllowed,
+	"script-mixed-case.svg":               svgElementNotAllowed,
+	"event-handler.svg":                   svgAttributeNotAllowed,
+	"event-handler-mixed-case.svg":        svgAttributeNotAllowed,
+	"event-handler-on-editor-element.svg": svgAttributeNotAllowed,
+	"animate-href.svg":                    svgElementNotAllowed,
+	// Links and references to other files
+	"external-link.svg":                       svgElementNotAllowed,
+	"use-external-file.svg":                   svgExternalHref,
+	"use-same-origin-path.svg":                svgExternalHref,
+	"use-protocol-relative.svg":               svgExternalHref,
+	"href-javascript.svg":                     svgExternalHref,
+	"href-javascript-character-reference.svg": svgExternalHref,
+	"href-data-url.svg":                       svgExternalHref,
+	"href-leading-no-break-space.svg":         svgExternalHref,
+	"xlink-href-external.svg":                 svgExternalHref,
+	"xlink-other-attribute.svg":               svgAttributeNamespace,
+	"xlink-prefix-bound-elsewhere.svg":        svgAttributeNamespace,
+	"attribute-in-svg-namespace.svg":          svgAttributeNamespace,
+	"xml-base.svg":                            svgAttributeNamespace,
+	"url-external.svg":                        svgExternalURL,
+	"url-external-in-style.svg":               svgExternalURL,
+	"url-data.svg":                            svgExternalURL,
+	"url-local-then-external.svg":             svgExternalURL,
+	"image.svg":                               svgElementNotAllowed,
+	"image-in-editor-element.svg":             svgElementNotAllowed,
+	"fe-image.svg":                            svgElementNotAllowed,
+	"foreign-object.svg":                      svgElementNotAllowed,
+	"xinclude.svg":                            svgElementNamespace,
+	"xhtml-default-namespace.svg":             svgElementNamespace,
+	"unbound-prefix.svg":                      svgElementNamespace,
+	// Style
+	"style-element.svg":           svgElementNotAllowed,
+	"style-element-import.svg":    svgElementNotAllowed,
+	"style-import.svg":            svgStyleText,
+	"style-expression.svg":        svgStyleText,
+	"style-moz-binding.svg":       svgStyleText,
+	"style-javascript.svg":        svgStyleText,
+	"style-on-editor-element.svg": svgStyleText,
+	"css-function-image-set.svg":  svgCSSFunction,
+	"css-function-attr.svg":       svgCSSFunction,
+	"css-function-mixed-case.svg": svgCSSFunction,
+	"backslash.svg":               svgBackslash,
+	"attribute-mixed-case.svg":    svgAttributeNotAllowed,
+	// The XML read
+	"doctype.svg":                           svgDeclaration,
+	"entity-expansion.svg":                  svgDeclaration,
+	"entity-external.svg":                   svgDeclaration,
+	"attlist-default-handler.svg":           svgDeclaration,
+	"entity-undeclared.svg":                 svgNotWellFormed,
+	"processing-instruction-stylesheet.svg": svgProcessingInstruction,
+	"processing-instruction-inside.svg":     svgProcessingInstruction,
+	"xml-declaration-not-first.svg":         svgProcessingInstruction,
+	"encoding-not-utf8.svg":                 svgNotWellFormed,
+	"second-root.svg":                       svgSecondRoot,
+	"trailing-text.svg":                     svgTextOutsideRoot,
+	"trailing-cdata.svg":                    svgTextOutsideRoot,
+	"root-html.svg":                         svgRootNotSVG,
+	"root-editor-namespace.svg":             svgRootNotSVG,
+	"root-mixed-case.svg":                   svgRootNotSVG,
+	"duplicate-attribute.svg":               svgDuplicateAttribute,
+	"not-well-formed.svg":                   svgNotWellFormed,
+	// Structure
+	"use-chain.svg":                      svgUseChain,
+	"use-self.svg":                       svgUseChain,
+	"use-of-use.svg":                     svgUseChain,
+	"use-missing-id.svg":                 svgUseMissingID,
+	"duplicate-id.svg":                   svgDuplicateID,
+	"use-in-clip-path.svg":               svgUseInPaintServer,
+	"use-in-pattern.svg":                 svgUseInPaintServer,
+	"mask-refers-to-pattern.svg":         svgNestedPaintServer,
+	"pattern-inherited-fill.svg":         svgNestedPaintServer,
+	"pattern-inherited-style-stroke.svg": svgNestedPaintServer,
+	"pattern-template-pattern.svg":       svgNestedPaintServer,
+	"pattern-filled-by-itself.svg":       svgNestedPaintServer,
+	"clip-path-refers-to-clip-path.svg":  svgNestedPaintServer,
+}
+
+func TestSVGRefusesHostileFiles(t *testing.T) {
+	files := readSVGs(t, "refuse")
+	for name := range files {
+		assert.Contains(t, svgHostileFiles, name, "testdata/svg/refuse/%s has no expected rule", name)
+	}
+	for name, rule := range svgHostileFiles {
+		t.Run(name, func(t *testing.T) {
+			data, ok := files[name]
+			require.True(t, ok, "testdata/svg/refuse/%s is missing", name)
+			assert.Equal(t, rule, checkSVG(data))
+			problem := fileProblem(".svg", data)
+			assert.Equal(t, rule.text(), problem)
+			assert.Contains(t, svgTexts, problem, "the text is one of the fixed texts, so it holds no markup")
+		})
+	}
+}
+
+func TestSVGRefusesGeneratedFiles(t *testing.T) {
+	uses := func(n int) string { return strings.Repeat(`<use href="#r"/>`, n) }
+	nested := func(n int) string { return strings.Repeat("<g>", n-1) + strings.Repeat("</g>", n-1) }
+	for _, tc := range []struct {
+		rule string
+		data []byte
+		want svgRule
+	}{
+		{"32 <use> elements are allowed", svgWith(uses(32)), ""},
+		{"a 33rd <use> is refused", svgWith(uses(33)), svgTooManyUses},
+		{"a <use> without href counts too", svgWith(uses(32) + "<use/>"), svgTooManyUses},
+		{"nesting 128 deep is allowed", svgWith(nested(128)), ""},
+		{"nesting 129 deep is refused", svgWith(nested(129)), svgTooDeep},
+		{"a byte that is not UTF-8 is refused", svgWith("<text>caf\xe9</text>"), svgNotUTF8},
+		{"UTF-16 is refused", []byte("\xff\xfe<\x00s\x00v\x00g\x00/\x00>\x00"), svgNotUTF8},
+		{"a UTF-8 byte order mark is refused", append([]byte{0xEF, 0xBB, 0xBF}, svgWith("")...), svgByteOrderMark},
+		{"a comment alone has no root", []byte("<!-- logo -->"), svgNoRoot},
+		{"an empty document has no root", []byte(" \n"), svgNoRoot},
+		{"an attribute given twice is refused", svgWith(`<rect fill="#fff" fill="#000"/>`), svgDuplicateAttribute},
+		{"an href with a trailing newline is refused", svgWith(`<use href="#r&#10;"/>`), svgExternalHref},
+		{"an href to #id with a space is refused", svgWith(`<use href=" #r"/>`), svgExternalHref},
+		{"an empty href is refused", svgWith(`<use href=""/>`), svgExternalHref},
+		{"an svgView fragment is refused", svgWith(`<use href="#svgView(viewBox(0,0,1,1))"/>`), svgExternalHref},
+		{"url( with an absolute URL in quotes is refused", svgWith(`<rect fill="url('https://example.invalid/#a')"/>`), svgExternalURL},
+		{"url( hidden by a comment is refused", svgWith(`<rect fill="url(/**/https://example.invalid/#a)"/>`), svgExternalURL},
+		{"a url() inside url() is refused", svgWith(`<rect fill="url(url(#r))"/>`), svgExternalURL},
+		{"url( in a label attribute is refused", svgWith(`<rect aria-label="url(https://example.invalid/)"/>`), svgExternalURL},
+		{"url( in a data- attribute is refused", svgWith(`<rect data-x="url(https://example.invalid/)"/>`), svgExternalURL},
+		{"a vendor-prefixed function is refused", svgWith(`<rect style="fill:-webkit-image-set(#a 1x)"/>`), svgCSSFunction},
+		{"a custom CSS function is refused", svgWith(`<rect style="fill:--paint(#a)"/>`), svgCSSFunction},
+		{"a CSS function in a data- attribute is refused", svgWith(`<rect data-x="env(x)"/>`), svgCSSFunction},
+		{"a backslash on an editor element is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" name="a\b"/>`), svgBackslash},
+		{"an external url( on an editor element is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" bg="url(https://example.invalid/)"/>`), svgExternalURL},
+		{"an editor element's href in no namespace must be #id", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" href="https://example.invalid/"/>`), svgExternalHref},
+		{"an editor element's xlink:href must be #id", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="https://example.invalid/"/>`), svgExternalHref},
+		{"an xml: attribute other than space and lang is refused", svgWith(`<rect xml:id="x"/>`), svgAttributeNamespace},
+		{"an attribute in an unbound prefix is refused", svgWith(`<rect ev:event="click"/>`), svgAttributeNamespace},
+		{"an editor namespace as the default does not hide an SVG script", svgWith(`<g xmlns="http://www.inkscape.org/namespaces/inkscape"><script xmlns="http://www.w3.org/2000/svg"/></g>`), svgElementNotAllowed},
+		{"a mask whose content uses another mask is refused", svgWith(`<mask id="a"><rect/></mask><mask id="b"><rect mask="url(#a)"/></mask>`), svgNestedPaintServer},
+		{"a <use> in a mask is refused", svgWith(`<mask id="m"><use href="#r"/></mask>`), svgUseInPaintServer},
+		{"a mask's own fill counts", svgWith(`<pattern id="p"/><mask id="m" fill="url(#p)"><rect/></mask>`), svgNestedPaintServer},
+		{"a gradient inside a pattern that points at a pattern is refused", svgWith(`<pattern id="a"/><pattern id="b"><linearGradient href="#a"/></pattern>`), svgNestedPaintServer},
+		{"a <use> pointing at a group that holds a <use> is refused", svgWith(`<g id="g"><use href="#r"/></g><use href="#g"/>`), svgUseChain},
+		{"an id on an editor element counts for duplicates", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" id="r"/>`), svgDuplicateID},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			assert.Equal(t, tc.want, checkSVG(tc.data))
+		})
+	}
+}
+
+func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
+	for _, tc := range []struct {
+		rule string
+		data []byte
+	}{
+		{"no xmlns", []byte(`<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>`)},
+		{"an empty svg", []byte(`<svg/>`)},
+		{"whitespace and comments around the root", []byte("<?xml version=\"1.0\"?>\n<!-- a -->\n<svg/>\n<!-- b -->\n")},
+		{"svg: prefixed elements", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>`)},
+		{"editor attributes keep backslashes", svgWith(`<g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" sodipodi:absref="C:\logo.png"/>`)},
+		{"url(#id) in quotes and with spaces", svgWith(`<rect fill="url( '#r' )" stroke='url("#r")'/>`)},
+		{"url(#id) in upper case", svgWith(`<rect fill="URL(#r)"/>`)},
+		{"href and xlink:href to #id", svgWith(`<linearGradient id="a"/><linearGradient id="b" href="#a"/><linearGradient id="c" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#a"/>`)},
+		{"CSS functions on the list in any case", svgWith(`<rect transform="Rotate(5) translateX(1)" style="fill:RGB(1 2 3);filter:drop-shadow(0 0 1px oklch(0.5 0.1 20))"/>`)},
+		{"CSS function names in a label attribute", svgWith(`<rect class="image-set(" aria-label="attr(x)"/>`)},
+		{"data-, xml:space, xml:lang and xlink:title", svgWith(`<g data-name="Layer 1" xml:space="preserve" xml:lang="en" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:title="Logo"/>`)},
+		{"text that looks like markup", svgWith(`<text>&lt;script&gt;alert(1)&lt;/script&gt; <![CDATA[<script>]]></text>`)},
+		{"a gradient referenced from a pattern", svgWith(`<linearGradient id="g"/><pattern id="p"><rect fill="url(#g)"/></pattern><rect fill="url(#p)"/>`)},
+		{"a pattern used by an element inside a group with a fill", svgWith(`<pattern id="p"><rect/></pattern><g fill="url(#p)"><rect/></g>`)},
+		{"a <use> pointing into a pattern", svgWith(`<pattern id="p"><rect id="in"/></pattern><use href="#in"/>`)},
+		// A mask inside a mask is never drawn on its own, and the outer one does not refer to it.
+		{"a mask inside a mask that does not refer to it", svgWith(`<mask id="a"><mask id="b"/></mask>`)},
+		{"an href with a colon in the id", svgWith(`<path id="a:b"/><use href="#a:b"/>`)},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			assert.Equal(t, svgRule(""), checkSVG(tc.data))
+		})
+	}
+}
+
+// The texts are written out here because the design doc and the UI depend on them; a test that read them
+// from the constants would pass after a change.
+func TestSVGRefusalTexts(t *testing.T) {
+	structure := []svgRule{svgTooManyUses, svgUseChain, svgUseMissingID, svgDuplicateID, svgUseInPaintServer, svgNestedPaintServer}
+	for i, rule := range structure {
+		assert.Equal(t, svgTexts[i+1], rule.text())
+	}
+	for _, rule := range svgHostileFiles {
+		if !slices.Contains(structure, rule) {
+			assert.Equal(t, svgTexts[0], rule.text(), "every other rule shows the general text")
+		}
+	}
+	assert.Len(t, svgStructureRules, 6, "six structure rules")
+}
+
+func TestSVGRefusalsNeverRepeatTheFile(t *testing.T) {
+	const canary = "CANARY7f3a"
+	for _, tc := range []struct {
+		rule string
+		data []byte
+	}{
+		{"an element name", svgWith("<" + canary + "/>")},
+		{"an attribute name", svgWith(`<rect ` + canary + `="1"/>`)},
+		{"an attribute value", svgWith(`<use href="https://` + canary + `.invalid/"/>`)},
+		{"a namespace", svgWith(`<x:a xmlns:x="urn:` + canary + `"/>`)},
+		{"a missing id", svgWith(`<use href="#` + canary + `"/>`)},
+		{"text after the root", []byte(`<svg/>` + canary)},
+		{"broken XML", []byte(`<svg><` + canary + `></svg>`)},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			problem := fileProblem(".svg", tc.data)
+			require.NotEmpty(t, problem)
+			assert.NotContains(t, problem, canary)
+			_, err := ParseStored(map[string]string{KeyProductName: "Acme", "logo-light.svg": string(tc.data)}, nil)
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), canary)
+		})
+	}
+}
+
+// The allow-lists in svg.go are the design doc's lists, word for word: nothing is added "for compatibility".
+func TestSVGAllowListIsTheDesignDocs(t *testing.T) {
+	doc := readAllowListDoc(t)
+	for _, tc := range []struct {
+		section string
+		code    map[string]bool
+	}{
+		{"Elements:", svgElements},
+		{"Attributes:", svgAttributes},
+		{"Editor namespaces", svgEditorNamespaces},
+		{"CSS functions", svgCSSFunctions},
+	} {
+		words, ok := doc[tc.section]
+		require.True(t, ok, "the doc has no %q list", tc.section)
+		assert.ElementsMatch(t, words, keys(tc.code), tc.section)
+	}
+	assert.ElementsMatch(t, doc["labels"], keys(svgLabelAttributes), "the attributes the CSS function check skips")
+	assert.Equal(t, doc["url"], []string{svgLocalURL.String()})
+	assert.Equal(t, doc["href"], []string{svgLocalHref.String()})
+	assert.Equal(t, doc["style"], []string{svgStyleDanger.String()})
+}
+
+// readAllowListDoc reads the text block under "## Allow-List": each list's words by its heading, and the
+// three patterns under url, href and style.
+func readAllowListDoc(t *testing.T) map[string][]string {
+	t.Helper()
+	f, err := os.Open(svgAllowListDoc)
+	require.NoError(t, err)
+	defer f.Close()
+	lists := map[string][]string{}
+	section, inBlock, inAllowList := "", false, false
+	patterns := map[string]string{
+		"every url( must be url(#id):":  "url",
+		"href and xlink:href only #id:": "href",
+		"refused in a style attribute:": "style",
+	}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		switch {
+		case strings.HasPrefix(line, "## "):
+			inAllowList = line == "## Allow-List"
+			continue
+		case !inAllowList:
+			continue
+		case strings.HasPrefix(line, "```"):
+			inBlock = !inBlock
+			continue
+		case !inBlock:
+			continue
+		}
+		matched := false
+		for prefix, key := range patterns {
+			if p, ok := strings.CutPrefix(line, prefix); ok {
+				lists[key] = []string{strings.TrimSpace(p)}
+				matched = true
+			}
+		}
+		if skips, ok := strings.CutPrefix(line, "The CSS function check skips "); ok {
+			lists["labels"] = strings.Split(strings.ReplaceAll(strings.TrimSuffix(skips, "."), " and ", ", "), ", ")
+		}
+		switch {
+		case matched:
+			section = ""
+		case line == "", strings.HasPrefix(line, "Also allowed"), strings.HasPrefix(line, "The CSS function check"), line == "Patterns:":
+			section = ""
+		case line == "Elements:", line == "Attributes:":
+			section = line
+		case strings.HasPrefix(line, "Editor namespaces"):
+			section = "Editor namespaces"
+		case strings.HasPrefix(line, "CSS functions"):
+			section = "CSS functions"
+		case section != "":
+			lists[section] = append(lists[section], strings.Fields(line)...)
+		}
+	}
+	require.NoError(t, sc.Err())
+	return lists
+}
+
+func keys(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	return out
+}
+
+// FuzzSVG feeds the checker the corpus and mutations of it. It must not panic, must answer with one of the
+// fixed texts, and whatever it accepts must pass svgOracle, a second and simpler reading of the rules.
+func FuzzSVG(f *testing.F) {
+	for _, dir := range []string{"accept", "refuse"} {
+		for _, data := range readSVGs(f, dir) {
+			f.Add(data)
+		}
+	}
+	f.Add(svgWith(""))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > MaxFileBytes {
+			return
+		}
+		problem := fileProblem(".svg", data)
+		if len(data) > 0 && problem != "" {
+			assert.Contains(t, svgTexts, problem)
+		}
+		if checkSVG(data) == "" {
+			if reason := svgOracle(data); reason != "" {
+				t.Fatalf("accepted, but %s", reason)
+			}
+		}
+	})
+}
+
+// svgOracle checks an accepted file for the things that must never pass, without the checker's functions (it shares only the editor namespace list):
+// declarations, other processing instructions, elements outside the lists, event handlers, links that
+// leave the file, url( that is not url(#…), backslashes and more than 32 <use> elements.
+func svgOracle(data []byte) string {
+	if !strings.HasPrefix(strings.TrimLeft(string(data), " \t\r\n"), "<") {
+		return "it does not start with <"
+	}
+	d := xml.NewDecoder(bytes.NewReader(data))
+	depth, roots, nUses := 0, 0, 0
+	for first := true; ; first = false {
+		tok, err := d.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "it is not well-formed: " + err.Error()
+		}
+		switch t := tok.(type) {
+		case xml.Directive:
+			return "it has a declaration"
+		case xml.ProcInst:
+			if t.Target != "xml" || !first {
+				return "it has a processing instruction"
+			}
+		case xml.CharData:
+			if depth == 0 && strings.TrimSpace(string(t)) != "" {
+				return "it has text outside the root"
+			}
+		case xml.EndElement:
+			depth--
+		case xml.StartElement:
+			if depth == 0 {
+				roots++
+			}
+			depth++
+			editor := svgEditorNamespaces[t.Name.Space]
+			if !editor && t.Name.Space != "" && t.Name.Space != svgNamespace {
+				return "it has an element in namespace " + t.Name.Space
+			}
+			if !editor && !slices.Contains(strings.Fields(svgElementList), t.Name.Local) {
+				return "it has the element " + t.Name.Local
+			}
+			if !editor && t.Name.Local == "use" {
+				nUses++
+			}
+			for _, a := range t.Attr {
+				if svgEditorNamespaces[a.Name.Space] {
+					continue
+				}
+				if a.Name.Space != "xmlns" && strings.HasPrefix(strings.ToLower(a.Name.Local), "on") {
+					return "it has the event handler " + a.Name.Local
+				}
+				if strings.Contains(a.Value, `\`) {
+					return "it has a backslash"
+				}
+				// A URL that starts with # is a fragment of this file, whatever follows.
+				if a.Name.Local == "href" && a.Name.Space != "xmlns" && !strings.HasPrefix(a.Value, "#") {
+					return "it has an href that leaves the file"
+				}
+				lower := strings.ToLower(a.Value)
+				for i := strings.Index(lower, "url"); i >= 0; i = nextIndex(lower, "url", i) {
+					rest := strings.TrimLeft(lower[i+3:], " \t\r\n\f")
+					if !strings.HasPrefix(rest, "(") {
+						continue
+					}
+					rest = strings.TrimLeft(rest[1:], " \t\r\n\f'\"")
+					if !strings.HasPrefix(rest, "#") {
+						return "it has a url( that is not url(#id)"
+					}
+				}
+			}
+		}
+	}
+	switch {
+	case roots != 1:
+		return "it does not have one root"
+	case nUses > svgMaxUses:
+		return "it has more than 32 <use> elements"
+	}
+	return ""
+}
+
+// svgElementList is the doc's element list once more, typed out for the oracle.
+const svgElementList = `svg g defs title desc metadata symbol use path rect circle ellipse line polyline polygon
+	text tspan textPath linearGradient radialGradient stop pattern clipPath mask filter feGaussianBlur feOffset
+	feBlend feColorMatrix feFlood feComposite feMerge feMergeNode feDropShadow feMorphology`
+
+func nextIndex(s, sub string, after int) int {
+	j := strings.Index(s[after+1:], sub)
+	if j < 0 {
+		return -1
+	}
+	return after + 1 + j
+}

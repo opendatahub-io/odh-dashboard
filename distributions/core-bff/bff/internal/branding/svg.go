@@ -1,0 +1,461 @@
+package branding
+
+import (
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"io"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+// Logo and tab-icon SVGs are checked with a rigid XML decoder over the bytes. Permitted constructs are enumerated in
+// docs/branding-svg-allow-list.md; anything beyond those sets fails validation. Bytes are not rewritten, so what clients
+// receive is exactly what passed validation.
+
+const (
+	svgNamespace   = "http://www.w3.org/2000/svg"
+	xlinkNamespace = "http://www.w3.org/1999/xlink"
+	xmlNamespace   = "http://www.w3.org/XML/1998/namespace"
+
+	svgMaxUses = 32
+	// svgMaxDepth limits nesting depth. The design document does not specify a cap; this threshold is far beyond
+	// ordinary tool output yet stops absurdly deep trees from hammering the renderer.
+	svgMaxDepth = 128
+)
+
+// svgRule describes why validation failed. The message string never embeds excerpts from the upload.
+type svgRule string
+
+// Six layout-related failures. Every entry is the tail of "the file is not an accepted SVG: " shown to administrators.
+const (
+	svgTooManyUses       svgRule = "more than 32 <use> elements"
+	svgUseChain          svgRule = "a <use> that points to content holding another <use>"
+	svgUseMissingID      svgRule = "a <use> pointing to an id not in the file"
+	svgDuplicateID       svgRule = "duplicate ids"
+	svgUseInPaintServer  svgRule = "a <use> inside a clip path, mask or pattern"
+	svgNestedPaintServer svgRule = "a clip path, mask or pattern that refers to another one"
+)
+
+// Other failure modes. Administrators get svgRefusedText for these; the identifiers encode the rule for tests and code readers.
+const (
+	svgNotUTF8               svgRule = "not UTF-8"
+	svgByteOrderMark         svgRule = "a byte order mark"
+	svgNotWellFormed         svgRule = "not well-formed XML"
+	svgDeclaration           svgRule = "a DOCTYPE, ENTITY or other declaration"
+	svgProcessingInstruction svgRule = "a processing instruction other than the XML declaration at the start"
+	svgNoRoot                svgRule = "no root element"
+	svgRootNotSVG            svgRule = "a root element other than svg"
+	svgSecondRoot            svgRule = "a second root element"
+	svgTextOutsideRoot       svgRule = "text outside the root element"
+	svgTooDeep               svgRule = "elements nested more than 128 deep"
+	svgElementNamespace      svgRule = "an element in a namespace other than SVG or an editor's"
+	svgElementNotAllowed     svgRule = "an element not on the allow-list"
+	svgDuplicateAttribute    svgRule = "an attribute given twice on one element"
+	svgAttributeNamespace    svgRule = "an attribute in a namespace that is not allowed"
+	svgAttributeNotAllowed   svgRule = "an attribute not on the allow-list"
+	svgBackslash             svgRule = "a backslash in an attribute value"
+	svgExternalHref          svgRule = "an href that is not #id"
+	svgExternalURL           svgRule = "a url( that is not url(#id)"
+	svgStyleText             svgRule = "refused text in a style attribute"
+	svgCSSFunction           svgRule = "a CSS function not on the list"
+)
+
+const (
+	svgRefusedPrefix = "the file is not an accepted SVG"
+	svgRefusedText   = svgRefusedPrefix + " (logos may not contain scripts, event handlers, external references or style blocks)"
+)
+
+var svgStructureRules = map[svgRule]bool{
+	svgTooManyUses: true, svgUseChain: true, svgUseMissingID: true,
+	svgDuplicateID: true, svgUseInPaintServer: true, svgNestedPaintServer: true,
+}
+
+// text returns the administrator-facing message when rule r is the failure.
+func (r svgRule) text() string {
+	if svgStructureRules[r] {
+		return svgRefusedPrefix + ": " + string(r)
+	}
+	return svgRefusedText
+}
+
+// Mirrors docs/branding-svg-allow-list.md, section Allow-List. Keep code and doc in sync when editing either.
+
+var svgElements = setOf(`
+	svg g defs title desc metadata symbol use
+	path rect circle ellipse line polyline polygon
+	text tspan textPath
+	linearGradient radialGradient stop pattern clipPath mask
+	filter feGaussianBlur feOffset feBlend feColorMatrix feFlood
+	feComposite feMerge feMergeNode feDropShadow feMorphology`)
+
+var svgAttributes = setOf(`
+	id class version baseProfile width height
+	x y x1 y1 x2 y2 cx cy r rx ry fx fy fr d points pathLength
+	viewBox preserveAspectRatio transform style href
+	fill fill-opacity fill-rule stroke stroke-width
+	stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray
+	stroke-dashoffset stroke-opacity opacity color display
+	visibility overflow clip-path clip-rule mask filter
+	font-family font-size font-weight font-style font-variant
+	font-stretch text-anchor dominant-baseline alignment-baseline
+	baseline-shift letter-spacing word-spacing text-decoration
+	writing-mode direction dx dy rotate textLength
+	lengthAdjust startOffset offset stop-color stop-opacity
+	gradientUnits gradientTransform spreadMethod clipPathUnits
+	maskUnits maskContentUnits patternUnits patternContentUnits
+	patternTransform filterUnits primitiveUnits in in2
+	result stdDeviation mode type values operator
+	k1 k2 k3 k4 radius flood-color flood-opacity
+	color-interpolation-filters shape-rendering text-rendering vector-effect
+	paint-order isolation mix-blend-mode enable-background
+	role aria-label aria-hidden focusable lang`)
+
+// svgEditorNamespaces covers metadata namespaces from design tools. User agents do not paint those
+// elements and ignore their attributes, so they may remain. Their descendants still go through the full
+// check, and their attributes in no namespace may have any name but not an event handler or a refused value.
+var svgEditorNamespaces = setOf(`
+	http://www.inkscape.org/namespaces/inkscape
+	http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd
+	http://ns.adobe.com/AdobeIllustrator/10.0/
+	http://www.w3.org/1999/02/22-rdf-syntax-ns#
+	http://purl.org/dc/elements/1.1/
+	http://creativecommons.org/ns#
+	http://ns.adobe.com/Extensibility/1.0/
+	http://ns.adobe.com/Graphs/1.0/
+	http://ns.adobe.com/SaveForWeb/1.0/
+	http://ns.adobe.com/Variables/1.0/
+	http://ns.adobe.com/AdobeSVGViewerExtensions/3.0/
+	http://ns.adobe.com/ImageReplacement/1.0/
+	http://ns.adobe.com/xap/1.0/
+	http://web.resource.org/cc/
+	http://www.bohemiancoding.com/sketch/ns
+	http://www.serif.com/
+	https://boxy-svg.com
+	http://www.w3.org/2000/xmlns/
+	http://schemas.microsoft.com/visio/2003/SVGExtensions/`)
+
+// svgCSSFunctions are looked up case-insensitively. None load remote resources; svgLocalURL restricts url() to url(#id).
+var svgCSSFunctions = setOf(`
+	url
+	rgb rgba hsl hsla hwb lab lch oklab oklch color
+	calc min max clamp var
+	matrix matrix3d translate translatex translatey
+	scale scalex scaley rotate skew skewx skewy
+	blur brightness contrast drop-shadow grayscale
+	hue-rotate invert opacity saturate sepia`)
+
+// svgLabelAttributes carry identifiers or accessibility text, not stylesheet syntax, so CSS function scanning ignores them.
+var svgLabelAttributes = setOf(`id class role aria-label lang`)
+
+var (
+	svgURLOpen  = regexp.MustCompile(`(?i)url\s*\(`)
+	svgLocalURL = regexp.MustCompile(`(?i)url\s*\(\s*['"]?#([A-Za-z0-9_.:-]+)['"]?\s*\)`)
+	// svgLocalHref matches the whole value, untrimmed. strings.TrimSpace would also remove a leading
+	// U+00A0, which a browser keeps: it reads such a value as a relative URL to another file, not as #id.
+	svgLocalHref   = regexp.MustCompile(`^#[A-Za-z0-9_.:-]+$`)
+	svgStyleDanger = regexp.MustCompile(`(?i)@import|expression\s*\(|javascript:|behavior\s*:|-moz-binding`)
+	// svgFunctionName picks out CSS function calls: identifier immediately followed by "(".
+	svgFunctionName = regexp.MustCompile(`[A-Za-z_-][A-Za-z0-9_-]*\(`)
+)
+
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+func setOf(words string) map[string]bool {
+	set := map[string]bool{}
+	for _, w := range strings.Fields(words) {
+		set[w] = true
+	}
+	return set
+}
+
+// checkSVG yields the first rule violated by data, or "" if the SVG is acceptable. Callers cap data at MaxFileBytes;
+// that ceiling also limits tokens because each token consumes at least one byte.
+func checkSVG(data []byte) svgRule {
+	if !utf8.Valid(data) {
+		return svgNotUTF8
+	}
+	// UTF-8 BOM is legal in XML but rejected so the document begins with "<" and any XML declaration is the opening token.
+	if bytes.HasPrefix(data, utf8BOM) {
+		return svgByteOrderMark
+	}
+	d := xml.NewDecoder(bytes.NewReader(data))
+	// Strict mode is default; setting it documents the dependency. Entity nil and no CharsetReader leave only the five
+	// predefined entities plus character references, and non–UTF-8 declared encodings fail.
+	d.Strict = true
+	var tree svgTree
+	depth, roots := 0, 0
+	for i := 0; ; i++ {
+		// Token (not RawToken): namespaces are resolved from prefixes; validation keys off namespaces, not prefix strings.
+		tok, err := d.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return svgNotWellFormed
+		}
+		switch t := tok.(type) {
+		case xml.Directive:
+			return svgDeclaration
+		case xml.ProcInst:
+			if t.Target != "xml" || i != 0 {
+				return svgProcessingInstruction
+			}
+		case xml.CharData:
+			// After the root closes, the decoder may still surface character data; XML permits only whitespace there.
+			if depth == 0 && len(bytes.Trim(t, " \t\r\n")) > 0 {
+				return svgTextOutsideRoot
+			}
+		case xml.StartElement:
+			if depth == 0 {
+				// Top level allows exactly one root; a second start element at depth zero violates that.
+				if roots++; roots > 1 {
+					return svgSecondRoot
+				}
+				if t.Name.Local != "svg" || !inSVGNamespace(t.Name.Space) {
+					return svgRootNotSVG
+				}
+			}
+			if depth++; depth > svgMaxDepth {
+				return svgTooDeep
+			}
+			if rule := checkSVGElement(t); rule != "" {
+				return rule
+			}
+			if rule := tree.start(t); rule != "" {
+				return rule
+			}
+		case xml.EndElement:
+			depth--
+			tree.end()
+		}
+	}
+	if roots == 0 {
+		return svgNoRoot
+	}
+	return tree.check()
+}
+
+// inSVGNamespace is true when space names the SVG namespace or is empty. Unprefixed elements are validated as SVG,
+// so missing xmlns still gets full rules.
+func inSVGNamespace(space string) bool { return space == svgNamespace || space == "" }
+
+// checkSVGElement validates the element and every attribute regardless of position—metadata and editor subtrees included.
+func checkSVGElement(t xml.StartElement) svgRule {
+	// Go's decoder permits duplicate attributes though XML forbids them; parsers might honor a different duplicate than the checker.
+	seen := make(map[xml.Name]bool, len(t.Attr))
+	for _, a := range t.Attr {
+		if seen[a.Name] {
+			return svgDuplicateAttribute
+		}
+		seen[a.Name] = true
+	}
+	editor := svgEditorNamespaces[t.Name.Space]
+	switch {
+	case editor:
+	case !inSVGNamespace(t.Name.Space):
+		return svgElementNamespace
+	case !svgElements[t.Name.Local]:
+		return svgElementNotAllowed
+	}
+	for _, a := range t.Attr {
+		if rule := checkSVGAttribute(a, editor); rule != "" {
+			return rule
+		}
+	}
+	return ""
+}
+
+// checkSVGAttribute handles a single attribute. Editor elements may use arbitrary unprefixed names, but values follow the same rules.
+func checkSVGAttribute(a xml.Attr, onEditorElement bool) svgRule {
+	switch {
+	case svgEditorNamespaces[a.Name.Space]:
+		return ""
+	case a.Name.Space == "xmlns", a.Name.Space == "" && a.Name.Local == "xmlns":
+	case a.Name.Space == xmlNamespace:
+		if a.Name.Local != "space" && a.Name.Local != "lang" {
+			return svgAttributeNamespace
+		}
+	case a.Name.Space == xlinkNamespace:
+		if a.Name.Local != "href" && a.Name.Local != "title" {
+			return svgAttributeNamespace
+		}
+	case a.Name.Space != "":
+		// Covers attributes wrongly placed in the SVG namespace—real SVG attributes have no namespace URI.
+		return svgAttributeNamespace
+	case onEditorElement:
+		// Event handlers are refused everywhere, even where a browser would not run them.
+		if strings.HasPrefix(strings.ToLower(a.Name.Local), "on") {
+			return svgAttributeNotAllowed
+		}
+	case strings.HasPrefix(a.Name.Local, "data-"), svgAttributes[a.Name.Local]:
+	default:
+		return svgAttributeNotAllowed
+	}
+	return checkSVGValue(a)
+}
+
+// checkSVGValue inspects the attribute string after the decoder expanded character references, matching browser interpretation.
+func checkSVGValue(a xml.Attr) svgRule {
+	v := a.Value
+	// Escapes like u\72l( could disguise url( or forbidden function names from later scans.
+	if strings.Contains(v, `\`) {
+		return svgBackslash
+	}
+	isHref := a.Name.Local == "href" && (a.Name.Space == "" || a.Name.Space == xlinkNamespace)
+	if isHref && !svgLocalHref.MatchString(v) {
+		return svgExternalHref
+	}
+	if len(svgURLOpen.FindAllStringIndex(v, -1)) != len(svgLocalURL.FindAllStringIndex(v, -1)) {
+		return svgExternalURL
+	}
+	if a.Name.Space == "" && a.Name.Local == "style" && svgStyleDanger.MatchString(v) {
+		return svgStyleText
+	}
+	if a.Name.Space == "" && svgLabelAttributes[a.Name.Local] {
+		return ""
+	}
+	for _, fn := range svgFunctionName.FindAllString(v, -1) {
+		if !svgCSSFunctions[strings.ToLower(strings.TrimSuffix(fn, "("))] {
+			return svgCSSFunction
+		}
+	}
+	return ""
+}
+
+// svgPaintServers lists elements whose definitions are rasterized repeatedly for each referencing element.
+var svgPaintServers = setOf(`clipPath mask pattern`)
+
+// svgTree builds an in-order index while parsing so structural rules run after all ids are collected. Parents always precede children.
+type svgTree struct {
+	parent []int      // index of parent node, -1 at root
+	local  []string   // SVG local name when in SVG namespace, otherwise ""
+	id     []string   // unprefixed id attribute (the only id counted here)
+	refs   [][]string // href targets and url(#id) references from other attributes
+	paint  [][]string // fill, stroke, or style url(#id) values inherited by descendants
+	uses   []string   // href targets on <use> elements
+	nUses  int        // count of <use> elements whether or not href is set
+	open   []int      // stack of elements awaiting end tags
+}
+
+func (r *svgTree) start(t xml.StartElement) svgRule {
+	i := len(r.parent)
+	parent := -1
+	if len(r.open) > 0 {
+		parent = r.open[len(r.open)-1]
+	}
+	r.open = append(r.open, i)
+	local := ""
+	if inSVGNamespace(t.Name.Space) {
+		local = t.Name.Local
+	}
+	id := ""
+	var refs, paint []string
+	for _, a := range t.Attr {
+		if a.Name.Space != "" && a.Name.Space != xlinkNamespace {
+			continue
+		}
+		if a.Name.Space == "" && a.Name.Local == "id" {
+			id = a.Value
+		}
+		if a.Name.Local == "href" {
+			// checkSVGValue already enforced #id form.
+			target := strings.TrimPrefix(a.Value, "#")
+			refs = append(refs, target)
+			if local == "use" {
+				r.uses = append(r.uses, target)
+			}
+		}
+		inherited := a.Name.Space == "" && (a.Name.Local == "fill" || a.Name.Local == "stroke" || a.Name.Local == "style")
+		for _, m := range svgLocalURL.FindAllStringSubmatch(a.Value, -1) {
+			if inherited {
+				paint = append(paint, m[1])
+			} else {
+				refs = append(refs, m[1])
+			}
+		}
+	}
+	r.parent = append(r.parent, parent)
+	r.local = append(r.local, local)
+	r.id = append(r.id, id)
+	r.refs = append(r.refs, refs)
+	r.paint = append(r.paint, paint)
+	if local == "use" {
+		if r.nUses++; r.nUses > svgMaxUses {
+			return svgTooManyUses
+		}
+	}
+	return ""
+}
+
+func (r *svgTree) end() {
+	if len(r.open) > 0 {
+		r.open = r.open[:len(r.open)-1]
+	}
+}
+
+// check enforces structural rules across the indexed tree.
+func (r *svgTree) check() svgRule {
+	byID := make(map[string]int, len(r.id))
+	for i, id := range r.id {
+		if id == "" {
+			continue
+		}
+		if _, dup := byID[id]; dup {
+			return svgDuplicateID
+		}
+		byID[id] = i
+	}
+
+	// holdsUse[i] marks element i as containing a <use> somewhere in its subtree. Because children follow parents in the
+	// slice, scanning backward visits every descendant before its ancestor.
+	holdsUse := make([]bool, len(r.parent))
+	for i := len(r.parent) - 1; i >= 0; i-- {
+		holdsUse[i] = holdsUse[i] || r.local[i] == "use"
+		if holdsUse[i] && r.parent[i] >= 0 {
+			holdsUse[r.parent[i]] = true
+		}
+	}
+	// When a <use> targets its own subtree, holdsUse flags the target and chain detection fires.
+	for _, use := range r.uses {
+		target, ok := byID[use]
+		if !ok {
+			return svgUseMissingID
+		}
+		if holdsUse[target] {
+			return svgUseChain
+		}
+	}
+
+	pointsAtPaintServer := func(ids []string) bool {
+		for _, id := range ids {
+			if target, ok := byID[id]; ok && svgPaintServers[r.local[target]] {
+				return true
+			}
+		}
+		return false
+	}
+	// Forward scan threads two flags. inServer[i]: i is or lies inside clipPath, mask, or pattern. inherits[i]: i or an
+	// ancestor paints with a clip path, mask or pattern through fill, stroke or style, which paint-server descendants inherit.
+	inServer := make([]bool, len(r.parent))
+	inherits := make([]bool, len(r.parent))
+	for i, p := range r.parent {
+		isServer := svgPaintServers[r.local[i]]
+		if isServer && p >= 0 && inherits[p] {
+			return svgNestedPaintServer
+		}
+		inServer[i] = isServer || (p >= 0 && inServer[p])
+		inherits[i] = (p >= 0 && inherits[p]) || pointsAtPaintServer(r.paint[i])
+		if !inServer[i] {
+			continue
+		}
+		if r.local[i] == "use" {
+			return svgUseInPaintServer
+		}
+		if pointsAtPaintServer(r.refs[i]) || pointsAtPaintServer(r.paint[i]) {
+			return svgNestedPaintServer
+		}
+	}
+	return ""
+}

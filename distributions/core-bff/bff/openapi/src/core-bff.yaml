@@ -2510,6 +2510,10 @@ components:
             example: nosniff
       description: The bytes of the brand file.
       content:
+        image/svg+xml:
+          schema:
+            type: string
+            format: binary
         image/png:
           schema:
             type: string
