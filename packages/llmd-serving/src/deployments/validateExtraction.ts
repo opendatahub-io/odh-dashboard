@@ -1,5 +1,5 @@
 import { MetadataAnnotation } from '@odh-dashboard/k8s-core';
-import { ModelLocationType } from '@odh-dashboard/model-serving/shared/types/form-data';
+import { isPVCUri } from '@odh-dashboard/model-serving/shared';
 import type { LLMdDeployment } from '../types';
 
 /**
@@ -20,21 +20,13 @@ export const validateExtraction = (deployment: LLMdDeployment): string[] => {
   }
 
   const { uri } = deployment.model.spec.model;
+  const hasPVC = !!uri && isPVCUri(uri);
   const hasConnectionAnnotation =
     !!deployment.model.metadata.annotations?.[MetadataAnnotation.ConnectionName];
   const hasImagePullSecrets =
     !!template?.imagePullSecrets?.length && template.imagePullSecrets.length > 0;
-  const hasConnectionPath =
-    !!deployment.model.metadata.annotations?.['opendatahub.io/connection-path'];
-  const hasExtensionManagedLocation = deployment.modelLocation?.form.type === ModelLocationType.NIM;
 
-  if (
-    !uri &&
-    !hasConnectionAnnotation &&
-    !hasImagePullSecrets &&
-    !hasConnectionPath &&
-    !hasExtensionManagedLocation
-  ) {
+  if (!hasPVC && !hasConnectionAnnotation && !hasImagePullSecrets) {
     errors.push('No connection could be resolved for this deployment.');
   }
 

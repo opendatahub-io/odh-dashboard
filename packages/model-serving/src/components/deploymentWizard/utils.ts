@@ -5,6 +5,7 @@ import {
   getModelServingConnectionTypeName,
   ModelServingCompatibleTypes,
   getResourceNameFromK8sResource,
+  isGeneratedSecretName,
 } from '@odh-dashboard/k8s-core';
 import type {
   Connection,
@@ -54,10 +55,13 @@ export const getConnectionSecret = (wizardFormState: WizardFormState): string | 
   const modelLocationData = wizardFormState.modelLocationData.data;
   const createConnectionData = wizardFormState.createConnectionData.data;
 
-  // An unsaved connection is generated during deploy. Its name must not leak into the assembled
-  // model: before the Secret exists, the form cannot resolve that annotation after a YAML round trip.
   if (modelLocationData?.type === ModelLocationType.NEW && !createConnectionData.saveConnection) {
-    return undefined;
+    // Show the reserved generated name in YAML. It is replaced by the created Secret's real name
+    // after deploy, and lets YAML edits create the same hidden connection the form requested.
+    if (isGeneratedSecretName(modelLocationData.connection ?? '')) {
+      return modelLocationData.connection;
+    }
+    return createConnectionData.generatedConnectionName;
   }
   return modelLocationData?.connection ?? createConnectionData.nameDesc?.k8sName.value ?? undefined;
 };

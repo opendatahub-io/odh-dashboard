@@ -74,7 +74,7 @@ describe('applyModelLocation', () => {
     expect(result.spec.model.uri).toBe('https://new-host/model');
   });
 
-  it('should not put a typed name on an unsaved generated connection', () => {
+  it('should put the reserved generated name on an unsaved connection', () => {
     const result = applyModelLocation(
       modelWithStaleLocation(),
       {
@@ -85,11 +85,40 @@ describe('applyModelLocation', () => {
         additionalFields: {},
       },
       undefined,
-      { saveConnection: false, nameDesc: undefined },
+      {
+        saveConnection: false,
+        generatedConnectionName: 'secret-abc123',
+        nameDesc: undefined,
+      },
     );
 
-    expect(result.metadata.annotations).not.toHaveProperty('opendatahub.io/connections');
+    expect(result.metadata.annotations).toMatchObject({
+      'opendatahub.io/connections': 'secret-abc123',
+    });
     expect(result.spec.model.uri).toBe('https://new-host/model');
+  });
+
+  it('should prefer an existing generated connection name when editing a hidden connection', () => {
+    const result = applyModelLocation(
+      modelWithStaleLocation(),
+      {
+        type: ModelLocationType.NEW,
+        connectionTypeObject: uriConnectionType,
+        connection: 'secret-abc123',
+        fieldValues: { URI: 'https://new-host/model' },
+        additionalFields: {},
+      },
+      undefined,
+      {
+        saveConnection: false,
+        generatedConnectionName: 'secret-def456',
+        nameDesc: undefined,
+      },
+    );
+
+    expect(result.metadata.annotations).toMatchObject({
+      'opendatahub.io/connections': 'secret-abc123',
+    });
   });
 
   it('should replace a stale URI with the selected PVC location', () => {
