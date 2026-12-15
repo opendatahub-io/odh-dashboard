@@ -1047,8 +1047,11 @@ paths:
       description: >-
         core-bff reads the brand ConfigMap with its own service account and returns the stored
         values as stored, also when the brand is refused. When this core-bff has not read the
-        stored version yet, it reads it before it answers, so status is current for that version.
-        resourceVersion is empty when the ConfigMap is missing.
+        stored version yet, it reads it before it answers, so status is current for that version;
+        status is Loading while this core-bff has not read the returned version. resourceVersion is
+        empty when the ConfigMap is missing. A failed read of the ConfigMap answers with the status
+        of the Kubernetes failure (429, 500, 502, 503 or 504, or 403 when core-bff's service account
+        is not allowed).
       responses:
         '200':
           $ref: '#/components/responses/BrandSettingsResponse'
@@ -1058,8 +1061,16 @@ paths:
           $ref: '#/components/responses/BFFForbidden'
         '404':
           $ref: '#/components/responses/BFFNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
 
   /api/v1/branding/settings/files/{slot}:
     summary: One stored brand file (admin)
@@ -1092,8 +1103,16 @@ paths:
           $ref: '#/components/responses/BFFForbidden'
         '404':
           $ref: '#/components/responses/BFFNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
 
   # =============================================================================
   # CONNECTION TYPE ENDPOINTS
@@ -2674,6 +2693,13 @@ components:
 
     BrandSettingsFileResponse:
       headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        Content-Length:
+          description: The size of the stored file in bytes.
+          schema:
+            type: integer
+            example: 4096
         Cache-Control:
           description: Always no-store.
           schema:

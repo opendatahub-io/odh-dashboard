@@ -1,6 +1,12 @@
 /**
  * @jest-environment node
  */
+import { resolve } from 'path';
+import {
+  ContractApiClient,
+  startGoTestFixture,
+  type GoTestFixture,
+} from '@odh-dashboard/contract-tests';
 import {
   apiClient,
   unauthenticatedClient,
@@ -96,6 +102,76 @@ describe('Core BFF Branding settings - dashboard', () => {
       expect(error).toMatchContract(apiSchema, {
         ref: '#/components/responses/Unauthorized/content/application~1json/schema',
         status: 401,
+      });
+    }
+  });
+});
+
+// A Go fixture serves the stores this mock core-bff cannot have: no brand ConfigMap at the root, a
+// store whose reads fail under /failing, and the dashboard's brand on xKS under /xks.
+describe('Core BFF Branding settings - stores the mock cannot have', () => {
+  let fixture: GoTestFixture | undefined;
+  let fixtureClient: ContractApiClient;
+
+  beforeAll(async () => {
+    fixture = await startGoTestFixture({
+      bffDir: resolve(__dirname, '../../../bff'),
+      packagePath: './internal/api',
+      testName: 'TestBrandSettingsContractFixtureServer',
+    });
+    // The fixture checks tokens against envtest, whose cluster admin has this token.
+    fixtureClient = new ContractApiClient({
+      baseUrl: fixture.url,
+      defaultHeaders: { 'x-forwarded-access-token': 'FAKE_CLUSTER_ADMIN_TOKEN' },
+    });
+  }, 180000);
+
+  afterAll(async () => {
+    await fixture?.stop();
+  });
+
+  it('should answer with an empty version when the ConfigMap is missing', async () => {
+    const result = expectSuccess(await fixtureClient.get(settingsPath));
+    expect(result).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsResponse/content/application~1json/schema',
+      status: 200,
+    });
+    expect(result.response.data).toEqual({
+      productName: '',
+      portalName: '',
+      aboutText: '',
+      files: {},
+      resourceVersion: '',
+      changedAt: '',
+      status: { state: 'None', message: '' },
+    });
+  });
+
+  it('should return 404 for a file when the ConfigMap is missing', async () => {
+    const error = expectError(await fixtureClient.get(filePath('logoLight')), 404);
+    expect(error).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BFFNotFound/content/application~1json/schema',
+      status: 404,
+    });
+  });
+
+  it('should return 500 on both routes when the ConfigMap read fails', async () => {
+    for (const path of [settingsPath, filePath('logoLight')]) {
+      const error = expectError(await fixtureClient.get(`/failing${path}`), 500);
+      expect(error).toMatchContract(apiSchema, {
+        ref: '#/components/responses/InternalServerError/content/application~1json/schema',
+        status: 500,
+      });
+      expect(JSON.stringify(error.data)).not.toContain('CANARY');
+    }
+  });
+
+  it('should not offer the settings API off OpenShift, even for the dashboard brand', async () => {
+    for (const path of [settingsPath, filePath('logoLight')]) {
+      const error = expectError(await fixtureClient.get(`/xks${path}`), 404);
+      expect(error).toMatchContract(apiSchema, {
+        ref: '#/components/responses/BFFNotFound/content/application~1json/schema',
+        status: 404,
       });
     }
   });

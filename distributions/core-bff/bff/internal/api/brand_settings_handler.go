@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -19,7 +20,7 @@ import (
 // returned as stored, also when the brand is refused, so an admin can see and fix them. When this
 // core-bff has not read the stored version yet, it reads it first, so the state is current.
 func (app *App) GetBrandSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
-	cm, err := app.brand.source.Get(r.Context())
+	cm, err := app.storedBrand(r.Context())
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -44,7 +45,7 @@ func (app *App) GetBrandSettingsHandler(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	app.brand.readUnlessCurrent(r.Context(), out.ResourceVersion)
-	out.Status = app.brand.current().status()
+	out.Status = app.brand.current().statusFor(out.ResourceVersion)
 	if err := app.WriteJSON(w, http.StatusOK, out, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
@@ -59,7 +60,7 @@ func (app *App) GetBrandSettingsFileHandler(w http.ResponseWriter, r *http.Reque
 		app.notFoundResponse(w, r)
 		return
 	}
-	cm, err := app.brand.source.Get(r.Context())
+	cm, err := app.storedBrand(r.Context())
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -83,6 +84,14 @@ func (app *App) GetBrandSettingsFileHandler(w http.ResponseWriter, r *http.Reque
 	h.Set(constants.HeaderContentLength, strconv.Itoa(len(data)))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data) // #nosec G705 -- a stored slot file sent with its slot's fixed image type, nosniff and a sandbox CSP
+}
+
+// storedBrand reads the brand ConfigMap for a settings request, bounded by the loader's read timeout
+// like the loader's own reads (brand_loader.go read) and the token client's calls.
+func (app *App) storedBrand(ctx context.Context) (*corev1.ConfigMap, error) {
+	ctx, cancel := context.WithTimeout(ctx, app.brand.readTimeout)
+	defer cancel()
+	return app.brand.source.Get(ctx)
 }
 
 // storedSlotFile finds the stored file of slot in the order the brand rules look for it: the slot's

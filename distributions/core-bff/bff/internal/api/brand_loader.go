@@ -63,6 +63,16 @@ func (s *brandSnapshot) status() models.BrandingStatus {
 	}
 }
 
+// statusFor is the state for a caller that has read version from the store (the settings API):
+// Loading while this core-bff's last read saw another version, so it never says Live for a version
+// it does not serve, such as after a read that ran into its deadline or after stop.
+func (s *brandSnapshot) statusFor(version string) models.BrandingStatus {
+	if s.seen != version {
+		return models.BrandingStatus{State: models.BrandingStateLoading}
+	}
+	return s.status()
+}
+
 // brandLoader maintains up-to-date branding for one UI: each tick it queries resourceVersion and
 // loads the full ConfigMap only when that value changes. Read I/O occurs without the lock; the lock
 // serializes snapshot updates alone.

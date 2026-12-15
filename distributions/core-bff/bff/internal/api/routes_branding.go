@@ -28,7 +28,8 @@ func (app *App) registerBrandRoutes(r *httprouter.Router) {
 
 // registerBrandSettingsRoutes registers the admin settings API on the core-bff that serves the
 // dashboard's brand (--branding-ui=dashboard), and only on OpenShift. Elsewhere the paths are 404:
-// the portal's core-bff serves no admins, and other platforms have no dashboard-admin check.
+// the Branding page is part of the dashboard, not the portal, and branding is not part of xKS
+// (RHAII) in 3.7, whose build has no Settings area (docs/branding.md, "Out of Scope").
 func (app *App) registerBrandSettingsRoutes(r *httprouter.Router) {
 	if app.brand == nil || app.brand.ui != branding.UIDashboard {
 		return

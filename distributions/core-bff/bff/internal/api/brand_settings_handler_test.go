@@ -9,7 +9,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -177,6 +180,157 @@ func TestBrandSettingsAfterStopReadNothing(t *testing.T) {
 	assert.Equal(t, "8", out.ResourceVersion)
 	assert.Equal(t, reads, src.versions.Load(), "a stopped loader reads nothing")
 	assert.Equal(t, "7", app.brand.current().version)
+	assert.Equal(t, models.BrandingStatus{State: models.BrandingStateLoading}, out.Status,
+		"this core-bff serves 7, so it is not Live for the stored 8")
+}
+
+// hangingVersionSource stores cm, but its metadata read hangs until its context ends, as with an API
+// server that takes the connection and never answers. started gets a value when a metadata read
+// begins, got when a full read returns.
+type hangingVersionSource struct {
+	cm       *corev1.ConfigMap
+	started  chan struct{}
+	got      chan struct{}
+	versions atomic.Int32
+}
+
+func newHangingVersionSource(cm *corev1.ConfigMap) *hangingVersionSource {
+	return &hangingVersionSource{cm: cm, started: make(chan struct{}, 1), got: make(chan struct{}, 1)}
+}
+
+func (s *hangingVersionSource) Version(ctx context.Context) (string, error) {
+	s.versions.Add(1)
+	select {
+	case s.started <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func (s *hangingVersionSource) Get(context.Context) (*corev1.ConfigMap, error) {
+	select {
+	case s.got <- struct{}{}:
+	default:
+	}
+	return s.cm, nil
+}
+
+func decodeSettings(t *testing.T, rr *httptest.ResponseRecorder) models.BrandSettings {
+	t.Helper()
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var out models.BrandSettings
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+	return out
+}
+
+// A read that runs into the loader's own deadline is not a failed read, but this core-bff still
+// does not serve the stored version, so the answer says Loading, not Live.
+func TestBrandSettingsReadPastItsDeadlineIsLoading(t *testing.T) {
+	src := newHangingVersionSource(brandCM("8"))
+	app := newSettingsApp(t, src, brandCM("7"))
+	app.brand.readTimeout = 20 * time.Millisecond
+
+	var rr *httptest.ResponseRecorder
+	within(t, time.Second, "a settings request whose read hangs", func() {
+		rr = serveSettings(app, BrandSettingsPath, settingsAdmin.Token)
+	})
+	out := decodeSettings(t, rr)
+	assert.Equal(t, "8", out.ResourceVersion)
+	assert.Equal(t, models.BrandingStatus{State: models.BrandingStateLoading}, out.Status)
+	assert.Equal(t, models.BrandingStateLive, app.brand.current().status().State,
+		"the deadline is not a failed read: the brand served before is still Live")
+}
+
+// stop ends a settings request's read that hangs and waits for it; the request then answers.
+func TestBrandSettingsStopDuringAHangingRead(t *testing.T) {
+	src := newHangingVersionSource(brandCM("8"))
+	app := newSettingsApp(t, src, brandCM("7"))
+
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answered <- serveSettings(app, BrandSettingsPath, settingsAdmin.Token) }()
+	<-src.started
+	within(t, time.Second, "stop during a hanging settings read", app.brand.stop)
+
+	var rr *httptest.ResponseRecorder
+	within(t, time.Second, "the settings request", func() { rr = <-answered })
+	out := decodeSettings(t, rr)
+	assert.Equal(t, models.BrandingStateLoading, out.Status.State)
+	assert.Equal(t, int32(1), src.versions.Load())
+}
+
+// A settings request that goes away while another read holds the loader leaves at once, without
+// a read of its own; the other read goes on.
+func TestBrandSettingsRequestLeavesWhileAReadRuns(t *testing.T) {
+	src := newHangingVersionSource(brandCM("8"))
+	app := newSettingsApp(t, src, brandCM("7"))
+	polled := make(chan struct{})
+	go func() {
+		defer close(polled)
+		app.brand.read(app.brand.ctx, false)
+	}()
+	<-src.started
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, BrandSettingsPath, nil)
+	req.Header.Set(app.config.AuthTokenHeader, app.config.AuthTokenPrefix+settingsAdmin.Token)
+	rr := httptest.NewRecorder()
+	left := make(chan struct{})
+	go func() {
+		defer close(left)
+		app.Routes().ServeHTTP(rr, req)
+	}()
+	<-src.got
+	cancel()
+	within(t, 500*time.Millisecond, "a settings request that left", func() { <-left })
+	assert.Equal(t, models.BrandingStateLoading, decodeSettings(t, rr).Status.State)
+	assert.Equal(t, int32(1), src.versions.Load(), "the request did not read")
+
+	select {
+	case <-polled:
+		t.Fatal("the other read ended with the request")
+	default:
+	}
+	within(t, time.Second, "stop", app.brand.stop)
+	within(t, time.Second, "the other read", func() { <-polled })
+}
+
+// Settings requests while the poll loop runs and the stored brand changes: every answer is whole,
+// and once the changes stop, an answer reports the last stored version as Live.
+func TestBrandSettingsWhileThePollRuns(t *testing.T) {
+	src := storedSource(brandCM("7"))
+	app := newSettingsApp(t, src, nil)
+	app.brand.interval = time.Millisecond
+	app.brand.start()
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := range 50 {
+			src.set(brandCM(strconv.Itoa(8 + i)))
+			time.Sleep(time.Millisecond)
+		}
+	})
+	for range 8 {
+		wg.Go(func() {
+			for range 10 {
+				rr := serveSettings(app, BrandSettingsPath, settingsAdmin.Token)
+				if !assert.Equal(t, http.StatusOK, rr.Code) {
+					return
+				}
+				var out models.BrandSettings
+				assert.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+				assert.Contains(t, []string{models.BrandingStateLive, models.BrandingStateLoading}, out.Status.State)
+				assert.Len(t, out.Files, 3, "an answer is from one stored version")
+			}
+		})
+	}
+	within(t, 30*time.Second, "settings requests during polls", wg.Wait)
+	last := 8 + 49
+
+	out := getBrandSettings(t, app)
+	assert.Equal(t, strconv.Itoa(last), out.ResourceVersion)
+	assert.Equal(t, models.BrandingStatus{State: models.BrandingStateLive}, out.Status)
+	within(t, time.Second, "stop with the poll loop running", app.brand.stop)
 }
 
 func TestBrandSettingsStoreReadError(t *testing.T) {
@@ -185,6 +339,18 @@ func TestBrandSettingsStoreReadError(t *testing.T) {
 	src.setErr(errors.New("api server down"))
 	for _, url := range []string{BrandSettingsPath, BrandSettingsPath + "/files/favicon"} {
 		assert.Equal(t, http.StatusInternalServerError, serveSettings(app, url, settingsAdmin.Token).Code, url)
+	}
+}
+
+// The handlers' own read of the ConfigMap has the loader's read deadline, so an API server that
+// never answers cannot hold a settings request.
+func TestBrandSettingsStoreReadHasADeadline(t *testing.T) {
+	app := newSettingsApp(t, &hangingBrandSource{started: make(chan struct{}, 1)}, brandCM("7"))
+	app.brand.readTimeout = 20 * time.Millisecond
+	for _, url := range []string{BrandSettingsPath, BrandSettingsPath + "/files/favicon"} {
+		var rr *httptest.ResponseRecorder
+		within(t, time.Second, url, func() { rr = serveSettings(app, url, settingsAdmin.Token) })
+		assert.Equal(t, http.StatusGatewayTimeout, rr.Code, url)
 	}
 }
 
