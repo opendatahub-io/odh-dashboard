@@ -203,7 +203,7 @@ func optionalOwnedResources(mapper meta.RESTMapper) ([]client.Object, error) {
 		gvk    schema.GroupVersionKind
 		object client.Object
 	}{
-		{gvk: gatewayv1.SchemeGroupVersion.WithKind("HTTPRoute"), object: &gatewayv1.HTTPRoute{}},
+		{gvk: schema.GroupVersion(gatewayv1.GroupVersion).WithKind("HTTPRoute"), object: &gatewayv1.HTTPRoute{}},
 		{gvk: routev1.SchemeGroupVersion.WithKind("Route"), object: &routev1.Route{}},
 		{gvk: consoleLinkGVK, object: newConsoleLinkObject()},
 	} {
