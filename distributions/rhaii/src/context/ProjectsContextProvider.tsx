@@ -385,6 +385,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       updatePreferredProject,
       loaded,
       loadError,
+      listingUnavailable,
       waitForProject,
     }),
     [
@@ -395,6 +396,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       updatePreferredProject,
       loaded,
       loadError,
+      listingUnavailable,
       waitForProject,
     ],
   );

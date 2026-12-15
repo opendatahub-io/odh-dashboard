@@ -8,7 +8,7 @@ copied or changed.
 
 | File | Stock role | What it adds |
 | --- | --- | --- |
-| `challenger.md` | replaces the stock challenger | Stock text plus PR `## Justifications` handling and the challenger audit |
+| `challenger.md` | replaces the stock challenger | Stock text plus PR `## Justifications` handling, the challenger audit, and rules for a finding with an open prior id: never removed or absorbed; downgraded to `info` when it fails the evidence check; kept and recorded `justified` with its id when a Justifications claim is Sufficient |
 | `rating.md` | added, always dispatched | Risk and confidence for the host verdict, and the change summary |
 | `style-review.md` | added, conditional | Runs `.claude/skills/style-review` |
 | `rbac-review.md` | added, conditional | Runs `.claude/skills/rbac-review` |

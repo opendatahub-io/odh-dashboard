@@ -1,13 +1,13 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { EmptyStateVariant, EmptyStateBody, EmptyState, PageSection } from '@patternfly/react-core';
 import { PlusCircleIcon } from '@patternfly/react-icons';
-import { Lineage } from '@odh-dashboard/internal/components/lineage/Lineage';
-import { createLineageComponentFactory } from '@odh-dashboard/internal/components/lineage/factories';
-import { useLineageCenter } from '@odh-dashboard/internal/components/lineage/context/LineageCenterContext';
 import FeatureStoreLineageNode from './node/FeatureStoreLineageNode';
 import FeatureStoreLineageNodePopover from './node/FeatureStoreLineageNodePopover';
 import { applyLineageFilters } from './utils';
 import { LineagePageProvider } from './LineagePageContext';
+import { useLineageCenter } from '../../components/lineage/context/LineageCenterContext';
+import { createLineageComponentFactory } from '../../components/lineage/factories';
+import { Lineage } from '../../components/lineage/Lineage';
 import FeatureStoreLineageToolbar from '../../components/FeatureStoreLineageToolbar';
 // import FeatureStoreLineageLegend from '../../components/FeatureStoreLineageLegend';
 import useFeatureStoreLineage from '../../apiHooks/useFeatureStoreLineage';
