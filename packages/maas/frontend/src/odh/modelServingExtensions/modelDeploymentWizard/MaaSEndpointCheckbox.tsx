@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Button,
   Card,
   CardBody,
   CardHeader,
@@ -70,8 +71,8 @@ const resolveMaaSTrackingDependencies = (
 
 /**
  * Keeps a subscribed-users tracking session alive for the whole wizard while this field is
- * active (not only while the Advanced settings step is mounted). On wizard exit
- * without submit, fires cancel.
+ * active (not only while the Advanced settings step is mounted). Only the wizard
+ * records a cancel when it closes without a publish attempt.
  */
 const useMaaSPublishTrackingSession = (
   dependencies?: MaaSTrackingDependencies,
@@ -84,10 +85,10 @@ const useMaaSPublishTrackingSession = (
   const isEditing = dependencies?.isEditing || isWizardEdit;
   const mode = isEditing ? ModelDeploymentMode.EDIT : ModelDeploymentMode.CREATE;
   const addedAsMaas = dependencies?.addedAsMaas ?? false;
+  const isAccessEditor = !!dependencies?.accessEditorDeployment;
 
-  // Repeated start (on mode or callback change) updates the session without
-  // resetting completion state. Separate from the unmount-only cleanup below,
-  // whose empty deps are intentional.
+  // Repeated starts update the session without resetting completion state.
+  // Changing the tracking callback must not end the session.
   React.useEffect(() => {
     startMaaSPublishTrackingSession(mode, trackEvent);
   }, [mode, trackEvent]);
@@ -98,9 +99,14 @@ const useMaaSPublishTrackingSession = (
 
   React.useEffect(
     () => () => {
-      endMaaSPublishTrackingSession(!isDeploymentWizardPath(window.location.pathname));
+      endMaaSPublishTrackingSession(
+        isAccessEditor || !isDeploymentWizardPath(window.location.pathname),
+        {
+          trackCancel: !isAccessEditor,
+        },
+      );
     },
-    [],
+    [isAccessEditor],
   );
 
   return { data: null, loaded: true };
@@ -145,6 +151,12 @@ const MaaSField: React.FC<MaaSFieldProps> = ({
     dependencies?.accessEditorDeployment,
     isCurrentlySubscribed,
   );
+  let permissionMessage = 'Checking permissions to change user access.';
+  if (permission.error) {
+    permissionMessage = 'Unable to check permissions to change user access.';
+  } else if (permission.loaded) {
+    permissionMessage = 'You do not have permission to change who can access this model.';
+  }
 
   return (
     <>
@@ -194,9 +206,15 @@ const MaaSField: React.FC<MaaSFieldProps> = ({
         <FormHelperText>
           <HelperText>
             <HelperTextItem>
-              {permission.loaded
-                ? 'You do not have permission to change who can access this model.'
-                : 'Checking permissions to change user access.'}
+              {permissionMessage}
+              {permission.error && (
+                <>
+                  {' '}
+                  <Button variant="link" isInline onClick={() => void permission.retry()}>
+                    Retry permission check
+                  </Button>
+                </>
+              )}
             </HelperTextItem>
           </HelperText>
         </FormHelperText>

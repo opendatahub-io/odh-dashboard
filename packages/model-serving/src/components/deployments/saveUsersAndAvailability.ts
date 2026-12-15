@@ -43,7 +43,6 @@ const getAvailabilityModel = async (
     model: AvailabilityEditor['model'];
     queryOptions: { name: string; ns: string };
   };
-  resourceVersion: string;
 }> => {
   const { name, namespace, uid } = deployment.model.metadata;
   const resource = { model: modelType, queryOptions: { name, ns: namespace } };
@@ -54,12 +53,17 @@ const getAvailabilityModel = async (
     }
     throw error;
   });
-  const { resourceVersion } = model.metadata;
-  if (!resourceVersion || model.metadata.uid !== uid || model.metadata.deletionTimestamp) {
+  if (!uid || model.metadata.uid !== uid || model.metadata.deletionTimestamp) {
     throw new Error(unavailableMessage);
   }
-  return { model, resource, resourceVersion };
+  return { model, resource };
 };
+
+const getPatchPathKeys = (path: string): string[] =>
+  path
+    .slice(1)
+    .split('/')
+    .map((key) => key.replace(/~1/g, '/').replace(/~0/g, '~'));
 
 const prepareTokenChanges = async (
   tokens: TokenAuthEntry[],
@@ -114,11 +118,7 @@ export const saveUsersAndAvailability = async ({
   listSecrets,
 }: SaveUsersAndAvailabilityOptions): Promise<void> => {
   const { name, namespace } = deployment.model.metadata;
-  const {
-    model: currentModel,
-    resource,
-    resourceVersion,
-  } = await getAvailabilityModel(deployment, editor.model);
+  const { model: currentModel, resource } = await getAvailabilityModel(deployment, editor.model);
 
   const { tokenAuthentication, ...availabilitySettings } = settings;
   const tokens = canEditTokenAuthentication ? tokenAuthentication : undefined;
@@ -127,18 +127,17 @@ export const saveUsersAndAvailability = async ({
     model: editor.apply(currentModel, { ...availabilitySettings, tokenAuthentication: tokens }),
   });
   const patches = createPatchesFromDiff(currentModel, updated.model);
-  const hasConflict = patches.some(({ path }) => {
-    const keys = path
-      .slice(1)
-      .split('/')
-      .map((key) => key.replace(/~1/g, '/').replace(/~0/g, '~'));
-    return !isEqual(get(deployment.model, keys), get(currentModel, keys));
+  const fieldTests = patches.map(({ path }) => {
+    const keys = getPatchPathKeys(path);
+    const currentValue: unknown = get(currentModel, keys);
+    if (!isEqual(get(deployment.model, keys), currentValue)) {
+      throw new Error(
+        'These settings changed while you were editing. Reopen the form and try again.',
+      );
+    }
+    // Kubernetes JSON Patch treats a missing object key as null for a test operation.
+    return { op: 'test' as const, path, value: currentValue ?? null };
   });
-  if (hasConflict) {
-    throw new Error(
-      'These settings changed while you were editing. Reopen the form and try again.',
-    );
-  }
 
   const patchModel = (dryRun: boolean) =>
     patches.length > 0
@@ -147,7 +146,9 @@ export const saveUsersAndAvailability = async ({
             {
               ...resource,
               patches: [
-                { op: 'test', path: '/metadata/resourceVersion', value: resourceVersion },
+                { op: 'test', path: '/metadata/uid', value: currentModel.metadata.uid },
+                { op: 'test', path: '/metadata/deletionTimestamp', value: null },
+                ...fieldTests,
                 ...patches,
               ],
             },

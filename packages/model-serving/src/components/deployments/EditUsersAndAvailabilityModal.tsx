@@ -6,6 +6,7 @@ import { LABEL_SELECTOR_DASHBOARD_RESOURCE } from '@odh-dashboard/ui-core/utilit
 import { isEqual } from 'lodash-es';
 import UsersAndAvailabilityForm from './UsersAndAvailabilityForm';
 import { saveUsersAndAvailability, type AvailabilityEditor } from './saveUsersAndAvailability';
+import { useTokenAuthenticationEditAccess } from './useTokenAuthenticationEditAccess';
 import type { Deployment } from '../../../extension-points';
 import type { UsersAndAvailabilitySettings } from '../../../extension-points/deployment-wizard';
 import { resolveFieldValue, type InitialWizardFormData } from '../../shared/types/form-data';
@@ -85,8 +86,25 @@ const EditUsersAndAvailabilityContent: React.FC<
   );
 
   const { modelAvailability, tokenAuthentication, canCreateRoleBindings } = state;
-  const canEditTokenAuthentication =
-    authTokensAvailable && canCreateRoleBindings && !tokenAuthentication.isDisabled;
+  const { name, namespace } = deployment.model.metadata;
+  const tokenEditAccess = useTokenAuthenticationEditAccess(
+    name,
+    namespace,
+    authTokensAvailable && !tokenAuthentication.isDisabled,
+  );
+  const canEditTokenAuthentication = canCreateRoleBindings && tokenEditAccess.allowed;
+  let tokenAuthUnavailableMessage: string | undefined;
+  if (!authTokensAvailable) {
+    tokenAuthUnavailableMessage = 'Token authentication settings are unavailable.';
+  } else if (!tokenAuthentication.isDisabled && !canEditTokenAuthentication) {
+    if (tokenEditAccess.checking) {
+      tokenAuthUnavailableMessage = 'Checking permissions to manage token authentication.';
+    } else if (tokenEditAccess.error) {
+      tokenAuthUnavailableMessage = 'Unable to check permissions to manage token authentication.';
+    } else {
+      tokenAuthUnavailableMessage = 'You do not have permission to manage token authentication.';
+    }
+  }
   const availabilityChanged =
     modelAvailability.data.saveAsAiAsset !==
       (initialData.modelAvailability?.saveAsAiAsset ?? true) ||
@@ -150,7 +168,7 @@ const EditUsersAndAvailabilityContent: React.FC<
         runPostDeploy,
         canEditTokenAuthentication,
         existingAuthTokens: initialData.existingAuthTokens,
-        listSecrets: (namespace) => getSecretsByLabel(LABEL_SELECTOR_DASHBOARD_RESOURCE, namespace),
+        listSecrets: (project) => getSecretsByLabel(LABEL_SELECTOR_DASHBOARD_RESOURCE, project),
       });
       onClose();
     } catch (error) {
@@ -200,9 +218,7 @@ const EditUsersAndAvailabilityContent: React.FC<
               <UsersAndAvailabilityForm
                 externalData={externalData}
                 allowCreate={canCreateRoleBindings}
-                tokenAuthUnavailableMessage={
-                  authTokensAvailable ? undefined : 'Token authentication settings are unavailable.'
-                }
+                tokenAuthUnavailableMessage={tokenAuthUnavailableMessage}
                 wizardState={{
                   ...wizard,
                   fields,

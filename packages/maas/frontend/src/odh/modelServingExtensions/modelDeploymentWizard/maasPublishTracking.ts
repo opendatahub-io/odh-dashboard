@@ -93,16 +93,18 @@ export const fireMaaSPublishTrackingEvent = (
 };
 
 /**
- * Ends the tracking session. When leaving the deployment wizard without a prior
- * event: fires submit/error if a deploy was attempted, otherwise cancel. When the
- * field only becomes inactive while still on the wizard route, clears without firing.
+ * Ends the tracking session. On exit, records any unreported submit failure and,
+ * for the wizard, records cancellation when there was no attempt.
  */
-export const endMaaSPublishTrackingSession = (leftWizard: boolean): void => {
+export const endMaaSPublishTrackingSession = (
+  didExit: boolean,
+  { trackCancel = true }: { trackCancel?: boolean } = {},
+): void => {
   try {
-    if (leftWizard && session && !session.completed) {
+    if (didExit && session && !session.completed) {
       if (session.submitAttempted) {
         fireMaaSPublishTrackingEvent(TrackingOutcome.submit, false);
-      } else {
+      } else if (trackCancel) {
         fireMaaSPublishTrackingEvent(TrackingOutcome.cancel, false);
       }
     }

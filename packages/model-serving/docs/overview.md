@@ -104,7 +104,6 @@ The `package.json` `exports` field defines the public API. Key categories:
 | `./shared`, `./shared/types`, `./shared/types/form-data` | Shared types | K8s resource types, wizard form data types, enums, utilities |
 | `./shared/types/deploy-prefill` | Types | `ModelDeployPrefillInfo` for deploy-from-registry/catalog flow |
 | `./shared/components` | Components | `ModelServingPlatformSelectErrorAlert`, `ModelStatusIcon`, `TokensDescriptionItem` |
-| `./shared/components/ModelUserAccess` | Components | Shared User access column header and audience cell for internal and external deployments |
 | `./shared/wizard-fields` | Types | `ModelTypeFieldData`, `ModelServerSelectFieldData` for wizard field extensions |
 | `./concepts/auth`, `./concepts/versions` | Utilities | Token auth setup, serving runtime version extraction |
 | `./hooks/useServingPlatformStatuses`, `./hooks/useIsNIMAvailable` | Hooks | Platform status and NIM availability |
@@ -112,6 +111,9 @@ The `package.json` `exports` field defines the public API. Key categories:
 | `./components/metrics/*` | Components | Performance, bias, and NIM metrics charts, tabs, and configuration |
 | `./components/connectionTypes/*` | Components | OCI and S3 connection UI fields |
 | `./__mocks__/*` | Test mocks | Mock factories for InferenceService, ServingRuntime, Prometheus responses |
+
+The shared User access column header and audience cell are exported from
+`@odh-dashboard/ui-core/components/ModelUserAccess`.
 
 ## Interactions
 

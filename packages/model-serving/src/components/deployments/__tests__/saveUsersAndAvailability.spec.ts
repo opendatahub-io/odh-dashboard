@@ -65,7 +65,7 @@ describe('saveUsersAndAvailability', () => {
     jest.mocked(setUpTokenAuth).mockResolvedValue(undefined);
   });
 
-  it('should only patch access changes against the latest deployment revision', async () => {
+  it('should guard access fields, model identity, and termination without testing the resource version', async () => {
     const options = createOptions();
     const current = {
       ...options.deployment.model,
@@ -84,12 +84,35 @@ describe('saveUsersAndAvailability', () => {
     expect(patchModel).toHaveBeenLastCalledWith(
       expect.objectContaining({
         patches: [
-          { op: 'test', path: '/metadata/resourceVersion', value: '2' },
+          { op: 'test', path: '/metadata/uid', value: 'model-uid' },
+          { op: 'test', path: '/metadata/deletionTimestamp', value: null },
+          { op: 'test', path: '/metadata/labels/opendatahub.io~1genai-asset', value: 'false' },
           { op: 'replace', path: '/metadata/labels/opendatahub.io~1genai-asset', value: 'true' },
         ],
       }),
     );
     expect(options.listSecrets).not.toHaveBeenCalled();
+  });
+
+  it('should guard a previously absent access field without testing other metadata', async () => {
+    const options = createOptions();
+    const { model } = options.deployment;
+    model.metadata.labels = { 'opendatahub.io/dashboard': 'true' };
+    getModel.mockResolvedValue(model);
+    patchModel.mockResolvedValue(model);
+
+    await saveUsersAndAvailability(options);
+
+    expect(patchModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        patches: [
+          { op: 'test', path: '/metadata/uid', value: 'model-uid' },
+          { op: 'test', path: '/metadata/deletionTimestamp', value: null },
+          { op: 'test', path: '/metadata/labels/opendatahub.io~1genai-asset', value: null },
+          { op: 'add', path: '/metadata/labels/opendatahub.io~1genai-asset', value: 'true' },
+        ],
+      }),
+    );
   });
 
   it('should reject a conflicting change to an access field before any writes', async () => {

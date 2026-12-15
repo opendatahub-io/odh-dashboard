@@ -3,7 +3,11 @@ import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/
 import { mockMaaSModelRef } from '@odh-dashboard/internal/__mocks__/mockMaaSModelRefResource';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
-import { mock403Error, mock404Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
+import {
+  mock403Error,
+  mock404Error,
+  mock500Error,
+} from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { mockSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
@@ -247,40 +251,42 @@ describe('MaaS Deployment Wizard', () => {
     maasWizardField.findProjectMembersRadio().should('be.checked');
   });
 
-  it('should save an audience change without modifying token authentication when Secrets are unavailable', () => {
-    const { deployment, resource } = mockAvailabilityDeployment();
-    cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
-      const { resourceAttributes } = req.body.spec;
-      req.reply(
-        mockSelfSubjectAccessReview({
-          ...resourceAttributes,
-          allowed: !(
-            (resourceAttributes.resource === 'secrets' && resourceAttributes.verb === 'list') ||
-            resourceAttributes.resource === 'rolebindings'
-          ),
-        }),
-      );
-    });
-    cy.interceptK8s('PATCH', resource, deployment).as('patchAccessSettings');
+  const tokenPermissions = [
+    { verb: 'list', message: 'Token authentication settings are unavailable.' },
+    { verb: 'update', message: 'You do not have permission to manage token authentication.' },
+  ];
+  tokenPermissions.forEach(({ verb, message }) => {
+    it(`should save an audience change without editing tokens when Secrets ${verb} is denied`, () => {
+      const { deployment, resource } = mockAvailabilityDeployment();
+      cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+        const { resourceAttributes } = req.body.spec;
+        req.reply(
+          mockSelfSubjectAccessReview({
+            ...resourceAttributes,
+            allowed: !(
+              resourceAttributes.resource === 'secrets' && resourceAttributes.verb === verb
+            ),
+          }),
+        );
+      });
+      cy.interceptK8s('PATCH', resource, deployment).as('patchAccessSettings');
 
-    openAvailabilityEditor();
-    maasWizardField.findProjectMembersRadio().should('be.enabled');
-    maasWizardField.findProjectMembersCard().click();
-    editAvailabilityModal().findByTestId('token-authentication-checkbox').should('be.disabled');
-    editAvailabilityModal().should(
-      'contain.text',
-      'Token authentication settings are unavailable.',
-    );
-    editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+      openAvailabilityEditor();
+      maasWizardField.findProjectMembersRadio().should('be.enabled');
+      maasWizardField.findProjectMembersCard().click();
+      editAvailabilityModal().findByTestId('token-authentication-checkbox').should('be.disabled');
+      editAvailabilityModal().should('contain.text', message);
+      editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
 
-    cy.wait('@patchAccessSettings').then(({ request }) => {
-      expect(request.body).to.deep.include({ op: 'remove', path: '/spec/router/gateway/refs' });
-      expect(JSON.stringify(request.body)).not.to.include('enable-auth');
+      cy.wait('@patchAccessSettings').then(({ request }) => {
+        expect(request.body).to.deep.include({ op: 'remove', path: '/spec/router/gateway/refs' });
+        expect(JSON.stringify(request.body)).not.to.include('enable-auth');
+      });
+      cy.wait('@patchAccessSettings').then(({ request }) => {
+        expect(JSON.stringify(request.body)).not.to.include('enable-auth');
+      });
+      editAvailabilityModal().should('not.exist');
     });
-    cy.wait('@patchAccessSettings').then(({ request }) => {
-      expect(JSON.stringify(request.body)).not.to.include('enable-auth');
-    });
-    editAvailabilityModal().should('not.exist');
   });
 
   it('should publish a project deployment from User access and create its MaaSModelRef', () => {
@@ -326,16 +332,24 @@ describe('MaaS Deployment Wizard', () => {
     editAvailabilityModal().should('not.exist');
   });
 
-  it('should explain when changing the audience requires permission to remove the MaaS reference', () => {
+  it('should distinguish an audience permission lookup failure from a denial after retry', () => {
     mockAvailabilityDeployment();
+    let failModelRefReview = true;
     cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
       const { resourceAttributes } = req.body.spec;
+      const isDeleteModelRef =
+        resourceAttributes.resource === 'maasmodelrefs' && resourceAttributes.verb === 'delete';
+      if (isDeleteModelRef && failModelRefReview) {
+        req.reply({
+          statusCode: 500,
+          body: mock500Error({ message: 'Access review unavailable' }),
+        });
+        return;
+      }
       req.reply(
         mockSelfSubjectAccessReview({
           ...resourceAttributes,
-          allowed: !(
-            resourceAttributes.resource === 'maasmodelrefs' && resourceAttributes.verb === 'delete'
-          ),
+          allowed: !isDeleteModelRef,
         }),
       );
     });
@@ -343,6 +357,14 @@ describe('MaaS Deployment Wizard', () => {
     openAvailabilityEditor();
     maasWizardField.findSubscribedUsersRadio().should('be.checked');
     maasWizardField.findProjectMembersRadio().should('be.disabled');
+    editAvailabilityModal().should(
+      'contain.text',
+      'Unable to check permissions to change user access.',
+    );
+    cy.then(() => {
+      failModelRefReview = false;
+    });
+    editAvailabilityModal().findByRole('button', { name: 'Retry permission check' }).click();
     editAvailabilityModal().should(
       'contain.text',
       'You do not have permission to change who can access this model.',
