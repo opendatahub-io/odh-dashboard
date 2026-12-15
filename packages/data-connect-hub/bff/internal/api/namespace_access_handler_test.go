@@ -159,6 +159,16 @@ func TestGetNamespacesWithAccessHandlerRejectsInvalidRequests(t *testing.T) {
 			withIdentity: true,
 			status:       http.StatusBadRequest,
 		},
+		"unknown request field": {
+			body:         `{"checks":[{"verb":"create","group":"dataconnecthub.opendatahub.io","resource":"data-connections"}],"namespace":"x"}`,
+			withIdentity: true,
+			status:       http.StatusBadRequest,
+		},
+		"unknown check field": {
+			body:         `{"checks":[{"verb":"create","group":"dataconnecthub.opendatahub.io","resource":"data-connections","extra":"x"}]}`,
+			withIdentity: true,
+			status:       http.StatusBadRequest,
+		},
 	}
 	for name, testCase := range testCases {
 		t.Run(name, func(t *testing.T) {
