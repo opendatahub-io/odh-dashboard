@@ -39,6 +39,9 @@ S3:
     NAME: model-bucket-name
     REGION: model-bucket-region
     ENDPOINT: https://model-bucket-endpoint.com/
+# Optional override for the in-cluster S3 cleanup pod. This image is available in disconnected
+# regression-cluster mirrors; leave it unset to use the same default.
+AWS_CLI_IMAGE: docker.io/amazon/aws-cli:2.31.0
 
 PIP_INDEX_URL: https://pypi.org/simple
 PIP_TRUSTED_HOST: pypi.org

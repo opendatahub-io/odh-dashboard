@@ -283,36 +283,43 @@ describe(
       },
     );
 
-    for (const [label, metric] of [
-      ['answer-correctness', 'unitxt:answer_correctness'],
-      ['faithfulness', 'unitxt:faithfulness'],
-      ['overall-score', 'custom:overall_score'],
-    ] as const) {
-      it(
-        `submits the ${label} metric variation`,
-        {
-          tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'],
-        },
-        () => {
-          const testData = dataFor(`metric-${label}`, { optimizationMetric: metric });
-          const uuid = `${suiteSuffix}-metric-${label}`;
-          configureAutoragRun(testData, environment.projectName, uuid, getMaaSFixture(), {
-            createConnections: true,
-            connectionOwnership: environment.connectionOwnership,
-            environment,
-          });
-          autoragConfigurePage.findOptimizationMetricSelect().click();
-          autoragConfigurePage.findMetricOption(metric).click();
-          submitAutoragRun(
-            testData,
-            environment.projectName,
-            getAutoragInputDataKey(testData, uuid),
-            getMaaSFixture(),
-            environment,
-          ).then(stopRun);
-        },
-      );
-    }
+    // Keep each variation as an explicit `it` registration so CI's static E2E inventory counts it.
+    const submitMetricVariation = (label: string, metric: string): void => {
+      const testData = dataFor(`metric-${label}`, { optimizationMetric: metric });
+      const uuid = `${suiteSuffix}-metric-${label}`;
+      configureAutoragRun(testData, environment.projectName, uuid, getMaaSFixture(), {
+        createConnections: true,
+        connectionOwnership: environment.connectionOwnership,
+        environment,
+      });
+      autoragConfigurePage.findOptimizationMetricSelect().click();
+      autoragConfigurePage.findMetricOption(metric).click();
+      submitAutoragRun(
+        testData,
+        environment.projectName,
+        getAutoragInputDataKey(testData, uuid),
+        getMaaSFixture(),
+        environment,
+      ).then(stopRun);
+    };
+
+    it(
+      'submits the answer-correctness metric variation',
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
+      () => submitMetricVariation('answer-correctness', 'unitxt:answer_correctness'),
+    );
+
+    it(
+      'submits the faithfulness metric variation',
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
+      () => submitMetricVariation('faithfulness', 'unitxt:faithfulness'),
+    );
+
+    it(
+      'submits the overall-score metric variation',
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
+      () => submitMetricVariation('overall-score', 'custom:overall_score'),
+    );
 
     it(
       'stops, retries, and cancels reconfigure for a run',
@@ -368,33 +375,41 @@ describe(
       },
     );
 
-    for (const provider of ['milvus', 'neo4j'] as const) {
-      it(
-        `creates and selects a ${provider} connection`,
-        {
-          tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'],
-        },
-        function configureProvider() {
-          const fixture = resolveAutoragVectorDbFixture(provider);
-          if (!fixture) {
-            this.skip();
-            return;
-          }
-          const testData = dataFor(`provider-${provider}`);
-          const uuid = `${suiteSuffix}-provider-${provider}`;
-          configureAutoragRun(testData, environment.projectName, uuid, getMaaSFixture(), {
-            createConnections: true,
-            connectionOwnership: environment.connectionOwnership,
-            databaseProvider: provider,
-            vectorDbFixture: fixture,
-            environment,
-          });
-          autoragConfigurePage
-            .findDatabaseSelector()
-            .find('input')
-            .should('have.value', testData.vectorDbSecretName);
-        },
-      );
-    }
+    const configureProvider = (provider: 'milvus' | 'neo4j', testContext: Mocha.Context): void => {
+      const fixture = resolveAutoragVectorDbFixture(provider);
+      if (!fixture) {
+        testContext.skip();
+        return;
+      }
+      const testData = dataFor(`provider-${provider}`);
+      const uuid = `${suiteSuffix}-provider-${provider}`;
+      configureAutoragRun(testData, environment.projectName, uuid, getMaaSFixture(), {
+        createConnections: true,
+        connectionOwnership: environment.connectionOwnership,
+        databaseProvider: provider,
+        vectorDbFixture: fixture,
+        environment,
+      });
+      autoragConfigurePage
+        .findDatabaseSelector()
+        .find('input')
+        .should('have.value', testData.vectorDbSecretName);
+    };
+
+    it(
+      'creates and selects a milvus connection',
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
+      function configureMilvusProvider() {
+        configureProvider('milvus', this);
+      },
+    );
+
+    it(
+      'creates and selects a neo4j connection',
+      { tags: ['@AutoRAG', '@AutoRAGCI', '@AutoRAGRegression', '@Featureflagged'] },
+      function configureNeo4jProvider() {
+        configureProvider('neo4j', this);
+      },
+    );
   },
 );
