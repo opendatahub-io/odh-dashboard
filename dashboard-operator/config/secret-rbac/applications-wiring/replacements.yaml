@@ -1,0 +1,25 @@
+apiVersion: builtin
+kind: ReplacementTransformer
+metadata:
+  name: dashboard-split-applications-secret-rbac-wiring
+replacements:
+  - source:
+      kind: Deployment
+      name: dashboard-operator
+      fieldPath: spec.template.spec.containers.[name=manager].env.[name=APPLICATIONS_NAMESPACE].value
+    targets:
+      - select:
+          kind: ClusterRoleBinding
+          labelSelector: dashboard.opendatahub.io/module-secret-rbac=true
+        fieldPaths:
+          - subjects.0.namespace
+      - select:
+          kind: Role
+          labelSelector: dashboard.opendatahub.io/secret-rbac-scope=applications
+        fieldPaths:
+          - metadata.namespace
+      - select:
+          kind: RoleBinding
+          labelSelector: dashboard.opendatahub.io/secret-rbac-scope=applications
+        fieldPaths:
+          - metadata.namespace

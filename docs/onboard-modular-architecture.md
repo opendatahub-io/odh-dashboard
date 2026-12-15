@@ -196,7 +196,7 @@ Each module's Kubernetes manifests live in `manifests/modules/<slug>/`. For exam
 | `service.yaml` | ClusterIP Service exposing the module's port (e.g., `odh-dashboard-gen-ai-ui`) |
 | `networkpolicy.yaml` | Ingress rules (from main dashboard) and egress rules (to Kubernetes API, external services, other BFFs) |
 | `service-account.yaml` | ServiceAccount for the module's pods |
-| `cluster-role.yaml` | RBAC permissions (e.g., access to specific CRDs, secrets, configmaps) |
+| `cluster-role.yaml` | RBAC permissions (e.g., access to specific CRDs and ConfigMaps) |
 | `cluster-role-binding.yaml` | Binds the ClusterRole to the module's ServiceAccount |
 | `params.env` | Kustomize parameters for image references and namespace |
 | `kustomization.yaml` | Kustomize configuration referencing all the above resources |
@@ -206,7 +206,12 @@ When creating manifests for a new module, reference an existing module (e.g., `m
 - **Container port** must match the port in the module registry
 - **Service name** should follow the convention `odh-dashboard-<slug>-ui`
 - **NetworkPolicy** should allow ingress from the main dashboard and egress to required backends
-- **ClusterRole** should include only the RBAC permissions your module actually needs
+- **ClusterRole** should include only the RBAC permissions your module actually needs.
+  Put module Secret permissions in the installer-owned
+  [Helm](../dashboard-operator/charts/dashboard/templates/module-secret-rbac.yaml) and
+  [Kustomize](../dashboard-operator/config/rbac/module-secret-rbac.yaml) RBAC so
+  the Dashboard Operator can reconcile the runtime module without holding Secret
+  access in user projects.
 - **Environment variables** in the deployment should include `POD_NAMESPACE` (via downward API) and any inter-BFF service discovery variables
 
 ## Release and Security Readiness

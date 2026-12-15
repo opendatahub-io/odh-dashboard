@@ -3,6 +3,7 @@
 package controller_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -11,10 +12,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/yaml"
@@ -184,9 +187,23 @@ func clusterRBACOperatorClient(t *testing.T) client.Client {
 		require.NoError(t, err)
 		require.NoError(t, yaml.Unmarshal(data, obj))
 	}
+	// Install the applications Secret grant alongside the operator ClusterRole,
+	// using the same test namespace as the emulated operator ServiceAccount.
+	secretRole := &rbacv1.Role{}
+	secretBinding := &rbacv1.RoleBinding{}
+	data, err := os.ReadFile(filepath.Join(config, "namespaced_role_applications.yaml"))
+	require.NoError(t, err)
+	decoder := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(data), 4096)
+	require.NoError(t, decoder.Decode(secretRole))
+	require.NoError(t, decoder.Decode(secretBinding))
+	secretRole.Namespace = integrationNamespace
+	secretBinding.Namespace = integrationNamespace
+
 	require.Len(t, binding.Subjects, 1)
+	require.Len(t, secretBinding.Subjects, 1)
 	binding.Subjects[0].Namespace = integrationNamespace
-	for _, obj := range []client.Object{role, binding} {
+	secretBinding.Subjects[0].Namespace = integrationNamespace
+	for _, obj := range []client.Object{role, binding, secretRole, secretBinding} {
 		obj.SetLabels(map[string]string{labels.PlatformPartOf: "dashboard"})
 		require.NoError(t, k8sClient.Create(ctx, obj))
 		t.Cleanup(func() { deleteIgnoreNotFound(t, obj) })
@@ -200,7 +217,8 @@ func clusterRBACOperatorClient(t *testing.T) client.Client {
 	operator, err := client.New(user.Config(), client.Options{Scheme: k8sClient.Scheme()})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		return operator.Get(ctx, client.ObjectKeyFromObject(role), &rbacv1.ClusterRole{}) == nil
+		return operator.Get(ctx, client.ObjectKeyFromObject(role), &rbacv1.ClusterRole{}) == nil &&
+			operator.List(ctx, &corev1.SecretList{}, client.InNamespace(integrationNamespace)) == nil
 	}, 5*time.Second, 100*time.Millisecond, "operator RBAC must become active")
 	return operator
 }

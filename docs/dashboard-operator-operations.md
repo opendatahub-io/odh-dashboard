@@ -122,8 +122,9 @@ webhook. When changing from the enabled overlay to the default overlay, delete
 the old `ValidatingWebhookConfiguration` before applying: `oc apply` does not
 remove it, and a registration without a running server rejects Dashboard
 creates. Parent overlays that change namespace or name prefix must include the
-cert-manager wiring transformer, plus webhook wiring when applicable, so
-certificate SANs and CA injection remain correct.
+cert-manager and `config/secret-rbac/wiring` transformers, plus webhook wiring
+when applicable, so certificate names and Secret binding subjects follow the
+final overlay.
 
 ### Installation paths and runtime rendering
 
@@ -151,6 +152,74 @@ XKS-specific values. The default controller NetworkPolicy allows HTTPS metrics
 from supported monitoring namespaces, health probes on TCP 8081, and the
 webhook port when enabled; set `networkPolicy.enabled=false` only when a
 deployment supplies its own policy.
+
+### Secret RBAC
+
+The Helm chart grants the controller Secret access in the workload namespace
+selected by `applicationsNamespace`, which defaults to the operator namespace.
+The RoleBinding points to the controller ServiceAccount in the operator
+namespace. Module Secret bindings point to ServiceAccounts in the workload
+namespace.
+
+For standalone Helm, set `notebooksNamespace` and `modelRegistryNamespace` to
+match the existing Dashboard CR. Helm upgrades require both values. Set a value
+to an explicit empty string when that target is disabled. Create the target
+namespaces and stage the scoped Role and RoleBinding pairs with
+`helm template RELEASE CHART --namespace RELEASE_NAMESPACE --is-upgrade --show-only templates/operator-secret-rbac.yaml`.
+Pass the same namespace settings and values to this command and to `helm upgrade`.
+The staged manifest carries Helm's release-name and release-namespace annotations
+and its managed-by label, so Helm can adopt the objects during the upgrade.
+Apply and verify the staged grants before running `helm upgrade`. For new
+targets, apply their grants before updating the Dashboard CR.
+
+For standalone Kustomize installs, add the corresponding opt-in component
+under `components` and its wiring under `transformers` in the final overlay.
+For notebooks, use `config/secret-rbac/notebooks` and
+`config/secret-rbac/notebooks/wiring`. Set the
+`dashboard.opendatahub.io/target-namespace` annotation on the Role labeled
+`dashboard.opendatahub.io/secret-rbac-scope=notebooks` to the value of
+`spec.notebooksNamespace`. For model registry, use `model-registry` in those
+paths and the Role label, and set the annotation to
+`spec.modelRegistryNamespace`. Create the target namespaces before applying
+the overlay. When separating the operator and applications namespaces, set
+the manager's `APPLICATIONS_NAMESPACE` to a literal value and remove its
+`valueFrom`. List `config/secret-rbac/applications-wiring` after
+`config/secret-rbac/wiring` so the grants follow the configured namespace.
+
+For platform-managed ODH and RHOAI, the Dashboard module handler must pass
+the configured DSC target namespaces as `notebooksNamespace` and
+`modelRegistryNamespace`, including an explicit empty string for each disabled
+target. Rendering the platform-managed chart fails if either value is missing,
+which prevents an older installer from applying the narrowed ClusterRole. The
+chart owns the applications and target Roles and RoleBindings. The operator
+gets `create`, `get`, and `update` for Secrets in the notebooks target and
+`create`, `delete`, `get`, `list`, and `patch` in the model-registry target.
+
+On upgrades, the platform installer must apply and verify the scoped operator
+grants before applying the chart's narrowed ClusterRole. The grants can be
+rendered separately with `helm template --show-only templates/operator-secret-rbac.yaml`
+using the same release name, namespace, and values as the full chart. Follow
+with the matching chart and operator image. The platform installer tracks
+the rendered grants so it can remove stale grants when the configured targets
+change.
+
+On ODH and RHOAI, the installer also grants permissions to module ServiceAccounts
+for existing workflows that operate in user-selected projects. The XKS chart
+installs the operator's scoped applications grant and omits the module Secret
+ClusterRoles and ClusterRoleBindings because those modules are unavailable on XKS.
+
+- **Notebooks** lists workspace Secret metadata and reads, creates, updates, or
+  deletes workspace Secrets in the selected project after checking the caller's
+  permissions in that namespace. The backend reads the API directly and requires
+  no Secret watch permission.
+- **Gen AI** creates `genai-pgvector-credentials` as the first step of pgvector
+  provisioning for a managed OGX server in the selected project. The provisioner
+  uses the module ServiceAccount after checking the caller's project access, and
+  the project is selected at request time.
+
+If Kubernetes denies target RBAC reconciliation, inspect the Dashboard
+`Ready=False` condition with reason `NamespacedRBACFailed`. Its message names
+the namespace whose grant needs checking.
 
 ## Troubleshooting
 

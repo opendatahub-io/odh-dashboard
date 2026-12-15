@@ -47,6 +47,8 @@ Each directory contains:
 └── cluster-role-binding.yaml
 ```
 
+The Dashboard installer owns the separate Secret ClusterRoles and bindings for notebooks, gen-ai, and AutoRAG. These bindings grant access once the corresponding module ServiceAccount exists.
+
 ## DSC component gating
 
 The Dashboard Module Controller (`dashboard-operator`) gates each module against DSC component availability. Modules with no DSC gate (`gen-ai`, `maas`, `agent-ops`) are deployed whenever the Dashboard CR is in Managed state. Modules with a DSC gate are only deployed when the corresponding component is set to `Managed` in the Dashboard CR `spec.components` map.

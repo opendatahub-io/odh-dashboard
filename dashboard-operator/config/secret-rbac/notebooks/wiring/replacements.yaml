@@ -1,0 +1,20 @@
+apiVersion: builtin
+kind: ReplacementTransformer
+metadata:
+  name: dashboard-notebooks-secret-rbac-wiring
+replacements:
+  - source:
+      kind: Role
+      name: odh-dashboard-operator-notebooks-secret-role
+      fieldPath: metadata.annotations.[dashboard.opendatahub.io/target-namespace]
+    targets:
+      - select:
+          kind: Role
+          labelSelector: dashboard.opendatahub.io/secret-rbac-scope=notebooks
+        fieldPaths:
+          - metadata.namespace
+      - select:
+          kind: RoleBinding
+          labelSelector: dashboard.opendatahub.io/secret-rbac-scope=notebooks
+        fieldPaths:
+          - metadata.namespace
