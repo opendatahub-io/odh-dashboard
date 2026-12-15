@@ -43,17 +43,17 @@ const isNamespaceAccessFailure = (value: unknown): value is NamespaceAccessFailu
   typeof value.message === 'string';
 
 /**
- * Validates the optional `metadata.failedChecks` payload. A missing field means no failures; a
- * present field must be an array of fully-formed failure records, otherwise the response is
- * rejected so the wizard does not silently drop its incomplete-list warning.
+ * Validates the `metadata.failedChecks` payload. Absent metadata means no failures were reported;
+ * when metadata is present, `failedChecks` must be an array of fully-formed failure records.
+ * Rejecting malformed metadata keeps the wizard from silently dropping its incomplete-list warning.
  */
 const parseFailedChecks = (
   metadata: Record<string, unknown> | undefined,
 ): NamespaceAccessFailure[] => {
-  const failedChecks = metadata?.failedChecks;
-  if (failedChecks === undefined) {
+  if (metadata === undefined) {
     return [];
   }
+  const failedChecks = metadata.failedChecks;
   if (!Array.isArray(failedChecks) || !failedChecks.every(isNamespaceAccessFailure)) {
     throw new Error('Invalid response format');
   }

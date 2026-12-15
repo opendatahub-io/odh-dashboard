@@ -1105,6 +1105,7 @@ components:
             type: object
             required:
               - data
+              - metadata
             properties:
               metadata:
                 type: object

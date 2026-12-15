@@ -91,6 +91,7 @@ describe('getNamespacesWithAccess', () => {
   });
 
   it.each<{ name: string; metadata: Record<string, unknown> }>([
+    { name: 'metadata without failedChecks', metadata: {} },
     { name: 'a non-array failedChecks', metadata: { failedChecks: 'timeout' } },
     { name: 'an object failedChecks', metadata: { failedChecks: { message: 'boom' } } },
     { name: 'a null entry', metadata: { failedChecks: [null] } },
