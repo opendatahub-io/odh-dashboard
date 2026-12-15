@@ -61,10 +61,11 @@ export const handleConnectionCreation = async (
     if (createConnectionData.saveConnection && formSecretName) {
       return formSecretName;
     }
-    const candidate = secretName ?? formSecretName;
-    if (!candidate || isGeneratedSecretName(candidate)) {
+    const candidate = secretName ?? createConnectionData.generatedConnectionName ?? formSecretName;
+    if (!candidate) {
       return getGeneratedSecretName();
     }
+    // A generated candidate is a name reserved by the wizard, not an existing Secret name.
     return candidate;
   })();
   const description = createConnectionData.nameDesc?.description ?? '';
@@ -118,12 +119,12 @@ export const handleConnectionCreation = async (
   }
 
   const oldSecretName = selectedConnection?.metadata.name;
-  const newSecretName = actualSecretName;
-  if (oldSecretName && oldSecretName !== newSecretName) {
+  if (oldSecretName) {
     try {
       const existingSecret = await ops.getSecret(project, oldSecretName);
 
-      // Only delete if it was a generated secret
+      // Generated secrets are owned by the wizard flow. Replace an existing generated Secret even
+      // when the reserved name is unchanged; otherwise creating the same name conflicts on edit.
       if (isGeneratedSecretName(existingSecret.metadata.name)) {
         await ops.deleteSecret(project, existingSecret.metadata.name);
       }

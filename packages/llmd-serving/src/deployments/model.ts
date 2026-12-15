@@ -2,6 +2,7 @@ import {
   KnownLabels,
   MetadataAnnotation,
   SupportedModelFormats,
+  isGeneratedSecretName,
   isModelServingCompatible,
   ModelServingCompatibleTypes,
 } from '@odh-dashboard/k8s-core';
@@ -70,6 +71,12 @@ export const applyModelLocation = (
     if (isNewConnection && createConnectionData?.saveConnection) {
       return modelLocationData.connection ?? createConnectionData.nameDesc?.k8sName.value;
     }
+    if (isNewConnection) {
+      if (isGeneratedSecretName(modelLocationData.connection ?? '')) {
+        return modelLocationData.connection;
+      }
+      return createConnectionData?.generatedConnectionName;
+    }
     return undefined;
   })();
 
@@ -77,8 +84,7 @@ export const applyModelLocation = (
     result.metadata.annotations[MetadataAnnotation.ConnectionName] =
       connectionSecretName ?? connectionName;
   } else {
-    // An unsaved, generated connection has no stable name until it is created. Do not leave an
-    // empty annotation behind: it is not a valid location and cannot be resolved by the form.
+    // A missing annotation means the YAML explicitly requested a connectionless deployment.
     delete result.metadata.annotations[MetadataAnnotation.ConnectionName];
   }
 

@@ -1,4 +1,8 @@
-import { isModelServingCompatible, ModelServingCompatibleTypes } from '@odh-dashboard/k8s-core';
+import {
+  isGeneratedSecretName,
+  isModelServingCompatible,
+  ModelServingCompatibleTypes,
+} from '@odh-dashboard/k8s-core';
 import type { ModelLocationState } from '../../extension-points';
 import type { CreateConnectionData } from '../components/deploymentWizard/fields/CreateConnectionInputFields';
 import {
@@ -95,6 +99,24 @@ const isSavedNewConnection = (extracted: ModelLocationData, state: ModelLocation
   return connectionName === extracted.connection;
 };
 
+const isUnsavedGeneratedConnection = (
+  extracted: ModelLocationData,
+  state: ModelLocationState,
+): boolean => {
+  if (
+    state.form.type !== ModelLocationType.NEW ||
+    extracted.type !== ModelLocationType.EXISTING ||
+    state.createConnectionData?.saveConnection !== false ||
+    !isGeneratedSecretName(extracted.connection ?? '')
+  ) {
+    return false;
+  }
+  const reservedName = isGeneratedSecretName(state.form.connection ?? '')
+    ? state.form.connection
+    : state.createConnectionData.generatedConnectionName;
+  return reservedName === extracted.connection;
+};
+
 const isCompatible = (extracted: ModelLocationData, state: ModelLocationState): boolean => {
   // NIM locations are extension-managed and are not fully represented by the model resource.
   if (getFamily(state.form) === 'nim') {
@@ -105,7 +127,7 @@ const isCompatible = (extracted: ModelLocationData, state: ModelLocationState): 
   if (getFamily(extracted) === 'new-draft') {
     return state.entryIdentity === 'new-draft';
   }
-  if (isSavedNewConnection(extracted, state)) {
+  if (isSavedNewConnection(extracted, state) || isUnsavedGeneratedConnection(extracted, state)) {
     return true;
   }
   return getIdentity(extracted) === getIdentity(state.form);

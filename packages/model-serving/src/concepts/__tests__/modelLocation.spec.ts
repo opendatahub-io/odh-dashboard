@@ -160,6 +160,34 @@ describe('mergeModelLocationData', () => {
     });
   });
 
+  it('should preserve an unsaved generated connection represented by the model annotation', () => {
+    const form: ModelLocationData = {
+      ...newS3Form,
+      connection: 'typed-connection',
+    };
+    const state = buildModelLocationState(form, {
+      saveConnection: false,
+      generatedConnectionName: 'secret-abc123',
+      nameDesc: undefined,
+    });
+
+    const result = mergeModelLocationData(
+      {
+        type: ModelLocationType.EXISTING,
+        connection: 'secret-abc123',
+        fieldValues: {},
+        additionalFields: { modelPath: 'yaml/path' },
+      },
+      state,
+    );
+
+    expect(result?.type).toBe(ModelLocationType.NEW);
+    expect(result?.connectionTypeObject).toBe(s3Type);
+    expect(result?.connection).toBe('typed-connection');
+    expect(result?.fieldValues).toStrictEqual({ AWS_S3_BUCKET: 'form-bucket' });
+    expect(result?.additionalFields.modelPath).toBe('yaml/path');
+  });
+
   it('should preserve a saved new connection represented by the model connection annotation', () => {
     const state = buildModelLocationState(newS3Form, createConnectionData(true));
 

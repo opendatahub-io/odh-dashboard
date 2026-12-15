@@ -259,11 +259,17 @@ const expectYamlResource = (
 const YAML_EDIT_MARKER = 'location-yaml-round-trip-123';
 
 /** Makes an unrelated YAML edit, then returns to the form so every field re-initializes. */
-const roundTripThroughYaml = (wizard: WizardWithYaml) => {
+const roundTripThroughYaml = (
+  wizard: WizardWithYaml,
+  inspectOriginalResource?: (resource: WizardYamlResource) => void,
+) => {
   wizard.yaml.findYAMLViewerToggle('YAML').click();
   editYamlResource(
     wizard,
-    (resource) => withAnnotations(resource, { 'openshift.io/display-name': YAML_EDIT_MARKER }),
+    (resource) => {
+      inspectOriginalResource?.(resource);
+      return withAnnotations(resource, { 'openshift.io/display-name': YAML_EDIT_MARKER });
+    },
     YAML_EDIT_MARKER,
   );
   wizard.yaml.findYAMLViewerToggle('Form').click();
@@ -1099,6 +1105,174 @@ describe('Model location YAML round trips', () => {
     });
   });
 
+  it('keeps an existing hidden generated S3 connection through a YAML edit', () => {
+    initModelLocationYamlIntercepts('existing-hidden-s3-model');
+    const hiddenSecret = makeS3Secret('secret-abc123', 'Hidden S3 Secret');
+    hiddenSecret.metadata.ownerReferences = [
+      {
+        apiVersion: 'serving.kserve.io/v1alpha2',
+        kind: 'LLMInferenceService',
+        name: 'existing-hidden-s3-model',
+        uid: 'existing-hidden-s3-uid',
+      },
+    ];
+    const model = mockLLMInferenceServiceK8sResource({
+      name: 'existing-hidden-s3-model',
+      displayName: 'Existing Hidden S3 Model',
+      modelUri: '',
+      secretName: 'secret-abc123',
+      additionalAnnotations: { 'opendatahub.io/connection-path': 'hidden-s3/path' },
+    });
+
+    cy.interceptK8sList(
+      { model: SecretModel, ns: 'test-project' },
+      mockK8sResourceList([hiddenSecret]),
+    );
+    cy.interceptK8sList(
+      { model: LLMInferenceServiceModel, ns: 'test-project' },
+      mockK8sResourceList([model]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Existing Hidden S3 Model').findKebabAction('Edit').click();
+
+    modelServingWizardEdit
+      .findModelLocationSelect()
+      .should('contain.text', ModelLocationSelectOption.S3);
+    modelServingWizardEdit.findLocationAccessKeyInput().should('have.value', 'test-key');
+    modelServingWizardEdit.findLocationSecretKeyInput().should('have.value', 'test-secret');
+    modelServingWizardEdit.findSaveConnectionCheckbox().should('not.be.checked');
+    modelServingWizardEdit.findLocationPathInput().should('have.value', 'hidden-s3/path');
+
+    roundTripThroughYaml(modelServingWizardEdit, (resource) => {
+      expect(resource.metadata.annotations).to.containSubset({
+        'opendatahub.io/connections': 'secret-abc123',
+      });
+    });
+
+    modelServingWizardEdit
+      .findModelLocationSelect()
+      .should('contain.text', ModelLocationSelectOption.S3);
+    modelServingWizardEdit.findLocationAccessKeyInput().should('have.value', 'test-key');
+    modelServingWizardEdit.findLocationSecretKeyInput().should('have.value', 'test-secret');
+    modelServingWizardEdit.findSaveConnectionCheckbox().should('not.be.checked');
+    modelServingWizardEdit.findLocationPathInput().should('have.value', 'hidden-s3/path');
+  });
+
+  it('keeps an existing hidden generated URI connection through a YAML edit', () => {
+    initModelLocationYamlIntercepts('existing-hidden-uri-model');
+    const hiddenSecret = makeURISecret('secret-abc123', 'Hidden URI Secret');
+    hiddenSecret.metadata.ownerReferences = [
+      {
+        apiVersion: 'serving.kserve.io/v1alpha2',
+        kind: 'LLMInferenceService',
+        name: 'existing-hidden-uri-model',
+        uid: 'existing-hidden-uri-uid',
+      },
+    ];
+    const model = mockLLMInferenceServiceK8sResource({
+      name: 'existing-hidden-uri-model',
+      displayName: 'Existing Hidden URI Model',
+      modelUri: '',
+      secretName: 'secret-abc123',
+    });
+
+    cy.interceptK8sList(
+      { model: SecretModel, ns: 'test-project' },
+      mockK8sResourceList([hiddenSecret]),
+    );
+    cy.interceptK8sList(
+      { model: LLMInferenceServiceModel, ns: 'test-project' },
+      mockK8sResourceList([model]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Existing Hidden URI Model').findKebabAction('Edit').click();
+
+    modelServingWizardEdit
+      .findModelLocationSelect()
+      .should('contain.text', ModelLocationSelectOption.URI);
+    modelServingWizardEdit.findSaveConnectionCheckbox().should('not.be.checked');
+    modelServingWizardEdit
+      .findUrilocationInput()
+      .should('have.value', 'https://test.io/organization/test-model:latest');
+
+    roundTripThroughYaml(modelServingWizardEdit, (resource) => {
+      expect(resource.metadata.annotations).to.containSubset({
+        'opendatahub.io/connections': 'secret-abc123',
+      });
+    });
+
+    modelServingWizardEdit
+      .findModelLocationSelect()
+      .should('contain.text', ModelLocationSelectOption.URI);
+    modelServingWizardEdit.findSaveConnectionCheckbox().should('not.be.checked');
+    modelServingWizardEdit
+      .findUrilocationInput()
+      .should('have.value', 'https://test.io/organization/test-model:latest');
+  });
+
+  it('keeps an existing hidden generated OCI connection through a YAML edit', () => {
+    initModelLocationYamlIntercepts('existing-hidden-oci-model');
+    const hiddenSecret = makeOCISecret('secret-abc123', 'Hidden OCI Secret');
+    hiddenSecret.metadata.ownerReferences = [
+      {
+        apiVersion: 'serving.kserve.io/v1alpha2',
+        kind: 'LLMInferenceService',
+        name: 'existing-hidden-oci-model',
+        uid: 'existing-hidden-oci-uid',
+      },
+    ];
+    const model = mockLLMInferenceServiceK8sResource({
+      name: 'existing-hidden-oci-model',
+      displayName: 'Existing Hidden OCI Model',
+      modelUri: 'oci://test.io/organization/existing-oci-model:latest',
+      secretName: 'secret-abc123',
+    });
+
+    cy.interceptK8sList(
+      { model: SecretModel, ns: 'test-project' },
+      mockK8sResourceList([hiddenSecret]),
+    );
+    cy.interceptK8sList(
+      { model: LLMInferenceServiceModel, ns: 'test-project' },
+      mockK8sResourceList([model]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Existing Hidden OCI Model').findKebabAction('Edit').click();
+
+    modelServingWizardEdit
+      .findModelLocationSelect()
+      .should('contain.text', ModelLocationSelectOption.OCI);
+    modelServingWizardEdit.findSaveConnectionCheckbox().should('not.be.checked');
+    modelServingWizardEdit
+      .findDockerConfigJsonTextInput()
+      .should('contain.text', '{"auths": {"test.io": {"auth": "blahblahblah"}}}');
+    modelServingWizardEdit.findBaseURL().should('contain.value', 'test.io/organization');
+    modelServingWizardEdit
+      .findOCIModelURI()
+      .should('contain.value', 'test.io/organization/existing-oci-model:latest');
+
+    roundTripThroughYaml(modelServingWizardEdit, (resource) => {
+      expect(resource.metadata.annotations).to.containSubset({
+        'opendatahub.io/connections': 'secret-abc123',
+      });
+    });
+
+    modelServingWizardEdit
+      .findModelLocationSelect()
+      .should('contain.text', ModelLocationSelectOption.OCI);
+    modelServingWizardEdit.findSaveConnectionCheckbox().should('not.be.checked');
+    modelServingWizardEdit
+      .findDockerConfigJsonTextInput()
+      .should('contain.text', '{"auths": {"test.io": {"auth": "blahblahblah"}}}');
+    modelServingWizardEdit.findBaseURL().should('contain.value', 'test.io/organization');
+    modelServingWizardEdit
+      .findOCIModelURI()
+      .should('contain.value', 'test.io/organization/existing-oci-model:latest');
+  });
+
   it('keeps saved and unsaved new S3 connections through YAML edits and deploys the unsaved Secret', () => {
     initModelLocationYamlIntercepts('unsaved-s3-model');
 
@@ -1143,7 +1317,11 @@ describe('Model location YAML round trips', () => {
     modelServingWizard.findSaveConnectionCheckbox().should('not.be.checked');
     setupDeploymentStep('unsaved-s3-model');
 
-    roundTripThroughYaml(modelServingWizard);
+    let reservedSecretName = '';
+    roundTripThroughYaml(modelServingWizard, (resource) => {
+      reservedSecretName = resource.metadata.annotations?.['opendatahub.io/connections'] ?? '';
+      expect(reservedSecretName).to.satisfy(isGeneratedSecretName);
+    });
     goToModelSourceStep(modelServingWizard);
 
     modelServingWizard
@@ -1178,7 +1356,7 @@ describe('Model location YAML round trips', () => {
           expect(dryRunSecret.request.url).to.include('?dryRun=All');
           expect(actualSecret.request.url).not.to.include('?dryRun=All');
           const generatedSecretName = actualSecret.request.body.metadata.name;
-          expect(generatedSecretName).to.satisfy(isGeneratedSecretName);
+          expect(generatedSecretName).to.equal(reservedSecretName);
           expect(actualSecret.request.body.metadata.annotations).to.containSubset({
             'opendatahub.io/connection-hidden': 'true',
           });
@@ -1223,7 +1401,11 @@ describe('Model location YAML round trips', () => {
     modelServingWizard.findSaveConnectionCheckbox().should('not.be.checked');
     setupDeploymentStep('unsaved-uri-model');
 
-    roundTripThroughYaml(modelServingWizard);
+    roundTripThroughYaml(modelServingWizard, (resource) => {
+      expect(resource.metadata.annotations?.['opendatahub.io/connections']).to.satisfy(
+        isGeneratedSecretName,
+      );
+    });
     goToModelSourceStep(modelServingWizard);
 
     modelServingWizard
@@ -1276,7 +1458,11 @@ describe('Model location YAML round trips', () => {
     modelServingWizard.findSaveConnectionCheckbox().should('not.be.checked');
     setupDeploymentStep('unsaved-oci-model');
 
-    roundTripThroughYaml(modelServingWizard);
+    roundTripThroughYaml(modelServingWizard, (resource) => {
+      expect(resource.metadata.annotations?.['opendatahub.io/connections']).to.satisfy(
+        isGeneratedSecretName,
+      );
+    });
     goToModelSourceStep(modelServingWizard);
 
     modelServingWizard
