@@ -26,11 +26,11 @@ import (
 func TestManagerCacheOptions(t *testing.T) {
 	const applicationsNamespace = "applications"
 	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{
-		gatewayv1.SchemeGroupVersion,
+		schema.GroupVersion(gatewayv1.GroupVersion),
 		routev1.SchemeGroupVersion,
 		consoleLinkGVK.GroupVersion(),
 	})
-	mapper.Add(gatewayv1.SchemeGroupVersion.WithKind("HTTPRoute"), meta.RESTScopeNamespace)
+	mapper.Add(schema.GroupVersion(gatewayv1.GroupVersion).WithKind("HTTPRoute"), meta.RESTScopeNamespace)
 	mapper.Add(routev1.SchemeGroupVersion.WithKind("Route"), meta.RESTScopeNamespace)
 	mapper.Add(consoleLinkGVK, meta.RESTScopeRoot)
 	options, err := ManagerCacheOptions(applicationsNamespace, mapper)

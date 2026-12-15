@@ -20,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -1916,9 +1917,9 @@ func TestReconcile_Removed_WithoutHTTPRouteRESTMapping(t *testing.T) {
 			List: func(ctx context.Context, delegate client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
 				gvk := list.GetObjectKind().GroupVersionKind()
 				switch gvk {
-				case gatewayv1.SchemeGroupVersion.WithKind("HTTPRouteList"):
+				case schema.GroupVersion(gatewayv1.GroupVersion).WithKind("HTTPRouteList"):
 					httpRouteListAttempts++
-					return &meta.NoKindMatchError{GroupKind: gatewayv1.SchemeGroupVersion.WithKind("HTTPRoute").GroupKind()}
+					return &meta.NoKindMatchError{GroupKind: schema.GroupVersion(gatewayv1.GroupVersion).WithKind("HTTPRoute").GroupKind()}
 				case ctrlpkg.ConsoleLinkListGVK:
 					consoleLinkListAttempts++
 					return &meta.NoKindMatchError{GroupKind: ctrlpkg.ConsoleLinkGVK.GroupKind()}
@@ -1930,7 +1931,7 @@ func TestReconcile_Removed_WithoutHTTPRouteRESTMapping(t *testing.T) {
 	cached := interceptor.NewClient(direct, interceptor.Funcs{
 		List: func(ctx context.Context, delegate client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
 			gvk := list.GetObjectKind().GroupVersionKind()
-			if gvk == gatewayv1.SchemeGroupVersion.WithKind("HTTPRouteList") || gvk == ctrlpkg.ConsoleLinkListGVK {
+			if gvk == schema.GroupVersion(gatewayv1.GroupVersion).WithKind("HTTPRouteList") || gvk == ctrlpkg.ConsoleLinkListGVK {
 				return &ctrlcache.ErrResourceNotCached{GVK: gvk}
 			}
 			return delegate.List(ctx, list, opts...)

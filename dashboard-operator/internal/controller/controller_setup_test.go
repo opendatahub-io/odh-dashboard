@@ -120,7 +120,7 @@ func TestAPIResourceAvailable(t *testing.T) {
 }
 
 func TestOptionalOwnedResources(t *testing.T) {
-	httpRouteGVK := gatewayv1.SchemeGroupVersion.WithKind("HTTPRoute")
+	httpRouteGVK := schema.GroupVersion(gatewayv1.GroupVersion).WithKind("HTTPRoute")
 	routeGVK := routev1.SchemeGroupVersion.WithKind("Route")
 	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{
 		httpRouteGVK.GroupVersion(),
