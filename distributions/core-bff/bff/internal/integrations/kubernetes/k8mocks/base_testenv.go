@@ -240,6 +240,10 @@ func setupMock(ctx context.Context, mockK8sClient k8sclient.Interface, dynClient
 		}
 	}
 
+	if err := createBrandTestData(ctx, mockK8sClient); err != nil {
+		return fmt.Errorf("failed to create brand test data: %w", err)
+	}
+
 	if err := createGatewayTestData(ctx, dynClient); err != nil {
 		return fmt.Errorf("failed to create Gateway test data: %w", err)
 	}

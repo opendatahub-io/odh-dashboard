@@ -937,6 +937,103 @@ paths:
           $ref: '#/components/responses/K8sTimeout'
 
   # =============================================================================
+  # BRANDING ENDPOINTS
+  # =============================================================================
+
+  /api/v1/branding/config:
+    summary: The brand this core-bff serves
+    description: >-
+      The route exists only when core-bff runs with --branding-ui (dashboard or portal), which
+      also picks the fields returned; without the flag it answers 404. The request names no
+      brand: core-bff decides which brand to serve. The dashboard and portal pages do not call
+      it; it shows people and tests which brand version this core-bff serves and the state of
+      its last read.
+    get:
+      tags:
+        - Branding
+      operationId: getBrandConfig
+      summary: Get the brand this core-bff serves
+      description: >-
+        Any signed-in user may call it. It takes no parameter; a query string is ignored. The
+        response is never cached (no-store, no ETag). page is omitted when this core-bff serves
+        the default look.
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandConfigResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /branding/{file}:
+    summary: A file of the brand this core-bff serves
+    description: >-
+      Public: core-bff does no token check on this path. It always exists; without
+      --branding-ui every request is 404, whatever the method. The browser reaches it at
+      /branding/<file> on the dashboard and /maas-portal/branding/<file> on the portal.
+    get:
+      tags:
+        - Branding
+      operationId: getBrandFile
+      summary: Get a brand file
+      description: >-
+        The file is cached as immutable only when v equals the hash of the file served;
+        otherwise the response is no-store. For a name a brand file can have, a v this core-bff
+        does not serve starts one shared read of at most 1 s before it answers.
+      security: []
+      parameters:
+        - name: file
+          in: path
+          required: true
+          description: The file name, logo-light, logo-dark or favicon plus the stored extension.
+          schema:
+            type: string
+            example: logo-light.png
+        - name: v
+          in: query
+          required: false
+          description: The first 16 hex characters of the file's SHA-256, as written in the page.
+          schema:
+            type: string
+            example: 3a6eb0790f39ac87
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandFileResponse'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+    head:
+      tags:
+        - Branding
+      operationId: headBrandFile
+      summary: Get the headers of a brand file
+      description: The same headers as GET, without a body.
+      security: []
+      parameters:
+        - name: file
+          in: path
+          required: true
+          description: The file name, logo-light, logo-dark or favicon plus the stored extension.
+          schema:
+            type: string
+            example: logo-light.png
+        - name: v
+          in: query
+          required: false
+          description: The first 16 hex characters of the file's SHA-256, as written in the page.
+          schema:
+            type: string
+            example: 3a6eb0790f39ac87
+      responses:
+        '200':
+          description: The headers of the brand file, without a body.
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+
+  # =============================================================================
   # CONNECTION TYPE ENDPOINTS
   # =============================================================================
 
@@ -1803,6 +1900,66 @@ components:
         Endpoints marked with security: [] do not require authentication.
 
   schemas:
+    BrandingStatus:
+      type: object
+      description: >-
+        Whether this core-bff serves the stored brand, from its own reads of the ConfigMap.
+        None: no brand is stored, so the UI shows its default look. Live: this core-bff serves
+        the stored version. Loading: it has not read the stored version yet, or its last read
+        failed. Invalid: it refused the stored version (message says why) and keeps the brand
+        it served before, or the default look when it served none.
+      required: [state, message]
+      properties:
+        state:
+          type: string
+          enum: [None, Live, Loading, Invalid]
+          example: Live
+        message:
+          type: string
+          description: Why the stored brand was refused when state is Invalid; otherwise empty.
+          example: ''
+
+    BrandConfig:
+      type: object
+      description: The brand this core-bff serves now, as GET /api/v1/branding/config returns it.
+      required: [version, status]
+      properties:
+        version:
+          type: string
+          description: >-
+            resourceVersion of the ConfigMap the served brand came from. For an empty ConfigMap
+            it is that ConfigMap's resourceVersion. It is empty when the ConfigMap is missing, when
+            no read has worked yet, and when every stored version this core-bff read was refused.
+          example: '123456'
+        status:
+          $ref: '#/components/schemas/BrandingStatus'
+        page:
+          $ref: '#/components/schemas/BrandPage'
+
+    BrandPage:
+      type: object
+      description: >-
+        The brand values for this UI's page. File URLs name the file, not the brand, and carry
+        the first 16 hex characters of the file's SHA-256 as ?v=.
+      required: [appName]
+      properties:
+        appName:
+          type: string
+          example: Acme AI Cloud
+        aboutText:
+          type: string
+          description: Plain text for the About dialog; only the dashboard has one.
+          example: Acme AI Cloud is the AI platform for Acme.
+        logoLight:
+          type: string
+          example: /branding/logo-light.png?v=3a6eb0790f39ac87
+        logoDark:
+          type: string
+          example: /branding/logo-dark.png?v=9c1185a5c5e9fc54
+        favicon:
+          type: string
+          example: /branding/favicon.png?v=2c26b46b68ffc68f
+
     HealthCheckResponse:
       type: object
       required:
@@ -2307,6 +2464,61 @@ components:
         example: 'Authorization, X-Forwarded-Access-Token, Cookie'
 
   responses:
+    BrandConfigResponse:
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        Cache-Control:
+          description: Always no-store.
+          schema:
+            type: string
+            example: no-cache, no-store, private, max-age=0, must-revalidate
+      description: The brand this core-bff serves and the state of its last read.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BrandConfig'
+          example:
+            version: '123456'
+            status:
+              state: Live
+              message: ''
+            page:
+              appName: Acme AI Cloud
+              aboutText: Acme AI Cloud is the AI platform for Acme.
+              logoLight: /branding/logo-light.png?v=3a6eb0790f39ac87
+              logoDark: /branding/logo-light.png?v=3a6eb0790f39ac87
+              favicon: /branding/favicon.png?v=2c26b46b68ffc68f
+
+    BrandFileResponse:
+      headers:
+        Cache-Control:
+          description: public, max-age=31536000, immutable when v equals the file's hash; otherwise no-store.
+          schema:
+            type: string
+        Content-Security-Policy:
+          schema:
+            type: string
+            example: "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        Cross-Origin-Resource-Policy:
+          schema:
+            type: string
+            example: same-origin
+        X-Content-Type-Options:
+          schema:
+            type: string
+            example: nosniff
+      description: The bytes of the brand file.
+      content:
+        image/png:
+          schema:
+            type: string
+            format: binary
+        image/x-icon:
+          schema:
+            type: string
+            format: binary
+
     HealthCheckResponse:
       headers:
         X-Request-ID:

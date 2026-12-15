@@ -35,7 +35,7 @@ func isolateEnv(t *testing.T) {
 		"ALLOWED_ORIGINS", "BUNDLE_PATHS", "AUTH_METHOD", "AUTH_TOKEN_HEADER", "AUTH_TOKEN_PREFIX", "AUTH_TOKEN_HEADERS",
 		"INSECURE_SKIP_VERIFY", "ODH_PLATFORM_TYPE", "ADMISSION_MODE", "NAMESPACE", "POD_NAMESPACE", "OC_PROJECT",
 		"OPERATOR_NAMESPACE", "WORKBENCH_NAMESPACE", "DASHBOARD_CONFIG_NAME", "ENABLED_APPS_CM",
-		"MF_REMOTES_CONFIG", "DEV_USER", "DEV_GROUPS", "MODEL_SERVING_HOST",
+		"MF_REMOTES_CONFIG", "DEV_USER", "DEV_GROUPS", "MODEL_SERVING_HOST", "BRANDING_UI",
 		"PROMETHEUS_HOST", "PROMETHEUS_NAMESPACE", "PROMETHEUS_INSTANCE", "PROMETHEUS_PORT",
 	} {
 		t.Setenv(name, "")
@@ -756,4 +756,25 @@ func TestParseStartupConfig_DevModeClientPortIsStrict(t *testing.T) {
 	sc, err = parse(t)
 	require.NoError(t, err)
 	assert.Equal(t, 8080, sc.Env.DevModeClientPort)
+}
+
+// The UI whose brand core-bff serves comes from the --branding-ui flag or BRANDING_UI; the flag
+// wins, and the default is no branding.
+func TestParseStartupConfig_Branding(t *testing.T) {
+	isolateEnv(t)
+	sc, err := parse(t)
+	require.NoError(t, err)
+	assert.Empty(t, sc.Env.BrandingUI, "no branding by default")
+
+	isolateEnv(t)
+	t.Setenv("BRANDING_UI", "portal")
+	sc, err = parse(t)
+	require.NoError(t, err)
+	assert.Equal(t, "portal", sc.Env.BrandingUI)
+
+	isolateEnv(t)
+	t.Setenv("BRANDING_UI", "portal")
+	sc, err = parse(t, "--branding-ui=dashboard")
+	require.NoError(t, err)
+	assert.Equal(t, "dashboard", sc.Env.BrandingUI, "the flag wins over the environment")
 }
