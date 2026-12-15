@@ -334,9 +334,9 @@ describe('resourceUtils', () => {
       status: { install: { bundle: { name } } },
     });
 
-    /** fetchSubscriptions is private; capture it as a ResourceWatcher getter without timers. */
-    const getFetchSubscriptions = () => {
-      const getters: ((fastify: KubeFastifyInstance) => Promise<SubscriptionStatusData[]>)[] = [];
+    /** The fetchers are private; capture them as ResourceWatcher getters without timers. */
+    const getWatcherGetter = <T>(name: string) => {
+      const getters: ((fastify: KubeFastifyInstance) => Promise<T[]>)[] = [];
       const watcherSpy = jest
         .spyOn(ResourceWatcher.prototype, 'startWatching')
         .mockImplementation(function captureGetter(this: { getter: never }) {
@@ -347,12 +347,14 @@ describe('resourceUtils', () => {
       } finally {
         watcherSpy.mockRestore();
       }
-      const fetchSubscriptions = getters.find((getter) => getter.name === 'fetchSubscriptions');
-      if (!fetchSubscriptions) {
-        throw new Error('fetchSubscriptions getter was not registered');
+      const getter = getters.find((g) => g.name === name);
+      if (!getter) {
+        throw new Error(`${name} getter was not registered`);
       }
-      return fetchSubscriptions;
+      return getter;
     };
+    const getFetchSubscriptions = () =>
+      getWatcherGetter<SubscriptionStatusData>('fetchSubscriptions');
 
     beforeEach(() => {
       jest.clearAllMocks();
@@ -421,23 +423,62 @@ describe('resourceUtils', () => {
       expect(listClusterCustomObject).toHaveBeenNthCalledWith(2, ...clusterArgs('v1-page-2'));
     });
 
-    it('should pass the page limit in the limit slot when listing OdhApplications', async () => {
-      listNamespacedCustomObject.mockResolvedValue({ body: { items: [], metadata: {} } });
+    /**
+     * These fetchers read the next-page token from `metadata._continue`; the mocked pages mirror
+     * that so the second request carries the token from the first.
+     */
+    it.each([
+      {
+        kind: 'OdhApplications',
+        group: 'dashboard.opendatahub.io',
+        plural: 'odhapplications',
+        fetch: () => fetchApplications(mockFastify),
+      },
+      {
+        kind: 'OdhQuickStarts',
+        group: 'console.openshift.io',
+        plural: 'odhquickstarts',
+        fetch: () => getWatcherGetter('fetchQuickStarts')(mockFastify),
+      },
+      {
+        kind: 'OdhDocuments',
+        group: 'dashboard.opendatahub.io',
+        plural: 'odhdocuments',
+        fetch: () => getWatcherGetter('fetchDocs')(mockFastify),
+      },
+    ])(
+      'should pass the continue token and limit in their slots across two pages when listing $kind',
+      async ({ group, plural, fetch }) => {
+        const nextToken = `${plural}-page-2`;
+        // Only the first request for this plural returns a next page, so a misplaced token fails
+        // the argument assertion below instead of looping forever.
+        let pagesServed = 0;
+        listNamespacedCustomObject.mockImplementation((...args: unknown[]) => {
+          const isFirstPage = args[3] === plural && pagesServed++ === 0;
+          return Promise.resolve({
+            body: isFirstPage
+              ? { items: [], metadata: { _continue: nextToken, remainingItemCount: 1 } }
+              : { items: [], metadata: {} },
+          });
+        });
 
-      await expect(fetchApplications(mockFastify)).resolves.toEqual([]);
+        await expect(fetch()).resolves.toEqual([]);
 
-      expect(listNamespacedCustomObject).toHaveBeenCalledWith(
-        'dashboard.opendatahub.io',
-        'v1',
-        'opendatahub',
-        'odhapplications',
-        undefined, // pretty
-        undefined, // allowWatchBookmarks
-        undefined, // _continue
-        undefined, // fieldSelector
-        undefined, // labelSelector
-        250, // limit
-      );
-    });
+        const pageArgs = (token: string | undefined) => [
+          group,
+          'v1',
+          'opendatahub',
+          plural,
+          undefined, // pretty
+          undefined, // allowWatchBookmarks
+          token, // _continue
+          undefined, // fieldSelector
+          undefined, // labelSelector
+          250, // limit
+        ];
+        const calls = listNamespacedCustomObject.mock.calls.filter((call) => call[3] === plural);
+        expect(calls).toEqual([pageArgs(undefined), pageArgs(nextToken)]);
+      },
+    );
   });
 });
