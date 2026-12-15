@@ -78,7 +78,7 @@ describe('Pipeline run forms with the unified project selector', () => {
   });
 
   it('keeps Select disabled for the active project and only notifies on a real change', () => {
-    pipelineRunsGlobal.visit(projectName, 'active', ['unifiedProjectSelector=true']);
+    pipelineRunsGlobal.visit(projectName, 'active');
 
     pipelineRunsGlobal.findWorkingProjectSelector().click();
     pipelineRunsGlobal.findWorkingProjectSubmitButton().should('be.disabled');

@@ -1,15 +1,10 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import GuardrailsProjectLoader from '~/odh/GuardrailsProjectLoader';
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   WorkingProjectStatusValue: {
     Loading: 'loading',
@@ -45,9 +40,6 @@ const routeOptions = () => jest.mocked(useWorkingProjectRouteSync).mock.calls.at
 describe('GuardrailsProjectLoader', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
     jest.mocked(useWorkingProject).mockReturnValue({
       activeProject: { name: 'project-a' },
       projects: [{ name: 'project-a' }, { name: 'project-b' }],
@@ -55,15 +47,6 @@ describe('GuardrailsProjectLoader', () => {
       registerProjectRouteSync: jest.fn(),
       status: 'listed',
     } as ReturnType<typeof useWorkingProject>);
-  });
-
-  it('should keep legacy behavior when UPS is disabled', () => {
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-    renderLoader('/ai-safety/guardrails');
-    expect(screen.getByTestId('project').textContent).toBe('Content');
-    expect(useWorkingProject).not.toHaveBeenCalled();
   });
 
   it('should use the masthead project without a namespace query', () => {
