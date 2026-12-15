@@ -135,7 +135,7 @@ describe('ProjectDetails', () => {
   });
 
   describe('Working project mismatch', () => {
-    it('should show a banner for a different working project and switch to the viewed project', () => {
+    it('should show a banner and navigate to the current working project', () => {
       const selectProject = jest.fn();
       const info = jest.fn();
       mockUseNotification.mockReturnValue({
