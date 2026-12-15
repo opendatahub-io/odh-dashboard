@@ -57,7 +57,7 @@ const ModelDeploymentNotificationAction: React.FC<{
   const location = useLocation();
   const action = params.get(MODEL_NOTIFICATION_ACTION_PARAM);
   const uid = params.get(MODEL_NOTIFICATION_UID_PARAM);
-  if (!uid || action !== 'redeploy') return null;
+  if (!uid || (action !== null && action !== 'redeploy')) return null;
 
   const deployment = deployments?.find(({ model }) => model.metadata.uid === uid);
   if (!deployment && (!loaded || hasErrors)) return null;
@@ -84,7 +84,9 @@ const ModelDeploymentNotificationAction: React.FC<{
       </Flex>
     );
   }
-  return <RedeployFromNotification key={location.key} deployment={deployment} />;
+  return action === 'redeploy' ? (
+    <RedeployFromNotification key={location.key} deployment={deployment} />
+  ) : null;
 };
 
 export default ModelDeploymentNotificationAction;

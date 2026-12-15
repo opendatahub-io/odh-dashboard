@@ -120,7 +120,9 @@ const GlobalModelsPage: React.FC = () => {
     if (hasDeploymentSubTabs) {
       const legacyNamespace = getLegacyNamespaceFromPath(location.pathname);
       if (legacyNamespace) {
-        navigate(deploymentsInternalPath(legacyNamespace), { replace: true });
+        navigate(`${deploymentsInternalPath(legacyNamespace)}${location.search}`, {
+          replace: true,
+        });
         return;
       }
 
@@ -144,7 +146,7 @@ const GlobalModelsPage: React.FC = () => {
     if (subTabExternalMatch) {
       navigate(deploymentsLegacyPath(subTabExternalMatch[1]), { replace: true });
     }
-  }, [hasDeploymentSubTabs, location.pathname, namespace, navigate]);
+  }, [hasDeploymentSubTabs, location.pathname, location.search, namespace, navigate]);
 
   const onSelect = React.useCallback(
     (tabKey: string, options?: { replace?: boolean }) => {

@@ -20,11 +20,13 @@ const model = (): Deployment => ({
   status: { state: ModelDeploymentState.PENDING, message: 'Waiting for quota' },
 });
 
-const wrapperFor = (uid = ''): React.FC<React.PropsWithChildren> => {
+const wrapperFor = (uid = '', redeploy = true): React.FC<React.PropsWithChildren> => {
   const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
     <MemoryRouter
       initialEntries={[
-        `/projects/project?section=model-server&modelAction=redeploy&modelUID=${uid}`,
+        redeploy
+          ? `/projects/project?section=model-server&modelAction=redeploy&modelUID=${uid}`
+          : `/ai-hub/models/deployments/project?modelUID=${uid}`,
       ]}
     >
       {children}
@@ -60,6 +62,24 @@ describe('ModelDeploymentNotificationAction', () => {
     );
     expect(navigateToWizard).toHaveBeenCalledTimes(1);
     expect(navigateToWizard).toHaveBeenCalledWith('project');
+  });
+
+  it('should show a warning for View details only after the deployment is confirmed missing', () => {
+    const deployment = model();
+    const { rerender } = render(<ModelDeploymentNotificationAction loaded={false} />, {
+      wrapper: wrapperFor(deployment.model.metadata.uid, false),
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    rerender(<ModelDeploymentNotificationAction loaded hasErrors />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    rerender(<ModelDeploymentNotificationAction loaded deployments={[deployment]} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(navigateToWizard).not.toHaveBeenCalled();
+    rerender(<ModelDeploymentNotificationAction loaded deployments={[]} />);
+    expect(screen.getByText('Model deployment not found')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Close Warning alert/ }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('location')).toBeEmptyDOMElement();
   });
 
   it('should not open a recreated deployment from an old notification', () => {

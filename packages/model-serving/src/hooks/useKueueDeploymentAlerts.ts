@@ -58,8 +58,7 @@ const releaseModelEvents = (modelKey: string, baselinedEvents: Set<string>): voi
 };
 
 export const getModelDeploymentNotificationRoute = (namespace: string, uid: string): string =>
-  `/projects/${namespace}?${new URLSearchParams({
-    section: 'model-server',
+  `/ai-hub/models/deployments/${namespace}?${new URLSearchParams({
     [MODEL_NOTIFICATION_ACTION_PARAM]: 'redeploy',
     [MODEL_NOTIFICATION_UID_PARAM]: uid,
   }).toString()}`;
@@ -119,7 +118,12 @@ export const notifyKueueDeploymentStatus = (
   const displayName = getDisplayNameFromK8sResource(model);
   const viewDetails = {
     title: 'View details',
-    onClick: () => navigate(`/ai-hub/models/deployments/${namespace}`),
+    onClick: () =>
+      navigate(
+        `/ai-hub/models/deployments/${namespace}?${new URLSearchParams({
+          [MODEL_NOTIFICATION_UID_PARAM]: uid,
+        }).toString()}`,
+      ),
   };
 
   if (info.status === KueueWorkloadStatus.Preempted) {

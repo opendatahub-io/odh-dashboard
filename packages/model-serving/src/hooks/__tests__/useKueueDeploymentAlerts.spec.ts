@@ -108,8 +108,12 @@ describe('useKueueDeploymentAlerts', () => {
       notify.mock.calls[0][2][index].onClick();
       expect(navigate).toHaveBeenLastCalledWith(
         action === 'details'
-          ? `/ai-hub/models/deployments/${model.model.metadata.namespace}`
-          : expect.stringContaining('modelAction=redeploy'),
+          ? `/ai-hub/models/deployments/${model.model.metadata.namespace}?modelUID=${
+              model.model.metadata.uid ?? ''
+            }`
+          : `/ai-hub/models/deployments/${
+              model.model.metadata.namespace
+            }?modelAction=redeploy&modelUID=${model.model.metadata.uid ?? ''}`,
       );
     });
   });
