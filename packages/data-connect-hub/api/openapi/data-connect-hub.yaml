@@ -488,6 +488,14 @@ components:
           description: Duplicate checks are evaluated once.
           items:
             $ref: '#/components/schemas/ResourceAccessCheck'
+      example:
+        checks:
+          - verb: create
+            group: dataconnecthub.opendatahub.io
+            resource: data-connections
+          - verb: get
+            group: ''
+            resource: secrets
     NamespaceAccessFailure:
       type: object
       required:
@@ -499,17 +507,28 @@ components:
       properties:
         namespace:
           type: string
+          example: analytics
         verb:
           type: string
+          example: create
         group:
           type: string
+          example: dataconnecthub.opendatahub.io
         resource:
           type: string
+          example: data-connections
         message:
           type: string
           description: >-
             Safe summary of the failure. Raw client errors, which can contain internal endpoints,
             are logged server-side and are not returned.
+          example: access check could not be completed
+      example:
+        namespace: analytics
+        verb: create
+        group: dataconnecthub.opendatahub.io
+        resource: data-connections
+        message: access check could not be completed
     ResourceAccessCheck:
       type: object
       required:
@@ -526,15 +545,22 @@ components:
             - update
             - patch
             - delete
+          example: create
         group:
           type: string
           maxLength: 253
           description: >-
             API group to check. Use the empty string for the core API group (for example secrets).
+          example: dataconnecthub.opendatahub.io
         resource:
           type: string
           minLength: 1
           maxLength: 253
+          example: data-connections
+      example:
+        verb: create
+        group: dataconnecthub.opendatahub.io
+        resource: data-connections
     CreateConnectionRequest:
       type: object
       required:
@@ -1099,6 +1125,28 @@ components:
                       example: default-namespace
                     displayName:
                       type: string
+          examples:
+            allChecksAllowed:
+              summary: Every requested check is allowed for the caller
+              value:
+                data:
+                  - name: analytics
+                    displayName: Analytics
+                  - name: default-namespace
+                metadata:
+                  failedChecks: []
+            incompleteChecks:
+              summary: Some checks could not be completed and are omitted from data
+              value:
+                data:
+                  - name: default-namespace
+                metadata:
+                  failedChecks:
+                    - namespace: analytics
+                      verb: create
+                      group: dataconnecthub.opendatahub.io
+                      resource: data-connections
+                      message: access check could not be completed
       description: Namespaces allowed for every requested access check
     NotFound:
       content:
