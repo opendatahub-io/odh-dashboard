@@ -199,6 +199,31 @@ func (l *brandLoader) catchUp(ctx context.Context) {
 	}
 }
 
+// readUnlessCurrent reads the brand now unless this core-bff's last read already saw version and
+// worked, so a caller that has just read the stored ConfigMap (the settings API) reports this
+// core-bff's state for that version. The read runs in the caller's goroutine and ends with the
+// caller's request or with stop, whichever comes first. As with a catch-up read, a deadline of the
+// caller's own is not a read failure; an error from the API server is.
+func (l *brandLoader) readUnlessCurrent(ctx context.Context, version string) {
+	if cur := l.current(); cur.loaded && !cur.failing && cur.seen == version {
+		return
+	}
+	// Same order as catchUp: stop cancels under mu before it waits, so a read counted here after
+	// the check is one stop waits for.
+	l.mu.Lock()
+	if l.ctx.Err() != nil {
+		l.mu.Unlock()
+		return
+	}
+	l.wg.Add(1)
+	l.mu.Unlock()
+	defer l.wg.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(l.ctx, cancel)()
+	l.read(ctx, true)
+}
+
 // catchUpRead runs the catch-up read, then records its end and releases the requests waiting for it.
 func (l *brandLoader) catchUpRead(done chan struct{}) {
 	ctx, cancel := context.WithTimeout(l.ctx, catchUpTimeout)

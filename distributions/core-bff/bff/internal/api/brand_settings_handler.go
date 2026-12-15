@@ -1,0 +1,101 @@
+package api
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"strconv"
+
+	"github.com/julienschmidt/httprouter"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/models"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/repositories"
+	corev1 "k8s.io/api/core/v1"
+)
+
+// GetBrandSettingsHandler serves GET /api/v1/branding/settings: what the brand ConfigMap stores,
+// read with core-bff's service account, and whether this core-bff serves it. The stored values are
+// returned as stored, also when the brand is refused, so an admin can see and fix them. When this
+// core-bff has not read the stored version yet, it reads it first, so the state is current.
+func (app *App) GetBrandSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+	cm, err := app.brand.source.Get(r.Context())
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	out := models.BrandSettings{Files: map[string]models.BrandSettingsFile{}}
+	if cm != nil {
+		out.ProductName = cm.Data[branding.KeyProductName]
+		out.PortalName = cm.Data[branding.KeyPortalName]
+		out.AboutText = cm.Data[branding.KeyAboutText]
+		out.ResourceVersion = cm.ResourceVersion
+		out.ChangedAt = cm.Annotations[repositories.BrandChangedAtAnnotation]
+		for _, slot := range branding.Slots() {
+			key, data, ok := storedSlotFile(cm, slot)
+			if !ok {
+				continue
+			}
+			contentType, _ := branding.ContentTypeFor(key)
+			sum := sha256.Sum256(data)
+			out.Files[slot.FormName] = models.BrandSettingsFile{
+				Key: key, ContentType: contentType, Size: len(data), SHA256: hex.EncodeToString(sum[:]),
+			}
+		}
+	}
+	app.brand.readUnlessCurrent(r.Context(), out.ResourceVersion)
+	out.Status = app.brand.current().status()
+	if err := app.WriteJSON(w, http.StatusOK, out, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+// GetBrandSettingsFileHandler serves GET /api/v1/branding/settings/files/<slot>: the stored file of
+// one slot, for the Branding page's previews. It has the safety headers of the public brand files
+// and is never cached. An unknown or empty slot, or a missing ConfigMap, is 404.
+func (app *App) GetBrandSettingsFileHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	slot, ok := branding.SlotByFormName(ps.ByName("slot"))
+	if !ok {
+		app.notFoundResponse(w, r)
+		return
+	}
+	cm, err := app.brand.source.Get(r.Context())
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	if cm == nil {
+		app.notFoundResponse(w, r)
+		return
+	}
+	key, data, ok := storedSlotFile(cm, slot)
+	if !ok {
+		app.notFoundResponse(w, r)
+		return
+	}
+	contentType, _ := branding.ContentTypeFor(key)
+	h := w.Header()
+	h.Set(constants.HeaderContentType, contentType)
+	h.Set(constants.HeaderXContentTypeOptions, constants.XContentTypeOptionsNoSniff)
+	h.Set(constants.HeaderContentSecurityPolicy, brandFileCSP)
+	h.Set(constants.HeaderCrossOriginResourcePolicy, constants.CrossOriginResourcePolicySameOrigin)
+	h.Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
+	h.Set(constants.HeaderContentLength, strconv.Itoa(len(data)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data) // #nosec G705 -- a stored slot file sent with its slot's fixed image type, nosniff and a sandbox CSP
+}
+
+// storedSlotFile finds the stored file of slot in the order the brand rules look for it: the slot's
+// extensions in order, binaryData before data. It reports false when the slot has no file.
+func storedSlotFile(cm *corev1.ConfigMap, slot branding.Slot) (string, []byte, bool) {
+	for _, ext := range slot.Extensions() {
+		key := slot.Key(ext)
+		if b, ok := cm.BinaryData[key]; ok {
+			return key, b, true
+		}
+		if d, ok := cm.Data[key]; ok {
+			return key, []byte(d), true
+		}
+	}
+	return "", nil, false
+}

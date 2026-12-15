@@ -46,6 +46,7 @@ func (app *App) newServiceMux() *http.ServeMux {
 	app.registerConnectionTypeRoutes(apiRouter)
 	app.registerModelServingRoutes(apiRouter)
 	app.registerBrandRoutes(apiRouter)
+	app.registerBrandSettingsRoutes(apiRouter)
 
 	mux := http.NewServeMux()
 	mux.Handle(APIPathPrefix+"/", apiRouter)
