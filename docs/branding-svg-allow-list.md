@@ -20,14 +20,21 @@ URLs, `<style>` nodes, scripts, and event handlers are always blocked.
   [allow-list](#allow-list); anything beyond that set is rejected. Backslash characters are forbidden
   inside attribute values. Failure messages do not reproduce the user's submitted SVG.
 - Six structural checks each produce specific admin text,
-  `the file is not an accepted SVG: <structure rule>`:
-  - more than 32 `<use>` elements;
-  - a `<use>` whose referenced subtree contains another `<use>`;
-  - a `<use>` pointing at an id that does not exist in the file;
-  - duplicate ids;
-  - a `<use>` placed inside clip path, mask, or pattern;
-  - a clip path, mask, or pattern that references another clip path, mask or pattern (including
-    inherited fill, stroke, and style references).
+  `the file is not an accepted SVG: <structure rule>`, where the structure rule is one of:
+  - `more than 32 <use> elements`;
+  - `a <use> that points to content holding another <use>`;
+  - `a <use> pointing to an id not in the file`;
+  - `duplicate ids`;
+  - `a <use> inside a clip path, mask or pattern`;
+  - `a clip path, mask or pattern that refers to another one` (inherited fill, stroke and style
+    references count).
+- These are also refused, with the general text in the next bullet: an element nested more than 128
+  levels deep (the root `<svg>` is level 1), a file that starts with a UTF-8 byte order mark, an
+  attribute given twice on one element (compared after namespace prefixes are resolved), text other
+  than whitespace or a second element outside the root `<svg>`, and an XML declaration that is not the
+  first thing in the file.
+- On an element in an editor namespace, an unprefixed attribute may have any name except one that
+  starts with `on` (in any letter case), and its value is checked like any other attribute value.
 - All remaining SVG validation failures report: `the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)`.
 
 ## Allow-List
