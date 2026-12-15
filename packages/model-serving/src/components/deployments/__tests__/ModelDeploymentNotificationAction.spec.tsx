@@ -10,23 +10,9 @@ import { useNavigateToDeploymentWizard } from '../../deploymentWizard/useNavigat
 
 jest.mock('@odh-dashboard/plugin-core/host-api', () => ({ useAccessReview: jest.fn() }));
 
-jest.mock('../../../hooks/useKueueDeploymentAlerts', () => ({
-  ...jest.requireActual('../../../hooks/useKueueDeploymentAlerts'),
-  useKueueDeploymentAlerts: jest.fn(),
-}));
 jest.mock('../../deploymentWizard/useNavigateToDeploymentWizard', () => ({
   useNavigateToDeploymentWizard: jest.fn(),
 }));
-jest.mock('../DeploymentStatusModal', () => ({
-  __esModule: true,
-  default: ({ deployment, onClose }: { deployment: Deployment; onClose: () => void }) => (
-    <div role="dialog">
-      {deployment.model.metadata.name}: {deployment.status?.message}
-      <button onClick={onClose}>Close</button>
-    </div>
-  ),
-}));
-
 const Location: React.FC = () => <div data-testid="location">{useLocation().search}</div>;
 const model = (): Deployment => ({
   modelServingPlatformId: 'kserve',
@@ -34,11 +20,11 @@ const model = (): Deployment => ({
   status: { state: ModelDeploymentState.PENDING, message: 'Waiting for quota' },
 });
 
-const wrapperFor = (action: string, uid = ''): React.FC<React.PropsWithChildren> => {
+const wrapperFor = (uid = ''): React.FC<React.PropsWithChildren> => {
   const Wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
     <MemoryRouter
       initialEntries={[
-        `/projects/project?section=model-server&modelAction=${action}&modelUID=${uid}`,
+        `/projects/project?section=model-server&modelAction=redeploy&modelUID=${uid}`,
       ]}
     >
       {children}
@@ -56,26 +42,14 @@ describe('ModelDeploymentNotificationAction', () => {
     jest.mocked(useNavigateToDeploymentWizard).mockReturnValue(navigateToWizard);
   });
 
-  it('should wait for live data, open the requested model, and clear the action on close', () => {
+  it('should wait for its platform snapshot before redeploying while other watchers load', () => {
     const deployment = model();
     const { rerender } = render(<ModelDeploymentNotificationAction loaded={false} />, {
-      wrapper: wrapperFor('details', deployment.model.metadata.uid),
+      wrapper: wrapperFor(deployment.model.metadata.uid),
     });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(navigateToWizard).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    rerender(<ModelDeploymentNotificationAction loaded deployments={[deployment]} />);
-    expect(screen.getByRole('dialog')).toHaveTextContent('model: Waiting for quota');
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('location')).toHaveTextContent('?section=model-server');
-    expect(screen.getByTestId('location')).not.toHaveTextContent('modelAction');
-  });
-
-  it('should open an available deployment in the redeploy wizard even if another watcher is unloaded', () => {
-    const deployment = model();
-    render(<ModelDeploymentNotificationAction loaded={false} deployments={[deployment]} />, {
-      wrapper: wrapperFor('redeploy', deployment.model.metadata.uid),
-    });
+    rerender(<ModelDeploymentNotificationAction loaded={false} deployments={[deployment]} />);
     expect(useNavigateToDeploymentWizard).toHaveBeenCalledWith(
       deployment,
       undefined,
@@ -92,10 +66,14 @@ describe('ModelDeploymentNotificationAction', () => {
     const deployment = model();
     const recreated = model();
     render(<ModelDeploymentNotificationAction loaded deployments={[recreated]} />, {
-      wrapper: wrapperFor('details', deployment.model.metadata.uid),
+      wrapper: wrapperFor(deployment.model.metadata.uid),
     });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(navigateToWizard).not.toHaveBeenCalled();
     expect(screen.getByText('Model deployment not found')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Close Warning alert/ }));
+    expect(screen.queryByText('Model deployment not found')).not.toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('?section=model-server');
+    expect(screen.getByTestId('location')).not.toHaveTextContent('modelAction');
   });
   it.each([
     ['InferenceService', 'inferenceservices'],
@@ -107,7 +85,7 @@ describe('ModelDeploymentNotificationAction', () => {
     const { rerender } = render(
       <ModelDeploymentNotificationAction loaded deployments={[deployment]} />,
       {
-        wrapper: wrapperFor('redeploy', deployment.model.metadata.uid),
+        wrapper: wrapperFor(deployment.model.metadata.uid),
       },
     );
     expect(navigateToWizard).not.toHaveBeenCalled();
@@ -118,20 +96,14 @@ describe('ModelDeploymentNotificationAction', () => {
       namespace: 'project',
       name: 'model',
     });
-    jest.mocked(useAccessReview).mockReturnValue([true, true]);
-    rerender(<ModelDeploymentNotificationAction loaded deployments={[deployment]} />);
-    expect(navigateToWizard).toHaveBeenCalledTimes(1);
-  });
-
-  it('should show a denied state without opening the edit wizard', () => {
     jest.mocked(useAccessReview).mockReturnValue([false, true]);
-    const deployment = model();
-    render(<ModelDeploymentNotificationAction loaded deployments={[deployment]} />, {
-      wrapper: wrapperFor('redeploy', deployment.model.metadata.uid),
-    });
+    rerender(<ModelDeploymentNotificationAction loaded deployments={[deployment]} />);
     expect(navigateToWizard).not.toHaveBeenCalled();
     expect(
       screen.getByText('You do not have permission to edit this model deployment.'),
     ).toBeInTheDocument();
+    jest.mocked(useAccessReview).mockReturnValue([true, true]);
+    rerender(<ModelDeploymentNotificationAction loaded deployments={[deployment]} />);
+    expect(navigateToWizard).toHaveBeenCalledTimes(1);
   });
 });

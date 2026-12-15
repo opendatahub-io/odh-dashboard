@@ -1,6 +1,6 @@
+import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import React from 'react';
 import { renderHook } from '@testing-library/react';
-import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import {
   NotificationContext,
   NotificationWatcherContext,
@@ -8,7 +8,6 @@ import {
 } from '@odh-dashboard/ui-core';
 import type { NotificationWatcherItem } from '@odh-dashboard/ui-core/contexts/NotificationWatcherContext';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ModelDeploymentState } from '../../shared';
 import type { Deployment } from '../../../extension-points';
 import { mockInferenceServiceK8sResource } from '../../__mocks__/mockInferenceServiceK8sResource';
@@ -20,12 +19,12 @@ import { useResolvedDeploymentExtension } from '../extensionUtils';
 import { useModelDeploymentNotification } from '../useModelDeploymentNotification';
 
 jest.mock('@odh-dashboard/hardware-profiles/shared/kueueUtils', () => ({
-  useKueueConfiguration: jest.fn(),
+  useKueueConfiguration: () => ({ isKueueFeatureEnabled: true, isProjectKueueEnabled: true }),
 }));
 jest.mock('react-router-dom', () => ({ useNavigate: () => jest.fn(), useParams: () => ({}) }));
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
+  useIsAreaAvailable: () => ({ status: true }),
 }));
 jest.mock('../extensionUtils', () => ({ useResolvedDeploymentExtension: jest.fn() }));
 
@@ -33,13 +32,6 @@ describe('useModelDeploymentNotification', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     clearAlertedKueueEvents();
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
-    jest.mocked(useKueueConfiguration).mockReturnValue({
-      isKueueFeatureEnabled: true,
-      isProjectKueueEnabled: true,
-    } as ReturnType<typeof useKueueConfiguration>);
   });
 
   it.each([KueueWorkloadStatus.Failed, KueueWorkloadStatus.Inadmissible])(
@@ -92,7 +84,13 @@ describe('useModelDeploymentNotification', () => {
       const { signal } = new AbortController();
       expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.REPOLL });
       // The list sees the failure before the startup poller's next tick.
-      const list = renderHook(() => useKueueDeploymentAlerts([kueueFailed], true), { wrapper });
+      const list = renderHook(
+        () =>
+          useKueueDeploymentAlerts([kueueFailed], true, [
+            mockProjectK8sResource({ k8sName: model.model.metadata.namespace, enableKueue: true }),
+          ]),
+        { wrapper },
+      );
       expect(notify).not.toHaveBeenCalled();
       list.unmount();
       unmount();

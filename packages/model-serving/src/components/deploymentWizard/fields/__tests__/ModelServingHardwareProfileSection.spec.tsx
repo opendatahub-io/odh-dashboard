@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import { SchedulingType, type LocalQueueKind } from '@odh-dashboard/k8s-core';
 import { listLocalQueues } from '@odh-dashboard/k8s-core/api/localQueues';
 import {
@@ -69,7 +69,14 @@ describe('ModelServingHardwareProfileSection', () => {
         expect.anything(),
       ),
     );
+    let resolveLookup!: (queues: LocalQueueKind[]) => void;
+    jest.mocked(listLocalQueues).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveLookup = resolve;
+      }),
+    );
     rerender(section('existing'));
+    await act(async () => resolveLookup([queue]));
     await waitFor(() =>
       expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
         expect.objectContaining({ isLocalQueueMissing: false }),

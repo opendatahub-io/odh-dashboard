@@ -11,6 +11,35 @@ const DEACTIVATED_REGEX = /deactivat/i;
 const ADMISSION_CHECK_REGEX = /admission\s*check/i;
 const PERMANENT_INADMISSIBLE_MESSAGE_REGEX = /> maximum capacity|unavailable in clusterqueue/i;
 
+/** Extracts complete quota capacity messages; leaves unfamiliar or combined-pod-set reasons intact. */
+export const getModelDeploymentQuotaCapacity = (
+  rawMessage?: string,
+): { requested: string; maximum: string } | undefined => {
+  const message = rawMessage?.trim();
+  if (!message) return undefined;
+  const quota =
+    /^Requested resources \(([^()\r\n]+)\) exceed (?:the maximum )?queue quota \(([^()\r\n]+)\)\.?$/i.exec(
+      message,
+    );
+  const capacityMessage = /^couldn't assign flavors to pod set [^:]+: (.+)$/.exec(message);
+  const capacities = capacityMessage?.[1]
+    .split(/, (?=insufficient quota for )/)
+    .map((part) =>
+      /^insufficient quota for (cpu|memory|nvidia\.com\/gpu|amd\.com\/gpu) in flavor [^,]+, previously considered podsets requests \(0\) \+ current podset request \(([^()\s]+)\) > maximum capacity \(([^()\s]+)\)\.?$/.exec(
+        part,
+      ),
+    );
+  const resourceLabel = (resource: string) => {
+    if (resource === 'cpu') return 'CPU';
+    if (resource === 'memory') return 'memory';
+    return 'GPUs';
+  };
+  const parsed = capacities?.every((capacity) => capacity !== null) ? capacities : undefined;
+  const requested = quota?.[1] ?? parsed?.map((c) => `${c[2]} ${resourceLabel(c[1])}`).join(', ');
+  const maximum = quota?.[2] ?? parsed?.map((c) => `${c[3]} ${resourceLabel(c[1])}`).join(', ');
+  return requested && maximum ? { requested, maximum } : undefined;
+};
+
 /** Determines if a workload condition is an inadmissible quota condition.
  * Permanent quota blocks — distinct from temporary `insufficient unused quota` blocks.
  */
@@ -232,7 +261,10 @@ export const getModelDeploymentKueueDetailMessage = (
     (QUOTA_REGEX.test(rawMessage) || FLAVOR_REGEX.test(rawMessage));
 
   if (isQuotaShaped) {
-    return rawMessage;
+    const capacity = getModelDeploymentQuotaCapacity(rawMessage);
+    return capacity
+      ? `Requested resources (${capacity.requested}) exceed the maximum queue quota (${capacity.maximum}).`
+      : rawMessage;
   }
   if (status === KueueWorkloadStatus.Requeued) {
     return getRequeuedMessage(kueueStatus);

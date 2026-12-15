@@ -2,13 +2,11 @@ import React from 'react';
 import { Alert, AlertActionCloseButton, Flex } from '@patternfly/react-core';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
-import DeploymentStatusModal from './DeploymentStatusModal';
 import type { Deployment } from '../../../extension-points';
 import { useNavigateToDeploymentWizard } from '../deploymentWizard/useNavigateToDeploymentWizard';
 import {
   MODEL_NOTIFICATION_ACTION_PARAM,
   MODEL_NOTIFICATION_UID_PARAM,
-  useKueueDeploymentAlerts,
 } from '../../hooks/useKueueDeploymentAlerts';
 
 const RedeployFromNotification: React.FC<{ deployment: Deployment }> = ({ deployment }) => {
@@ -55,13 +53,11 @@ const ModelDeploymentNotificationAction: React.FC<{
   loaded: boolean;
   hasErrors?: boolean;
 }> = ({ deployments, loaded, hasErrors = false }) => {
-  useKueueDeploymentAlerts(deployments, loaded);
-
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const action = params.get(MODEL_NOTIFICATION_ACTION_PARAM);
   const uid = params.get(MODEL_NOTIFICATION_UID_PARAM);
-  if (!uid || (action !== 'details' && action !== 'redeploy')) return null;
+  if (!uid || action !== 'redeploy') return null;
 
   const deployment = deployments?.find(({ model }) => model.metadata.uid === uid);
   if (!deployment && (!loaded || hasErrors)) return null;
@@ -88,11 +84,7 @@ const ModelDeploymentNotificationAction: React.FC<{
       </Flex>
     );
   }
-  return action === 'details' ? (
-    <DeploymentStatusModal deployment={deployment} onClose={close} />
-  ) : (
-    <RedeployFromNotification key={location.key} deployment={deployment} />
-  );
+  return <RedeployFromNotification key={location.key} deployment={deployment} />;
 };
 
 export default ModelDeploymentNotificationAction;

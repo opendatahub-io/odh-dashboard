@@ -5,44 +5,59 @@ import {
   getDisplayNameFromK8sResource,
   isK8sDSGResource,
   type K8sResourceCommon,
+  type ProjectKind,
 } from '@odh-dashboard/k8s-core';
 import {
   KueueWorkloadStatus,
   type KueueWorkloadStatusWithMessage,
 } from '@odh-dashboard/k8s-core/kueue/types';
-import { ProjectsContext, useNotification } from '@odh-dashboard/ui-core';
+import { useNotification } from '@odh-dashboard/ui-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { getModelDeploymentQuotaCapacity } from '@odh-dashboard/k8s-core/kueue/messageUtils';
 import type { Deployment } from '../../extension-points';
 
 export const MODEL_NOTIFICATION_ACTION_PARAM = 'modelAction';
 export const MODEL_NOTIFICATION_UID_PARAM = 'modelUID';
-export type ModelNotificationAction = 'details' | 'redeploy';
 
+const ALERT_STATUSES = new Set([
+  KueueWorkloadStatus.Failed,
+  KueueWorkloadStatus.Inadmissible,
+  KueueWorkloadStatus.Preempted,
+]);
 const MAX_ALERTED_EVENTS = 200;
 const alertedKueueEvents = new Set<string>();
+const observedAlertEvents = new Set<string>();
 
 export const clearAlertedKueueEvents = (): void => {
   alertedKueueEvents.clear();
+  observedAlertEvents.clear();
 };
 
-const recordAlertedEvent = (eventKey: string): void => {
-  if (alertedKueueEvents.size >= MAX_ALERTED_EVENTS) {
-    const oldest = alertedKueueEvents.values().next().value;
+const recordEvent = (events: Set<string>, eventKey: string): void => {
+  if (events.has(eventKey)) return;
+  if (events.size >= MAX_ALERTED_EVENTS) {
+    const oldest = events.values().next().value;
     if (oldest !== undefined) {
-      alertedKueueEvents.delete(oldest);
+      events.delete(oldest);
     }
   }
-  alertedKueueEvents.add(eventKey);
+  events.add(eventKey);
 };
 
-export const getModelDeploymentNotificationRoute = (
-  namespace: string,
-  uid: string,
-  action: ModelNotificationAction,
-): string =>
+const releaseModelEvents = (modelKey: string, baselinedEvents: Set<string>): void => {
+  for (const event of observedAlertEvents) {
+    if (event.startsWith(`${modelKey}/`)) {
+      alertedKueueEvents.delete(event);
+      baselinedEvents.delete(event);
+      observedAlertEvents.delete(event);
+    }
+  }
+};
+
+export const getModelDeploymentNotificationRoute = (namespace: string, uid: string): string =>
   `/projects/${namespace}?${new URLSearchParams({
     section: 'model-server',
-    [MODEL_NOTIFICATION_ACTION_PARAM]: action,
+    [MODEL_NOTIFICATION_ACTION_PARAM]: 'redeploy',
     [MODEL_NOTIFICATION_UID_PARAM]: uid,
   }).toString()}`;
 
@@ -76,36 +91,13 @@ const getModelFailureToastBody = (name: string, info: KueueWorkloadStatusWithMes
   const inadmissible = info.status === KueueWorkloadStatus.Inadmissible;
   const summary = `The ${name} model deployment ${inadmissible ? 'is inadmissible' : 'failed'}`;
   const message = info.message?.trim();
-  if (!message) {
-    return `${summary}. View details for more information.`;
-  }
-  const quota =
-    /^Requested resources \(([^()\r\n]+)\) exceed (?:the maximum )?queue quota \(([^()\r\n]+)\)\.?$/i.exec(
-      message,
-    );
-  // Format only complete capacity messages; preserve unfamiliar or combined-pod-set reasons.
-  const capacityMessage = /^couldn't assign flavors to pod set [^:]+: (.+)$/.exec(message);
-  const capacities = capacityMessage?.[1]
-    .split(/, (?=insufficient quota for )/)
-    .map((part) =>
-      /^insufficient quota for (cpu|memory|nvidia\.com\/gpu|amd\.com\/gpu) in flavor [^,]+, previously considered podsets requests \(0\) \+ current podset request \(([^()\s]+)\) > maximum capacity \(([^()\s]+)\)\.?$/.exec(
-        part,
-      ),
-    );
-  const resourceLabel = (resource: string) => {
-    if (resource === 'cpu') return 'CPU';
-    if (resource === 'memory') return 'memory';
-    return 'GPUs';
-  };
-  const parsed = capacities?.every((capacity) => capacity !== null) ? capacities : undefined;
-  const requested = quota?.[1] ?? parsed?.map((c) => `${c[2]} ${resourceLabel(c[1])}`).join(', ');
-  const maximum = quota?.[2] ?? parsed?.map((c) => `${c[3]} ${resourceLabel(c[1])}`).join(', ');
-  if (requested && maximum) {
-    return `${summary} because its requested resources (${requested}) ${
+  const capacity = getModelDeploymentQuotaCapacity(message);
+  if (capacity) {
+    return `${summary} because its requested resources (${capacity.requested}) ${
       inadmissible ? 'exceed' : 'exceeded'
-    } the maximum queue quota (${maximum}).`;
+    } the maximum queue quota (${capacity.maximum}).`;
   }
-  return `${summary}. ${message}`;
+  return `${summary}. ${message || 'View details for more information.'}`;
 };
 
 export const notifyKueueDeploymentStatus = (
@@ -114,19 +106,14 @@ export const notifyKueueDeploymentStatus = (
   notification: ReturnType<typeof useNotification>,
   navigate: NavigateFunction,
 ): void => {
-  if (!info || !isK8sDSGResource(model)) return;
+  if (!info || !ALERT_STATUSES.has(info.status) || !isK8sDSGResource(model)) return;
 
-  const shouldTrack =
-    Boolean(info.timestamp) ||
-    info.status === KueueWorkloadStatus.Failed ||
-    info.status === KueueWorkloadStatus.Inadmissible;
+  const shouldTrack = info.status !== KueueWorkloadStatus.Preempted || Boolean(info.timestamp);
   const eventKey = shouldTrack ? getEventKey(model, info) : undefined;
   if (eventKey && alertedKueueEvents.has(eventKey)) return;
 
   const { namespace = '', uid = '' } = model.metadata;
   const displayName = getDisplayNameFromK8sResource(model);
-  const open = (action: ModelNotificationAction) =>
-    navigate(getModelDeploymentNotificationRoute(namespace, uid, action));
   const viewDetails = {
     title: 'View details',
     onClick: () => navigate(`/ai-hub/models/deployments/${namespace}`),
@@ -138,46 +125,40 @@ export const notifyKueueDeploymentStatus = (
       getModelPreemptionToastBody(displayName, info.timestamp),
       [viewDetails],
     );
-    if (eventKey) recordAlertedEvent(eventKey);
   } else if (info.status === KueueWorkloadStatus.Inadmissible) {
     notification.warning(
       'Model deployment is inadmissible',
       getModelFailureToastBody(displayName, info),
       [viewDetails],
     );
-    if (eventKey) recordAlertedEvent(eventKey);
   } else if (info.status === KueueWorkloadStatus.Failed) {
     notification.error('Model deployment failed', getModelFailureToastBody(displayName, info), [
-      { title: 'Redeploy model', onClick: () => open('redeploy') },
+      {
+        title: 'Redeploy model',
+        onClick: () => navigate(getModelDeploymentNotificationRoute(namespace, uid)),
+      },
       viewDetails,
     ]);
-    if (eventKey) recordAlertedEvent(eventKey);
   }
+  if (eventKey) recordEvent(alertedKueueEvents, eventKey);
 };
 
 export const useKueueDeploymentAlerts = (
   deployments: Deployment[] | undefined,
   loaded: boolean,
+  projects: ProjectKind[],
 ): void => {
   const notification = useNotification();
   const navigate = useNavigate();
-  const { projects } = React.useContext(ProjectsContext);
   const isKueueEnabled = useIsAreaAvailable(SupportedArea.KUEUE).status;
-
-  const notificationRef = React.useRef(notification);
-  notificationRef.current = notification;
-  const navigateRef = React.useRef(navigate);
-  navigateRef.current = navigate;
 
   const managedNamespaces = React.useMemo(
     () =>
-      projects.length > 0
-        ? new Set(
-            projects
-              .filter((p) => p.metadata.labels?.[KnownLabels.KUEUE_MANAGED] === 'true')
-              .map((p) => p.metadata.name),
-          )
-        : undefined,
+      new Set(
+        projects
+          .filter((p) => p.metadata.labels?.[KnownLabels.KUEUE_MANAGED] === 'true')
+          .map((p) => p.metadata.name),
+      ),
     [projects],
   );
 
@@ -197,14 +178,12 @@ export const useKueueDeploymentAlerts = (
     }
 
     const nextTransitions = new Map<string, string>();
-    const activeNamespaces = new Set(managedNamespaces);
 
     for (const deployment of deployments) {
       const { namespace } = deployment.model.metadata;
-      if (managedNamespaces && !managedNamespaces.has(namespace)) {
+      if (!managedNamespaces.has(namespace)) {
         continue;
       }
-      activeNamespaces.add(namespace);
       const key = getModelKey(deployment.model);
       const info = deployment.status?.kueueStatus;
 
@@ -212,8 +191,15 @@ export const useKueueDeploymentAlerts = (
         continue;
       }
 
-      const eventKey = getEventKey(deployment.model, info);
       const transition = `${info.workloadName ?? ''}/${info.status}`;
+      const eventKey = getEventKey(deployment.model, info);
+      // Only list-observed alerts can be cleared by recovery, including after remounting.
+      if (ALERT_STATUSES.has(info.status)) {
+        recordEvent(observedAlertEvents, eventKey);
+      } else {
+        releaseModelEvents(key, baselinedEvents.current);
+      }
+
       nextTransitions.set(key, transition);
       if (!initializedNamespaces.current.has(namespace)) {
         // Baselines suppress list replay only; they are not delivered notifications.
@@ -226,15 +212,10 @@ export const useKueueDeploymentAlerts = (
       ) {
         continue;
       }
-      notifyKueueDeploymentStatus(
-        deployment.model,
-        info,
-        notificationRef.current,
-        navigateRef.current,
-      );
+      notifyKueueDeploymentStatus(deployment.model, info, notification, navigate);
     }
 
     previousTransitions.current = nextTransitions;
-    activeNamespaces.forEach((ns) => initializedNamespaces.current.add(ns));
-  }, [deployments, loaded, isKueueEnabled, managedNamespaces]);
+    managedNamespaces.forEach((ns) => initializedNamespaces.current.add(ns));
+  }, [deployments, loaded, isKueueEnabled, managedNamespaces, notification, navigate]);
 };

@@ -357,6 +357,35 @@ describe('formatQueuePosition', () => {
 });
 
 describe('getModelDeploymentKueueDetailMessage', () => {
+  it.each([
+    [
+      'Requested resources (8 GPUs) exceed queue quota (4 GPUs).',
+      'Requested resources (8 GPUs) exceed the maximum queue quota (4 GPUs).',
+    ],
+    [
+      "couldn't assign flavors to pod set main: insufficient quota for nvidia.com/gpu in flavor default, previously considered podsets requests (0) + current podset request (8) > maximum capacity (4)",
+      'Requested resources (8 GPUs) exceed the maximum queue quota (4 GPUs).',
+    ],
+    [
+      "couldn't assign flavors to pod set main: insufficient quota for cpu in flavor default, previously considered podsets requests (0) + current podset request (2100m) > maximum capacity (0), insufficient quota for memory in flavor default, previously considered podsets requests (0) + current podset request (4Gi) > maximum capacity (0)",
+      'Requested resources (2100m CPU, 4Gi memory) exceed the maximum queue quota (0 CPU, 0 memory).',
+    ],
+  ])('should format quota capacity consistently for %s', (message, expected) => {
+    [KueueWorkloadStatus.Failed, KueueWorkloadStatus.Inadmissible].forEach((status) => {
+      expect(getModelDeploymentKueueDetailMessage({ status, message })).toBe(expected);
+    });
+  });
+
+  it.each([
+    'insufficient unused quota for nvidia.com/gpu',
+    "couldn't assign flavors to pod set main: insufficient quota for cpu in flavor default, previously considered podsets requests (2) + current podset request (8) > maximum capacity (4)",
+    "couldn't assign flavors to pod set main: insufficient quota for cpu in flavor default, previously considered podsets requests (0) + current podset request (8) > maximum capacity (4), another scheduling restriction",
+  ])('should preserve unparsed quota reasons: %s', (message) => {
+    expect(
+      getModelDeploymentKueueDetailMessage({ status: KueueWorkloadStatus.Inadmissible, message }),
+    ).toBe(message);
+  });
+
   it('returns position only for Queued when queuePosition is set', () => {
     const result = getModelDeploymentKueueDetailMessage({
       status: KueueWorkloadStatus.Queued,
