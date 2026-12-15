@@ -276,10 +276,7 @@ describe('EvalHubCoreLoader', () => {
       expect(screen.queryByTestId('outlet-content')).not.toBeInTheDocument();
     });
 
-    it.each([
-      WorkingProjectStatusValue.ProjectSourceError,
-      WorkingProjectStatusValue.ProviderAbsent,
-    ])('should show unavailable rather than no projects when UPS status is %s', (status) => {
+    it('should show unavailable rather than no projects when UPS status is project-source-error', () => {
       mockUseNamespaceSelector.mockReturnValue({
         ...mockUseNamespaceSelector(),
         namespaces: [],
@@ -287,7 +284,7 @@ describe('EvalHubCoreLoader', () => {
       });
       jest.mocked(useWorkingProject).mockReturnValue({
         ...jest.mocked(useWorkingProject)(),
-        status,
+        status: WorkingProjectStatusValue.ProjectSourceError,
         projects: [],
         activeProject: null,
       });
@@ -389,6 +386,90 @@ describe('EvalHubCoreLoader', () => {
       expect(selectProject).toHaveBeenLastCalledWith({ name: 'project-b' });
       await act(async () => navigate(-1));
       expect(location.pathname).toBe('/project-a');
+    });
+  });
+
+  describe('standalone mode', () => {
+    const projectStatus = () => jest.mocked(useWorkingProject)();
+    const namespaceSelector = () => mockUseNamespaceSelector();
+
+    beforeEach(() => {
+      jest.mocked(useWorkingProject).mockReturnValue({
+        ...projectStatus(),
+        status: WorkingProjectStatusValue.ProviderAbsent,
+        projects: [],
+        activeProject: null,
+      });
+      mockUseNamespaceSelector.mockReturnValue({
+        ...namespaceSelector(),
+        namespaces: [{ name: 'project-a' }],
+        namespacesLoaded: true,
+        preferredNamespace: undefined,
+      });
+    });
+
+    it('should open a valid standalone deep link from the legacy namespace list', () => {
+      renderWithRouter('/project-a', mockGetRedirectPath);
+
+      expect(screen.getByTestId('outlet-content')).toBeInTheDocument();
+      expect(screen.queryByTestId('eval-hub-projects-unavailable')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('eval-hub-invalid-project')).not.toBeInTheDocument();
+    });
+
+    it('should redirect a bare standalone route to the stored legacy namespace', () => {
+      mockUseNamespaceSelector.mockReturnValue({
+        ...namespaceSelector(),
+        namespaces: [{ name: 'project-a' }, { name: 'project-b' }],
+        preferredNamespace: { name: 'project-b' },
+      });
+      renderWithRouter('/', mockGetRedirectPath);
+
+      expect(location.pathname).toBe('/project-b');
+    });
+
+    it('should redirect a bare standalone route to the first legacy namespace without a preference', () => {
+      mockUseNamespaceSelector.mockReturnValue({
+        ...namespaceSelector(),
+        namespaces: [{ name: 'project-a' }, { name: 'project-b' }],
+        preferredNamespace: undefined,
+      });
+      renderWithRouter('/', mockGetRedirectPath);
+
+      expect(location.pathname).toBe('/project-a');
+    });
+
+    it('should show no projects for a bare standalone route without legacy namespaces', () => {
+      mockUseNamespaceSelector.mockReturnValue({
+        ...namespaceSelector(),
+        namespaces: [],
+        namespacesLoaded: true,
+      });
+      renderWithRouter('/', mockGetRedirectPath);
+
+      expect(screen.getByTestId('eval-hub-no-projects')).toBeInTheDocument();
+    });
+
+    it('should show the loading state while legacy namespaces load in standalone', () => {
+      mockUseNamespaceSelector.mockReturnValue({
+        ...namespaceSelector(),
+        namespaces: [],
+        namespacesLoaded: false,
+      });
+      renderWithRouter('/', mockGetRedirectPath);
+
+      expect(screen.getByTestId('loading-empty-state')).toBeInTheDocument();
+      expect(screen.queryByTestId('eval-hub-no-projects')).not.toBeInTheDocument();
+    });
+
+    it('should offer the legacy namespaces when a standalone deep link is invalid', async () => {
+      const user = userEvent.setup();
+      renderWithRouter('/bad-project', mockGetRedirectPath);
+
+      expect(screen.getByTestId('eval-hub-invalid-project')).toBeInTheDocument();
+      expect(screen.queryByTestId('outlet-content')).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /Select project/ }));
+      expect(screen.getByRole('menuitem', { name: 'project-a' })).toBeInTheDocument();
     });
   });
 });

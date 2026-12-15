@@ -154,4 +154,56 @@ describe('EvalHubProjectSelector', () => {
       search: '?tab=runs',
     });
   });
+
+  describe('standalone mode', () => {
+    const projectStatus = () => jest.mocked(useWorkingProject)();
+    const namespaceSelector = () => mockUseNamespaceSelector();
+
+    beforeEach(() => {
+      jest.mocked(useWorkingProject).mockReturnValue({
+        ...projectStatus(),
+        status: WorkingProjectStatusValue.ProviderAbsent,
+        projects: [],
+        activeProject: null,
+      });
+    });
+
+    it('should list the legacy namespaces and reflect their loading state', () => {
+      mockUseNamespaceSelector.mockReturnValue({
+        ...namespaceSelector(),
+        namespaces: [{ name: 'project-a' }, { name: 'new-project' }],
+        namespacesLoaded: false,
+      });
+      render(
+        <MemoryRouter>
+          <EvalHubProjectSelector namespace="project-a" getRedirectPath={mockGetRedirectPath} />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByTestId('selector-loading')).toHaveTextContent('true');
+      expect(screen.getByTestId('selector-options')).toHaveTextContent(
+        JSON.stringify([{ name: 'project-a' }, { name: 'new-project' }]),
+      );
+    });
+
+    it('should store the legacy preference and navigate when selecting a project', () => {
+      mockUseNamespaceSelector.mockReturnValue({
+        ...namespaceSelector(),
+        namespaces: [{ name: 'project-a' }, { name: 'new-project' }],
+      });
+      render(
+        <MemoryRouter>
+          <EvalHubProjectSelector namespace="project-a" getRedirectPath={mockGetRedirectPath} />
+        </MemoryRouter>,
+      );
+
+      fireEvent.click(screen.getByTestId('select-project'));
+
+      expect(mockUpdatePreferredNamespace).toHaveBeenCalledWith({ name: 'new-project' });
+      expect(mockNavigate).toHaveBeenCalledWith({
+        pathname: '/eval-hub/new-project',
+        search: '',
+      });
+    });
+  });
 });

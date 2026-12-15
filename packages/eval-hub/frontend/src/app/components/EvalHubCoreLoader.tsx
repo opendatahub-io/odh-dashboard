@@ -8,8 +8,10 @@ import {
   useWorkingProject,
   WorkingProjectStatusValue,
   WorkingProjectStatusLabelValue,
+  type ProjectIdentity,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
 import { CollectionsContextProvider } from '~/app/context/CollectionsContext';
 import EvalHubNoProjects from './EvalHubNoProjects';
 import EvalHubInvalidProject from './EvalHubInvalidProject';
@@ -42,17 +44,25 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
     registerProjectRouteSync,
     status: workingProjectStatus,
   } = useWorkingProject();
+  const { namespaces, namespacesLoaded, preferredNamespace } =
+    useNamespaceSelectorWithPersistence();
   const isWorkingProjectLoading = workingProjectStatus === WorkingProjectStatusValue.Loading;
+  // Standalone EvalHub mounts no WorkingProjectProvider, so it keeps the legacy namespace list.
+  const isStandaloneMode = workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent;
+  const availableProjects: readonly ProjectIdentity[] = isStandaloneMode
+    ? namespaces
+    : workingProjects;
   const isProjectSourceUnavailable =
-    workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError ||
-    workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent;
-  const hasNoProjects = workingProjectStatus === WorkingProjectStatusValue.EmptyList;
+    workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError;
+  const hasNoProjects = isStandaloneMode
+    ? namespaces.length === 0
+    : workingProjectStatus === WorkingProjectStatusValue.EmptyList;
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: namespace,
     projects: workingProjects,
     selectProject,
-    enabled: true,
+    enabled: !isStandaloneMode,
     getProjectPath: getInvalidRedirectPath,
     // List routes are project-independent; detail IDs and form selections are not.
     preserveRouteState: isProjectListPage,
@@ -83,7 +93,7 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
       emptyStatePage: <EvalHubNoProjects />,
     };
   } else if (namespace) {
-    const foundProject = workingProjects.find((n) => n.name === namespace);
+    const foundProject = availableProjects.find((n) => n.name === namespace);
     if (foundProject) {
       return (
         <CollectionsContextProvider key={namespace} namespace={namespace}>
@@ -101,7 +111,8 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
       ),
     };
   } else {
-    const shouldSelectProject = requiresWorkingProjectSelection(workingProjectStatus);
+    const shouldSelectProject =
+      !isStandaloneMode && requiresWorkingProjectSelection(workingProjectStatus);
     if (shouldSelectProject) {
       renderStateProps = {
         empty: true,
@@ -118,7 +129,9 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
         ),
       };
     } else {
-      const redirectNamespace = activeProject;
+      const redirectNamespace = isStandaloneMode
+        ? (preferredNamespace ?? namespaces[0])
+        : activeProject;
       if (redirectNamespace) {
         return <Navigate to={getInvalidRedirectPath(redirectNamespace.name)} replace />;
       }
@@ -131,7 +144,7 @@ const EvalHubCoreLoader: React.FC<EvalHubCoreLoaderProps> = ({ getInvalidRedirec
       {...renderStateProps}
       title={<EvalHubHeader title="Evaluations" />}
       description="Run evaluations on models, agents, and datasets to optimize performance."
-      loaded={!isWorkingProjectLoading}
+      loaded={isStandaloneMode ? namespacesLoaded : !isWorkingProjectLoading}
       provideChildrenPadding
     />
   );
