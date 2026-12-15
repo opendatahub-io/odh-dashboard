@@ -10,10 +10,17 @@ import (
 const (
 	// DefaultHTTPWriteTimeout is the HTTP server's write deadline.
 	DefaultHTTPWriteTimeout = 60 * time.Second
+	// DefaultModuleProxyResponseTimeout mirrors the core BFF module proxy transport's
+	// ResponseHeaderTimeout (distributions/core-bff/bff/internal/proxy/factory.go). When DCH is
+	// fronted by that proxy, it abandons the request if no response header arrives within this
+	// window, so the access-check budget must finish and write within it.
+	DefaultModuleProxyResponseTimeout = 30 * time.Second
 	// DefaultNamespaceAccessTimeout budgets namespace discovery, the cluster-admin review, the
 	// per-namespace access checks, and response writing for the namespace access endpoint. It must
-	// stay below DefaultHTTPWriteTimeout so partial results can still be written.
-	DefaultNamespaceAccessTimeout = 40 * time.Second
+	// stay below the shortest timeout on the supported request path so partial results are still
+	// delivered: the core BFF module proxy response-header timeout (30s) when fronted, otherwise the
+	// DCH HTTP write timeout (60s). 25s leaves margin to write the partial response.
+	DefaultNamespaceAccessTimeout = 25 * time.Second
 )
 
 const (

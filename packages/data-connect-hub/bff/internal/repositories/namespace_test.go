@@ -339,6 +339,12 @@ func TestGetNamespacesWithAccessFailsWhenParentContextIsCanceled(t *testing.T) {
 }
 
 func TestNamespaceAccessTimeoutLeavesHTTPWriteMargin(t *testing.T) {
+	if namespaceAccessTimeout >= config.DefaultModuleProxyResponseTimeout {
+		t.Fatalf(
+			"namespace access timeout %s must stay below the module proxy response-header timeout %s",
+			namespaceAccessTimeout, config.DefaultModuleProxyResponseTimeout,
+		)
+	}
 	if namespaceAccessTimeout >= config.DefaultHTTPWriteTimeout {
 		t.Fatalf(
 			"namespace access timeout %s must stay below the HTTP write timeout %s",

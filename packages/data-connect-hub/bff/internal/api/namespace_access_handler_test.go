@@ -255,6 +255,12 @@ func TestToRepositoryAccessChecksRejectsInvalidRequests(t *testing.T) {
 }
 
 func TestNamespaceAccessRequestTimeoutLeavesHTTPWriteMargin(t *testing.T) {
+	if namespaceAccessRequestTimeout >= config.DefaultModuleProxyResponseTimeout {
+		t.Fatalf(
+			"request budget %s must stay below the module proxy response-header timeout %s",
+			namespaceAccessRequestTimeout, config.DefaultModuleProxyResponseTimeout,
+		)
+	}
 	if namespaceAccessRequestTimeout >= config.DefaultHTTPWriteTimeout {
 		t.Fatalf(
 			"request budget %s must stay below the HTTP write timeout %s",
