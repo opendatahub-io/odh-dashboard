@@ -26,8 +26,8 @@ type TokenKubernetesClient struct {
 	restConfig *rest.Config
 }
 
-func (kc *TokenKubernetesClient) IsClusterAdmin(_ *RequestIdentity) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (kc *TokenKubernetesClient) IsClusterAdmin(ctx context.Context, _ *RequestIdentity) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	// We cannot list ClusterRoleBindings here because this client is initialized with a user token,

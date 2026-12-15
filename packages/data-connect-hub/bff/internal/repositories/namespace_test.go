@@ -31,13 +31,22 @@ type fakeNamespaceAccessClient struct {
 	checkErrors     map[string]error
 	callInterval    time.Duration
 	namespaceDelays map[string]time.Duration
+	namespacesDelay time.Duration
+	adminDelay      time.Duration
 
 	mu             sync.Mutex
 	canAccessCalls []string
 	nextCall       time.Time
 }
 
-func (f *fakeNamespaceAccessClient) GetNamespaces(context.Context, *k8s.RequestIdentity) ([]corev1.Namespace, error) {
+func (f *fakeNamespaceAccessClient) GetNamespaces(ctx context.Context, _ *k8s.RequestIdentity) ([]corev1.Namespace, error) {
+	if f.namespacesDelay > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(f.namespacesDelay):
+		}
+	}
 	return f.namespaces, f.namespacesErr
 }
 
@@ -61,6 +70,9 @@ func (f *fakeNamespaceAccessClient) waitForRateLimit(ctx context.Context) error 
 }
 
 func (f *fakeNamespaceAccessClient) CanAccessResource(ctx context.Context, _ *k8s.RequestIdentity, namespace, verb, group, resource string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if err := f.waitForRateLimit(ctx); err != nil {
 		return false, err
 	}
@@ -81,7 +93,14 @@ func (f *fakeNamespaceAccessClient) CanAccessResource(ctx context.Context, _ *k8
 	return f.allowed[key], nil
 }
 
-func (f *fakeNamespaceAccessClient) IsClusterAdmin(*k8s.RequestIdentity) (bool, error) {
+func (f *fakeNamespaceAccessClient) IsClusterAdmin(ctx context.Context, _ *k8s.RequestIdentity) (bool, error) {
+	if f.adminDelay > 0 {
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(f.adminDelay):
+		}
+	}
 	return f.clusterAdmin, f.clusterAdminErr
 }
 
@@ -440,5 +459,34 @@ func TestGetNamespacesWithAccessKeepsNamespacesAllowedDespiteDiagnostic(t *testi
 	}
 	if len(failures) != 0 {
 		t.Fatalf("expected no failures for a conclusive allow, got %+v", failures)
+	}
+}
+
+func TestGetNamespacesWithAccessBoundsSlowAdminProbeByRequestContext(t *testing.T) {
+	requestCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+
+	client := &fakeNamespaceAccessClient{
+		namespaces:      namespaceList("alpha", "beta"),
+		namespacesDelay: 120 * time.Millisecond,
+		adminDelay:      5 * time.Second,
+	}
+
+	start := time.Now()
+	result, failures, err := NewNamespaceRepository().GetNamespacesWithAccess(
+		requestCtx, client, &k8s.RequestIdentity{}, connectionChecks,
+	)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("expected partial results once the request budget expires, got error: %v", err)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("expected the request budget to bound the admin probe, took %s", elapsed)
+	}
+	if len(result) != 0 {
+		t.Fatalf("expected no allowed namespaces, got %+v", result)
+	}
+	if len(failures) != 2 {
+		t.Fatalf("expected every namespace reported as unfinished, got %+v", failures)
 	}
 }

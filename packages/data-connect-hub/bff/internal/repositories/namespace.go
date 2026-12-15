@@ -79,7 +79,7 @@ func (r *NamespaceRepository) GetNamespacesWithAccess(
 
 	// A cluster admin has every permission; skip per-namespace reviews. If the admin check fails,
 	// fall through to the explicit checks rather than granting access.
-	isAdmin, adminErr := client.IsClusterAdmin(identity)
+	isAdmin, adminErr := client.IsClusterAdmin(ctx, identity)
 	if adminErr == nil && isAdmin {
 		names := make([]string, 0, len(namespaces))
 		for _, namespace := range namespaces {

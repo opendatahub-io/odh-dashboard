@@ -70,7 +70,7 @@ func (kc *InternalKubernetesClient) GetNamespaces(ctx context.Context, identity 
 
 	// Optimization 1: Early exit for cluster admins
 	// Check if user is cluster-admin first to avoid individual SAR checks
-	isAdmin, err := kc.IsClusterAdmin(identity)
+	isAdmin, err := kc.IsClusterAdmin(ctx, identity)
 	if err != nil {
 		kc.Logger.Warn("failed to check cluster admin status", "user", identity.UserID, "error", err)
 		// Continue with individual checks if cluster admin check fails
@@ -201,8 +201,8 @@ func (kc *InternalKubernetesClient) GetNamespaces(ctx context.Context, identity 
 	return allowed, nil
 }
 
-func (kc *InternalKubernetesClient) IsClusterAdmin(identity *RequestIdentity) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (kc *InternalKubernetesClient) IsClusterAdmin(ctx context.Context, identity *RequestIdentity) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	// We cannot list ClusterRoleBindings here because the service account

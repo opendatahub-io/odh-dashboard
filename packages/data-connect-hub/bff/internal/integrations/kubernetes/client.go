@@ -24,7 +24,7 @@ var ErrSecretVersionConflict = errors.New("secret version conflict")
 type KubernetesClientInterface interface {
 	GetNamespaces(ctx context.Context, identity *RequestIdentity) ([]corev1.Namespace, error)
 	CanAccessResource(ctx context.Context, identity *RequestIdentity, namespace, verb, group, resource string) (bool, error)
-	IsClusterAdmin(identity *RequestIdentity) (bool, error)
+	IsClusterAdmin(ctx context.Context, identity *RequestIdentity) (bool, error)
 	GetUser(identity *RequestIdentity) (string, error)
 	SecretExists(ctx context.Context, namespace, name string) (bool, error)
 	// GetSecretData returns the values stored in a secret as strings.

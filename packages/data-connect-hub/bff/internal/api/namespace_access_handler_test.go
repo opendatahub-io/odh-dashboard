@@ -27,13 +27,25 @@ type namespaceAccessTestClient struct {
 	allowedNamespaces map[string]bool
 	checkErr          error
 	namespaceDelays   map[string]time.Duration
+	namespacesDelay   time.Duration
+	adminDelay        time.Duration
 }
 
-func (c *namespaceAccessTestClient) GetNamespaces(context.Context, *k8s.RequestIdentity) ([]corev1.Namespace, error) {
+func (c *namespaceAccessTestClient) GetNamespaces(ctx context.Context, _ *k8s.RequestIdentity) ([]corev1.Namespace, error) {
+	if c.namespacesDelay > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(c.namespacesDelay):
+		}
+	}
 	return c.namespaces, c.namespacesErr
 }
 
 func (c *namespaceAccessTestClient) CanAccessResource(ctx context.Context, _ *k8s.RequestIdentity, namespace, _, _, _ string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if delay := c.namespaceDelays[namespace]; delay > 0 {
 		select {
 		case <-ctx.Done():
@@ -47,7 +59,14 @@ func (c *namespaceAccessTestClient) CanAccessResource(ctx context.Context, _ *k8
 	return c.allowedNamespaces[namespace], nil
 }
 
-func (c *namespaceAccessTestClient) IsClusterAdmin(*k8s.RequestIdentity) (bool, error) {
+func (c *namespaceAccessTestClient) IsClusterAdmin(ctx context.Context, _ *k8s.RequestIdentity) (bool, error) {
+	if c.adminDelay > 0 {
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(c.adminDelay):
+		}
+	}
 	return false, nil
 }
 
@@ -314,4 +333,61 @@ func TestGetNamespacesWithAccessHandlerWritesPartialResultsBeforeWriteTimeout(t 
 	require.Equal(t, "fast", envelope.Data[0].Name)
 	require.Len(t, envelope.Metadata.FailedChecks, 1)
 	require.Equal(t, "slow", envelope.Metadata.FailedChecks[0].Namespace)
+}
+
+func TestGetNamespacesWithAccessHandlerBoundsSlowAdminProbeByRequestBudget(t *testing.T) {
+	previousTimeout := namespaceAccessRequestTimeout
+	namespaceAccessRequestTimeout = 200 * time.Millisecond
+	defer func() { namespaceAccessRequestTimeout = previousTimeout }()
+
+	client := &namespaceAccessTestClient{
+		namespaces: []corev1.Namespace{
+			{ObjectMeta: metav1.ObjectMeta{Name: "alpha"}},
+			{ObjectMeta: metav1.ObjectMeta{Name: "beta"}},
+		},
+		namespacesDelay: 120 * time.Millisecond,
+		adminDelay:      5 * time.Second,
+	}
+	app := newNamespaceAccessApp(client)
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity := &k8s.RequestIdentity{UserID: "test-user", Token: "test-token"}
+		ctx := context.WithValue(r.Context(), constants.RequestIdentityKey, identity)
+		app.GetNamespacesWithAccessHandler(w, r.WithContext(ctx), nil)
+	})
+	server := httptest.NewUnstartedServer(handler)
+	server.Config.WriteTimeout = 2 * time.Second
+	server.Start()
+	defer server.Close()
+
+	start := time.Now()
+	response, err := http.Post(
+		server.URL+"/api/v1/namespaces/access",
+		"application/json",
+		bytes.NewBufferString(validNamespaceAccessBody),
+	)
+	if err != nil {
+		t.Fatalf("unexpected request error: %v", err)
+	}
+	defer response.Body.Close()
+	elapsed := time.Since(start)
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 with partial results, got %d", response.StatusCode)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("expected the request budget to bound the admin probe, took %s", elapsed)
+	}
+
+	var body struct {
+		Metadata struct {
+			FailedChecks []json.RawMessage `json:"failedChecks"`
+		} `json:"metadata"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if len(body.Metadata.FailedChecks) != 2 {
+		t.Fatalf("expected both namespaces reported as failed, got %+v", body.Metadata.FailedChecks)
+	}
 }

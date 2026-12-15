@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"context"
 	"log/slog"
 	"testing"
 
@@ -61,7 +62,7 @@ func TestInternalIsClusterAdminRequiresEveryAPIGroup(t *testing.T) {
 		SharedClientLogic: SharedClientLogic{Client: client, Logger: slog.Default()},
 	}
 
-	allowed, err := k8sClient.IsClusterAdmin(&RequestIdentity{UserID: "core-wildcard-user"})
+	allowed, err := k8sClient.IsClusterAdmin(context.Background(), &RequestIdentity{UserID: "core-wildcard-user"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -81,7 +82,7 @@ func TestTokenIsClusterAdminRequiresEveryAPIGroup(t *testing.T) {
 		SharedClientLogic: SharedClientLogic{Client: client, Logger: slog.Default()},
 	}
 
-	allowed, err := k8sClient.IsClusterAdmin(nil)
+	allowed, err := k8sClient.IsClusterAdmin(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -106,7 +107,7 @@ func TestIsClusterAdminAllowsWildcardAllGroups(t *testing.T) {
 		SharedClientLogic: SharedClientLogic{Client: client, Logger: slog.Default()},
 	}
 
-	allowed, err := k8sClient.IsClusterAdmin(&RequestIdentity{UserID: "cluster-admin"})
+	allowed, err := k8sClient.IsClusterAdmin(context.Background(), &RequestIdentity{UserID: "cluster-admin"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
