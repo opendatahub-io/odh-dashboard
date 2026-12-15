@@ -397,7 +397,7 @@ BEGIN
   FOR table_name IN
     SELECT tablename
     FROM pg_tables
-    WHERE schemaname = 'public' AND tablename LIKE 'vs_%'
+    WHERE schemaname = 'public' AND left(tablename, 3) = 'vs_'
   LOOP
     EXECUTE format('DROP TABLE IF EXISTS %I.%I CASCADE', 'public', table_name);
   END LOOP;

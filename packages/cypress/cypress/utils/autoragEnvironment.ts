@@ -58,6 +58,7 @@ const runBestEffortCleanup = <T>(
 
 export type AutoragEnvironment = {
   projectName: string;
+  projectProvisioned: boolean;
   dspaSecretName: string;
   s3SecretName: string;
   maasSecretName: string;
@@ -76,6 +77,7 @@ export const createAutoragEnvironment = (
   options: { provisionPgvector?: boolean } = {},
 ): AutoragEnvironment => ({
   projectName,
+  projectProvisioned: false,
   dspaSecretName: testData.dspaSecretName,
   s3SecretName: testData.s3SecretName,
   maasSecretName: testData.maasSecretName,
@@ -104,6 +106,9 @@ export const ensureAutoragEnvironmentReady = (environment: AutoragEnvironment): 
     return;
   }
 
+  // Only destroy a project when this invocation reached project provisioning. A skipped
+  // completion lane must not delete a same-named project that it did not create or reclaim.
+  state.projectProvisioned = true;
   provisionProjectForAutoX(state.projectName, state.dspaSecretName, state.awsBucket);
   if (state.provisionPgvector) {
     provisionAutoragPgvector(state.projectName);
@@ -213,6 +218,14 @@ export const destroyAutoragEnvironment = (
   environment: AutoragEnvironment,
 ): Cypress.Chainable<void> => {
   const state = environment;
+  if (!state.projectProvisioned) {
+    Cypress.log({
+      name: 'AutoRAG cleanup',
+      message: `Skipping teardown for ${state.projectName}; this invocation did not provision it.`,
+    });
+    return cy.wrap(undefined as void);
+  }
+
   return resetAutoragEnvironment(state, { allowIncompleteRuns: true })
     .then(() =>
       runBestEffortCleanup('AutoRAG S3 final retry', () => cleanupAutoragS3Prefixes(state)),
@@ -237,5 +250,6 @@ export const destroyAutoragEnvironment = (
     .then(() => waitForOpenShiftProjectDeleted(state.projectName))
     .then(() => {
       state.ready = false;
+      state.projectProvisioned = false;
     }) as unknown as Cypress.Chainable<void>;
 };
