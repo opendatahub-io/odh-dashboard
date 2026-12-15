@@ -32,8 +32,8 @@ export const setupAutoragCompletionSuite = (
   const providerFixture: AutoragVectorDbFixture | undefined =
     provider === 'pgvector' ? undefined : resolveAutoragVectorDbFixture(provider);
 
-  // User decision: keep project identity deterministic for the spec/CI execution so a rerun
-  // can reclaim an interrupted environment through createCleanProject.
+  // Keep project identity deterministic for the spec/CI execution so a rerun can reclaim an
+  // interrupted environment through createCleanProject.
   const suiteSuffix = generateTestUUID();
   let testData: AutoragTestData;
   let maasFixture: AutoragMaaSFixture | undefined;

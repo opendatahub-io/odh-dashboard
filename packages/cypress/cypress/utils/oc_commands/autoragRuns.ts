@@ -1,5 +1,28 @@
 import { AUTORAG_CANCELLATION_TIMEOUT_MS } from '../../support/timeouts';
 
+type AutoragPipelineRunResponse = Pick<Cypress.Response<unknown>, 'status' | 'body'>;
+
+const GENERIC_NOT_FOUND_MESSAGE = 'the requested resource could not be found';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getErrorMessage = (body: unknown): string | undefined => {
+  if (!isRecord(body) || !isRecord(body.error)) {
+    return undefined;
+  }
+  return typeof body.error.message === 'string' ? body.error.message : undefined;
+};
+
+// The AutoRAG BFF also maps missing DSPA and managed-pipeline discovery failures
+// to HTTP 404. Only its generic resource-not-found response proves that this
+// owned run is absent; prerequisite failures must keep cleanup incomplete.
+const isMissingAutoragRunResponse = (response: AutoragPipelineRunResponse): boolean =>
+  response.status === 404 && getErrorMessage(response.body) === GENERIC_NOT_FOUND_MESSAGE;
+
+const isSuccessfulRunDeletionResponse = (response: AutoragPipelineRunResponse): boolean =>
+  response.status === 200 || response.status === 204 || isMissingAutoragRunResponse(response);
+
 const getRunState = (body: unknown): string | undefined => {
   if (typeof body !== 'object' || body === null || !('data' in body)) {
     return undefined;
@@ -28,13 +51,22 @@ const waitForAutoragPipelineRunTerminal = (
       log: false,
     })
     .then((response) => {
-      if (response.status === 404 || isTerminalRunState(getRunState(response.body))) {
+      if (isMissingAutoragRunResponse(response) || isTerminalRunState(getRunState(response.body))) {
         return cy.wrap(true);
+      }
+      if (response.status === 404) {
+        Cypress.log({
+          name: 'AutoRAG cleanup',
+          message:
+            `AutoRAG run ${runId} could not be verified because its pipeline prerequisites ` +
+            'are unavailable.',
+        });
+        return cy.wrap(false);
       }
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) {
-        // User decision: full environment teardown must still reach project deletion, while
-        // shared-project reset treats this unresolved run as an incomplete cleanup.
+        // Full environment teardown must still reach project deletion, while shared-project
+        // reset treats this unresolved run as an incomplete cleanup.
         Cypress.log({
           name: 'AutoRAG cleanup',
           message: `AutoRAG run ${runId} did not reach a terminal state during cleanup.`,
@@ -61,7 +93,10 @@ const terminateAutoragPipelineRun = (
       log: false,
     })
     .then((response) => {
-      if (![200, 204, 400, 404].includes(response.status)) {
+      if (isMissingAutoragRunResponse(response)) {
+        return cy.wrap(true);
+      }
+      if (![200, 204, 400].includes(response.status)) {
         Cypress.log({
           name: 'AutoRAG cleanup',
           message: `AutoRAG run termination returned HTTP ${response.status} for run ${runId}.`,
@@ -74,16 +109,14 @@ const terminateAutoragPipelineRun = (
 const deleteAutoragPipelineRunRequest = (
   namespace: string,
   runId: string,
-): Cypress.Chainable<number> =>
-  cy
-    .request({
-      method: 'DELETE',
-      url: `/autorag/api/v1/pipeline-runs/${encodeURIComponent(runId)}`,
-      qs: { namespace },
-      failOnStatusCode: false,
-      log: false,
-    })
-    .then((response) => response.status);
+): Cypress.Chainable<AutoragPipelineRunResponse> =>
+  cy.request({
+    method: 'DELETE',
+    url: `/autorag/api/v1/pipeline-runs/${encodeURIComponent(runId)}`,
+    qs: { namespace },
+    failOnStatusCode: false,
+    log: false,
+  }) as unknown as Cypress.Chainable<AutoragPipelineRunResponse>;
 
 /**
  * Delete a pipeline run created by the AutoRAG E2E suite.
@@ -96,30 +129,28 @@ export const deleteAutoragPipelineRun = (
   namespace: string,
   runId: string,
 ): Cypress.Chainable<boolean> => {
-  const cleanup = deleteAutoragPipelineRunRequest(namespace, runId).then((status) => {
-    if (status === 400) {
-      return terminateAutoragPipelineRun(namespace, runId)
-        .then((terminated): Cypress.Chainable<number> => {
-          if (!terminated) {
-            return cy.wrap(400);
-          }
-          return deleteAutoragPipelineRunRequest(namespace, runId);
-        })
-        .then((finalStatus) => {
-          if (![200, 204, 404].includes(finalStatus)) {
+  const cleanup = deleteAutoragPipelineRunRequest(namespace, runId).then((response) => {
+    if (response.status === 400) {
+      return terminateAutoragPipelineRun(namespace, runId).then((terminated) => {
+        if (!terminated) {
+          return false;
+        }
+        return deleteAutoragPipelineRunRequest(namespace, runId).then((finalResponse) => {
+          if (!isSuccessfulRunDeletionResponse(finalResponse)) {
             Cypress.log({
               name: 'AutoRAG cleanup',
-              message: `AutoRAG run cleanup returned HTTP ${finalStatus} for run ${runId}.`,
+              message: `AutoRAG run cleanup returned HTTP ${finalResponse.status} for run ${runId}.`,
             });
             return false;
           }
           return true;
         });
+      });
     }
-    if (![200, 204, 404].includes(status)) {
+    if (!isSuccessfulRunDeletionResponse(response)) {
       Cypress.log({
         name: 'AutoRAG cleanup',
-        message: `AutoRAG run cleanup returned HTTP ${status} for run ${runId}.`,
+        message: `AutoRAG run cleanup returned HTTP ${response.status} for run ${runId}.`,
       });
       return false;
     }

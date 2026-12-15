@@ -28,8 +28,8 @@ describe(
   'AutoRAG configuration and run lifecycle',
   { retries: { runMode: 0, openMode: 0 } },
   () => {
-    // User decision: keep project identity deterministic for the spec/CI execution so a rerun
-    // can reclaim an interrupted environment through createCleanProject.
+    // Keep project identity deterministic for the spec/CI execution so a rerun can reclaim an
+    // interrupted environment through createCleanProject.
     const suiteSuffix = generateTestUUID();
     let baseTestData: AutoragTestData;
     let environment: AutoragEnvironment;
@@ -102,7 +102,7 @@ describe(
     // Setup can fail or be skipped before the retryable hook assigns the environment.
     afterEach(() => {
       const currentEnvironment = environment as AutoragEnvironment | undefined;
-      if (!currentEnvironment) {
+      if (!currentEnvironment?.projectProvisioned) {
         return;
       }
       return resetAutoragEnvironment(currentEnvironment);

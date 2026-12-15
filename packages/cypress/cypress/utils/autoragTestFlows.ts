@@ -1112,7 +1112,7 @@ export const verifyAutoragResultsInteraction = (): void => {
           cy.wrap($option).click();
           autoragResultsPage.findPatternSelectorDropdown().should('contain.text', selectedPattern);
           autoragResultsPage
-            .findPatternDetailsTab('pattern_information')
+            .findPatternDetailsTab('generation')
             .should('have.attr', 'aria-selected', 'true');
         } else {
           cy.wrap($selector).click();

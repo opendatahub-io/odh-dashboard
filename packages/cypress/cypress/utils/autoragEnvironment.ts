@@ -175,8 +175,8 @@ export const resetAutoragEnvironment = (
   return deleteAutoragPipelineRuns(state.projectName, state.ownedRunIds)
     .then((runsCleaned) => {
       if (!runsCleaned) {
-        // User decision: shared-project reset must not clear S3, connection, or PGVector
-        // state while an owned run remains active; full teardown may continue to project deletion.
+        // Shared-project reset must not clear S3, connection, or PGVector state while an
+        // owned run remains active; full teardown may continue to project deletion.
         Cypress.log({
           name: 'AutoRAG cleanup',
           message:
