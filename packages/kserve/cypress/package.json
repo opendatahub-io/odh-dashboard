@@ -9,8 +9,7 @@
     "type-check": "tsc --noEmit"
   },
   "cypress": {
-    "mocked": "tests/mocked/**/*.cy.ts",
-    "e2e": "tests/e2e/**/*.cy.ts"
+    "mocked": "tests/mocked/**/*.cy.ts"
   },
   "devDependencies": {
     "@odh-dashboard/cypress": "workspace:*",

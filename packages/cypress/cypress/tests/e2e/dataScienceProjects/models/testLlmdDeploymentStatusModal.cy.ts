@@ -1,16 +1,16 @@
 import { parse } from 'yaml';
-import { deploymentStatusModal as serving } from '@odh-dashboard/cypress/cypress/pages/modelServing/deploymentStatusModal';
+import { deploymentStatusModal as serving } from '../../../../pages/modelServing/deploymentStatusModal';
 import {
   applyOpenShiftYaml,
   ensureAdminOcSession,
-} from '@odh-dashboard/cypress/cypress/utils/oc_commands/baseCommands';
-import { createOpenShiftProject } from '@odh-dashboard/cypress/cypress/utils/oc_commands/project';
+} from '../../../../utils/oc_commands/baseCommands';
+import { createOpenShiftProject } from '../../../../utils/oc_commands/project';
 import {
   createTestEvent,
   deleteTestDeploymentAndProject,
   readServingPodLogs,
   waitForServingPod,
-} from '@odh-dashboard/cypress/cypress/utils/oc_commands/servingTestResources';
+} from '../../../../utils/oc_commands/servingTestResources';
 
 const model = 'e2e-llmd';
 const eventMessage = 'e2e-epp-scheduler-event';
