@@ -1967,6 +1967,31 @@ def compute_action(result):
         return "comment", "carry-failed"
     return "approve", "no-blocking-findings"
 
+def decision_blockers(result):
+    """Every applicable blocker, in compute_action order, not just the first.
+
+    compute_action returns the first match; the result keeps the full list so a
+    later analysis can tell a risk refusal from a confidence refusal even when a
+    finding also blocked the head. The verdict itself is unchanged."""
+    if result.get("action") == "failure":
+        return ["agent-failure"]
+    blockers = []
+    if any((f.get("category") or "") == "approach-rejected" for f in (result.get("findings") or [])):
+        blockers.append("approach-rejected")
+    if blocking_count(result):
+        blockers.append("blocking-findings")
+    if failed_checks(result):
+        blockers.append("check-fail")
+    if human_judgment_needed(result):
+        blockers.append("human-judgment-findings")
+    if rated_level(result, "risk", "low") in POLICY["_risk_refuse"]:
+        blockers.append("risk-blocks-approve")
+    if rated_level(result, "confidence", "high") in POLICY["_confidence_refuse"]:
+        blockers.append("low-confidence")
+    if needs_human(result):
+        blockers.append("needs-human")
+    return blockers or ["no-blocking-findings"]
+
 def compute_product_ask_overall(result):
     """Overwrite top-level product_ask.status from per-issue statuses when issues[] is present."""
     pa = result.get("product_ask")
@@ -3427,6 +3452,16 @@ def render_body(result, previous_md, action):
             details_body.append(f"- `{clean(item.get('label'))}` — {clean(item.get('action'))}: {reason}")
         details_body.append("")
 
+    decision = result.get("decision") if isinstance(result.get("decision"), dict) else None
+    if decision:
+        reason = clean(decision.get("reason") or "approve")
+        blockers = decision.get("blockers") or []
+        if blockers == ["no-blocking-findings"]:
+            listed = "none"
+        else:
+            listed = ", ".join(f"`{clean(b)}`" for b in blockers) or "none"
+        details_body += ["### Disposition", "", f"Reason `{reason}`; blockers: {listed}.", ""]
+
     if details_body:
         ran = sum(1 for _, _, icon, _ in rows if icon == "✅")
         unavailable = sum(1 for _, _, icon, _ in rows if icon == "⚪")
@@ -3459,7 +3494,8 @@ result = augment_inspected(result)
 result = compute_product_ask_overall(result)
 result = apply_product_ask(result)
 result = cap_confidence(result)
-action, _reason = compute_action(result)
+action, reason = compute_action(result)
+result["decision"] = {"reason": reason, "blockers": decision_blockers(result)}
 body = render_body(result, previous_md, action)
 out = dict(result)
 out["action"] = action
@@ -7372,6 +7408,39 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   norm_expect "an issue-level unjustified mismatch adds a TODO item" \
     '.product_ask.status == "mismatch-unjustified"
      and ([.todo[]? | select(.category == "judgement") | .text] | any(startswith("Decide whether the PR can go ahead")))'
+
+  # Decision telemetry: every applicable blocker is recorded, not only the
+  # first one compute_action returns.
+  norm_setup decision-both
+  printf '%s' '{"risk":{"level":"high","why":"The change reaches every consumer."},"confidence":{"level":"high","why":"The diff matches the stated intent."},"change_summary":"The diff changes a shared helper."}' > "${case_dir}/output/odh/rating.json"
+  jq '.findings = [{severity: "medium", category: "logic-error", file: "a.ts", line: 3, description: "The guard looks loose.", why: "The guard can pass an empty id to a shared helper.", actionable: true, dimension: "correctness"}]' \
+    "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "a medium finding plus a risk refusal records both blockers" \
+    '.action == "comment"
+     and .decision.reason == "human-judgment-findings"
+     and .decision.blockers == ["human-judgment-findings", "risk-blocks-approve"]' \
+    '### Disposition' 'human-judgment-findings`, `risk-blocks-approve'
+  if ! sticky_input_valid "${out}"; then
+    echo "FAIL decision-both: transformed result is not schema-valid" >&2
+    fail=1
+  else
+    echo "PASS decision-both: transformed result is schema-valid"
+  fi
+
+  norm_setup decision-risk
+  printf '%s' '{"risk":{"level":"critical","why":"The change reaches the trust boundary."},"confidence":{"level":"high","why":"The diff matches the stated intent."},"change_summary":"The diff changes a shared helper."}' > "${case_dir}/output/odh/rating.json"
+  norm_run
+  norm_expect "a clean head with a risk refusal records only the risk blocker" \
+    '.action == "comment" and .decision.reason == "risk-blocks-approve"
+     and .decision.blockers == ["risk-blocks-approve"]' \
+    'risk-blocks-approve'
+
+  norm_setup decision-approve
+  norm_run
+  norm_expect "a clean head records the approve reason and no blocker" \
+    '.action == "approve" and .decision.reason == "no-blocking-findings"
+     and .decision.blockers == ["no-blocking-findings"]'
 
   if [[ "${fail}" -ne 0 ]]; then
     exit 1

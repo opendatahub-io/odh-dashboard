@@ -33,6 +33,19 @@
     "risk": { "$ref": "#/$defs/rated" },
     "confidence": { "$ref": "#/$defs/confidence_rated" },
     "product_ask": { "$ref": "#/$defs/product_ask" },
+    "decision": {
+      "type": "object",
+      "description": "Host-computed disposition audit: the first-match reason compute_action returned and every applicable blocker in the same order. Does not change the verdict.",
+      "additionalProperties": false,
+      "required": ["reason", "blockers"],
+      "properties": {
+        "reason": { "type": "string", "enum": ["approach-rejected", "blocking-findings", "check-fail", "human-judgment-findings", "risk-blocks-approve", "low-confidence", "needs-human", "no-blocking-findings", "agent-failure"] },
+        "blockers": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["approach-rejected", "blocking-findings", "check-fail", "human-judgment-findings", "risk-blocks-approve", "low-confidence", "needs-human", "no-blocking-findings", "agent-failure"] }
+        }
+      }
+    },
     "checks": {
       "type": "array",
       "description": "Flattened readiness rows. A check:* producer that declares several checks in dimensions.json contributes one row per declared check id; a producer without a declared set contributes one row whose id is the producer id. The one-row-per-check and ordering guarantees hold for the reconciled output, not for this input array: normalize_stock_result copies only the rows a producer returned, so a partial result can arrive with fewer rows, and transform_review_result backfills the declared ids and sorts them by dispatch order, then registry declaration order.",
@@ -86,7 +99,7 @@
         "level": {
           "type": "string",
           "enum": ["low", "medium", "high", "critical"],
-          "description": "Blast radius if this head ships wrong: low is narrow/internal; medium is feature-local or sensitive-adjacent; high is wide (multi-package or shared-contract) blast radius; critical is trust-boundary/data-loss impact or a monorepo-foundation change. Not finding severity."
+          "description": "Reach of a wrong behavior if this head ships wrong: low is internal code with no consumer; medium is the feature's own runtime surface; high is consumers outside the changed files, multiple independent surfaces, or a shared contract; critical is trust-boundary/data-loss impact or a monorepo-foundation change. Not finding severity, not diff size, and not test coverage."
         },
         "why": { "type": "string", "minLength": 1 }
       }

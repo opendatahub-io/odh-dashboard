@@ -16,12 +16,12 @@ This skill owns the substance-readiness criteria, the declared check ids, and th
 
 ## Inputs and direct CLI defaults
 
-The caller may supply a PR body, changed paths, and diff content. Treat supplied values as authoritative.
+The caller may supply a PR body, changed paths, diff content, and the PR author. Treat supplied values as authoritative.
 
-Otherwise, require a PR number. Fetch the body, changed paths, and diff with:
+Otherwise, require a PR number. Fetch the body, author, changed paths, and diff with:
 
 ```bash
-gh pr view <PR> --json body --jq .body
+gh pr view <PR> --json body,author --jq '{body: .body, author: .author.login}'
 gh pr diff <PR> --name-only
 gh pr diff <PR>
 ```
@@ -31,6 +31,32 @@ The diff is for impact detection in the Solution aspect and for recognizing UI c
 With no PR or supplied body, report ➖ not applicable; do not infer a PR description from commits or source files.
 
 When the supplied inputs carry only a body and changed paths, score the impact rules in the Solution and Evidence aspects on what those inputs show and nothing more. Do not guess at changes hidden inside a modified file, and do not turn the missing input into a warning; detecting impacts that only the diff reveals belongs to a diff-aware reviewer.
+
+## Automation dependency PRs
+
+A dependency-file-only diff from an automation account is understood without
+the repository's PR template. Treat a PR as an automation dependency PR when
+**both** conditions hold:
+
+- The changed paths are dependency manifests, lockfiles or generated dependency
+  metadata only (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `go.mod`,
+  `go.sum`, `package.json` dependency entries, or a base-image bump in
+  `Dockerfile`/`Containerfile`), with no runtime source change.
+- The author is one of `dependabot`, `renovate`, `red-hat-konflux`,
+  `odh-dashboard-agent`, or `redhat-chai-bot`.
+
+For these PRs the version delta is the intent:
+
+- **Problem** and **Solution** pass when the body or the diff identifies the
+  package(s) and the version delta. Do not require the repository's
+  Problem/Solution prose.
+- **Evidence** passes on upstream release notes, the provider's
+  compatibility or CI badge, or a statement that required CI covers the bump.
+  Never fail Evidence for missing commands, test output or a template.
+- An empty or unreadable body on an automation PR is `warning`, not `fail`,
+  when the diff shows the version delta.
+- Any non-dependency path, or any other author, keeps the normal scoring
+  below.
 
 ## Review procedure
 
