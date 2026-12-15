@@ -14,7 +14,10 @@ URLs, `<style>` nodes, scripts, and event handlers are always blocked.
 An element in an editor namespace gets no element-name check; its attributes in no namespace are
 still checked. Editor namespaces are accepted only when bound to a prefix, such as
 `xmlns:inkscape="..."`: a default `xmlns` other than the SVG namespace, `xmlns=""` included, is
-refused.
+refused. So is a namespace declaration that XML does not allow, which Go's decoder accepts: `xmlns:xml`
+bound to anything but `http://www.w3.org/XML/1998/namespace`, any declaration of the `xmlns` prefix,
+another prefix bound to the XML namespace or to `http://www.w3.org/2000/xmlns/`, and an
+empty prefixed binding such as `xmlns:a=""`.
 The values of attributes in an editor namespace are not checked (an `rdf:resource` URL, for one):
 browsers do not act on attributes in these namespaces.
 
@@ -58,7 +61,7 @@ browsers do not act on attributes in these namespaces.
   outside the root `<svg>`, and an XML declaration that is not the
   first thing in the file; and, from the bullets above, a control character, U+FFFE or U+FFFF, an XML declaration in
   another form, a comment holding `<` or `>`, a root outside the SVG namespace and a default `xmlns`
-  other than the SVG namespace.
+  other than the SVG namespace, and a namespace declaration XML does not allow.
 - All remaining SVG validation failures report: `the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)`.
 
 ## Allow-List
@@ -93,7 +96,7 @@ k1 k2 k3 k4 radius flood-color flood-opacity
 color-interpolation-filters shape-rendering text-rendering vector-effect
 paint-order isolation mix-blend-mode enable-background
 role aria-label aria-hidden focusable lang
-Also allowed: data-* attributes; xmlns and xmlns:* declarations; xml:space and xml:lang;
+Also allowed: data-* attributes; xmlns and xmlns:* declarations other than the reserved ones under Rules; xml:space and xml:lang;
 xlink:href and xlink:title (only in the xlink namespace). Any other namespaced attribute is refused.
 
 Editor namespaces (elements and attributes in them are tolerated, their children are still checked):

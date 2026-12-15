@@ -98,13 +98,20 @@ var svgHostileFiles = map[string]svgRule{
 	"xinclude.svg":                            svgElementNamespace,
 	"xhtml-default-namespace.svg":             svgElementNamespace,
 	"unbound-prefix.svg":                      svgElementNamespace,
-	"element-in-xmlns-namespace.svg":          svgElementNamespace,
+	"element-in-xmlns-namespace.svg":          svgNamespaceDeclaration,
 	// An editor namespace as the default would make every unprefixed child an editor element, whose name
 	// is not checked; an HTML parser ignores xmlns and reads script, foreignObject or iframe as markup.
 	"default-namespace-editor-script.svg":         svgDefaultNamespace,
 	"default-namespace-editor-foreign-object.svg": svgDefaultNamespace,
 	"default-namespace-editor-iframe.svg":         svgDefaultNamespace,
 	"default-namespace-other-editor.svg":          svgDefaultNamespace,
+	// Namespaces in XML reserves the prefixes xml and xmlns and their URIs, and allows no empty prefixed
+	// binding. Go does not enforce this; a browser's XML parser refuses each of these files.
+	"namespace-prefix-bound-to-xml.svg":   svgNamespaceDeclaration,
+	"namespace-xml-bound-to-editor.svg":   svgNamespaceDeclaration,
+	"namespace-xmlns-prefix-declared.svg": svgNamespaceDeclaration,
+	"namespace-prefix-bound-to-xmlns.svg": svgNamespaceDeclaration,
+	"namespace-prefix-empty.svg":          svgNamespaceDeclaration,
 	// Style
 	"style-element.svg":           svgElementNotAllowed,
 	"style-element-import.svg":    svgElementNotAllowed,
@@ -254,6 +261,11 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"an editor namespace as the default is refused, even around an SVG script", svgWith(`<g xmlns="http://www.inkscape.org/namespaces/inkscape"><script xmlns="http://www.w3.org/2000/svg"/></g>`), svgDefaultNamespace},
 		{"an editor namespace as the default on an editor element is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns="http://ns.adobe.com/AdobeIllustrator/10.0/"><script/></i:pgf>`), svgDefaultNamespace},
 		{"an empty default namespace is refused", svgWith(`<g xmlns=""><rect/></g>`), svgDefaultNamespace},
+		{"xmlns:xml bound to another URI is refused", svgWith(`<g xmlns:xml="urn:x"/>`), svgNamespaceDeclaration},
+		{"xmlns:xml bound to the xmlns namespace is refused", svgWith(`<g xmlns:xml="http://www.w3.org/2000/xmlns/"/>`), svgNamespaceDeclaration},
+		{"the xmlns prefix declared with any URI is refused", svgWith(`<g xmlns:xmlns="urn:x"/>`), svgNamespaceDeclaration},
+		{"an empty prefixed binding on a nested element is refused", svgWith(`<g xmlns:a=""><rect/></g>`), svgNamespaceDeclaration},
+		{"an editor prefix bound to the XML namespace is refused", svgWith(`<g xmlns:inkscape="http://www.w3.org/XML/1998/namespace"/>`), svgNamespaceDeclaration},
 		{"the XHTML namespace as the default is refused", svgWith(`<g xmlns="http://www.w3.org/1999/xhtml"><rect/></g>`), svgElementNamespace},
 		{"a mask whose content uses another mask is refused", svgWith(`<mask id="a"><rect/></mask><mask id="b"><rect mask="url(#a)"/></mask>`), svgNestedPaintServer},
 		{"a <use> in a mask is refused", svgWith(`<mask id="m"><use href="#r"/></mask>`), svgUseInPaintServer},
@@ -286,6 +298,8 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		// Served with charset=utf-8, so a browser reads the same characters as Go.
 		{"a multibyte character before ]]> in a file read as UTF-8", svgWith("<text><![CDATA[あ]]></text>")},
 		{"text in other scripts and at the edges of the XML character range", svgWith("<text>café 日本語 \u00a0\ud7ff\ue000\ufffd\U0001F600\U00010000\U0010FFFF</text>")},
+		{"xmlns:xml bound to the XML namespace", svgWith(`<g xmlns:xml="http://www.w3.org/XML/1998/namespace" xml:space="preserve"><rect/></g>`)},
+		{"editor and xlink prefixes declared on a nested element", svgWith(`<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" inkscape:label="Layer 1"><use xlink:href="#r"/></g>`)},
 		{"svg: prefixed elements", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>`)},
 		{"editor attributes keep backslashes", svgWith(`<g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" sodipodi:absref="C:\logo.png"/>`)},
 		{"url(#id) in quotes and with spaces", svgWith(`<rect fill="url( '#r' )" stroke='url("#r")'/>`)},
@@ -473,7 +487,7 @@ func FuzzSVG(f *testing.F) {
 
 // svgOracle checks an accepted file for the things that must never pass, without the checker's functions (it shares only the editor namespace list):
 // control characters, U+FFFE and U+FFFF, a spaced or non-UTF-8 XML declaration, declarations, other processing instructions,
-// comments holding < or >, a root outside the SVG namespace, elements outside the lists, event handlers,
+// comments holding < or >, a root outside the SVG namespace, a reserved or empty namespace declaration, elements outside the lists, event handlers,
 // links that leave the file, url( that is not url(#id), backslashes and more than 32 <use> elements.
 func svgOracle(data []byte) string {
 	if !strings.HasPrefix(strings.TrimLeft(string(data), " \t\r\n"), "<") {
@@ -545,6 +559,11 @@ func svgOracle(data []byte) string {
 			for _, a := range t.Attr {
 				if a.Name.Space == "" && a.Name.Local == "xmlns" && a.Value != svgNamespace {
 					return "it has a default namespace other than SVG"
+				}
+				reserved := a.Name.Local == "xmlns" || a.Value == "" || a.Value == "http://www.w3.org/2000/xmlns/" ||
+					(a.Name.Local == "xml") != (a.Value == "http://www.w3.org/XML/1998/namespace")
+				if a.Name.Space == "xmlns" && reserved {
+					return "it has a reserved or empty namespace declaration"
 				}
 				if svgEditorNamespaces[a.Name.Space] {
 					continue

@@ -18,6 +18,7 @@ const (
 	svgNamespace   = "http://www.w3.org/2000/svg"
 	xlinkNamespace = "http://www.w3.org/1999/xlink"
 	xmlNamespace   = "http://www.w3.org/XML/1998/namespace"
+	xmlnsNamespace = "http://www.w3.org/2000/xmlns/"
 
 	svgMaxUses = 32
 	// svgMaxDepth limits nesting depth. The design document does not specify a cap; this threshold is far beyond
@@ -57,6 +58,7 @@ const (
 	svgTooDeep               svgRule = "elements nested more than 128 deep"
 	svgElementNamespace      svgRule = "an element in a namespace other than SVG or an editor's"
 	svgDefaultNamespace      svgRule = "a default namespace other than SVG"
+	svgNamespaceDeclaration  svgRule = "a namespace declaration XML does not allow"
 	svgElementNotAllowed     svgRule = "an element not on the allow-list"
 	svgDuplicateAttribute    svgRule = "an attribute given twice on one element"
 	svgAttributeNamespace    svgRule = "an attribute in a namespace that is not allowed"
@@ -318,6 +320,17 @@ func checkSVGAttribute(a xml.Attr, onEditorElement bool) svgRule {
 	case svgEditorNamespaces[a.Name.Space]:
 		return ""
 	case a.Name.Space == "xmlns":
+		// Namespaces in XML reserves xml for the XML namespace and xmlns for none, keeps both URIs from other
+		// prefixes and allows no empty prefixed binding. Go enforces none of this: it reads xml: names in the
+		// XML namespace whatever xmlns:xml says, and resolves a prefix bound to "" to no namespace. A browser
+		// refuses each such file.
+		if a.Name.Local == "xml" {
+			if a.Value != xmlNamespace {
+				return svgNamespaceDeclaration
+			}
+		} else if a.Name.Local == "xmlns" || a.Value == "" || a.Value == xmlNamespace || a.Value == xmlnsNamespace {
+			return svgNamespaceDeclaration
+		}
 	case a.Name.Space == "" && a.Name.Local == "xmlns":
 		// An editor namespace as the default would make every unprefixed child an editor element, whose
 		// name is not checked, and an HTML parser ignores xmlns. Editor namespaces pass only with a prefix.
