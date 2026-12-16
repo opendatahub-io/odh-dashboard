@@ -474,8 +474,10 @@ GitHub.
   `review.scope_base` records the base of a scoped run.
   A CodeRabbit run that fails quickly with no findings (a burst of reviews
   can make the CLI fail with "An unexpected error occurred.") is retried
-  after 2, 5 and then 10 minutes (`CODERABBIT_RETRY_DELAYS`, in seconds;
-  CodeRabbit counts its limits per hour, and every review shares one key); envelope
+  after 2, 5 and then 10 minutes (CodeRabbit counts its limits per hour, and
+  every review shares one key). A run that failed after two minutes or more is
+  not retried, and retries stop once fewer than five minutes of a 30-minute
+  budget would be left, so the adapter takes at most 30 minutes; envelope
   `review.attempts` records a retried run. When it still fails, the review
   writes the checkpoint it started from, carried to its own head
   (`carried_to`), so the next run reviews every commit since the last head
