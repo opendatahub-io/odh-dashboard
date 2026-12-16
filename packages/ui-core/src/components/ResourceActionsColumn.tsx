@@ -16,7 +16,11 @@ const ResourceActionsColumn: React.FC<Props> = ({ resource, ...props }) =>
       content={
         <>
           This resource is marked for deletion:{' '}
-          <Timestamp date={new Date(resource.metadata.deletionTimestamp)} />
+          <Timestamp
+            date={new Date(resource.metadata.deletionTimestamp)}
+            className="pf-v6-u-text-color-inverse"
+            data-testid="deletion-timestamp"
+          />
         </>
       }
     >
