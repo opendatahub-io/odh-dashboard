@@ -151,7 +151,8 @@ Layout, in order:
    actions a reader cannot get from the sections above, including the
    protected-path notice when a changed file matches `REVIEW_PROTECTED_PATHS`.
 7. Collapsed **Review details**: Producers, Challenger (counts and the removed
-   audit), Evidence inspected, Labels
+   audit), Evidence inspected, Disposition (the verdict reason and every
+   applicable blocker), Labels
 
 Finding bodies are producer text, so the host re-renders a small HTML
 whitelist instead of passing it through: a `<details><summary>…</summary>`

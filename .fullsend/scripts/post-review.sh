@@ -1940,13 +1940,18 @@ def apply_host_todos(result):
 CARRY_FAILED_NOTE = "Open findings from earlier reviews (they could not be added to this review)"
 
 
+def carry_failed(result):
+    """True when earlier open findings could not be added to this review."""
+    return CARRY_FAILED_NOTE in ((result.get("inspected") or {}).get("could_not_verify") or [])
+
+
 def compute_action(result):
     existing = result.get("action")
     if existing == "failure":
         return "failure", "agent-failure"
     # Host gate, whatever the policy: without the open earlier findings
     # (fail_closed_without_carry) the verdict cannot approve.
-    carry_failed = CARRY_FAILED_NOTE in ((result.get("inspected") or {}).get("could_not_verify") or [])
+    carry_blocked = carry_failed(result)
     findings = result.get("findings") or []
     if any((f.get("category") or "") == "approach-rejected" for f in findings):
         return "reject", "approach-rejected"
@@ -1963,7 +1968,7 @@ def compute_action(result):
         return "comment", "low-confidence"
     if needs_human(result):
         return "comment", "needs-human"
-    if carry_failed:
+    if carry_blocked:
         return "comment", "carry-failed"
     return "approve", "no-blocking-findings"
 
@@ -1990,6 +1995,8 @@ def decision_blockers(result):
         blockers.append("low-confidence")
     if needs_human(result):
         blockers.append("needs-human")
+    if carry_failed(result):
+        blockers.append("carry-failed")
     return blockers or ["no-blocking-findings"]
 
 def compute_product_ask_overall(result):
@@ -6691,11 +6698,18 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
 
   # Carry, fail closed: when open prior findings cannot be added, the review
   # cannot approve, and says what it could not verify.
-  jq -n '{action: "approve", findings: [], confidence: {level: "high", why: "Clean."}, risk: {level: "low", why: "Small."}}' > "${tmp}/carry-fail.json"
+  jq -n --arg sha "${sha}" '{action: "approve", pr_number: 117, repo: "o/r", head_sha: $sha,
+    change_summary: "Carry forward failed.", findings: [],
+    confidence: {level: "high", why: "Clean."}, risk: {level: "low", why: "Small."},
+    producers: {dispatched: [], adapters: [], skipped: [], raised: {},
+      challenger: {status: "skipped", reason: "no findings to adjudicate"}}}' > "${tmp}/carry-fail.json"
   fail_closed_without_carry "${tmp}/carry-fail.json" > "${tmp}/carry-fail-closed.json"
   transform_review_result "${tmp}/carry-fail-closed.json" > "${tmp}/carry-fail-out.json"
-  if ! jq -e '.action != "approve" and (.inspected.could_not_verify | any(.[]; contains("earlier reviews")))' "${tmp}/carry-fail-out.json" >/dev/null; then
-    echo "FAIL carry: a review whose open prior findings could not be added still approves" >&2
+  if ! jq -e '.action != "approve"
+            and (.inspected.could_not_verify | any(.[]; contains("earlier reviews")))
+            and .decision.reason == "low-confidence"
+            and .decision.blockers == ["low-confidence", "carry-failed"]' "${tmp}/carry-fail-out.json" >/dev/null; then
+    echo "FAIL carry: a review whose open prior findings could not be added still approves, or its decision telemetry is wrong" >&2
     jq -c '{action, confidence, inspected}' "${tmp}/carry-fail-out.json" >&2
     fail=1
   else
@@ -6708,8 +6722,14 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   if jq -e '.action == "approve"' "${tmp}/carry-fail-lowok.json" >/dev/null; then
     echo "FAIL carry: a policy accepting low confidence let a review without its open prior findings approve" >&2
     fail=1
+  elif ! jq -e '.decision.reason == "carry-failed" and .decision.blockers == ["carry-failed"]' "${tmp}/carry-fail-lowok.json" >/dev/null; then
+    echo "FAIL carry: the carry-failed gate was not recorded as the decision reason and blocker" >&2
+    fail=1
+  elif ! sticky_input_valid "${tmp}/carry-fail-lowok.json"; then
+    echo "FAIL carry: the transformed carry-failed result is not schema-valid" >&2
+    fail=1
   else
-    echo "PASS a review without its open prior findings cannot approve, whatever the policy"
+    echo "PASS a review without its open prior findings cannot approve, whatever the policy, and the gate is recorded"
   fi
 
   # A ledger that is there but cannot be read is no first review: carry

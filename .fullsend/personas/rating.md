@@ -73,13 +73,13 @@ low confidence.
 
 Score in this order and take the highest band earned:
 
-1. **Does the diff change runtime behavior or a consumed contract at all?**
-   No — it emits no runtime behavior **and** alters no consumed contract:
+1. **Does the diff change runtime behavior or a contract at all?**
+   No — it emits no runtime behavior **and** alters no contract:
    internal-only types, formatting-only, docs, test-only, or output of a
    checked-in generator. Then risk is **at most `medium`**; file and package
    count never raise it.
-   Yes — continue. A type-only change that alters an exported type or
-   interface is a contract change even though it is erased at compile time.
+   Yes — continue. A change to an exported type or signature is a contract
+   change even though it emits no runtime behavior.
 2. **Who can be affected?**
    - Consumers outside the changed files (imports of an exported API,
      extension implementers, route or event clients, downstream BFFs,
@@ -95,10 +95,13 @@ Score in this order and take the highest band earned:
    stacks stays lower.
 6. **Reversibility:** a hard or irreversible rollback raises one band.
 
-A breaking change to an exported contract — including a type-only one — with
-any consumer outside the diff is **at least `high`**. Additive optional
-members, and a change whose consumers are all updated in the same diff, do not
-trigger this rule.
+A **contract change** alters something other code programs against: an
+exported type or signature, an extension API, a route, an event name, a config
+schema or a CLI surface. It is **breaking** when a consumer outside the diff
+must change to keep compiling or working; then risk is at least `high`.
+Additive optional members, and changes whose consumers are all updated in the
+diff, are not breaking. Internal reuse across packages is coupling, not a
+contract — score it by reach in step 2.
 
 Never raise the band for file count, test coverage, CI state, or "this area is
 usually risky". Raw size and the number of touched packages are not reach;
@@ -179,7 +182,7 @@ high confidence.
 
 | Band hint | Areas / path patterns |
 | --- | --- |
-| Often `low` | Single feature package UI polish; Cypress mock-only; backend const/default; docs-only; test-only; type-only or formatting-only with no exported-contract change; reverts; patch dependency bumps |
+| Often `low` | Single feature package UI polish; Cypress mock-only; backend const/default; docs-only; test-only; type-only or formatting-only with no contract change; reverts; patch dependency bumps |
 | Often `medium` | One feature package behavior change; operator tests only; 2-package coherent fix; no-runtime changes that span packages; large but isolated package refactors; minor dependency bumps (default) |
 | Often `high` | Cross-package behavior; exported contracts with consumers outside the diff; secrets/token wiring across packages; CI/e2e infra spanning packages and manifests; review-pipeline behavior (scripts, orchestration, policy, and persona or skill prompt text); minor bumps on core app packages (React, PatternFly, rspack/webpack, shared k8s clients) |
 | Often `critical` | Trust/authz/secrets platform; monorepo foundation; major dependency bumps |
@@ -195,10 +198,10 @@ reach is the review of every PR they are `high`. Prompt text is code.
   Touching several lockfiles does not raise the band. A core app package is
   critical to the running app and widely referenced, not merely listed in
   several lockfiles.
-- **Size is not a band.** Large isolated package work stays `medium` when
-  focus holds. Type-only, formatting-only, docs-only and test-only changes are
-  at most `medium` however many files or packages they touch. A tiny harness
-  or workflow pin can still be `high` when it changes review behavior.
+- **Size is not a band.** File count and package count are not reach. A large
+  isolated change stays `medium` when focus holds; a one-line change can still
+  be `high` when its behavior or contract reaches every consumer. Judge what
+  the change can affect, not how many files it touches.
 - **Reverts** start at `low` risk (they restore a shipped state) unless
   another dimension applies: a revert that removes an authorization
   safeguard or restores a data-loss path keeps the higher band. Confidence
@@ -207,10 +210,8 @@ reach is the review of every PR they are `high`. Prompt text is code.
   automatically `critical`: judge them on the dimensions, usually `high`.
   The host separately requires a human for them.
 - A thin description lowers confidence, not risk.
-- Test-only, type-only and formatting-only changes across packages stay at
-  most `medium` risk **when they change no consumed contract**. A type-only
-  change to an exported type with a consumer outside the diff is a breaking
-  contract change and is at least `high`. A runtime default or side effect
+- A change that alters no contract and emits no runtime behavior stays at most
+  `medium` however many packages it spans. A runtime default or side effect
   hidden in the same diff returns the band to what that behavior reaches.
 
 Proportionate proof for `high` verified evidence:

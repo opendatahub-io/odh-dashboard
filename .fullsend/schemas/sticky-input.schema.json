@@ -39,10 +39,10 @@
       "additionalProperties": false,
       "required": ["reason", "blockers"],
       "properties": {
-        "reason": { "type": "string", "enum": ["approach-rejected", "blocking-findings", "check-fail", "human-judgment-findings", "risk-blocks-approve", "low-confidence", "needs-human", "no-blocking-findings", "agent-failure"] },
+        "reason": { "type": "string", "enum": ["approach-rejected", "blocking-findings", "check-fail", "human-judgment-findings", "risk-blocks-approve", "low-confidence", "needs-human", "carry-failed", "no-blocking-findings", "agent-failure"] },
         "blockers": {
           "type": "array",
-          "items": { "type": "string", "enum": ["approach-rejected", "blocking-findings", "check-fail", "human-judgment-findings", "risk-blocks-approve", "low-confidence", "needs-human", "no-blocking-findings", "agent-failure"] }
+          "items": { "type": "string", "enum": ["approach-rejected", "blocking-findings", "check-fail", "human-judgment-findings", "risk-blocks-approve", "low-confidence", "needs-human", "carry-failed", "no-blocking-findings", "agent-failure"] }
         }
       }
     },

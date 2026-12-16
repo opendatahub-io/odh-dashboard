@@ -41,7 +41,7 @@ login, after stripping a leading `app/` and a trailing `[bot]`, is one of
 whatever paths it changes. (`gh` reports these as e.g. `app/dependabot`, so
 match the normalized login, not the raw string.)
 
-For these PRs the version delta is the intent:
+For these PRs the automated update is the intent:
 
 - **Problem** and **Solution** pass. Do not require the repository's
   Problem/Solution prose.
