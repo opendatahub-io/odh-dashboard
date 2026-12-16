@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -59,6 +60,7 @@ const (
 	svgElementNamespace      svgRule = "an element in a namespace other than SVG or an editor's"
 	svgDefaultNamespace      svgRule = "a default namespace other than SVG"
 	svgNamespaceDeclaration  svgRule = "a namespace declaration XML does not allow"
+	svgQualifiedName         svgRule = "a name whose prefix or local part is not a valid XML name"
 	svgElementNotAllowed     svgRule = "an element not on the allow-list"
 	svgDuplicateAttribute    svgRule = "an attribute given twice on one element"
 	svgAttributeNamespace    svgRule = "an attribute in a namespace that is not allowed"
@@ -288,6 +290,15 @@ func svgXMLChar(r rune) bool {
 	return r == '\t' || r == '\n' || r == '\r' || r >= 0x20 && r <= 0xD7FF || r >= 0xE000 && r <= 0xFFFD || r >= 0x10000 && r <= 0x10FFFF
 }
 
+// svgNCName reports whether s can be a prefix or local part under Namespaces in XML. Go's decoder has already
+// checked the whole name as an XML Name and split it at its one colon, so what is left to refuse is a colon
+// still in s (from a leading or trailing colon) and a first character other than a letter or '_': a digit,
+// '-', '.' or a combining mark.
+func svgNCName(s string) bool {
+	r, _ := utf8.DecodeRuneInString(s)
+	return s != "" && !strings.Contains(s, ":") && (r == '_' || unicode.IsLetter(r))
+}
+
 // checkSVGElement validates the element and every attribute regardless of position—metadata and editor subtrees included.
 func checkSVGElement(t xml.StartElement) svgRule {
 	// Go's decoder permits duplicate attributes though XML forbids them; parsers might honor a different duplicate than the checker.
@@ -297,6 +308,15 @@ func checkSVGElement(t xml.StartElement) svgRule {
 			return svgDuplicateAttribute
 		}
 		seen[a.Name] = true
+	}
+	// Every element and attribute name, and so every declared prefix (the local part of an xmlns: name).
+	if !svgNCName(t.Name.Local) {
+		return svgQualifiedName
+	}
+	for _, a := range t.Attr {
+		if !svgNCName(a.Name.Local) {
+			return svgQualifiedName
+		}
 	}
 	editor := svgEditorNamespaces[t.Name.Space]
 	switch {

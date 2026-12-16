@@ -112,6 +112,13 @@ var svgHostileFiles = map[string]svgRule{
 	"namespace-xmlns-prefix-declared.svg": svgNamespaceDeclaration,
 	"namespace-prefix-bound-to-xmlns.svg": svgNamespaceDeclaration,
 	"namespace-prefix-empty.svg":          svgNamespaceDeclaration,
+	// Go checks a whole name as an XML Name and then splits it at its colon. Namespaces in XML requires each part
+	// to be an NCName, so such a document is not namespace-well-formed and a namespace-aware parser may refuse it.
+	"name-element-local-starts-with-digit.svg":    svgQualifiedName,
+	"name-element-local-starts-with-dot.svg":      svgQualifiedName,
+	"name-attribute-local-starts-with-hyphen.svg": svgQualifiedName,
+	"name-attribute-leading-colon.svg":            svgQualifiedName,
+	"name-prefix-starts-with-digit.svg":           svgQualifiedName,
 	// Style
 	"style-element.svg":           svgElementNotAllowed,
 	"style-element-import.svg":    svgElementNotAllowed,
@@ -266,6 +273,18 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"the xmlns prefix declared with any URI is refused", svgWith(`<g xmlns:xmlns="urn:x"/>`), svgNamespaceDeclaration},
 		{"an empty prefixed binding on a nested element is refused", svgWith(`<g xmlns:a=""><rect/></g>`), svgNamespaceDeclaration},
 		{"an editor prefix bound to the XML namespace is refused", svgWith(`<g xmlns:inkscape="http://www.w3.org/XML/1998/namespace"/>`), svgNamespaceDeclaration},
+		{"an element local part starting with a hyphen is refused", svgWith(`<i:-a xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/"/>`), svgQualifiedName},
+		{"an element name with a leading colon is refused", svgWith(`<:rect/>`), svgQualifiedName},
+		{"an element name with a trailing colon is refused", svgWith(`<rect:/>`), svgQualifiedName},
+		{"an attribute with a trailing colon on an editor element is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" x:="1"/>`), svgQualifiedName},
+		{"an editor attribute local part starting with a digit is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" i:1="1"/>`), svgQualifiedName},
+		{"an editor attribute local part starting with a dot on an SVG element is refused", svgWith(`<rect xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" i:.a="1"/>`), svgQualifiedName},
+		{"xmlns: with no prefix on an editor element is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns:="urn:x"/>`), svgQualifiedName},
+		{"a declared prefix starting with a hyphen is refused", svgWith(`<g xmlns:-a="http://www.inkscape.org/namespaces/inkscape"/>`), svgQualifiedName},
+		{"a declared prefix starting with a dot is refused", svgWith(`<g xmlns:.a="http://www.inkscape.org/namespaces/inkscape"/>`), svgQualifiedName},
+		{"a second colon in an element name is not well-formed", svgWith(`<i:a:b xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/"/>`), svgNotWellFormed},
+		{"a second colon in an attribute name is not well-formed", svgWith(`<rect xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" i:a:b="1"/>`), svgNotWellFormed},
+		{"a second colon in a declared prefix is not well-formed", svgWith(`<g xmlns:a:b="urn:x"/>`), svgNotWellFormed},
 		{"the XHTML namespace as the default is refused", svgWith(`<g xmlns="http://www.w3.org/1999/xhtml"><rect/></g>`), svgElementNamespace},
 		{"a mask whose content uses another mask is refused", svgWith(`<mask id="a"><rect/></mask><mask id="b"><rect mask="url(#a)"/></mask>`), svgNestedPaintServer},
 		{"a <use> in a mask is refused", svgWith(`<mask id="m"><use href="#r"/></mask>`), svgUseInPaintServer},
@@ -300,6 +319,8 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"text in other scripts and at the edges of the XML character range", svgWith("<text>café 日本語 \u00a0\ud7ff\ue000\ufffd\U0001F600\U00010000\U0010FFFF</text>")},
 		{"xmlns:xml bound to the XML namespace", svgWith(`<g xmlns:xml="http://www.w3.org/XML/1998/namespace" xml:space="preserve"><rect/></g>`)},
 		{"editor and xlink prefixes declared on a nested element", svgWith(`<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" inkscape:label="Layer 1"><use xlink:href="#r"/></g>`)},
+		{"names with digits, hyphens and dots after the first character", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns:a1.b-c="http://www.inkscape.org/namespaces/inkscape" i:a-1.b="1" i:_x="2" a1.b-c:label="Layer 1"><rect data-a1-b.c="x"/></i:pgf>`)},
+		{"an editor element and attribute with non-ASCII letters", svgWith(`<i:é xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" i:ñame="1"/>`)},
 		{"svg: prefixed elements", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>`)},
 		{"editor attributes keep backslashes", svgWith(`<g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" sodipodi:absref="C:\logo.png"/>`)},
 		{"url(#id) in quotes and with spaces", svgWith(`<rect fill="url( '#r' )" stroke='url("#r")'/>`)},
@@ -487,7 +508,7 @@ func FuzzSVG(f *testing.F) {
 
 // svgOracle checks an accepted file for the things that must never pass, without the checker's functions (it shares only the editor namespace list):
 // control characters, U+FFFE and U+FFFF, a spaced or non-UTF-8 XML declaration, declarations, other processing instructions,
-// comments holding < or >, a root outside the SVG namespace, a reserved or empty namespace declaration, elements outside the lists, event handlers,
+// comments holding < or >, a root outside the SVG namespace, a reserved or empty namespace declaration, a name part that is not an NCName, elements outside the lists, event handlers,
 // links that leave the file, url( that is not url(#id), backslashes and more than 32 <use> elements.
 func svgOracle(data []byte) string {
 	if !strings.HasPrefix(strings.TrimLeft(string(data), " \t\r\n"), "<") {
@@ -539,6 +560,15 @@ func svgOracle(data []byte) string {
 		case xml.EndElement:
 			depth--
 		case xml.StartElement:
+			names := []string{t.Name.Local}
+			for _, a := range t.Attr {
+				names = append(names, a.Name.Local)
+			}
+			for _, n := range names {
+				if n == "" || strings.Contains(n, ":") || strings.ContainsRune("0123456789-.", rune(n[0])) {
+					return "it has a name part that is not an NCName: " + n
+				}
+			}
 			if depth == 0 {
 				roots++
 				if t.Name.Space != svgNamespace {
