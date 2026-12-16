@@ -83,8 +83,18 @@ class ModelTrainingGlobal {
 
   selectWorkingProject(name: string) {
     this.findWorkingProjectSelector().click();
-    this.findWorkingProjectOption(name).click();
-    this.findWorkingProjectSubmitButton().click();
+    appChrome.findProjectSelectorDialog().then(($dialog) => {
+      const projectHref = `/projects/${encodeURIComponent(name)}`;
+      if ($dialog.find(`a[href="${projectHref}"]`).length > 0) {
+        appChrome.findProjectSelectorDialog().findByTestId('modal-cancel-button').click();
+        return;
+      }
+
+      this.findWorkingProjectOption(name).click();
+      this.findWorkingProjectSubmitButton().click();
+    });
+    appChrome.findProjectSelectorDialog().should('not.exist');
+    cy.location('pathname').should('eq', `/develop-train/training-jobs/${name}`);
   }
 }
 

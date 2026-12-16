@@ -96,6 +96,18 @@ describe('Model Training unified project selector', () => {
     switchToOtherProjectWithMastheadSelector();
   });
 
+  it('keeps the training jobs visible when selecting the already active project', () => {
+    initIntercepts();
+    modelTrainingGlobal.visit(projectName, false);
+    modelTrainingGlobal.findWorkingProjectSelector().should('contain.text', projectDisplayName);
+
+    modelTrainingGlobal.selectProject(projectName);
+
+    modelTrainingGlobal
+      .findTrainingJobTable()
+      .should('contain.text', mockTrainJobs[0].metadata.name);
+  });
+
   it('uses the project in the URL instead of the saved working project', () => {
     initIntercepts();
 
