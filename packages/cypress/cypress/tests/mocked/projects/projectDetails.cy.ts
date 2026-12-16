@@ -399,10 +399,12 @@ describe('Project Details', () => {
             },
           }),
         );
-        cy.intercept('GET', '/_mf/notebooks/remoteEntry.js', {
-          fixture: 'moduleFederation/legacyNotebooks.js.txt',
-          headers: { 'content-type': 'application/javascript' },
-        }).as('notebooksRemote');
+        cy.readFile('cypress/fixtures/moduleFederation/legacyNotebooks.js', 'utf8').then((body) => {
+          cy.intercept('GET', '/_mf/notebooks/remoteEntry.js', {
+            body,
+            headers: { 'content-type': 'application/javascript' },
+          }).as('notebooksRemote');
+        });
         projectDetails.visit('test-project');
         cy.wait('@notebooksRemote');
         projectDetails.findTab('Overview').should('be.visible');
