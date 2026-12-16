@@ -69,7 +69,7 @@ dashboard-operator/
 
 | Technology | Purpose |
 |---|---|
-| controller-runtime v0.23 | Kubernetes controller framework |
+| controller-runtime v0.25.3 | Kubernetes controller framework |
 | controller-gen | CRD and DeepCopy code generation |
 | odh-platform-utilities | Shared platform libraries (Tier 1) |
 | kustomize (via platform-utilities) | Manifest rendering |
