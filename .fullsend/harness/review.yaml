@@ -20,6 +20,9 @@ skills:
       sub-agents/user-experience.md: null
       # Stock challenger plus PR Justifications and the audit side file.
       sub-agents/challenger.md: personas/challenger.md
+      # Stock re-review reference plus one rule: an earlier finding the
+      # orchestrator cannot settle stays open and never fails the review.
+      references/re-review.md: overrides/re-review.md
       sub-agents/rating.md: personas/rating.md
       sub-agents/style-review.md: personas/style-review.md
       sub-agents/rbac-review.md: personas/rbac-review.md

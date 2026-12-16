@@ -62,6 +62,7 @@ flowchart TD
 | File | Why it is not a stock mechanism |
 | --- | --- |
 | [`harness/review.yaml`](harness/review.yaml) | The overlay itself: persona file overrides, three `host_files`, `env`, and the two host scripts. |
+| [`overrides/re-review.md`](overrides/re-review.md) | Stock re-review reference plus one rule: an earlier finding the orchestrator cannot settle stays `open` and never fails the review. Without it the orchestrator returned `failure` (`ambiguous-findings`) and dropped whole reviews, 16 times from Dec 3 to Dec 16, 2026. |
 | [`personas/challenger.md`](personas/challenger.md) | Stock challenger text plus PR `## Justifications` handling and the audit side file. The stock contract has no `justified` action and no record of removed findings for the host. |
 | [`personas/rating.md`](personas/rating.md) | Risk, confidence and the change summary. Stock risk assessment is switched off (`REVIEW_RISK_ASSESSMENT_ENABLED: "false"`); the verdict uses `rating-policy.json`. |
 | `personas/{style-review,rbac-review,product-ask-review,test-impact-review,pr-description-review}.md` | Thin wrappers that run the repository's own skills under `.claude/skills/` and map their output to the stock finding format or a side file. |
@@ -556,9 +557,11 @@ Move these together to the same release:
 3. The `fix` agent URL and `sha256` in [`config.yaml`](config.yaml).
 4. `scripts/stock/pre-review.sh`, `review-categories.json` and `SHA256SUMS`,
    with the command in [`scripts/stock/README.md`](scripts/stock/README.md).
-5. [`personas/challenger.md`](personas/challenger.md): replace everything above
-   the `BEGIN odh-dashboard additions` marker with the new stock challenger,
-   keeping `Write` in `tools:`.
+5. [`personas/challenger.md`](personas/challenger.md) and
+   [`overrides/re-review.md`](overrides/re-review.md) (stock
+   `references/re-review.md`): replace everything above the
+   `BEGIN odh-dashboard addition` marker with the new stock file (for the
+   challenger, keep `Write` in `tools:`).
 6. Check the stock persona list against `agents[].subagents` and the
    `sub-agents/` overrides: an added, renamed or removed stock persona needs
    the same change in `config.yaml`.
