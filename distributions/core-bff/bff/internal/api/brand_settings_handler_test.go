@@ -6,18 +6,24 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/config"
@@ -139,6 +145,66 @@ func TestBrandSettingsReadTheStoredVersionFirst(t *testing.T) {
 	out = getBrandSettings(t, app)
 	assert.Equal(t, models.BrandingStateInvalid, out.Status.State, "the state is the one of the stored version")
 	assert.Equal(t, "8", app.brand.current().version, "the brand served before stays")
+}
+
+// movingBrandSource is a memoryBrandSource whose stored ConfigMap becomes next right after the
+// first full read returns, as when an admin saves between the settings handler's own read and
+// the loader's read that follows it.
+type movingBrandSource struct {
+	*memoryBrandSource
+	next *corev1.ConfigMap
+	once sync.Once
+}
+
+func (s *movingBrandSource) Get(ctx context.Context) (*corev1.ConfigMap, error) {
+	cm, err := s.memoryBrandSource.Get(ctx)
+	s.once.Do(func() { s.set(s.next) })
+	return cm, err
+}
+
+// The stored version moves between the handler's read (version 8) and the loader's (version 9):
+// the answer is whole from 8 and says Loading, because this core-bff does not serve 8. The next
+// request reads 9, which the loader already serves, so it reads nothing more and answers Live.
+func TestBrandSettingsVersionMovesBetweenTheReads(t *testing.T) {
+	next := brandCM("9")
+	next.Data[branding.KeyProductName] = "Other AI Cloud"
+	src := &movingBrandSource{memoryBrandSource: storedSource(brandCM("8")), next: next}
+	app := newSettingsApp(t, src, brandCM("7"))
+
+	out := getBrandSettings(t, app)
+	assert.Equal(t, "8", out.ResourceVersion)
+	assert.Equal(t, "Acme AI Cloud", out.ProductName)
+	assert.Equal(t, models.BrandingStatus{State: models.BrandingStateLoading}, out.Status)
+	assert.Equal(t, "9", app.brand.current().seen, "the loader read the version stored after the handler's read")
+	assert.Equal(t, "9", app.brand.current().version)
+
+	versions, gets := src.versions.Load(), src.gets.Load()
+	out = getBrandSettings(t, app)
+	assert.Equal(t, "9", out.ResourceVersion)
+	assert.Equal(t, "Other AI Cloud", out.ProductName)
+	assert.Equal(t, models.BrandingStatus{State: models.BrandingStateLive}, out.Status)
+	assert.Equal(t, app.brand.current().status(), out.Status, "the state the loader has for 9")
+	assert.Equal(t, versions, src.versions.Load(), "no loader read for a version it already read")
+	assert.Equal(t, gets+1, src.gets.Load(), "only the handler's own read")
+}
+
+// The mirror case: the loader already read version 8, and refused it. The handler reads 8, the
+// loader reads nothing (the early return in readUnlessCurrent), and the answer has the loader's
+// state for 8, Invalid with its reason.
+func TestBrandSettingsLoaderAlreadyAtTheVersion(t *testing.T) {
+	refused := nameOnlyCM("Acme", "8")
+	refused.Data["stray"] = "x"
+	src := storedSource(refused)
+	app := newSettingsApp(t, src, refused)
+	want := app.brand.current().status()
+	require.Equal(t, models.BrandingStateInvalid, want.State)
+
+	versions, gets := src.versions.Load(), src.gets.Load()
+	out := getBrandSettings(t, app)
+	assert.Equal(t, "8", out.ResourceVersion)
+	assert.Equal(t, want, out.Status)
+	assert.Equal(t, versions, src.versions.Load(), "no loader read")
+	assert.Equal(t, gets+1, src.gets.Load(), "only the handler's own read")
 }
 
 func TestBrandSettingsAfterAFailedRead(t *testing.T) {
@@ -370,6 +436,39 @@ func TestBrandSettingsStoreReadError(t *testing.T) {
 	src.setErr(errors.New("api server down"))
 	for _, url := range []string{BrandSettingsPath, BrandSettingsPath + "/files/favicon"} {
 		assert.Equal(t, http.StatusInternalServerError, serveSettings(app, url, settingsAdmin.Token).Code, url)
+	}
+}
+
+// A failed read of the brand ConfigMap answers the status the failure names on both routes: a
+// Kubernetes status keeps its code (and Retry-After when it carries retry seconds), a local
+// network failure is classified as for every other core-bff route.
+func TestBrandSettingsStoreReadFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		err        error
+		status     int
+		code       string
+		retryAfter string
+	}{
+		{"forbidden", k8serrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, branding.ConfigMapName, errors.New("denied")), 403, "FORBIDDEN", ""},
+		{"too many requests with retry seconds", k8serrors.NewTooManyRequests("slow down", 3), 429, "TOO_MANY_REQUESTS", "3"},
+		{"too many requests without retry seconds", k8serrors.NewTooManyRequests("slow down", 0), 429, "TOO_MANY_REQUESTS", ""},
+		{"unavailable", k8serrors.NewServiceUnavailable("offline"), 503, "SERVICE_UNAVAILABLE", ""},
+		{"internal", k8serrors.NewInternalError(errors.New("etcd timeout")), 500, "INTERNAL_SERVER_ERROR", ""},
+		{"network error, not a timeout", fmt.Errorf("get: %w", &url.Error{Op: "Get", URL: "https://k8s.example", Err: &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}}), 502, "BAD_GATEWAY", ""},
+		{"connection refused", fmt.Errorf("get: %w", &url.Error{Op: "Get", URL: "https://k8s.example", Err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}}), 503, "SERVICE_UNAVAILABLE", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := storedSource(brandCM("7"))
+			app := newSettingsApp(t, src, brandCM("7"))
+			src.setErr(tc.err)
+			for _, route := range []string{BrandSettingsPath, BrandSettingsPath + "/files/favicon"} {
+				rr := serveSettings(app, route, settingsAdmin.Token)
+				assert.Equal(t, tc.status, rr.Code, route)
+				assert.Contains(t, rr.Body.String(), `"code":"`+tc.code+`"`, route)
+				assert.Equal(t, tc.retryAfter, rr.Header().Get("Retry-After"), route)
+			}
+		})
 	}
 }
 
