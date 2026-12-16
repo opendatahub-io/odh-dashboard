@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -23,6 +23,17 @@ import { mockNotebookK8sResource } from '#~/__mocks__/mockNotebookK8sResource';
 import { mockNotebookState } from '#~/__mocks__/mockNotebookState';
 import { useHardwareProfileBindingState } from '#~/concepts/hardwareProfiles/useHardwareProfileBindingState';
 import { HardwareProfileBindingState } from '#~/concepts/hardwareProfiles/const';
+import { startNotebook } from '#~/api';
+
+jest.mock('#~/api', () => ({
+  ...jest.requireActual('#~/api'),
+  startNotebook: jest.fn(),
+}));
+
+jest.mock('#~/pages/projects/notebook/utils', () => ({
+  ...jest.requireActual('#~/pages/projects/notebook/utils'),
+  fireNotebookTrackingEvent: jest.fn(),
+}));
 
 jest.mock('#~/utilities/useNotification', () => ({
   __esModule: true,
@@ -98,7 +109,11 @@ jest.mock('#~/pages/projects/notebook/NotebookActionsColumn', () => ({
 
 jest.mock('@odh-dashboard/ui-core', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core'),
-  StateActionToggle: () => <div>toggle</div>,
+  StateActionToggle: ({ onStart, isDisabled }: { onStart: () => void; isDisabled: boolean }) => (
+    <button data-testid="start-workbench" onClick={onStart} disabled={isDisabled}>
+      Start
+    </button>
+  ),
   ResourceNameTooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
@@ -184,8 +199,11 @@ const mockContextValue = {
   filterTokens: jest.fn(() => []),
 };
 
-const renderRow = (notebook = mockNotebookK8sResource({})) => {
-  const notebookState = mockNotebookState(notebook);
+const renderRow = (
+  notebook = mockNotebookK8sResource({}),
+  stateConfig?: Parameters<typeof mockNotebookState>[1],
+) => {
+  const notebookState = mockNotebookState(notebook, stateConfig);
   return render(
     <MemoryRouter>
       <ProjectDetailsContext.Provider
@@ -389,4 +407,44 @@ describe('NotebookTableRow — size details', () => {
       notebookContainerSize: resources,
     });
   });
+});
+
+describe('NotebookTableRow — start refresh', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseKueueConfiguration.mockReturnValue(kueueDisabledConfig);
+    mockUseHardwareProfileBindingState.mockReturnValue([null, true, undefined]);
+  });
+
+  it.each([false, true])(
+    'should re-enable the start action after refresh settles (deleted: %s)',
+    async (deleted) => {
+      const notebook = mockNotebookK8sResource({});
+      jest.mocked(startNotebook).mockResolvedValue(notebook);
+      let resolveRefresh: () => void = () => undefined;
+      let rejectRefresh: (error: Error) => void = () => undefined;
+      const refreshPromise = new Promise<void>((resolve, reject) => {
+        resolveRefresh = resolve;
+        rejectRefresh = reject;
+      });
+      const refresh = jest.fn(() => refreshPromise);
+      renderRow(notebook, { isStopped: true, refresh });
+
+      await userEvent.click(screen.getByTestId('start-workbench'));
+
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+      expect(screen.getByTestId('start-workbench')).toBeDisabled();
+
+      await act(async () => {
+        if (deleted) {
+          rejectRefresh(new Error(`notebooks.kubeflow.org "${notebook.metadata.name}" not found`));
+        } else {
+          resolveRefresh();
+        }
+      });
+
+      await waitFor(() => expect(screen.getByTestId('start-workbench')).toBeEnabled());
+      expect(startNotebook).toHaveBeenCalledTimes(1);
+    },
+  );
 });
