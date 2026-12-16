@@ -60,7 +60,7 @@ const runPortalOnlyE2E =
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === 'true';
 const configuredClusterAuth = Cypress.env('CLUSTER_AUTH') as string | undefined;
 
-describe('MaaS Portal API keys with OpenShift authentication', () => {
+describe('MaaS Portal API keys with an LDAP OpenShift user', () => {
   let dscSnapshot: MaaSPortalDscSnapshot | undefined;
   let portalUrl: string;
   before(() => {
@@ -143,10 +143,10 @@ describe('MaaS Portal API keys with OpenShift authentication', () => {
   });
 
   it(
-    'creates an API key as an OpenShift user, gets HTTP 200, then revokes it and gets HTTP 403',
-    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain', '@NonConcurrent'] },
+    'creates an API key as an LDAP contributor, gets HTTP 200, then revokes it and gets HTTP 403',
+    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain'] },
     () => {
-      cy.step('Sign in to the gateway MaaS Portal as a regular OpenShift user');
+      cy.step('Sign in to the gateway MaaS Portal as the LDAP contributor');
       cy.then(() => maasPortalPage.visitWithOpenShiftLogin(portalUrl, LDAP_CONTRIBUTOR_USER));
 
       cy.step('Verify the generated model appears in Model endpoints');

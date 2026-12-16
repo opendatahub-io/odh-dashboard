@@ -12,6 +12,7 @@ import {
 } from '@odh-dashboard/ui-core';
 import type { NotificationWatcherItem } from '@odh-dashboard/ui-core/contexts/NotificationWatcherContext';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
+import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { ModelDeploymentState } from '../../shared';
 import type { Deployment } from '../../../extension-points';
 import { mockInferenceServiceK8sResource } from '../../__mocks__/mockInferenceServiceK8sResource';
@@ -19,7 +20,6 @@ import {
   clearAlertedKueueEvents,
   useKueueDeploymentAlerts,
 } from '../../hooks/useKueueDeploymentAlerts';
-import { useResolvedDeploymentExtension } from '../extensionUtils';
 import { useModelDeploymentNotification } from '../useModelDeploymentNotification';
 
 jest.mock('@odh-dashboard/hardware-profiles/shared/kueueUtils', () => ({
@@ -31,7 +31,10 @@ jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
   useIsAreaAvailable: () => ({ status: true }),
 }));
-jest.mock('../extensionUtils', () => ({ useResolvedDeploymentExtension: jest.fn() }));
+jest.mock('@odh-dashboard/plugin-core', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core'),
+  useResolvedExtensions: jest.fn(),
+}));
 
 const enabledConfig = {
   isKueueFeatureEnabled: true,
@@ -56,9 +59,16 @@ describe('useModelDeploymentNotification', () => {
       </NotificationWatcherContext.Provider>
     </NotificationContext.Provider>
   );
-  const watchDeployment = () => {
-    const hook = renderHook(() => useModelDeploymentNotification(model), { wrapper });
-    hook.result.current.watchDeployment();
+  const watchDeployment = (savedDeployment = false) => {
+    const hook = renderHook(
+      () =>
+        useModelDeploymentNotification(
+          savedDeployment ? undefined : model,
+          model.model.metadata.namespace,
+        ),
+      { wrapper },
+    );
+    hook.result.current.watchDeployment(savedDeployment ? model : undefined);
     return {
       ...hook,
       callback: registerNotification.mock.calls[0][0].callback,
@@ -86,11 +96,15 @@ describe('useModelDeploymentNotification', () => {
       },
     };
     fetch.mockReset().mockResolvedValueOnce(model).mockResolvedValue(kueueFailed);
-    jest.mocked(useResolvedDeploymentExtension).mockReturnValue([
-      {
-        type: 'model-serving.platform/fetch-deployment-status',
-        properties: { platform: 'kserve', fetch },
-      },
+    jest.mocked(useResolvedExtensions).mockReturnValue([
+      [
+        {
+          type: 'model-serving.platform/fetch-deployment-status',
+          pluginName: 'test',
+          uid: 'test-fetch-status',
+          properties: { platform: 'kserve', fetch },
+        },
+      ],
       true,
       [],
     ]);
@@ -101,7 +115,9 @@ describe('useModelDeploymentNotification', () => {
     async (status) => {
       kueueFailed.status = { state: ModelDeploymentState.PENDING, kueueStatus: { status } };
       const notify = status === KueueWorkloadStatus.Failed ? error : warning;
-      const { callback, signal, unmount } = watchDeployment();
+      const { callback, signal, unmount } = watchDeployment(
+        status === KueueWorkloadStatus.Inadmissible,
+      );
       expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.REPOLL });
       // The list sees the failure before the startup poller's next tick.
       const list = renderHook(

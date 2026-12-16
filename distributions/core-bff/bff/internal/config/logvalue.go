@@ -30,6 +30,7 @@ func (c EnvConfig) LogValue() slog.Value {
 		slog.Bool("staticAssetsDirSet", c.StaticAssetsDir != ""),
 		slog.String("logLevel", c.LogLevel.String()),
 		slog.Bool("productionProfile", c.IsProductionProfile()),
+		slog.String("brandingUI", c.BrandingUI),
 
 		slog.Group("auth",
 			slog.String("method", c.AuthMethod),

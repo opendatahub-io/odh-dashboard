@@ -12,9 +12,8 @@ import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import { useConnectionCredentials } from '~/app/hooks/useConnectionCredentials';
 import { useConnectionNameAvailability } from '~/app/hooks/useConnectionNameAvailability';
 import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNamespaces';
-import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { updateConnection } from '~/app/api/dch';
-import type { Connection, NamespaceKind } from '~/app/types';
+import type { Connection } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnections');
 jest.mock('~/app/hooks/useConnectionTypes');
@@ -22,7 +21,6 @@ jest.mock('~/app/hooks/useConnectionAccess');
 jest.mock('~/app/hooks/useConnectionCredentials');
 jest.mock('~/app/hooks/useConnectionNameAvailability');
 jest.mock('~/app/hooks/useCreateConnectionNamespaces');
-jest.mock('~/app/hooks/useNamespaces');
 jest.mock('~/app/hooks/useNotification', () => ({
   useNotification: () => ({ success: jest.fn(), error: jest.fn(), warning: jest.fn() }),
 }));
@@ -73,8 +71,7 @@ describe('ConnectionsTab edit integration', () => {
       .mockReturnValue([{ available: true, conflicts_with: [] }, true, undefined]);
     jest
       .mocked(useCreateConnectionNamespaces)
-      .mockImplementation((namespaces: NamespaceKind[]) => [namespaces, true, undefined]);
-    jest.mocked(useNamespaces).mockReturnValue([[{ name: 'test-project' }], true, undefined]);
+      .mockImplementation(() => [[{ name: 'test-project' }], true, undefined, []]);
   });
 
   it('disables save for an unchanged edit opened from the table', async () => {

@@ -57,7 +57,7 @@ const releaseModelEvents = (modelKey: string, baselinedEvents: Set<string>): voi
   }
 };
 
-export const getModelDeploymentNotificationRoute = (namespace: string, uid: string): string =>
+const getModelDeploymentNotificationRoute = (namespace: string, uid: string): string =>
   `/ai-hub/models/deployments/${namespace}?${new URLSearchParams({
     [MODEL_NOTIFICATION_ACTION_PARAM]: 'redeploy',
     [MODEL_NOTIFICATION_UID_PARAM]: uid,
@@ -138,7 +138,7 @@ export const notifyKueueDeploymentStatus = (
       getModelFailureToastBody(displayName, info),
       [viewDetails],
     );
-  } else if (info.status === KueueWorkloadStatus.Failed) {
+  } else {
     notification.error('Model deployment failed', getModelFailureToastBody(displayName, info), [
       {
         title: 'Redeploy model',

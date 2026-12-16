@@ -69,23 +69,10 @@ describe('ModelServingHardwareProfileSection', () => {
         expect.anything(),
       ),
     );
-    let resolveLookup!: (queues: LocalQueueKind[]) => void;
-    jest.mocked(listLocalQueues).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveLookup = resolve;
-      }),
-    );
-    rerender(section('existing'));
+    await act(async () => rerender(section('existing')));
     expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
       expect.objectContaining({ isLocalQueueMissing: false }),
       expect.anything(),
-    );
-    await act(async () => resolveLookup([queue]));
-    await waitFor(() =>
-      expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
-        expect.objectContaining({ isLocalQueueMissing: false }),
-        expect.anything(),
-      ),
     );
   });
 

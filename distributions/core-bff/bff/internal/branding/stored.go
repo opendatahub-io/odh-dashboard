@@ -23,14 +23,15 @@ type Stored struct {
 }
 
 type storedFile struct {
-	key  string
-	data []byte
+	key       string
+	data      []byte
+	underData bool
 }
 
 // ParseStored consumes string data and binaryData from a brand ConfigMap and produces Stored.
 // Missing maps or maps with no entries mean no brand: (nil, nil). Any validation failure rejects the whole brand.
 // Checks run in order: stray keys, text keys wrongly placed in binaryData, more than one file per slot,
-// product name, portal name, About text, then file rules per slot.
+// binary files under data, product name, portal name, About text, then file rules per slot.
 //
 // Errors name the field or slot when useful (not for unknown keys) and never echo stored values.
 // Key strings show up only on duplicate-file errors, and only for the keys that conflict within a slot.
@@ -49,6 +50,11 @@ func ParseStored(data map[string]string, binaryData map[string][]byte) (*Stored,
 	files, err := slotFiles(data, binaryData)
 	if err != nil {
 		return nil, err
+	}
+	for _, slot := range slots {
+		if f, ok := files[slot.FormName]; ok && f.underData && !textFileTypes[path.Ext(f.key)] {
+			return nil, fmt.Errorf("%s: must be under binaryData, not data", slot.FormName)
+		}
 	}
 
 	s := &Stored{files: files}
@@ -106,7 +112,7 @@ func slotFiles(data map[string]string, binaryData map[string][]byte) (map[string
 				found = append(found, storedFile{key: key, data: bytes.Clone(b)})
 			}
 			if d, ok := data[key]; ok {
-				found = append(found, storedFile{key: key, data: []byte(d)})
+				found = append(found, storedFile{key: key, data: []byte(d), underData: true})
 			}
 		}
 		switch len(found) {

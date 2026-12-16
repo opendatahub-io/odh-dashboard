@@ -1,4 +1,5 @@
 import React from 'react';
+import { MetadataAnnotation } from '@odh-dashboard/k8s-core';
 import { useSecretOps } from '@odh-dashboard/plugin-core';
 import { getServingRuntimeFromTemplate, isTemplateKind } from '@odh-dashboard/model-serving/shared';
 import { useDeployMethod } from './useDeployMethod';
@@ -16,6 +17,7 @@ import { InitialWizardFormData } from '../../../shared/types/form-data';
 import { WizardFormState } from '../useDeploymentWizardReducer';
 import { ModelDeploymentWizardViewMode } from '../ModelDeploymentWizard';
 import { ExternalDataMap, isExternalDataReady } from '../ExternalDataLoader';
+import { useModelDeploymentNotification } from '../../../concepts/useModelDeploymentNotification';
 import { useModelDeployedTracking } from '../../../shared/tracking/useModelDeployedTracking';
 
 /**
@@ -63,7 +65,13 @@ export const useModelDeploymentSubmit = (
   const { runPreDeploy, preDeployExtensionsLoaded } = useWizardFieldPreDeploy(formState);
   const { runPostDeploy, postDeployExtensionsLoaded } = useWizardFieldPostDeploy(formState);
 
+  const { watchDeployment, loaded: notificationLoaded } = useModelDeploymentNotification(
+    undefined,
+    formState.project.projectName || resources.model?.metadata.namespace,
+  );
+
   const isReadinessLoading =
+    !notificationLoaded ||
     !deployMethodLoaded ||
     !applyExtensionsLoaded ||
     !preDeployExtensionsLoaded ||
@@ -119,11 +127,21 @@ export const useModelDeploymentSubmit = (
             ),
         );
 
-        await deployModel(
+        // YAML edit is authoritative. A missing connection annotation means the user wants a
+        // connectionless deployment. An empty annotation, however, is the form-generated marker for
+        // an unnamed hidden connection; it must still create a Secret at submit time.
+        const yamlConnectionSecret =
+          resources.model?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+        const connectionSecretName =
+          viewMode === 'yaml-edit' ? yamlConnectionSecret : getConnectionSecret(formState);
+        const shouldCreateConnection =
+          viewMode !== 'yaml-edit' || yamlConnectionSecret !== undefined;
+
+        const deployed = await deployModel(
           formState,
           externalData,
           secretOps,
-          getConnectionSecret(formState),
+          connectionSecretName,
           deployMethod.properties,
           existingDeployment,
           resources.model,
@@ -134,7 +152,10 @@ export const useModelDeploymentSubmit = (
           applyAllFieldDataFn,
           runPreDeploy,
           runPostDeploy,
+          { shouldCreateConnection },
         );
+
+        watchDeployment(deployed);
 
         try {
           await fireModelDeployedTracking('submit', true);
@@ -172,6 +193,7 @@ export const useModelDeploymentSubmit = (
       runPreDeploy,
       runPostDeploy,
       exitWizardOnSubmit,
+      watchDeployment,
       fireModelDeployedTracking,
     ],
   );

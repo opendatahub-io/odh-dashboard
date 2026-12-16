@@ -48,11 +48,11 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
   const location = useLocation();
 
   const projectsToShow = React.useMemo(() => {
-    if (preferredProject) {
-      return [preferredProject];
-    }
     if (namespace) {
       return projects.filter((project) => project.metadata.name === namespace);
+    }
+    if (preferredProject) {
+      return [preferredProject];
     }
     return projects;
   }, [preferredProject, projects, namespace]);

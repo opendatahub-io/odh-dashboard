@@ -25,7 +25,7 @@ const wrapperFor = (uid = '', redeploy = true): React.FC<React.PropsWithChildren
     <MemoryRouter
       initialEntries={[
         redeploy
-          ? `/projects/project?section=model-server&modelAction=redeploy&modelUID=${uid}`
+          ? `/ai-hub/models/deployments/project?modelAction=redeploy&modelUID=${uid}`
           : `/ai-hub/models/deployments/project?modelUID=${uid}`,
       ]}
     >
@@ -92,8 +92,7 @@ describe('ModelDeploymentNotificationAction', () => {
     expect(screen.getByText('Model deployment not found')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Close Warning alert/ }));
     expect(screen.queryByText('Model deployment not found')).not.toBeInTheDocument();
-    expect(screen.getByTestId('location')).toHaveTextContent('?section=model-server');
-    expect(screen.getByTestId('location')).not.toHaveTextContent('modelAction');
+    expect(screen.getByTestId('location')).toBeEmptyDOMElement();
   });
   it.each([
     ['InferenceService', 'inferenceservices'],

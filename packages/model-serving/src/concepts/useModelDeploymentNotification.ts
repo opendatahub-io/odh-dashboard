@@ -9,8 +9,8 @@ import {
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
+import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
-import { useResolvedDeploymentExtension } from '../concepts/extensionUtils';
 import { notifyKueueDeploymentStatus } from '../hooks/useKueueDeploymentAlerts';
 import {
   Deployment,
@@ -19,13 +19,14 @@ import {
 } from '../../extension-points';
 
 type ModelDeploymentNotification = {
-  watchDeployment: () => void;
+  watchDeployment: (savedDeployment?: Deployment) => void;
+  loaded: boolean;
 };
 
 export const useModelDeploymentNotification = (
-  deployment: Deployment,
+  deployment?: Deployment,
+  namespace = deployment?.model.metadata.namespace,
 ): ModelDeploymentNotification => {
-  const { namespace } = deployment.model.metadata;
   const { projects } = React.useContext(ProjectsContext);
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(
     projects.find((project) => project.metadata.name === namespace),
@@ -34,10 +35,9 @@ export const useModelDeploymentNotification = (
   const kueueAlertsEnabled = React.useRef(false);
   kueueAlertsEnabled.current = isKueueFeatureEnabled && isProjectKueueEnabled;
 
-  const [fetchDeploymentExtension, fetchDeploymentExtensionLoaded] =
-    useResolvedDeploymentExtension<ModelServingPlatformFetchDeploymentStatus>(
+  const [fetchDeploymentExtensions, fetchDeploymentExtensionLoaded] =
+    useResolvedExtensions<ModelServingPlatformFetchDeploymentStatus>(
       isModelServingPlatformFetchDeploymentStatus,
-      deployment,
     );
 
   const navigate = useNavigate();
@@ -46,7 +46,12 @@ export const useModelDeploymentNotification = (
   // Holds initial deployment state when the notification is registered, and updates when the deployment state changes
   const lastSeenState = React.useRef<ModelDeploymentState | null>(null);
 
-  const watchDeployment = React.useCallback(() => {
+  const registerDeployment = (savedDeployment?: Deployment): void => {
+    const target = savedDeployment ?? deployment;
+    if (!target) return;
+    const fetchDeploymentExtension = fetchDeploymentExtensions.find(
+      (extension) => extension.properties.platform === target.modelServingPlatformId,
+    );
     registerNotification({
       callbackDelay: FAST_POLL_INTERVAL,
       callback: async () => {
@@ -60,10 +65,10 @@ export const useModelDeploymentNotification = (
           }
 
           const fetchedDeployment = await fetchDeploymentExtension.properties.fetch(
-            deployment.model.metadata.name,
-            deployment.model.metadata.namespace,
+            target.model.metadata.name,
+            target.model.metadata.namespace,
           );
-          if (fetchedDeployment?.model.metadata.uid !== deployment.model.metadata.uid) {
+          if (fetchedDeployment?.model.metadata.uid !== target.model.metadata.uid) {
             return { status: NotificationResponseStatus.STOP };
           }
           const deploymentStatus = fetchedDeployment?.status;
@@ -80,7 +85,7 @@ export const useModelDeploymentNotification = (
               currentStatus.kueueStatus?.status === KueueWorkloadStatus.Inadmissible)
           ) {
             notifyKueueDeploymentStatus(
-              deployment.model,
+              target.model,
               currentStatus.kueueStatus,
               notification,
               navigate,
@@ -122,7 +127,8 @@ export const useModelDeploymentNotification = (
               [
                 {
                   title: 'View deployment',
-                  onClick: () => navigate(`/ai-hub/models/deployments/${namespace}`),
+                  onClick: () =>
+                    navigate(`/ai-hub/models/deployments/${target.model.metadata.namespace}`),
                 },
               ],
             );
@@ -170,15 +176,16 @@ export const useModelDeploymentNotification = (
         }
       },
     });
-  }, [
+  };
+
+  const watchDeployment = React.useCallback(registerDeployment, [
     registerNotification,
-    deployment.model,
+    deployment,
     navigate,
-    namespace,
     notification,
-    fetchDeploymentExtension,
+    fetchDeploymentExtensions,
     fetchDeploymentExtensionLoaded,
   ]);
 
-  return { watchDeployment };
+  return { watchDeployment, loaded: fetchDeploymentExtensionLoaded };
 };
