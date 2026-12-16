@@ -43,9 +43,10 @@ alignment. Never emit a finding.
    - Changed paths: your context's changed-file list.
    - Diff: the diff path in your context, for impact detection in Solution
      and for recognizing UI changes in Evidence only.
-3. Apply the skill's **Automation dependency PRs** rule when the author is
-   `dependabot`, `renovate`, `red-hat-konflux`, or `odh-dashboard-agent`;
-   otherwise score the three normal aspects as the skill directs.
+3. Apply the skill's **Automation-authored PRs** rule when the author login,
+   after stripping a leading `app/` and a trailing `[bot]`, is `dependabot`,
+   `renovate`, `red-hat-konflux`, or `odh-dashboard-agent`; otherwise score the
+   three normal aspects as the skill directs.
 4. Write the result and return, as described under Output.
 
 If the skill file cannot be read, write the check with status

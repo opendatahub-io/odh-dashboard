@@ -32,12 +32,14 @@ With no PR or supplied body, report ➖ not applicable; do not infer a PR descri
 
 When the supplied inputs carry only a body and changed paths, score the impact rules in the Solution and Evidence aspects on what those inputs show and nothing more. Do not guess at changes hidden inside a modified file, and do not turn the missing input into a warning; detecting impacts that only the diff reveals belongs to a diff-aware reviewer.
 
-## Automation dependency PRs
+## Automation-authored PRs
 
 A PR from a recognized automation account is understood without the
-repository's PR template. Treat a PR as an automation dependency PR when the
-author is one of `dependabot`, `renovate`, `red-hat-konflux`, or
-`odh-dashboard-agent`, whatever paths it changes.
+repository's PR template. Treat a PR as automation-authored when its author
+login, after stripping a leading `app/` and a trailing `[bot]`, is one of
+`dependabot`, `renovate`, `red-hat-konflux`, or `odh-dashboard-agent`,
+whatever paths it changes. (`gh` reports these as e.g. `app/dependabot`, so
+match the normalized login, not the raw string.)
 
 For these PRs the version delta is the intent:
 

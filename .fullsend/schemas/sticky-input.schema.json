@@ -112,7 +112,7 @@
         "level": {
           "type": "string",
           "enum": ["low", "medium", "high"],
-          "description": "How sure this change fulfills its stated intent (min of intent and verified evidence; completeness is a ceiling only): high means intent matches and evidence is proportionate; medium is thin/partial or capped; low cannot support approve."
+          "description": "How sure this change fulfills its stated intent (min of intent and verified evidence; the agent's inspection is the ceiling and the host may re-cap for an incomplete review): high means intent matches and evidence is proportionate; medium is thin/partial or capped; low cannot support approve."
         },
         "why": { "type": "string", "minLength": 1 }
       }
