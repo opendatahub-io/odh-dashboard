@@ -21,6 +21,7 @@ import (
 func main() {
 	var cfg config.EnvConfig
 	var certFile, keyFile string
+	var clientQPS float64
 
 	flag.IntVar(&cfg.Port, "port", getEnvAsInt("PORT", 4000), "API server port")
 	flag.StringVar(&certFile, "cert-file", "", "Path to TLS certificate file")
@@ -43,6 +44,11 @@ func main() {
 	flag.StringVar(&cfg.AuthMethod, "auth-method", "user_token", "Authentication method (internal or user_token)")
 	flag.StringVar(&cfg.AuthTokenHeader, "auth-token-header", getEnvAsString("AUTH_TOKEN_HEADER", config.DefaultAuthTokenHeader), "Header used to extract the token (e.g., Authorization)")
 	flag.StringVar(&cfg.AuthTokenPrefix, "auth-token-prefix", getEnvAsString("AUTH_TOKEN_PREFIX", config.DefaultAuthTokenPrefix), "Prefix used in the token header (e.g., 'Bearer ')")
+
+	// Kubernetes client request limits. client-go defaults (5 QPS / 10 burst) throttle batched
+	// authorization reviews; raise them for UI-driven access checks.
+	flag.Float64Var(&clientQPS, "client-qps", getEnvAsFloat("CLIENT_QPS", float64(config.DefaultClientQPS)), "Kubernetes client request rate limit (QPS)")
+	flag.IntVar(&cfg.ClientBurst, "client-burst", getEnvAsInt("CLIENT_BURST", config.DefaultClientBurst), "Kubernetes client request burst limit")
 
 	// TLS configuration flags
 	flag.BoolVar(&cfg.InsecureSkipVerify, "insecure-skip-verify", getEnvAsBool("INSECURE_SKIP_VERIFY", false), "Skip TLS certificate verification (useful for development, default: false)")
@@ -69,6 +75,7 @@ func main() {
 	flag.BoolVar(&cfg.FederatedPlatform, "federated-platform", false, "DEPRECATED: Use -deployment-mode=federated instead")
 
 	flag.Parse()
+	cfg.ClientQPS = float32(clientQPS)
 
 	// Handle backward compatibility: if old flags are used, override deployment mode
 	if cfg.StandaloneMode {
@@ -112,7 +119,7 @@ func main() {
 		Handler:      app.Routes(),
 		IdleTimeout:  time.Minute,
 		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 60 * time.Second,
+		WriteTimeout: config.DefaultHTTPWriteTimeout,
 		ErrorLog:     slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 

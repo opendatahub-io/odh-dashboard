@@ -298,7 +298,7 @@ write_adapter_failure_envelope() {
 }
 
 # Adapters are independent, so they run at once and the review waits only for
-# the slowest (CodeRabbit, up to 20 minutes). Each one's output is buffered and
+# the slowest (CodeRabbit, up to 20 minutes, or 30 when it retries a failure). Each one's output is buffered and
 # printed whole, in registry order. An adapter that exits non-zero, or exits
 # zero without writing its envelope, gets an `error` envelope in place of
 # whatever it left, so the review reports it as errored instead of missing.

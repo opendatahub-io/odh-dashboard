@@ -58,6 +58,8 @@ make run LOG_LEVEL=DEBUG
 | `-auth-method` | `AUTH_METHOD` | `user_token` (default, recommended) or `internal` (Kubeflow only) |
 | `-auth-token-header` | `AUTH_TOKEN_HEADER` | Header to read token from (default `x-forwarded-access-token` for ODH) |
 | `-auth-token-prefix` | `AUTH_TOKEN_PREFIX` | Expected value prefix (default empty for ODH; use `Bearer` with standard `Authorization`) |
+| `-client-qps` | `CLIENT_QPS` | Kubernetes client request rate limit (default 30 QPS; client-go defaults to 5) |
+| `-client-burst` | `CLIENT_BURST` | Kubernetes client request burst limit (default 60; client-go defaults to 10) |
 | `-cert-file` | `CERT_FILE` | TLS certificate path (enables TLS when paired with key) |
 | `-key-file` | `KEY_FILE` | TLS key path |
 | `-insecure-skip-verify` | `INSECURE_SKIP_VERIFY` | Skip upstream TLS verify (dev only) |
