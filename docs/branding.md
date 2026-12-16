@@ -110,6 +110,12 @@ characters" means Go's `unicode.IsControl` (it includes C1).
 
 - Refusal texts, each prefixed with the field (`productName: must not be empty`): `must not be empty`,
   `must be at most 64 characters`, `must not contain <, > or control characters`, `must be at most 1,000 characters`, `must not contain control characters other than newline and tab`, `must be valid UTF-8 text`.
+- Names and the About text also refuse every format character (Unicode category Cf) except six: soft
+  hyphen U+00AD, Arabic letter mark U+061C, ZWNJ U+200C, ZWJ U+200D, and the direction marks U+200E
+  and U+200F; they also refuse the line and paragraph separators U+2028 and U+2029, with the control
+  character refusal text. This refuses the England, Scotland and Wales flag emoji (tag sequences)
+  and the Arabic, Syriac and Kaithi number and abbreviation signs; other flags and emoji with U+FE0F
+  are accepted.
 - The About text is plain text. The UIs show it with its line breaks, never as HTML: `<b>` in it is shown
   literally.
 
