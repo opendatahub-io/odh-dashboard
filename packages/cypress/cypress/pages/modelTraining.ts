@@ -3,12 +3,11 @@ import { Modal } from './components/Modal';
 import { appChrome } from './appChrome';
 
 class ModelTrainingGlobal {
-  visit(projectName?: string, wait = true, featureFlags?: string[]) {
+  visit(projectName?: string, wait = true) {
     const url = projectName
       ? `/develop-train/training-jobs/${projectName}`
       : '/develop-train/training-jobs';
-    const query = featureFlags?.length ? `?devFeatureFlags=${featureFlags.join(',')}` : '';
-    cy.visitWithLogin(`${url}${query}`);
+    cy.visitWithLogin(url);
     if (wait) {
       this.wait();
     }
@@ -46,24 +45,8 @@ class ModelTrainingGlobal {
     return cy.findByTestId('app-page-title');
   }
 
-  findProjectSelector() {
-    return cy.findByTestId('project-selector-dropdown');
-  }
-
-  findProjectSelectorToggle() {
-    return cy.findByTestId('project-selector-toggle');
-  }
-
   selectProject(projectName: string) {
-    this.findProjectSelectorToggle().click();
-    this.findProjectMenuItem(projectName).click();
-  }
-
-  findProjectMenuItem(projectName: string) {
-    return cy
-      .findByTestId('project-selector-menuList')
-      .should('be.visible')
-      .findByRole('menuitem', { name: projectName });
+    this.selectWorkingProject(projectName);
   }
 
   findEmptyState() {
