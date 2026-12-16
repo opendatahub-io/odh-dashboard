@@ -10,8 +10,10 @@ copied or changed.
 | --- | --- | --- |
 | `challenger.md` | replaces the stock challenger | Stock text plus PR `## Justifications` handling, the challenger audit, and rules for a finding with an open prior id: never removed or absorbed; downgraded to `info` when it fails the evidence check; kept and recorded `justified` with its id when a Justifications claim is Sufficient |
 | `rating.md` | added, always dispatched | Risk and confidence for the host verdict, and the change summary |
-| `style-review.md` | added, conditional | Runs `.claude/skills/style-review` |
-| `rbac-review.md` | added, conditional | Runs `.claude/skills/rbac-review` |
+| `style-conventions.md` | replaces the stock style-conventions | Stock text, unchanged, plus the re-review scope section |
+| `docs-currency.md` | replaces the stock docs-currency | Stock text, unchanged, plus the re-review scope section, which also limits the linked docs-review skill |
+| `style-review.md` | added, conditional | Runs `.claude/skills/style-review`; has the re-review scope section |
+| `rbac-review.md` | added, conditional | Runs `.claude/skills/rbac-review`; has the re-review scope section, and returns to full scope when a permission file or gate changed |
 | `product-ask-review.md` | added, always | Runs `.claude/skills/product-ask-review` against the Jira snapshot |
 | `test-impact-review.md` | added, always | Runs `.claude/skills/test-impact-review` |
 | `pr-description-review.md` | added, always | Runs `.claude/skills/pr-description-review` |
@@ -19,6 +21,52 @@ copied or changed.
 
 A persona's `name:` must equal its file name, and each one needs a model in
 `../config.yaml` under `agents[].subagents`.
+
+A stock persona we replace keeps the stock file byte for byte above a
+`BEGIN odh-dashboard additions` line, and our text goes below it. For
+`style-conventions.md` and `docs-currency.md`,
+[`stock-overrides.sha256`](stock-overrides.sha256) records the stock file's
+sha256 and the `fullsend-ai/agents` commit, which must be the one
+`../harness/review.yaml` names as `base:`. `../scripts/pre-review.sh
+--self-test` checks both.
+
+## Re-review scope
+
+`style-conventions.md`, `docs-currency.md`, `style-review.md` and
+`rbac-review.md` each end with the same block, between
+`<!-- BEGIN odh re-review scope -->` and `<!-- END odh re-review scope -->`,
+followed by a short part of their own. `../scripts/pre-review.sh --self-test`
+fails when the block is missing from one of them, differs between them, or
+loses the inputs its rules name, so a stock bump or an edit cannot drop it
+silently. On a re-review (Changed since prior review is not
+`none — first review`):
+
+1. With the changed set `all`, the reviewer reviews the whole PR.
+2. The new lines come from `/sandbox/workspace/odh-review/pr-own-changes.json`
+   when the host staged it for this prior head, otherwise from the stock
+   changed-file list and `/sandbox/workspace/pr-incremental-diff.txt`.
+3. A new finding goes only on a new line the PR diff also changes; unchanged
+   code is not scanned for issues.
+4. Every open prior finding is answered under its id: returned when still
+   present, returned with the same id at a new severity or category when that
+   is right, left out when fixed. A prior concern is never re-raised as a new
+   finding under another category.
+
+Per reviewer: `docs-currency` searches the docs only for identifiers on new
+lines; `rbac-review` reviews the whole PR when the new lines touch a
+permission, auth or RBAC file or a permission gate, and always rechecks its
+prior findings against the current code. The stock `correctness` is not
+changed: it reviews the full PR on every run.
+
+`pr-own-changes.json` (written by `../scripts/pr_own_changes.py`):
+
+| Field | Meaning |
+| --- | --- |
+| `prior_head`, `head`, `base` | The previously reviewed head, this head, and the PR's base at this run |
+| `files[].file`, `files[].previous_file` | A file whose PR changes differ between the two heads |
+| `files[].reason` | `patch-changed`, `entered-pr`, `left-pr` or `patch-unavailable` |
+| `files[].new_lines` | Head line numbers the PR added since the previous review; absent for `left-pr` and `patch-unavailable` |
+| `files[].dropped_lines`, `files[].new_removals` | Counts of lines the PR no longer adds, and of base lines it newly removes |
 
 ## Findings
 

@@ -441,6 +441,138 @@ drop_coderabbit_checkpoint_without_ledger() {
   fi
 }
 
+# .run/pr-own-changes.json: the files whose PR changes differ between the head
+# the previous review evaluated and this head, with the head lines the PR added
+# since then (pr_own_changes.py). The stock "changed since prior review" is
+# the compare of the two heads, so after the base branch is merged into the
+# PR it lists every file the merge brought in. style-conventions,
+# docs-currency, style-review and rbac-review read this file instead when it
+# is staged (personas/README.md). Written only for an app-verified re-review
+# whose findings ledger the stock script accepted; any failure leaves no file,
+# and those reviewers use the stock list. Usage:
+#   write_pr_own_changes [run-dir]   (PR_HEAD_SHA, PR_BASE_SHA, REPO set)
+write_pr_own_changes() {
+  local run_dir="${1:-${_SCRIPT_DIR}/../.run}" out prior_json head_json status=0
+  out="${run_dir}/pr-own-changes.json"
+  rm -f "${out}"
+  [[ "${PRIOR_REVIEW_PROVENANCE:-}" == "app-verified" ]] || return 0
+  [[ "${PRIOR_REVIEW_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || return 0
+  [[ "${PR_BASE_SHA:-}" =~ ^[0-9a-f]{40}$ && "${PR_HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || return 0
+  if [[ -z "${PRIOR_REVIEW_FILE:-}" || ! -s "${PRIOR_REVIEW_FILE}" ]] \
+     || ! jq -e '(.findings | type) == "array"' "${PRIOR_REVIEW_FILE}" >/dev/null 2>&1; then
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "::warning::PR own changes not computed: python3 is unavailable"
+    return 0
+  fi
+  mkdir -p "${run_dir}"
+  prior_json="$(mktemp)"
+  head_json="$(mktemp)"
+  if GH_TOKEN="${REVIEW_TOKEN:-}" gh api "repos/${REPO}/compare/${PR_BASE_SHA}...${PRIOR_REVIEW_SHA}" \
+       > "${prior_json}" 2>/dev/null \
+     && GH_TOKEN="${REVIEW_TOKEN:-}" gh api "repos/${REPO}/compare/${PR_BASE_SHA}...${PR_HEAD_SHA}" \
+       > "${head_json}" 2>/dev/null; then
+    python3 "${_SCRIPT_DIR}/pr_own_changes.py" \
+      --prior-compare "${prior_json}" --head-compare "${head_json}" \
+      --prior-head "${PRIOR_REVIEW_SHA}" --head "${PR_HEAD_SHA}" --base "${PR_BASE_SHA}" \
+      --out "${out}" || status=$?
+  else
+    status=1
+    echo "PR own changes not computed: a compare request failed"
+  fi
+  rm -f "${prior_json}" "${head_json}"
+  if [[ "${status}" -ne 0 ]]; then
+    rm -f "${out}"
+    echo "::notice::Re-review scoping uses the stock changed-file list"
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Re-review scope in the reviewer personas (checked by --self-test)
+# ---------------------------------------------------------------------------
+# The reviewers that limit a re-review to what changed, and so must carry the
+# identical "Re-review scope" block (personas/README.md).
+REREVIEW_SCOPED_PERSONAS=(style-conventions docs-currency style-review rbac-review)
+
+# Prints the re-review scope block of a persona file, markers included.
+rereview_block() {
+  awk '/^<!-- BEGIN odh re-review scope/{on=1} on{print} /^<!-- END odh re-review scope -->/{if(on)exit}' "$1"
+}
+
+# Every scoped persona has the block, the blocks are identical and name the
+# inputs the rules depend on, each persona is staged by a harness override and
+# has a model, and the harness stages pr-own-changes.json.
+# Usage: verify_rereview_personas [fullsend-dir]
+verify_rereview_personas() {
+  local root="${1:-${_SCRIPT_DIR}/..}" name file block first="" ok=0 phrase
+  for name in "${REREVIEW_SCOPED_PERSONAS[@]}"; do
+    file="${root}/personas/${name}.md"
+    block="$(rereview_block "${file}" 2>/dev/null)"
+    if [[ -z "${block}" || "${block}" != *"<!-- END odh re-review scope -->" ]]; then
+      echo "::error::personas/${name}.md has no complete Re-review scope block" >&2
+      ok=1
+      continue
+    fi
+    for phrase in 'none — first review' '`all`' 'pr-own-changes.json' 'pr-incremental-diff.txt' \
+      'Prior review SHA' 'under its id' 'Never re-raise a prior concern'; do
+      if [[ "${block}" != *"${phrase}"* ]]; then
+        echo "::error::personas/${name}.md: the Re-review scope block lost '${phrase}'" >&2
+        ok=1
+      fi
+    done
+    if [[ -z "${first}" ]]; then
+      first="${block}"
+    elif [[ "${block}" != "${first}" ]]; then
+      echo "::error::personas/${name}.md: the Re-review scope block differs from personas/${REREVIEW_SCOPED_PERSONAS[0]}.md" >&2
+      ok=1
+    fi
+    if ! grep -qxF "      sub-agents/${name}.md: personas/${name}.md" "${root}/harness/review.yaml"; then
+      echo "::error::harness/review.yaml does not stage personas/${name}.md" >&2
+      ok=1
+    fi
+    if ! grep -qE "^          ${name}: [^ ]" "${root}/config.yaml"; then
+      echo "::error::config.yaml agents[].subagents has no model for ${name}" >&2
+      ok=1
+    fi
+  done
+  if ! grep -qxF '  - src: .run/pr-own-changes.json' "${root}/harness/review.yaml" \
+     || ! grep -qxF '    dest: /sandbox/workspace/odh-review/pr-own-changes.json' "${root}/harness/review.yaml"; then
+    echo "::error::harness/review.yaml does not stage .run/pr-own-changes.json" >&2
+    ok=1
+  fi
+  return "${ok}"
+}
+
+# A stock persona we replace must hold the stock file, byte for byte, above
+# its additions marker, and the checksums must be for the base harness commit.
+# Usage: verify_stock_persona_overrides [fullsend-dir]
+verify_stock_persona_overrides() {
+  local root="${1:-${_SCRIPT_DIR}/..}" sums want_commit base_commit sum name file line ok=0
+  sums="${root}/personas/stock-overrides.sha256"
+  [[ -f "${sums}" ]] || { echo "::error::personas/stock-overrides.sha256 is missing" >&2; return 1; }
+  want_commit="$(sed -n 's/^# commit \([0-9a-f]\{40\}\).*/\1/p' "${sums}")"
+  base_commit="$(sed -n 's|^base: https://raw.githubusercontent.com/fullsend-ai/agents/\([0-9a-f]\{40\}\)/.*|\1|p' "${root}/harness/review.yaml")"
+  if [[ -z "${want_commit}" || "${want_commit}" != "${base_commit}" ]]; then
+    echo "::error::personas/stock-overrides.sha256 is for agents ${want_commit:-?}, but harness/review.yaml's base: is ${base_commit:-?}; refresh the stock persona copies (README.md, Upgrading Fullsend)" >&2
+    return 1
+  fi
+  while read -r sum name; do
+    [[ -z "${sum}" || "${sum}" == \#* ]] && continue
+    file="${root}/personas/${name}"
+    line="$(grep -n '^<!-- BEGIN odh-dashboard additions' "${file}" 2>/dev/null | head -1 | cut -d: -f1)"
+    if [[ -z "${line}" ]]; then
+      echo "::error::personas/${name} has no additions marker" >&2
+      ok=1
+    elif [[ "$(head -n "$((line - 1))" "${file}" | sha256_of /dev/stdin)" != "${sum}" ]]; then
+      echo "::error::personas/${name} no longer holds the stock file unchanged above its additions marker" >&2
+      ok=1
+    fi
+  done < "${sums}"
+  return "${ok}"
+}
+
 run_host_adapters() {
   local pr_view image_log="" image_pid=""
 
@@ -474,6 +606,7 @@ run_host_adapters() {
   fi
 
   drop_coderabbit_checkpoint_without_ledger
+  write_pr_own_changes
 
   # The head the previous review's CodeRabbit findings describe (captured in
   # main). With the same head, the adapter does not run the CLI again. When
@@ -935,6 +1068,121 @@ run_self_test() {
       printf '%s\n' "${image_test_output}" >&2
     fi
   fi
+
+  # --- Re-review scope in the reviewer personas ----------------------------
+  # Fails when a stock bump or an edit drops the section from a reviewer.
+  if verify_rereview_personas; then
+    pass "re-review scope block in ${REREVIEW_SCOPED_PERSONAS[*]}"
+  else
+    flunk "re-review scope block in the reviewer personas"
+  fi
+  if verify_stock_persona_overrides; then
+    pass "stock persona copies match personas/stock-overrides.sha256 and the base: commit"
+  else
+    flunk "stock persona copies do not match personas/stock-overrides.sha256"
+  fi
+  local scope_root
+  scope_root="$(mktemp -d)"
+  copy_scope_root() {
+    rm -rf "${scope_root:?}"/* && mkdir -p "${scope_root}/harness"
+    cp -R "${_SCRIPT_DIR}/../personas" "${scope_root}/"
+    cp "${_SCRIPT_DIR}/../config.yaml" "${scope_root}/"
+    cp "${_SCRIPT_DIR}/../harness/review.yaml" "${scope_root}/harness/"
+  }
+  copy_scope_root
+  awk '/^<!-- BEGIN odh re-review scope/{exit} {print}' "${_SCRIPT_DIR}/../personas/docs-currency.md" \
+    > "${scope_root}/personas/docs-currency.md"
+  if verify_rereview_personas "${scope_root}" 2>/dev/null; then
+    flunk "a persona without its Re-review scope block passed"
+  else
+    pass "a persona that lost its Re-review scope block fails"
+  fi
+  copy_scope_root
+  sed -i.bak 's/Report a finding without a prior id only/Report a finding only/' "${scope_root}/personas/rbac-review.md"
+  if verify_rereview_personas "${scope_root}" 2>/dev/null; then
+    flunk "a Re-review scope block that differs from the others passed"
+  else
+    pass "a Re-review scope block that differs from the others fails"
+  fi
+  copy_scope_root
+  sed -i.bak '/sub-agents\/style-conventions.md: personas/d' "${scope_root}/harness/review.yaml"
+  if verify_rereview_personas "${scope_root}" 2>/dev/null; then
+    flunk "a scoped persona the harness does not stage passed"
+  else
+    pass "a scoped persona the harness does not stage fails"
+  fi
+  copy_scope_root
+  sed -i.bak 's/^# Style & Conventions$/# Style and Conventions/' "${scope_root}/personas/style-conventions.md"
+  if verify_stock_persona_overrides "${scope_root}" 2>/dev/null; then
+    flunk "an edited stock persona copy passed"
+  else
+    pass "an edited stock persona copy fails"
+  fi
+  copy_scope_root
+  sed -i.bak 's|fullsend-ai/agents/[0-9a-f]\{40\}/|fullsend-ai/agents/1111111111111111111111111111111111111111/|' \
+    "${scope_root}/harness/review.yaml"
+  if verify_stock_persona_overrides "${scope_root}" 2>/dev/null; then
+    flunk "stock persona copies passed after base: moved to another commit"
+  else
+    pass "stock persona copies fail once base: moves to another commit"
+  fi
+  rm -rf "${scope_root}"
+
+  # --- The PR's own changes since the previous review ----------------------
+  if own_output="$(python3 "${_SCRIPT_DIR}/pr_own_changes.py" --self-test 2>&1)"; then
+    pass "PR own changes: recorded main-merge re-review"
+  else
+    flunk "PR own changes: recorded main-merge re-review"
+    printf '%s\n' "${own_output}" >&2
+  fi
+  local own_dir fixtures
+  own_dir="$(mktemp -d)"
+  fixtures="${_SCRIPT_DIR}/tests/fixtures/pr-own-changes"
+  mkdir -p "${own_dir}/bin" "${own_dir}/run"
+  # A gh that answers the two compare requests from the recorded fixtures.
+  cat > "${own_dir}/bin/gh" <<EOF
+#!/usr/bin/env bash
+[[ -n "\${GH_FAIL:-}" ]] && exit 1
+case "\$2" in
+  */compare/$(printf 'c%.0s' {1..40})...$(printf 'a%.0s' {1..40})) cat "${fixtures}/base-to-prior-head.json" ;;
+  */compare/$(printf 'c%.0s' {1..40})...$(printf 'b%.0s' {1..40})) cat "${fixtures}/base-to-head.json" ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "${own_dir}/bin/gh"
+  printf '%s' '{"version":2,"findings":[]}' > "${own_dir}/ledger.json"
+  own_env() {
+    env PATH="${own_dir}/bin:${PATH}" REPO=o/r PRIOR_REVIEW_FILE="${own_dir}/ledger.json" \
+      PRIOR_REVIEW_SHA="$(printf 'a%.0s' {1..40})" PR_HEAD_SHA="$(printf 'b%.0s' {1..40})" \
+      PR_BASE_SHA="$(printf 'c%.0s' {1..40})" "$@"
+  }
+  (
+    own_env PRIOR_REVIEW_PROVENANCE=app-verified bash -c \
+      'source "$1"; write_pr_own_changes "$2"' _ "${BASH_SOURCE[0]}" "${own_dir}/run" >/dev/null
+  )
+  if jq -e --slurpfile want "${fixtures}/expected.json" \
+       '.files == $want[0].files and .prior_head == ("a" * 40)' "${own_dir}/run/pr-own-changes.json" >/dev/null 2>&1; then
+    pass "PR own changes written for an app-verified re-review"
+  else
+    flunk "PR own changes written for an app-verified re-review"
+  fi
+  for mode in unverified failed-compare; do
+    (
+      if [[ "${mode}" == unverified ]]; then
+        own_env PRIOR_REVIEW_PROVENANCE=bot-verified bash -c \
+          'source "$1"; write_pr_own_changes "$2"' _ "${BASH_SOURCE[0]}" "${own_dir}/run"
+      else
+        own_env PRIOR_REVIEW_PROVENANCE=app-verified GH_FAIL=1 bash -c \
+          'source "$1"; write_pr_own_changes "$2"' _ "${BASH_SOURCE[0]}" "${own_dir}/run"
+      fi
+    ) >/dev/null 2>&1
+    if [[ -e "${own_dir}/run/pr-own-changes.json" ]]; then
+      flunk "PR own changes left a file (${mode})"
+    else
+      pass "PR own changes leaves no file (${mode}), so the stock list is used"
+    fi
+  done
+  rm -rf "${own_dir}"
 
   if [[ "${fail}" -ne 0 ]]; then
     exit 1

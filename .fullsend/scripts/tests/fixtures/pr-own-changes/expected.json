@@ -1,0 +1,7 @@
+{
+  "files": [
+    {"file": "frontend/src/new.ts", "reason": "entered-pr", "new_lines": [1, 2]},
+    {"file": "frontend/src/old.ts", "reason": "left-pr"},
+    {"file": "frontend/src/pages/Bar.tsx", "reason": "patch-changed", "new_lines": [24, 25], "dropped_lines": 1, "new_removals": 0}
+  ]
+}

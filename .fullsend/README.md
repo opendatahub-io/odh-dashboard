@@ -44,8 +44,9 @@ flowchart TD
    result schema, validation loop and sandbox image come from `base:` in
    [`harness/review.yaml`](harness/review.yaml). The stock orchestrator
    selects reviewers from persona frontmatter. The harness adds six personas
-   to the skill's `sub-agents/` directory, replaces the challenger and removes
-   `user-experience` (see [`personas/README.md`](personas/README.md)).
+   to the skill's `sub-agents/` directory, replaces the challenger,
+   `style-conventions` and `docs-currency` with the stock text plus our
+   additions, and removes `user-experience` (see [`personas/README.md`](personas/README.md)).
    Personas that report something other than findings write a JSON side file
    under `/sandbox/workspace/output/odh/`.
 4. **Post-script (ours).** [`scripts/post-review.sh`](scripts/post-review.sh)
@@ -61,13 +62,15 @@ flowchart TD
 
 | File | Why it is not a stock mechanism |
 | --- | --- |
-| [`harness/review.yaml`](harness/review.yaml) | The overlay itself: persona file overrides, three `host_files`, `env`, and the two host scripts. |
+| [`harness/review.yaml`](harness/review.yaml) | The overlay itself: persona file overrides, the `host_files`, `env`, and the two host scripts. |
 | [`personas/challenger.md`](personas/challenger.md) | Stock challenger text plus PR `## Justifications` handling and the audit side file. The stock contract has no `justified` action and no record of removed findings for the host. |
+| [`personas/style-conventions.md`](personas/style-conventions.md), [`personas/docs-currency.md`](personas/docs-currency.md) | The stock personas, unchanged, plus the re-review scope section (see [Re-reviews](#re-reviews)). The stock prompts never mention a re-review, so each one read the whole PR diff again. |
 | [`personas/rating.md`](personas/rating.md) | Risk, confidence and the change summary. Stock risk assessment is switched off (`REVIEW_RISK_ASSESSMENT_ENABLED: "false"`); the verdict uses `rating-policy.json`. |
 | `personas/{style-review,rbac-review,product-ask-review,test-impact-review,pr-description-review}.md` | Thin wrappers that run the repository's own skills under `.claude/skills/` and map their output to the stock finding format or a side file. |
 | [`scripts/pre-review.sh`](scripts/pre-review.sh) | A harness has one `pre_script` and an overlay's replaces the base's, so the wrapper runs the stock script itself and then the adapters. |
 | [`scripts/stock/`](scripts/stock/README.md) | Byte-identical copy of the stock pre-script and the stock finding category enum, pinned by `SHA256SUMS`. The wrapper refuses to run when a file does not match. |
 | `scripts/fetch-jira-context.sh`, `scripts/fetch-coderabbit-context.sh`, `scripts/setup-coderabbit-cli.sh`, `scripts/fetch-pr-images.sh`, `scripts/fetch_pr_images.py` | Host adapters. They use credentials that must not reach the sandbox. |
+| [`scripts/pr_own_changes.py`](scripts/pr_own_changes.py) | The PR's own changes since the previous review, so a merge of the base branch does not count as new code (see [Re-reviews](#re-reviews)). |
 | [`scripts/coderabbit-memory.sh`](scripts/coderabbit-memory.sh) | Scopes CodeRabbit re-reviews to the commits since the head it last reviewed, and writes the checkpoint marker that records that head. |
 | [`scripts/post-review.sh`](scripts/post-review.sh) | The single sticky comment, the policy-driven verdict, checks, product ask and signals. The stock result has no place for these. |
 | [`dimensions.json`](dimensions.json) | Host-side registry: labels, output kinds, finding categories and the adapter rows. It does not drive dispatch. |
@@ -508,6 +511,45 @@ GitHub.
   `REVIEW_PR_IMAGE_TIMEOUT`, `REVIEW_PR_IMAGES_MAX_ATTEMPTS` and
   `REVIEW_PR_IMAGES_MAX_SECONDS`.
 
+## Re-reviews
+
+A re-review starts from the findings ledger of the previous review and the
+compare of the head it evaluated with this head. The stock orchestrator
+narrows dispatch from that compare, but it hands the dispatched reviewers the
+whole PR diff as well, and the stock style and docs prompts never mention a
+re-review. So `style-conventions` (always dispatched) and `docs-currency`
+(dispatched again whenever the changes since the last review include docs)
+read the whole PR each time and raised different issues on code no push had
+touched. `style-review` and `rbac-review` did the same.
+
+Those four personas carry one identical **Re-review scope** section
+([`personas/README.md`](personas/README.md#re-review-scope)). On a re-review
+they report a new finding only on a line that is new since the previous
+review, answer every open prior finding under its id (still open,
+reclassified, or left out when fixed), and never re-raise a prior concern
+under another category. When the compare could not be computed (changed set
+`all`) they review the whole PR. `docs-currency` searches the docs only for
+identifiers on new lines. `rbac-review` goes back to full scope when the new
+lines touch a permission, auth or RBAC file or a permission gate. The stock
+`correctness`, `security` and `intent-coherence` personas keep their stock
+re-review behaviour: `correctness` reviews the full PR on every run by design.
+
+**Merges of the base branch.** The stock compare of the two heads includes
+every file a merge of `main` brought in. For an app-verified re-review whose
+ledger the stock script accepted, `pre-review.sh` asks GitHub for the PR's
+own patch at both heads (`compare/<base>...<prior head>` and
+`compare/<base>...<head>`) and
+[`pr_own_changes.py`](scripts/pr_own_changes.py) keeps the files whose added
+or removed lines differ, with the head line numbers added since the previous
+review. Hunk positions and context lines are ignored, so a merge that only
+moves the PR's hunks changes nothing. The result is staged as
+`/sandbox/workspace/odh-review/pr-own-changes.json`, and the four personas use
+it in place of the stock list. Two limits: the orchestrator still dispatches
+`docs-currency` (and re-qualifies other conditional reviewers) from the stock
+list, which only the stock skill can change; and a file without a GitHub
+patch (binary, too large) counts as changed in full. When a compare fails or
+lists 300 files, no file is written and the personas use the stock list.
+
 ## Adding or changing a reviewer
 
 1. **Persona file.** Add `personas/<name>.md`. `name:` in the frontmatter must
@@ -537,6 +579,12 @@ GitHub.
    skill's own names inside the persona file. A reviewer that only writes a
    side file and returns no findings declares no `categories`.
 
+7. **Re-reviews.** A findings reviewer that should look only at what changed
+   on a re-review copies the **Re-review scope** block from another persona
+   unchanged and is added to `REREVIEW_SCOPED_PERSONAS` in
+   `scripts/pre-review.sh`, whose self-test then checks it
+   ([Re-reviews](#re-reviews)).
+
 A host adapter is a `cli-adapter` row with a `runner` script, a
 `producer_file` under `.run/` and `host.credentials`; its categories are
 exempt from the stock enum.
@@ -559,12 +607,21 @@ Move these together to the same release:
 5. [`personas/challenger.md`](personas/challenger.md): replace everything above
    the `BEGIN odh-dashboard additions` marker with the new stock challenger,
    keeping `Write` in `tools:`.
+   [`personas/style-conventions.md`](personas/style-conventions.md) and
+   [`personas/docs-currency.md`](personas/docs-currency.md): replace everything
+   above the marker with the new stock file, byte for byte, and write its
+   sha256 and the new commit to
+   [`personas/stock-overrides.sha256`](personas/stock-overrides.sha256).
+   `pre-review.sh --self-test` fails until both match the new `base:`. Read
+   the stock diff too: a stock re-review rule for these reviewers may make
+   our section redundant or contradict it.
 6. Check the stock persona list against `agents[].subagents` and the
    `sub-agents/` overrides: an added, renamed or removed stock persona needs
    the same change in `config.yaml`.
 7. Run the self-tests under [Invocation](#invocation). `pre-review.sh
    --self-test` fails if the new stock script no longer reports a skip through
-   `FULLSEND_PRESCRIPT_OUTPUT` or rejects a category `dimensions.json` lists.
+   `FULLSEND_PRESCRIPT_OUTPUT` or rejects a category `dimensions.json` lists,
+   and if a reviewer persona lost its re-review scope section.
 
 Two things to keep in mind. Once a committed `repos.yaml` lands,
 `fullsend repos install` owns `config.yaml` and the shim, and edits to them go

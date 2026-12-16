@@ -1,0 +1,8 @@
+# Stock personas this directory replaces with an unchanged copy plus our own
+# additions. Each line is the sha256 of the stock sub-agent file at the commit
+# below; the persona of the same name must hold exactly those bytes above its
+# "BEGIN odh-dashboard additions" line. pre-review.sh --self-test checks both,
+# and that the commit is the one harness/review.yaml names as its base:.
+# commit 0dd8e37b7d97dad1fb011c045fcbddfbe063f36d v0.59.0
+7daed6f735b416ad4181fb687d7c923a3f12ebe467197dd6e5de203144453ec0  style-conventions.md
+46e99b46d2a7d3a4415818078bb65679b74f66ee77cef27676b16bbf8c3a3705  docs-currency.md

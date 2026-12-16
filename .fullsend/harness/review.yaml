@@ -20,6 +20,12 @@ skills:
       sub-agents/user-experience.md: null
       # Stock challenger plus PR Justifications and the audit side file.
       sub-agents/challenger.md: personas/challenger.md
+      # Stock text plus the re-review scope section (personas/README.md):
+      # a re-review reports new findings only on lines new since the last
+      # review. Unchanged above their additions marker; the self-test checks
+      # them against personas/stock-overrides.sha256.
+      sub-agents/style-conventions.md: personas/style-conventions.md
+      sub-agents/docs-currency.md: personas/docs-currency.md
       sub-agents/rating.md: personas/rating.md
       sub-agents/style-review.md: personas/style-review.md
       sub-agents/rbac-review.md: personas/rbac-review.md
@@ -50,6 +56,13 @@ host_files:
     optional: true
   - src: .run/pr-images.json
     dest: /sandbox/workspace/odh-review/pr-images.json
+    optional: true
+  # The PR's own changes since the previous review (pr_own_changes.py), so
+  # that a merge of the base branch does not count as new code for the
+  # reviewers with a re-review scope section. Absent on a first review, on an
+  # unverified prior review and when a compare failed.
+  - src: .run/pr-own-changes.json
+    dest: /sandbox/workspace/odh-review/pr-own-changes.json
     optional: true
 
 env:
