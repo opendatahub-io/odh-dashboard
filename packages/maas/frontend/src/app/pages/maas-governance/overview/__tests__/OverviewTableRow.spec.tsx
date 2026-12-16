@@ -77,7 +77,7 @@ describe('OverviewTableRow', () => {
       }),
     );
 
-    expect(screen.getByTestId('overview-model-row-flan-t5-small-maas-models')).toBeInTheDocument();
+    expect(screen.getByTestId('overview-model-row-flan-t5-small__maas-models')).toBeInTheDocument();
     expect(screen.getByText('Flan T5 Small')).toBeInTheDocument();
     expect(screen.getByText('flan-t5-small')).toBeInTheDocument();
     expect(screen.queryByTestId('table-row-title-description')).not.toBeInTheDocument();
