@@ -51,6 +51,14 @@ func main() {
 	flag.BoolVar(&cfg.MockBFFClients, "mock-bff-clients",
 		getEnvAsBool("MOCK_BFF_CLIENTS", false),
 		"Enable mock BFF clients (no real HTTP calls to other BFFs)")
+	flag.StringVar(&cfg.BFFDataRegistryServiceName, "bff-data-registry-service-name", getEnvAsString("BFF_DATA_REGISTRY_SERVICE_NAME", ""), "Data Registry BFF service name; empty disables the target")
+	flag.StringVar(&cfg.BFFDataRegistryServiceNamespace, "bff-data-registry-service-namespace", getEnvAsString("BFF_DATA_REGISTRY_SERVICE_NAMESPACE", ""), "Data Registry BFF namespace; defaults to this pod's namespace")
+	flag.IntVar(&cfg.BFFDataRegistryServicePort, "bff-data-registry-service-port", getEnvAsInt("BFF_DATA_REGISTRY_SERVICE_PORT", 9143), "Data Registry BFF service port")
+	flag.BoolVar(&cfg.BFFDataRegistryTLSEnabled, "bff-data-registry-tls-enabled", getEnvAsBool("BFF_DATA_REGISTRY_TLS_ENABLED", true), "Use HTTPS for Data Registry; HTTP is restricted to loopback in development mode")
+	flag.StringVar(&cfg.BFFDataRegistryAuthTokenHeader, "bff-data-registry-auth-token-header", getEnvAsString("BFF_DATA_REGISTRY_AUTH_TOKEN_HEADER", "x-forwarded-access-token"), "User-token header expected by the Data Registry BFF")
+	flag.StringVar(&cfg.BFFDataRegistryAuthTokenPrefix, "bff-data-registry-auth-token-prefix", getEnvAsString("BFF_DATA_REGISTRY_AUTH_TOKEN_PREFIX", ""), "User-token prefix expected by the Data Registry BFF")
+	flag.StringVar(&cfg.BFFDataRegistryDevURL, "bff-data-registry-dev-url", getEnvAsString("BFF_DATA_REGISTRY_DEV_URL", ""), "Development Data Registry BFF URL override, including /api/v1")
+	flag.IntVar(&cfg.BFFDataRegistryTimeoutSeconds, "bff-data-registry-timeout-seconds", getEnvAsInt("BFF_DATA_REGISTRY_TIMEOUT_SECONDS", 5), "Deadline for the connection-assets lookup, including the inter-BFF availability check")
 
 	// ─── Data Connect Hub API ────────────────────────────────────────
 	flag.StringVar(&cfg.DataConnectHubAPIURL, "data-connect-hub-api-url", getEnvAsString("DATA_CONNECT_HUB_API_URL", ""),

@@ -63,7 +63,7 @@ func NewHTTPBFFClientWithConfig(baseURL string, target BFFTarget, authToken stri
 		tlsConfig.RootCAs = rootCAs
 	}
 
-	return &HTTPBFFClient{
+	client := &HTTPBFFClient{
 		baseURL:         baseURL,
 		target:          target,
 		authToken:       authToken,
@@ -77,6 +77,13 @@ func NewHTTPBFFClientWithConfig(baseURL string, target BFFTarget, authToken stri
 			},
 		},
 	}
+	if target == BFFTargetDataRegistry {
+		// This new integration must not follow redirects carrying the caller token.
+		client.httpClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+	}
+	return client
 }
 
 // Call makes a request to the target BFF
@@ -129,6 +136,9 @@ func (c *HTTPBFFClient) Call(ctx context.Context, method, path string, body inte
 		return NewConnectionError(c.target, fmt.Sprintf("failed to connect to %s BFF: %v", c.target, err))
 	}
 	defer resp.Body.Close()
+	if c.target == BFFTargetDataRegistry && resp.StatusCode < 400 && resp.StatusCode != http.StatusOK {
+		return NewInvalidResponseError(c.target, "unexpected Data Registry response status")
+	}
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {

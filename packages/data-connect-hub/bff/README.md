@@ -1,4 +1,4 @@
-# Modular Architecture Starter BFF (Minimal)
+# Data Connect Hub BFF
 
 Minimal backend-for-frontend providing only core endpoints required by the starter UI.
 
@@ -229,3 +229,35 @@ export INSECURE_SKIP_VERIFY=true
 ```
 
 > **Warning:** Only use in local development. Disabling certificate verification exposes forwarded bearer tokens to interception. TLS verification remains enabled by default and the BFF rejects this setting outside development mode or when a server certificate is configured.
+
+## Inter-BFF Communication (DCH → DR)
+
+### Connection asset lookup
+
+`GET /api/v1/connections/{id}/assets?namespace={project}` returns Data Registry table and volume
+summaries in `{ "data": { "assets": [...] } }`. It requires `get` access to DCH `data-connections`
+in the selected project and forwards the caller's token to the Data Registry BFF. Registry access
+is authorized upstream. The lookup does not check connection existence or affect deletion.
+See the [OpenAPI contract](../api/openapi/data-connect-hub.yaml) for response fields and errors.
+
+Configure `BFF_DATA_REGISTRY_SERVICE_NAME`, `BFF_DATA_REGISTRY_SERVICE_NAMESPACE`,
+`BFF_DATA_REGISTRY_SERVICE_PORT` (default `9143`), and `BFF_DATA_REGISTRY_TLS_ENABLED` (default
+`true`). An empty service name leaves the target disabled unless a development URL is supplied.
+The module deployment points to `odh-dashboard-data-registry-ui` in its own namespace; both
+modules' NetworkPolicies permit the DCH-to-DR call on TCP `9143`.
+
+`BFF_DATA_REGISTRY_AUTH_TOKEN_HEADER` defaults to `x-forwarded-access-token`, and
+`BFF_DATA_REGISTRY_AUTH_TOKEN_PREFIX` defaults to empty. The client uses the existing trusted CA
+bundles. `BFF_DATA_REGISTRY_TIMEOUT_SECONDS` defaults to `5` and covers both the middleware's
+advisory availability check and the lookup. The availability check does not gate the request.
+
+For local development, set `DEV_MODE=true` and `BFF_DATA_REGISTRY_DEV_URL` to the DR BFF URL
+including `/api/v1`. HTTP is accepted only for loopback IP literals in development mode.
+Use `MOCK_BFF_CLIENTS=true` with a configured DR target for offline development: connection
+`550e8400-e29b-41d4-a716-446655440001` returns a table and a volume; other valid IDs return an
+empty array. Invalid request parameters still fail validation.
+
+Only a successful lookup can return an empty array. Unconfigured or unavailable DR returns `503`,
+deadline expiry returns `504`, and invalid responses return `502`. Registry `400`, `401`, `403`,
+and `404` responses retain their status with sanitized DCH error bodies. No raw upstream response
+body is included in errors or lookup diagnostics. Redirects are rejected for this target.

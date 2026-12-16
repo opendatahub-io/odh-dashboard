@@ -22,6 +22,8 @@ import {
   HelperText,
   HelperTextItem,
   Label,
+  List,
+  ListItem,
   MenuToggle,
   PageSection,
   Skeleton,
@@ -514,6 +516,31 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
                     <HelperTextItem variant="error">{verificationError.message}</HelperTextItem>
                   </HelperText>
                 )}
+              </CardBody>
+            </Card>
+            <Card data-testid="connection-connected-assets-card">
+              <CardTitle>
+                <span>Connected assets</span>
+                <Label color="grey">123</Label>
+              </CardTitle>
+              <CardBody>
+                <List isPlain>
+                  <ListItem>
+                    <Link to={`make-the-url-the-link-to-the-data-registry-connected-asset`}>
+                      First
+                    </Link>
+                  </ListItem>
+                  <ListItem>
+                    <Link to={`make-the-url-the-link-to-the-data-registry-connected-asset`}>
+                      Second
+                    </Link>
+                  </ListItem>
+                  <ListItem>
+                    <Link to={`make-the-url-the-link-to-the-data-registry-connected-asset`}>
+                      Third
+                    </Link>
+                  </ListItem>
+                </List>
               </CardBody>
             </Card>
           </GridItem>

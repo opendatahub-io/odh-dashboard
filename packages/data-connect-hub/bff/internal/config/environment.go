@@ -103,6 +103,16 @@ type EnvConfig struct {
 	// When true, BFF clients return mock responses instead of making real HTTP calls.
 	MockBFFClients bool
 
+	// Data Registry is used only by the connection-assets lookup endpoint.
+	BFFDataRegistryServiceName      string
+	BFFDataRegistryServiceNamespace string
+	BFFDataRegistryServicePort      int
+	BFFDataRegistryTLSEnabled       bool
+	BFFDataRegistryAuthTokenHeader  string
+	BFFDataRegistryAuthTokenPrefix  string
+	BFFDataRegistryDevURL           string
+	BFFDataRegistryTimeoutSeconds   int
+
 	// ─── DATA CONNECT HUB API ────────────────────────────────────────
 	// DataConnectHubAPIURL is the base URL of the upstream Data Connect Hub API.
 	// When set via flag/env, it takes precedence over gateway Route discovery — primarily
