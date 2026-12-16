@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -59,10 +60,13 @@ func (app *App) GetBrandSettingsHandler(w http.ResponseWriter, r *http.Request, 
 
 // GetBrandSettingsFileHandler serves GET /api/v1/branding/settings/files/<slot>: the stored file of
 // one slot, for the Branding page's previews. It has the safety headers of the public brand files
-// and is never cached. An unknown or empty slot, or a missing ConfigMap, is 404.
+// and is never cached. An unknown or empty slot, or a missing ConfigMap, is 404, logged at debug
+// level with the reason.
 func (app *App) GetBrandSettingsFileHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	log := httpcontract.Log(app.logger, r)
 	slot, ok := branding.SlotByFormName(ps.ByName("slot"))
 	if !ok {
+		log.Debug("brand settings file not found", slog.String("reason", "not a slot"))
 		app.notFoundResponse(w, r)
 		return
 	}
@@ -74,11 +78,15 @@ func (app *App) GetBrandSettingsFileHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if cm == nil {
+		log.Debug("brand settings file not found", slog.String("reason", "the brand ConfigMap is missing"),
+			slog.String("slot", slot.FormName))
 		app.notFoundResponse(w, r)
 		return
 	}
 	key, data, ok := storedSlotFile(cm, slot)
 	if !ok {
+		log.Debug("brand settings file not found", slog.String("reason", "the slot is empty"),
+			slog.String("slot", slot.FormName), slog.String("version", cm.ResourceVersion))
 		app.notFoundResponse(w, r)
 		return
 	}

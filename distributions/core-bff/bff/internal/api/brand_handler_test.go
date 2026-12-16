@@ -218,6 +218,69 @@ func TestBrandFileRequestsThatDoNotRead(t *testing.T) {
 	}
 }
 
+// debugLogs makes an App log at debug level into logs.
+func debugLogs(logs *bytes.Buffer) func(*App) {
+	return func(a *App) {
+		a.logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}
+}
+
+// assertLogged checks that logs hold a line with msg whose own attributes, after the request's
+// correlation values, end with attrs.
+func assertLogged(t *testing.T, logs, msg, attrs string, what string) {
+	t.Helper()
+	for _, line := range strings.Split(logs, "\n") {
+		if strings.Contains(line, "msg=\""+msg+"\"") && strings.HasSuffix(line, " "+attrs) {
+			return
+		}
+	}
+	t.Errorf("%s: no line %q ending with %q in\n%s", what, msg, attrs, logs)
+}
+
+// assertNoBrandContent checks that logs hold no brand name, About text or file bytes of brandCM.
+func assertNoBrandContent(t *testing.T, logs string) {
+	t.Helper()
+	assert.NotContains(t, logs, "Acme")
+	assert.NotContains(t, logs, "About")
+	for _, data := range brandCM("0").BinaryData {
+		assert.NotContains(t, logs, string(data))
+	}
+}
+
+// Each 404 and each catch-up read of a brand file is logged at debug level with its reason.
+func TestBrandFileDebugLogs(t *testing.T) {
+	var logs bytes.Buffer
+	stored := brandCM("8")
+	stored.Data[branding.KeyAboutText] = "About Acme"
+	stored.BinaryData["favicon.ico"] = testICO(9)
+	app := newBrandApp(t, branding.UIDashboard, storedSource(stored), brandCM("7"), debugLogs(&logs))
+
+	for _, tc := range []struct{ url, msg, attrs string }{
+		{"/branding/whatever.png?v=1", "brand file not found", `reason="not a served file name"`},
+		{"/branding/portal-favicon.png", "brand file not found", `reason="not a served file name"`},
+		{"/branding/favicon.png", "brand file not found", `reason="the served brand has no such file" file=favicon.png version=7`},
+		{"/branding/favicon.ico?v=0000000000000000", "brand file catch-up", "file=favicon.ico version_before=7 version=8 requested_version_served=false"},
+	} {
+		logs.Reset()
+		serveBrand(app, http.MethodGet, tc.url)
+		assertLogged(t, logs.String(), tc.msg, tc.attrs, tc.url)
+		assertNoBrandContent(t, logs.String())
+	}
+
+	logs.Reset()
+	off := newTestApp(debugLogs(&logs))
+	require.Equal(t, http.StatusNotFound, serveBrand(off, http.MethodGet, "/branding/favicon.ico").Code)
+	assertLogged(t, logs.String(), "brand file not found", `reason="branding is off"`, "branding off")
+}
+
+// A served file is not logged.
+func TestBrandFileServedIsNotLogged(t *testing.T) {
+	var logs bytes.Buffer
+	app := newBrandApp(t, branding.UIDashboard, storedSource(brandCM("7")), brandCM("7"), debugLogs(&logs))
+	require.Equal(t, http.StatusOK, serveBrand(app, http.MethodGet, "/branding/favicon.ico").Code)
+	assert.NotContains(t, logs.String(), "brand file")
+}
+
 func TestBrandFilesWithBrandingOffAre404ForEveryMethod(t *testing.T) {
 	app := newTestApp()
 	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete} {

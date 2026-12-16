@@ -555,6 +555,31 @@ func TestBrandSettingsStoreReadHasADeadline(t *testing.T) {
 	}
 }
 
+// Each 404 of the settings files route is logged at debug level with its reason.
+func TestBrandSettingsFileDebugLogs(t *testing.T) {
+	var logs bytes.Buffer
+	stored := brandCM("7")
+	stored.Data[branding.KeyAboutText] = "About Acme"
+	src := storedSource(stored)
+	app := newBrandApp(t, branding.UIDashboard, src, stored, onOpenShiftWithTokens, debugLogs(&logs))
+	for _, tc := range []struct{ slot, attrs string }{
+		{"nope", `reason="not a slot"`},
+		{"portalFavicon", `reason="the slot is empty" slot=portalFavicon version=7`},
+	} {
+		logs.Reset()
+		rr := serveSettings(app, BrandSettingsPath+"/files/"+tc.slot, settingsAdmin.Token)
+		assert.Equal(t, http.StatusNotFound, rr.Code, tc.slot)
+		assertLogged(t, logs.String(), "brand settings file not found", tc.attrs, tc.slot)
+		assertNoBrandContent(t, logs.String())
+	}
+
+	src.set(nil)
+	logs.Reset()
+	rr := serveSettings(app, BrandSettingsPath+"/files/favicon", settingsAdmin.Token)
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+	assertLogged(t, logs.String(), "brand settings file not found", `reason="the brand ConfigMap is missing" slot=favicon`, "missing")
+}
+
 func TestBrandSettingsFile(t *testing.T) {
 	app := newSettingsApp(t, storedSource(brandCM("7")), brandCM("7"))
 	for slot, want := range map[string]struct {

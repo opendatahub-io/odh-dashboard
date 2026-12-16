@@ -1,6 +1,7 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/httpcontract"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/models"
 )
 
@@ -16,9 +18,13 @@ const brandFileCSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 // BrandFileHandler serves GET and HEAD /branding/<file>, a file of the brand this core-bff serves.
 // The path names the file, not the brand. With branding off every request is 404, whatever the method.
+// Each 404 and each catch-up read is logged at debug level with the reason and the versions; a
+// requested name is logged only when it is a served name, and no brand names, About text or bytes.
 func (app *App) BrandFileHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
+	log := httpcontract.Log(app.logger, r)
 	if app.brand == nil {
+		log.Debug("brand file not found", slog.String("reason", "branding is off"))
 		app.notFoundResponse(w, r)
 		return
 	}
@@ -29,16 +35,29 @@ func (app *App) BrandFileHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/"+branding.URLPathSegment+"/")
 	want := r.URL.Query().Get("v")
-	asset := app.brand.current().brand.FindByName(name)
+	served := branding.IsServedName(name)
+	snap := app.brand.current()
+	asset := snap.brand.FindByName(name)
 	// A version this core-bff does not serve may be one another replica already serves: catch up
 	// (one bounded read at a time) before answering with what is served here. Only a name a brand
 	// file is served under does so, so requests for other names, storage keys such as
 	// portal-favicon.png included, cost the API server nothing.
-	if want != "" && branding.IsServedName(name) && (asset == nil || asset.Hash != want) {
+	if want != "" && served && (asset == nil || asset.Hash != want) {
+		before := snap.version
 		app.brand.catchUp(r.Context())
-		asset = app.brand.current().brand.FindByName(name)
+		snap = app.brand.current()
+		asset = snap.brand.FindByName(name)
+		log.Debug("brand file catch-up", slog.String("file", name),
+			slog.String("version_before", before), slog.String("version", snap.version),
+			slog.Bool("requested_version_served", asset != nil && asset.Hash == want))
 	}
 	if asset == nil {
+		if served {
+			log.Debug("brand file not found", slog.String("reason", "the served brand has no such file"),
+				slog.String("file", name), slog.String("version", snap.version))
+		} else {
+			log.Debug("brand file not found", slog.String("reason", "not a served file name"))
+		}
 		app.notFoundResponse(w, r)
 		return
 	}
