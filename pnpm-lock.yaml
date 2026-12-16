@@ -905,9 +905,6 @@ importers:
 
   distributions/rhaii:
     dependencies:
-      '@module-federation/runtime':
-        specifier: ^0.24.1
-        version: 0.24.1
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../../packages/analytics
@@ -917,9 +914,6 @@ importers:
       '@odh-dashboard/k8s-core':
         specifier: workspace:*
         version: link:../../packages/k8s-core
-      '@odh-dashboard/kserve':
-        specifier: workspace:*
-        version: link:../../packages/kserve
       '@odh-dashboard/llmd-serving':
         specifier: workspace:*
         version: link:../../packages/llmd-serving
@@ -978,12 +972,6 @@ importers:
         specifier: ^3.25.76
         version: 3.25.76
     devDependencies:
-      '@module-federation/enhanced':
-        specifier: ^0.24.1
-        version: 0.24.1(@rspack/core@2.2.4(@module-federation/runtime-tools@2.8.2))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)(typescript@5.9.3)(webpack@5.104.1)
-      '@odh-dashboard/app-config':
-        specifier: workspace:*
-        version: link:../../packages/app-config
       '@odh-dashboard/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config

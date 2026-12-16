@@ -55,7 +55,7 @@ tilt-up
     └── setup-kind
 ```
 
-Tilt then builds the `rhaii-dashboard` image from `distributions/rhaii/Dockerfile`, deploys it, runs the model-serving dev server on port 9109 (the federated remote entry), and port-forwards `localhost:4000` to the pod's port 8443.
+Tilt builds and deploys the RHAII image with statically bundled Model Serving and LLM-d extensions. It forwards `localhost:4000` to the Dashboard pod.
 
 ## Available targets
 
@@ -95,7 +95,6 @@ Notes:
 
 - Without `RHAII_IMAGE`, everything behaves as before: local build with live reload.
 - The next `make tilt-up` needs `RHAII_IMAGE` set again — otherwise Tilt rebuilds locally and the deployment rolls back onto the locally built image.
-- The federated model-serving UI depends on a remote entry URL baked in at build time, so it may not load against a pre-built image; the dashboard itself and its API work normally.
 - Use this to verify what CI produced. Use the default local build for day-to-day development.
 
 ## Apple Silicon (arm64)
@@ -104,7 +103,7 @@ The normal Tilt flow builds the image locally, and the Dockerfile cross-compiles
 
 ## Cleanup
 
-Stop your running `make tilt-up` first (Ctrl-C in its terminal) — `teardown` removes the Kubernetes resources but does not kill an interactive Tilt process or its model-serving dev server.
+Stop your running `make tilt-up` first (Ctrl-C in its terminal) — `teardown` removes the Kubernetes resources but does not kill an interactive Tilt process.
 
 `make tilt-down` only stops Tilt. `cloud-provider-kind` runs as a detached background process and the Kind cluster keeps running. To remove everything:
 

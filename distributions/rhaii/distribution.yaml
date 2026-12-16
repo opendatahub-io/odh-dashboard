@@ -1,21 +1,19 @@
 name: rhaii
 productName: "Red Hat AI"
 
-extensionProfiles:
-  modelServing: deployments
-
 packages:
   local:
     - name: rhaii
       extensionsPath: ./extensions
   bundled:
-    - package: '@odh-dashboard/kserve'
-      extensionsPath: ./extensions
+    - package: '@odh-dashboard/model-serving'
+      extensionsPath: ./extensions/deployments
       featureFlags:
-        kserve: true
+        model-serving-shell: true
     - package: '@odh-dashboard/llmd-serving'
       extensionsPath: ./extensions/deployments
       featureFlags:
         llmd-serving: true
 
-featureFlags: {}
+featureFlags:
+  vllm-on-maas: false
