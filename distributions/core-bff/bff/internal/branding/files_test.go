@@ -92,6 +92,24 @@ func TestIsServedName(t *testing.T) {
 	}
 }
 
+// The wrong-file-type text is built from the slots: with today's types, and with SVG added to
+// every slot first, where it must read exactly as docs/branding-settings.md has it.
+func TestFileTypeRefusal(t *testing.T) {
+	logoLight, _ := SlotByFormName("logoLight")
+	assert.Equal(t, "logoLight: the file type is not allowed; use .png (tab icons add .ico)", FileTypeRefusal(logoLight))
+
+	withSVG := Slots()
+	for i := range withSVG {
+		withSVG[i].extensions = append([]string{".svg"}, withSVG[i].extensions...)
+	}
+	assert.Equal(t, ".svg, .png (tab icons add .ico)", fileTypeHint(withSVG))
+	assert.Equal(t, "<slot>: the file type is not allowed; use .svg, .png (tab icons add .ico)",
+		"<slot>: the file type is not allowed; use "+fileTypeHint(withSVG), "docs/branding-settings.md, Refusals")
+
+	assert.Equal(t, ".png", fileTypeHint(Slots()[:2]), "no tab icon: nothing added")
+	assert.Equal(t, "", fileTypeHint(nil))
+}
+
 func TestSlotLookups(t *testing.T) {
 	t.Run("ICO is for the tab icons only", func(t *testing.T) {
 		_, ok := SlotForKey("logo-dark.ico")
