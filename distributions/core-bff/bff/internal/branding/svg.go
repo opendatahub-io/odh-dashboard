@@ -22,8 +22,8 @@ const (
 	xmlnsNamespace = "http://www.w3.org/2000/xmlns/"
 
 	svgMaxUses = 32
-	// svgMaxDepth limits nesting depth. The design document does not specify a cap; this threshold is far beyond
-	// ordinary tool output yet stops absurdly deep trees from hammering the renderer.
+	// svgMaxDepth limits nesting depth. This threshold is far beyond ordinary tool output. It limits nesting
+	// only: it does not bound rendering cost, which no rule checks.
 	svgMaxDepth = 128
 )
 

@@ -55,8 +55,16 @@ browsers do not act on attributes in these namespaces.
     clip path, mask or pattern).
 - On an element in an editor namespace, an unprefixed attribute may have any name except one that
   starts with `on` (in any letter case), and its value is checked like any other attribute value.
-- No rule limits rendering cost: filter regions, blur radius (`stdDeviation`), morphology `radius` and
-  the number of elements within 128 KiB are not checked.
+- No rule limits rendering cost. These are not checked: filter regions, blur radius (`stdDeviation`),
+  morphology `radius`, the number of filter primitives in one `<filter>`, the CSS filter functions the
+  allow-list accepts in a `filter` or `style` value (`blur()`, `brightness()`, `contrast()`,
+  `drop-shadow()`, `grayscale()`, `hue-rotate()`, `invert()`, `opacity()`, `saturate()` and `sepia()`),
+  their arguments and how many one value chains, and the number of elements within 128 KiB. A costly
+  file can slow or freeze the page for everyone who views it. That is accepted because only someone who
+  can set the brand can set a file: dashboard admins on Settings > Branding, and cluster admins with
+  `oc` or GitOps ([Branding](branding.md)). No browser measurement of render cost was run. To take such
+  a file out, restore default branding or replace the brand
+  ([Set a Brand with oc or GitOps](branding-admin.md#set-a-brand-with-oc-or-gitops)).
 - These are also refused, with the general text in the next bullet: an element nested more than 128
   levels deep (the root `<svg>` is level 1), a file that starts with a UTF-8 byte order mark, an
   attribute given twice on one element (compared after namespace prefixes are resolved), an element
