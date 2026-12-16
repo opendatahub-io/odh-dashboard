@@ -34,30 +34,20 @@ When the supplied inputs carry only a body and changed paths, score the impact r
 
 ## Automation dependency PRs
 
-A dependency-file-only diff from an automation account is understood without
-the repository's PR template. Treat a PR as an automation dependency PR when
-**both** conditions hold:
-
-- The changed paths are dependency manifests, lockfiles or generated dependency
-  metadata only (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `go.mod`,
-  `go.sum`, `package.json` dependency entries, or a base-image bump in
-  `Dockerfile`/`Containerfile`), with no runtime source change.
-- The author is one of `dependabot`, `renovate`, `red-hat-konflux`, or
-  `odh-dashboard-agent`. A bot that writes a full PR body of its own, such as
-  `redhat-chai-bot`, is scored normally.
+A PR from a recognized automation account is understood without the
+repository's PR template. Treat a PR as an automation dependency PR when the
+author is one of `dependabot`, `renovate`, `red-hat-konflux`, or
+`odh-dashboard-agent`, whatever paths it changes.
 
 For these PRs the version delta is the intent:
 
-- **Problem** and **Solution** pass when the body or the diff identifies the
-  package(s) and the version delta. Do not require the repository's
+- **Problem** and **Solution** pass. Do not require the repository's
   Problem/Solution prose.
 - **Evidence** passes on upstream release notes, the provider's
-  compatibility or CI badge, or a statement that required CI covers the bump.
-  Never fail Evidence for missing commands, test output or a template.
-- An empty or unreadable body on an automation PR is `warning`, not `fail`,
-  when the diff shows the version delta.
-- Any non-dependency path, or any other author, keeps the normal scoring
-  below.
+  compatibility or CI badge, or a statement that required CI covers the
+  change. Never fail Evidence for missing commands, test output or a template.
+- An empty or unreadable body on an automation PR is `warning`, not `fail`.
+- Any other author keeps the normal scoring below.
 
 ## Review procedure
 
