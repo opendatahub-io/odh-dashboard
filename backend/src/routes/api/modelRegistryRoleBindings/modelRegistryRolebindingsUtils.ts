@@ -17,6 +17,7 @@ export const listModelRegistryRoleBindings = async (
     undefined,
     undefined,
     undefined,
+    undefined,
     KnownLabels.LABEL_SELECTOR_MODEL_REGISTRY,
   ) as Promise<{ body: { items: V1RoleBinding[] } }>);
   return response.body;

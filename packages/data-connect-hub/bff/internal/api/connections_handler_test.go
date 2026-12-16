@@ -59,7 +59,7 @@ func (c *authorizationTestClient) CanAccessResource(_ context.Context, _ *k8s.Re
 	return c.allowed, c.err
 }
 
-func (c *authorizationTestClient) IsClusterAdmin(*k8s.RequestIdentity) (bool, error) {
+func (c *authorizationTestClient) IsClusterAdmin(context.Context, *k8s.RequestIdentity) (bool, error) {
 	return false, nil
 }
 func (c *authorizationTestClient) GetUser(*k8s.RequestIdentity) (string, error) {

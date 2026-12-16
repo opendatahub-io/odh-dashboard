@@ -21,6 +21,8 @@ const (
 	HeaderReferrerPolicy              = "Referrer-Policy"
 	HeaderXContentTypeOptions         = "X-Content-Type-Options"
 	HeaderCrossOriginOpenerPolicy     = "Cross-Origin-Opener-Policy"
+	HeaderCrossOriginResourcePolicy   = "Cross-Origin-Resource-Policy"
+	HeaderAllow                       = "Allow"
 	HeaderXFrameOptions               = "X-Frame-Options"
 	HeaderXDNSPrefetchControl         = "X-DNS-Prefetch-Control"
 	HeaderContentSecurityPolicy       = "Content-Security-Policy"
@@ -75,6 +77,7 @@ const (
 	ReferrerPolicyStrictOriginWhenCrossOrigin = "strict-origin-when-cross-origin"
 	XContentTypeOptionsNoSniff                = "nosniff"
 	CrossOriginOpenerPolicySameOrigin         = "same-origin"
+	CrossOriginResourcePolicySameOrigin       = "same-origin"
 	XFrameOptionsDeny                         = "DENY"
 	XDNSPrefetchControlOff                    = "off"
 

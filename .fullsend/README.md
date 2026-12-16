@@ -153,6 +153,17 @@ Layout, in order:
 7. Collapsed **Review details**: Producers, Challenger (counts and the removed
    audit), Evidence inspected, Labels
 
+Finding bodies are producer text, so the host re-renders a small HTML
+whitelist instead of passing it through: a `<details><summary>…</summary>`
+block becomes a host-written collapsible (attributes dropped, never nested),
+`<br>`/`<b>`/`<i>`/`<code>`/`<pre>` become their Markdown equivalents (nested
+pairs convert inner-first, fence bodies keep their blank lines), newlines are
+kept so lists and fences survive, and every other tag is escaped as text. A
+tag written inside a backtick span stays prose. An unclosed producer block
+still gets a host closing tag, so it cannot swallow later sections. A producer
+line can still render as a heading inside its own finding item, but it cannot
+add a comment-level section.
+
 The first line of the body is a `<!-- fullsend:review-findings-v2:<base64> -->`
 marker. The stock pre-script of the next run validates it and turns it into
 the prior-findings ledger. It holds the reviewers' findings and CodeRabbit's

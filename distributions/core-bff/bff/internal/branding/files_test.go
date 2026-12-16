@@ -136,6 +136,7 @@ func TestFileRules(t *testing.T) {
 		{"one byte over 128 KiB is refused", ".png", append(pngFile(0), make([]byte, MaxFileBytes+1-len(pngFile(0)))...), "the file must be 1 to 131072 bytes (128 KiB)"},
 		{"a .png without the PNG signature is refused", ".png", icoFile(0), "the file is not a PNG image"},
 		{"an .ico without the ICO header is refused", ".ico", pngFile(0), "the file is not an ICO icon"},
+		{"a type with no content check is refused", ".gif", pngFile(0), "the file type is not supported"},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			assert.Equal(t, tc.want, fileProblem(tc.ext, tc.data))
@@ -169,11 +170,25 @@ func TestFileSignaturesFromTheSpecifications(t *testing.T) {
 }
 
 // Every permitted extension on a slot must run a content check; lacking one, arbitrary byte strings would be admitted.
-// Attach the SVG validator after Slots list .svg—deliberately leaving it unwired should cause this test to fail.
 func TestEveryAllowedTypeHasAContentCheck(t *testing.T) {
 	for _, slot := range Slots() {
 		for _, ext := range slot.Extensions() {
 			assert.NotEmpty(t, fileProblem(ext, []byte("not an image")), "%s %s", slot.FormName, ext)
+		}
+	}
+}
+
+// A type added to a slot without its own case falls through to the default refusal, so a valid file of that type
+// fails here. Add a valid file to the table together with the new case.
+func TestEveryAllowedTypeAcceptsAValidFile(t *testing.T) {
+	valid := map[string][]byte{".png": pngFile(0), ".ico": icoFile(0)}
+	for _, slot := range Slots() {
+		for _, ext := range slot.Extensions() {
+			data, ok := valid[ext]
+			require.True(t, ok, "no valid %s file in the table", ext)
+			assert.Empty(t, fileProblem(ext, data), "%s %s", slot.FormName, ext)
+			ct, ok := ContentTypeFor(slot.Key(ext))
+			assert.True(t, ok && ct != "", "%s %s has no Content-Type", slot.FormName, ext)
 		}
 	}
 }
