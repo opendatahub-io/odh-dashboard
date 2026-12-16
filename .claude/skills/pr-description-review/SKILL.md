@@ -42,8 +42,9 @@ the repository's PR template. Treat a PR as an automation dependency PR when
   metadata only (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `go.mod`,
   `go.sum`, `package.json` dependency entries, or a base-image bump in
   `Dockerfile`/`Containerfile`), with no runtime source change.
-- The author is one of `dependabot`, `renovate`, `red-hat-konflux`,
-  `odh-dashboard-agent`, or `redhat-chai-bot`.
+- The author is one of `dependabot`, `renovate`, `red-hat-konflux`, or
+  `odh-dashboard-agent`. A bot that writes a full PR body of its own, such as
+  `redhat-chai-bot`, is scored normally.
 
 For these PRs the version delta is the intent:
 
