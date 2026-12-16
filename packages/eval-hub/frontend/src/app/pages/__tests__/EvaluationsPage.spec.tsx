@@ -988,12 +988,15 @@ describe('EvaluationsPage', () => {
   });
 
   it('should open the import dialog from the page header', async () => {
+    // The dialog is React.lazy-loaded. Resolve its module up front so a cold, coverage-instrumented
+    // transform on CI does not race findByTestId's default 1s timeout.
+    await import('~/app/components/ImportCollectionModal');
     renderPage('test-project', '?tab=evaluate');
 
     fireEvent.click(screen.getByTestId('import-collection-button'));
 
     expect(await screen.findByTestId('import-collection-modal')).toBeInTheDocument();
-  });
+  }, 30_000);
 
   it('should disable the header import button when the user cannot import collections', () => {
     mockUseCanCreateCollections.mockReturnValue({
