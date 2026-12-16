@@ -382,6 +382,7 @@ func TestValidate_EnumErrorsDoNotEchoValues(t *testing.T) {
 		"platform type":   {func(c *EnvConfig) { c.PlatformType = rejected }, "ODH_PLATFORM_TYPE/--platform-type"},
 		"admission mode":  {func(c *EnvConfig) { c.AdmissionMode = rejected }, "ADMISSION_MODE/--admission-mode"},
 		"auth method":     {func(c *EnvConfig) { c.AuthMethod = rejected }, "AUTH_METHOD/--auth-method"},
+		"branding ui":     {func(c *EnvConfig) { c.BrandingUI = rejected }, "BRANDING_UI/--branding-ui"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := productionConfig()
@@ -690,4 +691,19 @@ func TestValidate_AuthTokenHeaderMustBeAbleToCarryAToken(t *testing.T) {
 
 	cfg.AuthTokenPrefix = "Bearer "
 	require.NoError(t, cfg.Validate(TLSFiles{}))
+}
+
+// --branding-ui accepts dashboard, portal or empty, and nothing else; the value is case-sensitive.
+func TestValidate_Branding(t *testing.T) {
+	for _, ui := range []string{"", "dashboard", "portal"} {
+		cfg := productionConfig()
+		cfg.BrandingUI = ui
+		assert.NoError(t, cfg.Validate(TLSFiles{}), ui)
+	}
+	cfg := productionConfig()
+	cfg.BrandingUI = "Dashboard"
+	err := cfg.Validate(TLSFiles{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `BRANDING_UI/--branding-ui is not a supported value (value omitted); it must be "dashboard", "portal", or empty for no branding`)
+	assert.NotContains(t, err.Error(), "Dashboard")
 }

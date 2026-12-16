@@ -45,6 +45,8 @@ func (app *App) newServiceMux() *http.ServeMux {
 	app.registerConfigRoutes(apiRouter)
 	app.registerConnectionTypeRoutes(apiRouter)
 	app.registerModelServingRoutes(apiRouter)
+	app.registerBrandRoutes(apiRouter)
+	app.registerBrandSettingsRoutes(apiRouter)
 
 	mux := http.NewServeMux()
 	mux.Handle(APIPathPrefix+"/", apiRouter)
@@ -137,6 +139,7 @@ func (app *App) newCombinedMux(serviceMux *http.ServeMux, staticHandler http.Han
 
 	app.registerPublicHealthcheckRoute(mux)
 	app.registerPublicOpenAPIRoutes(mux)
+	app.registerPublicBrandRoutes(mux)
 	mux.Handle("/", app.publicRoute(staticHandler))
 
 	// Authenticated routes (token required)

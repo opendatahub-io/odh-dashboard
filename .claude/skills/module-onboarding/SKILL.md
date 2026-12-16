@@ -156,7 +156,7 @@ Verify the following (compare with `packages/data-connect-hub/`) and patch anyth
 
 **`packages/<name>/Dockerfile.workspace`**:
 - `ARG MODULE_NAME=<name>`
-- Installs pnpm from `prefetch/pnpm` (hermetic Konflux builds), then `pnpm install --frozen-lockfile --prefer-offline`
+- Installs pnpm from `prefetch/pnpm` (hermetic Konflux builds), copies only the lockfile, `pnpm-workspace.yaml`, `.npmrc` and `patches/`, runs `pnpm fetch --prefer-offline --ignore-scripts` and removes the `node_modules` it links, then copies manifests and source and runs `pnpm install --frozen-lockfile --offline` (see `docs/workspace-dockerfiles.md`)
 - `go-toolset` image matches the other modules (currently `1.26`)
 
 **`packages/<name>/bff/`**:
