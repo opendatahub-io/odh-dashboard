@@ -984,8 +984,12 @@ describe('EvaluationsPage', () => {
 
     fireEvent.click(screen.getByTestId('import-collection-button'));
 
-    expect(await screen.findByTestId('import-collection-modal')).toBeInTheDocument();
-  });
+    // ImportCollectionModal is React.lazy-loaded with its code editor dependency; the first
+    // import can exceed the default 1s findBy timeout on a cold, coverage-instrumented CI run.
+    expect(
+      await screen.findByTestId('import-collection-modal', undefined, { timeout: 10000 }),
+    ).toBeInTheDocument();
+  }, 15000);
 
   it('should disable the header import button when the user cannot import collections', () => {
     mockUseCanCreateCollections.mockReturnValue({
