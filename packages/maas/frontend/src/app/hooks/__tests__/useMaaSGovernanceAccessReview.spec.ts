@@ -296,10 +296,14 @@ describe('useMaaSGovernanceAccessReview', () => {
 
   it('should handle changed resource (stale request) by ignoring earlier resolve', async () => {
     let resolveFirst: (v: boolean) => void = () => undefined;
+    let resolveSecond: (v: boolean) => void = () => undefined;
     const firstPromise = new Promise<boolean>((res) => {
       resolveFirst = res;
     });
-    mockK8sCheckAccess.mockReturnValueOnce(firstPromise).mockResolvedValueOnce(true);
+    const secondPromise = new Promise<boolean>((res) => {
+      resolveSecond = res;
+    });
+    mockK8sCheckAccess.mockReturnValueOnce(firstPromise).mockReturnValueOnce(secondPromise);
 
     const wrapper = wrapperFor(DeploymentMode.Federated);
     const { result, rerender } = renderHook(
@@ -308,18 +312,21 @@ describe('useMaaSGovernanceAccessReview', () => {
     );
 
     expect(mockK8sCheckAccess).toHaveBeenCalledTimes(1);
-    // Change resource before first resolves
     rerender({ name: 'sub-b' });
     expect(mockK8sCheckAccess).toHaveBeenCalledTimes(2);
+    expect(result.current).toEqual([false, false]);
 
-    // Resolve first (stale) - should not affect current result which is still pending for sub-b
+    // Resolve live request (sub-b) first with false
+    await act(async () => {
+      resolveSecond(false);
+    });
+    await waitFor(() => expect(result.current).toEqual([false, true]));
+
+    // Resolve stale request (sub-a) with opposing outcome - should not overwrite live result
     await act(async () => {
       resolveFirst(true);
     });
-    // r should still be pending for sub-b, not yet resolved to true for sub-a
-    // Wait for second to resolve
-    await waitFor(() => expect(result.current).toEqual([true, true]));
-    // Ensure the result corresponds to sub-b, not stale sub-a
+    expect(result.current).toEqual([false, true]);
     expect(mockK8sCheckAccess).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'sub-b' }),
       expect.anything(),

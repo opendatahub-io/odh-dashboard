@@ -59,13 +59,14 @@ func AccessReviewHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 			return
 		}
 	} else {
-		token := requestToken(r)
-		if token == "" {
-			app.badRequestResponse(w, r, fmt.Errorf("no authentication token found in Authorization or x-forwarded-access-token headers"))
+		identityVal := r.Context().Value(constants.RequestIdentityKey)
+		identity, ok := identityVal.(*k8s.RequestIdentity)
+		if !ok || identity == nil || identity.Token == "" {
+			app.badRequestResponse(w, r, fmt.Errorf("no authentication token found in %s header", app.config.AuthTokenHeader))
 			return
 		}
 
-		client, err := k8s.NewTokenKubernetesClient(token, app.logger)
+		client, err := k8s.NewTokenKubernetesClient(identity.Token, app.logger)
 		if err != nil {
 			app.serverErrorResponse(w, r, fmt.Errorf("failed to create Kubernetes client: %w", err))
 			return

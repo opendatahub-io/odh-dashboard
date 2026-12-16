@@ -121,10 +121,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [group, resource, verb]
+              required: [resource, verb]
               properties:
                 group:
                   type: string
+                  description: API group of the resource. Use empty string for core API group (e.g. pods, services).
                   example: maas.opendatahub.io
                 resource:
                   type: string
