@@ -3,7 +3,7 @@
 # its singleton Dashboard. This image validates that installation; it does not
 # install or replace either resource.
 
-FROM golang:1.26.5 AS builder
+FROM golang:1.27 AS builder
 
 ARG TARGETOS
 ARG TARGETARCH
