@@ -51,6 +51,8 @@ import ConnectionDeleteModal from '~/app/components/ConnectionDeleteModal';
 import EditConnectionWizard from '~/app/components/EditConnectionWizard';
 import RelativeTimestamp from '~/app/components/RelativeTimestamp';
 import { useConnection } from '~/app/hooks/useConnection';
+import { useConnectionAssets } from '~/app/hooks/useConnectionAssets';
+import { useDataRegistry } from '~/app/hooks/useDataRegistry';
 import { useConnectionType } from '~/app/hooks/useConnectionType';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
@@ -118,6 +120,12 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
     !canReadTypes;
   const [namespaces] = useNamespaces();
   const [connection, loaded, loadError, refresh] = useConnection(namespace, connectionId);
+  const dataRegistryEnabled = useDataRegistry();
+  const [assets, assetsLoaded, assetsError] = useConnectionAssets(
+    namespace,
+    connectionId,
+    dataRegistryEnabled && loaded && Boolean(connection),
+  );
   const [verifying, setVerifying] = React.useState(false);
   const isEditDisabledByVerification = verifying;
   const [verificationError, setVerificationError] = React.useState<Error>();
@@ -518,31 +526,56 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
                 )}
               </CardBody>
             </Card>
-            <Card data-testid="connection-connected-assets-card">
-              <CardTitle>
-                <span>Connected assets</span>
-                <Label color="grey">123</Label>
-              </CardTitle>
-              <CardBody>
-                <List isPlain>
-                  <ListItem>
-                    <Link to={`make-the-url-the-link-to-the-data-registry-connected-asset`}>
-                      First
-                    </Link>
-                  </ListItem>
-                  <ListItem>
-                    <Link to={`make-the-url-the-link-to-the-data-registry-connected-asset`}>
-                      Second
-                    </Link>
-                  </ListItem>
-                  <ListItem>
-                    <Link to={`make-the-url-the-link-to-the-data-registry-connected-asset`}>
-                      Third
-                    </Link>
-                  </ListItem>
-                </List>
-              </CardBody>
-            </Card>
+            {dataRegistryEnabled && (
+              <Card data-testid="connection-connected-assets-card">
+                <CardTitle>
+                  <Flex
+                    justifyContent={{ default: 'justifyContentSpaceBetween' }}
+                    alignItems={{ default: 'alignItemsCenter' }}
+                  >
+                    <FlexItem>Connected assets</FlexItem>
+                    {assetsLoaded && !assetsError && (
+                      <FlexItem>
+                        <Label color="grey" data-testid="connection-connected-assets-count">
+                          {assets.length}
+                        </Label>
+                      </FlexItem>
+                    )}
+                  </Flex>
+                </CardTitle>
+                <CardBody>
+                  {assetsError && (
+                    <HelperText>
+                      <HelperTextItem variant="error" role="alert">
+                        Unable to load connected assets. {assetsError.message}
+                      </HelperTextItem>
+                    </HelperText>
+                  )}
+                  {!assetsError && !assetsLoaded && (
+                    <Skeleton screenreaderText="Loading connected assets" />
+                  )}
+                  {!assetsError && assetsLoaded && assets.length === 0 && (
+                    <span>No registered assets use this connection.</span>
+                  )}
+                  {!assetsError && assetsLoaded && assets.length && (
+                    <List isPlain>
+                      {assets.map((asset) => (
+                        <ListItem key={asset.uuid}>
+                          <Link
+                            data-testid={`connection-connected-asset-${asset.uuid}`}
+                            to={`/ai-hub/data/browse/assets/${asset.asset_type}/${encodeURIComponent(
+                              namespace,
+                            )}/${encodeURIComponent(asset.collection)}/${encodeURIComponent(asset.name)}`}
+                          >
+                            {asset.display_name || asset.name}
+                          </Link>
+                        </ListItem>
+                      ))}
+                    </List>
+                  )}
+                </CardBody>
+              </Card>
+            )}
           </GridItem>
         </Grid>
       </PageSection>
