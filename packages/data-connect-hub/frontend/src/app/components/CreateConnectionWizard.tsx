@@ -57,7 +57,6 @@ import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
 import PasswordInput from '~/app/components/PasswordInput';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
 import { useConnectionNameAvailability } from '~/app/hooks/useConnectionNameAvailability';
-import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { useEmbeddedConnectionWizard } from '~/app/context/EmbeddedConnectionWizardContext';
 import { useNotification } from '~/app/hooks/useNotification';
 import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNamespaces';
@@ -81,6 +80,7 @@ import type {
   ConnectionTypeCredentialField,
   CreateConnectionRequest,
   Connection,
+  NamespaceAccessFailure,
   NamespaceKind,
   UpdateConnectionRequest,
 } from '~/app/types';
@@ -235,6 +235,7 @@ type ConnectionDetailsStepProps = {
   namespacesLoaded: boolean;
   namespacesError?: Error;
   isNamespaceSelectable: boolean;
+  accessCheckFailures: NamespaceAccessFailure[];
   nameConflictMessage?: string;
   connectionTypeWarning?: { connectionTypeName: string; namespace: string };
   unavailableConnectionTypeId?: string;
@@ -260,6 +261,7 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
   namespacesLoaded,
   namespacesError,
   isNamespaceSelectable,
+  accessCheckFailures,
   nameConflictMessage,
   connectionTypeWarning,
   unavailableConnectionTypeId,
@@ -366,7 +368,11 @@ const ConnectionDetailsStep: React.FC<ConnectionDetailsStepProps> = ({
                 <FlexItem>
                   <Popover
                     aria-label="Project list permissions"
-                    bodyContent="This list includes only projects in which you have permission to create connections and read connection types. To request changes to your permissions, contact your administrator."
+                    bodyContent={`This list includes only projects in which you have permission to create connections and read connection types.${
+                      accessCheckFailures.length > 0
+                        ? ' Some access checks could not be completed, so this list may be incomplete.'
+                        : ''
+                    } To request changes to your permissions, contact your administrator.`}
                   >
                     <Button
                       variant="link"
@@ -1101,27 +1107,18 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = (props) =>
         : allConnectionTypes,
     [allConnectionTypes, connectionTypeProviders],
   );
-  const [namespaces, namespacesLoaded, namespacesError] = useNamespaces(
-    isOpen && isNamespaceSelectable && !isEditing,
-  );
   const { isAllowed: canVerifyConnection, loaded: verifyAccessLoaded } = useConnectionAccess(
     selectedNamespace,
     'create',
   );
-  const namespacesForAccess = React.useMemo(
-    () =>
-      isNamespaceSelectable
-        ? namespaces.some((item) => item.name === namespace)
-          ? namespaces
-          : [{ name: namespace }, ...namespaces]
-        : [{ name: namespace }],
-    [isNamespaceSelectable, namespace, namespaces],
-  );
-  const [accessibleNamespaces, accessibleNamespacesLoaded, accessibleNamespacesError] =
-    useCreateConnectionNamespaces(namespacesForAccess, isOpen && !isEditing);
-  const availableNamespaces = isEditing ? [{ name: namespace }] : accessibleNamespaces;
-  const availableNamespacesLoaded = isEditing ? true : accessibleNamespacesLoaded;
-  const availableNamespacesError = isEditing ? undefined : accessibleNamespacesError;
+  const [checkedNamespaces, checkedNamespacesLoaded, checkedNamespacesError, accessCheckFailures] =
+    useCreateConnectionNamespaces(isOpen && isNamespaceSelectable && !isEditing);
+  const availableNamespaces =
+    isEditing || !isNamespaceSelectable ? [{ name: namespace }] : checkedNamespaces;
+  const availableNamespacesLoaded =
+    isEditing || !isNamespaceSelectable ? true : checkedNamespacesLoaded;
+  const availableNamespacesError =
+    isEditing || !isNamespaceSelectable ? undefined : checkedNamespacesError;
   const selectedConnectionType = connectionTypes.find(
     (connectionType) => connectionType.metadata.id === formData.data_connection_type_id,
   );
@@ -1170,14 +1167,8 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = (props) =>
   const hasMissingCredentialDefaults = Object.keys(defaultCredentials).some(
     (name) => !(name in formData.credentials.properties),
   );
-  const projectLoadError =
-    !isEditing && isNamespaceSelectable
-      ? (namespacesError ?? availableNamespacesError)
-      : availableNamespacesError;
-  const hasNamespacesReady =
-    (isEditing || !isNamespaceSelectable || namespacesLoaded) &&
-    availableNamespacesLoaded &&
-    !projectLoadError;
+  const projectLoadError = availableNamespacesError;
+  const hasNamespacesReady = availableNamespacesLoaded && !projectLoadError;
   const hasValidDetails =
     hasSelectedConnectionType &&
     hasNamespacesReady &&
@@ -1896,6 +1887,7 @@ const CreateConnectionWizard: React.FC<CreateConnectionWizardProps> = (props) =>
               namespacesLoaded={hasNamespacesReady}
               namespacesError={projectLoadError}
               isNamespaceSelectable={isEditing ? false : isNamespaceSelectable}
+              accessCheckFailures={accessCheckFailures}
               nameConflictMessage={nameConflictMessage}
               connectionTypeWarning={connectionTypeWarning}
               unavailableConnectionTypeId={unavailableEditConnectionTypeId}
