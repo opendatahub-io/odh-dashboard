@@ -562,6 +562,8 @@ Move these together to the same release:
    `references/re-review.md`): replace everything above the
    `BEGIN odh-dashboard addition` marker with the new stock file (for the
    challenger, keep `Write` in `tools:`).
+   [`personas/docs-currency.md`](personas/docs-currency.md) is the stock file
+   with one added `always: true` line: copy the new stock file and add it back.
 6. Check the stock persona list against `agents[].subagents` and the
    `sub-agents/` overrides: an added, renamed or removed stock persona needs
    the same change in `config.yaml`.

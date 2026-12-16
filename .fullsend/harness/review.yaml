@@ -24,6 +24,9 @@ skills:
       # orchestrator cannot settle stays open and never fails the review.
       references/re-review.md: overrides/re-review.md
       sub-agents/rating.md: personas/rating.md
+      # Stock docs-currency with always: true, so re-reviews check stale docs
+      # after code-only pushes too.
+      sub-agents/docs-currency.md: personas/docs-currency.md
       sub-agents/style-review.md: personas/style-review.md
       sub-agents/rbac-review.md: personas/rbac-review.md
       sub-agents/product-ask-review.md: personas/product-ask-review.md
