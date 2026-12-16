@@ -117,6 +117,9 @@ const main = (): void => {
   const stateId = createHash('sha256').update(`${configPath}\0${runId}`).digest('hex');
   const statePath = path.join(path.dirname(configPath), `.shared-e2e-model-${stateId}.json`);
   const setupConfig = action === 'setup' ? readConfig(configPath) : undefined;
+  const originalCluster = process.env.SHARED_E2E_MODEL_CLUSTER_URL;
+  const originalOrigin = originalCluster ? new URL(originalCluster).origin : undefined;
+  let clusterSource = setupConfig ? 'OCP_API_URL in CY_TEST_CONFIG' : 'the shared model run state';
   let state: RunState | undefined;
   if (setupConfig) {
     const { config } = setupConfig;
@@ -133,19 +136,29 @@ const main = (): void => {
     state = { fixture, origin: new URL(config.OCP_API_URL).origin };
   } else {
     state = readRunState(statePath);
+    // Jenkins retains the URL before setup so marker loss never redirects cleanup to another cluster.
+    if (!state && originalOrigin) {
+      clusterSource = 'the original OpenShift cluster';
+      state = { fixture: fixtureName, origin: originalOrigin };
+      console.log(
+        '[shared E2E model] Run state missing. Checking for resources owned by this run.',
+      );
+    }
   }
   if (!state) {
     return;
   }
   const target = new URL(state.origin);
+  if (originalOrigin && originalOrigin !== target.origin) {
+    throw new Error('The shared model target must match the original OpenShift cluster.');
+  }
   const active = new URL(oc(['whoami', '--show-server']));
   if (
     target.protocol !== 'https:' ||
     target.origin !== state.origin ||
     active.origin !== target.origin
   ) {
-    const expected = setupConfig ? 'OCP_API_URL in CY_TEST_CONFIG' : 'the shared model run state';
-    throw new Error(`The logged-in OpenShift cluster must match ${expected}.`);
+    throw new Error(`The logged-in OpenShift cluster must match ${clusterSource}.`);
   }
   const run = (args: string[], options?: Parameters<typeof oc>[1]): string =>
     oc([`--server=${target.origin}`, ...args], options);

@@ -117,11 +117,15 @@ node --import tsx scripts/shared-e2e-model.ts cleanup "$RUN_ID"
 ```
 
 Setup records the fixture name and cluster API origin in a private run-state file
-alongside `CY_TEST_CONFIG` before creating resources. Cleanup checks the current
-OpenShift login against that saved origin and can proceed if the test variables
-are missing or invalid. Keep `CY_TEST_CONFIG` set to the original path in either
-case. If resource cleanup fails, keep the workspace and retry with the same run ID
-and `CY_TEST_CONFIG` path.
+alongside `CY_TEST_CONFIG` before creating resources. Cleanup can proceed if the
+test variables are missing or invalid. It checks the current OpenShift login
+against the original cluster and verifies run ownership before deleting resources.
+
+Jenkins captures `OCP_API_URL` before setup and passes it to both commands as
+`SHARED_E2E_MODEL_CLUSTER_URL`. If the run-state file is lost, supply the
+original cluster API URL in that variable to recover cleanup. Use the same run
+ID and `CY_TEST_CONFIG` path, and keep `oc` logged in to that cluster.
+If cleanup fails, keep the workspace and retry with those values.
 
 Setup creates a run-owned namespace, waits for a real chat completion, and
 provisions a MaaS policy and subscription for `OCP_ADMIN_USER.USERNAME`. It writes

@@ -102,7 +102,7 @@ describe('shared E2E model setup and cleanup', () => {
 
   const run = (
     action: 'setup' | 'cleanup',
-    { activeCluster = server, failProbe = false, failDelete = false } = {},
+    { activeCluster = server, failProbe = false, failDelete = false, originalCluster = '' } = {},
   ) =>
     spawnSync(
       process.execPath,
@@ -113,6 +113,7 @@ describe('shared E2E model setup and cleanup', () => {
           ...process.env,
           PATH: `${directory}${path.delimiter}${process.env.PATH ?? ''}`,
           CY_TEST_CONFIG: configPath,
+          SHARED_E2E_MODEL_CLUSTER_URL: originalCluster,
           FAKE_OC_SERVER: activeCluster,
           FAKE_OC_CALLS: callsPath,
           FAKE_OC_RESOURCES: resourcesPath,
@@ -147,6 +148,15 @@ describe('shared E2E model setup and cleanup', () => {
     expect(setup.stderr).toContain('must match OCP_API_URL');
     expect(readCalls()).toEqual([{ args: ['whoami', '--show-server'] }]);
     expect(fs.readFileSync(configPath, 'utf8')).toBe(variables);
+    expect(runStateFiles()).toEqual([]);
+  });
+
+  test('refuses setup when the test configuration disagrees with the original cluster', () => {
+    const setup = run('setup', { originalCluster: 'https://api.other.example.test:6443' });
+
+    expect(setup.status).toBe(1);
+    expect(setup.stderr).toContain('must match the original OpenShift cluster');
+    expect(readCalls()).toEqual([]);
     expect(runStateFiles()).toEqual([]);
   });
 
@@ -230,6 +240,44 @@ describe('shared E2E model setup and cleanup', () => {
     expect(runStateFiles()).toEqual([]);
   });
 
+  test('cleans up owned resources when the run state and test configuration are missing', () => {
+    expect(run('setup', { originalCluster: server }).status).toBe(0);
+    const [stateFile] = runStateFiles();
+    fs.unlinkSync(path.join(directory, stateFile));
+    fs.unlinkSync(configPath);
+
+    const callCount = readCalls().length;
+    const cleanup = run('cleanup', { originalCluster: server });
+
+    expect(cleanup.status).toBe(0);
+    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+    const deleteCalls = readCalls()
+      .slice(callCount)
+      .filter(({ args }) => args[1] === 'delete');
+    expect(deleteCalls.map(({ args }) => args.slice(0, 3))).toEqual([
+      [`--server=${server}`, 'delete', 'maassubscription.maas.opendatahub.io'],
+      [`--server=${server}`, 'delete', 'maasauthpolicy.maas.opendatahub.io'],
+      [`--server=${server}`, 'delete', 'namespace'],
+    ]);
+  });
+
+  test('refuses to recover missing run state on a different cluster', () => {
+    expect(run('setup', { originalCluster: server }).status).toBe(0);
+    const [stateFile] = runStateFiles();
+    fs.unlinkSync(path.join(directory, stateFile));
+    const activeCluster = 'https://api.other.example.test:6443';
+    fs.writeFileSync(configPath, variables.replace(server, activeCluster));
+    const resourcesBeforeCleanup = readResources();
+    const callCount = readCalls().length;
+
+    const cleanup = run('cleanup', { activeCluster, originalCluster: server });
+
+    expect(cleanup.status).toBe(1);
+    expect(cleanup.stderr).toContain('must match the original OpenShift cluster');
+    expect(readCalls().slice(callCount)).toEqual([{ args: ['whoami', '--show-server'] }]);
+    expect(readResources()).toEqual(resourcesBeforeCleanup);
+  });
+
   test('cleans up from saved state when the test configuration contains invalid YAML', () => {
     expect(run('setup').status).toBe(0);
     const invalidYaml = 'SHARED_E2E_MODEL_FIXTURE: [\n';
@@ -273,33 +321,41 @@ describe('shared E2E model setup and cleanup', () => {
     expect(runStateFiles()).toHaveLength(1);
   });
 
-  test('leaves a same-name namespace alone when it no longer belongs to this run', () => {
-    expect(run('setup').status).toBe(0);
-    const config: { SHARED_E2E_MODEL: SharedE2EModel } = YAML.parse(
-      fs.readFileSync(configPath, 'utf8'),
-    );
-    const { namespace } = config.SHARED_E2E_MODEL;
-    const key = `namespace//${namespace}`;
-    const replacement = {
-      metadata: { name: namespace, labels: { 'opendatahub.io/e2e-run': 'another-run' } },
-    };
-    const callCount = readCalls().length;
-    fs.writeFileSync(resourcesPath, JSON.stringify({ ...readResources(), [key]: replacement }));
+  test.each([false, true])(
+    'refuses to delete a same-name namespace owned by another run (missing state: %s)',
+    (missingState) => {
+      expect(run('setup').status).toBe(0);
+      const config: { SHARED_E2E_MODEL: SharedE2EModel } = YAML.parse(
+        fs.readFileSync(configPath, 'utf8'),
+      );
+      const { namespace } = config.SHARED_E2E_MODEL;
+      const key = `namespace//${namespace}`;
+      const replacement = {
+        metadata: { name: namespace, labels: { 'opendatahub.io/e2e-run': 'another-run' } },
+      };
+      const callCount = readCalls().length;
+      fs.writeFileSync(resourcesPath, JSON.stringify({ ...readResources(), [key]: replacement }));
 
-    const cleanup = run('cleanup');
-    expect(cleanup.status).toBe(1);
-    expect(cleanup.stderr).toContain(`Ownership check failed for namespace/${namespace}`);
-    expect(readCalls().slice(callCount)).not.toContainEqual({
-      args: [
-        `--server=${server}`,
-        'delete',
-        'namespace',
-        namespace,
-        '--ignore-not-found',
-        '--timeout=2m',
-      ],
-    });
-    expect(readResources()[key]).toEqual(replacement);
-    expect(runStateFiles()).toHaveLength(1);
-  });
+      if (missingState) {
+        const [stateFile] = runStateFiles();
+        fs.unlinkSync(path.join(directory, stateFile));
+      }
+
+      const cleanup = run('cleanup', { originalCluster: missingState ? server : '' });
+      expect(cleanup.status).toBe(1);
+      expect(cleanup.stderr).toContain(`Ownership check failed for namespace/${namespace}`);
+      expect(readCalls().slice(callCount)).not.toContainEqual({
+        args: [
+          `--server=${server}`,
+          'delete',
+          'namespace',
+          namespace,
+          '--ignore-not-found',
+          '--timeout=2m',
+        ],
+      });
+      expect(readResources()[key]).toEqual(replacement);
+      expect(runStateFiles()).toHaveLength(missingState ? 0 : 1);
+    },
+  );
 });
