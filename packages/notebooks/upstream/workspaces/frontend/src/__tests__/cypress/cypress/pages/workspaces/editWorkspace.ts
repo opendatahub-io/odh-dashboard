@@ -17,6 +17,13 @@ class EditWorkspace extends WorkspaceForm {
     return cy.verifyRelativeURL(this.EDIT_WORKSPACE_ROUTE);
   }
 
+  assertSubmissionError(message: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy
+      .findByTestId('workspace-form-error')
+      .should('be.visible')
+      .and('contain.text', message);
+  }
+
   findSaveButton(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findSubmitButton();
   }
@@ -56,6 +63,18 @@ class EditWorkspace extends WorkspaceForm {
 
   assertResourceNameCannotBeChangedHelperTextVisible(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findResourceNameCannotBeChangedHelper().should('be.visible');
+  }
+
+  scrollSecretsIntoView(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('secrets-count').scrollIntoView();
+  }
+
+  assertDataVolumesSectionExpanded(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findDataVolumesExpandableToggle().should('have.attr', 'aria-expanded', 'true');
+  }
+
+  assertSecretsSectionExpanded(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findSecretsExpandableToggle().should('have.attr', 'aria-expanded', 'true');
   }
 
   /** In update mode the resource name is always shown as plain read-only text, never an editable input. */

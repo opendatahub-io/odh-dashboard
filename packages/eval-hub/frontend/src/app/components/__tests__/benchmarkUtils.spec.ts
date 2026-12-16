@@ -101,6 +101,7 @@ describe('getCategoryColor', () => {
     ['trustworthiness', 'red'],
     ['multilingual', 'grey'],
     ['multimodal', 'yellow'],
+    ['performance', 'orange'],
   ])('maps %s to the matching PatternFly label family', (category, color) => {
     expect(getCategoryColor(category)).toBe(color);
   });

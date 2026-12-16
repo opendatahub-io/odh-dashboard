@@ -176,6 +176,12 @@ class McpDeployModal {
     cy.findByTestId('mcp-deploy-modal').should('not.exist');
   }
 
+  shouldNotScrollSideways(): void {
+    this.findModal().should(($modal) => {
+      expect($modal[0].scrollWidth).to.be.at.most($modal[0].clientWidth);
+    });
+  }
+
   findTitle(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findModal().find('.pf-v6-c-modal-box__title-text');
   }
@@ -213,8 +219,95 @@ class McpDeployModal {
     this.findProjectSelectorOption(name).click();
   }
 
+  findGatewayGroup(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-gateway-group');
+  }
+
+  findGatewayBlockedSelect(
+    reason: 'unavailable' | 'forbidden' | 'check-failed',
+  ): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId(`mcp-deploy-gateway-${reason}`);
+  }
+
+  findGatewayHelperText(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-gateway-helper-text');
+  }
+
+  findGatewayLostText(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-gateway-lost');
+  }
+
+  findGatewayDocsLink(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-gateway-docs-link');
+  }
+
+  findGatewaySelect(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-gateway-select');
+  }
+
+  findGatewayOption(namespace: string, name: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`mcp-deploy-gateway-option-${namespace}-${name}`);
+  }
+
+  selectGateway(namespace: string, name: string): void {
+    this.findGatewaySelect().click();
+    this.findGatewayOption(namespace, name).click();
+  }
+
+  findListenerGroup(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-listener-group');
+  }
+
+  findListenerSelect(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-listener-select');
+  }
+
+  findListenerOption(name: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`mcp-deploy-listener-option-${name}`);
+  }
+
+  selectListener(name: string): void {
+    this.findListenerSelect().click();
+    this.findListenerOption(name).click();
+  }
+
+  shouldNotHaveGatewayField(): void {
+    this.findGatewayGroup().should('not.exist');
+    this.findListenerGroup().should('not.exist');
+  }
+
   findSubmitError(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findModal().findByTestId('error-message-alert');
+  }
+
+  findProgressStep(
+    key: 'create' | 'accepted' | 'gateway' | 'ready',
+  ): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId(`mcp-deploy-step-${key}`);
+  }
+
+  findProgressSubStep(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId(`mcp-deploy-substep-${key}`);
+  }
+
+  findProgressNote(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-progress-note');
+  }
+
+  findWorkingButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-working-button');
+  }
+
+  findCompleteAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-complete-alert');
+  }
+
+  findCompleteVersion(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-complete-version');
+  }
+
+  findViewDeploymentsButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-view-deployments-button');
   }
 
   findLoadError(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -223,6 +316,46 @@ class McpDeployModal {
 
   findLoadingSpinner(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findModal().find('[role="progressbar"]');
+  }
+
+  findPrerequisites(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findModal().findByTestId('mcp-deploy-prerequisites');
+  }
+
+  findPrerequisiteState(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-state`);
+  }
+
+  findPrerequisiteNote(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-note`);
+  }
+
+  findPrerequisiteDescription(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-description`);
+  }
+
+  findPrerequisiteDescriptionTooltip(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByRole('tooltip');
+  }
+
+  findPrerequisiteContentLink(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-view-content`);
+  }
+
+  findPrerequisiteContentPopover(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`mcp-deploy-prerequisite-${key}-content-popover`);
+  }
+
+  findPrerequisiteCommandLink(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPrerequisites().findByTestId(`mcp-deploy-prerequisite-${key}-view-command`);
+  }
+
+  findPrerequisiteCommandPopover(key: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`mcp-deploy-prerequisite-${key}-popover`);
+  }
+
+  pressEscape(): void {
+    cy.get('body').type('{esc}');
   }
 }
 
@@ -242,12 +375,12 @@ class McpServerDetailsPage {
     return cy.findByTestId('breadcrumb-server-name');
   }
 
-  findGatewayDocsLink(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('mcp-deploy-gateway-docs-link');
+  findNotFoundState(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('mcp-server-not-found');
   }
 
-  findGatewayPopover(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('mcp-deploy-gateway-popover');
+  findTooltip(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByRole('tooltip');
   }
 }
 

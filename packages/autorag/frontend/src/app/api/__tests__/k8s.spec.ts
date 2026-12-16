@@ -101,4 +101,20 @@ describe('getMaaSModels', () => {
     );
     expect(result).toEqual(data);
   });
+
+  it('should call the AutoRAG MaaS models endpoint with a subscription source', async () => {
+    const data = { models: [{ id: 'model-a', ready: true }] };
+    mockRestGET.mockReturnValue(Promise.resolve({ data }) as never);
+
+    await expect(
+      getMaaSModels('')('test-ns', { subscription: 'enterprise-subscription' })({}),
+    ).resolves.toEqual(data);
+
+    expect(mockRestGET).toHaveBeenCalledWith(
+      '',
+      '/autorag/api/v1/maas/models',
+      { namespace: 'test-ns', subscription: 'enterprise-subscription' },
+      {},
+    );
+  });
 });

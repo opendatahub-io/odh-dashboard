@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/types"
 	k8svalidation "k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -37,6 +38,8 @@ import (
 const operatorConfigMapName = "dashboard-operator-config"
 const distributionConfigMapName = "odh-dashboard-config"
 const minReconcileInterval = 5 * time.Second
+const maxReconcileInterval = time.Hour
+const fallbackReconcileInterval = 5 * time.Minute
 const maxDistributionFieldLen = 256
 
 const certManagerIssuerRefNameKey = "CERT_MANAGER_ISSUER_REF_NAME"
@@ -45,8 +48,7 @@ const certManagerIssuerRefGroupKey = "CERT_MANAGER_ISSUER_REF_GROUP"
 const defaultCertManagerIssuerRefGroup = "cert-manager.io"
 
 // OperatorConfig holds internal controller flags read from a ConfigMap.
-// A missing or malformed ConfigMap results in zero-value defaults and never
-// blocks reconciliation.
+// An omitted interval disables the optional periodic requeue.
 type OperatorConfig struct {
 	ReconcileInterval time.Duration
 }
@@ -112,7 +114,7 @@ func readCertManagerConfig(ctx context.Context, reader client.Reader, namespace 
 
 // readOperatorConfig reads the dashboard-operator-config ConfigMap from the
 // given namespace. Returns zero-value OperatorConfig on any error.
-func readOperatorConfig(ctx context.Context, reader client.Reader, namespace string) OperatorConfig {
+func readOperatorConfig(ctx context.Context, reader client.Reader, namespace string, recorder events.EventRecorder) OperatorConfig {
 	logger := log.FromContext(ctx)
 	cfg := OperatorConfig{}
 	cm := &corev1.ConfigMap{}
@@ -128,12 +130,13 @@ func readOperatorConfig(ctx context.Context, reader client.Reader, namespace str
 	}
 	if v, ok := cm.Data["reconcileInterval"]; ok {
 		d, err := time.ParseDuration(v)
+		cfg.ReconcileInterval = min(max(d, minReconcileInterval), maxReconcileInterval)
 		if err != nil {
-			logger.Error(err, "Invalid reconcileInterval in operator config", "value", v)
-		} else if d < minReconcileInterval {
-			logger.Info("reconcileInterval below minimum; ignoring", "value", v, "min", minReconcileInterval)
-		} else {
-			cfg.ReconcileInterval = d
+			cfg.ReconcileInterval = fallbackReconcileInterval
+		}
+		if recorder != nil && (err != nil || cfg.ReconcileInterval != d) {
+			recorder.Eventf(cm, nil, corev1.EventTypeWarning, "InvalidReconcileInterval", "ReadConfiguration",
+				"reconcileInterval %.128q is invalid or outside [%s, %s]; using %s", v, minReconcileInterval, maxReconcileInterval, cfg.ReconcileInterval)
 		}
 	}
 	return cfg

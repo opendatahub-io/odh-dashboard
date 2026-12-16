@@ -349,7 +349,7 @@ const createVectorDbConnection = (
  * Full configure flow for an AutoRAG run.
  *
  * Handles: login, wait for DSPA, navigate to experiments, create run,
- * fill name/description, select MaaS secret, select S3 connection,
+ * fill name/description, select MaaS access in the model-selection tear sheet, select S3 connection,
  * upload document, browse and select it, upload evaluation dataset,
  * and select the database connection.
  *
@@ -384,30 +384,8 @@ export const configureAutoragRun = (
 
   if (options.createConnections) {
     resetAutoragConnections(projectName, testData.maasSecretName, testData.vectorDbSecretName);
-    cy.step('Create MaaS connection through the dashboard');
-    createMaaSConnection(testData, maasFixture);
-    if (connectionOwnership) {
-      connectionOwnership.maasSecretCreated = true;
-    }
   }
 
-  cy.step('Select MaaS secret');
-  // SecretSelector renders a skeleton until type=maas secrets load.
-  autoragConfigurePage.findMaasSecretSelector({ timeout: 60000 }).should('not.be.disabled');
-  if (options.createConnections) {
-    autoragConfigurePage
-      .findMaasSecretSelector()
-      .find('input')
-      .should('have.value', testData.maasSecretName);
-  } else {
-    autoragConfigurePage.findMaasSecretSelector().click();
-    autoragConfigurePage
-      .findMaasSecretSelector()
-      .find('input')
-      .clear()
-      .type(testData.maasSecretName);
-    autoragConfigurePage.findSelectOption(testData.maasSecretName).click();
-  }
   cy.step('Click Next to go to Configure step');
   autoragConfigurePage.findNextButton().click();
 
@@ -510,7 +488,19 @@ export const configureAutoragRun = (
   cy.step('Select the configured hosted generation and embedding models');
   autoragConfigurePage.findSelectModelsButton().click();
   autoragConfigurePage.findExperimentSettingsModal().should('be.visible');
-  autoragConfigurePage.findFoundationModelsTab().click();
+  if (options.createConnections) {
+    cy.step('Create MaaS connection through the model access tear sheet');
+    createMaaSConnection(testData, maasFixture);
+    if (connectionOwnership) {
+      connectionOwnership.maasSecretCreated = true;
+    }
+  } else {
+    cy.step('Select MaaS connection through the model access tear sheet');
+    autoragConfigurePage.findModelAccessSelect().click();
+    autoragConfigurePage.findModelAccessOption('secret', testData.maasSecretName).click();
+  }
+  autoragConfigurePage.findGenerationModelsPanel().should('be.visible');
+  autoragConfigurePage.findEmbeddingModelsPanel().should('be.visible');
   const selectModel = (
     modelType: 'llm' | 'embedding',
     modelId: string,
@@ -533,7 +523,6 @@ export const configureAutoragRun = (
     });
 
   selectModel('llm', maasFixture.generationModelId).then(() => {
-    autoragConfigurePage.findEmbeddingModelsTab().click();
     return selectModel('embedding', maasFixture.embeddingModelId);
   });
   autoragConfigurePage.findExperimentSettingsSaveButton().click();

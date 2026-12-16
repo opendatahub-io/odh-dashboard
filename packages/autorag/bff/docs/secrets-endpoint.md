@@ -151,6 +151,8 @@ The response follows the envelope pattern:
 | `databaseProviders` | array  | **(Optional)** Supported database providers matched by the secret. Omitted when no supported database provider matches.                                                                                                                                                                                              |
 | `displayName`       | string | **(Optional)** Human-readable display name from the `openshift.io/display-name` annotation. Omitted from response if annotation doesn't exist.                                                                                                                                                                       |
 | `description`       | string | **(Optional)** Human-readable description from the `openshift.io/description` annotation. Omitted from response if annotation doesn't exist.                                                                                                                                                                         |
+| `generatedBy`       | string | **(Optional)** `autorag` when AutoRAG generated the MaaS Secret. This ownership marker never contains credentials or expiration data.                                                                                                                                            |
+| `maasSubscription`  | string | **(Optional)** The subscription associated with an AutoRAG-generated MaaS Secret. Use it to preserve subscription-backed configuration when subscription discovery is temporarily unavailable.                                                                                  |
 
 ## Error Responses
 

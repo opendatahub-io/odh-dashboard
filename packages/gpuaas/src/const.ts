@@ -68,6 +68,9 @@ export const getInfrastructureWorkloadsTableColumns = (
 export const INFRASTRUCTURE_PAGE_DESCRIPTION =
   'View accelerator utilization, cluster queue cohort configuration, and workload details.';
 
+export const INFRASTRUCTURE_WORKLOADS_PAGE_DESCRIPTION =
+  "View your project's workload status, admission metrics, and workload details.";
+
 export const KUEUE_HELP_LINK_TEXT = "Not seeing what you're looking for?";
 export const KUEUE_HELP_POPOVER_BODY =
   "This page shows data from projects managed by Kueue. Projects without a local queue aren't part of queue-based resource management.";

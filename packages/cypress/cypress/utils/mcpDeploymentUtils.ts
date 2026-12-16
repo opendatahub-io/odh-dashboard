@@ -1,4 +1,7 @@
-import type { McpDeployment } from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
+import type {
+  McpDeployment,
+  McpDeploymentProgress,
+} from '@odh-dashboard/model-registry/types/mcpDeploymentTypes';
 import {
   mockAuthRequiredConditions,
   mockConfigInvalidConditions,
@@ -123,4 +126,17 @@ export const mockDeploymentListResponse = (
   deployments: McpDeployment[] = mockAllDeployments(),
 ): { data: { items: McpDeployment[]; size: number } } => ({
   data: { items: deployments, size: deployments.length },
+});
+
+export const mockMcpDeploymentProgress = (
+  overrides?: Partial<McpDeploymentProgress>,
+): McpDeploymentProgress => ({
+  hasGateway: false,
+  eventsReadable: true,
+  events: [
+    { type: 'Normal', reason: 'SuccessfulCreate', kind: 'ReplicaSet', name: 'my-server-6f4c' },
+    { type: 'Normal', reason: 'Scheduled', kind: 'Pod', name: 'my-server-6f4c-lslnw' },
+    { type: 'Normal', reason: 'Pulling', kind: 'Pod', name: 'my-server-6f4c-lslnw' },
+  ],
+  ...overrides,
 });

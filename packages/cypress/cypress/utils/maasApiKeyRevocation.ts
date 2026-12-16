@@ -186,3 +186,17 @@ export const verifyMaaSApiKeyRevoked = (
   // Start the deadline when Cypress executes this step, after earlier commands finish.
   return cy.then(() => poll(Date.now() + timeoutMs));
 };
+
+/** Verifies that the key and inference request captured by the MaaS key flow are revoked. */
+export const verifyCreatedMaaSApiKeyRevoked = (): Cypress.Chainable<void> =>
+  cy
+    .get<string>('@storedApiKey', { log: false })
+    .then((apiKey) =>
+      cy
+        .get<string>('@createdEndpoint')
+        .then((endpoint) =>
+          cy
+            .get<MaaSCompletionRequestBody>('@createdRequestBody')
+            .then((requestBody) => verifyMaaSApiKeyRevoked(endpoint, apiKey, requestBody)),
+        ),
+    );

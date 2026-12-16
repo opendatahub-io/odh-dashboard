@@ -1,11 +1,26 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render as rtlRender,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import { checkAccess } from '@odh-dashboard/k8s-core/api/accessReview';
 import { fetchPodLogSnapshot, PodLogHttpError } from '@odh-dashboard/k8s-core/api/podLogs';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import type { Deployment } from '../../../../../extension-points';
+import { TrackingProvider } from '../../../../__tests__/TrackingProvider';
 import DeploymentLogsTab from '../DeploymentLogsTab';
+
+const track = jest.fn();
+const render = (ui: React.ReactNode) =>
+  rtlRender(ui, {
+    wrapper: ({ children }) => <TrackingProvider trackEvent={track}>{children}</TrackingProvider>,
+  });
+const recorded = () => track.mock.calls.map(([event, properties]) => [event, properties]);
 
 jest.mock('@odh-dashboard/k8s-core/api/accessReview');
 jest.mock('@odh-dashboard/k8s-core/api/podLogs', () => ({
@@ -32,6 +47,7 @@ const deployment: Deployment = {
 };
 
 beforeEach(() => {
+  track.mockClear();
   access.mockReset().mockResolvedValue(true);
   fetchLogs.mockReset().mockResolvedValue('hello logs');
 });
@@ -48,6 +64,20 @@ it('checks namespaced log access and refreshes a bounded snapshot', async () => 
   );
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await waitFor(() => expect(fetchLogs).toHaveBeenCalledTimes(2));
+  expect(recorded()).toEqual([
+    ['Model Serving Log Refresh Clicked', { instance: 'current', newOutputIndicated: false }],
+  ]);
+});
+
+it('should track opening a single-option Pod menu without tracking a reselect', async () => {
+  render(<DeploymentLogsTab deployment={deployment} />);
+  expect(await screen.findByText('hello logs')).toBeVisible();
+  const toggle = screen.getByRole('button', { name: 'Pod' });
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole('option', { name: 'predictor' }));
+  expect(recorded()).toEqual([
+    ['Model Serving Log Selector Opened', { selector: 'pod', hasMultipleOptions: false }],
+  ]);
 });
 
 it('should offer a manual refresh and indicate a newer snapshot without applying it', async () => {
@@ -85,7 +115,11 @@ it('should offer a manual refresh and indicate a newer snapshot without applying
         finishRefresh = resolve;
       }),
     );
+    expect(track).not.toHaveBeenCalled();
     fireEvent.click(button);
+    expect(recorded()).toEqual([
+      ['Model Serving Log Refresh Clicked', { instance: 'current', newOutputIndicated: true }],
+    ]);
     await act(async () => {
       await jest.advanceTimersByTimeAsync(1000);
     });
@@ -120,6 +154,7 @@ it('should download the displayed Previous snapshot without fetching logs again'
     expect(unavailable).not.toBeDisabled();
     fireEvent.click(unavailable);
     expect(download).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
     await screen.findByText('hello logs');
     fetchLogs.mockResolvedValueOnce('terminated instance output');
     fireEvent.click(screen.getByRole('button', { name: 'Container instance' }));
@@ -127,6 +162,11 @@ it('should download the displayed Previous snapshot without fetching logs again'
     await screen.findByText('terminated instance output');
     fireEvent.click(screen.getByRole('button', { name: 'Download snapshot' }));
     expect(download).toHaveBeenCalledTimes(1);
+    expect(recorded()).toEqual([
+      ['Model Serving Log Selector Opened', { selector: 'instance', hasMultipleOptions: true }],
+      ['Model Serving Log Instance Selected', { instance: 'previous' }],
+      ['Model Serving Log Snapshot Download Clicked', { instance: 'previous' }],
+    ]);
     const blob = createObjectURL.mock.calls[0]?.[0];
     expect(blob).toBeInstanceOf(Blob);
     const reader = new FileReader();
@@ -140,6 +180,11 @@ it('should download the displayed Previous snapshot without fetching logs again'
   } finally {
     download.mockRestore();
     URL.createObjectURL = originalCreate;
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 0);
+      });
+    });
     URL.revokeObjectURL = originalRevoke;
   }
 });
@@ -414,6 +459,12 @@ it('selects regular and init containers and resets Previous on container change'
       expect.objectContaining({ containerName: 'storage-initializer', previous: false }),
     ),
   );
+  expect(recorded()).toEqual([
+    ['Model Serving Log Selector Opened', { selector: 'instance', hasMultipleOptions: true }],
+    ['Model Serving Log Instance Selected', { instance: 'previous' }],
+    ['Model Serving Log Selector Opened', { selector: 'container', hasMultipleOptions: true }],
+    ['Model Serving Log Target Changed', { selector: 'container' }],
+  ]);
 });
 
 it('preserves the selected Pod as another Pod is discovered', async () => {
@@ -439,6 +490,10 @@ it('preserves the selected Pod as another Pod is discovered', async () => {
   );
   expect(screen.getByRole('button', { name: 'Pod' })).toHaveTextContent('replica');
   expect(fetchLogs).toHaveBeenCalledTimes(2);
+  expect(recorded()).toEqual([
+    ['Model Serving Log Selector Opened', { selector: 'pod', hasMultipleOptions: true }],
+    ['Model Serving Log Target Changed', { selector: 'pod' }],
+  ]);
 });
 
 it('offers Refresh while the selected container is waiting to start', async () => {

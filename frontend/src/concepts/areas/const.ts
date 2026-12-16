@@ -140,9 +140,7 @@ const allFeatureFlagsConfig = {
 export const definedFeatureFlags: string[] = Object.keys(allFeatureFlagsConfig);
 
 // Defaults for dev-only area flags that are unset in flagState. Unlisted dev flags default to off.
-export const devFlagDefaults: Partial<Record<string, boolean>> = {
-  guidedTour: true,
-};
+export const devFlagDefaults: Partial<Record<string, boolean>> = {};
 
 export const SupportedAreasStateMap: SupportedAreasState = {
   [SupportedArea.BYON]: {
@@ -368,9 +366,9 @@ export const SupportedAreasStateMap: SupportedAreasState = {
     reliantAreas: [SupportedArea.DATA_REGISTRY],
   },
   [SupportedArea.GUIDED_TOUR]: {
-    // Dev-only flag — not in OdhDashboardConfig CRD. On by default via devFlagDefaults;
-    // useIsGuidedTourAvailable additionally hides the tour on ODH regardless of this flag.
-    devFlags: ['guidedTour'],
+    // The tour ships with GA releases only, so it is off on EA builds.
+    // Re-enable with the 3.7 GA tour: https://redhat.atlassian.net/browse/RHAI-151501
+    customCondition: () => false,
   },
   [SupportedArea.UNIFIED_PROJECT_SELECTOR]: {
     // Dev-only gate — not in OdhDashboardConfig CRD. Off by default.

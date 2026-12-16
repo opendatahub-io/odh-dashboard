@@ -224,9 +224,11 @@ type ResultTest struct {
 }
 
 type BenchmarkResultTest struct {
-	PrimaryScore *float64 `json:"primary_score,omitempty"`
-	Threshold    *float64 `json:"threshold,omitempty"`
-	Pass         *bool    `json:"pass,omitempty"`
+	PrimaryScore       *float64 `json:"primary_score,omitempty"`
+	PrimaryScoreMetric string   `json:"primary_score_metric,omitempty"`
+	LowerIsBetter      *bool    `json:"lower_is_better,omitempty"`
+	Threshold          *float64 `json:"threshold,omitempty"`
+	Pass               *bool    `json:"pass,omitempty"`
 }
 
 type BenchmarkResult struct {

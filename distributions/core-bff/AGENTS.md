@@ -256,6 +256,7 @@ authoritative reference: it lists every setting, its precedence and what startup
 | `-dashboard-config-name` | `DASHBOARD_CONFIG_NAME`                      | OdhDashboardConfig CR name                     | odh-dashboard-config     |
 | `-enabled-apps-cm`       | `ENABLED_APPS_CM`                            | ConfigMap tracking enabled applications        | ""                       |
 | `-mf-remotes-config`     | `MF_REMOTES_CONFIG`                          | Path to module federation remotes config       | ""                       |
+| `-branding-ui`           | `BRANDING_UI`                                | UI whose brand to serve: dashboard or portal   | ""                       |
 | `-bundle-paths`          | `BUNDLE_PATHS`                               | Comma-separated PEM CA bundle paths            | (system defaults)        |
 
 Startup validates every value before anything is built: numbers and booleans parse strictly, Kubernetes

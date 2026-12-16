@@ -86,6 +86,24 @@ Certificate access is namespace-scoped:
 
 The chart namespace must match `APPLICATIONS_NAMESPACE`.
 
+### Controller cluster RBAC
+
+When `xks.enabled: true`, the controller chart also grants the Dashboard
+operator server-side-apply lifecycle access to these fixed RHAII cluster RBAC
+resources:
+
+| Resource | Name | Bundle policy |
+| --- | --- | --- |
+| ClusterRole | `rhaii-dashboard` | Grants kube-rbac-proxy TokenReview and SubjectAccessReview access for the dashboard workload. |
+| ClusterRoleBinding | `rhaii-dashboard` | Binds the preceding role to `ServiceAccount/rhaii-dashboard` only. |
+| ClusterRole | `rhaii-dashboard-access` | Deliberately unbound; an installer or administrator chooses the identities allowed to use the dashboard. |
+| ClusterRole | `rhaii-dashboard-gateway-reader` | Deliberately unbound; an installer or administrator chooses the identities allowed to list Gateways. |
+
+The operator can `create`, `patch`, and `delete` only these exact names. It
+does not receive wildcard ClusterRole or ClusterRoleBinding write access, or
+the `escalate` or broad `bind` permissions. Kubernetes still rejects a role or
+binding that would grant permissions the operator does not already hold.
+
 ### Access policy
 
 kube-rbac-proxy authorizes each authenticated request with a
@@ -113,6 +131,11 @@ status. It deletes the fixed managed Certificate and its issued TLS Secret
 explicitly because cert-manager does not label the output Secret for the
 ordinary managed-resource sweep. It does not run OpenShift migration cleanup
 because the environments are mutually exclusive.
+
+Teardown also explicitly finds dashboard-labeled cluster RBAC and removes only
+the recognized RHAII resources: the three fixed ClusterRoles and
+`ClusterRoleBinding/rhaii-dashboard`. It does not remove administrator-created
+bindings for `rhaii-dashboard-access` or `rhaii-dashboard-gateway-reader`.
 
 CR deletion is distinct from soft removal. Finalization relies on owner
 references for the namespaced bundle and waits for managed workloads to

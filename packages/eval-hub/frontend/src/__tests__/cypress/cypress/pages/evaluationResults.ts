@@ -24,6 +24,42 @@ class EvaluationResultsPage {
     return cy.findByTestId('evaluation-score-value');
   }
 
+  findCollectionResultSummary() {
+    return cy.findByTestId('collection-result-summary');
+  }
+
+  findCollectionThresholdCount() {
+    return cy.findByTestId('collection-threshold-count');
+  }
+
+  findCollectionCategoryCount(category: string) {
+    return cy.findByTestId(`collection-category-count-${category}`);
+  }
+
+  findCollectionCategoryTab(category: string) {
+    return cy.findByTestId(`collection-category-tab-${category}`);
+  }
+
+  findReviewResultsLink() {
+    return cy.findByTestId('review-benchmark-results');
+  }
+
+  findSingleBenchmarkSummary() {
+    return cy.findByTestId('single-benchmark-result-summary');
+  }
+
+  findSingleBenchmarkPrimaryMetric() {
+    return cy.findByTestId('single-benchmark-primary-metric');
+  }
+
+  findSingleBenchmarkThreshold() {
+    return cy.findByTestId('single-benchmark-threshold');
+  }
+
+  findSingleBenchmarkPassLabel(benchmarkId: string, index: number) {
+    return cy.findByTestId(`single-benchmark-pass-label-${benchmarkId}-${index}`);
+  }
+
   findMetadata() {
     return cy.findByTestId('evaluation-metadata');
   }
@@ -34,6 +70,10 @@ class EvaluationResultsPage {
 
   findEventLogModal() {
     return cy.findByTestId('evaluation-event-log-modal');
+  }
+
+  findLogTruncationNotice() {
+    return cy.findByText('Log download truncated');
   }
 
   findDownloadLogsButton() {
@@ -56,6 +96,14 @@ class EvaluationResultsPage {
     return cy.findByTestId(`benchmark-result-card-${benchmarkId}-${index}`);
   }
 
+  findBenchmarkScore(benchmarkId: string, index: number) {
+    return cy.findByTestId(`benchmark-score-${benchmarkId}-${index}`);
+  }
+
+  findBenchmarkThreshold(benchmarkId: string, index: number) {
+    return cy.findByTestId(`benchmark-threshold-${benchmarkId}-${index}`);
+  }
+
   findBenchmarkPassLabel(benchmarkId: string, index: number) {
     return cy.findByTestId(`benchmark-pass-label-${benchmarkId}-${index}`);
   }
@@ -70,6 +118,42 @@ class EvaluationResultsPage {
 
   findBenchmarkDetailsInfo() {
     return cy.findByTestId('benchmark-details-info');
+  }
+
+  findCollectionBenchmarkSummary() {
+    return cy.findByTestId('collection-benchmark-result-summary');
+  }
+
+  findCollectionBenchmarkCategory() {
+    return cy.findByTestId('collection-benchmark-category');
+  }
+
+  findBenchmarkTitle() {
+    return cy.findByTestId('benchmark-title');
+  }
+
+  findCollectionBenchmarkPrimaryMetric() {
+    return cy.findByTestId('collection-benchmark-primary-metric');
+  }
+
+  findSelectedBenchmarkScore() {
+    return cy.findByTestId('selected-benchmark-score');
+  }
+
+  findCollectionBenchmarkThreshold() {
+    return cy.findByTestId('collection-benchmark-threshold');
+  }
+
+  findGuideLLMMetricsSummary() {
+    return cy.findByTestId('guidellm-metrics-summary');
+  }
+
+  findGuideLLMMetric(metric: string) {
+    return cy.findByTestId(`guidellm-metric-${metric}`);
+  }
+
+  findPrimaryAppContainer() {
+    return cy.get('#primary-app-container');
   }
 }
 

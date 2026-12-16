@@ -37,15 +37,18 @@ export const getSecretByName =
 
 export const getMaaSModels =
   (hostPath: string) =>
-  (namespace: string, secretName: string) =>
-  (opts: APIOptions): Promise<MaaSModelsResponse> =>
-    handleRestFailures(
-      restGET(
-        hostPath,
-        `${URL_PREFIX}/api/${BFF_API_VERSION}/maas/models`,
-        { namespace, secretName },
-        opts,
-      ),
+  (namespace: string, source: string | { secretName?: string; subscription?: string }) =>
+  (opts: APIOptions): Promise<MaaSModelsResponse> => {
+    const queryParams: Record<string, string> = { namespace };
+    if (typeof source === 'string') {
+      queryParams.secretName = source;
+    } else if (source.secretName) {
+      queryParams.secretName = source.secretName;
+    } else if (source.subscription) {
+      queryParams.subscription = source.subscription;
+    }
+    return handleRestFailures(
+      restGET(hostPath, `${URL_PREFIX}/api/${BFF_API_VERSION}/maas/models`, queryParams, opts),
     ).then((response) => {
       if (isModArchResponse<MaaSModelsResponse>(response)) {
         try {
@@ -56,3 +59,4 @@ export const getMaaSModels =
       }
       throw new Error('Invalid response format');
     });
+  };
