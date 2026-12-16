@@ -15,11 +15,11 @@ import (
 	helper "github.com/opendatahub-io/autorag-library/bff/internal/helpers"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/httpstream"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
+	"k8s.io/streaming/pkg/httpstream"
 )
 
 const (
@@ -189,7 +189,8 @@ type negotiationResult struct {
 // Dial upgrades the port-forward connection, racing the negotiation against
 // the startup deadline (and, through the creation context, manager shutdown).
 //
-// spdy.Negotiate reads the upgrade response via a plain (non-context-aware)
+// spdy.NegotiateStreaming (which delegates to spdy.Negotiate) reads the
+// upgrade response via a plain (non-context-aware)
 // http.ReadResponse, so a server that accepts the connection but never sends
 // response headers would block the negotiation — and with it the whole
 // port-forward worker — indefinitely. When the context fires first, Dial
@@ -212,7 +213,7 @@ func (d *contextDialer) Dial(protocols ...string) (httpstream.Connection, string
 
 	result := make(chan negotiationResult, 1)
 	go func() {
-		conn, protocol, err := spdy.Negotiate(d.upgrader, d.client, req, protocols...)
+		conn, protocol, err := spdy.NegotiateStreaming(d.upgrader, d.client, req, protocols...)
 		result <- negotiationResult{conn: conn, protocol: protocol, err: err}
 	}()
 
@@ -666,7 +667,7 @@ func (m *PortForwardManager) createForward(ctx context.Context, key, namespace, 
 
 	ports := []string{fmt.Sprintf("0:%d", remotePort)}
 
-	fw, err := portforward.New(dialer, ports, stopChan, readyChan, nil, nil)
+	fw, err := portforward.NewForStreaming(dialer, ports, stopChan, readyChan, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("creating port forwarder: %w", err)
 	}
