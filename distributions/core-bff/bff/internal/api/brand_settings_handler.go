@@ -20,9 +20,13 @@ import (
 // GetBrandSettingsHandler serves GET /api/v1/branding/settings: what the brand ConfigMap stores,
 // read with core-bff's service account, and whether this core-bff serves it. The stored values are
 // returned as stored, also when the brand is refused, so an admin can see and fix them. When this
-// core-bff has not read the stored version yet, it reads it first, so the state is current.
+// core-bff has not read the stored version yet, it reads it first, so the state is current. Both
+// reads share one deadline, the loader's read timeout, so the request waits at most that long for
+// the API server.
 func (app *App) GetBrandSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
-	cm, err := app.storedBrand(r.Context())
+	ctx, cancel := app.brandReadContext(r)
+	defer cancel()
+	cm, err := app.brand.source.Get(ctx)
 	if err != nil {
 		app.brandStoreErrorResponse(w, r, err)
 		return
@@ -46,7 +50,7 @@ func (app *App) GetBrandSettingsHandler(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
-	app.brand.readUnlessCurrent(r.Context(), out.ResourceVersion)
+	app.brand.readUnlessCurrent(ctx, out.ResourceVersion)
 	out.Status = app.brand.current().statusFor(out.ResourceVersion)
 	if err := app.WriteJSON(w, http.StatusOK, out, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
@@ -62,7 +66,9 @@ func (app *App) GetBrandSettingsFileHandler(w http.ResponseWriter, r *http.Reque
 		app.notFoundResponse(w, r)
 		return
 	}
-	cm, err := app.storedBrand(r.Context())
+	ctx, cancel := app.brandReadContext(r)
+	defer cancel()
+	cm, err := app.brand.source.Get(ctx)
 	if err != nil {
 		app.brandStoreErrorResponse(w, r, err)
 		return
@@ -88,12 +94,11 @@ func (app *App) GetBrandSettingsFileHandler(w http.ResponseWriter, r *http.Reque
 	_, _ = w.Write(data) // #nosec G705 -- a stored slot file sent with its slot's fixed image type, nosniff and a sandbox CSP
 }
 
-// storedBrand reads the brand ConfigMap for a settings request, bounded by the loader's read timeout
-// like the loader's own reads (brand_loader.go read) and the token client's calls.
-func (app *App) storedBrand(ctx context.Context) (*corev1.ConfigMap, error) {
-	ctx, cancel := context.WithTimeout(ctx, app.brand.readTimeout)
-	defer cancel()
-	return app.brand.source.Get(ctx)
+// brandReadContext gives a settings read request one deadline for all its calls to the API server,
+// the loader's read timeout, like the loader's own reads (brand_loader.go read) and the token
+// client's calls. It ends sooner when the request does.
+func (app *App) brandReadContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), app.brand.readTimeout)
 }
 
 // brandStoreErrorResponse answers a failed read of the brand ConfigMap with core-bff's service account.

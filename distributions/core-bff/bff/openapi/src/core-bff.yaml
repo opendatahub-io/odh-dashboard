@@ -1048,9 +1048,11 @@ paths:
         core-bff reads the brand ConfigMap with its own service account and returns the stored
         values as stored, also when the brand is refused. When this core-bff has not read the
         stored version yet, it reads it before it answers, so status is current for that version;
-        status is Loading while this core-bff has not read the returned version. resourceVersion is
-        empty when the ConfigMap is missing. A failed read of the ConfigMap answers with the status
-        of the Kubernetes failure (429, 500, 502, 503 or 504). When core-bff's own service account
+        status is Loading while this core-bff has not read the returned version. Both reads share
+        one 10-second budget: 504 when the first read runs past it, 200 with status Loading when
+        this core-bff's own read does. resourceVersion is empty when the ConfigMap is missing. A
+        failed read of the ConfigMap answers with the status of the Kubernetes failure (429, 500,
+        502, 503 or 504). When core-bff's own service account
         is refused (Forbidden or Unauthorized), the answer is 500 with the cause in core-bff's log:
         403 is only for a caller who is not a dashboard admin.
       responses:

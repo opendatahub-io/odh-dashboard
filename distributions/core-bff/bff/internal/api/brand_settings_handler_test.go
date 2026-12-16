@@ -499,6 +499,50 @@ func TestBrandSettingsServiceAccountRefused(t *testing.T) {
 	}
 }
 
+// deadlineSource records the deadline of every call, in order.
+type deadlineSource struct {
+	*memoryBrandSource
+	mu        sync.Mutex
+	deadlines []time.Time
+}
+
+func (s *deadlineSource) record(ctx context.Context) {
+	d, _ := ctx.Deadline()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.deadlines = append(s.deadlines, d)
+}
+
+func (s *deadlineSource) Version(ctx context.Context) (string, error) {
+	s.record(ctx)
+	return s.memoryBrandSource.Version(ctx)
+}
+
+func (s *deadlineSource) Get(ctx context.Context) (*corev1.ConfigMap, error) {
+	s.record(ctx)
+	return s.memoryBrandSource.Get(ctx)
+}
+
+// A settings GET has one deadline for its own read of the ConfigMap and for the loader's read that
+// follows, not one read timeout each: every call to the API server carries the same deadline.
+func TestBrandSettingsOneDeadlinePerRequest(t *testing.T) {
+	src := &deadlineSource{memoryBrandSource: storedSource(brandCM("8"))}
+	app := newSettingsApp(t, src, brandCM("7"))
+	src.mu.Lock()
+	src.deadlines = nil
+	src.mu.Unlock()
+
+	out := getBrandSettings(t, app)
+	require.Equal(t, models.BrandingStatus{State: models.BrandingStateLive}, out.Status)
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	require.Len(t, src.deadlines, 3, "the handler's read, then the loader's version and full reads")
+	require.False(t, src.deadlines[0].IsZero(), "the handler's read has a deadline")
+	for i, d := range src.deadlines[1:] {
+		assert.True(t, d.Equal(src.deadlines[0]), "call %d has the request's deadline", i+1)
+	}
+}
+
 // The handlers' own read of the ConfigMap has the loader's read deadline, so an API server that
 // never answers cannot hold a settings request.
 func TestBrandSettingsStoreReadHasADeadline(t *testing.T) {
