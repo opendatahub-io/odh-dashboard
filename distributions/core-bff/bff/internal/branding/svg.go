@@ -60,6 +60,7 @@ const (
 	svgElementNamespace      svgRule = "an element in a namespace other than SVG or an editor's"
 	svgDefaultNamespace      svgRule = "a default namespace other than SVG"
 	svgNamespaceDeclaration  svgRule = "a namespace declaration XML does not allow"
+	svgXLinkPrefix           svgRule = "an xlink prefix bound to a namespace other than XLink"
 	svgQualifiedName         svgRule = "a name whose prefix or local part is not a valid XML name"
 	svgElementNotAllowed     svgRule = "an element not on the allow-list"
 	svgDuplicateAttribute    svgRule = "an attribute given twice on one element"
@@ -163,7 +164,10 @@ var (
 	svgLocalURL = regexp.MustCompile(`(?i)url\s*\(\s*['"]?#([A-Za-z0-9_.:-]+)['"]?\s*\)`)
 	// svgLocalHref matches the whole value, untrimmed. strings.TrimSpace would also remove a leading
 	// U+00A0, which a browser keeps: it reads such a value as a relative URL to another file, not as #id.
-	svgLocalHref   = regexp.MustCompile(`^#[A-Za-z0-9_.:-]+$`)
+	svgLocalHref = regexp.MustCompile(`^#[A-Za-z0-9_.:-]+$`)
+	// svgStyleDanger is only a second layer, for the style attribute. The CSS function allow-list
+	// (svgCSSFunctions) and the url(#id) rule (svgLocalURL) are what keep a value safe; do not relax
+	// either of them because this pattern exists.
 	svgStyleDanger = regexp.MustCompile(`(?i)@import|expression\s*\(|javascript:|behavior\s*:|-moz-binding`)
 	// svgFunctionName picks out CSS function calls: identifier immediately followed by "(".
 	svgFunctionName = regexp.MustCompile(`[A-Za-z_-][A-Za-z0-9_-]*\(`)
@@ -373,6 +377,13 @@ func checkSVGAttribute(a xml.Attr, onEditorElement bool) svgRule {
 		if a.Name.Local == "xml" {
 			if a.Value != xmlNamespace {
 				return svgNamespaceDeclaration
+			}
+		} else if a.Name.Local == "xlink" {
+			// An HTML parser reads xlink: attributes in the XLink namespace whatever xmlns:xlink says, as it
+			// reads xml: ones in the XML namespace. Go reads them in the namespace bound here, so an xlink
+			// prefix bound to an editor namespace would carry an xlink:href that is never checked.
+			if a.Value != xlinkNamespace {
+				return svgXLinkPrefix
 			}
 		} else if a.Name.Local == "xmlns" || a.Value == "" || a.Value == xmlNamespace || a.Value == xmlnsNamespace {
 			return svgNamespaceDeclaration
