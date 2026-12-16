@@ -74,10 +74,12 @@ low confidence.
 Score in this order and take the highest band earned:
 
 1. **Does the diff change runtime behavior or a consumed contract at all?**
-   No — type-only (erased at compile time), formatting-only, docs, test-only,
-   or output of a checked-in generator: risk is **at most `medium`**. File and
-   package count never raise it.
-   Yes — continue.
+   No — it emits no runtime behavior **and** alters no consumed contract:
+   internal-only types, formatting-only, docs, test-only, or output of a
+   checked-in generator. Then risk is **at most `medium`**; file and package
+   count never raise it.
+   Yes — continue. A type-only change that alters an exported type or
+   interface is a contract change even though it is erased at compile time.
 2. **Who can be affected?**
    - Consumers outside the changed files (imports of an exported API,
      extension implementers, route or event clients, downstream BFFs,
@@ -93,8 +95,10 @@ Score in this order and take the highest band earned:
    stacks stays lower.
 6. **Reversibility:** a hard or irreversible rollback raises one band.
 
-A breaking change to an exported contract with any consumer outside the diff
-is **at least `high`**.
+A breaking change to an exported contract — including a type-only one — with
+any consumer outside the diff is **at least `high`**. Additive optional
+members, and a change whose consumers are all updated in the same diff, do not
+trigger this rule.
 
 Never raise the band for file count, test coverage, CI state, or "this area is
 usually risky". Raw size and the number of touched packages are not reach;
@@ -175,7 +179,7 @@ high confidence.
 
 | Band hint | Areas / path patterns |
 | --- | --- |
-| Often `low` | Single feature package UI polish; Cypress mock-only; backend const/default; docs-only; test-only; type-only or formatting-only; reverts; patch dependency bumps |
+| Often `low` | Single feature package UI polish; Cypress mock-only; backend const/default; docs-only; test-only; type-only or formatting-only with no exported-contract change; reverts; patch dependency bumps |
 | Often `medium` | One feature package behavior change; operator tests only; 2-package coherent fix; no-runtime changes that span packages; large but isolated package refactors; minor dependency bumps (default) |
 | Often `high` | Cross-package behavior; exported contracts with consumers outside the diff; secrets/token wiring across packages; CI/e2e infra spanning packages and manifests; review-pipeline behavior (scripts, orchestration, policy, and persona or skill prompt text); minor bumps on core app packages (React, PatternFly, rspack/webpack, shared k8s clients) |
 | Often `critical` | Trust/authz/secrets platform; monorepo foundation; major dependency bumps |
@@ -204,9 +208,10 @@ reach is the review of every PR they are `high`. Prompt text is code.
   The host separately requires a human for them.
 - A thin description lowers confidence, not risk.
 - Test-only, type-only and formatting-only changes across packages stay at
-  most `medium` risk: they change no runtime contract. A runtime default or
-  side effect hidden in the same diff returns the band to what that behavior
-  reaches.
+  most `medium` risk **when they change no consumed contract**. A type-only
+  change to an exported type with a consumer outside the diff is a breaking
+  contract change and is at least `high`. A runtime default or side effect
+  hidden in the same diff returns the band to what that behavior reaches.
 
 Proportionate proof for `high` verified evidence:
 
@@ -226,7 +231,7 @@ Proportionate proof for `high` verified evidence:
 | UI behavior fix + focused Cypress regression | `low` | `high` | inspectable test drives the flow |
 | Two remotes, one shared build knob | `medium` | `medium` | package span, same concern |
 | Multi-package Cypress mocks only | `medium` | `high` | test-only; runtime contracts unchanged |
-| Type-only rename across 8 packages | `medium` | `high` | no runtime behavior; file count is not reach |
+| Type-only rename across 8 packages, every consumer updated in the diff | `medium` | `high` | no runtime behavior; file count is not reach |
 | Same rename plus a runtime default change | `medium`/`high` | `high` | reach follows the behavior that changed |
 | Secret/token wiring across serving packages | `high` | `high` | sensitivity + exposed contracts |
 | npm CVE overrides (max = minor on non-core) | `medium` | `medium` | semver baseline, not lockfile count |
