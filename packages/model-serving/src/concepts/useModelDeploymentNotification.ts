@@ -8,10 +8,10 @@ import {
 } from '@odh-dashboard/ui-core';
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
-import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
-import { notifyKueueDeploymentStatus } from '../hooks/useKueueDeploymentAlerts';
+import { ALERT_STATUSES, notifyKueueDeploymentStatus } from '../hooks/useKueueDeploymentAlerts';
+import { deploymentsLegacyPath } from '../components/global/deploymentsPaths';
 import {
   Deployment,
   isModelServingPlatformFetchDeploymentStatus,
@@ -78,18 +78,10 @@ export const useModelDeploymentNotification = (
             return { status: NotificationResponseStatus.STOP };
           }
 
-          // Kueue can reject the workload while the deployment itself remains Pending.
-          if (
-            kueueAlertsEnabled.current &&
-            (currentStatus.kueueStatus?.status === KueueWorkloadStatus.Failed ||
-              currentStatus.kueueStatus?.status === KueueWorkloadStatus.Inadmissible)
-          ) {
-            notifyKueueDeploymentStatus(
-              target.model,
-              currentStatus.kueueStatus,
-              notification,
-              navigate,
-            );
+          // Kueue can reject or preempt the workload while the deployment itself remains Pending.
+          const { kueueStatus } = currentStatus;
+          if (kueueAlertsEnabled.current && kueueStatus && ALERT_STATUSES.has(kueueStatus.status)) {
+            notifyKueueDeploymentStatus(target.model, kueueStatus, notification, navigate);
             return { status: NotificationResponseStatus.STOP };
           }
 
@@ -127,8 +119,7 @@ export const useModelDeploymentNotification = (
               [
                 {
                   title: 'View deployment',
-                  onClick: () =>
-                    navigate(`/ai-hub/models/deployments/${target.model.metadata.namespace}`),
+                  onClick: () => navigate(deploymentsLegacyPath(target.model.metadata.namespace)),
                 },
               ],
             );

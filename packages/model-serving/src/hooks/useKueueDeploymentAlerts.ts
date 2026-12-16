@@ -15,11 +15,12 @@ import { useNotification } from '@odh-dashboard/ui-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { getModelDeploymentQuotaCapacity } from '@odh-dashboard/k8s-core/kueue/messageUtils';
 import type { Deployment } from '../../extension-points';
+import { deploymentsLegacyPath } from '../components/global/deploymentsPaths';
 
 export const MODEL_NOTIFICATION_ACTION_PARAM = 'modelAction';
 export const MODEL_NOTIFICATION_UID_PARAM = 'modelUID';
 
-const ALERT_STATUSES = new Set([
+export const ALERT_STATUSES = new Set([
   KueueWorkloadStatus.Failed,
   KueueWorkloadStatus.Inadmissible,
   KueueWorkloadStatus.Preempted,
@@ -57,11 +58,8 @@ const releaseModelEvents = (modelKey: string, baselinedEvents: Set<string>): voi
   }
 };
 
-const getModelDeploymentNotificationRoute = (namespace: string, uid: string): string =>
-  `/ai-hub/models/deployments/${namespace}?${new URLSearchParams({
-    [MODEL_NOTIFICATION_ACTION_PARAM]: 'redeploy',
-    [MODEL_NOTIFICATION_UID_PARAM]: uid,
-  }).toString()}`;
+const getDeploymentRoute = (namespace: string, params: Record<string, string>): string =>
+  `${deploymentsLegacyPath(namespace)}?${new URLSearchParams(params).toString()}`;
 
 const getModelKey = (model: K8sResourceCommon): string => {
   const { namespace = '', name = '', uid = '' } = model.metadata ?? {};
@@ -120,9 +118,9 @@ export const notifyKueueDeploymentStatus = (
     title: 'View details',
     onClick: () =>
       navigate(
-        `/ai-hub/models/deployments/${namespace}?${new URLSearchParams({
+        getDeploymentRoute(namespace, {
           [MODEL_NOTIFICATION_UID_PARAM]: uid,
-        }).toString()}`,
+        }),
       ),
   };
 
@@ -142,7 +140,13 @@ export const notifyKueueDeploymentStatus = (
     notification.error('Model deployment failed', getModelFailureToastBody(displayName, info), [
       {
         title: 'Redeploy model',
-        onClick: () => navigate(getModelDeploymentNotificationRoute(namespace, uid)),
+        onClick: () =>
+          navigate(
+            getDeploymentRoute(namespace, {
+              [MODEL_NOTIFICATION_ACTION_PARAM]: 'redeploy',
+              [MODEL_NOTIFICATION_UID_PARAM]: uid,
+            }),
+          ),
       },
       viewDetails,
     ]);

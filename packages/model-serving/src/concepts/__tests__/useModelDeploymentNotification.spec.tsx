@@ -110,16 +110,21 @@ describe('useModelDeploymentNotification', () => {
     ]);
   });
 
-  it.each([KueueWorkloadStatus.Failed, KueueWorkloadStatus.Inadmissible])(
+  it.each([
+    KueueWorkloadStatus.Failed,
+    KueueWorkloadStatus.Inadmissible,
+    KueueWorkloadStatus.Preempted,
+  ])(
     'should notify a Pending deployment %s once after list baselining and navigation',
     async (status) => {
-      kueueFailed.status = { state: ModelDeploymentState.PENDING, kueueStatus: { status } };
+      kueueFailed.status = {
+        state: ModelDeploymentState.PENDING,
+        kueueStatus: { status, timestamp: '2026-11-23T12:00:00Z' },
+      };
       const notify = status === KueueWorkloadStatus.Failed ? error : warning;
-      const { callback, signal, unmount } = watchDeployment(
-        status === KueueWorkloadStatus.Inadmissible,
-      );
+      const { callback, signal, unmount } = watchDeployment(status !== KueueWorkloadStatus.Failed);
       expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.REPOLL });
-      // The list sees the failure before the startup poller's next tick.
+      // The list sees the event before the startup poller's next tick.
       const list = renderHook(
         () =>
           useKueueDeploymentAlerts([kueueFailed], true, [
