@@ -1,12 +1,14 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -441,7 +443,8 @@ func TestBrandSettingsStoreReadError(t *testing.T) {
 
 // A failed read of the brand ConfigMap answers the status the failure names on both routes: a
 // Kubernetes status keeps its code (and Retry-After when it carries retry seconds), a local
-// network failure is classified as for every other core-bff route.
+// network failure is classified as for every other core-bff route. Forbidden and Unauthorized are
+// the exception: they are about core-bff's own service account, so they answer 500.
 func TestBrandSettingsStoreReadFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -450,7 +453,8 @@ func TestBrandSettingsStoreReadFailures(t *testing.T) {
 		code       string
 		retryAfter string
 	}{
-		{"forbidden", k8serrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, branding.ConfigMapName, errors.New("denied")), 403, "FORBIDDEN", ""},
+		{"forbidden", k8serrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, branding.ConfigMapName, errors.New("denied")), 500, "INTERNAL_SERVER_ERROR", ""},
+		{"unauthorized", k8serrors.NewUnauthorized("token expired"), 500, "INTERNAL_SERVER_ERROR", ""},
 		{"too many requests with retry seconds", k8serrors.NewTooManyRequests("slow down", 3), 429, "TOO_MANY_REQUESTS", "3"},
 		{"too many requests without retry seconds", k8serrors.NewTooManyRequests("slow down", 0), 429, "TOO_MANY_REQUESTS", ""},
 		{"unavailable", k8serrors.NewServiceUnavailable("offline"), 503, "SERVICE_UNAVAILABLE", ""},
@@ -469,6 +473,29 @@ func TestBrandSettingsStoreReadFailures(t *testing.T) {
 				assert.Equal(t, tc.retryAfter, rr.Header().Get("Retry-After"), route)
 			}
 		})
+	}
+}
+
+// When core-bff's service account may not read the ConfigMap, the log says so with the cause, and a
+// caller who is not an admin is still refused by the admin check, which uses the caller's token and
+// runs before the read.
+func TestBrandSettingsServiceAccountRefused(t *testing.T) {
+	var logs bytes.Buffer
+	src := storedSource(brandCM("7"))
+	app := newBrandApp(t, branding.UIDashboard, src, brandCM("7"), onOpenShiftWithTokens,
+		func(a *App) { a.logger = slog.New(slog.NewTextHandler(&logs, nil)) })
+	src.setErr(k8serrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, branding.ConfigMapName, errors.New("denied")))
+	for _, route := range []string{BrandSettingsPath, BrandSettingsPath + "/files/favicon"} {
+		logs.Reset()
+		rr := serveSettings(app, route, settingsAdmin.Token)
+		assert.Equal(t, http.StatusInternalServerError, rr.Code, route)
+		assert.Contains(t, logs.String(), "level=ERROR", route)
+		assert.Contains(t, logs.String(), "cause=Forbidden", route)
+		assert.Contains(t, logs.String(), "service account may not read the brand ConfigMap", route)
+
+		rr = serveSettings(app, route, settingsNonAdmin.Token)
+		assert.Equal(t, http.StatusForbidden, rr.Code, route)
+		assert.Contains(t, rr.Body.String(), `"code":"FORBIDDEN"`, route)
 	}
 }
 

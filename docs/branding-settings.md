@@ -16,6 +16,7 @@ This admin surface powers [the Branding page](#the-branding-page). Routes are re
 Reads:
 
 - Settings GET performs the read with the service account. If this pod's loader (core-bff's ConfigMap reader and validator) has not loaded the current revision yet, it does so before returning status.
+- On both read routes, a failed service-account read answers with the Kubernetes failure's status (429, 500, 502, 503 or 504). When core-bff's own service account is refused (Forbidden or Unauthorized), the answer is 500 and core-bff logs the cause: that is an install problem, and 403 or 401 would read as "you are not an admin" or as an expired session. A caller who is not a dashboard admin still gets 403 from the admin check, which runs first with the caller's token.
 - The files route streams stored bytes and sets these headers: `Content-Type` from the key's extension, `X-Content-Type-Options: nosniff`, the Content-Security-Policy from [Routes](branding.md#routes), `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: no-store`. Unrecognized slots, missing ConfigMaps, and empty slots all yield 404.
 
 Saves:

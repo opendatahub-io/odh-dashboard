@@ -10,9 +10,11 @@ import (
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/httpcontract"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/models"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/repositories"
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 // GetBrandSettingsHandler serves GET /api/v1/branding/settings: what the brand ConfigMap stores,
@@ -22,7 +24,7 @@ import (
 func (app *App) GetBrandSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	cm, err := app.storedBrand(r.Context())
 	if err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.brandStoreErrorResponse(w, r, err)
 		return
 	}
 	out := models.BrandSettings{Files: map[string]models.BrandSettingsFile{}}
@@ -62,7 +64,7 @@ func (app *App) GetBrandSettingsFileHandler(w http.ResponseWriter, r *http.Reque
 	}
 	cm, err := app.storedBrand(r.Context())
 	if err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.brandStoreErrorResponse(w, r, err)
 		return
 	}
 	if cm == nil {
@@ -92,6 +94,22 @@ func (app *App) storedBrand(ctx context.Context) (*corev1.ConfigMap, error) {
 	ctx, cancel := context.WithTimeout(ctx, app.brand.readTimeout)
 	defer cancel()
 	return app.brand.source.Get(ctx)
+}
+
+// brandStoreErrorResponse answers a failed read of the brand ConfigMap with core-bff's service account.
+// Forbidden or Unauthorized there is about core-bff's own access, an install problem, not about the
+// caller, whose admin check has already passed with their own token: it answers 500 with the cause in
+// the log, so it reads neither as "you are not an admin" nor as an expired session. Any other failure
+// answers as on every other route (serverErrorResponse).
+func (app *App) brandStoreErrorResponse(w http.ResponseWriter, r *http.Request, err error) {
+	if !k8serrors.IsForbidden(err) && !k8serrors.IsUnauthorized(err) {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	httpcontract.Log(app.logger, r).Error("service account may not read the brand ConfigMap",
+		"code", httpcontract.Local(http.StatusInternalServerError).Error.Code,
+		"cause", httpcontract.SafeErrorCode(err), "method", r.Method)
+	httpcontract.WriteLocal(w, r, http.StatusInternalServerError)
 }
 
 // storedSlotFile finds the stored file of slot in the order the brand rules look for it: the slot's

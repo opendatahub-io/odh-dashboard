@@ -1050,8 +1050,9 @@ paths:
         stored version yet, it reads it before it answers, so status is current for that version;
         status is Loading while this core-bff has not read the returned version. resourceVersion is
         empty when the ConfigMap is missing. A failed read of the ConfigMap answers with the status
-        of the Kubernetes failure (429, 500, 502, 503 or 504, or 403 when core-bff's service account
-        is not allowed).
+        of the Kubernetes failure (429, 500, 502, 503 or 504). When core-bff's own service account
+        is refused (Forbidden or Unauthorized), the answer is 500 with the cause in core-bff's log:
+        403 is only for a caller who is not a dashboard admin.
       responses:
         '200':
           $ref: '#/components/responses/BrandSettingsResponse'
@@ -1084,7 +1085,8 @@ paths:
       summary: Get a stored brand file (admin)
       description: >-
         The stored bytes with the safety headers of the public brand files, never cached. An
-        unknown or empty slot, or a missing ConfigMap, is 404.
+        unknown or empty slot, or a missing ConfigMap, is 404. A failed read of the ConfigMap answers
+        as on the settings GET, including 500 when core-bff's own service account is refused.
       parameters:
         - name: slot
           in: path
