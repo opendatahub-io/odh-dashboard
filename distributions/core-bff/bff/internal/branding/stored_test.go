@@ -91,8 +91,8 @@ func TestParseStoredAccepts(t *testing.T) {
 		}
 		assert.Equal(t, "favicon.svg", s.For(UIPortal).Favicon.Name)
 	})
-	t.Run("the Inkscape export in testdata passes as a logo", func(t *testing.T) {
-		inkscape, err := os.ReadFile("testdata/svg/accept/inkscape-export.svg")
+	t.Run("an Inkscape export from the repo passes as a logo", func(t *testing.T) {
+		inkscape, err := os.ReadFile("testdata/svg/exports/accept/odh-logo.svg")
 		require.NoError(t, err)
 		require.LessOrEqual(t, len(inkscape), MaxFileBytes)
 		s := parse(t, map[string]string{KeyProductName: "Acme", "logo-light.svg": string(inkscape)}, nil)

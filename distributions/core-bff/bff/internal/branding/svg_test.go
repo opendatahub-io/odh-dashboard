@@ -6,8 +6,10 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -50,14 +52,216 @@ func readSVGs(t testing.TB, dir string) map[string][]byte {
 	return files
 }
 
-func TestSVGAcceptsRealExports(t *testing.T) {
-	files := readSVGs(t, "accept")
-	require.Contains(t, files, "inkscape-export.svg", "a real Inkscape export with editor metadata is kept as a test file")
+// svgToolMarkers read the tool and version a file names in its own bytes: the generator comment Adobe
+// Illustrator writes and the inkscape:version attribute Inkscape writes.
+var svgToolMarkers = []struct {
+	tool string
+	re   *regexp.Regexp
+}{
+	{"Adobe Illustrator", regexp.MustCompile(`<!-- Generator: Adobe Illustrator ([0-9][0-9.]*),`)},
+	{"Inkscape", regexp.MustCompile(`inkscape:version="([0-9][0-9.]*)`)},
+}
+
+// svgToolOf gives "<tool> <version>" from the file's own bytes, or "" when the file names none or more than one.
+func svgToolOf(data []byte) string {
+	var found []string
+	for _, m := range svgToolMarkers {
+		if v := m.re.FindSubmatch(data); v != nil {
+			found = append(found, m.tool+" "+string(v[1]))
+		}
+	}
+	if len(found) != 1 {
+		return ""
+	}
+	return found[0]
+}
+
+// Handwritten files in the shapes design tools write: editor namespaces and metadata, layer names, paint
+// servers, symbols and <use>. No tool exported them; testdata/svg/exports holds files a tool wrote.
+func TestSVGAcceptsHandwrittenEditorShapes(t *testing.T) {
+	files := readSVGs(t, "handwritten/accept")
+	require.Contains(t, files, "inkscape-shape.svg", "a handwritten file in the shape Inkscape writes, with its editor metadata")
 	require.Len(t, files, 6)
 	for name, data := range files {
 		t.Run(name, func(t *testing.T) {
+			assert.Empty(t, svgToolOf(data), "a handwritten file names no tool version")
 			assert.Equal(t, svgRule(""), checkSVG(data))
 			assert.Empty(t, fileProblem(".svg", data))
+		})
+	}
+}
+
+// svgRepoCopies names the source of every repo copy in testdata/svg/exports and testdata/svg/unmarked. Each was
+// copied from the repo at commit e64457d2d9 and compared byte for byte with its source (cmp). Not test data:
+// files Inkscape 1.4.4 wrote from its command line out of repo logos; such an export keeps the source's
+// markers (an older inkscape:version, or the source's Illustrator comment), so it does not show which tool
+// and version wrote it.
+var svgRepoCopies = map[string]string{
+	"exports/accept/odh-logo.svg":                            "frontend/src/images/odh-logo.svg",
+	"exports/accept/airflow.svg":                             "frontend/src/images/airflow.svg",
+	"exports/accept/superset.svg":                            "frontend/src/images/superset.svg",
+	"exports/refuse/rhoai-logo.svg":                          "frontend/src/images/rhoai-logo.svg",
+	"exports/refuse/RHOAI-Noconnections-RGB.svg":             "packages/data-connect-hub/frontend/src/images/RHOAI-Noconnections-RGB.svg",
+	"unmarked/accept/red-hat-ai-light.svg":                   "distributions/base/src/images/red-hat-ai-light.svg",
+	"unmarked/refuse/odh-favicon.svg":                        "frontend/src/images/odh-favicon.svg",
+	"unmarked/refuse/Patternfly-Logo.svg":                    "packages/gen-ai/frontend/src/app/bgimages/Patternfly-Logo.svg",
+	"unmarked/refuse/jupyter.svg":                            "frontend/src/images/jupyter.svg",
+	"unmarked/refuse/Illustration-Learning_path-Teal-RH.svg": "frontend/src/images/Illustration-Learning_path-Teal-RH.svg",
+}
+
+// svgToolSaves records the files in testdata/svg/exports that a person saved by hand in a design tool,
+// not copies of repo files. The tool and version are in the file's own bytes; the date, source and steps
+// are as stated by that person. Each was copied unchanged (cmp) from the file the person handed over.
+var svgToolSaves = map[string]svgHandExport{
+	"exports/accept/odh-logo.inkscape.svg": {
+		tool: "Inkscape 1.4.4 (dcaf3e7, 2026-05-05) on macOS", date: "2026-12-16",
+		source: "frontend/src/images/odh-logo.svg", options: "File > Open, then File > Save As, Inkscape SVG",
+	},
+}
+
+func TestSVGRepoCopiesNameTheirSource(t *testing.T) {
+	files := map[string][]byte{}
+	for _, dir := range []string{"exports/accept", "exports/refuse", "unmarked/accept", "unmarked/refuse"} {
+		for name, data := range readSVGs(t, dir) {
+			files[dir+"/"+name] = data
+		}
+	}
+	want := slices.Concat(slices.Collect(maps.Keys(svgRepoCopies)), slices.Collect(maps.Keys(svgToolSaves)))
+	slices.Sort(want)
+	assert.Equal(t, want, slices.Sorted(maps.Keys(files)),
+		"every file is listed once, in svgRepoCopies or svgToolSaves, and every listed file exists")
+	for name, rec := range svgToolSaves {
+		tool := svgToolOf(files[name])
+		assert.True(t, tool != "" && strings.HasPrefix(rec.tool, tool), "%s: its bytes name %q, the record %q", name, tool, rec.tool)
+	}
+}
+
+// svgHandExport records an export a person made by hand in a design tool. The file names no tool or
+// version, so both are as stated by that person, not read from the bytes.
+type svgHandExport struct {
+	tool, date, source, options string
+	rule                        svgRule // "" for a file under accept/
+}
+
+// svgHandExports records every file in testdata/svg/exports-by-hand, each copied unchanged (cmp) from the
+// export the person handed over.
+var svgHandExports = map[string]svgHandExport{
+	"accept/odh-logo.figma.svg": {
+		tool: "Figma desktop app 126.12.8 on macOS (version from the app's Info.plist)", date: "2026-12-16",
+		source: "frontend/src/images/odh-logo.svg", options: "default SVG export options",
+	},
+	"accept/rhoai-logo.figma.svg": {
+		tool: "Figma desktop app 126.12.8 on macOS (version from the app's Info.plist)", date: "2026-12-16",
+		source: "frontend/src/images/rhoai-logo.svg, the logo's group", options: "default SVG export options",
+	},
+	// Its bytes name both Inkscape 1.4.4 and the source's Adobe Illustrator 27.4.1, and it keeps the source's
+	// <style>: an Inkscape re-save does not take Illustrator's style block out.
+	"refuse/rhoai-logo.inkscape.svg": {
+		tool: "Inkscape 1.4.4 (dcaf3e7, 2026-05-05) on macOS", date: "2026-12-16",
+		source: "frontend/src/images/rhoai-logo.svg", options: "File > Open, then File > Save As, Inkscape SVG",
+		rule: svgElementNotAllowed,
+	},
+}
+
+// Exports made by hand: the files carry no tool marker, so svgHandExports holds what the person who exported
+// them stated. A file that names its tool version belongs in testdata/svg/exports.
+func TestSVGHandExports(t *testing.T) {
+	files := map[string][]byte{}
+	for _, dir := range []string{"accept", "refuse"} {
+		for name, data := range readSVGs(t, "exports-by-hand/"+dir) {
+			files[dir+"/"+name] = data
+		}
+	}
+	assert.Equal(t, slices.Sorted(maps.Keys(svgHandExports)), slices.Sorted(maps.Keys(files)),
+		"every file in testdata/svg/exports-by-hand is recorded in svgHandExports, and every record has its file")
+	for name, rec := range svgHandExports {
+		t.Run(name+" "+rec.tool, func(t *testing.T) {
+			data, ok := files[name]
+			require.True(t, ok, "testdata/svg/exports-by-hand/%s is missing", name)
+			require.NotEmpty(t, rec.tool)
+			require.NotEmpty(t, rec.date)
+			require.NotEmpty(t, rec.source)
+			require.NotEmpty(t, rec.options)
+			assert.Empty(t, svgToolOf(data), "a file that names its tool version belongs in testdata/svg/exports")
+			assert.Equal(t, rec.rule == "", strings.HasPrefix(name, "accept/"), "accepted files are under accept/, refused ones under refuse/")
+			assert.Equal(t, rec.rule, checkSVG(data))
+			if rec.rule == "" {
+				assert.Empty(t, fileProblem(".svg", data))
+			} else {
+				assert.Equal(t, rec.rule.text(), fileProblem(".svg", data))
+			}
+		})
+	}
+}
+
+// svgToolExportRefusals is the rule each refused tool export breaks first.
+var svgToolExportRefusals = map[string]svgRule{
+	"rhoai-logo.svg":              svgElementNotAllowed, // <style>
+	"RHOAI-Noconnections-RGB.svg": svgElementNotAllowed, // <style>
+}
+
+// Files a design tool wrote, copied unchanged from the repo (svgRepoCopies names each source). The
+// tool and version in each subtest name come from the file's own bytes; a file here that names none fails.
+func TestSVGToolExports(t *testing.T) {
+	accepted, refused := readSVGs(t, "exports/accept"), readSVGs(t, "exports/refuse")
+	tools := map[string]bool{}
+	for name, data := range accepted {
+		tool := svgToolOf(data)
+		require.NotEmpty(t, tool, "testdata/svg/exports/accept/%s names no tool and version", name)
+		tools["accepted "+strings.Fields(tool)[0]] = true
+		t.Run(name+" "+tool, func(t *testing.T) {
+			assert.Equal(t, svgRule(""), checkSVG(data))
+			assert.Empty(t, fileProblem(".svg", data))
+		})
+	}
+	for name := range refused {
+		assert.Contains(t, svgToolExportRefusals, name, "testdata/svg/exports/refuse/%s has no expected rule", name)
+	}
+	for name, rule := range svgToolExportRefusals {
+		data, ok := refused[name]
+		require.True(t, ok, "testdata/svg/exports/refuse/%s is missing", name)
+		tool := svgToolOf(data)
+		require.NotEmpty(t, tool, "testdata/svg/exports/refuse/%s names no tool and version", name)
+		tools["refused "+strings.Fields(tool)[0]] = true
+		t.Run(name+" "+tool, func(t *testing.T) {
+			assert.Equal(t, rule, checkSVG(data))
+			assert.Equal(t, rule.text(), fileProblem(".svg", data))
+		})
+	}
+	assert.True(t, tools["accepted Inkscape"], "an accepted Inkscape export")
+	assert.True(t, tools["refused Adobe"], "a refused Adobe Illustrator export")
+}
+
+// svgUnmarkedRefusals is the rule each refused unmarked repo file breaks first.
+var svgUnmarkedRefusals = map[string]svgRule{
+	"odh-favicon.svg":                        svgDeclaration,
+	"Patternfly-Logo.svg":                    svgDuplicateID,
+	"jupyter.svg":                            svgAttributeNamespace,    // figma:type
+	"Illustration-Learning_path-Teal-RH.svg": svgProcessingInstruction, // <?xpacket?>
+}
+
+// Files from the repo, copied unchanged, that do not name the tool and version that wrote them, so they are
+// not called exports. svgRepoCopies names each source.
+func TestSVGUnmarkedRepoFiles(t *testing.T) {
+	accepted, refused := readSVGs(t, "unmarked/accept"), readSVGs(t, "unmarked/refuse")
+	require.NotEmpty(t, accepted)
+	for name, data := range accepted {
+		t.Run(name, func(t *testing.T) {
+			assert.Empty(t, svgToolOf(data), "a file that names its tool version belongs in testdata/svg/exports")
+			assert.Equal(t, svgRule(""), checkSVG(data))
+			assert.Empty(t, fileProblem(".svg", data))
+		})
+	}
+	for name := range refused {
+		assert.Contains(t, svgUnmarkedRefusals, name, "testdata/svg/unmarked/refuse/%s has no expected rule", name)
+	}
+	for name, rule := range svgUnmarkedRefusals {
+		t.Run(name, func(t *testing.T) {
+			data, ok := refused[name]
+			require.True(t, ok, "testdata/svg/unmarked/refuse/%s is missing", name)
+			assert.Empty(t, svgToolOf(data), "a file that names its tool version belongs in testdata/svg/exports")
+			assert.Equal(t, rule, checkSVG(data))
+			assert.Equal(t, rule.text(), fileProblem(".svg", data))
 		})
 	}
 }
@@ -492,7 +696,7 @@ func keys(set map[string]bool) []string {
 // Go and a browser read differently (a parser differential); the corpus files cover the known cases. Only the
 // oracle's byte checks (control characters, U+FFFE and U+FFFF, the declaration's spacing and encoding) do not use the decoder.
 func FuzzSVG(f *testing.F) {
-	for _, dir := range []string{"accept", "refuse"} {
+	for _, dir := range []string{"handwritten/accept", "refuse", "exports/accept", "exports/refuse", "exports-by-hand/accept", "exports-by-hand/refuse", "unmarked/accept", "unmarked/refuse"} {
 		for _, data := range readSVGs(f, dir) {
 			f.Add(data)
 		}
