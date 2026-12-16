@@ -15,14 +15,14 @@ describe('getPodLocalServiceAddress', () => {
   it('should use loopback on the Service port and check the certificate against the Service name', () => {
     expect(getPodLocalServiceAddress({ ...coreBffTarget, tls: true })).toEqual({
       upstream: 'https://127.0.0.1:8943',
-      connect: { servername: 'odh-dashboard.opendatahub.svc.cluster.local' },
+      connect: { servername: 'odh-dashboard.opendatahub.svc' },
     });
   });
 
   it('should use TLS when the target does not say otherwise', () => {
     expect(getPodLocalServiceAddress(coreBffTarget)).toEqual({
       upstream: 'https://127.0.0.1:8943',
-      connect: { servername: 'odh-dashboard.opendatahub.svc.cluster.local' },
+      connect: { servername: 'odh-dashboard.opendatahub.svc' },
     });
   });
 
