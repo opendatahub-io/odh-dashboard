@@ -12,8 +12,8 @@ Run the RHAII dashboard against a local [Kind](https://kind.sigs.k8s.io/) cluste
 | `tilt` | >= 0.33.0 | Live-reload dev loop |
 | `curl` | — | Used by setup scripts |
 | `go` | — | Builds `cloud-provider-kind` |
-| Node.js | >= 22.18.0 | Model-serving dev server and workspace install |
-| `pnpm` | 11.22.0 | `corepack enable` installs it |
+
+The image builder uses Node.js and pnpm to install dependencies and build the dashboard frontend.
 
 ## Podman users
 
