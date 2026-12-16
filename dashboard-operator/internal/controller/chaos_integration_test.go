@@ -11,7 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 	"github.com/opendatahub-io/operator-chaos/pkg/sdk"
@@ -45,11 +47,32 @@ import (
 
 const coreConfigMapName = "dashboard-core-config"
 
+// applyChaosClient extends chaosclient.ChaosClient with fault injection on
+// Server-Side Apply. The pkg/sdk/client module only intercepts CRUD operations
+// and delegates Apply to the embedded client untouched, but the reconciler's
+// SSA deployer goes through client.Apply, so OpApply faults would never fire
+// without this override.
+type applyChaosClient struct {
+	*chaosclient.ChaosClient
+	faults *sdk.FaultConfig
+}
+
+// Apply applies the given apply configuration, with optional fault injection.
+func (c *applyChaosClient) Apply(ctx context.Context, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+	if err := c.faults.MaybeInject(sdk.OpApply); err != nil {
+		return err
+	}
+	return c.ChaosClient.Apply(ctx, obj, opts...)
+}
+
 // newChaosReconciler wires a DashboardReconciler to a ChaosClient wrapping the
 // shared envtest client, so the given fault config governs every client
-// operation the reconciler performs.
+// operation the reconciler performs (including Apply).
 func newChaosReconciler(manifests string, faults *sdk.FaultConfig) *ctrlpkg.DashboardReconciler {
-	return newReconcilerWithClient(chaosclient.NewChaosClient(k8sClient, faults), manifests)
+	return newReconcilerWithClient(&applyChaosClient{
+		ChaosClient: chaosclient.NewChaosClient(k8sClient, faults),
+		faults:      faults,
+	}, manifests)
 }
 
 // setupChaosDashboard creates a Managed Dashboard with the given modules enabled
