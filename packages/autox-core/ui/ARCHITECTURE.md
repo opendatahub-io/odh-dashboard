@@ -232,17 +232,6 @@ version AutoML/AutoRAG actually use. Two concrete manifestations hit so far:
     `instanceof z.ZodError` across the two instances was also confirmed to
     work correctly at runtime (zod implements this robustly across module
     instances).
-  - **Current state — `@tanstack/react-query` is not exactly aligned**: a
-    dependency bump moved `autox-core`'s `devDependency` pin to `5.108.4`,
-    while `pnpm-lock.yaml` still resolves AutoML/AutoRAG's `^5.90.20` range to
-    `5.101.4`. The exact-match invariant described above therefore does not
-    currently hold for `@tanstack/react-query`. The root pnpm override
-    `'@tanstack/react-query@>=5>@tanstack/query-core': 5.101.4` makes both
-    copies depend on the same `@tanstack/query-core` version, but the
-    `react-query` layers themselves differ by version, and this combination
-    has not been re-verified against the type-check/OOM failure mode described
-    above. If it reappears, re-align the pin with the version the consumers
-    resolve (or bump the consumers' lockfile resolution to match).
   - **This is a maintenance trap, not a permanent fix**: if AutoML/AutoRAG's
     own resolved patch version of `zod` or `@tanstack/react-query` ever drifts
     from `autox-core`'s pinned `devDependency` (e.g. an unrelated `npm update`
