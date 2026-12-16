@@ -83,7 +83,7 @@ describe('getTokenAuthenticationFromDeployment', () => {
       authTokenSecrets: [mockSecret('token-secret', 'My Token', 'uid-1')],
     });
     expect(getTokenAuthenticationFromDeployment(deployment)).toStrictEqual([
-      { uuid: 'uid-1', k8sName: 'token-secret', displayName: 'My Token', error: '' },
+      { uuid: '0', k8sName: 'token-secret', displayName: 'My Token', error: '' },
     ]);
   });
 
@@ -93,7 +93,7 @@ describe('getTokenAuthenticationFromDeployment', () => {
       authTokenSecrets: [mockSecret('token-secret', undefined, 'uid-1')],
     });
     expect(getTokenAuthenticationFromDeployment(deployment)).toStrictEqual([
-      { uuid: 'uid-1', k8sName: 'token-secret', displayName: 'token-secret', error: '' },
+      { uuid: '0', k8sName: 'token-secret', displayName: 'token-secret', error: '' },
     ]);
   });
 
@@ -106,12 +106,12 @@ describe('getTokenAuthenticationFromDeployment', () => {
     });
     expect(getTokenAuthenticationFromDeployment(deployment)).toStrictEqual([
       {
-        uuid: 'renamed-test-model-sa',
+        uuid: '0',
         displayName: 'renamed',
         error: '',
       },
       {
-        uuid: 'added-test-model-sa',
+        uuid: '1',
         displayName: 'added',
         error: '',
       },
@@ -123,7 +123,36 @@ describe('getTokenAuthenticationFromDeployment', () => {
       authTokenSecrets: [mockSecret('-test-model-sa', '')],
     });
     expect(getTokenAuthenticationFromDeployment(deployment)).toStrictEqual([
-      { uuid: '-test-model-sa', displayName: '', error: 'Required' },
+      { uuid: '0', displayName: '', error: 'Required' },
+    ]);
+  });
+
+  it('should give tokens whose secrets have the same resource name different uuids', () => {
+    const deployment = buildDeployment({
+      authTokenSecrets: [
+        mockSecret('my-token-test-model-sa', 'my-token'),
+        mockSecret('my-token-test-model-sa', 'my token'),
+        mockSecret('my-token-test-model-sa', 'my_token'),
+      ],
+    });
+    expect(getTokenAuthenticationFromDeployment(deployment)).toStrictEqual([
+      { uuid: '0', displayName: 'my-token', error: '' },
+      { uuid: '1', displayName: 'my token', error: '' },
+      { uuid: '2', displayName: 'my_token', error: '' },
+    ]);
+  });
+
+  it('should give tokens that share a saved secret different uuids', () => {
+    const deployment = buildDeployment({
+      resourceVersion: '123',
+      authTokenSecrets: [
+        mockSecret('kept-secret', 'Kept', 'uid-1'),
+        mockSecret('kept-secret', 'kept secret', 'uid-1'),
+      ],
+    });
+    expect(getTokenAuthenticationFromDeployment(deployment)).toStrictEqual([
+      { uuid: '0', k8sName: 'kept-secret', displayName: 'Kept', error: '' },
+      { uuid: '1', k8sName: 'kept-secret', displayName: 'kept secret', error: '' },
     ]);
   });
 
@@ -136,9 +165,9 @@ describe('getTokenAuthenticationFromDeployment', () => {
       ],
     });
     expect(getTokenAuthenticationFromDeployment(deployment)).toStrictEqual([
-      { uuid: 'uid-1', k8sName: 'kept-secret', displayName: 'Kept', error: '' },
+      { uuid: '0', k8sName: 'kept-secret', displayName: 'Kept', error: '' },
       {
-        uuid: 'added-test-model-sa',
+        uuid: '1',
         displayName: 'added',
         error: '',
       },

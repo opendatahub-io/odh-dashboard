@@ -138,9 +138,9 @@ describe('useExtractFormDataFromDeployment', () => {
       const renderResult = testHook(useExtractFormDataFromDeployment)(deployment);
 
       expect(renderResult.result.current.formData?.tokenAuthentication).toStrictEqual([
-        { uuid: 'uid-kept', k8sName: 'kept-test-model-sa', displayName: 'kept', error: '' },
+        { uuid: '0', k8sName: 'kept-test-model-sa', displayName: 'kept', error: '' },
         {
-          uuid: 'added-test-model-sa',
+          uuid: '1',
           displayName: 'added',
           error: '',
         },
@@ -158,9 +158,9 @@ describe('useExtractFormDataFromDeployment', () => {
       const renderResult = testHook(useExtractFormDataFromDeployment)(deployment);
 
       expect(renderResult.result.current.formData?.tokenAuthentication).toStrictEqual([
-        { uuid: 'uid-kept', k8sName: 'kept-test-model-sa', displayName: 'kept', error: '' },
+        { uuid: '0', k8sName: 'kept-test-model-sa', displayName: 'kept', error: '' },
         {
-          uuid: 'uid-removed',
+          uuid: '1',
           k8sName: 'removed-test-model-sa',
           displayName: 'removed',
           error: '',

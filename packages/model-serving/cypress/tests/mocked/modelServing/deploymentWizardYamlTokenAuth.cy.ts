@@ -385,9 +385,7 @@ describeOffline(SUITE, () => {
       });
     });
 
-    // bug: two display names that hyphenate to the same resource name are accepted, then fail or
-    // act as one row
-    it('🚨edits and removes two secrets with the same resource name together after a YAML edit', () => {
+    it('edits and removes two secrets with the same resource name separately after a YAML edit', () => {
       startCreate();
       modelServingWizard.findAddSecretButton().click();
       modelServingWizard.findSecretNameByIndex(1).clear().type('default name');
@@ -397,11 +395,11 @@ describeOffline(SUITE, () => {
       modelServingWizard.yaml.switchToForm();
       modelServingWizard.shouldHaveTokenSecrets(['default-name', 'default name']);
 
-      // Both rows are identified by the resource name they share
+      // The rows share a resource name, and are still two rows
       modelServingWizard.findSecretNameByIndex(1).clear().type('other');
-      modelServingWizard.shouldHaveTokenSecrets(['other', 'other']);
+      modelServingWizard.shouldHaveTokenSecrets(['default-name', 'other']);
       modelServingWizard.findRemoveSecretByIndex(0).click();
-      modelServingWizard.shouldHaveTokenAuthUnchecked();
+      modelServingWizard.shouldHaveTokenSecrets(['other']);
     });
 
     it('keeps an empty secret name empty and invalid after a YAML edit', () => {

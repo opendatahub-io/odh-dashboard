@@ -6,7 +6,12 @@ import {
   ModelServingCompatibleTypes,
   getResourceNameFromK8sResource,
 } from '@odh-dashboard/k8s-core';
-import type { Connection, ConnectionTypeConfigMapObj, ProjectKind } from '@odh-dashboard/k8s-core';
+import type {
+  Connection,
+  ConnectionTypeConfigMapObj,
+  ProjectKind,
+  SecretKind,
+} from '@odh-dashboard/k8s-core';
 import type { SecretOps } from '@odh-dashboard/plugin-core';
 import { type TokenAuthenticationFieldData } from './fields/TokenAuthenticationField';
 import { DeployExtension } from './deploying/useDeployMethod';
@@ -82,15 +87,16 @@ export const getTokenAuthenticationFromDeployment = (
     return undefined;
   }
 
-  return authTokenSecrets.map((secret) => {
+  return authTokenSecrets.map((secret, index) => {
     // A secret assembled from a row whose name was left empty has an empty display name: keep the
     // row empty and invalid instead of naming it after the resource
     const displayName =
       secret.metadata.annotations?.['openshift.io/display-name'] ??
       getResourceNameFromK8sResource(secret);
     return {
-      // A secret that isn't saved has no uid: its name is unique among the deployment's secrets
-      uuid: secret.metadata.uid ?? secret.metadata.name,
+      // Only tells the rows of this list apart. Not the secret's uid or name: rows whose display
+      // names get the same resource name (e.g. `my-token` and `my token`) share those
+      uuid: String(index),
       // Only a saved secret has a name to keep: one that isn't saved is named when it's assembled,
       // after the deployment name of that moment
       ...(isExistingResource(secret) ? { k8sName: getResourceNameFromK8sResource(secret) } : {}),
