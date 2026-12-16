@@ -79,6 +79,19 @@ func TestSlotsCannotBeChangedFromOutside(t *testing.T) {
 	assert.True(t, ok, "the tab icon still takes .ico")
 }
 
+func TestIsServedName(t *testing.T) {
+	for _, name := range []string{"logo-light.png", "logo-dark.png", "favicon.png", "favicon.ico"} {
+		assert.True(t, IsServedName(name), name)
+	}
+	for _, name := range []string{
+		"portal-favicon.png", "portal-favicon.ico", "portal-logo-light.png", "portal-logo-dark.png",
+		"logo-light.ico", "logo-dark.ico", "Favicon.ico", "favicon.ICO", "favicon", "logo-light",
+		"acme/favicon.ico", "branding.json", "",
+	} {
+		assert.False(t, IsServedName(name), name)
+	}
+}
+
 func TestSlotLookups(t *testing.T) {
 	t.Run("ICO is for the tab icons only", func(t *testing.T) {
 		_, ok := SlotForKey("logo-dark.ico")

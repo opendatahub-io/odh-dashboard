@@ -236,7 +236,9 @@ All branding routes are core-bff routes.
 - Catch-up read: a request for a `?v=` this pod has not read yet triggers one read, shared by all waiting
   requests, with a 1 s timeout and at least 1 s from the end of one such read to the start of the next. A
   request whose own context ends stops waiting. The catch-up deadline is not counted as a read failure.
-  When the read fails or is skipped, the pod answers with the file it serves and `no-store`, or 404 when
+  Only a name a brand file is served under (`logo-light`, `logo-dark` or `favicon` plus an extension its
+  slots accept) starts one; any other name, a storage key such as `portal-favicon.png` included, is
+  answered without a read. When the read fails or is skipped, the pod answers with the file it serves and `no-store`, or 404 when
   it has none, so old bytes are never cached under the new URL.
 
 ## Settings API

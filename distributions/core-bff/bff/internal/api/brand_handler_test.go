@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -201,11 +202,19 @@ func TestBrandFileRequestsThatDoNotRead(t *testing.T) {
 		"/branding/logo-light.png",
 		"/branding/whatever?v=1",
 		"/branding/favicon.svg?v=1",
+		"/branding/portal-favicon.png?v=1",
+		"/branding/portal-favicon.ico?v=1",
+		"/branding/portal-logo-light.png?v=1",
+		"/branding/portal-logo-dark.png?v=1",
+		"/branding/logo-light.ico?v=1",
 		"/branding/acme/favicon.ico?v=1",
 		"/branding/favicon.ico?v=" + app.brand.current().brand.Favicon.Hash,
 	} {
-		serveBrand(app, http.MethodGet, url)
+		rr := serveBrand(app, http.MethodGet, url)
 		assert.Equal(t, int32(0), src.versions.Load(), url)
+		if strings.HasPrefix(url, "/branding/portal-") {
+			assert.Equal(t, http.StatusNotFound, rr.Code, "a storage key is not served: %s", url)
+		}
 	}
 }
 

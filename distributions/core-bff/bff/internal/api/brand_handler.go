@@ -32,8 +32,9 @@ func (app *App) BrandFileHandler(w http.ResponseWriter, r *http.Request) {
 	asset := app.brand.current().brand.FindByName(name)
 	// A version this core-bff does not serve may be one another replica already serves: catch up
 	// (one bounded read at a time) before answering with what is served here. Only a name a brand
-	// file can have does so, so requests for other names cost the API server nothing.
-	if _, brandFile := branding.SlotForKey(name); brandFile && want != "" && (asset == nil || asset.Hash != want) {
+	// file is served under does so, so requests for other names, storage keys such as
+	// portal-favicon.png included, cost the API server nothing.
+	if want != "" && branding.IsServedName(name) && (asset == nil || asset.Hash != want) {
 		app.brand.catchUp(r.Context())
 		asset = app.brand.current().brand.FindByName(name)
 	}
