@@ -12,12 +12,15 @@ import { deleteOpenShiftProject, verifyOpenShiftProjectExists } from './oc_comma
 import type { AutoragConnectionOwnership } from './autoragTestFlows';
 import type { AutoragTestData } from '../types';
 
-const AUTORAG_PROJECT_DELETE_TIMEOUT_MS = 300000;
+const AUTORAG_PROJECT_DELETE_TIMEOUT_MS = 300_000;
+const AUTORAG_PROJECT_DELETE_POLL_INTERVAL_MS = 2_000;
+const AUTORAG_PROJECT_DELETE_MAX_ATTEMPTS =
+  Math.floor(AUTORAG_PROJECT_DELETE_TIMEOUT_MS / AUTORAG_PROJECT_DELETE_POLL_INTERVAL_MS) + 1;
 
 const waitForOpenShiftProjectDeleted = (
   projectName: string,
-  maxAttempts = 150,
-  pollIntervalMs = 2000,
+  maxAttempts = AUTORAG_PROJECT_DELETE_MAX_ATTEMPTS,
+  pollIntervalMs = AUTORAG_PROJECT_DELETE_POLL_INTERVAL_MS,
 ): Cypress.Chainable<void> => {
   const check = (attempt: number): Cypress.Chainable<void> =>
     verifyOpenShiftProjectExists(projectName).then((exists) => {
@@ -25,9 +28,14 @@ const waitForOpenShiftProjectDeleted = (
         return cy.wrap(undefined as void);
       }
       if (attempt >= maxAttempts) {
-        throw new Error(
-          `Project ${projectName} still exists after ${maxAttempts} deletion checks.`,
-        );
+        Cypress.log({
+          name: 'AutoRAG cleanup',
+          message:
+            `Project ${projectName} is still terminating after ` +
+            `${Math.round(((maxAttempts - 1) * pollIntervalMs) / 1000)} seconds; ` +
+            'continuing teardown.',
+        });
+        return cy.wrap(undefined as void);
       }
       cy.log(
         `Waiting for project ${projectName} to be fully deleted ` +
@@ -212,7 +220,8 @@ export const resetAutoragEnvironment = (
 
 /**
  * Clean up a complete environment. Project deletion is part of this chain so
- * the caller cannot finish while the namespace is still terminating.
+ * the caller observes the normal deletion path; a slow namespace is logged as a warning after the
+ * bounded poll rather than failing the suite.
  */
 export const destroyAutoragEnvironment = (
   environment: AutoragEnvironment,
@@ -242,8 +251,9 @@ export const destroyAutoragEnvironment = (
     )
     .then(() =>
       deleteOpenShiftProject(state.projectName, {
-        timeout: AUTORAG_PROJECT_DELETE_TIMEOUT_MS,
-        wait: true,
+        // The delete request is synchronous only up to acceptance; namespace finalizers may
+        // continue asynchronously, so the bounded poll below owns the wait and timeout policy.
+        wait: false,
         ignoreNotFound: true,
       }),
     )
