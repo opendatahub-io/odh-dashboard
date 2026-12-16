@@ -25,7 +25,6 @@ func (rhoaiDashboardLifecycle) availabilityTarget() dashboardAvailabilityTarget 
 
 func (l rhoaiDashboardLifecycle) Reconcile(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager, cfg OperatorConfig) (dashboardReconcileResult, error) {
 	r := l.reconciler
-	brandRetryAfter := r.reconcileBrandConfigMap(ctx)
 	observabilityConfigErr := r.resolveObservabilityConfiguration(ctx, dashboard, cm)
 	observabilityConfigResolved := observabilityConfigErr == nil
 	// MaaS Portal reconciliation below establishes its current condition.
@@ -49,7 +48,7 @@ func (l rhoaiDashboardLifecycle) Reconcile(ctx context.Context, dashboard *v1alp
 	}
 	r.setMaaSPortalModuleCondition(cm, dashboard, features.statuses)
 	portalRetryAfter, portalErr := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, features.statuses, observabilityConfigResolved)
-	outcome.Result, err = r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, minNonZeroDuration(portalRetryAfter, configRetryAfter, brandRetryAfter), l.availabilityTarget())
+	outcome.Result, err = r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, minNonZeroDuration(portalRetryAfter, configRetryAfter), l.availabilityTarget())
 	// Portal operation failures have their own condition and fixed retry. Keep
 	// controller-runtime's normal requeue cadence while withholding generation
 	// acknowledgement until the independent portal operand succeeds.
@@ -63,9 +62,11 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 	portalManaged := r.maasPortalManaged(dashboard)
 	// On self-managed RHOAI the portal reads the brand too, so a portal-only
 	// install keeps it.
-	var brandRetryAfter time.Duration
 	if portalManaged {
-		brandRetryAfter = r.reconcileBrandConfigMap(ctx)
+		if err := r.ensureBrandConfigMap(ctx); err != nil {
+			r.persistReconcileFailureStatus(ctx, dashboard, previousStatus, cm, "BrandConfigMapFailed", err)
+			return dashboardRemovalResult{}, fmt.Errorf("failed to ensure the brand ConfigMap for the MaaS Portal: %w", err)
+		}
 	}
 	// A managed MaaS Portal can retain observability resources after core
 	// dashboard removal. Resolve its configuration before deciding whether to
@@ -94,7 +95,7 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 		observabilityRetryAfter = r.reconcileObservability(ctx, dashboard, cm, openShiftObservabilityManifestInfo(r.ManifestsBasePath, r.Platform))
 	}
 	portalRetryAfter, portalErr := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, statuses, observabilityConfigResolved)
-	portalRetryAfter = minNonZeroDuration(portalRetryAfter, observabilityRetryAfter, brandRetryAfter)
+	portalRetryAfter = minNonZeroDuration(portalRetryAfter, observabilityRetryAfter)
 
 	preserveObservability := portalManaged && (!observabilityConfigResolved || (dashboard.Spec.Observability != nil && dashboard.Spec.Observability.Enabled))
 	teardown, err := r.teardownManagedResources(ctx, dashboard, statuses, preserveObservability, true)

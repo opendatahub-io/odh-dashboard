@@ -248,7 +248,30 @@ func TestIntegration_BrandConfigMapSurvivesRHOAIRemovalAndDeletion(t *testing.T)
 	assert.Equal(t, stored, getBrandConfigMap(t), "deleting the Dashboard resource must keep the brand unchanged")
 }
 
-func TestIntegration_BrandConfigMapCreateFailureRetries(t *testing.T) {
+// withFailingBrandCreate returns a copy of r whose client refuses to create the
+// brand ConfigMap and passes every other call through.
+func withFailingBrandCreate(t *testing.T, r *ctrlpkg.DashboardReconciler) *ctrlpkg.DashboardReconciler {
+	t.Helper()
+	watchClient, err := client.NewWithWatch(restCfg, client.Options{Scheme: k8sClient.Scheme()})
+	require.NoError(t, err)
+	failing := *r
+	failing.Client = interceptor.NewClient(watchClient, interceptor.Funcs{
+		Create: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, isConfigMap := obj.(*corev1.ConfigMap); isConfigMap && obj.GetName() == brandConfigMapName {
+				return errors.New("simulated brand ConfigMap create failure")
+			}
+			return delegate.Create(ctx, obj, opts...)
+		},
+	})
+	return &failing
+}
+
+func reconcileErr(r *ctrlpkg.DashboardReconciler) error {
+	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: v1alpha1.DashboardInstanceName}})
+	return err
+}
+
+func TestIntegration_BrandConfigMapCreateFailureFailsTheReconcile(t *testing.T) {
 	ctx := context.Background()
 	manifests := createIntegrationManifests(t, nil)
 	r := newManifestReconciler(manifests)
@@ -265,34 +288,69 @@ func TestIntegration_BrandConfigMapCreateFailureRetries(t *testing.T) {
 	reconcile(t, r)
 	reconcile(t, r)
 	establishDashboardAvailability(t, r, odhDashboardName)
-	require.Zero(t, reconcile(t, r).RequeueAfter, "a settled dashboard has no other retry that could hide the brand retry")
+	reconcile(t, r)
 
+	// A spec change gives the failing pass a generation it must not acknowledge.
 	deleteBrandConfigMap(t)
-	watchClient, err := client.NewWithWatch(restCfg, client.Options{Scheme: k8sClient.Scheme()})
-	require.NoError(t, err)
-	failing := *r
-	failing.Client = interceptor.NewClient(watchClient, interceptor.Funcs{
-		Create: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
-			if _, isConfigMap := obj.(*corev1.ConfigMap); isConfigMap && obj.GetName() == brandConfigMapName {
-				return errors.New("simulated brand ConfigMap create failure")
-			}
-			return delegate.Create(ctx, obj, opts...)
-		},
-	})
-
-	result := reconcile(t, &failing)
-	assert.Equal(t, ctrlpkg.BrandConfigMapRetryInterval, result.RequeueAfter)
-	assert.Nil(t, getBrandConfigMap(t))
 	updated := getDashboard(t)
-	assert.Equal(t, metav1.ConditionTrue, conditionStatus(updated, string(common.ConditionTypeProvisioningSucceeded)),
-		"a brand failure must not fail provisioning")
-	assert.Equal(t, metav1.ConditionTrue, conditionStatus(updated, string(common.ConditionTypeReady)))
-	assert.Equal(t, updated.Generation, updated.Status.ObservedGeneration)
-	assert.NotNil(t, getConfigMap(t, "dashboard-core-config"), "the rest of the reconcile still applies the core manifests")
+	updated.Spec.Gateway = &v1alpha1.GatewaySpec{Domain: "changed.example.com"}
+	require.NoError(t, k8sClient.Update(ctx, updated))
 
-	// The retry creates it once the failure clears.
-	assert.Zero(t, reconcile(t, r).RequeueAfter)
+	err := reconcileErr(withFailingBrandCreate(t, r))
+	require.ErrorContains(t, err, "failed to ensure the brand ConfigMap: creating brand ConfigMap "+brandConfigMapKey.String()+": simulated brand ConfigMap create failure")
+	failed := getDashboard(t)
+	assert.Equal(t, metav1.ConditionFalse, conditionStatus(failed, string(common.ConditionTypeProvisioningSucceeded)))
+	assert.Equal(t, "BrandConfigMapFailed", conditionReason(failed, string(common.ConditionTypeProvisioningSucceeded)))
+	assert.Less(t, failed.Status.ObservedGeneration, failed.Generation, "a failed reconcile must not acknowledge the generation")
+	assert.Nil(t, getBrandConfigMap(t))
+
+	// The next reconcile with a working client creates the brand and the Dashboard recovers.
+	reconcile(t, r)
 	assertEmptyBrandConfigMap(t, getBrandConfigMap(t))
+	recovered := getDashboard(t)
+	assert.Equal(t, metav1.ConditionTrue, conditionStatus(recovered, string(common.ConditionTypeProvisioningSucceeded)))
+	assert.Equal(t, recovered.Generation, recovered.Status.ObservedGeneration)
+}
+
+// TestIntegration_BrandConfigMapCreateFailureOnPortalOnlyRemove covers self-managed
+// RHOAI with the dashboard Removed and the MaaS Portal Managed: the core phase does
+// not run, so the Remove path ensures the brand itself.
+func TestIntegration_BrandConfigMapCreateFailureOnPortalOnlyRemove(t *testing.T) {
+	deleteBrandConfigMap(t)
+	base := createIntegrationManifests(t, []string{"maas", "gen-ai"})
+	writeMaaSPortalManifest(t, base)
+	r := newManifestReconciler(base)
+	r.Platform = cluster.SelfManagedRhoai
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		ManagementSpec: common.ManagementSpec{ManagementState: "Removed"},
+		Gateway:        &v1alpha1.GatewaySpec{Domain: "test.example.com"},
+		Modules:        disableAllModulesExcept("maas", "genAi"),
+		MaaSPortal:     &v1alpha1.MaaSPortalSpec{ManagementState: "Managed"},
+		Observability:  &v1alpha1.ObservabilitySpec{Enabled: false},
+	})
+	require.NoError(t, k8sClient.Create(context.Background(), dashboard))
+	t.Cleanup(func() {
+		deleteDashboard(t)
+		cleanupMaaSPortalResources(t, r)
+		cleanupModuleResources(t)
+	})
+	failing := withFailingBrandCreate(t, r)
+	reconcile(t, failing) // finalizer
+
+	err := reconcileErr(failing)
+	require.ErrorContains(t, err, "failed to ensure the brand ConfigMap for the MaaS Portal: creating brand ConfigMap "+brandConfigMapKey.String()+": simulated brand ConfigMap create failure")
+	failed := getDashboard(t)
+	assert.Equal(t, metav1.ConditionFalse, conditionStatus(failed, string(common.ConditionTypeProvisioningSucceeded)))
+	assert.Equal(t, "BrandConfigMapFailed", conditionReason(failed, string(common.ConditionTypeProvisioningSucceeded)))
+	assert.Less(t, failed.Status.ObservedGeneration, failed.Generation, "a failed removal must not acknowledge the generation")
+	assert.Nil(t, getBrandConfigMap(t))
+
+	// With a working client the removal completes and the brand is created empty.
+	reconcile(t, r)
+	assertEmptyBrandConfigMap(t, getBrandConfigMap(t))
+	recovered := getDashboard(t)
+	assert.Equal(t, "Removed", conditionReason(recovered, string(common.ConditionTypeProvisioningSucceeded)))
+	assert.Equal(t, recovered.Generation, recovered.Status.ObservedGeneration)
 }
 
 func TestIntegration_MaaSPortalBrandAccess(t *testing.T) {

@@ -24,7 +24,6 @@ func (odhDashboardLifecycle) availabilityTarget() dashboardAvailabilityTarget {
 
 func (l odhDashboardLifecycle) Reconcile(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager, cfg OperatorConfig) (dashboardReconcileResult, error) {
 	r := l.reconciler
-	brandRetryAfter := r.reconcileBrandConfigMap(ctx)
 	observabilityConfigErr := r.resolveObservabilityConfiguration(ctx, dashboard, cm)
 	observabilityConfigResolved := observabilityConfigErr == nil
 	l.reportUnsupportedMaaSPortalRequest(dashboard, cm)
@@ -40,7 +39,7 @@ func (l odhDashboardLifecycle) Reconcile(ctx context.Context, dashboard *v1alpha
 	if err != nil {
 		return outcome, errors.Join(err, uploadConfigErr)
 	}
-	outcome.Result, err = r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, brandRetryAfter, l.availabilityTarget())
+	outcome.Result, err = r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, 0, l.availabilityTarget())
 	outcome.CanAcknowledgeGeneration = err == nil
 	return outcome, err
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -54,7 +53,7 @@ func storedBrand() *corev1.ConfigMap {
 func TestEnsureBrandConfigMap_CreatesEmptyWhenMissing(t *testing.T) {
 	r, cli := newBrandTestReconciler(t)
 
-	assert.Zero(t, r.reconcileBrandConfigMap(context.Background()))
+	require.NoError(t, r.ensureBrandConfigMap(context.Background()))
 
 	created := &corev1.ConfigMap{}
 	require.NoError(t, cli.Get(context.Background(), brandTestKey, created))
@@ -75,7 +74,7 @@ func TestEnsureBrandConfigMap_NeverChangesAnExistingBrand(t *testing.T) {
 	// remembers nothing from prior cycles, still reconciling the unchanged brand CM.
 	for range 3 {
 		r := &DashboardReconciler{Client: cli, APIReader: cli, ApplicationsNamespace: brandTestNamespace}
-		assert.Zero(t, r.reconcileBrandConfigMap(context.Background()))
+		require.NoError(t, r.ensureBrandConfigMap(context.Background()))
 	}
 
 	after := &corev1.ConfigMap{}
@@ -114,18 +113,19 @@ func TestEnsureBrandConfigMap_AlreadyExistsCountsAsSuccess(t *testing.T) {
 	assert.Equal(t, storedBrand().Data, stored.Data)
 }
 
-func TestReconcileBrandConfigMap_FailureRetriesAfterAMinute(t *testing.T) {
+func TestEnsureBrandConfigMap_ReturnsTheWrappedError(t *testing.T) {
 	forbidden := k8serrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, brandConfigMapName, errors.New("denied"))
 	for _, tt := range []struct {
 		name  string
+		want  string
 		funcs interceptor.Funcs
 	}{
-		{name: "read fails", funcs: interceptor.Funcs{
+		{name: "read fails", want: "getting brand ConfigMap brand-test/dashboard-brand-default: ", funcs: interceptor.Funcs{
 			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
 				return forbidden
 			},
 		}},
-		{name: "create fails", funcs: interceptor.Funcs{
+		{name: "create fails", want: "creating brand ConfigMap brand-test/dashboard-brand-default: ", funcs: interceptor.Funcs{
 			Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error {
 				return forbidden
 			},
@@ -136,9 +136,9 @@ func TestReconcileBrandConfigMap_FailureRetriesAfterAMinute(t *testing.T) {
 			failing := interceptor.NewClient(cli, tt.funcs)
 			r.Client, r.APIReader = failing, failing
 
-			require.ErrorIs(t, r.ensureBrandConfigMap(context.Background()), forbidden)
-			assert.Equal(t, brandConfigMapRetryInterval, r.reconcileBrandConfigMap(context.Background()))
-			assert.Equal(t, time.Minute, brandConfigMapRetryInterval)
+			err := r.ensureBrandConfigMap(context.Background())
+			require.ErrorIs(t, err, forbidden)
+			assert.Equal(t, tt.want+forbidden.Error(), err.Error())
 		})
 	}
 }

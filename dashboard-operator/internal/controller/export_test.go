@@ -68,8 +68,6 @@ const ObservabilityRetryInterval = observabilityRetryInterval
 
 const MaaSPortalRetryInterval = maasPortalRetryInterval
 
-const BrandConfigMapRetryInterval = brandConfigMapRetryInterval
-
 const BrandConfigMapName = brandConfigMapName
 
 var DashboardSAName = dashboardSAName

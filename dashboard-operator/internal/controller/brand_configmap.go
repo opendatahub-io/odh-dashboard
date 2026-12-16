@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"fmt"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
@@ -15,7 +14,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
-	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
@@ -33,8 +31,6 @@ const (
 	// maasPortalBrandRBACName is the name of the portal Role and RoleBinding that
 	// grant get on the brand ConfigMap (from manifests/distributions/maas-portal).
 	maasPortalBrandRBACName = "maas-portal-dashboard-brand"
-
-	brandConfigMapRetryInterval = time.Minute
 )
 
 // ensureBrandConfigMap provisions an empty brand ConfigMap when the cluster has none.
@@ -59,17 +55,6 @@ func (r *DashboardReconciler) ensureBrandConfigMap(ctx context.Context) error {
 		return fmt.Errorf("creating brand ConfigMap %s: %w", key, err)
 	}
 	return nil
-}
-
-// reconcileBrandConfigMap moves the brand ConfigMap toward the desired shape without
-// blocking the remainder of reconcile. Failures are logged and picked up on retry.
-func (r *DashboardReconciler) reconcileBrandConfigMap(ctx context.Context) time.Duration {
-	if err := r.ensureBrandConfigMap(ctx); err != nil {
-		log.FromContext(ctx).Error(err, "Failed to ensure the default brand ConfigMap",
-			"namespace", r.ApplicationsNamespace, "name", brandConfigMapName)
-		return brandConfigMapRetryInterval
-	}
-	return 0
 }
 
 // addBrandConfigMapWatch queues Dashboard reconcile after the brand ConfigMap
