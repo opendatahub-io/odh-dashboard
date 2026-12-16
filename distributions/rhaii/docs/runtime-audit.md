@@ -62,6 +62,8 @@ Counts represent bundler module instances, including loader variants and separat
 
 This check establishes the frontend bundle boundary. It does not identify every OpenShift-specific API assumption in otherwise allowed packages, inspect the Go BFF or container image, or prove that a cluster lifecycle succeeds on AKS.
 
+The [frontend host service inventory](host-service-inventory.md) records which APIs the RHAII shell and serving consumers use and how optional services fail or stay disabled.
+
 Before declaring runtime independence complete:
 
 1. Remove the remaining forbidden module paths in both builds and obtain a passing strict production audit.

@@ -937,6 +937,103 @@ paths:
           $ref: '#/components/responses/K8sTimeout'
 
   # =============================================================================
+  # BRANDING ENDPOINTS
+  # =============================================================================
+
+  /api/v1/branding/config:
+    summary: The brand this core-bff serves
+    description: >-
+      The route exists only when core-bff runs with --branding-ui (dashboard or portal), which
+      also picks the fields returned; without the flag it answers 404. The request names no
+      brand: core-bff decides which brand to serve. The dashboard and portal pages do not call
+      it; it shows people and tests which brand version this core-bff serves and the state of
+      its last read.
+    get:
+      tags:
+        - Branding
+      operationId: getBrandConfig
+      summary: Get the brand this core-bff serves
+      description: >-
+        Any signed-in user may call it. It takes no parameter; a query string is ignored. The
+        response is never cached (no-store, no ETag). page is omitted when this core-bff serves
+        the default look.
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandConfigResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /branding/{file}:
+    summary: A file of the brand this core-bff serves
+    description: >-
+      Public: core-bff does no token check on this path. It always exists; without
+      --branding-ui every request is 404, whatever the method. The browser reaches it at
+      /branding/<file> on the dashboard and /maas-portal/branding/<file> on the portal.
+    get:
+      tags:
+        - Branding
+      operationId: getBrandFile
+      summary: Get a brand file
+      description: >-
+        The file is cached as immutable only when v equals the hash of the file served;
+        otherwise the response is no-store. For a name a brand file can have, a v this core-bff
+        does not serve starts one shared read of at most 1 s before it answers.
+      security: []
+      parameters:
+        - name: file
+          in: path
+          required: true
+          description: The file name, logo-light, logo-dark or favicon plus the stored extension.
+          schema:
+            type: string
+            example: logo-light.png
+        - name: v
+          in: query
+          required: false
+          description: The first 16 hex characters of the file's SHA-256, as written in the page.
+          schema:
+            type: string
+            example: 3a6eb0790f39ac87
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandFileResponse'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+    head:
+      tags:
+        - Branding
+      operationId: headBrandFile
+      summary: Get the headers of a brand file
+      description: The same headers as GET, without a body.
+      security: []
+      parameters:
+        - name: file
+          in: path
+          required: true
+          description: The file name, logo-light, logo-dark or favicon plus the stored extension.
+          schema:
+            type: string
+            example: logo-light.png
+        - name: v
+          in: query
+          required: false
+          description: The first 16 hex characters of the file's SHA-256, as written in the page.
+          schema:
+            type: string
+            example: 3a6eb0790f39ac87
+      responses:
+        '200':
+          description: The headers of the brand file, without a body.
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+
+  # =============================================================================
   # CONNECTION TYPE ENDPOINTS
   # =============================================================================
 
@@ -1292,38 +1389,6 @@ paths:
           $ref: '#/components/responses/K8sUnavailable'
         '504':
           $ref: '#/components/responses/K8sTimeout'
-
-  /api/nim-serving/{nimResource}:
-    get:
-      tags:
-        - NIM Serving
-      operationId: getNIMServingResource
-      summary: Get a NIM-related K8s resource by cross-resource lookup (OpenShift-only)
-      security: []
-      description: >-
-        OpenShift-only. Returns 404 on non-OpenShift platforms.
-        Fetches the NIM Account CR, resolves the resource name from it using the
-        nimResource parameter, then fetches and returns the Secret or ConfigMap.
-        This is a public route -- no authentication required.
-      parameters:
-        - name: nimResource
-          in: path
-          required: true
-          schema:
-            type: string
-            enum: [apiKeySecret, nimPullSecret, nimConfig]
-          description: The NIM resource type to look up
-      responses:
-        '200':
-          description: Resolved NIM resource
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NIMServingResourceResponse'
-        '404':
-          $ref: '#/components/responses/BFFNotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
 
   /api/service/model-serving/api/v1/gateways:
     get:
@@ -1684,110 +1749,6 @@ paths:
           $ref: '#/components/responses/K8sTimeout'
 
   # =============================================================================
-  # NIM INTEGRATION ENDPOINTS (OpenShift-only)
-  # =============================================================================
-
-  /api/integrations/nim:
-    get:
-      tags:
-        - NIM Integration
-      operationId: getNIMIntegrationStatus
-      summary: Get NIM integration status (OpenShift-only)
-      security: []
-      description: >-
-        OpenShift-only. Returns 404 on non-OpenShift platforms.
-        Returns the NIM integration status derived from the Account CR conditions.
-        Reports installation state, enablement, API key validation, and errors.
-        This is a public route -- no authentication required.
-      responses:
-        '200':
-          description: NIM integration status
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NIMIntegrationStatus'
-        '404':
-          $ref: '#/components/responses/BFFNotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    post:
-      tags:
-        - NIM Integration
-      operationId: createNIMIntegration
-      summary: Create or enable NIM integration (admin, OpenShift-only)
-      description: >-
-        OpenShift-only. Returns 404 on non-OpenShift platforms.
-        Creates or updates the NIM access secret and ensures the Account CR exists.
-        Returns the updated integration status.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties:
-                type: string
-              description: Key-value pairs for the NIM access secret stringData
-              example:
-                api_key: 'nvapi-xxxx'
-      responses:
-        '200':
-          description: Updated NIM integration status
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NIMIntegrationStatus'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/BFFForbidden'
-        '404':
-          $ref: '#/components/responses/BFFNotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-        '502':
-          $ref: '#/components/responses/BadGateway'
-        '503':
-          $ref: '#/components/responses/K8sUnavailable'
-        '504':
-          $ref: '#/components/responses/K8sTimeout'
-    delete:
-      tags:
-        - NIM Integration
-      operationId: deleteNIMIntegration
-      summary: Delete NIM integration (admin, OpenShift-only)
-      description: >-
-        OpenShift-only. Returns 404 on non-OpenShift platforms.
-        Deletes the NIM Account CR.
-      responses:
-        '200':
-          description: Deletion result
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NIMDeleteResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/BFFForbidden'
-        '404':
-          $ref: '#/components/responses/BFFNotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-        '502':
-          $ref: '#/components/responses/BadGateway'
-        '503':
-          $ref: '#/components/responses/K8sUnavailable'
-        '504':
-          $ref: '#/components/responses/K8sTimeout'
-
-  # =============================================================================
   # NON-HTTP SURFACES
   # =============================================================================
 
@@ -1939,6 +1900,66 @@ components:
         Endpoints marked with security: [] do not require authentication.
 
   schemas:
+    BrandingStatus:
+      type: object
+      description: >-
+        Whether this core-bff serves the stored brand, from its own reads of the ConfigMap.
+        None: no brand is stored, so the UI shows its default look. Live: this core-bff serves
+        the stored version. Loading: it has not read the stored version yet, or its last read
+        failed. Invalid: it refused the stored version (message says why) and keeps the brand
+        it served before, or the default look when it served none.
+      required: [state, message]
+      properties:
+        state:
+          type: string
+          enum: [None, Live, Loading, Invalid]
+          example: Live
+        message:
+          type: string
+          description: Why the stored brand was refused when state is Invalid; otherwise empty.
+          example: ''
+
+    BrandConfig:
+      type: object
+      description: The brand this core-bff serves now, as GET /api/v1/branding/config returns it.
+      required: [version, status]
+      properties:
+        version:
+          type: string
+          description: >-
+            resourceVersion of the ConfigMap the served brand came from. For an empty ConfigMap
+            it is that ConfigMap's resourceVersion. It is empty when the ConfigMap is missing, when
+            no read has worked yet, and when every stored version this core-bff read was refused.
+          example: '123456'
+        status:
+          $ref: '#/components/schemas/BrandingStatus'
+        page:
+          $ref: '#/components/schemas/BrandPage'
+
+    BrandPage:
+      type: object
+      description: >-
+        The brand values for this UI's page. File URLs name the file, not the brand, and carry
+        the first 16 hex characters of the file's SHA-256 as ?v=.
+      required: [appName]
+      properties:
+        appName:
+          type: string
+          example: Acme AI Cloud
+        aboutText:
+          type: string
+          description: Plain text for the About dialog; only the dashboard has one.
+          example: Acme AI Cloud is the AI platform for Acme.
+        logoLight:
+          type: string
+          example: /branding/logo-light.png?v=3a6eb0790f39ac87
+        logoDark:
+          type: string
+          example: /branding/logo-dark.png?v=9c1185a5c5e9fc54
+        favicon:
+          type: string
+          example: /branding/favicon.png?v=2c26b46b68ffc68f
+
     HealthCheckResponse:
       type: object
       required:
@@ -2283,69 +2304,6 @@ components:
         error:
           type: string
 
-    NIMServingResourceResponse:
-      type: object
-      required:
-        - body
-      properties:
-        body:
-          type: object
-          additionalProperties: true
-          description: >-
-            Full Kubernetes Secret or ConfigMap resource resolved from the NIM
-            Account CR. The shape follows the standard K8s resource structure
-            (apiVersion, kind, metadata, data/stringData). Consumers typically
-            read metadata.name and the data map. This matches the legacy backend
-            response contract.
-          properties:
-            apiVersion:
-              type: string
-              example: 'v1'
-            kind:
-              type: string
-              example: 'Secret'
-            metadata:
-              type: object
-              properties:
-                name:
-                  type: string
-                namespace:
-                  type: string
-            data:
-              type: object
-              additionalProperties:
-                type: string
-
-    NIMIntegrationStatus:
-      type: object
-      required:
-        - isInstalled
-        - isEnabled
-        - variablesValidationStatus
-        - variablesValidationTimestamp
-        - canInstall
-        - error
-      properties:
-        isInstalled:
-          type: boolean
-          example: true
-        isEnabled:
-          type: boolean
-          example: true
-        variablesValidationStatus:
-          type: string
-          example: 'True'
-          description: APIKeyValidation condition status (True, False, Unknown)
-        variablesValidationTimestamp:
-          type: string
-          example: '2024-01-01T00:00:00Z'
-        canInstall:
-          type: boolean
-          example: false
-        error:
-          type: string
-          example: ''
-
     GatewayOption:
       type: object
       additionalProperties: false
@@ -2393,17 +2351,6 @@ components:
         applied:
           type: boolean
           description: Whether the mutation was applied
-
-    NIMDeleteResponse:
-      type: object
-      required:
-        - success
-        - error
-      properties:
-        success:
-          type: boolean
-        error:
-          type: string
 
     PrometheusQueryRequest:
       type: object
@@ -2517,6 +2464,61 @@ components:
         example: 'Authorization, X-Forwarded-Access-Token, Cookie'
 
   responses:
+    BrandConfigResponse:
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        Cache-Control:
+          description: Always no-store.
+          schema:
+            type: string
+            example: no-cache, no-store, private, max-age=0, must-revalidate
+      description: The brand this core-bff serves and the state of its last read.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BrandConfig'
+          example:
+            version: '123456'
+            status:
+              state: Live
+              message: ''
+            page:
+              appName: Acme AI Cloud
+              aboutText: Acme AI Cloud is the AI platform for Acme.
+              logoLight: /branding/logo-light.png?v=3a6eb0790f39ac87
+              logoDark: /branding/logo-light.png?v=3a6eb0790f39ac87
+              favicon: /branding/favicon.png?v=2c26b46b68ffc68f
+
+    BrandFileResponse:
+      headers:
+        Cache-Control:
+          description: public, max-age=31536000, immutable when v equals the file's hash; otherwise no-store.
+          schema:
+            type: string
+        Content-Security-Policy:
+          schema:
+            type: string
+            example: "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        Cross-Origin-Resource-Policy:
+          schema:
+            type: string
+            example: same-origin
+        X-Content-Type-Options:
+          schema:
+            type: string
+            example: nosniff
+      description: The bytes of the brand file.
+      content:
+        image/png:
+          schema:
+            type: string
+            format: binary
+        image/x-icon:
+          schema:
+            type: string
+            format: binary
+
     HealthCheckResponse:
       headers:
         X-Request-ID:

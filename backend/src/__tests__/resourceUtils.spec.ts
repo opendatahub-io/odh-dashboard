@@ -4,8 +4,11 @@ import {
   clusterExtensionToSubscriptionStatus,
   getCSVForApp,
   selectOperatorSubscriptionStatus,
+  fetchApplications,
+  initializeWatchedResources,
 } from '../utils/resourceUtils';
 import * as resourceUtils from '../utils/resourceUtils';
+import { ResourceWatcher } from '../utils/resourceWatcher';
 import {
   OdhPlatformType,
   DataScienceClusterKindStatus,
@@ -297,5 +300,185 @@ describe('resourceUtils', () => {
         'Tried to use AIHub before ResourceWatcher could successfully fetch it',
       );
     });
+  });
+
+  /**
+   * @kubernetes/client-node 0.22 inserted `allowWatchBookmarks` between `pretty` and `_continue`
+   * in the list signatures. These cases pin the continue token and page limit to their positional
+   * slots so a future signature shift cannot silently send them as the wrong parameter.
+   *
+   * listNamespacedCustomObject(group, version, namespace, plural, pretty, allowWatchBookmarks,
+   *   _continue, fieldSelector, labelSelector, limit, ...)
+   * listClusterCustomObject(group, version, plural, pretty, allowWatchBookmarks,
+   *   _continue, fieldSelector, labelSelector, limit, ...)
+   */
+  describe('list pagination arguments', () => {
+    const listNamespacedCustomObject = jest.fn();
+    const listClusterCustomObject = jest.fn();
+    const mockFastify = {
+      kube: {
+        namespace: 'opendatahub',
+        customObjectsApi: { listNamespacedCustomObject, listClusterCustomObject },
+        coreV1Api: { readNamespacedConfigMap: jest.fn().mockResolvedValue({ body: { data: {} } }) },
+      },
+      log: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() },
+    } as unknown as KubeFastifyInstance;
+
+    const subscription = (name: string) => ({
+      spec: { channel: 'stable' },
+      status: { installedCSV: name },
+    });
+    const clusterExtension = (name: string) => ({
+      metadata: { name },
+      spec: { namespace: 'ns', source: { catalog: { packageName: name } } },
+      status: { install: { bundle: { name } } },
+    });
+
+    /** The fetchers are private; capture them as ResourceWatcher getters without timers. */
+    const getWatcherGetter = <T>(name: string) => {
+      const getters: ((fastify: KubeFastifyInstance) => Promise<T[]>)[] = [];
+      const watcherSpy = jest
+        .spyOn(ResourceWatcher.prototype, 'startWatching')
+        .mockImplementation(function captureGetter(this: { getter: never }) {
+          getters.push(this.getter);
+        });
+      try {
+        initializeWatchedResources(mockFastify);
+      } finally {
+        watcherSpy.mockRestore();
+      }
+      const getter = getters.find((g) => g.name === name);
+      if (!getter) {
+        throw new Error(`${name} getter was not registered`);
+      }
+      return getter;
+    };
+    const getFetchSubscriptions = () =>
+      getWatcherGetter<SubscriptionStatusData>('fetchSubscriptions');
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+    });
+
+    it('should pass the continue token and limit in their slots across two pages', async () => {
+      listNamespacedCustomObject
+        .mockResolvedValueOnce({
+          body: {
+            items: [subscription('op-a.v1')],
+            metadata: { continue: 'v0-page-2', remainingItemCount: 1 },
+          },
+        })
+        .mockResolvedValueOnce({
+          body: { items: [subscription('op-b.v1')], metadata: {} },
+        });
+      listClusterCustomObject
+        .mockResolvedValueOnce({
+          body: {
+            items: [clusterExtension('op-c.v1')],
+            metadata: { continue: 'v1-page-2', remainingItemCount: 1 },
+          },
+        })
+        .mockResolvedValueOnce({
+          body: { items: [clusterExtension('op-d.v1')], metadata: {} },
+        });
+
+      const result = await getFetchSubscriptions()(mockFastify);
+
+      expect(result.map((s) => s.installedCSV)).toEqual([
+        'op-a.v1',
+        'op-b.v1',
+        'op-c.v1',
+        'op-d.v1',
+      ]);
+
+      const namespacedArgs = (token: string | undefined) => [
+        'operators.coreos.com',
+        'v1alpha1',
+        '',
+        'subscriptions',
+        undefined, // pretty
+        undefined, // allowWatchBookmarks
+        token, // _continue
+        undefined, // fieldSelector
+        undefined, // labelSelector
+        250, // limit
+      ];
+      expect(listNamespacedCustomObject).toHaveBeenCalledTimes(2);
+      expect(listNamespacedCustomObject).toHaveBeenNthCalledWith(1, ...namespacedArgs(undefined));
+      expect(listNamespacedCustomObject).toHaveBeenNthCalledWith(2, ...namespacedArgs('v0-page-2'));
+
+      const clusterArgs = (token: string | undefined) => [
+        'olm.operatorframework.io',
+        'v1',
+        'clusterextensions',
+        undefined, // pretty
+        undefined, // allowWatchBookmarks
+        token, // _continue
+        undefined, // fieldSelector
+        undefined, // labelSelector
+        250, // limit
+      ];
+      expect(listClusterCustomObject).toHaveBeenCalledTimes(2);
+      expect(listClusterCustomObject).toHaveBeenNthCalledWith(1, ...clusterArgs(undefined));
+      expect(listClusterCustomObject).toHaveBeenNthCalledWith(2, ...clusterArgs('v1-page-2'));
+    });
+
+    /**
+     * These fetchers read the next-page token from `metadata._continue`; the mocked pages mirror
+     * that so the second request carries the token from the first.
+     */
+    it.each([
+      {
+        kind: 'OdhApplications',
+        group: 'dashboard.opendatahub.io',
+        plural: 'odhapplications',
+        fetch: () => fetchApplications(mockFastify),
+      },
+      {
+        kind: 'OdhQuickStarts',
+        group: 'console.openshift.io',
+        plural: 'odhquickstarts',
+        fetch: () => getWatcherGetter('fetchQuickStarts')(mockFastify),
+      },
+      {
+        kind: 'OdhDocuments',
+        group: 'dashboard.opendatahub.io',
+        plural: 'odhdocuments',
+        fetch: () => getWatcherGetter('fetchDocs')(mockFastify),
+      },
+    ])(
+      'should pass the continue token and limit in their slots across two pages when listing $kind',
+      async ({ group, plural, fetch }) => {
+        const nextToken = `${plural}-page-2`;
+        // Only the first request for this plural returns a next page, so a misplaced token fails
+        // the argument assertion below instead of looping forever.
+        let pagesServed = 0;
+        listNamespacedCustomObject.mockImplementation((...args: unknown[]) => {
+          const isFirstPage = args[3] === plural && pagesServed++ === 0;
+          return Promise.resolve({
+            body: isFirstPage
+              ? { items: [], metadata: { _continue: nextToken, remainingItemCount: 1 } }
+              : { items: [], metadata: {} },
+          });
+        });
+
+        await expect(fetch()).resolves.toEqual([]);
+
+        const pageArgs = (token: string | undefined) => [
+          group,
+          'v1',
+          'opendatahub',
+          plural,
+          undefined, // pretty
+          undefined, // allowWatchBookmarks
+          token, // _continue
+          undefined, // fieldSelector
+          undefined, // labelSelector
+          250, // limit
+        ];
+        const calls = listNamespacedCustomObject.mock.calls.filter((call) => call[3] === plural);
+        expect(calls).toEqual([pageArgs(undefined), pageArgs(nextToken)]);
+      },
+    );
   });
 });

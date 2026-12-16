@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/config"
@@ -27,11 +28,15 @@ const (
 	consoleConfigKey        = "console-config.yaml"
 	defaultClusterBranding  = "okd"
 	clusterInfoQueryTimeout = 10 * time.Second
+	brandingRetryDelay      = 30 * time.Second
+	brandingRetryMaxDelay   = 5 * time.Minute
 )
 
 type clusterInfo struct {
 	clusterID       string
 	clusterBranding string
+	liveBranding    *atomic.Pointer[string]
+	brandingClient  kubernetes.Interface
 	serverURL       string
 	currentContext  string
 	// openShiftConfirmed is true when the ClusterVersion singleton was read
@@ -41,9 +46,18 @@ type clusterInfo struct {
 }
 
 func (ci clusterInfo) GetClusterID() string       { return ci.clusterID }
-func (ci clusterInfo) GetClusterBranding() string { return ci.clusterBranding }
+func (ci clusterInfo) GetClusterBranding() string { return ci.currentBranding() }
 func (ci clusterInfo) GetServerURL() string       { return ci.serverURL }
 func (ci clusterInfo) GetCurrentContext() string  { return ci.currentContext }
+
+func (ci clusterInfo) currentBranding() string {
+	if ci.liveBranding != nil {
+		if branding := ci.liveBranding.Load(); branding != nil {
+			return *branding
+		}
+	}
+	return ci.clusterBranding
+}
 
 func queryClusterInfo(client kubernetes.Interface, dynClient dynamic.Interface, logger *slog.Logger) (clusterInfo, error) {
 	info := clusterInfo{clusterBranding: defaultClusterBranding}
@@ -57,7 +71,11 @@ func queryClusterInfo(client kubernetes.Interface, dynClient dynamic.Interface, 
 	}
 	info.clusterID = probe.clusterID
 	info.openShiftConfirmed = probe.outcome == clusterVersionFound
-	info.clusterBranding = queryClusterBranding(client, logger)
+	branding, err := readClusterBranding(context.Background(), client, logger)
+	info.clusterBranding = branding
+	if err != nil {
+		info.brandingClient = client
+	}
 	return info, nil
 }
 
@@ -138,35 +156,73 @@ type consoleConfig struct {
 	} `yaml:"customization"`
 }
 
-func queryClusterBranding(client kubernetes.Interface, logger *slog.Logger) string {
+func readClusterBranding(parent context.Context, client kubernetes.Interface, logger *slog.Logger) (string, error) {
 	if client == nil {
-		return defaultClusterBranding
+		return defaultClusterBranding, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), clusterInfoQueryTimeout)
+	ctx, cancel := context.WithTimeout(parent, clusterInfoQueryTimeout)
 	defer cancel()
 
 	cm, err := client.CoreV1().ConfigMaps(consoleConfigNamespace).Get(ctx, consoleConfigName, metav1.GetOptions{})
 	if err != nil {
-		logger.Debug("console-config ConfigMap not available (non-OpenShift cluster)", slog.Any("error", err))
-		return defaultClusterBranding
+		logger.Debug("console-config ConfigMap not available", slog.Any("error", err))
+		return defaultClusterBranding, err
 	}
 
 	raw, ok := cm.Data[consoleConfigKey]
 	if !ok {
 		logger.Warn("console-config ConfigMap missing key", slog.String("key", consoleConfigKey))
-		return defaultClusterBranding
+		return defaultClusterBranding, nil
 	}
 
 	var cc consoleConfig
 	if err := yaml.Unmarshal([]byte(raw), &cc); err != nil {
 		logger.Warn("Failed to parse console-config YAML", slog.Any("error", err))
-		return defaultClusterBranding
+		return defaultClusterBranding, nil
 	}
 
 	if cc.Customization.Branding == "" {
-		return defaultClusterBranding
+		return defaultClusterBranding, nil
 	}
-	return cc.Customization.Branding
+	return cc.Customization.Branding, nil
+}
+
+func (ci *clusterInfo) startBrandingRetry(logger *slog.Logger, delay, maxDelay time.Duration) context.CancelFunc {
+	if !ci.openShiftConfirmed || ci.brandingClient == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	live := &atomic.Pointer[string]{}
+	ci.liveBranding = live
+	client := ci.brandingClient
+	logger.Warn("Failed to read console-config ConfigMap; retrying in the background",
+		slog.String("namespace", consoleConfigNamespace), slog.Duration("retryIn", delay))
+	go func() {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		warnedAtCap := false
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+			branding, err := readClusterBranding(ctx, client, logger)
+			if err == nil {
+				live.Store(&branding)
+				logger.Info("Cluster branding read after retry", slog.String("branding", branding))
+				return
+			}
+			delay = min(delay*2, maxDelay)
+			if delay == maxDelay && !warnedAtCap {
+				logger.Warn("console-config ConfigMap still unreadable; retries now capped",
+					slog.Duration("retryEvery", maxDelay), slog.Any("error", err))
+				warnedAtCap = true
+			}
+			timer.Reset(delay)
+		}
+	}()
+	return cancel
 }
 
 // resolveStartupPlatform determines the runtime platform and reports whether

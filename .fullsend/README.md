@@ -68,6 +68,7 @@ flowchart TD
 | [`scripts/pre-review.sh`](scripts/pre-review.sh) | A harness has one `pre_script` and an overlay's replaces the base's, so the wrapper runs the stock script itself and then the adapters. |
 | [`scripts/stock/`](scripts/stock/README.md) | Byte-identical copy of the stock pre-script and the stock finding category enum, pinned by `SHA256SUMS`. The wrapper refuses to run when a file does not match. |
 | `scripts/fetch-jira-context.sh`, `scripts/fetch-coderabbit-context.sh`, `scripts/setup-coderabbit-cli.sh`, `scripts/fetch-pr-images.sh`, `scripts/fetch_pr_images.py` | Host adapters. They use credentials that must not reach the sandbox. |
+| [`scripts/coderabbit-memory.sh`](scripts/coderabbit-memory.sh) | Scopes CodeRabbit re-reviews to the commits since the head it last reviewed, and writes the checkpoint marker that records that head. |
 | [`scripts/post-review.sh`](scripts/post-review.sh) | The single sticky comment, the policy-driven verdict, checks, product ask and signals. The stock result has no place for these. |
 | [`dimensions.json`](dimensions.json) | Host-side registry: labels, output kinds, finding categories and the adapter rows. It does not drive dispatch. |
 | [`rating-policy.json`](rating-policy.json) | Blocking severities, refuse-approve levels, confidence cap and product-ask floor. |
@@ -152,13 +153,58 @@ Layout, in order:
 7. Collapsed **Review details**: Producers, Challenger (counts and the removed
    audit), Evidence inspected, Labels
 
+Finding bodies are producer text, so the host re-renders a small HTML
+whitelist instead of passing it through: a `<details><summary>…</summary>`
+block becomes a host-written collapsible (attributes dropped, never nested),
+`<br>`/`<b>`/`<i>`/`<code>`/`<pre>` become their Markdown equivalents (nested
+pairs convert inner-first, fence bodies keep their blank lines), newlines are
+kept so lists and fences survive, and every other tag is escaped as text. A
+tag written inside a backtick span stays prose. An unclosed producer block
+still gets a host closing tag, so it cannot swallow later sections. A producer
+line can still render as a heading inside its own finding item, but it cannot
+add a comment-level section.
+
 The first line of the body is a `<!-- fullsend:review-findings-v2:<base64> -->`
 marker. The stock pre-script of the next run validates it and turns it into
-the prior-findings ledger. It holds reviewer findings only: CodeRabbit
-findings are left out because the stock validator rejects their category.
+the prior-findings ledger. It holds the reviewers' findings and CodeRabbit's
+under the reviewer category the relay gave them. A CodeRabbit finding is
+recorded under the reviewer that owns that category (or with no dimension):
+the next review routes a prior finding to the persona its dimension names
+and answers one whose persona is not staged `open` without re-reviewing it,
+and CodeRabbit is no persona. A CodeRabbit finding still in its own
+`coderabbit` category, because the relay dropped it or failed, is left out:
+the stock validator rejects that category.
+An open prior finding keeps its prior severity and category, as in the stock
+post-script: only a `reclassified` answer with a rationale and evidence
+changes them. One reported again without its id takes back the id of the
+open prior finding at the same file, line and category, unless it is now
+more severe (it keeps its severity and gets a new id, and the earlier finding
+stays open) or the review justified or resolved that earlier finding.
+An open prior finding the review neither restated nor resolved stays open.
+Before the verdict is computed it joins the review's findings with its prior
+id and the note "Still open from an earlier review: <severity> <category> in
+<file>:<line>", so the verdict, counts, Status, TODO and outcome label include
+it, and a high or critical one blocks approval through the same policy as a
+new finding. One below the posting threshold stays in the ledger and is not
+shown; so does a finding raised for the first time below it, with a new id.
+If this step fails, the review cannot approve. The agent's
+dispositions (`resolved_by_change`, `reclassified`) reach the ledger, so a
+finding the reviewer resolved stays closed.
 When a finding cannot be represented or a reviewer failed, the payload is a
 withheld sentinel and the next run is a first review. This needs
 the marker on the first line, which is where the host writes it.
+
+When CodeRabbit completed, every CodeRabbit finding is in the ledger, and the
+ledger was not withheld, the second line is a `<!-- coderabbit-memory-v1:<base64> -->` checkpoint: the head
+CodeRabbit reviewed through, the PR base branch, the merge base the PR diff
+was taken from, and no finding text. None is
+written after a partial CodeRabbit review (files it did not review, or
+findings cut to the most severe); that review is listed among what the run
+could not verify and caps confidence. The next run reads it (see
+CodeRabbit below), and only from the line right after the review-findings-v2
+marker. It is not a
+`<!-- fullsend:` marker because the runner escapes every one of those it did
+not write itself before posting.
 
 ### TODO summary
 
@@ -227,7 +273,7 @@ interchangeable.
 
 | Channel | Where authors write | Effect |
 | --- | --- | --- |
-| Challenger (findings) | `## Justifications` | A claim that identifies the finding, matches the diff and explains why the head is still acceptable marks the finding `justified`. The challenger returns it as removed; the side file records `justified`, and the host renders it under `### Justified` with the reason. It does not affect the action. A vague or contradicted claim leaves the finding as it is. `protected-path` and `approach-rejected` cannot be justified: the host restores them into the findings if mistagged. |
+| Challenger (findings) | `## Justifications` | A claim that identifies the finding, matches the diff and explains why the head is still acceptable marks the finding `justified`. The host renders it under `### Justified` with the reason, and it does not count toward the action. A vague or contradicted claim leaves the finding as it is. A new finding is returned as removed. A finding from an earlier review (it carries an id) is returned kept and recorded `justified` with its id; the host does not carry it for this review, and the ledger keeps it open at its earlier severity, so the next review weighs the claim again. `protected-path` and `approach-rejected` cannot be justified: the host restores them into the findings if mistagged. |
 | `test-impact-review` (check) | Typically `## Evidence` | Handled by the `test-impact-review` skill's own rules, not by the challenger. |
 
 Rating, `pr-description-review` and the other reviewers do not read
@@ -409,6 +455,23 @@ GitHub.
   account for as CodeRabbit reported it. They count toward the action by
   severity like any other finding (contract in
   [`personas/README.md`](personas/README.md)).
+- **CodeRabbit re-reviews.** [`coderabbit-memory.sh`](scripts/coderabbit-memory.sh)
+  makes a re-review behave like CodeRabbit's own PR review, which looks only
+  at the commits pushed since its last review. Reviewing the whole branch on
+  every run, the CLI sampled different issues each time, so every push
+  reported older issues on untouched code as new. When the previous review's
+  checkpoint is usable (verified author, same head, and a findings ledger the
+  stock pre-script accepted) and this head only adds
+  commits to that head, the adapter passes that head as `--base`: the server
+  reviews from the merge base, so only the new commits are reviewed. The
+  earlier CodeRabbit findings are in the findings ledger, so the review
+  answers each one like a reviewer's: still open, resolved by the change, or
+  reclassified. On the same head the CLI does not run again. After a rebase
+  or force push, or without a usable checkpoint, CodeRabbit reviews the whole
+  PR, and so it does when the PR now targets another base branch than the
+  checkpoint was written for, or when its merge base changed (main merged into
+  the PR, or the base branch rewritten). Envelope `review.memory` records how the run was scoped;
+  `review.scope_base` records the base of a scoped run.
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
   GitHub-hosted images referenced by the PR body and stages `pr-images.json`
   and `pr-images.tar.gz` for `test-impact-review`. PR issue comments are not

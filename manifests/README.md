@@ -47,6 +47,16 @@ kustomize edit set namespace <DESTINATION NAMESPACE>
 kustomize build odh | oc apply -f -
 ```
 
+On OpenShift, also let the Dashboard read the `console-config` ConfigMap, which it uses for cluster branding. These commands grant `get` on that one ConfigMap in `openshift-console` to the `odh-dashboard` service account:
+
+```markdown
+oc create role odh-dashboard-console-config --namespace=openshift-console \
+  --verb=get --resource=configmaps --resource-name=console-config
+oc create rolebinding odh-dashboard-console-config --namespace=openshift-console \
+  --role=odh-dashboard-console-config \
+  --serviceaccount=<DESTINATION NAMESPACE>:odh-dashboard
+```
+
 ## Testing Changes
 
 One way to test changes locally is to generate the full structure before your changes, and then again after your changes. Do this from the `/manifests` folder to make use of the git-ignore file.

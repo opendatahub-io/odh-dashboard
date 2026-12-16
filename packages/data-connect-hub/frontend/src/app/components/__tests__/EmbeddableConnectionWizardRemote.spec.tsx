@@ -8,16 +8,14 @@ import EmbeddableConnectionWizardRemote from '~/app/components/EmbeddableConnect
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
 import * as trackingUtilities from '~/app/utilities/tracking';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
-import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNamespaces';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import { useConnectionNameAvailability } from '~/app/hooks/useConnectionNameAvailability';
 import { createConnection, testCredentials } from '~/app/api/dch';
-import type { Connection, NamespaceKind } from '~/app/types';
+import type { Connection } from '~/app/types';
 import type { DchConnection } from '~/types';
 
 jest.mock('~/app/hooks/useConnectionTypes');
-jest.mock('~/app/hooks/useNamespaces');
 jest.mock('~/app/hooks/useCreateConnectionNamespaces');
 jest.mock('~/app/hooks/useConnectionAccess');
 jest.mock('~/app/hooks/useConnectionNameAvailability');
@@ -40,7 +38,6 @@ jest.mock('~/app/api/dch', () => ({
 }));
 
 const mockUseConnectionTypes = jest.mocked(useConnectionTypes);
-const mockUseNamespaces = jest.mocked(useNamespaces);
 const mockUseCreateConnectionNamespaces = jest.mocked(useCreateConnectionNamespaces);
 const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
 const mockUseConnectionNameAvailability = jest.mocked(useConnectionNameAvailability);
@@ -92,15 +89,11 @@ describe('EmbeddableConnectionWizardRemote', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseConnectionTypes.mockReturnValue([connectionTypes, true, undefined]);
-    mockUseNamespaces.mockReturnValue([
-      [{ name: 'test-project', displayName: 'Test Project' } as NamespaceKind],
+    mockUseCreateConnectionNamespaces.mockImplementation(() => [
+      [{ name: 'test-project', displayName: 'Test Project' }],
       true,
       undefined,
-    ]);
-    mockUseCreateConnectionNamespaces.mockImplementation((namespaces: NamespaceKind[]) => [
-      namespaces,
-      true,
-      undefined,
+      [],
     ]);
     mockUseConnectionAccess.mockReturnValue({ isAllowed: true, loaded: true });
     mockUseIsAreaAvailable.mockReturnValue({
@@ -275,9 +268,8 @@ describe('EmbeddableConnectionWizardRemote', () => {
     expect(screen.queryByTestId('connection-project-value')).toBeNull();
   });
 
-  it('uses a locked namespace when namespace enumeration fails', async () => {
+  it('uses a locked namespace without requesting accessible projects', async () => {
     const user = userEvent.setup();
-    mockUseNamespaces.mockReturnValue([[], false, new Error('namespace request failed')]);
 
     render(
       <EmbeddableConnectionWizardRemote
@@ -288,7 +280,7 @@ describe('EmbeddableConnectionWizardRemote', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
-    expect(mockUseNamespaces).toHaveBeenCalledWith(false);
+    expect(mockUseCreateConnectionNamespaces).toHaveBeenCalledWith(false);
     expect(screen.getByTestId('connection-project-value').textContent).toBe('test-project');
     expect(screen.queryByText('Unable to load projects')).toBeNull();
 
