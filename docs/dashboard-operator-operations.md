@@ -89,7 +89,7 @@ administrator-owned and intentionally has no related-image mapping.
 
 ## Develop And Test
 
-Require Go 1.26+, Helm 3+, a current `kubectl` or `oc`, and Docker or Podman
+Require Go 1.27+, Helm 3+, a current `kubectl` or `oc`, and Docker or Podman
 for image builds. The Makefile obtains controller-gen and golangci-lint.
 
 ```bash

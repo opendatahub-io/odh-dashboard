@@ -30,7 +30,7 @@ This will:
 
 ### Prerequisites
 
-- **Go >= 1.26** (matching `go.mod`)
+- **Go >= 1.27** (matching `go.mod`)
 - **Network access** on first run (to download envtest binaries — cached afterwards in `~/.local/share/kubebuilder-envtest/`)
 - No cluster connection needed
 
