@@ -2,14 +2,16 @@ import * as React from 'react';
 import { checkAccess as k8sCheckAccess } from '@odh-dashboard/k8s-core/api/accessReview';
 import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
 import { DeploymentMode, ModularArchContext } from 'mod-arch-core';
+import { checkAccessViaBFF } from '~/app/api/accessReview';
 
 /**
  * MaaS governance access review with fail-closed semantics.
  *
- * - Non-federated (standalone/kubeflow/xks): no host SelfSubjectAccessReview service;
- *   BFF owns auth. Allow mutations (BFF + operator enforce). Keeps UI usable
- *   without pretending to gate. Only explicit non-federated modes allow; missing
- *   or unrecognized deploymentMode denies.
+ * - Non-federated (standalone/kubeflow/xks): check via BFF POST /access-review
+ *   which performs a SelfSubjectAccessReview with the caller's token. This gives
+ *   resource-specific Edit/Delete gating; BFF + operator still enforce mutations.
+ *   Only explicit non-federated modes call the BFF; missing or unrecognized
+ *   deploymentMode denies.
  * - Federated: call k8s SSAR with failureMode: 'reject' so request errors and
  *   missing status.allowed deny rather than allow (host wrapper defaults to allow).
  *
@@ -63,11 +65,7 @@ export const useMaaSGovernanceAccessReview = (
       setResult(undefined);
       return undefined;
     }
-    if (isKnownNonFederated) {
-      setResult({ key: requestKey, allowed: true });
-      return undefined;
-    }
-    if (!isFederated) {
+    if (!isFederated && !isKnownNonFederated) {
       setResult({ key: requestKey, allowed: false });
       return undefined;
     }
@@ -80,10 +78,15 @@ export const useMaaSGovernanceAccessReview = (
         const cached = pendingChecks.get(requestKey);
         const checkPromise =
           cached ??
-          k8sCheckAccess(attrs, { failureMode: 'reject' }).finally(() => {
-            pendingChecks.delete(requestKey);
-          });
-
+          (isFederated
+            ? k8sCheckAccess(attrs, { failureMode: 'reject' }).finally(() => {
+                pendingChecks.delete(requestKey);
+              })
+            : checkAccessViaBFF()({}, attrs)
+                .then((res) => res.allowed === true)
+                .finally(() => {
+                  pendingChecks.delete(requestKey);
+                }));
         if (!cached) {
           pendingChecks.set(requestKey, checkPromise);
         }
@@ -106,11 +109,12 @@ export const useMaaSGovernanceAccessReview = (
   if (!shouldRunCheck) {
     return [false, false];
   }
-  if (isKnownNonFederated) {
-    return [true, true];
-  }
-  if (!isFederated) {
+  if (!isFederated && !isKnownNonFederated) {
     return [false, true];
   }
   return result?.key === requestKey ? [result.allowed, true] : [false, false];
 };
+
+// Export for tests to clear coalescing state
+// eslint-disable-next-line @typescript-eslint/naming-convention
+export const pendingChecksForTest = pendingChecks;

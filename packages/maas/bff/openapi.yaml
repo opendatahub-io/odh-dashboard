@@ -105,6 +105,69 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/access-review:
+    post:
+      summary: Check Resource Access
+      operationId: checkAccessReview
+      description: >
+        Performs a SelfSubjectAccessReview for the caller against the requested
+        resource attributes. Used by the overview to gate Edit/Delete actions
+        in non-federated deployments where the host has no SSAR service and the
+        BFF must enforce RBAC. Returns `allowed: true` only when the Kubernetes
+        API authorizes the verb on the named resource; otherwise `allowed: false`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [group, resource, verb]
+              properties:
+                group:
+                  type: string
+                  example: maas.opendatahub.io
+                resource:
+                  type: string
+                  example: maassubscriptions
+                verb:
+                  type: string
+                  example: update
+                namespace:
+                  type: string
+                  example: maas-system
+                name:
+                  type: string
+                  example: premium-team-sub
+      responses:
+        '200':
+          description: Access check result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      allowed:
+                        type: boolean
+                    required: [allowed]
+              example:
+                data:
+                  allowed: true
+        '400':
+          description: Bad Request (missing token or required fields)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/v1/whoami:
     get:
       summary: Get MaaS Caller Identity

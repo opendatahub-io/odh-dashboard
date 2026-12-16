@@ -69,8 +69,11 @@ describe('OverviewTableRow', () => {
   it('should render the display name and model id without the model description', () => {
     renderRow(
       mockOverviewItem({
-        subscriptions: [{ name: 'sub-1' }, { name: 'sub-2' }],
-        authPolicies: [{ name: 'policy-1' }],
+        subscriptions: [
+          { name: 'sub-1', namespace: 'test-namespace' },
+          { name: 'sub-2', namespace: 'test-namespace' },
+        ],
+        authPolicies: [{ name: 'policy-1', namespace: 'test-namespace' }],
       }),
     );
 

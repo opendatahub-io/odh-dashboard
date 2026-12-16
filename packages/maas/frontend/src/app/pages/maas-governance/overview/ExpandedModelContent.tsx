@@ -37,7 +37,6 @@ import {
   ModelOverviewPolicy,
   ModelSubscriptionRef,
 } from '~/app/types/subscriptions';
-import { URL_PREFIX } from '~/app/utilities/const';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
 import { formatTokenLimits } from '~/app/utilities/rateLimits';
 import {
@@ -460,7 +459,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                         <DataListCell>
                           <Link
                             id={headingId}
-                            to={`${URL_PREFIX}/maas-governance/subscriptions/view/${sub.name}`}
+                            to={getSubscriptionViewUrl(sub.name)}
                             state={buildLinkState(returnTo)}
                             className="pf-v6-c-button pf-m-link pf-m-inline pf-v6-u-font-size-sm"
                             onClick={() =>
@@ -707,7 +706,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                         <DataListCell>
                           <Link
                             id={headingId}
-                            to={`${URL_PREFIX}/maas-governance/auth-policies/view/${policy.name}`}
+                            to={getAuthPolicyViewUrl(policy.name)}
                             state={buildLinkState(returnTo)}
                             className="pf-v6-c-button pf-m-link pf-m-inline pf-v6-u-font-size-sm"
                             onClick={() =>
