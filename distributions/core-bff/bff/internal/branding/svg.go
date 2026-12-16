@@ -291,13 +291,39 @@ func svgXMLChar(r rune) bool {
 }
 
 // svgNCName reports whether s can be a prefix or local part under Namespaces in XML. Go's decoder has already
-// checked the whole name as an XML Name and split it at its one colon, so what is left to refuse is a colon
-// still in s (from a leading or trailing colon) and a first character other than a letter or '_': a digit,
-// '-', '.' or a combining mark.
+// checked every character of the whole name against its XML 1.0 tables and split the name at its one colon, so
+// what is left to refuse is a colon still in s (from a leading or trailing colon) and a first character that
+// those tables allow only after the start of a name. TestSVGNCNameMatchesTheDecoder compares this with the
+// decoder for every code point.
 func svgNCName(s string) bool {
 	r, _ := utf8.DecodeRuneInString(s)
-	return s != "" && !strings.Contains(s, ":") && (r == '_' || unicode.IsLetter(r))
+	return s != "" && !strings.Contains(s, ":") && !svgNameCharNotFirst(r)
 }
+
+// svgNameCharNotFirst reports whether r is a name character the XML 1.0 tables allow only after the first:
+// '-', '.', a digit, a combining mark or an extender, as Go's tables have them.
+func svgNameCharNotFirst(r rune) bool {
+	return r == '-' || r == '.' || unicode.IsDigit(r) || unicode.IsMark(r) || unicode.Is(svgXMLNotFirst, r)
+}
+
+// svgXMLNotFirst lists the XML 1.0 (fourth edition, Appendix B) Extender characters and the CombiningChar
+// characters that Unicode no longer classes as marks (U+06DD, U+06DE, U+0B83, U+0F88-U+0F8B). unicode.IsDigit
+// and unicode.IsMark cover the rest of Digit and CombiningChar.
+var svgXMLNotFirst = &unicode.RangeTable{R16: []unicode.Range16{
+	{Lo: 0x00B7, Hi: 0x00B7, Stride: 1},
+	{Lo: 0x02D0, Hi: 0x02D1, Stride: 1},
+	{Lo: 0x0387, Hi: 0x0387, Stride: 1},
+	{Lo: 0x0640, Hi: 0x0640, Stride: 1},
+	{Lo: 0x06DD, Hi: 0x06DE, Stride: 1},
+	{Lo: 0x0B83, Hi: 0x0B83, Stride: 1},
+	{Lo: 0x0E46, Hi: 0x0E46, Stride: 1},
+	{Lo: 0x0EC6, Hi: 0x0EC6, Stride: 1},
+	{Lo: 0x0F88, Hi: 0x0F8B, Stride: 1},
+	{Lo: 0x3005, Hi: 0x3005, Stride: 1},
+	{Lo: 0x3031, Hi: 0x3035, Stride: 1},
+	{Lo: 0x309D, Hi: 0x309E, Stride: 1},
+	{Lo: 0x30FC, Hi: 0x30FE, Stride: 1},
+}}
 
 // checkSVGElement validates the element and every attribute regardless of position—metadata and editor subtrees included.
 func checkSVGElement(t xml.StartElement) svgRule {

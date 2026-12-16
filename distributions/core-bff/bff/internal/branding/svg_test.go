@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -321,6 +323,9 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"editor and xlink prefixes declared on a nested element", svgWith(`<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" inkscape:label="Layer 1"><use xlink:href="#r"/></g>`)},
 		{"names with digits, hyphens and dots after the first character", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns:a1.b-c="http://www.inkscape.org/namespaces/inkscape" i:a-1.b="1" i:_x="2" a1.b-c:label="Layer 1"><rect data-a1-b.c="x"/></i:pgf>`)},
 		{"an editor element and attribute with non-ASCII letters", svgWith(`<i:é xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" i:ñame="1"/>`)},
+		{"U+3007, a letter-number Go accepts first in a name, as an editor element local part", svgWith("<i:\u3007 xmlns:i=\"http://ns.adobe.com/AdobeIllustrator/10.0/\"/>")},
+		{"U+3007 as an editor attribute local part", svgWith("<i:pgf xmlns:i=\"http://ns.adobe.com/AdobeIllustrator/10.0/\" i:\u3007=\"1\"/>")},
+		{"U+3007 as a declared prefix", svgWith("<g xmlns:\u3007=\"http://www.inkscape.org/namespaces/inkscape\" \u3007:label=\"Layer 1\"/>")},
 		{"svg: prefixed elements", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>`)},
 		{"editor attributes keep backslashes", svgWith(`<g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" sodipodi:absref="C:\logo.png"/>`)},
 		{"url(#id) in quotes and with spaces", svgWith(`<rect fill="url( '#r' )" stroke='url("#r")'/>`)},
@@ -642,4 +647,26 @@ func nextIndex(s, sub string, after int) int {
 		return -1
 	}
 	return after + 1 + j
+}
+
+// TestSVGNCNameMatchesTheDecoder walks every code point. For each rune Go's decoder accepts inside a name
+// (":" aside), svgNCName must accept the rune on its own exactly when the decoder accepts a name that
+// starts with it.
+func TestSVGNCNameMatchesTheDecoder(t *testing.T) {
+	elementName := func(name string) string {
+		tok, err := xml.NewDecoder(strings.NewReader("<" + name + "/>")).Token()
+		if start, ok := tok.(xml.StartElement); ok && err == nil {
+			return start.Name.Local
+		}
+		return ""
+	}
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		c := string(r)
+		if r == ':' || !utf8.ValidRune(r) || elementName("a"+c) != "a"+c {
+			continue
+		}
+		if first := elementName(c+"a") == c+"a"; svgNCName(c) != first {
+			t.Errorf("U+%04X: svgNCName says %v, the decoder accepts it first: %v", r, svgNCName(c), first)
+		}
+	}
 }
