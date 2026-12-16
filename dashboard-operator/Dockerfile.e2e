@@ -3,7 +3,7 @@
 # its singleton Dashboard. This image validates that installation; it does not
 # install or replace either resource.
 
-FROM golang:1.27 AS builder
+FROM golang:1.27.0 AS builder
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -27,7 +27,8 @@ RUN CGO_ENABLED=0 \
 FROM registry.access.redhat.com/ubi9/ubi-minimal:9.3
 
 # Build provenance consumed by image scanners; the runtime contains no Go toolchain.
-ENV GOVERSION=go1.26.5
+# Keep in sync with the builder image tag above.
+ENV GOVERSION=go1.27.0
 
 WORKDIR /e2e
 

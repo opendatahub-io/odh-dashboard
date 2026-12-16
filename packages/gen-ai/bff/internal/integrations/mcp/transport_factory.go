@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -226,9 +228,72 @@ func (f *MCPTransportFactory) createMCPHTTPClient(opts *TransportOptions, identi
 	}
 
 	return &http.Client{
-		Timeout:   opts.Timeout,
-		Transport: transport,
+		Timeout:       opts.Timeout,
+		Transport:     transport,
+		CheckRedirect: checkMCPRedirect,
 	}
+}
+
+// maxMCPRedirects matches the redirect limit net/http applies by default.
+const maxMCPRedirects = 10
+
+// checkMCPRedirect is the redirect policy for MCP HTTP clients. It follows a
+// redirect only when the target stays within the origin of the previous request
+// (an http to https upgrade on the same host with default ports is allowed),
+// keeps the original method, and does not add or change userinfo.
+//
+// AuthenticatedTransport attaches the user's MCP token to every request, so
+// following a cross-origin redirect would send that token, along with the
+// JSON-RPC request body, to another host. Setting the policy explicitly keeps
+// that guarantee independent of the MCP SDK's default policy and its
+// followallredirects compatibility override. Endpoints that redirect across
+// origins must be configured with their final MCP server URL.
+func checkMCPRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) == 0 {
+		return nil
+	}
+	if len(via) >= maxMCPRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxMCPRedirects)
+	}
+	prev := via[len(via)-1].URL
+	if !sameMCPOrigin(prev, req.URL) {
+		return fmt.Errorf(
+			"MCP redirect not followed: target %s://%s is outside the origin %s://%s of the request; configure the final MCP server URL",
+			req.URL.Scheme, req.URL.Host, prev.Scheme, prev.Host)
+	}
+	if req.Method != via[0].Method {
+		return fmt.Errorf("MCP redirect not followed: it changes the method from %s to %s", via[0].Method, req.Method)
+	}
+	if req.URL.User != nil && req.URL.User.String() != prev.User.String() {
+		return fmt.Errorf("MCP redirect not followed: target adds or changes userinfo")
+	}
+	return nil
+}
+
+// sameMCPOrigin reports whether to shares the origin of from. An upgrade from
+// http to https on the same host with default ports counts as the same origin.
+func sameMCPOrigin(from, to *url.URL) bool {
+	if !strings.EqualFold(from.Hostname(), to.Hostname()) {
+		return false
+	}
+	fromPort, toPort := urlPortOrDefault(from), urlPortOrDefault(to)
+	if from.Scheme == to.Scheme && fromPort == toPort {
+		return true
+	}
+	return from.Scheme == "http" && fromPort == "80" && to.Scheme == "https" && toPort == "443"
+}
+
+func urlPortOrDefault(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch u.Scheme {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
 }
 
 // NonSSEResponseError represents a response that should be SSE but isn't

@@ -40,7 +40,7 @@ odh-dashboard/
 
 - **Node.js**: >= 22.18.0
 - **pnpm**: 11.22.0 (the version pinned in the root `package.json`)
-- **Go**: >= 1.26 (for packages with BFF), >= 1.25 (for dashboard-operator)
+- **Go**: >= 1.26 (for packages with BFF), >= 1.27 (for dashboard-operator)
 
 ## Key Technologies
 
