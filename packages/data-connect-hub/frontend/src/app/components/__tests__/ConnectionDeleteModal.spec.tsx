@@ -1,39 +1,22 @@
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { jest } from '@jest/globals';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { deleteConnection } from '~/app/api/dch';
+import { deleteConnection, getConnectionAssets } from '~/app/api/dch';
 import ConnectionDeleteModal from '~/app/components/ConnectionDeleteModal';
-import type { Connection } from '~/app/types';
+import { useDataRegistry } from '~/app/hooks/useDataRegistry';
+import type { Connection, ConnectionAssetSummary } from '~/app/types';
 
 jest.mock('~/app/api/dch', () => ({
   deleteConnection: jest.fn(),
+  getConnectionAssets: jest.fn(),
 }));
-jest.mock('@odh-dashboard/ui-core', () => ({
-  DeleteModal: ({
-    deleteName,
-    error,
-    onClose,
-    onDelete,
-  }: {
-    deleteName: string;
-    error?: Error;
-    onClose: () => void;
-    onDelete: () => void;
-  }) => (
-    <div data-testid="delete-modal">
-      <span>{deleteName}</span>
-      {error && <span>{error.message}</span>}
-      <button type="button" data-testid="delete-confirm" onClick={onDelete}>
-        Confirm delete
-      </button>
-      <button type="button" data-testid="delete-close" onClick={onClose}>
-        Close
-      </button>
-    </div>
-  ),
-}));
+jest.mock('~/app/hooks/useDataRegistry');
 
 const mockDeleteConnection = jest.mocked(deleteConnection);
+const mockGetConnectionAssets = jest.mocked(getConnectionAssets);
+const mockUseDataRegistry = jest.mocked(useDataRegistry);
+const assetsRequest = jest.fn<ReturnType<typeof getConnectionAssets>>();
 
 const connection: Connection = {
   metadata: { id: '550e8400-e29b-41d4-a716-446655440001' },
@@ -56,9 +39,224 @@ const renderModal = (callbacks?: Partial<React.ComponentProps<typeof ConnectionD
     />,
   );
 
+const confirmDelete = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.type(screen.getByTestId('delete-modal-input'), connection.resource.name);
+  expect((screen.getByTestId('delete-button') as HTMLButtonElement).disabled).toBe(false);
+  await user.click(screen.getByTestId('delete-button'));
+};
+
+const linkedAssets = (): ConnectionAssetSummary[] => [
+  {
+    uuid: 'table-id',
+    name: 'sales-table',
+    display_name: 'Sales table',
+    owner: 'data-team',
+    asset_type: 'table',
+    format: 'parquet',
+    collection: 'sales',
+  },
+  {
+    uuid: 'volume-id',
+    name: 'documents',
+    display_name: '',
+    owner: 'data-team',
+    asset_type: 'volume',
+    format: 'documents',
+    collection: 'archive',
+  },
+];
+
 describe('ConnectionDeleteModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseDataRegistry.mockReturnValue(true);
+    assetsRequest.mockReset();
+    assetsRequest.mockResolvedValue({ assets: [] });
+    mockGetConnectionAssets.mockReturnValue(assetsRequest);
+  });
+
+  it('should expand and collapse linked assets from the parent without fetching again', async () => {
+    const user = userEvent.setup();
+    renderModal({ connectionAssets: [linkedAssets(), true, undefined] });
+
+    const toggle = screen.getByRole('button', { name: 'Show 2 linked data assets' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await user.click(toggle);
+
+    expect(
+      screen
+        .getByRole('button', { name: 'Hide 2 linked data assets' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
+    const list = within(screen.getByRole('list'));
+    expect(list.getAllByRole('listitem')).toHaveLength(2);
+    expect(list.getByText('Sales table (Data Registry)')).toBeTruthy();
+    expect(list.getByText('documents (Data Registry)')).toBeTruthy();
+    expect(mockGetConnectionAssets).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Hide 2 linked data assets' }));
+    expect(
+      screen
+        .getByRole('button', { name: 'Show 2 linked data assets' })
+        .getAttribute('aria-expanded'),
+    ).toBe('false');
+  });
+
+  it('should render fetched assets with a singular count', async () => {
+    assetsRequest.mockResolvedValue({ assets: linkedAssets().slice(0, 1) });
+    const user = userEvent.setup();
+    renderModal();
+
+    await user.click(await screen.findByRole('button', { name: 'Show 1 linked data asset' }));
+
+    expect(screen.getByText('Sales table (Data Registry)')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hide 1 linked data asset' })).toBeTruthy();
+  });
+
+  it('should update the supplied lookup state without starting another request', () => {
+    const props = { connection, namespace: 'test-project', onClose: jest.fn() };
+    const { rerender } = render(
+      <ConnectionDeleteModal {...props} connectionAssets={[[], false, undefined]} />,
+    );
+
+    expect(screen.getByText('Loading linked data assets')).toBeTruthy();
+    expect(screen.queryByText('No registered assets use this connection.')).toBeNull();
+
+    rerender(
+      <ConnectionDeleteModal {...props} connectionAssets={[linkedAssets(), true, undefined]} />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Show 2 linked data assets' })).toBeTruthy();
+    expect(screen.queryByText('Loading linked data assets')).toBeNull();
+    expect(mockGetConnectionAssets).not.toHaveBeenCalled();
+  });
+
+  it('should show the empty state only after a successful empty lookup', async () => {
+    renderModal();
+
+    expect(await screen.findByText('No registered assets use this connection.')).toBeTruthy();
+    expect(screen.queryByTestId('connection-delete-linked-assets')).toBeNull();
+    expect(screen.queryByText('Loading linked data assets')).toBeNull();
+  });
+
+  it('should keep failed lookups separate from an empty result and deletion errors', async () => {
+    assetsRequest.mockRejectedValue(new Error('Registry unavailable'));
+    renderModal();
+
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Unable to check linked data assets. You can still delete this connection.',
+    );
+    expect(screen.queryByText('No registered assets use this connection.')).toBeNull();
+    expect(screen.queryByTestId('connection-delete-linked-assets')).toBeNull();
+    expect(screen.queryByTestId('delete-model-error-message-alert')).toBeNull();
+  });
+
+  it('should preserve confirmation and allow deletion with linked assets', async () => {
+    const user = userEvent.setup();
+    const deleteRequest = jest.fn(() => Promise.resolve());
+    mockDeleteConnection.mockReturnValue(deleteRequest);
+    const onSuccess = jest.fn();
+    renderModal({ connectionAssets: [linkedAssets(), true, undefined], onSuccess });
+
+    expect((screen.getByTestId('delete-button') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Additional active workloads/)).toBeTruthy();
+    await confirmDelete(user);
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(deleteRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('should close the modal without waiting for the asset lookup', async () => {
+    const user = userEvent.setup();
+    assetsRequest.mockReturnValue(new Promise(() => undefined));
+    const onClose = jest.fn();
+    renderModal({ onClose });
+
+    await user.click(screen.getByTestId('cancel-button'));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockDeleteConnection).not.toHaveBeenCalled();
+  });
+
+  it('should fetch assets on mount when the parent does not supply lookup state', async () => {
+    renderModal();
+
+    expect(screen.getByTestId('delete-modal')).toBeTruthy();
+    await waitFor(() => {
+      expect(assetsRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        'test-project',
+        connection.metadata.id,
+      );
+    });
+  });
+
+  it.each([
+    [[], false, undefined],
+    [[], true, undefined],
+    [[], false, new Error('Registry unavailable')],
+  ] as const)(
+    'should reuse parent lookup state without fetching: %j',
+    async (assets, loaded, error) => {
+      renderModal({ connectionAssets: [[...assets], loaded, error] });
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByTestId('delete-modal')).toBeTruthy();
+      expect(mockGetConnectionAssets).not.toHaveBeenCalled();
+    },
+  );
+
+  it('should skip the lookup when Data Registry is disabled', async () => {
+    mockUseDataRegistry.mockReturnValue(false);
+
+    renderModal();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId('delete-modal')).toBeTruthy();
+    expect(mockGetConnectionAssets).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('connection-delete-linked-assets')).toBeNull();
+    expect(screen.queryByText('Loading linked data assets')).toBeNull();
+    expect(screen.queryByText('No registered assets use this connection.')).toBeNull();
+  });
+
+  it.each(['pending', 'failed'])(
+    'should allow deletion while the asset lookup is %s',
+    async (state) => {
+      const user = userEvent.setup();
+      const onSuccess = jest.fn();
+      const onError = jest.fn();
+      const deleteRequest = jest.fn(() => Promise.resolve());
+      mockDeleteConnection.mockReturnValue(deleteRequest);
+      if (state === 'pending') {
+        assetsRequest.mockReturnValue(new Promise(() => undefined));
+      } else {
+        assetsRequest.mockRejectedValue(new Error('Registry unavailable'));
+      }
+
+      renderModal({ onSuccess, onError });
+      expect(screen.getByTestId('delete-modal')).toBeTruthy();
+      await confirmDelete(user);
+
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+      expect(deleteRequest).toHaveBeenCalledWith({}, 'test-project', connection.metadata.id);
+      expect(onError).not.toHaveBeenCalled();
+      expect(screen.queryByText('Registry unavailable')).toBeNull();
+    },
+  );
+
+  it('should cancel the asset lookup when the modal unmounts', () => {
+    assetsRequest.mockReturnValue(new Promise(() => undefined));
+    const { unmount } = renderModal();
+    const signal = assetsRequest.mock.calls[0][0].signal;
+
+    unmount();
+
+    expect(signal?.aborted).toBe(true);
   });
 
   it('deletes the connection and reports success', async () => {
@@ -69,7 +267,7 @@ describe('ConnectionDeleteModal', () => {
     mockDeleteConnection.mockImplementation(() => deleteRequest);
 
     renderModal({ onSuccess, onClose });
-    await user.click(screen.getByTestId('delete-confirm'));
+    await confirmDelete(user);
 
     await waitFor(() => {
       expect(deleteRequest).toHaveBeenCalledWith(
@@ -91,7 +289,7 @@ describe('ConnectionDeleteModal', () => {
     mockDeleteConnection.mockImplementation(() => deleteRequest);
 
     renderModal({ onSuccess, onError, onClose });
-    await user.click(screen.getByTestId('delete-confirm'));
+    await confirmDelete(user);
 
     await waitFor(() => {
       expect(screen.getByText('delete failed')).toBeTruthy();
@@ -114,7 +312,7 @@ describe('ConnectionDeleteModal', () => {
     mockDeleteConnection.mockImplementation(() => deleteRequest);
 
     const { unmount } = renderModal({ onSuccess, onError, onClose });
-    await user.click(screen.getByTestId('delete-confirm'));
+    await confirmDelete(user);
     unmount();
 
     await act(async () => {
@@ -140,7 +338,7 @@ describe('ConnectionDeleteModal', () => {
     mockDeleteConnection.mockImplementation(() => deleteRequest);
 
     const { unmount } = renderModal({ onSuccess, onError, onClose });
-    await user.click(screen.getByTestId('delete-confirm'));
+    await confirmDelete(user);
     unmount();
 
     await act(async () => {

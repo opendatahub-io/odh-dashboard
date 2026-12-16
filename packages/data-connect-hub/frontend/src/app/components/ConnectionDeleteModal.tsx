@@ -1,11 +1,24 @@
 import React from 'react';
+import {
+  ExpandableSection,
+  HelperText,
+  HelperTextItem,
+  List,
+  ListItem,
+  Skeleton,
+  Stack,
+  StackItem,
+} from '@patternfly/react-core';
 import { DeleteModal } from '@odh-dashboard/ui-core';
 import { deleteConnection } from '~/app/api/dch';
+import { useConnectionAssets } from '~/app/hooks/useConnectionAssets';
+import { useDataRegistry } from '~/app/hooks/useDataRegistry';
 import type { Connection } from '~/app/types';
 
 type ConnectionDeleteModalProps = {
   connection: Connection;
   namespace: string;
+  connectionAssets?: ReturnType<typeof useConnectionAssets>;
   onClose: () => void;
   onSuccess?: () => void;
   onError?: (error: Error) => void;
@@ -14,10 +27,20 @@ type ConnectionDeleteModalProps = {
 const ConnectionDeleteModal: React.FC<ConnectionDeleteModalProps> = ({
   connection,
   namespace,
+  connectionAssets,
   onClose,
   onSuccess,
   onError,
 }) => {
+  const dataRegistryEnabled = useDataRegistry();
+  // The parent owns supplied lookup state, including pending and failed requests.
+  const checkedConnectionAssets = useConnectionAssets(
+    namespace,
+    connection.metadata.id,
+    dataRegistryEnabled && connectionAssets === undefined,
+  );
+  const [assets, assetsLoaded, assetsError] = connectionAssets ?? checkedConnectionAssets;
+  const [isExpanded, setIsExpanded] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [error, setError] = React.useState<Error>();
   const operationRef = React.useRef(0);
@@ -64,18 +87,61 @@ const ConnectionDeleteModal: React.FC<ConnectionDeleteModalProps> = ({
     }
   };
 
+  const connectionName = connection.resource.name;
+  const linkedAssetsLabel = `${assets.length} linked data ${assets.length === 1 ? 'asset' : 'assets'}`;
   return (
     <DeleteModal
-      title={`Permanently delete connection "${connection.resource.name}"?`}
-      deleteName={connection.resource.name}
+      title={`Permanently delete connection "${connectionName}"?`}
+      deleteName={connectionName}
       deleting={deleting}
       error={error}
       onClose={handleClose}
       onDelete={() => void handleDelete()}
     >
-      Deleting this connection will not delete the external data source, but any linked data assets
-      will lose access. Additional active workloads or resources using this connection may also lose
-      access.
+      <Stack hasGutter>
+        <StackItem>
+          <p>
+            The <strong>{connectionName}</strong> connection will be deleted and access to linked
+            data assets will be lost. Deleting this connection will not delete the external data
+            source. Additional active workloads or resources using this connection may also lose
+            access.
+          </p>
+        </StackItem>
+        {dataRegistryEnabled && (
+          <StackItem>
+            {assetsError && (
+              <HelperText>
+                <HelperTextItem variant="warning" role="status">
+                  Unable to check linked data assets. You can still delete this connection.
+                </HelperTextItem>
+              </HelperText>
+            )}
+            {!assetsError && !assetsLoaded && (
+              <Skeleton screenreaderText="Loading linked data assets" />
+            )}
+            {!assetsError && assetsLoaded && assets.length === 0 && (
+              <p>No registered assets use this connection.</p>
+            )}
+            {!assetsError && assetsLoaded && assets.length > 0 && (
+              <ExpandableSection
+                data-testid="connection-delete-linked-assets"
+                isExpanded={isExpanded}
+                onToggle={(_event, expanded) => setIsExpanded(expanded)}
+                toggleTextCollapsed={`Show ${linkedAssetsLabel}`}
+                toggleTextExpanded={`Hide ${linkedAssetsLabel}`}
+              >
+                <List isPlain>
+                  {assets.map((asset) => (
+                    <ListItem key={asset.uuid}>
+                      {asset.display_name || asset.name} (Data Registry)
+                    </ListItem>
+                  ))}
+                </List>
+              </ExpandableSection>
+            )}
+          </StackItem>
+        )}
+      </Stack>
     </DeleteModal>
   );
 };

@@ -598,6 +598,7 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
           key={`${namespace}:${connection.metadata.id}`}
           connection={connection}
           namespace={namespace}
+          connectionAssets={[assets, assetsLoaded, assetsError]}
           onClose={() => setDeleteOpen(false)}
           onSuccess={() => navigate(connectionsPath, { relative: 'path', replace: true })}
         />

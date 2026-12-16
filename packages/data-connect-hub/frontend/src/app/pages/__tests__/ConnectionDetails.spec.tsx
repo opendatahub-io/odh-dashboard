@@ -659,6 +659,11 @@ describe('ConnectionDetails', () => {
       ),
     ).toBeNull();
     await user.click(deleteItem);
+    expect(mockUseConnectionAssets).toHaveBeenLastCalledWith(
+      'test-project',
+      connection.metadata.id,
+      false,
+    );
     expect(mockTrackEvent).toHaveBeenCalledWith('Connections Connection Delete Initiated', {
       project: 'test-project',
       connectionTypeProvider: 'postgresql',
