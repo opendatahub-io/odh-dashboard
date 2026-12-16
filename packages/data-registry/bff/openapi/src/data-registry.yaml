@@ -145,6 +145,153 @@ paths:
         "500":
           $ref: "#/components/responses/InternalServerError"
 
+  /api/v1/global-project/candidates:
+    get:
+      tags: [K8SOperation]
+      operationId: getGlobalProjectCandidates
+      summary: List caller-visible global-project Settings candidates
+      description: |
+        Lists caller-visible Active OpenShift Projects that pass the reserved-name rule. Reading
+        the named selection ConfigMap is the authorization gate, so users without Settings access
+        cannot enumerate the admin candidate list. Project listing always uses the authenticated
+        caller token. The result is specific to that caller; clients compare it with the saved
+        selection to flag a selection the caller cannot currently choose.
+      responses:
+        "200":
+          $ref: "#/components/responses/GlobalProjectCandidatesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller cannot read global-project Settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BffErrorEnvelope"
+        "503":
+          description: Caller Project listing is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BffErrorEnvelope"
+
+  /api/v1/global-project/setting:
+    get:
+      tags: [K8SOperation]
+      operationId: getGlobalProjectSetting
+      summary: Read the desired global-project selection
+      description: |
+        Reads the exact `data-registry-global-project-selection` ConfigMap using the caller token.
+        A malformed or unsupported stored value returns `state: invalid` with its UID and
+        resourceVersion so an authorized administrator can repair it. A parseable stored value is
+        returned as selected even when it is absent from this caller's candidate list; clients
+        compare the setting with the candidates response to flag that case. The response reports
+        the saved value only; it does not report Feast reconciliation.
+      responses:
+        "200":
+          $ref: "#/components/responses/GlobalProjectSettingResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller cannot read global-project Settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BffErrorEnvelope"
+        "503":
+          description: Required Kubernetes access is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BffErrorEnvelope"
+    put:
+      tags: [K8SOperation]
+      operationId: saveGlobalProjectSetting
+      summary: Persist the desired global-project selection
+      description: |
+        Accepts a zero-or-one project list and the ConfigMap UID/resourceVersion observed by the
+        form. The caller token reads and updates the exact selection ConfigMap. A nonempty target
+        must appear in the caller-visible Active Project list. Success means the ConfigMap write
+        completed; it does not validate access for every configured admin group or wait for Feast.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveGlobalProjectSettingRequest"
+            example:
+              projects:
+                - namespace: shared-data
+              expectedUID: 9ad11a6e-5085-4efa-8a4d-b132bbd83202
+              expectedResourceVersion: "48210"
+      responses:
+        "200":
+          $ref: "#/components/responses/GlobalProjectSettingResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller cannot update global-project Settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BffErrorEnvelope"
+        "409":
+          description: The selection ConfigMap changed after the form was loaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BffErrorEnvelope"
+              example:
+                error:
+                  code: STALE_SELECTION
+                  message: selection changed; reload before saving
+        "422":
+          description: The request or selected Project is invalid or not caller-visible and Active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BffErrorEnvelope"
+              example:
+                error:
+                  code: INELIGIBLE_PROJECT
+                  message: selected Project is not eligible
+        "503":
+          description: Caller Project listing is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BffErrorEnvelope"
+
+  /api/v1/global-project/discovery:
+    get:
+      tags: [K8SOperation]
+      operationId: getGlobalProjectDiscovery
+      summary: Read the saved global-project selection
+      description: |
+        Reads the existing selection ConfigMap with the module service account so authenticated
+        consumers can discover the saved project without direct access to admin Settings. Returns
+        `state: selected` when one project is saved and `state: unset` when the selection is empty.
+        It does not report Feast reconciliation or verify that the Namespace is still Active.
+        Catalog requests continue to use the caller token.
+      responses:
+        "200":
+          $ref: "#/components/responses/GlobalProjectDiscoveryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Authentication succeeded but the BFF could not produce a typed response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BffErrorEnvelope"
+
   # ===========================================================================
   # Data Registry proxy routes — discovery
   # ===========================================================================
@@ -1565,6 +1712,125 @@ components:
         create: true
         patch: false
         delete: false
+    GlobalProjectCandidate:
+      type: object
+      required: [namespace, phase]
+      properties:
+        namespace:
+          type: string
+          description: Canonical OpenShift Project and Kubernetes Namespace name.
+          example: shared-data
+        displayName:
+          type: string
+          description: OpenShift display-name annotation, omitted when empty; clients fall back to namespace.
+          example: Shared data
+        description:
+          type: string
+          description: OpenShift description annotation, omitted when empty; clients omit an empty secondary line.
+          example: Shared catalog for governed data assets.
+        phase:
+          type: string
+          enum: [Active]
+          description: Only Active Projects are returned by the candidate endpoint.
+      example:
+        namespace: shared-data
+        displayName: Shared data
+        description: Shared catalog for governed data assets.
+        phase: Active
+    GlobalProjectSelection:
+      type: object
+      required: [namespace]
+      properties:
+        namespace:
+          type: string
+          description: Stored namespace name, retained even if invalid so Settings can repair it.
+          example: shared-data
+    GlobalProjectSetting:
+      type: object
+      required: [state, projects, uid, resourceVersion]
+      properties:
+        state:
+          type: string
+          enum: [unset, selected, invalid]
+        projects:
+          type: array
+          description: Stored names when parseable, including values absent from the caller's candidate list.
+          items:
+            $ref: "#/components/schemas/GlobalProjectSelection"
+        uid:
+          type: string
+          description: UID of the exact selection ConfigMap.
+        resourceVersion:
+          type: string
+          description: Kubernetes resourceVersion for compare-and-swap updates.
+        invalidReason:
+          type: string
+          description: Present only when the stored selection is malformed or unsupported.
+      example:
+        state: selected
+        projects:
+          - namespace: shared-data
+        uid: 9ad11a6e-5085-4efa-8a4d-b132bbd83202
+        resourceVersion: "48210"
+    SaveGlobalProjectSettingRequest:
+      type: object
+      additionalProperties: false
+      required: [projects, expectedUID, expectedResourceVersion]
+      properties:
+        projects:
+          type: array
+          maxItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [namespace]
+            properties:
+              namespace:
+                type: string
+                minLength: 1
+                maxLength: 63
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+        expectedUID:
+          type: string
+          minLength: 1
+        expectedResourceVersion:
+          type: string
+          minLength: 1
+      examples:
+        selected:
+          value:
+            projects:
+              - namespace: shared-data
+            expectedUID: 9ad11a6e-5085-4efa-8a4d-b132bbd83202
+            expectedResourceVersion: "48210"
+        unset:
+          value:
+            projects: []
+            expectedUID: 9ad11a6e-5085-4efa-8a4d-b132bbd83202
+            expectedResourceVersion: "48210"
+    GlobalProjectDiscovery:
+      type: object
+      required: [state, projects]
+      properties:
+        state:
+          type: string
+          enum: [selected, unset, unavailable]
+        projects:
+          type: array
+          maxItems: 1
+          description: Contains one saved selection only when state is selected; otherwise empty.
+          items:
+            $ref: "#/components/schemas/GlobalProjectSelection"
+      examples:
+        selected:
+          value:
+            state: selected
+            projects:
+              - namespace: shared-data
+        unset:
+          value:
+            state: unset
+            projects: []
   responses:
     ConnectionsResponse:
       description: Connections from the active source, with optional partial-result warnings.
@@ -1620,6 +1886,56 @@ components:
               create: true
               patch: false
               delete: false
+    GlobalProjectCandidatesResponse:
+      description: Caller-visible Active projects eligible for Settings selection.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GlobalProjectCandidate"
+          example:
+            data:
+              - namespace: shared-data
+                displayName: Shared data
+                description: Shared catalog for governed data assets.
+                phase: Active
+    GlobalProjectSettingResponse:
+      description: Desired global-project selection and its ConfigMap compare-and-swap version.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                $ref: "#/components/schemas/GlobalProjectSetting"
+          example:
+            data:
+              state: selected
+              projects:
+                - namespace: shared-data
+              uid: 9ad11a6e-5085-4efa-8a4d-b132bbd83202
+              resourceVersion: "48210"
+    GlobalProjectDiscoveryResponse:
+      description: Non-sensitive saved global-project selection for authenticated consumers.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                $ref: "#/components/schemas/GlobalProjectDiscovery"
+          example:
+            data:
+              state: selected
+              projects:
+                - namespace: shared-data
     BadRequest:
       description: Bad request (e.g. missing request identity)
       content:

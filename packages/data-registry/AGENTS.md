@@ -192,6 +192,9 @@ Data Registry API contract that the proxy routes forward to lives alongside it a
 | GET    | `/api/v1/namespaces`                 | List namespaces (dev/mock mode only)                                                                                                                                |
 | GET    | `/api/v1/connections/{namespace}`    | List Data Connections available in the selected project                                                                                                             |
 | GET    | `/api/v1/registry-access?namespace=` | Caller create, patch, and delete decisions for `registries.dataregistry.opendatahub.io` in the selected project                                                     |
+| GET    | `/api/v1/global-project/candidates`  | Caller-visible Active Projects for admin selection                                                                                                                  |
+| GET/PUT| `/api/v1/global-project/setting`     | Caller-authorized saved selection and resourceVersion compare-and-swap                                                                                              |
+| GET    | `/api/v1/global-project/discovery`   | Saved selection for authenticated consumers                                                                                                                         |
 | \*     | `/api/v1/*` (catchall)               | Data Registry API proxy — see [bff/README.md](bff/README.md#data-registry-api-proxy) and [`bff/openapi/src/data-registry.yaml`](bff/openapi/src/data-registry.yaml) |
 
 ---

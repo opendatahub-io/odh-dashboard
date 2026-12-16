@@ -68,6 +68,9 @@ type App struct {
 	// data_registry_discovery.go) may set it after startup, once the ConfigMap appears, without
 	// requiring the process to restart.
 	dataRegistryAPIURL *helper.StringHolder
+	// globalProjectSelectionReader uses the module service account to expose the saved selection
+	// to authenticated consumers. Settings ConfigMap access uses the caller-token client.
+	globalProjectSelectionReader k8s.GlobalProjectSelectionReader
 	// dataRegistryDiscoveryCancel stops the background discovery loop above. nil if the URL was
 	// already known at startup, so no loop was started. Called from Shutdown.
 	dataRegistryDiscoveryCancel context.CancelFunc
@@ -170,6 +173,10 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Kubernetes client: %w", err)
 	}
+	globalProjectSelectionReader, globalProjectSelectionReaderErr := k8s.NewGlobalProjectSelectionReader(cfg.DevMode, logger)
+	if globalProjectSelectionReaderErr != nil {
+		logger.Warn("Global project discovery is unavailable", slog.Any("error", globalProjectSelectionReaderErr))
+	}
 
 	// Initialize BFF client factory for inter-BFF communication
 	var bffFactory bffclient.BFFClientFactory
@@ -223,14 +230,15 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	}
 
 	app := &App{
-		config:                  cfg,
-		logger:                  logger,
-		kubernetesClientFactory: k8sFactory,
-		repositories:            repositories.NewRepositories(),
-		testEnv:                 testEnv,
-		rootCAs:                 rootCAs,
-		bffClientFactory:        bffFactory,
-		dataRegistryAPIURL:      dataRegistryAPIURLHolder,
+		config:                       cfg,
+		logger:                       logger,
+		kubernetesClientFactory:      k8sFactory,
+		globalProjectSelectionReader: globalProjectSelectionReader,
+		repositories:                 repositories.NewRepositories(),
+		testEnv:                      testEnv,
+		rootCAs:                      rootCAs,
+		bffClientFactory:             bffFactory,
+		dataRegistryAPIURL:           dataRegistryAPIURLHolder,
 	}
 
 	if needsDiscoveryLoop {
@@ -271,6 +279,10 @@ func (app *App) Routes() http.Handler {
 	apiRouter.GET(NamespacePath, app.GetNamespacesHandler)
 	apiRouter.GET(ConnectionsPath, app.GetConnectionsHandler)
 	apiRouter.GET(RegistryAccessPath, app.GetRegistryAccessHandler)
+	apiRouter.GET(GlobalProjectCandidatesPath, app.GetGlobalProjectCandidatesHandler)
+	apiRouter.GET(GlobalProjectSettingPath, app.GetGlobalProjectSettingHandler)
+	apiRouter.PUT(GlobalProjectSettingPath, app.PutGlobalProjectSettingHandler)
+	apiRouter.GET(GlobalProjectDiscoveryPath, app.GetGlobalProjectDiscoveryHandler)
 
 	// Inter-BFF Communication routes — wire your target BFF endpoints here.
 	// Example:
@@ -294,6 +306,12 @@ func (app *App) Routes() http.Handler {
 	// Exact path, not a subtree: a project named "registry-access" still reaches
 	// /api/v1/registry-access/namespaces through the catchall proxy.
 	appMux.Handle(RegistryAccessPath, apiRouter)
+	appMux.Handle(GlobalProjectCandidatesPath, apiRouter)
+	appMux.Handle(GlobalProjectSettingPath, apiRouter)
+	appMux.Handle(GlobalProjectDiscoveryPath, apiRouter)
+	appMux.Handle(PathPrefix+GlobalProjectCandidatesPath, http.StripPrefix(PathPrefix, apiRouter))
+	appMux.Handle(PathPrefix+GlobalProjectSettingPath, http.StripPrefix(PathPrefix, apiRouter))
+	appMux.Handle(PathPrefix+GlobalProjectDiscoveryPath, http.StripPrefix(PathPrefix, apiRouter))
 	appMux.Handle(PathPrefix+ApiPathPrefix+"/", http.StripPrefix(PathPrefix, apiRouter))
 
 	// Data Registry API catchall proxy (Iceberg REST-compatible + RHOAI extensions):

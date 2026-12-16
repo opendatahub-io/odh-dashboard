@@ -16,6 +16,9 @@ This service exposes:
 - GET `/api/v1/namespaces` – list namespaces using the authenticated caller's Kubernetes permissions
 - GET `/api/v1/connections/{namespace}` – list Data Connections available in the selected project
 - GET `/api/v1/registry-access?namespace=<project>` – the caller's create, patch, and delete decisions for Data Registry writes in that project
+- GET `/api/v1/global-project/candidates` – admin-only caller-visible Active Projects for selection
+- GET, PUT `/api/v1/global-project/setting` – read and compare-and-swap the desired global-project ConfigMap using the caller token
+- GET `/api/v1/global-project/discovery` – return the saved global-project selection to authenticated consumers
 - `/api/v1/*` (catchall, minus the explicit BFF routes above) – Data Registry API
   proxy (Iceberg REST-shaped API with RHOAI extensions). See
   [Data Registry API proxy](#data-registry-api-proxy) below.
@@ -114,6 +117,10 @@ GET /api/v1/user
 GET /api/v1/namespaces   (authenticated requests)
 GET /api/v1/connections/<namespace>
 GET /api/v1/registry-access?namespace=<project>
+GET /api/v1/global-project/candidates
+GET /api/v1/global-project/setting
+PUT /api/v1/global-project/setting
+GET /api/v1/global-project/discovery
 /api/v1/*                (Data Registry API proxy catchall, see below)
 ```
 
@@ -121,11 +128,34 @@ Static assets (index.html fallback) are also served for any other path.
 
 ### OpenAPI Specification
 
-The BFF's own contract — covering `/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`, `/api/v1/registry-access`, and every
+The BFF's own contract — covering `/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`, `/api/v1/registry-access`, the global-project Settings/discovery routes, and every
 Data Registry proxy route below — is documented at
 [`openapi/src/data-registry.yaml`](openapi/src/data-registry.yaml). Proxy route schemas are referenced via
 cross-file `$ref` into the vendored [`openapi/src/data-registry-api.yaml`](openapi/src/data-registry-api.yaml)
 contract described next, since responses are relayed verbatim.
+
+This module has no generated Go or TypeScript client workflow. The typed frontend API wrapper for
+the new BFF endpoints is maintained at `frontend/src/app/api/globalProject.ts` alongside the
+OpenAPI contract.
+
+### Global-project APIs
+
+The candidate and Settings routes use the authenticated caller token. Project candidates come
+directly from the caller-visible Active OpenShift Project API; the service account never lists
+Projects or Namespaces to populate the picker. Candidate access is gated by a read of the exact
+`data-registry-global-project-selection` ConfigMap. Settings GET returns the stored value even if
+it is absent from that caller's candidates, allowing the UI to flag it for correction. The UI can
+compare the two responses. Settings PUT verifies that a nonempty selection is in the caller's
+current candidate list, then updates the same ConfigMap with Kubernetes resourceVersion
+compare-and-swap. It does not check access for every configured admin group or wait for Feast
+reconciliation.
+
+Discovery uses the module service account to read only the existing selection ConfigMap, so
+authenticated consumers can learn the saved project without direct access to admin Settings. It
+reports `selected` or `unset`; it does not report Feast reconciliation or verify that the Namespace
+is still Active. The existing module ClusterRole already grants ConfigMap reads, so this flow adds
+no service-account RBAC permissions and introduces no status ConfigMap. Catalog proxy calls
+continue to forward the caller token.
 
 ### Sample local calls
 
