@@ -365,6 +365,15 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
   // PatternFly prefixes the supplied Tab id when it renders the tab button.
   const eventsTabId = `${eventsPanelId}-tab`;
   const eventsVisible = activeTab === EVENTS_TAB && Boolean(eventDiscovery);
+  // Progress, Resources, and Logs share one rendered panel; point their aria-controls at it so
+  // PatternFly does not reference its default (never rendered) tab section ids.
+  const contentPanelId = React.useId();
+  const contentTabIdSuffix = React.useId();
+  const contentPanelTab = logsVisible
+    ? LOGS_TAB
+    : showResourcesTab && activeTab === RESOURCES_TAB
+    ? RESOURCES_TAB
+    : PROGRESS_TAB;
 
   const trackModalAction = React.useCallback(
     (action: 'edit' | 'stop' | 'close') => {
@@ -469,6 +478,8 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
               data-testid="deployment-status-tabs"
             >
               <Tab
+                id={contentTabIdSuffix}
+                tabContentId={contentPanelId}
                 eventKey={PROGRESS_TAB}
                 aria-label={PROGRESS_TAB}
                 title={<TabTitleText>Progress</TabTitleText>}
@@ -476,6 +487,8 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
               />
               {showResourcesTab && (
                 <Tab
+                  id={contentTabIdSuffix}
+                  tabContentId={contentPanelId}
                   eventKey={RESOURCES_TAB}
                   aria-label={RESOURCES_TAB}
                   title={<TabTitleText>Resources</TabTitleText>}
@@ -491,10 +504,22 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
                   data-testid="deployment-status-events-tab"
                 />
               )}
-              {showLogsTab && <Tab eventKey={LOGS_TAB} title={<TabTitleText>Logs</TabTitleText>} />}
+              {showLogsTab && (
+                <Tab
+                  id={contentTabIdSuffix}
+                  tabContentId={contentPanelId}
+                  eventKey={LOGS_TAB}
+                  title={<TabTitleText>Logs</TabTitleText>}
+                />
+              )}
             </Tabs>
           </StackItem>
-          <StackItem hidden={eventsVisible}>
+          <StackItem
+            role="tabpanel"
+            id={contentPanelId}
+            aria-labelledby={`pf-tab-${contentPanelTab}-${contentTabIdSuffix}`}
+            hidden={eventsVisible}
+          >
             {logsVisible ? (
               <DeploymentLogsTab
                 key={logsIdentity}
