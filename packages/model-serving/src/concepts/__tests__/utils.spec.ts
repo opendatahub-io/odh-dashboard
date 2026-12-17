@@ -2,8 +2,9 @@ import {
   KueueWorkloadStatus,
   type KueueWorkloadStatusWithMessage,
 } from '@odh-dashboard/k8s-core/kueue/types';
+import type { K8sResourceCommon } from '@odh-dashboard/k8s-core';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
-import { getModelDeploymentStoppedStates } from '../utils';
+import { getModelDeploymentStoppedStates, isExistingResource } from '../utils';
 
 const kueueStatus = (
   status: KueueWorkloadStatus,
@@ -99,5 +100,26 @@ describe('getModelDeploymentStoppedStates', () => {
     );
     expect(admitted.isStarting).toBe(false);
     expect(admitted.isRunning).toBe(true);
+  });
+});
+
+describe('isExistingResource', () => {
+  const resource = (metadata?: K8sResourceCommon['metadata']): K8sResourceCommon => ({
+    apiVersion: 'v1',
+    kind: 'Secret',
+    metadata,
+  });
+
+  it('should recognize a saved resource by its resource version', () => {
+    expect(isExistingResource(resource({ name: 'saved', resourceVersion: '123' }))).toBe(true);
+  });
+
+  it.each<K8sResourceCommon['metadata']>([
+    undefined,
+    { name: 'assembled' },
+    { name: 'assembled', resourceVersion: '' },
+    { name: 'assembled', uid: 'copied-uid' },
+  ])('should treat a resource without a resource version as not saved', (metadata) => {
+    expect(isExistingResource(resource(metadata))).toBe(false);
   });
 });
