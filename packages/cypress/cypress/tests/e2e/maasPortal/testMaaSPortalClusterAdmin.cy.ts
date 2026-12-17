@@ -121,7 +121,7 @@ describe('MaaS Portal API keys with htpasswd cluster-admin authentication', () =
 
   it(
     'creates, uses, and revokes an API key as an htpasswd cluster admin in the MaaS Portal',
-    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain'] },
+    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@MaaSCI'] },
     () => {
       if (!testResources || !portalUrl) {
         throw new Error('MaaS Portal cluster-admin test resources were not initialized');
