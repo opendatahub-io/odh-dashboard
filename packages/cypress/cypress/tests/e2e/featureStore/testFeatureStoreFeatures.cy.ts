@@ -2,7 +2,10 @@ import * as yaml from 'js-yaml';
 import { HTPASSWD_CLUSTER_ADMIN_USER } from '../../../utils/e2eUsers';
 import { featureStoreGlobal } from '../../../pages/featureStore/featureStoreGlobal';
 import { shouldHaveTotalCount } from '../../../utils/featureStoreUtils';
-import { addUserToProject, deleteOpenShiftProject } from '../../../utils/oc_commands/project';
+import {
+  addUserToProject,
+  deleteOpenShiftProjectBestEffort,
+} from '../../../utils/oc_commands/project';
 import { createCleanProject } from '../../../utils/projectChecker';
 import type { FeatureStoreTestData } from '../../../types';
 import {
@@ -110,7 +113,7 @@ describe('Feature Store Page Validation', () => {
     deleteFeastRegistryFiles(projectName);
 
     cy.log(`Deleting Namespace: ${projectName}`);
-    deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true });
+    deleteOpenShiftProjectBestEffort(projectName);
   });
 
   it(
