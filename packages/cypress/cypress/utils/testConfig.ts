@@ -112,6 +112,7 @@ const MAAS_OWNER_GROUPS = testConfig?.MAAS_OWNER_GROUPS;
 const MAAS_API_KEY = testConfig?.MAAS_API_KEY;
 const MAAS_GENERATION_MODEL_ID = testConfig?.MAAS_GENERATION_MODEL_ID;
 const MAAS_EMBEDDING_MODEL_ID = testConfig?.MAAS_EMBEDDING_MODEL_ID;
+const { SHARED_E2E_MODEL_FIXTURE, SHARED_E2E_MODEL } = testConfig ?? {};
 
 // AutoRAG vector providers are intentionally read from test variables only. The E2E
 // harness may create the dashboard connection Secret from these values, but it must
@@ -170,6 +171,8 @@ export const cypressEnv = {
   AUTORAG_NEO4J_PASSWORD,
   AUTORAG_NEO4J_DATABASE,
   AUTORAG_NEO4J_CA_CERT,
+  SHARED_E2E_MODEL_FIXTURE,
+  SHARED_E2E_MODEL,
   CLUSTER_AUTH,
   ENABLE_MAAS_PORTAL_E2E,
   FILEMAPPING,

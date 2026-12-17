@@ -81,6 +81,12 @@ AUTORAG_NEO4J_PASSWORD: ''
 AUTORAG_NEO4J_DATABASE: ''
 AUTORAG_NEO4J_CA_CERT: ''
 
+# Opt in to the run-owned text and tool-calling model before Cypress starts.
+# SHARED_E2E_MODEL_FIXTURE: qwen35-08b
+# Optional namespace for the shared model's MaaS policy and subscription.
+# MAAS_SUBSCRIPTION_NAMESPACE: models-as-a-service
+# The shared-model setup command writes SHARED_E2E_MODEL for the suites.
+
 FILEMAPPING:
   e2e/dataScienceProjects/testModelTokenAuth.yaml: e2e/dataScienceProjects/testModelTokenAuth.s390x.yaml
   e2e/dataScienceProjects/testDeployOCIModel.yaml: e2e/dataScienceProjects/testDeployOCIModel.s390x.yaml

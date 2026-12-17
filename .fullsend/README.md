@@ -62,12 +62,14 @@ flowchart TD
 | File | Why it is not a stock mechanism |
 | --- | --- |
 | [`harness/review.yaml`](harness/review.yaml) | The overlay itself: persona file overrides, three `host_files`, `env`, and the two host scripts. |
+| [`overrides/re-review.md`](overrides/re-review.md) | Stock re-review reference plus one rule: an earlier finding the orchestrator cannot settle stays `open` and never fails the review. Without it the orchestrator returned `failure` (`ambiguous-findings`) and dropped whole reviews, 16 times from Dec 3 to Dec 16, 2026. |
 | [`personas/challenger.md`](personas/challenger.md) | Stock challenger text plus PR `## Justifications` handling and the audit side file. The stock contract has no `justified` action and no record of removed findings for the host. |
 | [`personas/rating.md`](personas/rating.md) | Risk, confidence and the change summary. Stock risk assessment is switched off (`REVIEW_RISK_ASSESSMENT_ENABLED: "false"`); the verdict uses `rating-policy.json`. |
 | `personas/{style-review,rbac-review,product-ask-review,test-impact-review,pr-description-review}.md` | Thin wrappers that run the repository's own skills under `.claude/skills/` and map their output to the stock finding format or a side file. |
 | [`scripts/pre-review.sh`](scripts/pre-review.sh) | A harness has one `pre_script` and an overlay's replaces the base's, so the wrapper runs the stock script itself and then the adapters. |
 | [`scripts/stock/`](scripts/stock/README.md) | Byte-identical copy of the stock pre-script and the stock finding category enum, pinned by `SHA256SUMS`. The wrapper refuses to run when a file does not match. |
 | `scripts/fetch-jira-context.sh`, `scripts/fetch-coderabbit-context.sh`, `scripts/setup-coderabbit-cli.sh`, `scripts/fetch-pr-images.sh`, `scripts/fetch_pr_images.py` | Host adapters. They use credentials that must not reach the sandbox. |
+| [`scripts/coderabbit-memory.sh`](scripts/coderabbit-memory.sh) | Scopes CodeRabbit re-reviews to the commits since the head it last reviewed, and writes the checkpoint marker that records that head. |
 | [`scripts/post-review.sh`](scripts/post-review.sh) | The single sticky comment, the policy-driven verdict, checks, product ask and signals. The stock result has no place for these. |
 | [`dimensions.json`](dimensions.json) | Host-side registry: labels, output kinds, finding categories and the adapter rows. It does not drive dispatch. |
 | [`rating-policy.json`](rating-policy.json) | Blocking severities, refuse-approve levels, confidence cap and product-ask floor. |
@@ -150,15 +152,61 @@ Layout, in order:
    actions a reader cannot get from the sections above, including the
    protected-path notice when a changed file matches `REVIEW_PROTECTED_PATHS`.
 7. Collapsed **Review details**: Producers, Challenger (counts and the removed
-   audit), Evidence inspected, Labels
+   audit), Evidence inspected, Disposition (the verdict reason and every
+   applicable blocker), Labels
+
+Finding bodies are producer text, so the host re-renders a small HTML
+whitelist instead of passing it through: a `<details><summary>…</summary>`
+block becomes a host-written collapsible (attributes dropped, never nested),
+`<br>`/`<b>`/`<i>`/`<code>`/`<pre>` become their Markdown equivalents (nested
+pairs convert inner-first, fence bodies keep their blank lines), newlines are
+kept so lists and fences survive, and every other tag is escaped as text. A
+tag written inside a backtick span stays prose. An unclosed producer block
+still gets a host closing tag, so it cannot swallow later sections. A producer
+line can still render as a heading inside its own finding item, but it cannot
+add a comment-level section.
 
 The first line of the body is a `<!-- fullsend:review-findings-v2:<base64> -->`
 marker. The stock pre-script of the next run validates it and turns it into
-the prior-findings ledger. It holds reviewer findings only: CodeRabbit
-findings are left out because the stock validator rejects their category.
+the prior-findings ledger. It holds the reviewers' findings and CodeRabbit's
+under the reviewer category the relay gave them. A CodeRabbit finding is
+recorded under the reviewer that owns that category (or with no dimension):
+the next review routes a prior finding to the persona its dimension names
+and answers one whose persona is not staged `open` without re-reviewing it,
+and CodeRabbit is no persona. A CodeRabbit finding still in its own
+`coderabbit` category, because the relay dropped it or failed, is left out:
+the stock validator rejects that category.
+An open prior finding keeps its prior severity and category, as in the stock
+post-script: only a `reclassified` answer with a rationale and evidence
+changes them. One reported again without its id takes back the id of the
+open prior finding at the same file, line and category, unless it is now
+more severe (it keeps its severity and gets a new id, and the earlier finding
+stays open) or the review justified or resolved that earlier finding.
+An open prior finding the review neither restated nor resolved stays open.
+Before the verdict is computed it joins the review's findings with its prior
+id and the note "Still open from an earlier review: <severity> <category> in
+<file>:<line>", so the verdict, counts, Status, TODO and outcome label include
+it, and a high or critical one blocks approval through the same policy as a
+new finding. One below the posting threshold stays in the ledger and is not
+shown; so does a finding raised for the first time below it, with a new id.
+If this step fails, the review cannot approve. The agent's
+dispositions (`resolved_by_change`, `reclassified`) reach the ledger, so a
+finding the reviewer resolved stays closed.
 When a finding cannot be represented or a reviewer failed, the payload is a
 withheld sentinel and the next run is a first review. This needs
 the marker on the first line, which is where the host writes it.
+
+When CodeRabbit completed, every CodeRabbit finding is in the ledger, and the
+ledger was not withheld, the second line is a `<!-- coderabbit-memory-v1:<base64> -->` checkpoint: the head
+CodeRabbit reviewed through, the PR base branch, the merge base the PR diff
+was taken from, and no finding text. None is
+written after a partial CodeRabbit review (files it did not review, or
+findings cut to the most severe); that review is listed among what the run
+could not verify and caps confidence. The next run reads it (see
+CodeRabbit below), and only from the line right after the review-findings-v2
+marker. It is not a
+`<!-- fullsend:` marker because the runner escapes every one of those it did
+not write itself before posting.
 
 ### TODO summary
 
@@ -227,7 +275,7 @@ interchangeable.
 
 | Channel | Where authors write | Effect |
 | --- | --- | --- |
-| Challenger (findings) | `## Justifications` | A claim that identifies the finding, matches the diff and explains why the head is still acceptable marks the finding `justified`. The challenger returns it as removed; the side file records `justified`, and the host renders it under `### Justified` with the reason. It does not affect the action. A vague or contradicted claim leaves the finding as it is. `protected-path` and `approach-rejected` cannot be justified: the host restores them into the findings if mistagged. |
+| Challenger (findings) | `## Justifications` | A claim that identifies the finding, matches the diff and explains why the head is still acceptable marks the finding `justified`. The host renders it under `### Justified` with the reason, and it does not count toward the action. A vague or contradicted claim leaves the finding as it is. A new finding is returned as removed. A finding from an earlier review (it carries an id) is returned kept and recorded `justified` with its id; the host does not carry it for this review, and the ledger keeps it open at its earlier severity, so the next review weighs the claim again. `protected-path` and `approach-rejected` cannot be justified: the host restores them into the findings if mistagged. |
 | `test-impact-review` (check) | Typically `## Evidence` | Handled by the `test-impact-review` skill's own rules, not by the challenger. |
 
 Rating, `pr-description-review` and the other reviewers do not read
@@ -409,6 +457,34 @@ GitHub.
   account for as CodeRabbit reported it. They count toward the action by
   severity like any other finding (contract in
   [`personas/README.md`](personas/README.md)).
+- **CodeRabbit re-reviews.** [`coderabbit-memory.sh`](scripts/coderabbit-memory.sh)
+  makes a re-review behave like CodeRabbit's own PR review, which looks only
+  at the commits pushed since its last review. Reviewing the whole branch on
+  every run, the CLI sampled different issues each time, so every push
+  reported older issues on untouched code as new. When the previous review's
+  checkpoint is usable (verified author, same head, and a findings ledger the
+  stock pre-script accepted) and this head only adds
+  commits to that head, the adapter passes that head as `--base`: the server
+  reviews from the merge base, so only the new commits are reviewed. The
+  earlier CodeRabbit findings are in the findings ledger, so the review
+  answers each one like a reviewer's: still open, resolved by the change, or
+  reclassified. On the same head the CLI does not run again. After a rebase
+  or force push, or without a usable checkpoint, CodeRabbit reviews the whole
+  PR, and so it does when the PR now targets another base branch than the
+  checkpoint was written for, or when its merge base changed (main merged into
+  the PR, or the base branch rewritten). Envelope `review.memory` records how the run was scoped;
+  `review.scope_base` records the base of a scoped run.
+  A CodeRabbit run that fails quickly with no findings (a burst of reviews
+  can make the CLI fail with "An unexpected error occurred.") is retried
+  after 2, 5 and then 10 minutes (CodeRabbit counts its limits per hour, and
+  every review shares one key). A run that failed after two minutes or more is
+  not retried, and retries stop once fewer than five minutes of a 30-minute
+  budget would be left, so the adapter takes at most 30 minutes; envelope
+  `review.attempts` records a retried run. When it still fails, the review
+  writes the checkpoint it started from, carried to its own head
+  (`carried_to`), so the next run reviews every commit since the last head
+  CodeRabbit finished instead of the whole PR. A failed run with no earlier
+  checkpoint writes none, and the next run reviews in full.
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
   GitHub-hosted images referenced by the PR body and stages `pr-images.json`
   and `pr-images.tar.gz` for `test-impact-review`. PR issue comments are not
@@ -416,9 +492,18 @@ GitHub.
   `Video 1`, ...) and its body order in `position`, so reviewers cite
   `[Image 1](source_url)` instead of a UUID; animated GIFs are kept and carry
   a frame count, and a recording is catalogued in the manifest's `videos`
-  list by container and declared size without being downloaded. Every
-  failure is a skip reason or a warning, never a failed review. The
-  limits are environment overrides read by
+  list by container and declared size without being downloaded. HTML comments
+  are stripped before extraction, so an invisible link cannot consume an image
+  or attempt slot: a single-line comment is always removed, and a multi-line
+  comment is removed when it starts in the left margin, which is what hides the
+  PR template's `<!-- Instructions ... -->` block. Fenced code is copied
+  verbatim and an opener that cannot be proven to be a comment is kept as text,
+  so a stray marker can never hide the screenshots after it. Skipped
+  attachments carry an `Attachment N` label and are reported in
+  one aggregated line per review, not once per image. Every failure is a skip
+  reason or a warning, never a failed review. The image-count cap is loose
+  (32) and the total-byte cap (24 MiB) is the real bound. The limits are
+  environment overrides read by
   [`fetch_pr_images.py`](scripts/fetch_pr_images.py): `REVIEW_PR_IMAGES_MAX`,
   `REVIEW_PR_IMAGE_MAX_BYTES`, `REVIEW_PR_IMAGES_MAX_BYTES`,
   `REVIEW_PR_IMAGE_MAX_DIMENSION`, `REVIEW_PR_IMAGE_MAX_PIXELS`,
@@ -473,9 +558,13 @@ Move these together to the same release:
 3. The `fix` agent URL and `sha256` in [`config.yaml`](config.yaml).
 4. `scripts/stock/pre-review.sh`, `review-categories.json` and `SHA256SUMS`,
    with the command in [`scripts/stock/README.md`](scripts/stock/README.md).
-5. [`personas/challenger.md`](personas/challenger.md): replace everything above
-   the `BEGIN odh-dashboard additions` marker with the new stock challenger,
-   keeping `Write` in `tools:`.
+5. [`personas/challenger.md`](personas/challenger.md) and
+   [`overrides/re-review.md`](overrides/re-review.md) (stock
+   `references/re-review.md`): replace everything above the
+   `BEGIN odh-dashboard addition` marker with the new stock file (for the
+   challenger, keep `Write` in `tools:`).
+   [`personas/docs-currency.md`](personas/docs-currency.md) is the stock file
+   with one added `always: true` line: copy the new stock file and add it back.
 6. Check the stock persona list against `agents[].subagents` and the
    `sub-agents/` overrides: an added, renamed or removed stock persona needs
    the same change in `config.yaml`.

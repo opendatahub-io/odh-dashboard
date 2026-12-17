@@ -53,3 +53,6 @@ jobs:
 
       - name: Run post-review self-tests
         run: bash "${GITHUB_WORKSPACE}/.fullsend/scripts/post-review.sh" --self-test
+
+      - name: Run CodeRabbit adapter self-tests
+        run: bash "${GITHUB_WORKSPACE}/.fullsend/scripts/fetch-coderabbit-context.sh" --self-test

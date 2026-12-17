@@ -198,6 +198,35 @@ export const proxyService =
       },
     });
 
+/** Target URL for registerProxy: cluster Service DNS in production, local host and port in DEV_MODE. */
+export const getServiceUpstream = ({
+  tls,
+  service,
+  local,
+}: {
+  tls?: boolean;
+  service: {
+    name: string;
+    namespace: string;
+    port: number | string;
+  };
+  local?: {
+    host?: string;
+    port?: number | string;
+  };
+}): string => {
+  const scheme = tls !== false ? 'https' : 'http';
+  return DEV_MODE
+    ? `${scheme}://${local?.host || 'localhost'}:${local?.port ?? service.port}`
+    : `${scheme}://${service.name}.${service.namespace}.svc.cluster.local:${service.port}`;
+};
+
+/** TLS connect settings for the upstream client; certificate validation is always on. */
+export type ProxyConnectOptions = {
+  /** Name the upstream certificate must match (also sent as SNI) when the address is not it. */
+  servername?: string;
+};
+
 export const registerProxy = async (
   fastify: KubeFastifyInstance,
   {
@@ -211,6 +240,8 @@ export const registerProxy = async (
     onResponse,
     rewriteHeaders,
     headers,
+    upstream: upstreamOverride,
+    connect,
   }: {
     prefix: string;
     rewritePrefix?: string;
@@ -229,19 +260,34 @@ export const registerProxy = async (
     onResponse?: FastifyHttpProxyOptions['replyOptions']['onResponse'];
     rewriteHeaders?: FastifyHttpProxyOptions['replyOptions']['rewriteHeaders'];
     headers?: Record<string, string>;
+    /** Sends the traffic here instead of the service address. */
+    upstream?: string;
+    /** Only its `servername` is used, added to the trusted CA bundle options when TLS is used. */
+    connect?: ProxyConnectOptions;
   },
 ): Promise<void> => {
   const useTls = tls !== false;
-  const scheme = useTls ? 'https' : 'http';
-  const upstream = DEV_MODE
-    ? `${scheme}://${local?.host || 'localhost'}:${local?.port ?? service.port}`
-    : `${scheme}://${service.name}.${service.namespace}.svc.cluster.local:${service.port}`;
+  const upstream = upstreamOverride ?? getServiceUpstream({ tls, service, local });
+  const tlsOptions = useTls ? getUndiciTLSOptions() : undefined;
+  // Only `servername` is taken from `connect`, and certificate checks are set on explicitly, so a
+  // caller cannot widen these options. Proxies without `connect` keep the options they had.
+  const undici =
+    useTls && connect
+      ? {
+          ...tlsOptions,
+          connect: {
+            ...tlsOptions?.connect,
+            servername: connect.servername,
+            rejectUnauthorized: true,
+          },
+        }
+      : tlsOptions;
   fastify.log.info(`Proxy setup for: ${prefix} -> ${upstream}, rewritePrefix: ${rewritePrefix}`);
   return fastify.register(httpProxy, {
     prefix,
     rewritePrefix: rewritePrefix ?? '',
     upstream,
-    undici: useTls ? getUndiciTLSOptions() : undefined,
+    undici,
     replyOptions: {
       getUpstream: () => upstream,
       onError,

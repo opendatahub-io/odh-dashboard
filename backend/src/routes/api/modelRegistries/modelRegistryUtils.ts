@@ -49,6 +49,7 @@ export const listModelRegistries = async (
     undefined,
     undefined,
     undefined,
+    undefined,
     labelSelector,
     // listNamespacedCustomObject doesn't support TS generics and returns body as `object`, so we assert its real type
   ) as Promise<{ body: { items: ModelRegistryKind[] } }>);
@@ -322,6 +323,7 @@ const updateDatabasePassword = async (
       },
       undefined,
       dryRun ? 'All' : undefined,
+      undefined,
       undefined,
       undefined,
       { headers: { 'Content-type': PatchUtils.PATCH_FORMAT_JSON_MERGE_PATCH } },
