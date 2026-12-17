@@ -11,6 +11,10 @@ class McpRegisterPage {
     return cy.findByTestId('mcp-register-button');
   }
 
+  findRegisterButtonSpinner() {
+    return this.findRegisterButton().findByRole('progressbar');
+  }
+
   findTooltip() {
     return cy.findByRole('tooltip');
   }
@@ -54,17 +58,16 @@ class McpRegisterModal {
     return this.find().findByTestId('modal-submit-button');
   }
 
+  findWorkingProject() {
+    return this.find().findByTestId('mcp-working-project');
+  }
+
   findProjectSelectorToggle() {
     return this.find().findByTestId('project-selector-toggle');
   }
 
-  findProjectSelectorOption(name: string) {
-    return cy.findByTestId('project-selector-menuList').findByRole('menuitem', { name });
-  }
-
-  selectProject(name: string) {
-    this.findProjectSelectorToggle().click();
-    this.findProjectSelectorOption(name).click();
+  findCancelButton() {
+    return this.find().findByTestId('modal-cancel-button');
   }
 
   waitForRegister() {

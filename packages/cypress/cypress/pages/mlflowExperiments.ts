@@ -80,10 +80,6 @@ class MlflowExperiments {
     return cy.findByTestId('project-selector-toggle', { timeout: 30000 });
   }
 
-  findProjectInDropdown(name: string) {
-    return cy.findByRole('menuitem', { name });
-  }
-
   findBreadcrumb() {
     return cy.findByRole('navigation', { name: 'Breadcrumb' });
   }
