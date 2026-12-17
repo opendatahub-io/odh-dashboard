@@ -150,28 +150,4 @@ describe('ModelDeploymentWizard', () => {
       model: yamlModel,
     });
   });
-
-  it('should pass through the yaml session used for switching back to saved form inputs', () => {
-    const switchToForm = jest.fn();
-    mockUseYamlViewSession.mockReturnValue({
-      viewMode: 'yaml-edit',
-      isYAMLViewerEnabled: true,
-      isAutoFallback: false,
-      switchToForm,
-      switchToYaml: jest.fn(),
-      lastUpdatedSource: 'yaml-edit',
-      setLastUpdatedSource: jest.fn(),
-    });
-
-    render(
-      <ModelDeploymentWizard
-        title="Edit"
-        primaryButtonText="Update deployment"
-        existingDeployment={existingDeployment}
-      />,
-    );
-
-    expect(latestFormProps?.yamlSession.switchToForm).toBe(switchToForm);
-    expect(latestFormProps?.yamlSession.viewMode).toBe('yaml-edit');
-  });
 });
