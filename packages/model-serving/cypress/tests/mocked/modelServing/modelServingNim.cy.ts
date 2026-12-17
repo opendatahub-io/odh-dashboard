@@ -626,8 +626,11 @@ describe('NIM Models Deployments', () => {
     modelServingWizard.nim.selectImage('Snowflake Arctic Embed Large Embedding - 1.0.1');
     modelServingWizard.findNextButton().should('be.enabled').click();
 
-    // Prefer the NVIDIA profile even though the CPU profile is first in the response.
-    hardwareProfileSection.findSelect().should('contain.text', 'NVIDIA Profile').click();
+    // Auto-selection still picks the first profile in the response; preference only reorders
+    // the options so the NVIDIA profile is listed first even though the CPU profile is first
+    // in the response.
+    hardwareProfileSection.findSelect().should('contain.text', 'default-profile').click();
+    cy.findAllByRole('option').first().should('contain.text', 'NVIDIA Profile');
     hardwareProfileSection.findProfileOption(/NVIDIA Profile/).should('contain.text', 'Compatible');
     hardwareProfileSection
       .findProfileOption(/default-profile/)
