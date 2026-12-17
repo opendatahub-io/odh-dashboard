@@ -334,6 +334,17 @@ export type CommandLineResult = {
 
 export type FileMapping = Record<string, string>;
 
+export type SharedE2EModel = {
+  namespace: string;
+  name: string;
+  modelId: string;
+  endpoint: string;
+  maas: {
+    modelAlias: string;
+    subscriptionName: string;
+  };
+};
+
 export type TestConfig = {
   ODH_DASHBOARD_URL: string;
   ODH_DASHBOARD_CANONICAL_URL?: string;
@@ -357,10 +368,13 @@ export type TestConfig = {
   MAAS_EXTERNAL_PROVIDER_API_KEY?: string;
   ENABLE_MAAS_PORTAL_ONLY_E2E?: boolean | string;
   MAAS_OWNER_GROUPS?: string[] | string;
+  MAAS_SUBSCRIPTION_NAMESPACE?: string;
   MAAS_API_KEY?: string;
   HF_API_KEY?: string;
   MAAS_GENERATION_MODEL_ID?: string;
   MAAS_EMBEDDING_MODEL_ID?: string;
+  SHARED_E2E_MODEL_FIXTURE?: string;
+  SHARED_E2E_MODEL?: SharedE2EModel;
   // BYOIDC cluster authentication settings
   CLUSTER_AUTH?: string;
   CLUSTER_OIDC_ISSUER?: string;

@@ -922,6 +922,23 @@ class GenAiPlayground {
     this.findAssistantMessage({ timeout: 30000 }).should('exist').and('not.be.empty');
   }
 
+  verifyMCPToolResult(toolName: string, expectedArgument: string, expectedResult: string) {
+    cy.findByTestId('tool-calls-toggle')
+      .should('be.visible')
+      .then(($toggle) => {
+        if ($toggle.attr('aria-expanded') !== 'true') {
+          cy.wrap($toggle).click();
+        }
+      });
+    cy.findAllByRole('button', { name: new RegExp(toolName) })
+      .first()
+      .should('be.visible')
+      .click();
+    cy.findByLabelText(`${toolName} details`)
+      .should('contain.text', expectedArgument)
+      .and('contain.text', expectedResult);
+  }
+
   // Tracing methods
   findViewTraceLink(options?: { timeout?: number }) {
     return cy.findByTestId('view-trace-link', options);
