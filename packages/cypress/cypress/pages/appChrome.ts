@@ -24,6 +24,20 @@ class AppChrome {
     return cy.findByRole('dialog', { name: 'Project selector' });
   }
 
+  findWorkingProjectOption(name: string) {
+    return cy.findByTestId(`working-project-option-${name}`);
+  }
+
+  findWorkingProjectSubmitButton() {
+    return cy.findByTestId('modal-submit-button');
+  }
+
+  selectWorkingProject(name: string) {
+    this.findWorkingProjectSelector().click();
+    this.findWorkingProjectOption(name).click();
+    this.findWorkingProjectSubmitButton().click();
+  }
+
   findCreateProjectButton() {
     return this.findProjectSelectorDialog().findByTestId('create-project');
   }
