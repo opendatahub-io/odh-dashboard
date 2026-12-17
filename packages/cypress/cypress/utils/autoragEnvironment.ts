@@ -48,6 +48,13 @@ const waitForOpenShiftProjectDeleted = (
   return check(1);
 };
 
+/**
+ * Keep teardown sequencing alive after synchronous setup errors.
+ *
+ * AutoRAG cleanup operations convert child-process and browser-network failures into result
+ * values before reaching this boundary; Cypress command failures cannot be recovered by this
+ * synchronous catch.
+ */
 const runBestEffortCleanup = <T>(
   label: string,
   operation: () => Cypress.Chainable<T>,

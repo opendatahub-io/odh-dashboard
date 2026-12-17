@@ -1,4 +1,5 @@
 import { applyOpenShiftYaml, pollUntilSuccess } from './baseCommands';
+import { runAutoragCleanupOcCommand } from './autoragCleanup';
 import type { CommandLineResult } from '../../types';
 import { maskSensitiveInfo } from '../maskSensitiveInfo';
 
@@ -405,13 +406,10 @@ END
 $$;`,
   )}`;
 
-  return cy
-    .exec(
-      `oc exec ${shellQuote(`deploy/${PGVECTOR_DEPLOYMENT}`)} -n ${shellQuote(
-        namespace,
-      )} -- sh -c ${shellQuote(resetCommand)}`,
-      { failOnNonZeroExit: false, log: false, timeout: 120000 },
-    )
+  return runAutoragCleanupOcCommand(
+    ['exec', `deploy/${PGVECTOR_DEPLOYMENT}`, '-n', namespace, '--', 'sh', '-c', resetCommand],
+    120_000,
+  )
     .then((result) => {
       if (result.exitCode !== 0) {
         cy.log(
@@ -510,11 +508,18 @@ const deleteAutoragPgvectorNetworkCheck = (
     return cy.wrap<Cypress.Exec>({ exitCode: 0, stdout: '', stderr: '' });
   }
 
-  return cy.exec(
-    `oc delete jobs -l ${shellQuote(pgvectorNetworkCheckSelector(owner))} -n ${shellQuote(
+  return runAutoragCleanupOcCommand(
+    [
+      'delete',
+      'jobs',
+      '-l',
+      pgvectorNetworkCheckSelector(owner),
+      '-n',
       namespace,
-    )} --ignore-not-found --wait=true`,
-    { failOnNonZeroExit: false, log: false },
+      '--ignore-not-found',
+      '--wait=true',
+    ],
+    120_000,
   );
 };
 
@@ -829,26 +834,20 @@ export const cleanupAutoragSecret = (
   secretName: string,
 ): Cypress.Chainable<Cypress.Exec> => {
   cy.log(`Cleaning up AutoRAG secret ${secretName}`);
-  return cy
-    .exec(
-      `oc delete secret ${shellQuote(secretName)} -n ${shellQuote(
-        namespace,
-      )} --ignore-not-found --wait=true`,
-      {
-        failOnNonZeroExit: false,
-      },
-    )
-    .then((result) => {
-      if (result.exitCode !== 0) {
-        Cypress.log({
-          name: 'AutoRAG secret cleanup',
-          message: `Cleanup was incomplete for ${secretName} in ${namespace}: ${commandOutput(
-            result,
-          )}`,
-        });
-      }
-      return result;
-    });
+  return runAutoragCleanupOcCommand(
+    ['delete', 'secret', secretName, '-n', namespace, '--ignore-not-found', '--wait=true'],
+    30_000,
+  ).then((result) => {
+    if (result.exitCode !== 0) {
+      Cypress.log({
+        name: 'AutoRAG secret cleanup',
+        message: `Cleanup was incomplete for ${secretName} in ${namespace}: ${commandOutput(
+          result,
+        )}`,
+      });
+    }
+    return result;
+  });
 };
 
 /**
@@ -881,11 +880,18 @@ export const cleanupAutoragInfrastructure = (
   return cleanupAutoragPgvectorNetworkCheckBestEffort(namespace, owner)
     .then((jobResult) => {
       const resourceResult = owner
-        ? cy.exec(
-            `oc delete all,configmap,secret,networkpolicy -l ${shellQuote(
+        ? runAutoragCleanupOcCommand(
+            [
+              'delete',
+              'all,configmap,secret,networkpolicy',
+              '-l',
               pgvectorResourceSelector(owner),
-            )} -n ${shellQuote(namespace)} --ignore-not-found --wait=true`,
-            { failOnNonZeroExit: false, log: false },
+              '-n',
+              namespace,
+              '--ignore-not-found',
+              '--wait=true',
+            ],
+            120_000,
           )
         : cy.wrap<Cypress.Exec>({ exitCode: 0, stdout: '', stderr: '' });
 
