@@ -78,16 +78,6 @@ jest.mock('../useRefreshWizardPage');
 
 type ToggleProps = React.ComponentProps<typeof DeploymentWizardViewModeToggle>;
 
-// The toggle renders inside the keyed form, so its mount count tracks form remounts
-const mockToggle: { props?: ToggleProps; mounts: number } = { mounts: 0 };
-const MockViewModeToggle: React.FC<ToggleProps> = (props) => {
-  mockToggle.props = props;
-  React.useEffect(() => {
-    mockToggle.mounts += 1;
-  }, []);
-  return null;
-};
-
 type MockDeploymentWizardFormProps = {
   initialData?: InitialWizardFormData;
   latestResourcesFromYamlOrEdit?: unknown;
@@ -100,13 +90,27 @@ type MockDeploymentWizardFormProps = {
 
 let latestFormProps: MockDeploymentWizardFormProps | undefined;
 
-jest.mock('../DeploymentWizardForm', () => ({
-  __esModule: true,
-  default: (props: MockDeploymentWizardFormProps) => {
-    latestFormProps = props;
-    return <div data-testid="mock-deployment-wizard-form" />;
-  },
-}));
+jest.mock('../DeploymentWizardForm', () => {
+  const actual = jest.requireActual('../DeploymentWizardForm');
+  return {
+    ...actual,
+    __esModule: true,
+    default: (props: MockDeploymentWizardFormProps) => {
+      latestFormProps = props;
+      return <actual.default {...props} />;
+    },
+  };
+});
+
+// The toggle renders inside the keyed form, so its mount count tracks form remounts
+const mockToggle: { props?: ToggleProps; mounts: number } = { mounts: 0 };
+const MockViewModeToggle: React.FC<ToggleProps> = (props) => {
+  mockToggle.props = props;
+  React.useEffect(() => {
+    mockToggle.mounts += 1;
+  }, []);
+  return null;
+};
 
 const mockSubmit = (loading: boolean, methodAvailable = true) => {
   jest.mocked(useModelDeploymentSubmit).mockReturnValue({
@@ -123,6 +127,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     projectChangeHandler = undefined;
+    latestFormProps = undefined;
     jest.mocked(useModelDeploymentWizard).mockReturnValue(mockDeploymentWizardState());
     jest.mocked(useModelDeploymentWizardValidation).mockReturnValue({
       isAllValid: true,
@@ -146,6 +151,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       resources: {},
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
+      hasImmutableIdentityError: false,
     });
   });
 
@@ -248,6 +254,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       resources: {},
       yamlSubmitErrors: [],
       yamlToFormErrors: [new Error('failed to load deployment secrets')],
+      hasImmutableIdentityError: false,
       initialData: {
         formData: undefined,
         loaded: true,
@@ -295,6 +302,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       initialData: { formData: formDataFromYaml, loaded: true, errors: [] },
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
+      hasImmutableIdentityError: false,
       ...overrides,
     });
   };
@@ -425,7 +433,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       renderWizard();
 
       expect(jest.mocked(useFormYamlResources)).toHaveBeenLastCalledWith({
-        existingDeployment: isAutoFallback ? existingDeployment : undefined,
+        existingDeployment,
         defaultNamespace: 'test-project',
       });
     },
@@ -473,7 +481,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
     expect(jest.mocked(useRefreshWizardPage)).toHaveBeenCalledWith(existingDeployment);
   });
 
-  it('should seed DeploymentWizardForm with navigation data and existing deployment merge base', () => {
+  it('should pass navigation data and existing deployment to the form', () => {
     renderWizard();
 
     expect(latestFormProps?.initialData).toEqual(navData);
