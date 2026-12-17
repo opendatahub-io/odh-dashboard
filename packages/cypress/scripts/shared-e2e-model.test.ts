@@ -49,7 +49,7 @@ switch (verb) {
     break;
   }
   case 'delete':
-    if (process.env.FAKE_OC_FAIL_DELETE === '1') {
+    if (process.env.FAKE_OC_FAIL_DELETE === '1' || kind === process.env.FAKE_OC_FAIL_DELETE_KIND) {
       console.error('Deletion failed');
       process.exit(1);
     }
@@ -74,6 +74,18 @@ switch (verb) {
     throw new Error('Unexpected fake oc command: ' + verb);
 }
 fs.writeFileSync(process.env.FAKE_OC_RESOURCES, JSON.stringify(records));
+`;
+
+const failConfigRename = `
+const fs = require('node:fs');
+const configPath = fs.realpathSync(process.env.CY_TEST_CONFIG);
+const renameSync = fs.renameSync;
+fs.renameSync = (source, destination) => {
+  if (destination === configPath) {
+    throw new Error('Simulated descriptor rewrite failure');
+  }
+  renameSync(source, destination);
+};
 `;
 
 describe('shared E2E model setup and cleanup', () => {
@@ -102,11 +114,29 @@ describe('shared E2E model setup and cleanup', () => {
 
   const run = (
     action: 'setup' | 'cleanup',
-    { activeCluster = server, failProbe = false, failDelete = false, originalCluster = '' } = {},
-  ) =>
-    spawnSync(
+    {
+      activeCluster = server,
+      failProbe = false,
+      failDelete = false,
+      failDeleteKind = '',
+      failDescriptorWrite = false,
+      originalCluster = '',
+    } = {},
+  ) => {
+    const preload = path.join(directory, 'fail-config-rename.cjs');
+    if (failDescriptorWrite) {
+      fs.writeFileSync(preload, failConfigRename);
+    }
+    return spawnSync(
       process.execPath,
-      ['--import', require.resolve('tsx'), script, action, 'test-run-1'],
+      [
+        ...(failDescriptorWrite ? ['--require', preload] : []),
+        '--import',
+        require.resolve('tsx'),
+        script,
+        action,
+        'test-run-1',
+      ],
       {
         encoding: 'utf8',
         env: {
@@ -119,10 +149,12 @@ describe('shared E2E model setup and cleanup', () => {
           FAKE_OC_RESOURCES: resourcesPath,
           FAKE_OC_FAIL_PROBE: failProbe ? '1' : '0',
           FAKE_OC_FAIL_DELETE: failDelete ? '1' : '0',
+          FAKE_OC_FAIL_DELETE_KIND: failDeleteKind,
         },
         timeout: 15_000,
       },
     );
+  };
 
   const readCalls = (): { args: string[]; resourceKind?: string }[] =>
     fs
@@ -156,6 +188,18 @@ describe('shared E2E model setup and cleanup', () => {
 
     expect(setup.status).toBe(1);
     expect(setup.stderr).toContain('must match the original OpenShift cluster');
+    expect(readCalls()).toEqual([]);
+    expect(runStateFiles()).toEqual([]);
+  });
+
+  test('refuses setup with an invalid MaaS governance namespace before invoking oc', () => {
+    fs.appendFileSync(configPath, 'MAAS_SUBSCRIPTION_NAMESPACE: invalid/namespace\n');
+
+    const setup = run('setup');
+    expect(setup.status).toBe(1);
+    expect(setup.stderr).toContain(
+      'MAAS_SUBSCRIPTION_NAMESPACE must be a valid Kubernetes namespace',
+    );
     expect(readCalls()).toEqual([]);
     expect(runStateFiles()).toEqual([]);
   });
@@ -198,6 +242,7 @@ describe('shared E2E model setup and cleanup', () => {
     expect(JSON.parse(fs.readFileSync(statePath, 'utf8'))).toEqual({
       fixture: 'qwen35-08b',
       origin: server,
+      maasNamespace: 'models-as-a-service',
     });
     expect(fs.statSync(statePath).mode & 0o777).toBe(0o600);
     const configText = fs.readFileSync(configPath, 'utf8');
@@ -216,6 +261,18 @@ describe('shared E2E model setup and cleanup', () => {
       },
     });
     const calls = readCalls();
+    expect(calls).toContainEqual({
+      args: [
+        `--server=${server}`,
+        'wait',
+        '--for=condition=Ready',
+        'llminferenceservice.serving.kserve.io',
+        'qwen35-08b',
+        '-n',
+        namespace,
+        '--timeout=12m',
+      ],
+    });
     const probe = calls.findIndex(({ args }) => args.includes('exec'));
     expect(probe).toBeGreaterThan(-1);
     expect(calls.slice(probe + 1).some(({ resourceKind }) => resourceKind === 'MaaSModelRef')).toBe(
@@ -229,8 +286,13 @@ describe('shared E2E model setup and cleanup', () => {
     expect(runStateFiles()).toEqual([]);
   });
 
-  test('cleans up from saved state when the test configuration is missing', () => {
+  test('cleans up from a legacy run marker when the test configuration is missing', () => {
     expect(run('setup').status).toBe(0);
+    const [stateFile] = runStateFiles();
+    fs.writeFileSync(
+      path.join(directory, stateFile),
+      JSON.stringify({ fixture: 'qwen35-08b', origin: server }),
+    );
     fs.unlinkSync(configPath);
 
     const cleanup = run('cleanup');
@@ -240,7 +302,8 @@ describe('shared E2E model setup and cleanup', () => {
     expect(runStateFiles()).toEqual([]);
   });
 
-  test('cleans up owned resources when the run state and test configuration are missing', () => {
+  test('recovers the configured governance namespace when state and test variables are missing', () => {
+    fs.appendFileSync(configPath, 'MAAS_SUBSCRIPTION_NAMESPACE: maas-test-control-plane\n');
     expect(run('setup', { originalCluster: server }).status).toBe(0);
     const [stateFile] = runStateFiles();
     fs.unlinkSync(path.join(directory, stateFile));
@@ -259,6 +322,53 @@ describe('shared E2E model setup and cleanup', () => {
       [`--server=${server}`, 'delete', 'maasauthpolicy.maas.opendatahub.io'],
       [`--server=${server}`, 'delete', 'namespace'],
     ]);
+    expect(deleteCalls.slice(0, 2).map(({ args }) => args[args.indexOf('-n') + 1])).toEqual([
+      'maas-test-control-plane',
+      'maas-test-control-plane',
+    ]);
+  });
+
+  test('does not query MaaS resources when setup is opted out and no run namespace exists', () => {
+    fs.writeFileSync(configPath, variables.replace('SHARED_E2E_MODEL_FIXTURE: qwen35-08b\n', ''));
+    expect(run('setup', { originalCluster: server }).status).toBe(0);
+    expect(run('cleanup', { originalCluster: server }).status).toBe(0);
+
+    expect(readCalls().map(({ args }) => args.slice(0, 3))).toEqual([
+      ['whoami', '--show-server'],
+      [`--server=${server}`, 'get', 'namespace'],
+    ]);
+    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+  });
+
+  test('keeps the model namespace when a governance resource cannot be deleted', () => {
+    expect(run('setup').status).toBe(0);
+    const { SHARED_E2E_MODEL }: { SHARED_E2E_MODEL: SharedE2EModel } = YAML.parse(
+      fs.readFileSync(configPath, 'utf8'),
+    );
+
+    const cleanup = run('cleanup', { failDeleteKind: 'maassubscription.maas.opendatahub.io' });
+    expect(cleanup.status).toBe(1);
+    expect(cleanup.stderr).toContain('Shared model cleanup failed');
+    expect(readResources()[`namespace//${SHARED_E2E_MODEL.namespace}`]).toBeDefined();
+    expect(runStateFiles()).toHaveLength(1);
+
+    expect(run('cleanup').status).toBe(0);
+    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+    expect(runStateFiles()).toEqual([]);
+  });
+
+  test('keeps retry state when valid test variables cannot be updated', () => {
+    expect(run('setup').status).toBe(0);
+    const cleanup = run('cleanup', { failDescriptorWrite: true });
+    expect(cleanup.status).toBe(1);
+    expect(cleanup.stderr).toContain('Simulated descriptor rewrite failure');
+    expect(runStateFiles()).toHaveLength(1);
+    expect(YAML.parse(fs.readFileSync(configPath, 'utf8')).SHARED_E2E_MODEL).toBeDefined();
+    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+
+    expect(run('cleanup').status).toBe(0);
+    expect(YAML.parse(fs.readFileSync(configPath, 'utf8'))).toEqual(YAML.parse(variables));
+    expect(runStateFiles()).toEqual([]);
   });
 
   test('refuses to recover missing run state on a different cluster', () => {
@@ -278,17 +388,19 @@ describe('shared E2E model setup and cleanup', () => {
     expect(readResources()).toEqual(resourcesBeforeCleanup);
   });
 
-  test('cleans up from saved state when the test configuration contains invalid YAML', () => {
-    expect(run('setup').status).toBe(0);
-    const invalidYaml = 'SHARED_E2E_MODEL_FIXTURE: [\n';
-    fs.writeFileSync(configPath, invalidYaml);
+  test.each(['SHARED_E2E_MODEL_FIXTURE: [\n', 'SHARED_E2E_MODEL_FIXTURE: *missing\n'])(
+    'cleans up from saved state when the test configuration contains invalid YAML (%j)',
+    (invalidYaml) => {
+      expect(run('setup').status).toBe(0);
+      fs.writeFileSync(configPath, invalidYaml);
 
-    const cleanup = run('cleanup');
-    expect(cleanup.status).toBe(0);
-    expect(fs.readFileSync(configPath, 'utf8')).toBe(invalidYaml);
-    expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
-    expect(runStateFiles()).toEqual([]);
-  });
+      const cleanup = run('cleanup');
+      expect(cleanup.status).toBe(0);
+      expect(fs.readFileSync(configPath, 'utf8')).toBe(invalidYaml);
+      expect(readResources()).toEqual({ 'namespace//another-run': unrelatedNamespace });
+      expect(runStateFiles()).toEqual([]);
+    },
+  );
 
   test('cleans up after the fixture selector is cleared', () => {
     expect(run('setup').status).toBe(0);

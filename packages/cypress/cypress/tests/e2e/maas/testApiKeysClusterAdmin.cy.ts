@@ -135,6 +135,7 @@ describe('MaaS API keys with htpasswd cluster-admin authentication', () => {
         throw new Error('MaaS cluster-admin test resources were not initialized');
       }
       const { projectName, modelName, subscriptionName, apiKeyName, policyName } = testResources;
+      const useSharedModel = policyName === undefined;
 
       cy.step('Sign in to the dashboard as the htpasswd cluster admin');
       cy.visitWithLogin('/', HTPASSWD_CLUSTER_ADMIN_USER);
@@ -148,10 +149,10 @@ describe('MaaS API keys with htpasswd cluster-admin authentication', () => {
       createMaaSApiKeyAndVerifyInference(subscriptionName, apiKeyName, {
         projectName,
         modelName,
-        requireGeneratedReply: policyName === undefined,
+        requireGeneratedReply: useSharedModel,
       });
 
-      revokeMaaSApiKeyAndVerifyRevoked(apiKeyName);
+      revokeMaaSApiKeyAndVerifyRevoked(apiKeyName, useSharedModel);
     },
   );
 });

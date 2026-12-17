@@ -368,6 +368,7 @@ export type TestConfig = {
   MAAS_EXTERNAL_PROVIDER_API_KEY?: string;
   ENABLE_MAAS_PORTAL_ONLY_E2E?: boolean | string;
   MAAS_OWNER_GROUPS?: string[] | string;
+  MAAS_SUBSCRIPTION_NAMESPACE?: string;
   MAAS_API_KEY?: string;
   HF_API_KEY?: string;
   MAAS_GENERATION_MODEL_ID?: string;

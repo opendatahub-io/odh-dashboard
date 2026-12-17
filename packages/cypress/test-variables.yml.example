@@ -70,6 +70,8 @@ MAAS_EMBEDDING_MODEL_ID: your-embedding-model-id
 
 # Opt in to the run-owned text and tool-calling model before Cypress starts.
 # SHARED_E2E_MODEL_FIXTURE: qwen35-08b
+# Optional namespace for the shared model's MaaS policy and subscription.
+# MAAS_SUBSCRIPTION_NAMESPACE: models-as-a-service
 # The shared-model setup command writes SHARED_E2E_MODEL for the suites.
 
 FILEMAPPING:

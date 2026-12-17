@@ -104,7 +104,9 @@ Set `SHARED_E2E_MODEL_FIXTURE: qwen35-08b` in the test variables for a run that
 should provision the shared model. Set `CY_TEST_CONFIG` to the runner’s writable
 test variables file and log `oc` in to the cluster specified by `OCP_API_URL` in
 that file. The default MaaS gateway and KServe must already be available. The
-Qwen fixture uses the pinned amd64 BF16 vLLM CPU image.
+Qwen fixture uses the pinned amd64 BF16 vLLM CPU image. Set
+`MAAS_SUBSCRIPTION_NAMESPACE` if the MaaS API uses a governance namespace other
+than `models-as-a-service`.
 
 Run setup once before starting any Cypress processes. Run cleanup after they
 finish, including when setup or a suite fails. Use the same run ID, cluster, and
@@ -116,14 +118,18 @@ node --import tsx scripts/shared-e2e-model.ts setup "$RUN_ID"
 node --import tsx scripts/shared-e2e-model.ts cleanup "$RUN_ID"
 ```
 
-Setup records the fixture name and cluster API origin in a private run-state file
-alongside `CY_TEST_CONFIG` before creating resources. Cleanup can proceed if the
-test variables are missing or invalid. It checks the current OpenShift login
-against the original cluster and verifies run ownership before deleting resources.
+Setup saves the fixture name, cluster API origin, and MaaS governance namespace
+in a private run-state file alongside `CY_TEST_CONFIG` before creating resources.
+Cleanup can proceed if the test variables are missing or invalid. It checks the
+current OpenShift login against the original cluster and verifies run ownership
+before deleting resources. It keeps the model namespace until governance deletion
+succeeds, and it retains the run marker if clearing a published descriptor fails.
 
 Jenkins captures `OCP_API_URL` before setup and passes it to both commands as
 `SHARED_E2E_MODEL_CLUSTER_URL`. If the run-state file is lost, supply the
-original cluster API URL in that variable to recover cleanup. Use the same run
+original cluster API URL in that variable to recover cleanup. The runner checks
+for the owned model namespace before querying any MaaS resources and uses that
+namespace's label to recover the original governance namespace. Use the same run
 ID and `CY_TEST_CONFIG` path, and keep `oc` logged in to that cluster.
 If cleanup fails, keep the workspace and retry with those values.
 
@@ -131,5 +137,8 @@ Setup creates a run-owned namespace, waits for a real chat completion, and
 provisions a MaaS policy and subscription for `OCP_ADMIN_USER.USERNAME`. It writes
 the model name, namespace, internal HTTPS service endpoint, and MaaS alias and
 subscription name into `SHARED_E2E_MODEL`. The MaaS API-key smoke case uses that
-subscription and owns the lifecycle of its test key. Direct service consumers
-need network access to the workload service and trust for its TLS certificate.
+subscription and owns the lifecycle of its test key. The Gen AI MaaS test uses
+the same subscription in an on-cluster Playground. It verifies a tool call
+against a read-only MCP server in the test's own project. Direct service
+consumers need network access to the workload service and trust for its TLS
+certificate.

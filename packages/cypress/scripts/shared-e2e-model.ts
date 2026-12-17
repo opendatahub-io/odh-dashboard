@@ -6,7 +6,8 @@ import YAML, { type Document } from 'yaml';
 import type { SharedE2EModel, TestConfig } from '../cypress/types';
 
 const fixtureName = 'qwen35-08b';
-const maasNamespace = 'models-as-a-service';
+const defaultMaaSNamespace = 'models-as-a-service';
+const maasNamespaceLabel = 'opendatahub.io/maas-governance-namespace';
 const maasApi = 'maas.opendatahub.io/v1alpha1';
 const serviceKind = 'llminferenceservice.serving.kserve.io';
 const modelRefKind = 'maasmodelref.maas.opendatahub.io';
@@ -18,7 +19,22 @@ type Resource = {
 };
 
 type ResourceRef = { kind: string; name: string; namespace?: string };
-type RunState = { fixture: typeof fixtureName; origin: string };
+type RunState = { fixture: typeof fixtureName; origin: string; maasNamespace: string };
+
+class InvalidTestConfig extends Error {}
+
+const getMaaSNamespace = (configured: unknown): string => {
+  if (configured === undefined) {
+    return defaultMaaSNamespace;
+  }
+  if (
+    typeof configured !== 'string' ||
+    !/^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/.test(configured)
+  ) {
+    throw new Error('MAAS_SUBSCRIPTION_NAMESPACE must be a valid Kubernetes namespace.');
+  }
+  return configured;
+};
 
 // The exec session is authenticated to Kubernetes. The vLLM pod serves the model with a local TLS certificate.
 const directProbe = `
@@ -79,9 +95,13 @@ const readConfig = (
   const resolvedPath = fs.realpathSync(configPath);
   const document = YAML.parseDocument(fs.readFileSync(resolvedPath, 'utf8'));
   if (document.errors.length) {
-    throw new Error('CY_TEST_CONFIG contains invalid YAML.');
+    throw new InvalidTestConfig('CY_TEST_CONFIG contains invalid YAML.');
   }
-  return { path: resolvedPath, document, config: document.toJSON() };
+  try {
+    return { path: resolvedPath, document, config: document.toJSON() };
+  } catch {
+    throw new InvalidTestConfig('CY_TEST_CONFIG contains invalid YAML.');
+  }
 };
 
 const readRunState = (statePath: string): RunState | undefined => {
@@ -98,7 +118,11 @@ const readRunState = (statePath: string): RunState | undefined => {
   if (state?.fixture !== fixtureName || typeof state.origin !== 'string') {
     throw new Error('The shared model run state is invalid.');
   }
-  return { fixture: state.fixture, origin: state.origin };
+  return {
+    fixture: state.fixture,
+    origin: state.origin,
+    maasNamespace: getMaaSNamespace(state.maasNamespace),
+  };
 };
 
 const main = (): void => {
@@ -121,6 +145,7 @@ const main = (): void => {
   const originalOrigin = originalCluster ? new URL(originalCluster).origin : undefined;
   let clusterSource = setupConfig ? 'OCP_API_URL in CY_TEST_CONFIG' : 'the shared model run state';
   let state: RunState | undefined;
+  let recoverWithoutState = false;
   if (setupConfig) {
     const { config } = setupConfig;
     const fixture = config?.SHARED_E2E_MODEL_FIXTURE;
@@ -133,16 +158,18 @@ const main = (): void => {
     if (!config?.OCP_API_URL) {
       throw new Error('OCP_API_URL is required in CY_TEST_CONFIG for the shared model.');
     }
-    state = { fixture, origin: new URL(config.OCP_API_URL).origin };
+    state = {
+      fixture,
+      origin: new URL(config.OCP_API_URL).origin,
+      maasNamespace: getMaaSNamespace(config.MAAS_SUBSCRIPTION_NAMESPACE),
+    };
   } else {
     state = readRunState(statePath);
     // Jenkins retains the URL before setup so marker loss never redirects cleanup to another cluster.
     if (!state && originalOrigin) {
       clusterSource = 'the original OpenShift cluster';
-      state = { fixture: fixtureName, origin: originalOrigin };
-      console.log(
-        '[shared E2E model] Run state missing. Checking for resources owned by this run.',
-      );
+      recoverWithoutState = true;
+      state = { fixture: fixtureName, origin: originalOrigin, maasNamespace: defaultMaaSNamespace };
     }
   }
   if (!state) {
@@ -169,37 +196,68 @@ const main = (): void => {
     'opendatahub.io/e2e-run': id,
   };
 
-  const project = { kind: 'namespace', name: namespace };
-  const subscription = {
-    kind: 'maassubscription.maas.opendatahub.io',
-    name: namespace,
-    namespace: maasNamespace,
-  };
-  const policy = {
-    kind: 'maasauthpolicy.maas.opendatahub.io',
-    name: namespace,
-    namespace: maasNamespace,
-  };
-  const workload = { kind: serviceKind, name: fixtureName, namespace };
-  const modelRef = { kind: modelRefKind, name: fixtureName, namespace };
   const refArgs = ({ kind, name, namespace: ns }: ResourceRef): string[] => [
     kind,
     name,
     ...(ns ? ['-n', ns] : []),
   ];
-  const existingOwnedResource = (ref: ResourceRef): boolean => {
+  const readOwnedResource = (ref: ResourceRef): Resource | undefined => {
     const raw = run(['get', ...refArgs(ref), '--ignore-not-found', '-o', 'json']);
     if (!raw) {
-      return false;
+      return undefined;
     }
     const resource: Resource = JSON.parse(raw);
     if (Object.entries(labels).some(([key, value]) => resource.metadata.labels?.[key] !== value)) {
       throw new Error(`Ownership check failed for ${ref.kind}/${ref.name}.`);
     }
-    return true;
+    return resource;
   };
+  const clearPublishedDescriptor = (): void => {
+    let variables: ReturnType<typeof readConfig>;
+    try {
+      variables = readConfig(configPath);
+    } catch (error) {
+      if (
+        error instanceof InvalidTestConfig ||
+        (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+      ) {
+        return;
+      }
+      throw error;
+    }
+    if (variables.config?.SHARED_E2E_MODEL?.namespace === namespace) {
+      variables.document.delete('SHARED_E2E_MODEL');
+      writeAtomicFile(variables.path, variables.document.toString());
+    }
+  };
+
+  const project = { kind: 'namespace', name: namespace };
+  if (recoverWithoutState) {
+    const ownedProject = readOwnedResource(project);
+    // A run creates its namespace before governance resources and deletes it last.
+    if (!ownedProject) {
+      clearPublishedDescriptor();
+      return;
+    }
+    state.maasNamespace = getMaaSNamespace(ownedProject.metadata.labels?.[maasNamespaceLabel]);
+    console.log(
+      '[shared E2E model] Run state missing. Recovering cleanup from the owned namespace.',
+    );
+  }
+  const subscription = {
+    kind: 'maassubscription.maas.opendatahub.io',
+    name: namespace,
+    namespace: state.maasNamespace,
+  };
+  const policy = {
+    kind: 'maasauthpolicy.maas.opendatahub.io',
+    name: namespace,
+    namespace: state.maasNamespace,
+  };
+  const workload = { kind: serviceKind, name: fixtureName, namespace };
+  const modelRef = { kind: modelRefKind, name: fixtureName, namespace };
   const apply = (ref: ResourceRef, resource: Resource): void => {
-    existingOwnedResource(ref);
+    readOwnedResource(ref);
     run(['apply', '-f', '-'], {
       input: JSON.stringify({
         ...resource,
@@ -210,10 +268,9 @@ const main = (): void => {
 
   const cleanup = (): void => {
     const errors: string[] = [];
-    // Remove governance resources before the model’s namespace, so their controllers can finalize.
-    [subscription, policy, project].forEach((ref) => {
+    const remove = (ref: ResourceRef): void => {
       try {
-        if (existingOwnedResource(ref)) {
+        if (readOwnedResource(ref)) {
           run(['delete', ...refArgs(ref), '--ignore-not-found', '--timeout=2m'], {
             timeout: 125_000,
           });
@@ -221,19 +278,16 @@ const main = (): void => {
       } catch (error) {
         errors.push(error instanceof Error ? error.message : String(error));
       }
-    });
+    };
+    // Keep the model route available until the governance controllers finish deletion.
+    [subscription, policy].forEach(remove);
+    if (!errors.length) {
+      remove(project);
+    }
     if (errors.length) {
       throw new Error(`Shared model cleanup failed for run ${namespace}: ${errors.join('\n')}`);
     }
-    try {
-      const { path: resolvedPath, document, config } = readConfig(configPath);
-      if (config?.SHARED_E2E_MODEL?.namespace === namespace) {
-        document.delete('SHARED_E2E_MODEL');
-        writeAtomicFile(resolvedPath, document.toString());
-      }
-    } catch {
-      console.warn('[shared E2E model] Could not clear the descriptor from CY_TEST_CONFIG.');
-    }
+    clearPublishedDescriptor();
     fs.rmSync(statePath, { force: true });
   };
   if (!setupConfig) {
@@ -263,10 +317,15 @@ const main = (): void => {
   writeAtomicFile(statePath, `${JSON.stringify(state)}\n`, true);
   try {
     console.log(`[shared E2E model] Preparing ${namespace}/${fixtureName}`);
-    apply(project, { apiVersion: 'v1', kind: 'Namespace', metadata: { name: namespace } });
+    apply(project, {
+      apiVersion: 'v1',
+      kind: 'Namespace',
+      metadata: { name: namespace, labels: { [maasNamespaceLabel]: state.maasNamespace } },
+    });
     apply(workload, manifest);
-    run(['wait', '--for=condition=Ready', ...refArgs(workload), '--timeout=8m'], {
-      timeout: 485_000,
+    // The startup probe allows ten minutes after scheduling, plus time for readiness to propagate.
+    run(['wait', '--for=condition=Ready', ...refArgs(workload), '--timeout=12m'], {
+      timeout: 725_000,
     });
     run(
       [

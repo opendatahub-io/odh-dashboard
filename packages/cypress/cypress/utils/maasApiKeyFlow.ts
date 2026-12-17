@@ -12,6 +12,8 @@ import {
   revokeAPIKeyModal,
 } from '../pages/modelsAsAService';
 
+const SHARED_MODEL_COMPLETION_TIMEOUT_MS = 90_000;
+
 const waitForMaaSSubscription = (subscriptionName: string): void => {
   const timeoutMs = 60_000;
   const timeoutError = (): never => {
@@ -166,7 +168,9 @@ export const createMaaSApiKeyAndVerifyInference = (
           expect(usageExampleBody.model, 'usage example model').to.equal(String(modelId)),
         );
       // A shared CPU model can queue requests from other shards before generating a reply.
-      const timeout = modelRoute.requireGeneratedReply ? 90_000 : undefined;
+      const timeout = modelRoute.requireGeneratedReply
+        ? SHARED_MODEL_COMPLETION_TIMEOUT_MS
+        : undefined;
       requestMaaSCompletion(endpoint, copiedApiKey, requestBody, timeout).then(
         ({ status, body }) => {
           expect(status, 'MaaS inference response').to.equal(200);
@@ -188,7 +192,10 @@ export const createMaaSApiKeyAndVerifyInference = (
 };
 
 /** Revoke the created key in the UI, then verify that its inference request returns HTTP 403. */
-export const revokeMaaSApiKeyAndVerifyRevoked = (apiKeyName: string): void => {
+export const revokeMaaSApiKeyAndVerifyRevoked = (
+  apiKeyName: string,
+  useSharedModel = false,
+): void => {
   cy.step('Revoke the test API key');
   apiKeysPage.getRow(apiKeyName).findRevokeButton().click();
   revokeAPIKeyModal.shouldBeOpen();
@@ -198,5 +205,5 @@ export const revokeMaaSApiKeyAndVerifyRevoked = (apiKeyName: string): void => {
   apiKeysPage.findRows().should('not.contain.text', apiKeyName);
 
   cy.step('Verify the revoked key returns HTTP 403');
-  verifyCreatedMaaSApiKeyRevoked();
+  verifyCreatedMaaSApiKeyRevoked(useSharedModel ? SHARED_MODEL_COMPLETION_TIMEOUT_MS : undefined);
 };
