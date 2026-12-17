@@ -4,6 +4,7 @@ import (
 	"context"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 const ComponentLabelValue = "mod-arch"
@@ -19,6 +20,9 @@ type RegistryAccess struct {
 // KubernetesClientInterface exposes only the minimal surface needed by the starter project.
 type KubernetesClientInterface interface {
 	GetNamespaces(ctx context.Context, identity *RequestIdentity) ([]corev1.Namespace, error)
+	ListProjects(ctx context.Context) ([]*unstructured.Unstructured, error)
+	GetGlobalProjectSelection(ctx context.Context, namespace string) (*corev1.ConfigMap, error)
+	UpdateGlobalProjectSelection(ctx context.Context, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error)
 	GetConnections(ctx context.Context, namespace string) ([]corev1.Secret, error)
 	GetRegistryAccess(ctx context.Context, namespace string) (RegistryAccess, error)
 	IsClusterAdmin(identity *RequestIdentity) (bool, error)

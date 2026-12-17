@@ -38,9 +38,10 @@ type MockedTokenClientFactory struct {
 	clientset kubernetes.Interface
 	testEnv   *envtest.Environment
 
-	clients        map[string]k8s.KubernetesClientInterface
-	initLock       sync.Mutex
-	realK8sFactory k8s.KubernetesClientFactory
+	clients              map[string]k8s.KubernetesClientInterface
+	serviceAccountClient k8s.KubernetesClientInterface
+	initLock             sync.Mutex
+	realK8sFactory       k8s.KubernetesClientFactory
 }
 
 // NewTokenClientFactory initializes a factory using a known envtest clientset and environment.
@@ -55,14 +56,27 @@ func NewTokenClientFactory(clientset kubernetes.Interface, testEnv *envtest.Envi
 		AuthTokenPrefix: config.DefaultAuthTokenPrefix,
 	}
 	realFactory := k8s.NewTokenClientFactory(logger, cfg)
+	dynamicClient, err := dynamic.NewForConfig(testEnv.Config)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create envtest service-account dynamic client: %w", err)
+	}
+	serviceAccountClient := newMockedTokenKubernetesClientFromClientset(clientset, dynamicClient, logger)
 
 	return &MockedTokenClientFactory{
-		logger:         logger,
-		clientset:      clientset,
-		testEnv:        testEnv,
-		realK8sFactory: realFactory,
-		clients:        make(map[string]k8s.KubernetesClientInterface),
+		logger:               logger,
+		clientset:            clientset,
+		testEnv:              testEnv,
+		realK8sFactory:       realFactory,
+		serviceAccountClient: serviceAccountClient,
+		clients:              make(map[string]k8s.KubernetesClientInterface),
 	}, nil
+}
+
+func (f *MockedTokenClientFactory) GetServiceAccountClient(context.Context) (k8s.KubernetesClientInterface, error) {
+	if f.serviceAccountClient == nil {
+		return nil, fmt.Errorf("mock service-account Kubernetes client is unavailable")
+	}
+	return f.serviceAccountClient, nil
 }
 
 func (f *MockedTokenClientFactory) ExtractRequestIdentity(httpHeader http.Header) (*k8s.RequestIdentity, error) {

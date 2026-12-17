@@ -121,6 +121,45 @@ const listNamespacesResponseSchema = z.object({
   namespaces: z.array(namespaceSchema),
 });
 
+const globalProjectSelectionSchema = z.object({
+  namespace: z.string(),
+});
+
+const globalProjectSettingSchema = z.object({
+  state: z.enum(['unset', 'selected', 'invalid']),
+  projects: z.array(globalProjectSelectionSchema).max(1),
+  uid: z.string(),
+  resourceVersion: z.string(),
+  invalidReason: z.string().optional(),
+});
+
+const globalProjectSettingResponseSchema = z.object({ data: globalProjectSettingSchema });
+
+const globalProjectDiscoverySchema = z
+  .object({
+    state: z.enum(['selected', 'unset', 'unavailable']),
+    projects: z.array(globalProjectSelectionSchema).max(1),
+  })
+  .superRefine((value, context) => {
+    if ((value.state === 'selected') !== (value.projects.length === 1)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A project is present only when one is selected',
+      });
+    }
+  });
+
+const globalProjectDiscoveryResponseSchema = z.object({ data: globalProjectDiscoverySchema });
+
+export type GlobalProjectSelection = z.infer<typeof globalProjectSelectionSchema>;
+export type GlobalProjectSetting = z.infer<typeof globalProjectSettingSchema>;
+export type GlobalProjectDiscovery = z.infer<typeof globalProjectDiscoverySchema>;
+export type SaveGlobalProjectSettingRequest = {
+  projects: GlobalProjectSelection[];
+  expectedUID: string;
+  expectedResourceVersion: string;
+};
+
 const labelListResponseSchema = z.object({
   labels: z.array(z.string()),
 });
@@ -238,7 +277,7 @@ export const registryApiErrorFromResponse = async (
 };
 
 const registryMutation = async (
-  method: 'POST' | 'PATCH' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   opts: APIOptions,
   data?: Record<string, unknown>,
@@ -302,6 +341,21 @@ const create = async <T>(
   return parseResponse(parsed, schema, registryUrl(path));
 };
 
+const update = async <T>(
+  path: string,
+  data: Record<string, unknown>,
+  schema: z.ZodType<T>,
+  opts: APIOptions = {},
+): Promise<T> => {
+  const response = await registryMutation('PUT', path, opts, data);
+  const parsed = await readSuccessfulJson(response);
+  const registryError = getRegistryError(parsed);
+  if (registryError) {
+    throw new DataRegistryApiError(registryError.message, response.status);
+  }
+  return parseResponse(parsed, schema, registryUrl(path));
+};
+
 const patch = async (
   path: string,
   data: Record<string, unknown>,
@@ -339,6 +393,27 @@ const getErrorCode = (error: unknown): number | undefined => {
   const match = error.message.match(/(?:status code|status|code)\D+(\d{3})\b/i);
   return match ? Number(match[1]) : undefined;
 };
+
+export const fetchGlobalProjectSetting = async (
+  opts: APIOptions = {},
+): Promise<z.infer<typeof globalProjectSettingSchema>> =>
+  (await get('/global-project/setting', opts, globalProjectSettingResponseSchema)).data;
+
+export const updateGlobalProjectSetting = (
+  request: SaveGlobalProjectSettingRequest,
+  opts: APIOptions = {},
+): Promise<z.infer<typeof globalProjectSettingSchema>> =>
+  update(
+    '/global-project/setting',
+    asRequestBody(request),
+    globalProjectSettingResponseSchema,
+    opts,
+  ).then((response) => response.data);
+
+export const fetchGlobalProjectDiscovery = async (
+  opts: APIOptions = {},
+): Promise<z.infer<typeof globalProjectDiscoverySchema>> =>
+  (await get('/global-project/discovery', opts, globalProjectDiscoveryResponseSchema)).data;
 
 // Collections (namespaces)
 

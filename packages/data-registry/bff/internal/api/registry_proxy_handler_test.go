@@ -66,6 +66,10 @@ func (f *proxyTestIdentityFactory) GetClient(context.Context) (kubernetes.Kubern
 	return nil, fmt.Errorf("Kubernetes client is not used by proxy tests")
 }
 
+func (f *proxyTestIdentityFactory) GetServiceAccountClient(context.Context) (kubernetes.KubernetesClientInterface, error) {
+	return nil, fmt.Errorf("service-account Kubernetes client is not used by proxy tests")
+}
+
 func (f *proxyTestIdentityFactory) ExtractRequestIdentity(headers http.Header) (*kubernetes.RequestIdentity, error) {
 	raw := headers.Get(f.header)
 	if raw == "" {

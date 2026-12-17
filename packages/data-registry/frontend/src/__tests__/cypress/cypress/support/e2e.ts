@@ -51,5 +51,9 @@ beforeEach(() => {
     cy.intercept('GET', '/data-registry/api/v1/registry-access*', {
       body: { data: { create: true, patch: true, delete: true } },
     });
+
+    cy.intercept('GET', '/data-registry/api/v1/global-project/discovery', {
+      body: { data: { state: 'unset', projects: [] } },
+    });
   }
 });

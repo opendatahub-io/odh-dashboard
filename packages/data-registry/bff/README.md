@@ -16,6 +16,8 @@ This service exposes:
 - GET `/api/v1/namespaces` – list namespaces using the authenticated caller's Kubernetes permissions
 - GET `/api/v1/connections/{namespace}` – list Data Connections available in the selected project
 - GET `/api/v1/registry-access?namespace=<project>` – the caller's create, patch, and delete decisions for Data Registry writes in that project
+- GET, PUT `/api/v1/global-project/setting` – read and compare-and-swap the desired global-project ConfigMap using the caller token
+- GET `/api/v1/global-project/discovery` – return the saved global-project selection to authenticated consumers
 - `/api/v1/*` (catchall, minus the explicit BFF routes above) – Data Registry API
   proxy (Iceberg REST-shaped API with RHOAI extensions). See
   [Data Registry API proxy](#data-registry-api-proxy) below.
@@ -72,6 +74,7 @@ make run LOG_LEVEL=DEBUG
 | `-data-registry-api-url`        | `DATA_REGISTRY_API_URL`        | HTTPS base URL for remote upstreams; HTTP is allowed only for loopback IP literals in local dev/tests. Overrides ConfigMap lookup when set |
 | `-data-registry-configmap-name` | `DATA_REGISTRY_CONFIGMAP_NAME` | Name of the ConfigMap (in the pod's own namespace) holding the Data Registry API URL (default `data-registry-config`) |
 | `-data-registry-configmap-key`  | `DATA_REGISTRY_CONFIGMAP_KEY`  | Key within that ConfigMap holding the URL (default `apiURL`)                                                          |
+| `-data-registry-namespace`      | `DATA_REGISTRY_NAMESPACE`      | Namespace containing the global-project selection ConfigMap; falls back to `POD_NAMESPACE`, then empty                |
 
 ### TLS
 
@@ -114,6 +117,9 @@ GET /api/v1/user
 GET /api/v1/namespaces   (authenticated requests)
 GET /api/v1/connections/<namespace>
 GET /api/v1/registry-access?namespace=<project>
+GET /api/v1/global-project/setting
+PUT /api/v1/global-project/setting
+GET /api/v1/global-project/discovery
 /api/v1/*                (Data Registry API proxy catchall, see below)
 ```
 
@@ -121,11 +127,34 @@ Static assets (index.html fallback) are also served for any other path.
 
 ### OpenAPI Specification
 
-The BFF's own contract — covering `/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`, `/api/v1/registry-access`, and every
+The BFF's own contract — covering `/healthcheck`, `/api/v1/user`, `/api/v1/namespaces`, `/api/v1/connections/{namespace}`, `/api/v1/registry-access`, the global-project Settings/discovery routes, and every
 Data Registry proxy route below — is documented at
 [`openapi/src/data-registry.yaml`](openapi/src/data-registry.yaml). Proxy route schemas are referenced via
 cross-file `$ref` into the vendored [`openapi/src/data-registry-api.yaml`](openapi/src/data-registry-api.yaml)
 contract described next, since responses are relayed verbatim.
+
+This module has no generated Go or TypeScript client workflow. The typed frontend API wrapper for
+the new BFF endpoints is maintained in `frontend/src/app/api/dataRegistry.ts` alongside the
+OpenAPI contract.
+
+### Global-project APIs
+
+The Settings dropdown uses the host Dashboard ProjectsContext to display the caller-visible Active
+projects. Settings GET/PUT use the authenticated caller token to read or update the exact
+`data-registry-global-project-selection` ConfigMap. GET returns the saved value even if it is not in
+the current Dashboard project list, allowing the UI to flag it for correction. Before saving a
+nonempty selection, the BFF lists OpenShift Projects (`project.openshift.io/v1/projects`) using the
+caller token and confirms that the target is caller-visible, Active, and eligible. This
+server-side check remains authoritative; a denied list or update fails the save, with no
+service-account fallback. The ConfigMap update uses Kubernetes resourceVersion compare-and-swap.
+
+Discovery first authenticates the caller through the existing Kubernetes identity flow, then reads
+the exact selection ConfigMap with the BFF's in-cluster service-account client. The endpoint returns
+only the selection state and project namespace, so catalog viewers do not need direct ConfigMap
+`get` access. The module's existing ClusterRole already grants its service account ConfigMap
+`get`, `list`, and `watch`; this change adds no RBAC grant. Settings operations and catalog proxy
+calls continue to use the caller token, with the latter forwarded to the upstream Data Registry
+API.
 
 ### Sample local calls
 
@@ -257,9 +286,12 @@ is `BFF_DCH_TLS_ENABLED=false`, which is accepted only when DCH is enabled and `
 
 Data Registry is an ODH Dashboard/RHOAI module and supports only `user_token` authentication.
 The BFF extracts the user's OpenShift bearer token from the configured header (normally
-`x-forwarded-access-token`) and uses that same token for Kubernetes requests. Kubernetes therefore
-applies the requesting user's RBAC permissions directly; the BFF does not use a service-account
-client or user impersonation.
+`x-forwarded-access-token`) for caller-authorized Kubernetes requests and the Data Registry proxy.
+It also uses its in-cluster service-account client for the startup API URL lookup and, after
+authenticating the caller, the read-only global-project discovery lookup. The BFF does not
+impersonate users. It continues to use the caller token for Settings reads and updates and every
+asset request to the upstream Data Registry. The Settings save validates the requested project
+against the caller-visible Active Project list before writing.
 
 The authenticated request identity is propagated to both the typed and dynamic Kubernetes
 clients. Project discovery first attempts the core Kubernetes Namespace API. When that list is

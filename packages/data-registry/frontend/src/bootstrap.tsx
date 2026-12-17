@@ -4,6 +4,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { NoopAnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
 import { HostApiCoreContext } from '@odh-dashboard/plugin-core/host-api';
+import { ExtensibilityContextProvider } from '@odh-dashboard/plugin-core/extensibility';
 import { BrowserRouter as Router } from 'react-router-dom';
 import {
   BrowserStorageContextProvider,
@@ -39,20 +40,26 @@ const standaloneHostApiCore = {
   updateClusterSettings: notAvailable('updateClusterSettings'),
 };
 
+// Standalone mode has no host-provided administrator identity.
+const standaloneFeatureFlags = { ADMIN_USER: false };
+
 root.render(
   <React.StrictMode>
-    <HostApiCoreContext.Provider value={standaloneHostApiCore}>
-      <NoopAnalyticsTrackingProvider>
-        <Router>
-          <ModularArchContextProvider config={modularArchConfig}>
-            <BrowserStorageContextProvider>
-              <NotificationContextProvider>
-                <App />
-              </NotificationContextProvider>
-            </BrowserStorageContextProvider>
-          </ModularArchContextProvider>
-        </Router>
-      </NoopAnalyticsTrackingProvider>
-    </HostApiCoreContext.Provider>
+    {/* Standalone mode has no hosted shell, so provide its plugin store. */}
+    <ExtensibilityContextProvider initialFeatureFlags={standaloneFeatureFlags}>
+      <HostApiCoreContext.Provider value={standaloneHostApiCore}>
+        <NoopAnalyticsTrackingProvider>
+          <Router>
+            <ModularArchContextProvider config={modularArchConfig}>
+              <BrowserStorageContextProvider>
+                <NotificationContextProvider>
+                  <App />
+                </NotificationContextProvider>
+              </BrowserStorageContextProvider>
+            </ModularArchContextProvider>
+          </Router>
+        </NoopAnalyticsTrackingProvider>
+      </HostApiCoreContext.Provider>
+    </ExtensibilityContextProvider>
   </React.StrictMode>,
 );

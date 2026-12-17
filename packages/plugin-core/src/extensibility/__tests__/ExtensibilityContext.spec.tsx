@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
 import { loadRemote } from '@module-federation/runtime';
 import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import { useExtensions } from '../../core/useExtensions';
@@ -26,6 +27,11 @@ const ExtensionIds: React.FC = () => {
   return <div data-testid="ids">{extensions.map((e) => e.properties.id).join(',')}</div>;
 };
 
+const AdminFeatureFlag: React.FC = () => {
+  const [isAdmin] = useFeatureFlag('ADMIN_USER');
+  return <div data-testid="admin-flag">{String(isAdmin)}</div>;
+};
+
 describe('ExtensibilityContextProvider', () => {
   it('should provide static extensions to children through the plugin store', () => {
     render(
@@ -34,6 +40,16 @@ describe('ExtensibilityContextProvider', () => {
       </ExtensibilityContextProvider>,
     );
     expect(screen.getByTestId('ids')).toHaveTextContent('static');
+  });
+
+  it('should apply initial feature flags for standalone hosts', () => {
+    render(
+      <ExtensibilityContextProvider initialFeatureFlags={{ ADMIN_USER: true }}>
+        <AdminFeatureFlag />
+      </ExtensibilityContextProvider>,
+    );
+
+    expect(screen.getByTestId('admin-flag')).toHaveTextContent('true');
   });
 
   it('should render the loading fallback until remote extensions are loaded', async () => {

@@ -432,6 +432,99 @@ describe('Data Registry BFF Contract Tests', () => {
     });
   });
 
+  describe('Global-project selection contract', () => {
+    const settingResponseRef =
+      '#/components/responses/GlobalProjectSettingResponse/content/application~1json/schema';
+    const discoveryResponseRef =
+      '#/components/responses/GlobalProjectDiscoveryResponse/content/application~1json/schema';
+
+    it('accepts selected, unset, and invalid saved settings', () => {
+      const settings = [
+        {
+          state: 'selected',
+          projects: [{ namespace: 'shared-data' }],
+          uid: 'selection-uid',
+          resourceVersion: '15',
+        },
+        { state: 'unset', projects: [], uid: 'selection-uid', resourceVersion: '16' },
+        {
+          state: 'invalid',
+          projects: [],
+          uid: 'selection-uid',
+          resourceVersion: '17',
+          invalidReason: 'stored selection is malformed or unsupported',
+        },
+      ];
+
+      settings.forEach((data) => {
+        expect({ status: 200, data: { data } }).toMatchContract(bffSchema, {
+          ref: settingResponseRef,
+          status: 200,
+        });
+      });
+    });
+
+    it('accepts only zero or one selection in save requests', () => {
+      expect({
+        projects: [{ namespace: 'shared-data' }],
+        expectedUID: 'selection-uid',
+        expectedResourceVersion: '15',
+      }).toMatchContract(bffSchema, {
+        ref: '#/components/schemas/SaveGlobalProjectSettingRequest',
+      });
+
+      expect({
+        projects: [],
+        expectedUID: 'selection-uid',
+        expectedResourceVersion: '15',
+      }).toMatchContract(bffSchema, {
+        ref: '#/components/schemas/SaveGlobalProjectSettingRequest',
+      });
+
+      expect({
+        projects: [{ namespace: 'shared-data' }, { namespace: 'second-project' }],
+        expectedUID: 'selection-uid',
+        expectedResourceVersion: '15',
+      }).not.toMatchContract(bffSchema, {
+        ref: '#/components/schemas/SaveGlobalProjectSettingRequest',
+      });
+    });
+
+    it.each(['selected', 'unset', 'unavailable'] as const)(
+      'accepts %s discovery state from the saved selection',
+      (state) => {
+        const projects = state === 'selected' ? [{ namespace: 'shared-data' }] : [];
+        expect({ status: 200, data: { data: { state, projects } } }).toMatchContract(bffSchema, {
+          ref: discoveryResponseRef,
+          status: 200,
+        });
+      },
+    );
+
+    it('documents identity verification failures for discovery', () => {
+      expect(bffSchema).toMatchObject({
+        paths: {
+          '/api/v1/global-project/discovery': {
+            get: {
+              responses: {
+                '403': {
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/BffErrorEnvelope' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      expect({
+        error: { code: 'FORBIDDEN', message: 'caller identity could not be verified' },
+      }).toMatchContract(bffSchema, { ref: '#/components/schemas/BffErrorEnvelope' });
+    });
+  });
+
   describe('Authentication Error Handling', () => {
     const unauthenticatedClient = new ContractApiClient({
       baseUrl,

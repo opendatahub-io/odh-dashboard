@@ -1,5 +1,7 @@
 package kubernetes
 
+import "k8s.io/apimachinery/pkg/types"
+
 type ServiceDetails struct {
 	Name                string
 	DisplayName         string
@@ -13,6 +15,16 @@ type ServiceDetails struct {
 type RequestIdentity struct {
 	UserID string
 	Token  string
+}
+
+// OpenShiftProject contains only the Project metadata needed for global source validation and
+// display. It is populated from the authenticated caller's Project API response.
+type OpenShiftProject struct {
+	Name        string
+	DisplayName string
+	Description string
+	Phase       string
+	UID         types.UID
 }
 
 type BearerToken struct {
