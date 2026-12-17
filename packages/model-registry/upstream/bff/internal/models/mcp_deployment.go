@@ -12,6 +12,17 @@ type McpDeploymentAddress struct {
 	URL string `json:"url"`
 }
 
+type McpDeploymentGateway struct {
+	Provider  string `json:"provider"`
+	ConfigRef string `json:"configRef,omitempty"`
+}
+
+type McpDeploymentGatewayRef struct {
+	ExtensionName      string `json:"extensionName"`
+	ExtensionNamespace string `json:"extensionNamespace"`
+	Listener           string `json:"listener"`
+}
+
 // McpDeployment represents a deployed MCPServer instance, flattened from the
 // mcp.x-k8s.io/v1 MCPServer CRD for API consumption.
 type McpDeployment struct {
@@ -37,6 +48,7 @@ type McpDeployment struct {
 	YAML       string                   `json:"yaml,omitempty"`
 	Conditions []McpDeploymentCondition `json:"conditions"`
 	Address    *McpDeploymentAddress    `json:"address,omitempty"`
+	Gateway    *McpDeploymentGateway    `json:"gateway,omitempty"`
 }
 
 type McpDeploymentList struct {
@@ -45,13 +57,22 @@ type McpDeploymentList struct {
 }
 
 type McpDeploymentCreateRequest struct {
-	Name            string `json:"name,omitempty"`
-	DisplayName     string `json:"displayName,omitempty"`
-	ServerName      string `json:"serverName,omitempty"`
-	RegistryServer  string `json:"registryServer,omitempty"`
-	RegistryVersion string `json:"registryVersion,omitempty"`
-	Image           string `json:"image"`
-	YAML            string `json:"yaml,omitempty"`
+	Name            string                   `json:"name,omitempty"`
+	DisplayName     string                   `json:"displayName,omitempty"`
+	ServerName      string                   `json:"serverName,omitempty"`
+	RegistryServer  string                   `json:"registryServer,omitempty"`
+	RegistryVersion string                   `json:"registryVersion,omitempty"`
+	Image           string                   `json:"image"`
+	YAML            string                   `json:"yaml,omitempty"`
+	ConfigMaps      []McpDeploymentConfigMap `json:"configMaps,omitempty"`
+
+	GatewayRef *McpDeploymentGatewayRef `json:"gatewayRef,omitempty"`
+}
+
+// McpDeploymentConfigMap is created for the MCP server unless the namespace already has one of that name.
+type McpDeploymentConfigMap struct {
+	Name string            `json:"name"`
+	Data map[string]string `json:"data"`
 }
 
 type McpDeploymentUpdateRequest struct {

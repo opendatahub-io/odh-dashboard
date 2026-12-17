@@ -199,7 +199,8 @@ describe('RHAII working project provider integration', () => {
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId('working-project-option-ai-project'));
-    await user.click(screen.getByRole('button', { name: 'Select' }));
+    expect(screen.getByRole('button', { name: 'Select' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(
       within(screen.getByTestId('working-project-selector')).getByTestId('ai-project-label'),

@@ -8,7 +8,10 @@ import type {
 } from '~/app/types';
 
 export type RegistryAsset = {
+  /** Human-readable name shown in the UI. */
   name: string;
+  /** Immutable technical name used in routes and API calls. */
+  resourceName: string;
   description: string;
   format: string;
   assetType: 'table' | 'volume';
@@ -30,7 +33,8 @@ const mapTableAsset = (asset: StructuredAssetResponse, collection: string): Regi
     : '';
 
   return {
-    name: asset.name,
+    name: asset.display_name || asset.name,
+    resourceName: asset.name,
     description: asset.description || '',
     format: asset.format,
     assetType: asset.asset_type,
@@ -52,7 +56,8 @@ const mapVolumeAsset = (volume: UnstructuredAssetResponse, collection: string): 
     : '';
 
   return {
-    name: volume.name,
+    name: volume.display_name || volume.name,
+    resourceName: volume.name,
     description: volume.description || '',
     format: volume.format,
     assetType: volume.asset_type,

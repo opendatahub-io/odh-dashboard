@@ -488,14 +488,17 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
            flex/minHeight/overflow let the active panel grow to fill the remaining space in
            DrawerPanelBody's flex column and scroll internally, instead of being clipped by
            its overflow:hidden (minHeight: 0 is required so the flex item can actually shrink
-           below its content's natural size and hand scrolling to the inner overflow: auto). */}
-        <div
+           below its content's natural size and hand scrolling to the inner overflow: auto).
+           The Flex component supplies the column layout; the remaining inline styles have
+           no PatternFly prop equivalents. */}
+        <Flex
+          direction={{ default: 'column' }}
           id="chatbot-settings-page-tab-content-model"
           role="tabpanel"
           tabIndex={activeTabKey === 0 ? 0 : -1}
           aria-label="Model settings"
           style={{
-            display: activeTabKey !== 0 ? 'none' : 'block',
+            display: activeTabKey !== 0 ? 'none' : undefined,
             flex: '1 1 auto',
             minHeight: 0,
             overflow: 'auto',
@@ -513,14 +516,15 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
             selectedSubscription={selectedSubscription}
             onSubscriptionChange={handleSubscriptionChange}
           />
-        </div>
-        <div
+        </Flex>
+        <Flex
+          direction={{ default: 'column' }}
           id="chatbot-settings-page-tab-content-prompt"
           role="tabpanel"
           tabIndex={activeTabKey === 1 ? 0 : -1}
           aria-label="Prompt settings"
           style={{
-            display: activeTabKey !== 1 ? 'none' : 'block',
+            display: activeTabKey !== 1 ? 'none' : undefined,
             flex: '1 1 auto',
             minHeight: 0,
             overflow: 'auto',
@@ -532,14 +536,15 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
             systemInstruction={systemInstruction}
             onSystemInstructionChange={handleSystemInstructionChange}
           />
-        </div>
-        <div
+        </Flex>
+        <Flex
+          direction={{ default: 'column' }}
           id="chatbot-settings-page-tab-content-knowledge"
           role="tabpanel"
           tabIndex={activeTabKey === 2 ? 0 : -1}
           aria-label="RAG settings"
           style={{
-            display: activeTabKey !== 2 ? 'none' : 'block',
+            display: activeTabKey !== 2 ? 'none' : undefined,
             flex: '1 1 auto',
             minHeight: 0,
             overflow: 'auto',
@@ -556,14 +561,15 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
             fileManagement={fileManagement}
             alerts={alerts}
           />
-        </div>
-        <div
+        </Flex>
+        <Flex
+          direction={{ default: 'column' }}
           id="chatbot-settings-page-tab-content-mcp"
           role="tabpanel"
           tabIndex={activeTabKey === 3 ? 0 : -1}
           aria-label="MCP settings"
           style={{
-            display: activeTabKey !== 3 ? 'none' : 'block',
+            display: activeTabKey !== 3 ? 'none' : undefined,
             flex: '1 1 auto',
             minHeight: 0,
             overflow: 'auto',
@@ -584,15 +590,16 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
             onToolsWarningChange={setShowMcpToolsWarning}
             onMissingAuthServersChange={onMcpMissingAuthServersChange}
           />
-        </div>
+        </Flex>
         {isGuardrailsFeatureEnabled && (
-          <div
+          <Flex
+            direction={{ default: 'column' }}
             id="chatbot-settings-page-tab-content-guardrails"
             role="tabpanel"
             tabIndex={activeTabKey === 4 ? 0 : -1}
             aria-label="Guardrails settings"
             style={{
-              display: activeTabKey !== 4 ? 'none' : 'block',
+              display: activeTabKey !== 4 ? 'none' : undefined,
               flex: '1 1 auto',
               minHeight: 0,
               overflow: 'auto',
@@ -600,7 +607,7 @@ const ChatbotSettingsPanel: React.FunctionComponent<ChatbotSettingsPanelProps> =
             data-testid="chatbot-settings-page-tab-content-guardrails"
           >
             <GuardrailsTabContent configId={configId} />
-          </div>
+          </Flex>
         )}
       </DrawerPanelBody>
       {showFooterActions && (

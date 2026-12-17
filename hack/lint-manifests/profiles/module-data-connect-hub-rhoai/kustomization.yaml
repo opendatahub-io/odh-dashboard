@@ -1,0 +1,68 @@
+# Deployment context for the RHOAI data-connect-hub module render.
+# module_deploy.go renders the namespace-free module root, then
+# filterAndRemapDataConnectHubGatewayRBAC keeps the RHOAI gateway RBAC pair and
+# moves it to openshift-ingress while leaving the subject in the applications
+# namespace. The patches reproduce that post-render transformation.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: redhat-ods-applications
+resources:
+  - ../../../../manifests/modules/data-connect-hub
+configMapGenerator:
+  - name: data-connect-hub-profile-values
+    literals:
+      - gateway-rbac-namespace=openshift-ingress
+    options:
+      disableNameSuffixHash: true
+replacements:
+  - source:
+      kind: ConfigMap
+      name: data-connect-hub-profile-values
+      fieldPath: data.gateway-rbac-namespace
+    targets:
+      - select:
+          group: rbac.authorization.k8s.io
+          version: v1
+          kind: Role
+          name: odh-dashboard-data-connect-hub-rhoai-gateway-discovery
+        fieldPaths:
+          - metadata.namespace
+      - select:
+          group: rbac.authorization.k8s.io
+          version: v1
+          kind: RoleBinding
+          name: odh-dashboard-data-connect-hub-rhoai-gateway-discovery
+        fieldPaths:
+          - metadata.namespace
+patches:
+  - target:
+      group: rbac.authorization.k8s.io
+      version: v1
+      kind: RoleBinding
+      name: odh-dashboard-data-connect-hub-rhoai-gateway-discovery
+    patch: |-
+      - op: add
+        path: /subjects/0/namespace
+        value: redhat-ods-applications
+  - target:
+      group: rbac.authorization.k8s.io
+      version: v1
+      kind: Role
+      name: odh-dashboard-data-connect-hub-odh-gateway-discovery
+    patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: odh-dashboard-data-connect-hub-odh-gateway-discovery
+  - target:
+      group: rbac.authorization.k8s.io
+      version: v1
+      kind: RoleBinding
+      name: odh-dashboard-data-connect-hub-odh-gateway-discovery
+    patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: odh-dashboard-data-connect-hub-odh-gateway-discovery

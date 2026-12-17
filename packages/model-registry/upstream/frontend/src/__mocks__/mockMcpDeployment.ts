@@ -9,6 +9,9 @@ import {
   McpAvailableReason,
   McpVerifiedReason,
   MCPServerCR,
+  McpDeployPrerequisitesStatus,
+  McpPrerequisiteState,
+  McpAccessState,
 } from '../odh/types/mcpDeploymentTypes';
 
 export const mockMcpAcceptedCondition = (
@@ -159,3 +162,48 @@ export const mockMcpDeploymentList = (partial?: Partial<McpDeploymentList>): Mcp
   size: 1,
   ...partial,
 });
+
+export const mockMcpDeployPrerequisitesStatus = (
+  overrides?: Partial<McpDeployPrerequisitesStatus>,
+): McpDeployPrerequisitesStatus => ({
+  serviceAccounts: [{ name: 'mcp-viewer', state: McpPrerequisiteState.MISSING }],
+  configMaps: [{ name: 'openshift-mcp-server-config', state: McpPrerequisiteState.MISSING }],
+  secrets: [],
+  configMapCreateAccess: McpAccessState.ALLOWED,
+  ...overrides,
+});
+
+export const mockMcpPrerequisiteConfigMap = {
+  name: 'server-config',
+  description: 'Settings',
+  keys: [{ key: 'config.toml', description: 'Config', defaultContent: 'port = "8080"\n' }],
+};
+
+export const mockMcpPrerequisiteSecret = {
+  name: 'db-credentials',
+  description: 'kubectl create secret generic db-credentials --from-literal=user=<USER>',
+  keys: [{ key: 'user', description: 'User', required: true }],
+};
+
+const mockMcpPrerequisiteVariable = (name: string, required = false) => ({
+  name,
+  description: `About ${name}`,
+  required,
+});
+
+export const mockMariadbMcpPrerequisites = {
+  secrets: [
+    {
+      name: 'mariadb-credentials',
+      description:
+        'kubectl create secret generic mariadb-credentials --from-literal=db-user=<DB_USER> --from-literal=db-host=db.example.com',
+      keys: [{ key: 'db-user', description: 'User', required: true }],
+    },
+  ],
+  environmentVariables: [
+    mockMcpPrerequisiteVariable('DB_NAME'),
+    mockMcpPrerequisiteVariable('DB_HOST', true),
+    mockMcpPrerequisiteVariable('DB_PORT'),
+    mockMcpPrerequisiteVariable('ALLOWED_HOSTS', true),
+  ],
+};
