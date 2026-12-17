@@ -2,18 +2,12 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import AutomlCoreLoader from '~/app/components/AutomlCoreLoader';
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 
 jest.mock('@odh-dashboard/plugin-core/routing', () => ({
   useWorkingProjectRouteSync: jest.fn(),
@@ -54,7 +48,6 @@ jest.mock('~/app/components/common/AutomlHeader/AutomlHeader', () => ({
   default: () => <span>AutoML</span>,
 }));
 
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const mockUseWorkingProjectRouteSync = jest.mocked(useWorkingProjectRouteSync);
 
@@ -85,9 +78,6 @@ const renderRoute = (initialEntry: string) =>
 describe('AutomlCoreLoader', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({
       activeProject: { name: 'project-a' },
       projects: [{ name: 'project-a' }, { name: 'project-b' }],
@@ -142,17 +132,6 @@ describe('AutomlCoreLoader', () => {
     expect(screen.getByText('Project not found')).toBeInTheDocument();
   });
 
-  it('should preserve legacy routing when UPS is disabled', () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
-
-    renderRoute('/develop-train/automl/experiments/project-a');
-
-    expect(screen.getByText('experiments content')).toBeInTheDocument();
-    expect(mockUseWorkingProjectRouteSync).not.toHaveBeenCalled();
-  });
-
   it('should show a project loading error when the project source is unavailable', () => {
     mockUseWorkingProject.mockReturnValue({
       activeProject: null,
@@ -166,5 +145,23 @@ describe('AutomlCoreLoader', () => {
 
     expect(screen.getByTestId('applications-page')).toHaveAttribute('data-loaded', 'true');
     expect(screen.queryByText('experiments content')).not.toBeInTheDocument();
+  });
+
+  it('should let the page own the bare route in standalone mode', () => {
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: null,
+      projects: [],
+      selectProject: jest.fn(),
+      registerProjectRouteSync: jest.fn(),
+      status: WorkingProjectStatusValue.ProviderAbsent,
+    });
+
+    renderRoute('/develop-train/automl/experiments');
+
+    expect(screen.getByText('experiments content')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/develop-train/automl/experiments');
+    expect(mockUseWorkingProjectRouteSync).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: false }),
+    );
   });
 });

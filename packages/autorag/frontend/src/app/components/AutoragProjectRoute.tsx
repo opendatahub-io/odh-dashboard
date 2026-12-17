@@ -4,7 +4,6 @@ import EmptyStateErrorMessage from '@odh-dashboard/ui-core/components/EmptyState
 import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
 import { EmptyState, EmptyStateBody } from '@patternfly/react-core';
 import { Navigate, Outlet, useParams } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   useWorkingProject,
@@ -46,10 +45,14 @@ const WorkingProjectInvalidProject: React.FC<{ namespace: string }> = ({ namespa
   );
 };
 
-const UnifiedProjectRoute: React.FC = () => {
+const AutoragProjectRoute: React.FC = () => {
   const { namespace } = useParams();
   const { activeProject, projects, selectProject, registerProjectRouteSync, status } =
     useWorkingProject();
+
+  // Standalone has no working-project provider: the page owns bare-route redirects and the
+  // namespace list.
+  const isStandaloneMode = status === WorkingProjectStatusValue.ProviderAbsent;
 
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
@@ -57,16 +60,22 @@ const UnifiedProjectRoute: React.FC = () => {
     projects,
     selectProject,
     registerProjectRouteSync,
-    enabled: true,
+    enabled: !isStandaloneMode,
     getProjectPath,
     preserveRouteState: false,
   });
 
   const loading = status === WorkingProjectStatusValue.Loading;
-  const unavailable =
-    status === WorkingProjectStatusValue.ProjectSourceError ||
-    status === WorkingProjectStatusValue.ProviderAbsent;
+  const unavailable = status === WorkingProjectStatusValue.ProjectSourceError;
   const validProject = namespace && projects.some(({ name }) => name === namespace);
+
+  if (isStandaloneMode) {
+    return (
+      <React.Fragment key={namespace}>
+        <Outlet />
+      </React.Fragment>
+    );
+  }
 
   if (!loading && !unavailable && validProject) {
     // Forms, filters, selections, and dialogs belong to the URL project.
@@ -111,11 +120,6 @@ const UnifiedProjectRoute: React.FC = () => {
       }
     />
   );
-};
-
-const AutoragProjectRoute: React.FC = () => {
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  return enabled ? <UnifiedProjectRoute /> : <Outlet />;
 };
 
 export default AutoragProjectRoute;

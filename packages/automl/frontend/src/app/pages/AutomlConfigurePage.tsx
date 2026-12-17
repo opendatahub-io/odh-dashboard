@@ -19,7 +19,6 @@ import { FieldPath, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ContextBreadcrumb } from '@odh-dashboard/autox-core/ui/components/primitive';
 import type { SecretSelection } from '@odh-dashboard/autox-core/ui/components/feature';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useProjectChangeHandler,
   useWorkingProject,
@@ -82,9 +81,6 @@ function AutomlConfigurePage({
   const trackEvent = useTrackEvent();
   const navigate = useNavigate();
   const notification = useNotification();
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const mounted = React.useRef(true);
   const location = useLocation();
   const locationFrom =
@@ -394,7 +390,7 @@ function AutomlConfigurePage({
       loadError={namespacesLoadError}
       loaded={namespacesLoaded}
     >
-      {unifiedProjectSelectorEnabled && isDirty && <ProjectChangeGuard />}
+      {isDirty && <ProjectChangeGuard />}
       <FormProvider {...form}>
         <Stack
           component="form"

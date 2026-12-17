@@ -3,7 +3,6 @@ import { act, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { PREFERRED_NAMESPACE_STORAGE_KEY } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
@@ -13,15 +12,10 @@ import ProjectsContextProvider from '#~/concepts/projects/ProjectsContext';
 
 jest.mock('#~/api', () => ({ useProjects: jest.fn(), getProjects: jest.fn() }));
 jest.mock('#~/redux/selectors', () => ({ useDashboardNamespace: jest.fn() }));
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
 
 const mockUseProjects = jest.mocked(useProjects);
 const mockGetProjects = jest.mocked(getProjects);
 const mockUseDashboardNamespace = jest.mocked(useDashboardNamespace);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 let context: React.ContextType<typeof ProjectsContext>;
 const Consumer: React.FC = () => {
   context = React.useContext(ProjectsContext);
@@ -40,14 +34,10 @@ const RouterProjectsContextProvider: React.FC<React.PropsWithChildren> = ({ chil
 const project = (name: string, displayName = name, phase: 'Active' | 'Terminating' = 'Active') =>
   mockProjectK8sResource({ k8sName: name, displayName, phase });
 
-describe('RHOAI ProjectsContextProvider working-project flag', () => {
+describe('RHOAI ProjectsContextProvider working project', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
-    mockUseIsAreaAvailable.mockImplementation((area) => {
-      expect(area).toBe(SupportedArea.UNIFIED_PROJECT_SELECTOR);
-      return { status: false } as ReturnType<typeof useIsAreaAvailable>;
-    });
     mockUseDashboardNamespace.mockReturnValue({ dashboardNamespace: 'dashboard' } as ReturnType<
       typeof useDashboardNamespace
     >);
@@ -423,16 +413,7 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
     }
   });
 
-  const enableUnifiedProjectSelector = () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
-  };
-
-  it.each([false, true])('should synchronize normal tabs only when UPS is %s', (enabled) => {
-    if (enabled) {
-      enableUnifiedProjectSelector();
-    }
+  it('should synchronize normal tabs with the active project', () => {
     const a = project('a');
     const b = project('b');
     watch([a, b]);
@@ -454,71 +435,12 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
         }),
       ),
     );
-    expect(context.preferredProject).toBe(enabled ? b : a);
-    expect(working.activeProject?.name ?? null).toBe(enabled ? 'b' : null);
+    expect(context.preferredProject).toBe(b);
+    expect(working.activeProject?.name ?? null).toBe('b');
     expect(setItem).not.toHaveBeenCalled();
   });
 
-  it('should leave default restoration, ordering and clearing unchanged', () => {
-    const z = project('z', 'Z');
-    const a = project('a', 'A');
-    watch([z, a]);
-    localStorage.setItem(PREFERRED_NAMESPACE_STORAGE_KEY, 'z');
-    render(
-      <RouterProjectsContextProvider>
-        <Consumer />
-        <WorkingConsumer />
-      </RouterProjectsContextProvider>,
-    );
-    expect(context.projects).toEqual([a, z]);
-    expect(context.preferredProject).toBe(z);
-    expect(working.activeProject).toBeNull();
-    expect(working.status).toBe('provider-absent');
-    act(() => context.updatePreferredProject(null));
-    expect(context.preferredProject).toBeNull();
-    expect(localStorage.getItem(PREFERRED_NAMESPACE_STORAGE_KEY)).toBeNull();
-    expect(mockUseProjects).toHaveBeenCalled();
-  });
-
-  it('should leave the legacy context and storage behavior unchanged with the flag off', () => {
-    const a = project('a', 'Alpha');
-    const b = project('b', 'Beta');
-    watch([b, a]);
-    const storageWrites = jest.spyOn(Storage.prototype, 'setItem');
-    const { rerender } = render(
-      <RouterProjectsContextProvider>
-        <Consumer />
-      </RouterProjectsContextProvider>,
-    );
-    const initialUpdater = context.updatePreferredProject;
-    expect(context.projects).toEqual([a, b]);
-    expect(context.preferredProject).toBeNull();
-    expect(storageWrites).not.toHaveBeenCalled();
-
-    act(() => context.updatePreferredProject(b));
-    expect(context.preferredProject).toBe(b);
-    expect(localStorage.getItem(PREFERRED_NAMESPACE_STORAGE_KEY)).toBe('"b"');
-
-    watch([a]);
-    rerender(
-      <RouterProjectsContextProvider>
-        <Consumer />
-      </RouterProjectsContextProvider>,
-    );
-    // The legacy provider does not clear a preferred project when the watch changes.
-    expect(context.preferredProject).toBe(b);
-    expect(context.updatePreferredProject).toBe(initialUpdater);
-
-    const unknown = project('unknown');
-    act(() => context.updatePreferredProject(unknown));
-    // Validation is strictly opt-in; existing consumers can still set their legacy preference.
-    expect(context.preferredProject).toBe(unknown);
-    expect(localStorage.getItem(PREFERRED_NAMESPACE_STORAGE_KEY)).toBe('"unknown"');
-    expect(storageWrites).toHaveBeenCalledTimes(2);
-  });
-
-  it('should mount the working-project adapter when UPS is enabled at the app root', () => {
-    enableUnifiedProjectSelector();
+  it('should mount the working-project adapter at the app root', () => {
     const a = project('a');
     const b = project('b');
     watch([a, b]);
@@ -539,7 +461,6 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
   });
 
   it('should validate source selection and tolerate failed persistence only when opted in', () => {
-    enableUnifiedProjectSelector();
     const a = project('a');
     const terminating = project('terminating', 'Terminating', 'Terminating');
     watch([a, terminating]);
@@ -565,7 +486,6 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
   });
 
   it('should resolve and commit in memory when the storage getter itself throws', () => {
-    enableUnifiedProjectSelector();
     const a = project('a');
     watch([a]);
     const blockedStorage = jest.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
@@ -587,7 +507,6 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
   });
 
   it('should hide removed or inaccessible preferred projects and refresh canonical records', () => {
-    enableUnifiedProjectSelector();
     const a = project('a');
     watch([a]);
     const { rerender } = render(
@@ -628,7 +547,6 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
   });
 
   it('should keep the opted-in legacy and lightweight consumers in sync without a second watch', () => {
-    enableUnifiedProjectSelector();
     const a = project('a');
     const b = project('b');
     watch([a, b]);
@@ -657,7 +575,6 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
   });
 
   it('should replace a removed active project with a known fallback in opted-in mode', () => {
-    enableUnifiedProjectSelector();
     const a = project('a');
     const b = project('b');
     watch([a, b]);
@@ -682,7 +599,6 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
   });
 
   it('should not clear a valid UPS selection on repeated legacy null updates or watch refresh', () => {
-    enableUnifiedProjectSelector();
     const a = project('a');
     watch([a]);
     const tree = () => (
@@ -709,7 +625,6 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
   });
 
   it('should keep legacy and UPS selections aligned when the watch is temporarily unavailable', () => {
-    enableUnifiedProjectSelector();
     const a = project('a');
     const b = project('b');
     watch([a, b]);
@@ -738,7 +653,6 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
   });
 
   it('should exclude dashboard, system, and terminating projects from the adapter', () => {
-    enableUnifiedProjectSelector();
     const accessible = project('accessible', 'Accessible');
     watch([
       project('dashboard'),

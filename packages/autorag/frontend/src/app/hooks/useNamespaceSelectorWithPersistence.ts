@@ -1,33 +1,33 @@
 import { useMemo } from 'react';
 import { useNamespaceSelector } from 'mod-arch-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
 export function useNamespaceSelectorWithPersistence(): ReturnType<typeof useNamespaceSelector> {
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  // The host owns the preference under UPS; do not restore or write a second stored namespace.
-  const legacy = useNamespaceSelector({ storeLastNamespace: !enabled });
   const { projects, activeProject, status } = useWorkingProject();
+  // Standalone has no working-project provider, so mod-arch-core owns the namespace list and the
+  // stored preference. The host owns the preference everywhere else.
+  const isStandaloneMode = status === WorkingProjectStatusValue.ProviderAbsent;
+  const selector = useNamespaceSelector({ storeLastNamespace: isStandaloneMode });
   const namespaces = useMemo(
-    () =>
-      enabled
-        ? projects.map(({ name, displayName }) => ({ name, displayName: displayName ?? name }))
-        : legacy.namespaces,
-    [enabled, legacy.namespaces, projects],
+    () => projects.map(({ name, displayName }) => ({ name, displayName: displayName ?? name })),
+    [projects],
   );
-  // UPS owns discovery, including individually validated projects when listing is restricted.
-  // A separate legacy namespace-list failure must not block a host-validated project.
-  return enabled
-    ? {
-        ...legacy,
-        namespaces,
-        namespacesLoaded: status !== WorkingProjectStatusValue.Loading,
-        namespacesLoadError: undefined,
-        initializationError: undefined,
-        preferredNamespace: namespaces.find(({ name }) => name === activeProject?.name),
-      }
-    : legacy;
+
+  if (isStandaloneMode) {
+    return selector;
+  }
+
+  // The working project source owns discovery, including individually validated projects when
+  // listing is restricted. A separate namespace-list failure must not block it.
+  return {
+    ...selector,
+    namespaces,
+    namespacesLoaded: status !== WorkingProjectStatusValue.Loading,
+    namespacesLoadError: undefined,
+    initializationError: undefined,
+    preferredNamespace: namespaces.find(({ name }) => name === activeProject?.name),
+  };
 }

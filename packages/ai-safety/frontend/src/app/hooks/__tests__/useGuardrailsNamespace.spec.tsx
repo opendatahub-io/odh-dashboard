@@ -1,6 +1,5 @@
 import { renderHook } from '@testing-library/react';
 import { DeploymentMode, useModularArchContext, useNamespaceSelector } from 'mod-arch-core';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useGuardrailsNamespace } from '~/app/hooks/useGuardrailsNamespace';
 
@@ -8,10 +7,6 @@ jest.mock('mod-arch-core', () => ({
   DeploymentMode: { Federated: 'federated', Standalone: 'standalone' },
   useModularArchContext: jest.fn(),
   useNamespaceSelector: jest.fn(),
-}));
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
 }));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   WorkingProjectStatusValue: { Loading: 'loading' },
@@ -21,9 +16,6 @@ jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
 describe('useGuardrailsNamespace', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
     jest.mocked(useModularArchContext).mockReturnValue({
       config: { deploymentMode: DeploymentMode.Federated },
     } as ReturnType<typeof useModularArchContext>);
@@ -41,15 +33,6 @@ describe('useGuardrailsNamespace', () => {
       updatePreferredNamespace: jest.fn(),
       clearStoredNamespace: jest.fn(),
     });
-  });
-
-  it('should preserve the local selector when UPS is disabled', () => {
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-    const { result } = renderHook(useGuardrailsNamespace);
-    expect(result.current).toBe(jest.mocked(useNamespaceSelector).mock.results[0].value);
-    expect(result.current.namespacesLoadError?.message).toBe('Namespace listing forbidden');
   });
 
   it('should adapt the selector contract to the masthead projects', () => {
@@ -73,7 +56,7 @@ describe('useGuardrailsNamespace', () => {
     expect(result.current.preferredNamespace).toBeUndefined();
   });
 
-  it('should preserve standalone selection even when the UPS flag is enabled', () => {
+  it('should preserve standalone selection', () => {
     jest.mocked(useModularArchContext).mockReturnValue({
       config: { deploymentMode: DeploymentMode.Standalone },
     } as ReturnType<typeof useModularArchContext>);

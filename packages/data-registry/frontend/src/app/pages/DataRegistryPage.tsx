@@ -8,19 +8,14 @@ import {
   EmptyStateActions,
   Button,
   Spinner,
-  Flex,
-  FlexItem,
   Alert,
 } from '@patternfly/react-core';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { useNamespaceSelector, type UseNamespaceSelectorArgs } from 'mod-arch-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   requiresWorkingProjectSelection,
   useWorkingProject,
   WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
 import EmptyStateErrorMessage from '@odh-dashboard/ui-core/components/EmptyStateErrorMessage';
 import InvalidDataRegistryProject from '~/app/pages/InvalidDataRegistryProject';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
@@ -30,28 +25,17 @@ import { useCollections } from '~/app/hooks/useCollections';
 import { useAssets } from '~/app/hooks/useAssets';
 import { useConnections } from '~/app/hooks/useConnections';
 import { useLabels } from '~/app/hooks/useLabels';
-import { is503Error, is403Error, isConnectionError } from '~/app/api/dataRegistry';
 import { hasDataRegistryWriteAccess, useDataRegistryAccess } from '~/app/utilities/access';
 import RegistryAccessAlert from '~/app/components/RegistryAccessAlert';
 import RegistryTable from '~/app/components/RegistryTable';
 import ManageCollectionsModal from '~/app/components/ManageCollectionsModal';
 import ManageLabelsModal from '~/app/components/ManageLabelsModal';
 import RegisterDataModal from '~/app/components/RegisterDataModal';
-import ServiceUnavailableError from '~/app/components/errors/ServiceUnavailableError';
-import AccessDeniedError from '~/app/components/errors/AccessDeniedError';
-import ConnectionError from '~/app/components/errors/ConnectionError';
 import { shouldDisplayConnectionWarning } from '~/app/utilities/connectionUtils';
 import noProjectsImage from '~/images/RHOAI-Registerdata-Noprojects-RGB.png';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
 import { DATA_REGISTRY_EVENT_NAMES } from '~/app/utilities/tracking';
 import { browseUrl } from '~/app/utilities/routes';
-
-// TODO: Replace with isAvailableProject from @odh-dashboard/k8s-core when BFF returns filtered projects
-const HIDDEN_NS_PREFIXES = ['openshift-', 'kube-'];
-const HIDDEN_NS = ['openshift', 'default', 'system', 'redhat-ods-applications'];
-const PERSISTENCE_OPTIONS = {
-  storeLastNamespace: true,
-} satisfies UseNamespaceSelectorArgs;
 
 type NoProjectsPageProps = {
   onProjectCreated: (projectName: string) => void | Promise<void>;
@@ -114,10 +98,7 @@ const ProjectCreationErrorPage: React.FC<ProjectCreationErrorPageProps> = ({
 
 const DataRegistryPage: React.FC = () => {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
+  const [searchParams] = useSearchParams();
   const {
     activeProject,
     projects: workingProjects,
@@ -132,81 +113,12 @@ const DataRegistryPage: React.FC = () => {
   const returnToEditRef = React.useRef<(() => void) | undefined>(undefined);
   const [projectCreationFailure, setProjectCreationFailure] = React.useState<string>();
 
-  const { preferredNamespace, updatePreferredNamespace } =
-    useNamespaceSelector(PERSISTENCE_OPTIONS);
-  const [namespaces, namespacesLoaded, namespacesError, namespacesRefresh] = useNamespaces();
+  const [, , namespacesError, namespacesRefresh] = useNamespaces();
 
-  const projects = React.useMemo(
-    () =>
-      namespaces.filter(
-        (ns) =>
-          !HIDDEN_NS_PREFIXES.some((prefix) => ns.name.startsWith(prefix)) &&
-          !HIDDEN_NS.includes(ns.name),
-      ),
-    [namespaces],
-  );
-
-  const projectNamespaces = React.useMemo(
-    () =>
-      projects.map((project) => ({
-        ...project,
-        displayName: project.displayName ?? project.name,
-      })),
-    [projects],
-  );
-  // UPS working projects are host-validated and authoritative when the unified selector is enabled;
-  // the legacy Data Registry namespace list may be incomplete or unavailable in that mode.
-  const availableProjects = isUnifiedProjectSelectorEnabled ? workingProjects : projectNamespaces;
-  const projectsLoaded = isUnifiedProjectSelectorEnabled
-    ? workingProjectStatus !== 'loading'
-    : namespacesLoaded;
-  const projectsError = isUnifiedProjectSelectorEnabled
-    ? workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError
-    : Boolean(namespacesError);
-  const validPreferredNamespace = projectNamespaces.find(
-    (project) => project.name === preferredNamespace?.name,
-  );
-  const requestedNamespace = projectNamespaces.find((project) => project.name === requestedProject);
-  let selectedProject = '';
-  if (isUnifiedProjectSelectorEnabled) {
-    selectedProject = activeProject?.name ?? '';
-  } else if (requestedNamespace) {
-    selectedProject = requestedNamespace.name;
-  } else if (validPreferredNamespace) {
-    selectedProject = validPreferredNamespace.name;
-  } else if (projectNamespaces.length > 0) {
-    selectedProject = projectNamespaces[0].name;
-  }
-
-  React.useEffect(() => {
-    if (isUnifiedProjectSelectorEnabled || !selectedProject) {
-      return;
-    }
-
-    const selectedNamespace = projectNamespaces.find((project) => project.name === selectedProject);
-    if (selectedNamespace && selectedNamespace.name !== preferredNamespace?.name) {
-      updatePreferredNamespace(selectedNamespace);
-    }
-
-    if (requestedProject !== selectedProject) {
-      setSearchParams(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          next.set('project', selectedProject);
-          return next;
-        },
-        { replace: true },
-      );
-    }
-  }, [
-    isUnifiedProjectSelectorEnabled,
-    preferredNamespace,
-    projectNamespaces,
-    requestedProject,
-    selectedProject,
-    setSearchParams,
-    updatePreferredNamespace,
-  ]);
+  // The host-validated working projects are authoritative for the project selector.
+  const projectsLoaded = workingProjectStatus !== WorkingProjectStatusValue.Loading;
+  const projectsError = workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError;
+  const selectedProject = activeProject?.name ?? '';
 
   const [assets, assetsLoaded, assetsError, assetsRefresh, collectionNames] =
     useAssets(selectedProject);
@@ -276,31 +188,6 @@ const DataRegistryPage: React.FC = () => {
     returnToEdit?.();
   }, [returnToRegisterData]);
 
-  const handleProjectSelect = React.useCallback(
-    (projectName: string) => {
-      const namespace = projectNamespaces.find((project) => project.name === projectName);
-      if (namespace && selectedProject && projectName !== selectedProject) {
-        trackEvent({
-          eventName: DATA_REGISTRY_EVENT_NAMES.projectSwitched,
-          properties: { previousProject: selectedProject, selectedProject: projectName },
-        });
-      }
-      returnToEditRef.current = undefined;
-      if (namespace) {
-        updatePreferredNamespace(namespace);
-      }
-      setSearchParams(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          next.set('project', projectName);
-          return next;
-        },
-        { replace: true },
-      );
-    },
-    [projectNamespaces, selectedProject, setSearchParams, trackEvent, updatePreferredNamespace],
-  );
-
   const handleProjectCreated = React.useCallback(
     async (projectName: string) => {
       const refreshedNamespaces = await namespacesRefresh();
@@ -331,48 +218,13 @@ const DataRegistryPage: React.FC = () => {
     );
   }
 
-  if (projectsError && isUnifiedProjectSelectorEnabled) {
+  if (projectsError) {
     return (
       <PageSection hasBodyWrapper={false} isFilled>
         <EmptyStateErrorMessage
           title="Projects unavailable"
           bodyText="Your projects could not be loaded. Try again later."
         />
-      </PageSection>
-    );
-  }
-
-  if (projectsError && !isUnifiedProjectSelectorEnabled && namespacesError) {
-    if (is503Error(namespacesError)) {
-      return (
-        <PageSection hasBodyWrapper={false} isFilled>
-          <ServiceUnavailableError onRetry={namespacesRefresh} />
-        </PageSection>
-      );
-    }
-    if (is403Error(namespacesError)) {
-      return (
-        <PageSection hasBodyWrapper={false} isFilled>
-          <AccessDeniedError />
-        </PageSection>
-      );
-    }
-    if (isConnectionError(namespacesError)) {
-      return (
-        <PageSection hasBodyWrapper={false} isFilled>
-          <ConnectionError onRetry={namespacesRefresh} />
-        </PageSection>
-      );
-    }
-    return (
-      <PageSection hasBodyWrapper={false} isFilled>
-        <EmptyState
-          headingLevel="h2"
-          titleText="Error loading projects"
-          variant={EmptyStateVariant.lg}
-        >
-          <EmptyStateBody>{namespacesError.message}</EmptyStateBody>
-        </EmptyState>
       </PageSection>
     );
   }
@@ -387,7 +239,7 @@ const DataRegistryPage: React.FC = () => {
     );
   }
 
-  if (availableProjects.length === 0) {
+  if (workingProjects.length === 0) {
     return <NoProjectsPage onProjectCreated={handleProjectCreated} />;
   }
 
@@ -395,10 +247,9 @@ const DataRegistryPage: React.FC = () => {
     workingProjectStatus === WorkingProjectStatusValue.Listed ||
     workingProjectStatus === WorkingProjectStatusValue.RouteInvalid;
   const isInvalidRequestedProject =
-    isUnifiedProjectSelectorEnabled &&
     canValidateRequestedProject &&
     requestedProject &&
-    !availableProjects.some(({ name }) => name === requestedProject);
+    !workingProjects.some(({ name }) => name === requestedProject);
 
   if (isInvalidRequestedProject) {
     return (
@@ -408,8 +259,7 @@ const DataRegistryPage: React.FC = () => {
     );
   }
 
-  const requiresProjectSelection =
-    isUnifiedProjectSelectorEnabled && requiresWorkingProjectSelection(workingProjectStatus);
+  const requiresProjectSelection = requiresWorkingProjectSelection(workingProjectStatus);
 
   if (requiresProjectSelection) {
     return (
@@ -428,25 +278,6 @@ const DataRegistryPage: React.FC = () => {
 
   return (
     <>
-      {!isUnifiedProjectSelectorEnabled ? (
-        <PageSection hasBodyWrapper={false}>
-          <Flex
-            alignItems={{ default: 'alignItemsCenter' }}
-            spaceItems={{ default: 'spaceItemsMd' }}
-          >
-            <FlexItem>
-              <ProjectSelector
-                namespace={selectedProject}
-                onSelection={handleProjectSelect}
-                namespacesOverride={projectNamespaces}
-                isLoading={!namespacesLoaded}
-                showTitle
-              />
-            </FlexItem>
-          </Flex>
-        </PageSection>
-      ) : null}
-
       {!selectedProject ? (
         <PageSection hasBodyWrapper={false} isFilled>
           <EmptyState headingLevel="h2" titleText="Select a project" variant={EmptyStateVariant.lg}>

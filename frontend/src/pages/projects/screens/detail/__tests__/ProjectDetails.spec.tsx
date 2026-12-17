@@ -2,7 +2,7 @@ import * as React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import ProjectDetails from '#~/pages/projects/screens/detail/ProjectDetails';
@@ -126,10 +126,6 @@ describe('ProjectDetails', () => {
         error: jest.fn(),
         warning: jest.fn(),
       });
-      mockUseIsAreaAvailable.mockImplementation((area) => ({
-        ...defaultAreaAvailability,
-        status: area === SupportedArea.UNIFIED_PROJECT_SELECTOR,
-      }));
       mockUseWorkingProject.mockReturnValue({
         status: 'listed',
         projects: [
@@ -176,23 +172,6 @@ describe('ProjectDetails', () => {
           </ProjectDetailsContext.Provider>
         </MemoryRouter>,
       );
-      expect(screen.queryByTestId('working-project-mismatch-alert')).not.toBeInTheDocument();
-    });
-
-    it('should not show a mismatch banner when the UPS gate is off', () => {
-      mockUseWorkingProject.mockReturnValue({
-        status: 'listed',
-        projects: [{ name: 'another-project' }],
-        activeProject: { name: 'another-project' },
-        selectProject: jest.fn(),
-      });
-      mockUseKueueConfiguration.mockReturnValue({
-        isKueueDisabled: false,
-        isKueueFeatureEnabled: true,
-        isProjectKueueEnabled: false,
-        kueueFilteringState: KueueFilteringState.ONLY_NON_KUEUE_PROFILES,
-      });
-      renderProjectDetails();
       expect(screen.queryByTestId('working-project-mismatch-alert')).not.toBeInTheDocument();
     });
   });

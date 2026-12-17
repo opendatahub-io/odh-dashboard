@@ -11,7 +11,6 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useValidation, ValidationContext } from '@odh-dashboard/ui-core/utilities/useValidation';
 import useGenericObjectState from '@odh-dashboard/ui-core/utilities/useGenericObjectState';
 import { useProjectChangeHandler } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import GenericSidebar from '#~/components/GenericSidebar';
 import EnsureAPIAvailability from '#~/concepts/pipelines/EnsureAPIAvailability';
@@ -84,9 +83,6 @@ const ModelCustomizationForm: React.FC = () => {
 
   const { state }: { state?: ModelCustomizationRouterState } = useLocation();
   const { namespace } = usePipelinesAPI();
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
 
   const [data, setData] = useGenericObjectState<ModelCustomizationFormData>({
     outputModel: {
@@ -231,7 +227,7 @@ const ModelCustomizationForm: React.FC = () => {
 
   return (
     <ValidationContext.Provider value={formValidation}>
-      {unifiedProjectSelectorEnabled && <FineTuneProjectChangeGuard />}
+      <FineTuneProjectChangeGuard />
       <Drawer isExpanded={isDrawerExpanded} data-testid="drawer-model-customization" isInline>
         <DrawerContent
           panelContent={

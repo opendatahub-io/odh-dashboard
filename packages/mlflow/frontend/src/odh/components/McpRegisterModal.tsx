@@ -19,13 +19,11 @@ import FieldGroupHelpLabelIcon from '@odh-dashboard/ui-core/components/FieldGrou
 import SimpleSelect from '@odh-dashboard/ui-core/components/SimpleSelect';
 import type { SimpleSelectOption } from '@odh-dashboard/ui-core/components/SimpleSelect';
 import { useThemeContext } from '@odh-dashboard/ui-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useNotification } from '~/odh/hooks/useNotification';
 import McpServerIconsField, {
   type McpServerIconsFieldStatus,
 } from '~/odh/components/McpServerIconsField';
 import McpServerTagsField from '~/odh/components/McpServerTagsField';
-import ProjectSelectorFieldWrapper from '~/odh/components/ProjectSelectorFieldWrapper';
 import { useMcpServerToolList } from '~/app/hooks/useMcpServerCatalog';
 import type { McpDeploySpec, McpServer, McpServerJson } from '~/app/types/mcpCatalogTypes';
 import { WORKSPACE_PARAM } from '~/app/utilities/const';
@@ -79,14 +77,10 @@ const McpRegisterModal: React.FC<McpRegisterModalProps> = ({
   const notification = useNotification();
   const { theme } = useThemeContext();
   const navigate = useNavigate();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const [serverJsonContent, setServerJsonContent] = React.useState(() =>
     JSON.stringify(withDeploySpecMeta(server, deploySpec), null, 2),
   );
-  const [selectedNamespace, setSelectedNamespace] = React.useState('');
-  const workspace = isUnifiedProjectSelectorEnabled ? workingProjectWorkspace : selectedNamespace;
+  const workspace = workingProjectWorkspace;
   const [displayNameValue, setDisplayNameValue] = React.useState(
     () => server.displayName || server.name,
   );
@@ -230,17 +224,7 @@ const McpRegisterModal: React.FC<McpRegisterModalProps> = ({
               <FieldGroupHelpLabelIcon content="Registers this MCP server in the selected OpenShift project." />
             }
           >
-            {isUnifiedProjectSelectorEnabled ? (
-              <span data-testid="mcp-working-project">{workspace || 'Select a project'}</span>
-            ) : (
-              <ProjectSelectorFieldWrapper
-                namespace={selectedNamespace}
-                onSelection={setSelectedNamespace}
-                placeholder="Select a project"
-                isFullWidth
-                appendTo={() => document.body}
-              />
-            )}
+            <span data-testid="mcp-working-project">{workspace || 'Select a project'}</span>
           </FormGroup>
 
           <FormGroup

@@ -7,7 +7,6 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import MlflowMcpRegistryDetailPage from '../MlflowMcpRegistryDetailPage';
@@ -44,11 +43,6 @@ jest.mock('react-router-dom', () => ({
 }));
 
 jest.mock('@module-federation/runtime', () => ({ loadRemote: jest.fn() }));
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
@@ -103,7 +97,6 @@ jest.mock('@odh-dashboard/ui-core/components/InvalidProject', () => ({
 }));
 
 const mockProject = { metadata: { name: 'my-project' } } as ProjectKind;
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const mockUseWorkingProjectRouteSync = jest.mocked(useWorkingProjectRouteSync);
 
@@ -148,9 +141,6 @@ describe('MlflowMcpRegistryDetailPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     capturedWrapperProps = undefined;
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({
       activeProject: { name: 'my-project' },
       projects: [{ name: 'my-project' }, { name: 'other-project' }],
@@ -221,9 +211,6 @@ describe('MlflowMcpRegistryDetailPage', () => {
   });
 
   it('should mount the wrapper even with no projects (no redirect target available)', () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({
       activeProject: null,
       projects: [],

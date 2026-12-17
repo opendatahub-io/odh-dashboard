@@ -4,11 +4,11 @@ import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { FlexItem } from '@patternfly/react-core';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { usePreferredNamespaceRedirect } from '~/app/hooks/usePreferredNamespaceRedirect';
 import AutoragExperimentsPage from '~/app/pages/AutoragExperimentsPage';
 
 jest.mock('@patternfly/react-core', () => {
@@ -22,9 +22,8 @@ jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
 }));
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
+jest.mock('~/app/hooks/usePreferredNamespaceRedirect', () => ({
+  usePreferredNamespaceRedirect: jest.fn(),
 }));
 
 let mockListStatusReport: { loaded: boolean; hasExperiments: boolean } = {
@@ -58,11 +57,6 @@ const mockUseNamespaceSelector = jest.fn();
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
   useNamespaceSelector: () => mockUseNamespaceSelector(),
-}));
-
-jest.mock('~/app/components/common/ProjectSelectorNavigator', () => ({
-  __esModule: true,
-  default: () => <div data-testid="project-nav" />,
 }));
 
 jest.mock('mod-arch-shared', () => ({
@@ -128,77 +122,31 @@ describe('AutoragExperimentsPage', () => {
       activeProject: { name: 'test-ns' },
       selectProject: jest.fn(),
     });
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
     mockListStatusReport = { loaded: false, hasExperiments: false };
     autoragMockChildNotifyLog.length = 0;
     mockUseNamespaceSelector.mockReturnValue(defaultNamespaceSelector);
   });
 
-  it('should hide project controls under UPS without hiding the create-run action', () => {
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
+  it('should render the header create-run action right-aligned', () => {
     mockListStatusReport = { loaded: true, hasExperiments: true };
     renderPage('/experiments/test-ns');
-    expect(screen.queryByTestId('project-nav')).not.toBeInTheDocument();
+
     expect(screen.getByTestId('autorag-header-create-run-button')).toBeInTheDocument();
-  });
-
-  it.each([true, false])(
-    'should keep the create-run action right-aligned when UPS is %s',
-    (enabled) => {
-      jest
-        .mocked(useIsAreaAvailable)
-        .mockReturnValue({ status: enabled } as ReturnType<typeof useIsAreaAvailable>);
-      mockListStatusReport = { loaded: true, hasExperiments: true };
-      renderPage('/experiments/test-ns');
-
-      expect(screen.getByTestId('autorag-header-create-run-button')).toBeInTheDocument();
-      expect(FlexItem).toHaveBeenCalledWith(
-        expect.objectContaining({
-          align: { default: 'alignRight' },
-          children: expect.objectContaining({
-            props: expect.objectContaining({ 'data-testid': 'autorag-header-create-run-button' }),
-          }),
+    expect(FlexItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        align: { default: 'alignRight' },
+        children: expect.objectContaining({
+          props: expect.objectContaining({ 'data-testid': 'autorag-header-create-run-button' }),
         }),
-        expect.anything(),
-      );
-      if (enabled) {
-        expect(screen.queryByTestId('project-nav')).not.toBeInTheDocument();
-      } else {
-        expect(screen.getByTestId('project-nav')).toBeInTheDocument();
-      }
-    },
-  );
+      }),
+      expect.anything(),
+    );
+  });
 
-  it('should leave bare-route selection to UPS instead of the legacy fallback', () => {
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
+  it('should leave bare-route selection to the host project switcher', () => {
     const view = renderPage('/experiments');
     view.rerender(uiAtPath('/experiments'));
     expect(location.pathname).toBe('/experiments');
-  });
-
-  it.each([
-    [undefined, 'test-ns'],
-    [{ name: 'other-ns' }, 'other-ns'],
-    [{ name: 'stale-ns' }, 'test-ns'],
-  ])('should preserve legacy redirection for preference %j', (preferredNamespace, expected) => {
-    mockUseNamespaceSelector.mockReturnValue({ ...defaultNamespaceSelector, preferredNamespace });
-    renderPage('/experiments');
-    expect(location.pathname).toBe(`/experiments/${expected}`);
-  });
-
-  it('should wait for legacy namespaces and redirect once they arrive', () => {
-    mockUseNamespaceSelector.mockReturnValue({ namespaces: [], namespacesLoaded: false });
-    const view = renderPage('/experiments');
-    expect(location.pathname).toBe('/experiments');
-    mockUseNamespaceSelector.mockReturnValue(defaultNamespaceSelector);
-    view.rerender(uiAtPath('/experiments'));
-    expect(location.pathname).toBe('/experiments/test-ns');
   });
 
   it('does not show header create run button while list status is loading', () => {
@@ -230,21 +178,23 @@ describe('AutoragExperimentsPage', () => {
 
   it('does not show header create run button when there are no projects', () => {
     mockListStatusReport = { loaded: true, hasExperiments: true };
-    mockUseNamespaceSelector.mockReturnValue({
-      namespaces: [],
-      namespacesLoaded: true,
-      namespacesLoadError: undefined,
+    jest.mocked(useWorkingProject).mockReturnValue({
+      status: WorkingProjectStatusValue.Listed,
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
     });
     renderPage('/experiments/test-ns');
     expect(screen.queryByTestId('autorag-header-create-run-button')).not.toBeInTheDocument();
   });
 
-  it('should preserve the legacy no-projects content and Projects-page action', async () => {
+  it('should show the no-projects empty state with a Projects page action', async () => {
     const user = userEvent.setup();
-    mockUseNamespaceSelector.mockReturnValue({
-      namespaces: [],
-      namespacesLoaded: true,
-      namespacesLoadError: undefined,
+    jest.mocked(useWorkingProject).mockReturnValue({
+      status: WorkingProjectStatusValue.Listed,
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
     });
     renderPage('/experiments');
 
@@ -301,5 +251,29 @@ describe('AutoragExperimentsPage', () => {
     mockListStatusReport = { loaded: true, hasExperiments: true };
     rerender(uiAtPath('/experiments/other-ns'));
     expect(screen.getByTestId('autorag-header-create-run-button')).toBeInTheDocument();
+  });
+
+  it('keeps the legacy project redirect and page content in standalone mode', () => {
+    mockListStatusReport = { loaded: true, hasExperiments: false };
+    jest.mocked(useWorkingProject).mockReturnValue({
+      status: WorkingProjectStatusValue.ProviderAbsent,
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
+    });
+    mockUseNamespaceSelector.mockReturnValue(defaultNamespaceSelector);
+
+    renderPage('/experiments/test-ns');
+
+    expect(screen.getByTestId('mock-autorag-experiments')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No projects' })).not.toBeInTheDocument();
+    expect(usePreferredNamespaceRedirect).toHaveBeenCalled();
+  });
+
+  it('leaves the legacy project redirect to the host when projects come from the host', () => {
+    renderPage('/experiments/test-ns');
+
+    expect(screen.getByTestId('mock-autorag-experiments')).toBeInTheDocument();
+    expect(usePreferredNamespaceRedirect).not.toHaveBeenCalled();
   });
 });

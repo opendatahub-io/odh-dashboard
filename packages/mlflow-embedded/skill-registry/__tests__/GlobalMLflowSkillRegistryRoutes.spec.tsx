@@ -3,12 +3,18 @@ import { fireEvent, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { renderWithTracking as render } from '../../shared/__tests__/TrackingProvider';
 import GlobalMLflowSkillRegistryRoutes from '../GlobalMLflowSkillRegistryRoutes';
 import { MlflowSkillRegistryWrapperProps } from '../MlflowSkillRegistryPage';
 
 jest.mock('@module-federation/runtime', () => ({ loadRemote: jest.fn() }));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
+  useWorkingProject: jest.fn(),
+}));
 
 jest.mock('@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable', () => ({
   __esModule: true,
@@ -74,6 +80,12 @@ const renderRoutes = (url: string) =>
 describe('GlobalMLflowSkillRegistryRoutes', () => {
   beforeEach(() => {
     jest.mocked(loadRemote).mockResolvedValue({ default: FakeSkillRegistry });
+    jest.mocked(useWorkingProject).mockReturnValue({
+      projects: [{ name: PROJECT }],
+      activeProject: { name: PROJECT },
+      selectProject: jest.fn(),
+      registerProjectRouteSync: jest.fn(() => jest.fn()),
+    } as unknown as ReturnType<typeof useWorkingProject>);
   });
 
   it('should mount the MLflow Skill Registry under the Skills base path on a skill URL', async () => {

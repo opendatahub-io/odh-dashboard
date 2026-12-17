@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
@@ -9,14 +8,8 @@ import {
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import DataConnectHubCoreLoader from '~/app/pages/DataConnectHubCoreLoader';
 
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const mockUseWorkingProjectRouteSync = jest.mocked(useWorkingProjectRouteSync);
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   WorkingProjectStatusValue: {
@@ -99,9 +92,6 @@ const getProjectLocation = (projectName: string) => {
 describe('DataConnectHubCoreLoader', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({
       activeProject: projects[0],
       projects,

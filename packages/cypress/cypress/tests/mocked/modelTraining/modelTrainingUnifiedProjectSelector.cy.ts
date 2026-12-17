@@ -6,7 +6,6 @@ import {
   mockRayJobs,
   mockTrainJobs,
   otherProjectName,
-  projectDisplayName,
   projectName,
 } from './modelTrainingTestUtils';
 import { asClusterAdminUser, asProjectEditUser } from '../../../utils/mockUsers';
@@ -14,7 +13,7 @@ import { modelTrainingGlobal } from '../../../pages/modelTraining';
 
 const switchToOtherProjectWithMastheadSelector = () => {
   initIntercepts({ allProjects: true });
-  modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+  modelTrainingGlobal.visit(projectName, false);
   modelTrainingGlobal.findTrainingJobTable().should('contain.text', mockTrainJobs[0].metadata.name);
 
   modelTrainingGlobal.selectWorkingProject(otherProjectName);
@@ -35,9 +34,9 @@ describe('Model Training unified project selector', () => {
     asClusterAdminUser();
   });
 
-  it('should keep an admin on the selected project when the flag is enabled', () => {
+  it('should keep an admin on the selected project', () => {
     initIntercepts({ allProjects: true });
-    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+    modelTrainingGlobal.visit(projectName, false);
     cy.testA11y();
 
     modelTrainingGlobal
@@ -53,12 +52,10 @@ describe('Model Training unified project selector', () => {
 
   it('should redirect a legacy allProjects URL to the selected project for an admin', () => {
     initIntercepts({ allProjects: true });
-    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+    modelTrainingGlobal.visit(projectName, false);
     modelTrainingGlobal.findTrainingJobTable().should('be.visible');
 
-    cy.visitWithLogin(
-      '/develop-train/training-jobs?allProjects=true&devFeatureFlags=unifiedProjectSelector=true',
-    );
+    cy.visitWithLogin('/develop-train/training-jobs?allProjects=true');
 
     cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
     cy.location('search').should('not.contain', 'allProjects');
@@ -73,12 +70,10 @@ describe('Model Training unified project selector', () => {
   it('should redirect a legacy allProjects URL to the selected project for a non-admin', () => {
     asProjectEditUser({ projects: [projectName] });
     initIntercepts({ allProjects: true });
-    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+    modelTrainingGlobal.visit(projectName, false);
     modelTrainingGlobal.findTrainingJobTable().should('be.visible');
 
-    cy.visitWithLogin(
-      '/develop-train/training-jobs?allProjects=true&devFeatureFlags=unifiedProjectSelector=true',
-    );
+    cy.visitWithLogin('/develop-train/training-jobs?allProjects=true');
 
     cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
     modelTrainingGlobal
@@ -98,26 +93,11 @@ describe('Model Training unified project selector', () => {
     switchToOtherProjectWithMastheadSelector();
   });
 
-  it('should preserve the legacy project selector when the flag is disabled', () => {
-    initIntercepts();
-    modelTrainingGlobal.visit(projectName);
-
-    modelTrainingGlobal.findProjectSelectorToggle().should('be.visible');
-  });
-
-  it('should fall back to the normal selector when the unified selector flag is disabled', () => {
-    initIntercepts();
-    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=false']);
-
-    modelTrainingGlobal.findProjectSelectorToggle().should('be.visible').click();
-    modelTrainingGlobal.findProjectMenuItem(projectDisplayName).should('be.visible');
-  });
-
-  it('should keep a non-admin on the selected project when the flag is enabled', () => {
+  it('should keep a non-admin on the selected project', () => {
     asProjectEditUser({ projects: [projectName] });
     initIntercepts({ allProjects: true });
 
-    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+    modelTrainingGlobal.visit(projectName, false);
 
     modelTrainingGlobal.findProjectSelectorToggle().should('not.exist');
     cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);

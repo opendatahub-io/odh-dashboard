@@ -16,12 +16,10 @@ const availableAreaStatus: IsAreaAvailableStatus = {
 };
 
 const getAreasStatus = ({
-  unifiedProjectSelectorEnabled,
   modelServingEnabled,
   kserveEnabled,
   llmdEnabled,
 }: {
-  unifiedProjectSelectorEnabled: boolean;
   modelServingEnabled: boolean;
   kserveEnabled: boolean;
   llmdEnabled: boolean;
@@ -29,14 +27,9 @@ const getAreasStatus = ({
   [SupportedArea.MODEL_SERVING]: { ...availableAreaStatus, status: modelServingEnabled },
   [SupportedArea.K_SERVE]: { ...availableAreaStatus, status: kserveEnabled },
   [SupportedArea.LLMD_SERVING]: { ...availableAreaStatus, status: llmdEnabled },
-  [SupportedArea.UNIFIED_PROJECT_SELECTOR]: {
-    ...availableAreaStatus,
-    status: unifiedProjectSelectorEnabled,
-  },
 });
 
 const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
-  const [unifiedProjectSelectorEnabled] = useFeatureFlag('unified-project-selector');
   const [modelServingEnabled] = useFeatureFlag(SupportedArea.MODEL_SERVING);
   const [kserveEnabled] = useFeatureFlag(SupportedArea.K_SERVE);
   const [llmdEnabled] = useFeatureFlag(SupportedArea.LLMD_SERVING);
@@ -46,13 +39,12 @@ const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
       dscStatus: null,
       dsciStatus: null,
       areasStatus: getAreasStatus({
-        unifiedProjectSelectorEnabled: unifiedProjectSelectorEnabled === true,
         modelServingEnabled: modelServingEnabled === true,
         kserveEnabled: kserveEnabled === true,
         llmdEnabled: llmdEnabled === true,
       }),
     }),
-    [llmdEnabled, unifiedProjectSelectorEnabled, modelServingEnabled, kserveEnabled],
+    [llmdEnabled, modelServingEnabled, kserveEnabled],
   );
 
   return <AreaContext.Provider value={areaContextValue}>{children}</AreaContext.Provider>;

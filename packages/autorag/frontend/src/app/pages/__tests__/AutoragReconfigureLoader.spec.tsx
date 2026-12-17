@@ -4,6 +4,10 @@ import '@testing-library/jest-dom';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import type { SecretSelection } from '@odh-dashboard/autox-core/ui/components/feature';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import AutoragReconfigureLoader from '~/app/pages/AutoragReconfigureLoader';
 import type { PipelineRun } from '~/app/types';
 
@@ -25,10 +29,15 @@ jest.mock('react-router', () => ({
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
   useNamespaceSelector: jest.fn().mockReturnValue({
-    namespaces: [{ name: 'test-ns' }],
+    namespaces: [],
     namespacesLoaded: true,
     namespacesLoadError: undefined,
   }),
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
+  useWorkingProject: jest.fn(),
 }));
 
 const mockUsePipelineRunQuery = jest.fn();
@@ -121,6 +130,12 @@ describe('AutoragReconfigureLoader', () => {
     capturedProps = {};
     mockAutoEnterConfigureStep = true;
     mockUseParams.mockReturnValue({ namespace: 'test-ns', runId: 'run-123' });
+    jest.mocked(useWorkingProject).mockReturnValue({
+      status: WorkingProjectStatusValue.Listed,
+      projects: [{ name: 'test-ns' }],
+      activeProject: { name: 'test-ns' },
+      selectProject: jest.fn(),
+    });
     mockUsePipelineRunQuery.mockReturnValue({
       data: createRun(),
       isPending: false,

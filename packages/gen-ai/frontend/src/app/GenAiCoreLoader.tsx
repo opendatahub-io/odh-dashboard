@@ -1,11 +1,12 @@
 import * as React from 'react';
 import { Navigate, Outlet, useParams } from 'react-router-dom';
 import { ApplicationsPage } from 'mod-arch-shared';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   requiresWorkingProjectSelection,
   useWorkingProject,
+  WorkingProjectStatusValue,
+  type ProjectIdentity,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useNamespaceSelectorWithPersistence } from './hooks/useNamespaceSelectorWithPersistence';
 import GenAiCoreNoProjects from './GenAiCoreNoProjects';
@@ -38,9 +39,6 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
   ...applicationPageProps
 }) => {
   const { namespace } = useParams<{ namespace: string }>();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const { namespaces, namespacesLoaded, preferredNamespace } =
     useNamespaceSelectorWithPersistence();
   const {
@@ -50,12 +48,19 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
     registerProjectRouteSync,
     status: workingProjectStatus,
   } = useWorkingProject();
+
+  // In standalone mode (no WorkingProjectProvider), fall back to namespace-based selection
+  const isStandaloneMode = workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent;
+  const effectiveProjects: readonly ProjectIdentity[] = isStandaloneMode
+    ? namespaces
+    : workingProjects;
+
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: namespace,
     projects: workingProjects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: !isStandaloneMode,
     getProjectPath: getInvalidRedirectPath,
     registerProjectRouteSync,
   });
@@ -74,8 +79,7 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
       emptyStatePage: <GenAiCoreNoProjects />,
     };
   } else if (namespace) {
-    const routeProjects = isUnifiedProjectSelectorEnabled ? workingProjects : namespaces;
-    const foundProject = routeProjects.find((n) => n.name === namespace);
+    const foundProject = effectiveProjects.find((n) => n.name === namespace);
     if (foundProject) {
       // Render the content
       return (
@@ -93,7 +97,7 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
     };
   } else {
     const shouldSelectProject =
-      isUnifiedProjectSelectorEnabled && requiresWorkingProjectSelection(workingProjectStatus);
+      !isStandaloneMode && requiresWorkingProjectSelection(workingProjectStatus);
 
     if (shouldSelectProject) {
       renderStateProps = {
@@ -106,9 +110,9 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
         ),
       };
     } else {
-      const redirectNamespace = isUnifiedProjectSelectorEnabled
-        ? activeProject
-        : (preferredNamespace ?? namespaces[0]);
+      const redirectNamespace = isStandaloneMode
+        ? (preferredNamespace ?? namespaces[0])
+        : activeProject;
 
       if (redirectNamespace) {
         return <Navigate to={getInvalidRedirectPath(redirectNamespace.name)} replace />;

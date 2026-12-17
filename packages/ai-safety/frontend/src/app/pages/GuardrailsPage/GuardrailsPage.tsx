@@ -2,7 +2,6 @@ import React from 'react';
 import { Tab, Tabs, TabTitleText } from '@patternfly/react-core';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DeploymentMode, useModularArchContext } from 'mod-arch-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useGuardrailsNamespace } from '~/app/hooks/useGuardrailsNamespace';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import {
@@ -60,9 +59,7 @@ const GuardrailsPage: React.FC = () => {
     React.useState<GuardrailConfiguration | null>(null);
 
   const { config } = useModularArchContext();
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  const isUnifiedProjectSelectorEnabled =
-    config.deploymentMode === DeploymentMode.Federated && enabled;
+  const isHostProjectSelectorEnabled = config.deploymentMode === DeploymentMode.Federated;
   const {
     namespaces,
     namespacesLoaded,
@@ -163,7 +160,7 @@ const GuardrailsPage: React.FC = () => {
         title="Guardrails"
         description="Browse guardrail configuration templates and monitor NeMo Guardrails servers."
         headerAction={
-          isUnifiedProjectSelectorEnabled || namespacesLoadError ? null : (
+          isHostProjectSelectorEnabled || namespacesLoadError ? null : (
             <NamespaceSelector
               namespaces={namespaces}
               namespace={namespace}
@@ -202,7 +199,7 @@ const GuardrailsPage: React.FC = () => {
                   // namespace, so persist the resolved project before
                   // navigating.
                   if (
-                    !isUnifiedProjectSelectorEnabled &&
+                    !isHostProjectSelectorEnabled &&
                     urlNamespace &&
                     urlNamespace !== preferredNamespace?.name
                   ) {

@@ -2,8 +2,6 @@ import * as React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { useNamespaceSelector } from 'mod-arch-core';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import DataRegistryPage from '~/app/pages/DataRegistryPage';
 import DataRegistryCoreLoader from '~/app/pages/DataRegistryCoreLoader';
@@ -13,21 +11,16 @@ import { useCollections } from '~/app/hooks/useCollections';
 import { useConnections } from '~/app/hooks/useConnections';
 import { useLabels } from '~/app/hooks/useLabels';
 
-jest.mock('mod-arch-core', () => ({
-  ...jest.requireActual('mod-arch-core'),
-  useNamespaceSelector: jest.fn(),
-}));
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
-
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   WorkingProjectStatusValue: {
+    ProviderAbsent: 'provider-absent',
+    Loading: 'loading',
     Listed: 'listed',
-    RouteInvalid: 'route-invalid',
-    ProjectSourceError: 'project-source-error',
+    EmptyList: 'empty-list',
+    NoProjectSelected: 'no-project-selected',
     ListingUnavailable: 'listing-unavailable',
+    ProjectSourceError: 'project-source-error',
+    RouteInvalid: 'route-invalid',
   },
   requiresWorkingProjectSelection: (status: string) =>
     ['loading', 'project-source-error', 'no-project-selected'].includes(status),
@@ -150,8 +143,6 @@ jest.mock('~/app/components/errors/ConnectionError', () => ({
 
 jest.mock('~/images/RHOAI-Registerdata-Noprojects-RGB.png', () => 'no-projects.png');
 
-const mockUseNamespaceSelector = jest.mocked(useNamespaceSelector);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 const mockUseNamespaces = jest.mocked(useNamespaces);
 const mockUseAssets = jest.mocked(useAssets);
@@ -164,17 +155,6 @@ const mockConnectionsRefresh = jest.fn().mockResolvedValue([]);
 const mockLabelsRefresh = jest.fn().mockResolvedValue([]);
 
 const projects = [{ name: 'project-a' }, { name: 'project-b' }];
-
-const namespaceSelectorReturn = (
-  overrides: Partial<ReturnType<typeof useNamespaceSelector>> = {},
-): ReturnType<typeof useNamespaceSelector> => ({
-  namespacesLoaded: true,
-  namespaces: projects,
-  preferredNamespace: undefined,
-  updatePreferredNamespace: jest.fn(),
-  clearStoredNamespace: jest.fn(),
-  ...overrides,
-});
 
 const LocationCapture: React.FC = () => {
   const location = useLocation();
@@ -189,14 +169,13 @@ const renderPage = (initialEntry: string) =>
     </MemoryRouter>,
   );
 
-describe('DataRegistryPage UPS project synchronization', () => {
+describe('DataRegistryPage project synchronization', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockAssetsRefresh.mockResolvedValue([]);
     mockCollectionsRefresh.mockResolvedValue([]);
     mockConnectionsRefresh.mockResolvedValue([]);
     mockLabelsRefresh.mockResolvedValue([]);
-    mockUseNamespaceSelector.mockReturnValue(namespaceSelectorReturn());
     mockUseNamespaces.mockReturnValue([projects, true, undefined, jest.fn()] as ReturnType<
       typeof useNamespaces
     >);
@@ -208,9 +187,6 @@ describe('DataRegistryPage UPS project synchronization', () => {
     mockUseLabels.mockReturnValue([[], true, undefined, mockLabelsRefresh] as ReturnType<
       typeof useLabels
     >);
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({
       status: 'listed',
       projects,
@@ -219,46 +195,13 @@ describe('DataRegistryPage UPS project synchronization', () => {
     });
   });
 
-  it.each([
-    { search: '?tab=assets', preferred: 'project-b', expected: 'project-b' },
-    { search: '?project=missing&tab=assets', preferred: 'project-b', expected: 'project-b' },
-    { search: '?tab=assets', preferred: undefined, expected: 'project-a' },
-    { search: '?project=project-a&tab=assets', preferred: 'project-b', expected: 'project-a' },
-  ])(
-    'should normalize the legacy query $search with preference $preferred',
-    async ({ search, preferred, expected }) => {
-      mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-        typeof useIsAreaAvailable
-      >);
-      mockUseNamespaceSelector.mockReturnValue(
-        namespaceSelectorReturn({
-          preferredNamespace: preferred ? { name: preferred } : undefined,
-        }),
-      );
-
-      renderPage(`/ai-hub/data/browse${search}`);
-
-      await waitFor(() => {
-        const query = new URLSearchParams(screen.getByTestId('location').textContent.split('?')[1]);
-        expect(query.get('project')).toBe(expected);
-        expect(query.get('tab')).toBe('assets');
-      });
-      expect(screen.getByTestId('registry-project')).toHaveTextContent(expected);
-      expect(mockUseWorkingProject().selectProject).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByTestId('project-selector'));
-      await waitFor(() =>
-        expect(screen.getByTestId('location')).toHaveTextContent('project=project-b'),
-      );
-    },
-  );
-
-  it('should leave query normalization to the loader when UPS is enabled', () => {
+  it('should leave query normalization to the loader', () => {
     renderPage('/ai-hub/data/browse?tab=assets');
     expect(screen.getByTestId('location')).toHaveTextContent('/ai-hub/data/browse?tab=assets');
     expect(screen.getByTestId('location')).not.toHaveTextContent('project=');
   });
 
-  it('should use the UPS project even when a nonempty BFF list does not contain it', () => {
+  it('should use the working project even when a nonempty BFF list does not contain it', () => {
     mockUseNamespaces.mockReturnValue([[{ name: 'project-b' }], true, undefined, jest.fn()]);
     renderPage('/ai-hub/data/browse?project=project-a');
     expect(screen.getByTestId('registry-project')).toHaveTextContent('project-a');
@@ -270,7 +213,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
     );
   });
 
-  it('should retain the UPS selection and URL while BFF namespaces load and then arrive', () => {
+  it('should retain the working project selection and URL while BFF namespaces load and then arrive', () => {
     mockUseNamespaces.mockReturnValue([[], false, undefined, jest.fn()]);
     const view = () => (
       <MemoryRouter initialEntries={['/ai-hub/data/browse?project=project-a']}>
@@ -291,7 +234,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
     );
   });
 
-  it('should ignore an empty BFF list when UPS provides the selected project', () => {
+  it('should ignore an empty BFF list when the working project provides the selected project', () => {
     mockUseNamespaces.mockReturnValue([[], true, undefined, jest.fn()]);
     renderPage('/ai-hub/data/browse?project=project-a');
     expect(screen.getByTestId('registry-project')).toHaveTextContent('project-a');
@@ -376,70 +319,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
     expect(screen.getByText('Project not found')).toBeInTheDocument();
   });
 
-  it('should update the query when the legacy project selector changes', async () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
-    mockUseWorkingProject.mockReturnValue({
-      status: 'provider-absent',
-      projects: [],
-      activeProject: null,
-      selectProject: jest.fn(),
-    });
-    const view = renderPage('/ai-hub/data/browse?project=project-a&tab=assets');
-    fireEvent.click(screen.getByTestId('project-selector'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('location')).toHaveTextContent(
-        '/ai-hub/data/browse?project=project-b&tab=assets',
-      );
-    });
-    view.unmount();
-  });
-
-  it.each(['project-a', 'project-b'])(
-    'should persist only a changed legacy preference for %s',
-    (projectName) => {
-      const updatePreferredNamespace = jest.fn();
-      mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-        typeof useIsAreaAvailable
-      >);
-      mockUseNamespaceSelector.mockReturnValue(
-        namespaceSelectorReturn({
-          preferredNamespace: { name: 'project-a' },
-          updatePreferredNamespace,
-        }),
-      );
-      mockUseWorkingProject.mockReturnValue({
-        status: 'provider-absent',
-        projects: [],
-        activeProject: null,
-        selectProject: jest.fn(),
-      });
-
-      renderPage(`/ai-hub/data/browse?project=${projectName}`);
-
-      expect(screen.getByTestId('registry-project')).toHaveTextContent(projectName);
-      if (projectName === 'project-a') {
-        expect(updatePreferredNamespace).not.toHaveBeenCalled();
-      } else {
-        expect(updatePreferredNamespace).toHaveBeenCalledTimes(1);
-        expect(updatePreferredNamespace).toHaveBeenCalledWith({
-          name: 'project-b',
-          displayName: 'project-b',
-        });
-      }
-      expect(screen.getByTestId('project-selector')).toBeInTheDocument();
-    },
-  );
-
-  it('should hide the local project selector when UPS is enabled', () => {
-    renderPage('/ai-hub/data/browse?project=project-a');
-
-    expect(screen.queryByTestId('project-selector')).not.toBeInTheDocument();
-  });
-
-  it('should not redirect to persisted state while UPS is loading or has no active project', () => {
+  it('should not redirect to persisted state while the host has no active project', () => {
     mockUseWorkingProject.mockReturnValue({
       status: 'no-project-selected',
       projects,
@@ -454,7 +334,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
     expect(screen.getByText('Select a project to begin')).toBeInTheDocument();
   });
 
-  it('should show the selection state while UPS projects are loading', () => {
+  it('should show the loading state while projects are loading', () => {
     mockUseWorkingProject.mockReturnValue({
       status: 'loading',
       projects,
@@ -467,7 +347,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
     expect(screen.getByText('Loading')).toBeInTheDocument();
   });
 
-  it('should show the UPS selection state when no working project is selected', () => {
+  it('should show the selection state when no working project is selected', () => {
     mockUseNamespaces.mockReturnValue([
       [{ name: 'project-a' }],
       true,

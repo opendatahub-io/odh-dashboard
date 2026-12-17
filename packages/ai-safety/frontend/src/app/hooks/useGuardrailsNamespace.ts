@@ -1,6 +1,5 @@
 import { DeploymentMode, useModularArchContext, useNamespaceSelector } from 'mod-arch-core';
 import { useMemo } from 'react';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
@@ -8,20 +7,18 @@ import {
 
 export const useGuardrailsNamespace = (): ReturnType<typeof useNamespaceSelector> => {
   const { config } = useModularArchContext();
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  const isUnifiedProjectSelectorEnabled =
-    config.deploymentMode === DeploymentMode.Federated && enabled;
-  const legacy = useNamespaceSelector({ storeLastNamespace: !isUnifiedProjectSelectorEnabled });
+  const isHostProjectSelectorEnabled = config.deploymentMode === DeploymentMode.Federated;
+  const legacy = useNamespaceSelector({ storeLastNamespace: !isHostProjectSelectorEnabled });
   const { projects, activeProject, status } = useWorkingProject();
   const namespaces = useMemo(
     () =>
-      isUnifiedProjectSelectorEnabled
+      isHostProjectSelectorEnabled
         ? projects.map(({ name, displayName }) => ({ name, displayName: displayName ?? name }))
         : legacy.namespaces,
-    [isUnifiedProjectSelectorEnabled, legacy.namespaces, projects],
+    [isHostProjectSelectorEnabled, legacy.namespaces, projects],
   );
 
-  return isUnifiedProjectSelectorEnabled
+  return isHostProjectSelectorEnabled
     ? {
         ...legacy,
         namespaces,

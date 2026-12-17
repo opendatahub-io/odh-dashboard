@@ -1,26 +1,16 @@
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
 import MainPage from '~/app/pages/MainPage';
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
   WorkingProjectStatusValue: { Loading: 'loading' },
-}));
-jest.mock('~/app/hooks/useNamespaceSelectorWithPersistence', () => ({
-  useNamespaceSelectorWithPersistence: jest.fn(),
 }));
 jest.mock('@odh-dashboard/ui-core', () => ({
   ApplicationsPage: ({ children }: { children?: React.ReactNode }) => (
@@ -34,9 +24,7 @@ jest.mock('@odh-dashboard/internal/concepts/mlflow', () => ({
   ),
 }));
 
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
-const mockUseNamespaceSelector = jest.mocked(useNamespaceSelectorWithPersistence);
 
 const LocationProbe: React.FC = () => {
   const location = useLocation();
@@ -48,32 +36,18 @@ const LocationProbe: React.FC = () => {
   );
 };
 
-const legacyNamespaces = {
-  namespaces: [{ name: 'legacy-a' }, { name: 'legacy-b' }],
-  namespacesLoaded: true,
-  preferredNamespace: { name: 'legacy-a' },
-  updatePreferredNamespace: jest.fn(),
-  clearStoredNamespace: jest.fn(),
-  namespacesLoadError: undefined,
-  initializationError: undefined,
-};
-
 describe('MainPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({
       activeProject: { name: 'project-a' },
       projects: [{ name: 'project-a' }],
       status: 'listed',
       selectProject: jest.fn(),
     } as ReturnType<typeof useWorkingProject>);
-    mockUseNamespaceSelector.mockReturnValue(legacyNamespaces);
   });
 
-  it('should use the active UPS project and synchronize it into the workspace query', async () => {
+  it('should use the active project and synchronize it into the workspace query', async () => {
     render(
       <MemoryRouter initialEntries={['/main-view']}>
         <MainPage />
@@ -90,7 +64,7 @@ describe('MainPage', () => {
     );
   });
 
-  it('should wait for UPS projects to load before showing an invalid workspace', () => {
+  it('should wait for projects to load before showing an invalid workspace', () => {
     mockUseWorkingProject.mockReturnValue({
       activeProject: null,
       projects: [],
@@ -107,22 +81,7 @@ describe('MainPage', () => {
     expect(screen.queryByText('Project project-b was not found.')).not.toBeInTheDocument();
   });
 
-  it('should use the legacy workspace and render the legacy selector when UPS is disabled', async () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
-
-    render(
-      <MemoryRouter initialEntries={['/main-view']}>
-        <MainPage />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByText('legacy-a')).toBeInTheDocument();
-    expect(screen.getByTestId('experiment-selector')).toHaveAttribute('data-workspace', 'legacy-a');
-  });
-
-  it('should not render the experiment selector when no UPS project is active', () => {
+  it('should not render the experiment selector when no project is active', () => {
     mockUseWorkingProject.mockReturnValue({
       activeProject: null,
       projects: [{ name: 'project-a' }],
@@ -139,11 +98,13 @@ describe('MainPage', () => {
     expect(screen.queryByTestId('experiment-selector')).not.toBeInTheDocument();
   });
 
-  it('should update the workspace and reset experiment state when the legacy project changes', async () => {
-    const user = userEvent.setup();
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+  it('should show the active project name in the project row', () => {
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'project-a', displayName: 'Project A' },
+      projects: [{ name: 'project-a' }],
+      selectProject: jest.fn(),
+      status: 'listed',
+    } as ReturnType<typeof useWorkingProject>);
 
     render(
       <MemoryRouter initialEntries={['/main-view']}>
@@ -151,10 +112,6 @@ describe('MainPage', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: 'legacy-a' }));
-    await user.click(screen.getByText('legacy-b'));
-
-    expect(legacyNamespaces.updatePreferredNamespace).toHaveBeenCalledWith({ name: 'legacy-b' });
-    expect(screen.getByTestId('experiment-selector')).toHaveAttribute('data-workspace', 'legacy-b');
+    expect(screen.getByTestId('mlflow-working-project')).toHaveTextContent('Project A');
   });
 });
