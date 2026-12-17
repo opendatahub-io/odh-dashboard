@@ -28,3 +28,28 @@ type BrandConfig struct {
 	// Page holds the values for this UI's page; nil when this core-bff serves the default look.
 	Page *branding.PageBranding `json:"page,omitempty"`
 }
+
+// BrandSettingsFile describes one stored brand file, without its bytes.
+type BrandSettingsFile struct {
+	// Key is the ConfigMap key the file is stored under, such as logo-light.png.
+	Key         string `json:"key"`
+	ContentType string `json:"contentType"`
+	Size        int    `json:"size"`
+	// SHA256 is the hex SHA-256 of the stored bytes.
+	SHA256 string `json:"sha256"`
+}
+
+// BrandSettings is the body of GET /api/v1/branding/settings: what is stored in the brand
+// ConfigMap, valid or not, and whether this core-bff serves it.
+type BrandSettings struct {
+	ProductName string `json:"productName"`
+	PortalName  string `json:"portalName"`
+	AboutText   string `json:"aboutText"`
+	// Files holds the stored file of each slot that has one, by the slot's API name.
+	Files map[string]BrandSettingsFile `json:"files"`
+	// ResourceVersion is the ConfigMap's resourceVersion; "" when the ConfigMap is missing.
+	ResourceVersion string `json:"resourceVersion"`
+	// ChangedAt is the time of the last save or reset from the settings API; "" when none.
+	ChangedAt string         `json:"changedAt"`
+	Status    BrandingStatus `json:"status"`
+}
