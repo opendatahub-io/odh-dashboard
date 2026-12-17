@@ -86,6 +86,107 @@ describe('Workbench page', () => {
     environmentVariableField.find().findByTestId('env-type-radio-Config Map').should('be.checked');
   });
 
+  it('should show included packages when hovering the full image version row and its description', () => {
+    initIntercepts({ isEmpty: true });
+    workbenchPage.visit('test-project');
+    workbenchPage.findCreateButton().click();
+    createSpawnerPage.findNotebookImage('test-8').click();
+    createSpawnerPage.findNotebookImageVersionSelector().click();
+
+    const dropdown = createSpawnerPage.findNotebookImageDropdown();
+    const hoverTargets = [
+      // Target the option row itself, not just the version label.
+      () => dropdown.findImageVersionOption('test-8', '2024.2'),
+      () => dropdown.findImageVersionSoftware('test-8', '2024.2'),
+      () => dropdown.findImageVersionBuildDate('test-8', '2024.2'),
+    ];
+    hoverTargets.forEach((findTarget) => {
+      findTarget().trigger('mouseenter', 'topRight');
+      dropdown
+        .findPackagesTooltip()
+        .should('be.visible')
+        .and('contain.text', 'Packages included')
+        .and('contain.text', 'JupyterLab v3.2')
+        .and('contain.text', 'Notebook v6.4');
+      findTarget().trigger('mouseleave');
+      dropdown.findPackagesTooltip().should('not.exist');
+    });
+
+    dropdown
+      .findImageVersionButton(
+        '2023.1 (1234) Software: Python v3.8 Build date: 6/30/2023, 3:07:36 PM UTC',
+      )
+      .click();
+    createSpawnerPage
+      .findNotebookImageVersionSelector()
+      .should('contain.text', '2023.1')
+      .and('have.attr', 'aria-expanded', 'false');
+  });
+
+  it('should keep an image version label and selection without a tooltip when packages are empty', () => {
+    initIntercepts({ isEmpty: true });
+    const imageStream = mockImageStreamK8sResource({
+      name: 'no-dependencies',
+      namespace: 'opendatahub',
+      opts: {
+        spec: {
+          tags: [
+            {
+              annotations: {
+                'opendatahub.io/notebook-python-dependencies': '[]',
+                'opendatahub.io/notebook-build-commit': '12345',
+                'opendatahub.io/workbench-image-recommended': 'true',
+              },
+            },
+            { name: '1.1' },
+          ],
+        },
+        status: { tags: [{ tag: '1.2' }, { tag: '1.1' }] },
+      },
+    });
+    cy.interceptK8sList(
+      ImageStreamModel,
+      mockK8sResourceList([
+        imageStream,
+        mockImageStreamK8sResource({
+          name: 'another-image',
+          displayName: 'Another image',
+          namespace: 'opendatahub',
+        }),
+      ]),
+    );
+    workbenchPage.visit('test-project');
+    workbenchPage.findCreateButton().click();
+    createSpawnerPage.findNotebookImage('no-dependencies').click();
+    createSpawnerPage.findNotebookImageVersionSelector().click();
+
+    const dropdown = createSpawnerPage.findNotebookImageDropdown();
+    dropdown
+      .findImageVersionOption('no-dependencies', '1.2')
+      .should('be.visible')
+      .and('contain.text', '1.2 (12345)')
+      .and('contain.text', 'Latest');
+
+    // Advance past the hover delay so absence is checked after a tooltip could open.
+    cy.clock(Date.now(), ['setTimeout', 'clearTimeout']);
+    dropdown.findImageVersionOption('no-dependencies', '1.2').trigger('mouseenter', 'topRight');
+    cy.tick(1000);
+    dropdown.findPackagesTooltip().should('not.exist');
+    dropdown.findImageVersionSoftware('no-dependencies', '1.2').trigger('mouseenter');
+    cy.tick(1000);
+    dropdown.findPackagesTooltip().should('not.exist');
+
+    dropdown
+      .findImageVersionButton(
+        '1.2 (12345) Latest Software: Python v3.8 Build date: 6/30/2023, 3:07:36 PM UTC',
+      )
+      .click();
+    createSpawnerPage
+      .findNotebookImageVersionSelector()
+      .should('contain.text', '1.2')
+      .and('have.attr', 'aria-expanded', 'false');
+  });
+
   it('Create workbench', () => {
     initIntercepts({
       isEmpty: true,
