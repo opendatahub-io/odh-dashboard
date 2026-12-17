@@ -1,11 +1,8 @@
 import { appChrome } from './appChrome';
-import { SearchSelector } from './components/subComponents/SearchSelector';
 
 const AGENT_OBSERVABILITY_PATH = '/observe-and-monitor/agent-traces';
 
 class AgentObservability {
-  projectDropdown = new SearchSelector('project-selector');
-
   visit(workspace?: string) {
     const qs = workspace ? `?workspace=${workspace}` : '';
     cy.visitWithLogin(`${AGENT_OBSERVABILITY_PATH}${qs}`);

@@ -1,8 +1,18 @@
+const MCP_REGISTRY_PATH = '/ai-hub/mcp-servers/registry';
+
 class McpRegistry {
   visit(workspace?: string) {
     const qs = workspace ? `?workspace=${workspace}` : '';
-    cy.visitWithLogin(`/ai-hub/mcp-servers/registry${qs}`);
+    cy.visitWithLogin(`${MCP_REGISTRY_PATH}${qs}`);
     this.wait();
+  }
+
+  visitServer(encodedName: string) {
+    cy.visitWithLogin(`${MCP_REGISTRY_PATH}/${encodedName}`);
+  }
+
+  shouldHaveServerPath(encodedName: string) {
+    cy.location('pathname').should('eq', `${MCP_REGISTRY_PATH}/${encodedName}`);
   }
 
   private wait() {
@@ -20,10 +30,6 @@ class McpRegistry {
 
   findProjectSelector() {
     return cy.findByTestId('project-selector-toggle', { timeout: 30000 });
-  }
-
-  findProjectInDropdown(name: string) {
-    return cy.findByRole('menuitem', { name });
   }
 
   shouldHaveWorkspace(workspace: string) {

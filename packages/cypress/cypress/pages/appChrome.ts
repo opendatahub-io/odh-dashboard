@@ -36,6 +36,7 @@ class AppChrome {
     this.findWorkingProjectSelector().click();
     this.findWorkingProjectOption(name).click();
     this.findWorkingProjectSubmitButton().click();
+    this.findProjectSelectorDialog().should('not.exist');
   }
 
   findCreateProjectButton() {

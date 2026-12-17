@@ -6,6 +6,7 @@ import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { ProjectModel } from '../../../utils/models';
 import { asProductAdminUser } from '../../../utils/mockUsers';
 import { interceptMlflowEmbeddedRemoteFailure } from '../../../utils/mlflowUtils';
+import { appChrome } from '../../../pages/appChrome';
 import { mcpRegistry } from '../../../pages/mcpRegistry';
 
 const PROJECT_A = 'test-project-a';
@@ -46,14 +47,25 @@ describe('MCP Registry tab wrapper', () => {
     mcpRegistry.shouldHaveWorkspace(PROJECT_A);
   });
 
-  it('should switch workspace when selecting a different project', () => {
+  it('should follow project changes from the Dashboard masthead', () => {
     interceptMlflowEmbeddedRemoteFailure();
     mcpRegistry.visit(PROJECT_A);
-    mcpRegistry.findProjectSelector().should('contain', PROJECT_A);
+    mcpRegistry.findMlflowUnavailableState().should('be.visible');
+    appChrome.findWorkingProjectSelector().should('contain.text', `Project: ${PROJECT_A}`);
+    mcpRegistry.findProjectSelector().should('not.exist');
 
-    mcpRegistry.findProjectSelector().click();
-    mcpRegistry.findProjectInDropdown(PROJECT_B).click();
+    appChrome.selectWorkingProject(PROJECT_B);
     mcpRegistry.shouldHaveWorkspace(PROJECT_B);
+    appChrome.findWorkingProjectSelector().should('contain.text', `Project: ${PROJECT_B}`);
+  });
+
+  it('should keep the requested server when a registry detail URL has no workspace', () => {
+    interceptMlflowEmbeddedRemoteFailure();
+    const serverName = 'example%2Fmcp-server';
+    mcpRegistry.visitServer(serverName);
+
+    mcpRegistry.shouldHaveServerPath(serverName);
+    mcpRegistry.shouldHaveWorkspace(PROJECT_A);
   });
 
   it('should show unavailable empty state when the MLflow remote fails to load', () => {

@@ -61,16 +61,15 @@ describe('Prompt Management page wrapper', () => {
   });
 
   describe('Project selector', () => {
-    it('should switch workspace when selecting a different project', () => {
+    it('should follow project changes from the Dashboard masthead', () => {
       promptManagement.visit(PROJECT_A);
-      promptManagement.findProjectSelector().should('contain', PROJECT_A);
+      appChrome.findWorkingProjectSelector().should('contain.text', `Project: ${PROJECT_A}`);
+      promptManagement.findProjectSelector().should('not.exist');
 
-      promptManagement.findProjectSelector().click();
-      promptManagement.findProjectInDropdown(PROJECT_B).click();
+      appChrome.selectWorkingProject(PROJECT_B);
       promptManagement.shouldHaveWorkspace(PROJECT_B);
 
-      promptManagement.findProjectSelector().click();
-      promptManagement.findProjectInDropdown(PROJECT_A).click();
+      appChrome.selectWorkingProject(PROJECT_A);
       promptManagement.shouldHaveWorkspace(PROJECT_A);
     });
   });
@@ -88,12 +87,16 @@ describe('Prompt Management page wrapper', () => {
   });
 
   describe('Global project indicator', () => {
-    it('should show indicator when selected project is the global namespace', () => {
+    it('should show the global project indicator after switching to that project', () => {
       initIntercepts({
         globalProjectPrompts: true,
         globalMLflowNamespaces: [GLOBAL_PROJECT],
       });
-      promptManagement.visit(GLOBAL_PROJECT);
+      promptManagement.visit(PROJECT_A);
+      appChrome.findWorkingProjectSelector().should('contain.text', `Project: ${PROJECT_A}`);
+      appChrome.selectWorkingProject(GLOBAL_PROJECT);
+
+      promptManagement.shouldHaveWorkspace(GLOBAL_PROJECT);
       promptManagement.findGlobalProjectIndicator().should('be.visible');
     });
 
@@ -119,39 +122,6 @@ describe('Prompt Management page wrapper', () => {
       });
       promptManagement.visit(GLOBAL_PROJECT);
       promptManagement.findGlobalProjectIndicator().should('not.exist');
-    });
-  });
-
-  describe('Pinned namespace in project selector', () => {
-    it('should show global project in a separate group in the dropdown', () => {
-      initIntercepts({
-        globalProjectPrompts: true,
-        globalMLflowNamespaces: [GLOBAL_PROJECT],
-      });
-      promptManagement.visit(PROJECT_A);
-      promptManagement.findProjectSelector().click();
-      promptManagement.findPinnedGroupLabel().should('be.visible');
-      promptManagement.findProjectsGroupLabel().should('be.visible');
-      promptManagement.findProjectInDropdown('Global Prompts').should('be.visible');
-    });
-
-    it('should not show groups when no global namespace is configured', () => {
-      initIntercepts({ globalMLflowNamespaces: [] });
-      promptManagement.visit(PROJECT_A);
-      promptManagement.findProjectSelector().click();
-      promptManagement.findPinnedGroupLabel().should('not.exist');
-      promptManagement.findProjectsGroupLabel().should('not.exist');
-    });
-
-    it('should not show groups when feature flag is disabled even with namespace configured', () => {
-      initIntercepts({
-        globalProjectPrompts: false,
-        globalMLflowNamespaces: [GLOBAL_PROJECT],
-      });
-      promptManagement.visit(PROJECT_A);
-      promptManagement.findProjectSelector().click();
-      promptManagement.findPinnedGroupLabel().should('not.exist');
-      promptManagement.findProjectsGroupLabel().should('not.exist');
     });
   });
 
