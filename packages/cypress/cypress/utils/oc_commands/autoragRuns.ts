@@ -1,6 +1,7 @@
 import { AUTORAG_CANCELLATION_TIMEOUT_MS } from '../../support/timeouts';
 
 const AUTORAG_CLEANUP_REQUEST_TIMEOUT_MS = 15_000;
+const AUTORAG_MAX_SERVER_ERROR_RETRIES = 3;
 
 type AutoragPipelineRunResponse = Pick<Cypress.Response<unknown>, 'status' | 'body'> & {
   transportError?: string;
@@ -145,13 +146,14 @@ const waitForAutoragPipelineRunTerminal = (
   namespace: string,
   runId: string,
   deadline = Date.now() + AUTORAG_CANCELLATION_TIMEOUT_MS,
+  serverErrorRetries = 0,
 ): Cypress.Chainable<boolean> =>
   requestAutoragCleanupApi(
     'GET',
     `/autorag/api/v1/pipeline-runs/${encodeURIComponent(runId)}`,
     namespace,
   ).then((response) => {
-    if (isMissingAutoragRunResponse(response) || isTerminalRunState(getRunState(response.body))) {
+    if (isMissingAutoragRunResponse(response)) {
       return cy.wrap(true);
     }
     if (response.status === 0) {
@@ -170,6 +172,46 @@ const waitForAutoragPipelineRunTerminal = (
       });
       return cy.wrap(false);
     }
+    if (response.status >= 400 && response.status < 500) {
+      Cypress.log({
+        name: 'AutoRAG cleanup',
+        message:
+          `AutoRAG run ${runId} could not be verified because the cleanup request ` +
+          `returned HTTP ${response.status}.`,
+      });
+      return cy.wrap(false);
+    }
+    if (response.status >= 300 && response.status < 400) {
+      Cypress.log({
+        name: 'AutoRAG cleanup',
+        message:
+          `AutoRAG run ${runId} could not be verified because the cleanup request ` +
+          `returned unexpected HTTP ${response.status}.`,
+      });
+      return cy.wrap(false);
+    }
+    if (response.status < 200 || response.status >= 600) {
+      Cypress.log({
+        name: 'AutoRAG cleanup',
+        message:
+          `AutoRAG run ${runId} could not be verified because the cleanup request ` +
+          `returned unexpected HTTP ${response.status}.`,
+      });
+      return cy.wrap(false);
+    }
+    if (isTerminalRunState(getRunState(response.body))) {
+      return cy.wrap(true);
+    }
+    const nextServerErrorRetries = response.status >= 500 ? serverErrorRetries + 1 : 0;
+    if (nextServerErrorRetries > AUTORAG_MAX_SERVER_ERROR_RETRIES) {
+      Cypress.log({
+        name: 'AutoRAG cleanup',
+        message:
+          `AutoRAG run ${runId} could not be verified after ${AUTORAG_MAX_SERVER_ERROR_RETRIES} ` +
+          'retries for server errors.',
+      });
+      return cy.wrap(false);
+    }
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) {
       // Full environment teardown must still reach project deletion, while shared-project
@@ -184,7 +226,9 @@ const waitForAutoragPipelineRunTerminal = (
     // eslint-disable-next-line cypress/no-unnecessary-waiting
     return cy
       .wait(Math.min(1000, remainingMs))
-      .then(() => waitForAutoragPipelineRunTerminal(namespace, runId, deadline));
+      .then(() =>
+        waitForAutoragPipelineRunTerminal(namespace, runId, deadline, nextServerErrorRetries),
+      );
   });
 
 const terminateAutoragPipelineRun = (

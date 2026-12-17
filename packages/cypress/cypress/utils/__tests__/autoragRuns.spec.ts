@@ -107,6 +107,26 @@ describe('deleteAutoragPipelineRun', () => {
     ]);
   });
 
+  it('stops polling immediately for a non-retryable client error', async () => {
+    fetch
+      .mockResolvedValueOnce(response(400, { error: { message: 'run is still active' } }))
+      .mockResolvedValueOnce(response(200, {}))
+      .mockResolvedValueOnce(response(403, {}));
+
+    await expect(asPromise(deleteAutoragPipelineRun('project', 'run-id'))).resolves.toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('bounds retries for repeated server errors during terminal polling', async () => {
+    fetch
+      .mockResolvedValueOnce(response(400, { error: { message: 'run is still active' } }))
+      .mockResolvedValueOnce(response(200, {}))
+      .mockResolvedValue(response(503, {}));
+
+    await expect(asPromise(deleteAutoragPipelineRun('project', 'run-id'))).resolves.toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+
   it('converts a cleanup transport failure into an incomplete result', async () => {
     fetch.mockRejectedValue(new Error('connection reset'));
 

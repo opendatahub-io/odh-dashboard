@@ -937,12 +937,11 @@ export const submitAutoragRun = (
     });
 };
 
-export const getAutoragInputDataKey = (testData: AutoragTestData, uuid: string): string =>
-  (() => {
-    const extension = testData.documentFile.match(/\.[^./]+$/)?.[0] ?? '';
-    const stem = testData.documentFile.slice(0, testData.documentFile.length - extension.length);
-    return `${stem}-${uuid}${extension}`;
-  })();
+export const getAutoragInputDataKey = (testData: AutoragTestData, uuid: string): string => {
+  const extension = testData.documentFile.match(/\.[^./]+$/)?.[0] ?? '';
+  const stem = testData.documentFile.slice(0, testData.documentFile.length - extension.length);
+  return `${stem}-${uuid}${extension}`;
+};
 
 export const verifyAutoragRunTerminated = (projectName: string, runId: string): void => {
   cy.location('pathname').should(
