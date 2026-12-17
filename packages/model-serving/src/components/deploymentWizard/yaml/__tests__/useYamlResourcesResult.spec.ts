@@ -578,7 +578,11 @@ describe('useFormToResourcesTransformer', () => {
       },
       entryIdentity: 'new-s3',
     };
-    const deploymentWithLocation: Deployment = { ...mockDeployment, authTokenSecrets, modelLocation };
+    const deploymentWithLocation: Deployment = {
+      ...mockDeployment,
+      authTokenSecrets,
+      modelLocation,
+    };
     const mockAssembleDeployment = jest.fn().mockReturnValue(deploymentWithLocation);
 
     mockExtensions([

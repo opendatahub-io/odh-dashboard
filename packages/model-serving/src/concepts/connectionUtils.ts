@@ -113,29 +113,35 @@ export const handleConnectionCreation = async (
   }
 
   if (dryRun) {
-    const dryRunCreatedSecret = await ops.createSecret(annotatedConnection, { dryRun: true });
-
-    return dryRunCreatedSecret;
+    // Editing an unsaved connection reuses its existing generated name. A create dry run against
+    // that name would conflict, so validate that the Secret being replaced is readable instead.
+    if (selectedConnection?.metadata.name === actualSecretName) {
+      return ops.getSecret(project, actualSecretName);
+    }
+    return ops.createSecret(annotatedConnection, { dryRun: true });
   }
 
-  const oldSecretName = selectedConnection?.metadata.name;
-  if (oldSecretName) {
+  // Generated secrets are owned by the wizard flow. Delete an existing generated Secret before
+  // recreating it; the reserved or selected name can be reused while editing or retrying.
+  const generatedSecretNames = new Set<string>();
+  if (selectedConnection && isGeneratedSecretName(selectedConnection.metadata.name)) {
+    generatedSecretNames.add(selectedConnection.metadata.name);
+  }
+  if (!createConnectionData.saveConnection && isGeneratedSecretName(actualSecretName)) {
+    generatedSecretNames.add(actualSecretName);
+  }
+  for (const generatedSecretName of generatedSecretNames) {
     try {
-      const existingSecret = await ops.getSecret(project, oldSecretName);
-
-      // Generated secrets are owned by the wizard flow. Replace an existing generated Secret even
-      // when the reserved name is unchanged; otherwise creating the same name conflicts on edit.
+      const existingSecret = await ops.getSecret(project, generatedSecretName);
       if (isGeneratedSecretName(existingSecret.metadata.name)) {
-        await ops.deleteSecret(project, existingSecret.metadata.name);
+        await ops.deleteSecret(project, generatedSecretName);
       }
     } catch {
-      console.error('Old secret not found, skipping delete');
+      // The Secret may already be gone, or never created when a previous submit failed early.
     }
   }
 
-  const createdSecret = await ops.createSecret(annotatedConnection);
-  const finalSecret = await ops.getSecret(project, createdSecret.metadata.name);
-  return finalSecret;
+  return ops.createSecret(annotatedConnection);
 };
 
 export const handleSecretOwnerReferencePatch = async (
