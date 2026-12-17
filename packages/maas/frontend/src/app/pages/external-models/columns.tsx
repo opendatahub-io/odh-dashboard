@@ -1,6 +1,5 @@
 import type { TrackEvent } from '@odh-dashboard/analytics/types';
 import { SortableData } from '@odh-dashboard/ui-core';
-import { userAccessColumn } from '@odh-dashboard/ui-core/components/ModelUserAccess';
 import {
   ExternalModelsInfoPopoverLocation,
   MaaSEvents,
@@ -61,6 +60,12 @@ export const createExternalModelsColumns = (
       },
     },
   },
-  { ...userAccessColumn, width: 20 },
+  {
+    label: 'User access',
+    field: 'userAccess',
+    width: 20,
+    sortable: false,
+    info: { popover: 'The audience configured to access this model.' },
+  },
   { label: '', field: 'kebab', sortable: false },
 ];

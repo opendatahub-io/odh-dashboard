@@ -1,8 +1,8 @@
 import React from 'react';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import type { SortableData } from '@odh-dashboard/ui-core';
-import { userAccessColumn } from '@odh-dashboard/ui-core/components/ModelUserAccess';
 import type { ResolvedExtension } from '@openshift/dynamic-plugin-sdk';
+import { userAccessColumn } from './ModelUserAccess';
 import {
   isModelServingDeploymentUserAccess,
   type Deployment,

@@ -2,9 +2,6 @@ import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ResourceTr, SortableData } from '@odh-dashboard/ui-core';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
-import ModelUserAccess, {
-  userAccessColumn,
-} from '@odh-dashboard/ui-core/components/ModelUserAccess';
 import TableRowTitleDescription from '@odh-dashboard/internal/components/table/TableRowTitleDescription';
 import { ActionsColumn, Tbody, Td, Tr } from '@patternfly/react-table';
 import { Button, Flex, FlexItem, Icon, Label, Stack, StackItem } from '@patternfly/react-core';
@@ -294,8 +291,9 @@ const ExternalModelTableRow: React.FC<ExternalModelTableRowProps> = ({
           {nameCell}
           {externalProviderCell}
           {phaseCell}
-          <Td dataLabel={userAccessColumn.label} data-testid="model-user-access">
-            <ModelUserAccess isSubscribed>
+          <Td dataLabel={columns[4].label} data-testid="model-user-access">
+            <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+              <FlexItem>Subscribed users (MaaS)</FlexItem>
               {isMaaSAccessPending && (
                 <MaaSAccessPending
                   isMissingModelRef={isMissingMaaSModelRef(externalModel)}
@@ -307,7 +305,7 @@ const ExternalModelTableRow: React.FC<ExternalModelTableRowProps> = ({
                   }}
                 />
               )}
-            </ModelUserAccess>
+            </Flex>
           </Td>
           {actionsCell}
         </ResourceTr>

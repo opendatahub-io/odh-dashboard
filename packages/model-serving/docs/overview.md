@@ -112,9 +112,6 @@ The `package.json` `exports` field defines the public API. Key categories:
 | `./components/connectionTypes/*` | Components | OCI and S3 connection UI fields |
 | `./__mocks__/*` | Test mocks | Mock factories for InferenceService, ServingRuntime, Prometheus responses |
 
-The shared User access column header and audience cell are exported from
-`@odh-dashboard/ui-core/components/ModelUserAccess`.
-
 ## Interactions
 
 | Dependency | Type | Details |
