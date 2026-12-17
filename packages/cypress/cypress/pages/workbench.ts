@@ -611,6 +611,26 @@ class NotebookImageVersionDropdown extends Contextual<HTMLElement> {
   findImageVersionButton(name: string) {
     return this.find().findByRole('option', { name });
   }
+
+  findImageVersionOption(imageName: string, version: string) {
+    return this.find().findByTestId(`${imageName}-${version}`).findByRole('option');
+  }
+
+  findImageVersionSoftware(imageName: string, version: string) {
+    return this.findImageVersionOption(imageName, version).findByTestId(
+      'workbench-image-version-software',
+    );
+  }
+
+  findImageVersionBuildDate(imageName: string, version: string) {
+    return this.findImageVersionOption(imageName, version).findByTestId(
+      'workbench-image-version-build-date',
+    );
+  }
+
+  findPackagesTooltip() {
+    return cy.findByRole('tooltip');
+  }
 }
 
 class CreateSpawnerPage {
