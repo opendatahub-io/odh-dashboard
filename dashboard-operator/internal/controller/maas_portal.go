@@ -64,9 +64,6 @@ const (
 	// maasPortalBrandRBACName names the portal Role and RoleBinding that grant
 	// get on the brand ConfigMap (manifests/distributions/maas-portal).
 	maasPortalBrandRBACName = "maas-portal-dashboard-brand"
-	// brandConfigMapName is the brand ConfigMap in the applications namespace.
-	// The operator never creates or changes it.
-	brandConfigMapName = "dashboard-brand-default"
 )
 
 var ErrMaaSPortalUnsupportedPlatform = errors.New("MaaS Portal is supported only on RHOAI")
@@ -468,12 +465,6 @@ func (r *DashboardReconciler) cleanupMaaSPortalResourceList(ctx context.Context,
 	case *rbacv1.RoleList, *rbacv1.RoleBindingList:
 		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
 			return obj.GetName() != maasPortalBrandRBACName
-		})
-	// The brand belongs to the admins: a part-of label they add must not make
-	// portal cleanup delete it.
-	case *corev1.ConfigMapList:
-		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
-			return obj.GetName() == brandConfigMapName
 		})
 	}
 	r.cleanupMaaSPortalObjects(ctx, cleanup, objects...)

@@ -485,8 +485,6 @@ func TestReconcileDeletion_CleansMaaSPortalResources(t *testing.T) {
 		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-binding", Labels: portalLabels}},
 		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-role", Namespace: maasPortalTestNamespace, Labels: portalLabels}},
 		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-binding", Namespace: maasPortalTestNamespace, Labels: portalLabels}},
-		// The brand outlives the Dashboard resource and both UIs, even with the portal label.
-		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: brandConfigMapName, Namespace: maasPortalTestNamespace, Labels: portalLabels}, Data: map[string]string{"productName": "Example AI"}},
 	}
 	cli := fake.NewClientBuilder().WithScheme(s).WithObjects(objects...).WithObjects(operatorNamespaces...).WithObjects(unrelated...).Build()
 	r := &DashboardReconciler{Client: cli, Scheme: s, ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
