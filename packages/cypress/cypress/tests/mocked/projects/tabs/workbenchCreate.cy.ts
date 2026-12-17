@@ -101,7 +101,7 @@ describe('Workbench page', () => {
       () => dropdown.findImageVersionBuildDate('test-8', '2024.2'),
     ];
     hoverTargets.forEach((findTarget) => {
-      findTarget().trigger('mouseenter', 'topRight');
+      findTarget().trigger('mouseenter');
       dropdown
         .findPackagesTooltip()
         .should('be.visible')
@@ -169,7 +169,7 @@ describe('Workbench page', () => {
 
     // Advance past the hover delay so absence is checked after a tooltip could open.
     cy.clock(Date.now(), ['setTimeout', 'clearTimeout']);
-    dropdown.findImageVersionOption('no-dependencies', '1.2').trigger('mouseenter', 'topRight');
+    dropdown.findImageVersionOption('no-dependencies', '1.2').trigger('mouseenter');
     cy.tick(1000);
     dropdown.findPackagesTooltip().should('not.exist');
     dropdown.findImageVersionSoftware('no-dependencies', '1.2').trigger('mouseenter');
