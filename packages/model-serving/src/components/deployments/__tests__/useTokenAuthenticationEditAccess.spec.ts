@@ -5,53 +5,28 @@ import { useTokenAuthenticationEditAccess } from '../useTokenAuthenticationEditA
 jest.mock('@odh-dashboard/k8s-core/api/accessReview');
 
 const reviewAccess = jest.mocked(checkAccess);
+const tokens = [{ k8sName: 'model-token', uuid: 'token-id', displayName: 'Existing token' }];
 
 describe('useTokenAuthenticationEditAccess', () => {
   beforeEach(() => jest.resetAllMocks());
 
-  it('should require permission for every token operation in the deployment namespace', async () => {
-    reviewAccess.mockResolvedValue(true);
-    const { result } = renderHook(() => useTokenAuthenticationEditAccess('model', 'project', true));
+  it('should allow editing a named Secret with only update access', async () => {
+    reviewAccess.mockImplementation(
+      async ({ resource, verb, name }) =>
+        resource === 'secrets' && verb === 'update' && name === 'model-token',
+    );
+    const { result } = renderHook(() => useTokenAuthenticationEditAccess('project', tokens, true));
 
     await waitFor(() => expect(result.current.allowed).toBe(true));
+    expect(result.current.permissions).toEqual({
+      create: false,
+      update: new Set(['model-token']),
+      delete: new Set(),
+    });
     expect(reviewAccess.mock.calls.map(([attributes]) => attributes)).toEqual([
       { namespace: 'project', group: '', resource: 'secrets', verb: 'create' },
-      { namespace: 'project', group: '', resource: 'secrets', verb: 'update' },
-      { namespace: 'project', group: '', resource: 'secrets', verb: 'delete' },
-      {
-        namespace: 'project',
-        group: '',
-        resource: 'serviceaccounts',
-        verb: 'get',
-        name: 'model-sa',
-      },
-      { namespace: 'project', group: '', resource: 'serviceaccounts', verb: 'create' },
-      {
-        namespace: 'project',
-        group: 'rbac.authorization.k8s.io',
-        resource: 'roles',
-        verb: 'get',
-        name: 'model-view-role',
-      },
-      {
-        namespace: 'project',
-        group: 'rbac.authorization.k8s.io',
-        resource: 'roles',
-        verb: 'create',
-      },
-      {
-        namespace: 'project',
-        group: 'rbac.authorization.k8s.io',
-        resource: 'rolebindings',
-        verb: 'get',
-        name: 'model-view',
-      },
-      {
-        namespace: 'project',
-        group: 'rbac.authorization.k8s.io',
-        resource: 'rolebindings',
-        verb: 'create',
-      },
+      { namespace: 'project', group: '', resource: 'secrets', verb: 'update', name: 'model-token' },
+      { namespace: 'project', group: '', resource: 'secrets', verb: 'delete', name: 'model-token' },
     ]);
     expect(reviewAccess).toHaveBeenCalledWith(
       expect.objectContaining({ resource: 'secrets' }),
@@ -59,21 +34,22 @@ describe('useTokenAuthenticationEditAccess', () => {
     );
   });
 
-  it('should deny token editing when a token mutation is unauthorized', async () => {
-    reviewAccess.mockImplementation(
-      async ({ resource, verb }) => !(resource === 'secrets' && verb === 'update'),
+  it('should deny token editing when adding a first token is unauthorized', async () => {
+    reviewAccess.mockResolvedValue(false);
+    const { result } = renderHook(() =>
+      useTokenAuthenticationEditAccess('project', undefined, true),
     );
-    const { result } = renderHook(() => useTokenAuthenticationEditAccess('model', 'project', true));
 
     await waitFor(() => expect(result.current.checking).toBe(false));
     expect(result.current.allowed).toBe(false);
     expect(result.current.error).toBeUndefined();
+    expect(reviewAccess).toHaveBeenCalledTimes(1);
   });
 
   it('should report access review errors and deny editing', async () => {
     const error = new Error('Access review unavailable');
     reviewAccess.mockResolvedValue(true).mockRejectedValueOnce(error);
-    const { result } = renderHook(() => useTokenAuthenticationEditAccess('model', 'project', true));
+    const { result } = renderHook(() => useTokenAuthenticationEditAccess('project', tokens, true));
 
     await waitFor(() => expect(result.current.error).toBe(error));
     expect(result.current.allowed).toBe(false);

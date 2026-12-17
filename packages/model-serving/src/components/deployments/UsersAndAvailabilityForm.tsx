@@ -13,13 +13,17 @@ import type { ExternalDataMap } from '../deploymentWizard/ExternalDataLoader';
 import { ExternalRouteField } from '../deploymentWizard/fields/ExternalRouteField';
 import { GenericFieldRenderer } from '../deploymentWizard/fields/GenericFieldRenderer';
 import { GenAiStudioAvailabilityFields } from '../deploymentWizard/fields/ModelAvailabilityFields';
-import { TokenAuthenticationField } from '../deploymentWizard/fields/TokenAuthenticationField';
+import {
+  TokenAuthenticationField,
+  type TokenAuthenticationPermissions,
+} from '../deploymentWizard/fields/TokenAuthenticationField';
 import type { UseModelDeploymentWizardState } from '../deploymentWizard/useDeploymentWizard';
 
 type UsersAndAvailabilityFormProps = {
   wizardState: UseModelDeploymentWizardState;
   externalData: ExternalDataMap;
   allowCreate: boolean;
+  tokenPermissions?: TokenAuthenticationPermissions;
   tokenAuthUnavailableMessage?: string;
 };
 
@@ -27,6 +31,7 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
   wizardState,
   externalData,
   allowCreate,
+  tokenPermissions,
   tokenAuthUnavailableMessage,
 }) => {
   if (!wizardState.loaded.externalDataLoaded) {
@@ -56,7 +61,7 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
     externalRoute.setData(checked);
 
     // When external route is enabled, automatically enable token authentication for security.
-    if (checked && !tokenAuthentication.data?.length) {
+    if (checked && !tokenAuthentication.data?.length && (tokenPermissions?.create ?? true)) {
       tokenAuthentication.setData([
         { uuid: `ml-${Date.now()}`, displayName: 'default-token', error: '' },
       ]);
@@ -135,8 +140,11 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
           <TokenAuthenticationField
             tokens={tokenAuthentication.data}
             allowCreate={
-              allowCreate && !tokenAuthentication.isDisabled && !tokenAuthUnavailableMessage
+              (tokenPermissions !== undefined || allowCreate) &&
+              !tokenAuthentication.isDisabled &&
+              !tokenAuthUnavailableMessage
             }
+            permissions={tokenPermissions}
             onChange={tokenAuthentication.setData}
             shouldAutoCheck={shouldAutoCheckTokens}
             isExternalRouteVisible={isExternalRouteVisible}

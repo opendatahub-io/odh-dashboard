@@ -2,45 +2,66 @@ import React from 'react';
 import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
 import { checkAccess } from '@odh-dashboard/k8s-core/api/accessReview';
 import useFetch, { type FetchStateCallbackPromise } from '@odh-dashboard/ui-core/hooks/useFetch';
-import { getTokenNames } from '../../concepts/auth';
+import type {
+  TokenAuthenticationFieldData,
+  TokenAuthenticationPermissions,
+} from '../deploymentWizard/fields/TokenAuthenticationField';
+
+const noPermissions: TokenAuthenticationPermissions = {
+  create: false,
+  update: new Set(),
+  delete: new Set(),
+};
 
 export const useTokenAuthenticationEditAccess = (
-  name: string,
   namespace: string,
+  existingTokens: TokenAuthenticationFieldData | undefined,
   enabled: boolean,
-): { allowed: boolean; checking: boolean; error?: Error } => {
-  const reviewAccess = React.useCallback<FetchStateCallbackPromise<boolean>>(
+): {
+  permissions: TokenAuthenticationPermissions;
+  allowed: boolean;
+  checking: boolean;
+  error?: Error;
+} => {
+  const reviewAccess = React.useCallback<FetchStateCallbackPromise<TokenAuthenticationPermissions>>(
     async (options) => {
       if (!enabled) {
-        return false;
+        return noPermissions;
       }
 
-      const { serviceAccountName, roleName, roleBindingName } = getTokenNames(name, namespace);
-      const rbacGroup = 'rbac.authorization.k8s.io';
-      const reviews: AccessReviewResourceAttributes[] = [
-        { group: '', resource: 'secrets', verb: 'create' },
-        { group: '', resource: 'secrets', verb: 'update' },
-        { group: '', resource: 'secrets', verb: 'delete' },
-        { group: '', resource: 'serviceaccounts', verb: 'get', name: serviceAccountName },
-        { group: '', resource: 'serviceaccounts', verb: 'create' },
-        { group: rbacGroup, resource: 'roles', verb: 'get', name: roleName },
-        { group: rbacGroup, resource: 'roles', verb: 'create' },
-        { group: rbacGroup, resource: 'rolebindings', verb: 'get', name: roleBindingName },
-        { group: rbacGroup, resource: 'rolebindings', verb: 'create' },
-      ];
-      const results = await Promise.all(
-        reviews.map((review) =>
-          checkAccess({ ...review, namespace }, { ...options, failureMode: 'reject' }),
-        ),
-      );
-      return results.every((allowed) => allowed);
+      const checkSecretAccess = (verb: AccessReviewResourceAttributes['verb'], name?: string) =>
+        checkAccess(
+          { group: '', resource: 'secrets', verb, namespace, ...(name ? { name } : {}) },
+          { ...options, failureMode: 'reject' },
+        );
+      const names = (existingTokens ?? []).flatMap(({ k8sName }) => (k8sName ? [k8sName] : []));
+      const [create, ...existing] = await Promise.all([
+        checkSecretAccess('create'),
+        ...names.map(async (name) => {
+          const [update, remove] = await Promise.all([
+            checkSecretAccess('update', name),
+            checkSecretAccess('delete', name),
+          ]);
+          return { name, update, remove };
+        }),
+      ]);
+      // The save dry run checks ServiceAccount and RBAC setup only when needed.
+      return {
+        create,
+        update: new Set(existing.filter(({ update }) => update).map(({ name }) => name)),
+        delete: new Set(existing.filter(({ remove }) => remove).map(({ name }) => name)),
+      };
     },
-    [enabled, name, namespace],
+    [enabled, existingTokens, namespace],
   );
-  const { data, loaded, error } = useFetch(reviewAccess, false, { initialPromisePurity: true });
+  const { data, loaded, error } = useFetch(reviewAccess, noPermissions, {
+    initialPromisePurity: true,
+  });
+  const permissions = enabled && loaded && !error ? data : noPermissions;
 
   return {
-    allowed: enabled && loaded && !error && data,
+    permissions,
+    allowed: permissions.create || permissions.update.size > 0 || permissions.delete.size > 0,
     checking: enabled && !loaded && !error,
     error,
   };

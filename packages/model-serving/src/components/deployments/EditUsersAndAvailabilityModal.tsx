@@ -86,13 +86,12 @@ const EditUsersAndAvailabilityContent: React.FC<
   );
 
   const { modelAvailability, tokenAuthentication, canCreateRoleBindings } = state;
-  const { name, namespace } = deployment.model.metadata;
   const tokenEditAccess = useTokenAuthenticationEditAccess(
-    name,
-    namespace,
+    deployment.model.metadata.namespace,
+    initialData.tokenAuthentication,
     authTokensAvailable && !tokenAuthentication.isDisabled,
   );
-  const canEditTokenAuthentication = canCreateRoleBindings && tokenEditAccess.allowed;
+  const canEditTokenAuthentication = tokenEditAccess.allowed;
   let tokenAuthUnavailableMessage: string | undefined;
   if (!authTokensAvailable) {
     tokenAuthUnavailableMessage = 'Token authentication settings are unavailable.';
@@ -109,16 +108,23 @@ const EditUsersAndAvailabilityContent: React.FC<
     modelAvailability.data.saveAsAiAsset !==
       (initialData.modelAvailability?.saveAsAiAsset ?? true) ||
     (modelAvailability.data.useCase ?? '') !== (initialData.modelAvailability?.useCase ?? '');
-  const tokenAuthChanged =
+  const tokens = tokenAuthentication.data ?? [];
+  // When leaving MaaS, the unchecked control still needs to save explicit auth-off.
+  const unpublishingWithoutTokens =
+    audienceChanged &&
+    modelAvailability.isMaaSSubscriptionSelected === false &&
+    !initialData.existingAuthTokens?.length &&
+    tokens.length === 0;
+  const shouldSaveTokenAuth =
     canEditTokenAuthentication &&
-    !isEqual(tokenAuthentication.data ?? [], initialData.tokenAuthentication ?? []);
+    (unpublishingWithoutTokens || !isEqual(tokens, initialData.tokenAuthentication ?? []));
   const settings: UsersAndAvailabilitySettings = {
     ...(modelAvailability.showField &&
     modelAvailability.isGenAiEnabled &&
     (audienceChanged || (!modelAvailability.isDisabled && availabilityChanged))
       ? { modelAvailability: modelAvailability.data }
       : {}),
-    ...(tokenAuthChanged ? { tokenAuthentication: tokenAuthentication.data ?? [] } : {}),
+    ...(shouldSaveTokenAuth ? { tokenAuthentication: tokens } : {}),
   };
 
   const { applyAllFieldDataFn, applyExtensionsLoaded, applyExtensionErrors } = useWizardFieldApply(
@@ -139,6 +145,7 @@ const EditUsersAndAvailabilityContent: React.FC<
   const canSave =
     wizard.loaded.externalDataLoaded &&
     fieldsReady &&
+    !(unpublishingWithoutTokens && tokenEditAccess.checking) &&
     isValid &&
     (Object.keys(settings).length > 0 || changedFieldIds.size > 0) &&
     !loadError &&
@@ -167,7 +174,9 @@ const EditUsersAndAvailabilityContent: React.FC<
         runPreDeploy,
         runPostDeploy,
         canEditTokenAuthentication,
-        existingAuthTokens: initialData.existingAuthTokens,
+        existingAuthTokens: initialData.existingAuthTokens?.filter(({ metadata }) =>
+          initialData.tokenAuthentication?.some(({ k8sName }) => k8sName === metadata.name),
+        ),
         listSecrets: (project) => getSecretsByLabel(LABEL_SELECTOR_DASHBOARD_RESOURCE, project),
       });
       onClose();
@@ -218,6 +227,7 @@ const EditUsersAndAvailabilityContent: React.FC<
               <UsersAndAvailabilityForm
                 externalData={externalData}
                 allowCreate={canCreateRoleBindings}
+                tokenPermissions={tokenEditAccess.permissions}
                 tokenAuthUnavailableMessage={tokenAuthUnavailableMessage}
                 wizardState={{
                   ...wizard,

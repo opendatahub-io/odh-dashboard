@@ -191,6 +191,17 @@ export const useExtractFormDataFromDeployment = (
       const hardwareProfileResult =
         formDataExtension?.properties.extractHardwareProfileConfig(deployment);
       const replicasResult = formDataExtension?.properties.extractReplicas(deployment);
+      const tokenAuthentication = getTokenAuthenticationFromDeployment(
+        {
+          ...deployment,
+          // A deployment assembled from the wizard form holds the form's token secrets, saved or
+          // not. Otherwise, or when the form had none, they are the saved ones.
+          authTokenSecrets: deployment.authTokenSecrets?.length
+            ? deployment.authTokenSecrets
+            : existingAuthTokens,
+        },
+        platformAuthCheck,
+      );
 
       const formData: InitialWizardFormData = {
         modelTypeField:
@@ -221,18 +232,8 @@ export const useExtractFormDataFromDeployment = (
         // Determine if external route is enabled for this deployment
         externalRoute: getExternalRouteFromDeployment(deployment),
 
-        // Extract token authentication configuration
-        tokenAuthentication: getTokenAuthenticationFromDeployment(
-          {
-            ...deployment,
-            // A deployment assembled from the wizard form holds the form's token secrets, saved or
-            // not. Otherwise, or when the form had none, they are the saved ones.
-            authTokenSecrets: deployment.authTokenSecrets?.length
-              ? deployment.authTokenSecrets
-              : existingAuthTokens,
-          },
-          platformAuthCheck,
-        ),
+        // The access-only editor starts with the saved settings and only adds tokens on request.
+        tokenAuthentication: availabilityOnly ? tokenAuthentication ?? [] : tokenAuthentication,
 
         // Include existing authentication tokens
         existingAuthTokens,

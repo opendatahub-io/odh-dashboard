@@ -1,7 +1,11 @@
-import { applyK8sAPIOptions, type SecretKind } from '@odh-dashboard/k8s-core';
+import {
+  applyK8sAPIOptions,
+  getDisplayNameFromK8sResource,
+  type SecretKind,
+} from '@odh-dashboard/k8s-core';
 import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
 import { createPatchesFromDiff } from '@odh-dashboard/k8s-core/api/k8sUtils';
-import { assembleSecretSA } from '@odh-dashboard/k8s-core/api/secrets';
+import { assembleSecretSA, replaceSecret } from '@odh-dashboard/k8s-core/api/secrets';
 import type { ResolvedExtension } from '@openshift/dynamic-plugin-sdk';
 import { k8sGetResource, k8sPatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import { get, isEqual } from 'lodash-es';
@@ -77,33 +81,64 @@ const prepareTokenChanges = async (
     await listSecrets(namespace),
     serviceAccountName,
   );
-  const remainingOriginalSecrets = existingAuthTokens.filter((original) =>
-    currentSecrets.some(
-      (secret) =>
-        secret.metadata.name === original.metadata.name &&
-        secret.metadata.uid === original.metadata.uid,
-    ),
-  );
-  const tokensToSave = tokens.map((token) => {
+  const originals = new Map(existingAuthTokens.map((secret) => [secret.metadata.name, secret]));
+  const remainingOriginalSecrets = currentSecrets.filter(({ metadata }) => {
+    const original = originals.get(metadata.name);
+    return original && original.metadata.uid === metadata.uid;
+  });
+  const resolvedTokens = tokens.map((token) => {
     if (token.k8sName) {
-      if (!remainingOriginalSecrets.some((secret) => secret.metadata.name === token.k8sName)) {
+      const secret = remainingOriginalSecrets.find(
+        ({ metadata }) => metadata.name === token.k8sName,
+      );
+      if (!secret) {
         throw new Error(
           'The deployment tokens changed while you were editing. Reopen the form and try again.',
         );
       }
-      return token;
+      return { token, secret };
     }
     // A previous save may have created this token before a later request failed.
     const secretName = assembleSecretSA(token.displayName, serviceAccountName, namespace).metadata
       .name;
-    const existing = currentSecrets.find(
-      (secret) =>
-        secret.metadata.name === secretName &&
-        secret.metadata.ownerReferences?.some((owner) => owner.uid === uid),
+    const secret = currentSecrets.find(
+      ({ metadata }) =>
+        metadata.name === secretName &&
+        !originals.has(secretName) &&
+        metadata.ownerReferences?.some((owner) => owner.uid === uid),
     );
-    return existing ? { ...token, k8sName: existing.metadata.name } : token;
+    return { token, secret };
   });
-  return { tokensToSave, remainingOriginalSecrets };
+  const tokensToCreate = resolvedTokens.flatMap(({ token, secret }) => (secret ? [] : [token]));
+  const secretsToRename = resolvedTokens.flatMap(({ token, secret }) => {
+    if (!secret) {
+      return [];
+    }
+    const displayName = token.displayName.trim();
+    const original = originals.get(secret.metadata.name);
+    if (
+      (original && getDisplayNameFromK8sResource(original) === token.displayName) ||
+      getDisplayNameFromK8sResource(secret) === displayName
+    ) {
+      return [];
+    }
+    return [
+      {
+        ...secret,
+        metadata: {
+          ...secret.metadata,
+          annotations: {
+            ...secret.metadata.annotations,
+            'openshift.io/display-name': displayName,
+          },
+        },
+      },
+    ];
+  });
+  const secretsToDelete = remainingOriginalSecrets.filter(
+    ({ metadata }) => !resolvedTokens.some(({ secret }) => secret?.metadata.name === metadata.name),
+  );
+  return { tokensToCreate, secretsToRename, secretsToDelete };
 };
 
 export const saveUsersAndAvailability = async ({
@@ -161,18 +196,25 @@ export const saveUsersAndAvailability = async ({
     tokens && (tokens.length || existingAuthTokens.length)
       ? await prepareTokenChanges(tokens, existingAuthTokens, currentModel, listSecrets)
       : undefined;
-  const updateTokens = (owner: Deployment['model'], dryRun: boolean) =>
-    tokenChanges &&
-    setUpTokenAuth(
-      tokenChanges.tokensToSave,
-      name,
-      namespace,
-      tokenChanges.tokensToSave.length > 0,
-      owner,
-      editor.tokenAuthResource,
-      tokenChanges.remainingOriginalSecrets,
-      { dryRun },
-    );
+  const updateTokens = async (owner: Deployment['model'], dryRun: boolean) => {
+    if (!tokenChanges) {
+      return;
+    }
+    const { tokensToCreate, secretsToRename, secretsToDelete } = tokenChanges;
+    await Promise.all(secretsToRename.map((secret) => replaceSecret(secret, { dryRun })));
+    if (tokensToCreate.length || secretsToDelete.length) {
+      await setUpTokenAuth(
+        tokensToCreate,
+        name,
+        namespace,
+        tokensToCreate.length > 0,
+        owner,
+        editor.tokenAuthResource,
+        secretsToDelete,
+        { dryRun },
+      );
+    }
+  };
 
   await Promise.all([
     runPreDeploy(updated, deployment, true),

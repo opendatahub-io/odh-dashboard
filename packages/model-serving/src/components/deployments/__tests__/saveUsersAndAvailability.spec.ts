@@ -1,5 +1,5 @@
 import { k8sGetResource, k8sPatchResource } from '@openshift/dynamic-plugin-sdk-utils';
-import { assembleSecretSA } from '@odh-dashboard/k8s-core/api/secrets';
+import { assembleSecretSA, replaceSecret } from '@odh-dashboard/k8s-core/api/secrets';
 import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import { mock404Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import type { Deployment } from '../../../../extension-points';
@@ -7,6 +7,10 @@ import { setUpTokenAuth } from '../../../concepts/auth';
 import { saveUsersAndAvailability, type AvailabilityEditor } from '../saveUsersAndAvailability';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils');
+jest.mock('@odh-dashboard/k8s-core/api/secrets', () => ({
+  ...jest.requireActual('@odh-dashboard/k8s-core/api/secrets'),
+  replaceSecret: jest.fn(),
+}));
 jest.mock('../../../concepts/auth', () => ({
   ...jest.requireActual('../../../concepts/auth'),
   setUpTokenAuth: jest.fn(),
@@ -231,12 +235,8 @@ describe('saveUsersAndAvailability', () => {
       });
 
     await expect(save()).rejects.toThrow('MaaS update failed');
-    await expect(save()).resolves.toBeUndefined();
-
-    expect(patchModel).toHaveBeenCalledTimes(2);
-    expect(options.runPostDeploy).toHaveBeenCalledTimes(4);
     expect(setUpTokenAuth).toHaveBeenLastCalledWith(
-      [{ ...token, k8sName: secret.metadata.name }],
+      [token],
       'model',
       'project',
       true,
@@ -245,6 +245,53 @@ describe('saveUsersAndAvailability', () => {
       [],
       { dryRun: false },
     );
+    await expect(save()).resolves.toBeUndefined();
+
+    expect(patchModel).toHaveBeenCalledTimes(2);
+    expect(options.runPostDeploy).toHaveBeenCalledTimes(4);
+    expect(setUpTokenAuth).toHaveBeenCalledTimes(2);
+  });
+
+  it('should only replace the existing Secret that was renamed', async () => {
+    const options = createOptions();
+    const { model } = options.deployment;
+    const unchanged = assembleSecretSA('unchanged', 'model-sa', 'project');
+    const secret = assembleSecretSA('original', 'model-sa', 'project');
+    const original = {
+      ...secret,
+      metadata: { ...secret.metadata, uid: 'original-token', resourceVersion: '2' },
+      data: { token: 'dGVzdC10b2tlbg==' },
+    };
+    const renamed = { uuid: 'renamed', k8sName: original.metadata.name, displayName: 'new name' };
+    getModel.mockResolvedValue(model);
+    patchModel.mockResolvedValue(model);
+    jest.mocked(replaceSecret).mockResolvedValue(original);
+    options.listSecrets.mockResolvedValue([unchanged, original]);
+
+    await saveUsersAndAvailability({
+      ...options,
+      canEditTokenAuthentication: true,
+      existingAuthTokens: [unchanged, original],
+      settings: {
+        ...options.settings,
+        tokenAuthentication: [
+          { uuid: 'unchanged', k8sName: unchanged.metadata.name, displayName: 'unchanged' },
+          renamed,
+        ],
+      },
+    });
+
+    expect(setUpTokenAuth).not.toHaveBeenCalled();
+    const expected = {
+      ...original,
+      metadata: {
+        ...original.metadata,
+        annotations: { ...original.metadata.annotations, 'openshift.io/display-name': 'new name' },
+      },
+    };
+    expect(replaceSecret).toHaveBeenCalledTimes(2);
+    expect(replaceSecret).toHaveBeenNthCalledWith(1, expected, { dryRun: true });
+    expect(replaceSecret).toHaveBeenNthCalledWith(2, expected, { dryRun: false });
   });
 
   it('should propagate a MaaS update error after the model patch', async () => {
