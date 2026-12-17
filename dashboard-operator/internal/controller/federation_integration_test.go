@@ -95,6 +95,66 @@ func createTestDSC(t *testing.T, state string) *unstructured.Unstructured {
 	return dsc
 }
 
+// TestIntegration_InterBFFConfigHash_RollsDCHWhenDataRegistryChanges verifies
+// the DCH pod template carries an inter-BFF config hash that changes when the
+// Data Registry module is enabled or disabled, so the running pod is rolled to
+// pick up the new service coordinates.
+func TestIntegration_InterBFFConfigHash_RollsDCHWhenDataRegistryChanges(t *testing.T) {
+	manifests := createIntegrationManifests(t, []string{"data-connect-hub", "data-registry"})
+	r := newManifestReconciler(manifests)
+
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		Gateway: &v1alpha1.GatewaySpec{Domain: "test.example.com"},
+		Modules: disableAllModulesExcept("dataConnectHub", "dataRegistry"),
+		Components: map[string]v1alpha1.ComponentAvailability{
+			"dataRegistry": {ManagementState: "Managed"},
+		},
+	})
+	ctx := context.Background()
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() {
+		deleteDashboard(t)
+		cleanupModuleResources(t)
+	})
+
+	reconcile(t, r)
+	reconcile(t, r)
+
+	deployments := listDeployments(t, "data-connect-hub")
+	require.Len(t, deployments, 1)
+	enabledHash := deployments[0].Spec.Template.Annotations[ctrlpkg.InterBFFHashAnnotation]
+	require.NotEmpty(t, enabledHash)
+
+	dashboard = getDashboard(t)
+	dashboard.Spec.Components = map[string]v1alpha1.ComponentAvailability{
+		"dataRegistry": {ManagementState: "Removed"},
+	}
+	require.NoError(t, k8sClient.Update(ctx, dashboard))
+	reconcile(t, r)
+	reconcile(t, r)
+
+	deployments = listDeployments(t, "data-connect-hub")
+	require.Len(t, deployments, 1)
+	disabledHash := deployments[0].Spec.Template.Annotations[ctrlpkg.InterBFFHashAnnotation]
+	require.NotEmpty(t, disabledHash)
+	assert.NotEqual(t, enabledHash, disabledHash)
+
+	dashboard = getDashboard(t)
+	dashboard.Spec.Components = map[string]v1alpha1.ComponentAvailability{
+		"dataRegistry": {ManagementState: "Managed"},
+	}
+	require.NoError(t, k8sClient.Update(ctx, dashboard))
+	reconcile(t, r)
+	reconcile(t, r)
+
+	deployments = listDeployments(t, "data-connect-hub")
+	require.Len(t, deployments, 1)
+	reenabledHash := deployments[0].Spec.Template.Annotations[ctrlpkg.InterBFFHashAnnotation]
+	require.NotEmpty(t, reenabledHash)
+	assert.NotEqual(t, disabledHash, reenabledHash)
+	assert.Equal(t, enabledHash, reenabledHash)
+}
+
 // TestIntegration_FederationConfigMap_AllModulesEnabled verifies that with all
 // modules enabled (DSC gates satisfied), the federation ConfigMap lists every
 // module plus the synthetic coreBff and mlflowEmbedded entries, and omits perses

@@ -10,13 +10,13 @@ AUTH_METHOD ?= user_token
 AUTH_TOKEN_HEADER ?= x-forwarded-access-token
 AUTH_TOKEN_PREFIX ?=
 INSECURE_SKIP_VERIFY ?= false
-# Data Registry BFF target used for connected-asset lookups. Leave the service
-# name empty to disable the lookup. DEV_URL is only for local development; set it
-# when the Data Registry BFF is not reachable through Kubernetes service discovery.
-# Use http://127.0.0.1:<port>/api/v1 when Data Registry has its own port, or
-# http://[::1]:4000/api/v1 when the dashboard backend already owns 127.0.0.1:4000.
+# Data Registry BFF target used for connected-asset lookups. In production the
+# operator injects the service name. For local development, set DEV_URL in
+# .env.local or on the command line to enable the lookup; use
+# http://127.0.0.1:<port>/api/v1, or http://[::1]:4000/api/v1 when the dashboard
+# backend already owns 127.0.0.1:4000.
 BFF_DATA_REGISTRY_SERVICE_NAME ?=
-BFF_DATA_REGISTRY_DEV_URL ?= http://127.0.0.1:4000/api/v1
+BFF_DATA_REGISTRY_DEV_URL ?=
 BFF_DATA_REGISTRY_AUTH_TOKEN_HEADER ?= x-forwarded-access-token
 BFF_DATA_REGISTRY_AUTH_TOKEN_PREFIX ?=
 #frontend static assets root directory

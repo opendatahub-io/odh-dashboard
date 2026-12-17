@@ -10,6 +10,7 @@ import (
 
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/api"
 	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
+	helper "github.com/opendatahub-io/data-connect-hub/bff/internal/helpers"
 	tlsprofile "github.com/opendatahub-io/odh-dashboard/pkg/tls"
 
 	"log/slog"
@@ -108,6 +109,10 @@ func main() {
 	}
 	if cfg.BFFDataRegistryServiceName != "" && !cfg.BFFDataRegistryTLSEnabled && !cfg.DevMode {
 		logger.Error("BFF_DATA_REGISTRY_TLS_ENABLED=false is only permitted when DEV_MODE=true")
+		os.Exit(1)
+	}
+	if err := helper.ValidateBFFDevURL(cfg.BFFDataRegistryDevURL, cfg.DevMode); err != nil {
+		logger.Error(err.Error())
 		os.Exit(1)
 	}
 

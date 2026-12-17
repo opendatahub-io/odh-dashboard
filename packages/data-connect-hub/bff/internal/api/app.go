@@ -62,6 +62,9 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	// rejects this setting with a server certificate; keep this additional guard
 	// here so callers that construct App directly cannot enable it outside dev mode.
 	cfg.InsecureSkipVerify = cfg.DevMode && cfg.InsecureSkipVerify
+	if err := helper.ValidateBFFDevURL(cfg.BFFDataRegistryDevURL, cfg.DevMode); err != nil {
+		return nil, err
+	}
 	var k8sFactory k8s.KubernetesClientFactory
 	var err error
 	// used only on mocked k8s client
@@ -156,7 +159,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	bffConfig.MockBFFClients = cfg.MockBFFClients
 	bffConfig.InsecureSkipVerify = cfg.InsecureSkipVerify
 	bffConfig.PodNamespace = os.Getenv("POD_NAMESPACE")
-	if cfg.BFFDataRegistryServiceName != "" {
+	if cfg.BFFDataRegistryServiceName != "" || cfg.BFFDataRegistryDevURL != "" {
 		bffConfig.ServiceConfigs[bffclient.BFFTargetDataRegistry] = &bffclient.BFFServiceConfig{
 			Target:          bffclient.BFFTargetDataRegistry,
 			ServiceName:     cfg.BFFDataRegistryServiceName,
@@ -187,7 +190,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		bffFactory = bffclient.NewRealClientFactory(bffConfig, rootCAs, cfg.InsecureSkipVerify, logger)
 	}
 	logger.Info("Inter-BFF targets configured",
-		"data_registry_enabled", cfg.BFFDataRegistryServiceName != "",
+		"data_registry_enabled", cfg.BFFDataRegistryServiceName != "" || cfg.BFFDataRegistryDevURL != "",
 		"mock_bff_clients", cfg.MockBFFClients)
 
 	app := &App{

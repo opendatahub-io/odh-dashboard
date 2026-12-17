@@ -75,19 +75,20 @@ make run LOG_LEVEL=DEBUG
 
 ### Local development with Data Registry
 
-The Data Registry BFF supplies connected-asset lookups. Run
-`make dev-start-federated` in both `packages/data-registry` and
-`packages/data-connect-hub`. The DCH federated dev target defaults to the
-Data Registry BFF at `http://127.0.0.1:4000/api/v1`.
-
-If another process already owns that address (for example the main dashboard
-backend), override the target when starting DCH:
+Connected-asset lookups are opt-in for local development. Start DCH with
+`make dev-start-federated` and set `BFF_DATA_REGISTRY_DEV_URL` either in
+`packages/data-connect-hub/.env.local` or inline:
 
 ```bash
-BFF_DATA_REGISTRY_DEV_URL=http://[::1]:4000/api/v1 make dev-start-federated
+BFF_DATA_REGISTRY_DEV_URL=http://127.0.0.1:4005/api/v1 make dev-start-federated
 ```
 
-The URL must include `/api/v1`.
+Setting the URL enables the Data Registry target locally; no service name is
+required. In-cluster deployments get the service name from the operator.
+
+Run the Data Registry BFF on a port that does not collide with the main
+dashboard backend. If it uses `4000` and the dashboard backend already owns
+`127.0.0.1:4000`, use `http://[::1]:4000/api/v1`. The URL must include `/api/v1`.
 
 ### TLS
 

@@ -89,6 +89,7 @@ func mainDashboardDeploymentName(platform cluster.Platform) string {
 // --- Federation config hash for rolling restart ---
 
 const federationHashAnnotation = "dashboard.opendatahub.io/federation-config-hash"
+const interBFFHashAnnotation = "dashboard.opendatahub.io/inter-bff-config-hash"
 
 func computeFederationConfigHash(data string) string {
 	h := sha256.Sum256([]byte(data))
@@ -192,6 +193,12 @@ func (r *DashboardReconciler) deployModuleManifests(
 		}
 		if err := revertServicePortDrift(ctx, r.apiReader(), r.Client, rendered); err != nil {
 			return fmt.Errorf("repairing Service port drift for module %s: %w", name, err)
+		}
+		if len(mod.InterBFFDeps) > 0 {
+			hash := interBFFConfigHash(mod.InterBFFDeps, params)
+			if err := annotateModuleDeploymentInterBFFHash(rendered, hash); err != nil {
+				return fmt.Errorf("annotating inter-BFF config hash for module %s: %w", name, err)
+			}
 		}
 
 		deployer := deploy.NewDeployer(
@@ -370,6 +377,38 @@ func (r *DashboardReconciler) deleteModuleResources(
 // gen-ai, the only current consumer, still hardcodes the maas coordinates in its Deployment, so
 // these keys are inert for it today; keeping the write/clear logic correct means the ConfigMap is
 // right whenever a module starts consuming it via envFrom.
+func interBFFConfigHash(deps []interBFFDependency, params map[string]string) string {
+	var b strings.Builder
+	for _, dep := range deps {
+		fmt.Fprintf(&b, "%s=%s\n%s=%s\n", dep.EnvServiceName, params[dep.EnvServiceName], dep.EnvServicePort, params[dep.EnvServicePort])
+	}
+	return computeFederationConfigHash(b.String())
+}
+
+// annotateModuleDeploymentInterBFFHash stamps the rendered module Deployment pod
+// template so a change to operator-injected inter-BFF coordinates triggers a
+// rollout. The generated params ConfigMap has disableNameSuffixHash enabled, and
+// changing a ConfigMap key referenced through env does not update a running pod.
+func annotateModuleDeploymentInterBFFHash(resources []unstructured.Unstructured, hash string) error {
+	for i := range resources {
+		if resources[i].GetKind() != "Deployment" {
+			continue
+		}
+		annotations, _, err := unstructured.NestedStringMap(resources[i].Object, "spec", "template", "metadata", "annotations")
+		if err != nil {
+			return fmt.Errorf("reading pod template annotations: %w", err)
+		}
+		if annotations == nil {
+			annotations = map[string]string{}
+		}
+		annotations[interBFFHashAnnotation] = hash
+		if err := unstructured.SetNestedStringMap(resources[i].Object, annotations, "spec", "template", "metadata", "annotations"); err != nil {
+			return fmt.Errorf("setting pod template annotations: %w", err)
+		}
+	}
+	return nil
+}
+
 func addInterBFFParams(params map[string]string, moduleName string, statuses map[string]v1alpha1.ModuleStatus, platform cluster.Platform) {
 	mod := moduleRegistry[moduleName]
 	if mod.InterBFFDeps == nil {
