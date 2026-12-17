@@ -262,6 +262,7 @@ export const DataScienceStackComponentMap: Record<string, string> = {
   [DataScienceStackComponent.TRAINING_OPERATOR]: 'Training operator',
   [DataScienceStackComponent.TRUSTY_AI]: 'TrustyAI',
   [DataScienceStackComponent.WORKBENCHES]: 'Workbenches',
+  [DataScienceStackComponent.WORKBENCHES_V2]: 'Workspaces',
   [DataScienceStackComponent.TRAINER]: 'Trainer',
   [DataScienceStackComponent.MLFLOW]: 'MLflow',
 };
