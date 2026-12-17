@@ -23,7 +23,7 @@ import (
 
 var _ = Describe("AccessReviewHandler", Ordered, func() {
 	var (
-		internalIdentity = &kubernetes.RequestIdentity{UserID: "user@example.com", Groups: []string{}}
+		internalIdentity   = &kubernetes.RequestIdentity{UserID: "user@example.com", Groups: []string{}}
 		bellaTokenIdentity = &kubernetes.RequestIdentity{Token: "FAKE_BELLA_TOKEN"}
 		adminTokenIdentity = &kubernetes.RequestIdentity{Token: "FAKE_CLUSTER_ADMIN_TOKEN"}
 	)
@@ -144,8 +144,8 @@ var _ = Describe("AccessReviewHandler", Ordered, func() {
 			})
 			rb := &rbacv1.RoleBinding{
 				ObjectMeta: metav1.ObjectMeta{Name: "maas-sub-authenticated-binding", Namespace: "maas-system"},
-				Subjects: []rbacv1.Subject{{Kind: "Group", Name: "system:authenticated", APIGroup: "rbac.authorization.k8s.io"}},
-				RoleRef:  rbacv1.RoleRef{Kind: "Role", Name: role.Name, APIGroup: "rbac.authorization.k8s.io"},
+				Subjects:   []rbacv1.Subject{{Kind: "Group", Name: "system:authenticated", APIGroup: "rbac.authorization.k8s.io"}},
+				RoleRef:    rbacv1.RoleRef{Kind: "Role", Name: role.Name, APIGroup: "rbac.authorization.k8s.io"},
 			}
 			_, err = clientset.RbacV1().RoleBindings("maas-system").Create(context.Background(), rb, metav1.CreateOptions{})
 			Expect(err).NotTo(HaveOccurred())
