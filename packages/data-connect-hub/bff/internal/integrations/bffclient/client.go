@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const maxBFFResponseBytes = 10 << 20 // 10 MiB
+
 // BFFClientInterface defines the interface for inter-BFF communication
 type BFFClientInterface interface {
 	// Call makes a request to the target BFF
@@ -136,13 +138,17 @@ func (c *HTTPBFFClient) Call(ctx context.Context, method, path string, body inte
 		return NewConnectionError(c.target, fmt.Sprintf("failed to connect to %s BFF: %v", c.target, err))
 	}
 	defer resp.Body.Close()
-	if c.target == BFFTargetDataRegistry && resp.StatusCode < 400 && resp.StatusCode != http.StatusOK {
-		return NewInvalidResponseError(c.target, "unexpected Data Registry response status")
-	}
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxBFFResponseBytes+1))
 	if err != nil {
 		return NewInvalidResponseError(c.target, fmt.Sprintf("failed to read response body: %v", err))
+	}
+	if len(respBody) > maxBFFResponseBytes {
+		return NewInvalidResponseError(c.target, fmt.Sprintf("response body exceeds maximum size of %d bytes", maxBFFResponseBytes))
+	}
+
+	if c.target == BFFTargetDataRegistry && resp.StatusCode < 400 && resp.StatusCode != http.StatusOK {
+		return NewInvalidResponseError(c.target, "unexpected Data Registry response status")
 	}
 
 	// Handle error status codes
