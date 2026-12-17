@@ -7,7 +7,8 @@ that the core-bff SVG checker enforces. For other file-slot requirements, see
 ## Rules
 
 When an upload uses constructs that are not on the allow-list, validation fails and the
-administrator must re-export the artwork. Illustration tools are granted one carve-out: the
+administrator must re-export the artwork ([SVG Logos from Design Tools](branding-admin.md#svg-logos-from-design-tools)
+says which exports were tested). Illustration tools are granted one carve-out: the
 editor namespace URIs under [allow-list](#allow-list). Elements and attributes in those
 namespaces may remain, but every descendant is still validated. No other exceptions apply—external
 URLs, `<style>` nodes, scripts, and event handlers are always blocked.
