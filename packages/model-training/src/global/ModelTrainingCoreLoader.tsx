@@ -1,17 +1,17 @@
 import * as React from 'react';
-import { Navigate, Outlet, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, Outlet, useParams } from 'react-router-dom';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import {
+  requiresWorkingProjectSelection,
   useWorkingProject,
   WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
+import EmptyStateErrorMessage from '@odh-dashboard/ui-core/components/EmptyStateErrorMessage';
 import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
-// eslint-disable-next-line @odh-dashboard/no-restricted-imports
-import { useUser } from '@odh-dashboard/internal/redux/selectors/user';
 import { ModelTrainingContextProvider } from './ModelTrainingContext';
 import ModelTrainingNoProjects from '../components/ModelTrainingNoProjects';
 import ModelTrainingProjectSelector from '../components/ModelTrainingProjectSelector';
@@ -29,8 +29,6 @@ const ModelTrainingCoreLoader: React.FC<ModelTrainingCoreLoaderProps> = ({
   getInvalidRedirectPath,
 }) => {
   const { namespace } = useParams<{ namespace: string }>();
-  const [searchParams] = useSearchParams();
-  const allProjectsRequested = searchParams.get('allProjects') === 'true';
   const { projects, preferredProject } = React.useContext(ProjectsContext);
   const {
     activeProject,
@@ -39,7 +37,6 @@ const ModelTrainingCoreLoader: React.FC<ModelTrainingCoreLoaderProps> = ({
     registerProjectRouteSync,
     status: workingProjectStatus,
   } = useWorkingProject();
-  const { isAdmin } = useUser();
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
@@ -88,12 +85,21 @@ const ModelTrainingCoreLoader: React.FC<ModelTrainingCoreLoaderProps> = ({
       empty: true,
       emptyStatePage: <ModelTrainingNoProjects />,
     };
+  } else if (
+    isUnifiedProjectSelectorEnabled &&
+    (requiresWorkingProjectSelection(workingProjectStatus) || !activeProject)
+  ) {
+    renderStateProps = {
+      empty: true,
+      emptyStatePage: (
+        <EmptyStateErrorMessage
+          title="Select a project to begin"
+          bodyText="Choose a project from the project selector to continue."
+        />
+      ),
+    };
   } else {
-    const canViewAllProjects = isUnifiedProjectSelectorEnabled && isAdmin && allProjectsRequested;
-
-    const effectiveProjectName = canViewAllProjects
-      ? null
-      : isUnifiedProjectSelectorEnabled
+    const effectiveProjectName = isUnifiedProjectSelectorEnabled
       ? activeProject?.name
       : (storedProject ?? preferredProject)?.metadata.name;
     if (effectiveProjectName) {

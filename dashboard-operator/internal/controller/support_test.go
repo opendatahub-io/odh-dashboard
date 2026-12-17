@@ -272,6 +272,40 @@ func TestReadExistingParams(t *testing.T) {
 	})
 }
 
+func TestCheckRelatedImages(t *testing.T) {
+	for _, name := range imagesMap {
+		t.Setenv(name, "")
+	}
+	const name = "RELATED_IMAGE_NGINX_126_IMAGE"
+	for _, tc := range []struct {
+		value             string
+		unpinned, invalid bool
+	}{
+		{},
+		{value: "quay.io/odh/dashboard:latest", unpinned: true},
+		{value: "mirror.test:5000/odh/nginx@sha256:" + strings.Repeat("a", 64)},
+		{value: "registry.redhat.io/rhoai/nginx:v1@sha256:" + strings.Repeat("b", 64)},
+		{value: "mirror.test/nginx@sha256:abc123", invalid: true},
+		{value: "mirror.test/nginx:v1\nother=value", invalid: true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			t.Setenv(name, tc.value)
+			warnings, err := checkRelatedImages()
+			if tc.invalid {
+				require.ErrorContains(t, err, name)
+				return
+			}
+			require.NoError(t, err)
+			if tc.unpinned {
+				assert.Equal(t, []string{name}, warnings)
+			} else {
+				assert.Empty(t, warnings)
+			}
+			assert.Equal(t, tc.value, resolveImageParams()["nginx-126-image"])
+		})
+	}
+}
+
 func TestResolveImageParams(t *testing.T) {
 	t.Run("returns mapped params for set env vars", func(t *testing.T) {
 		t.Setenv("RELATED_IMAGE_ODH_DASHBOARD_IMAGE", "quay.io/dashboard:latest")

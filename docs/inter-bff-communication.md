@@ -457,7 +457,7 @@ The service coordinates (`BFF_CORE_BFF_SERVICE_NAME`, `BFF_CORE_BFF_SERVICE_PORT
 
 ### federation ConfigMap proxy route
 
-The Fastify backend routes `/core-bff/api/*` requests to core-bff via the `coreBff` `proxyService` entry in `federation-config` ConfigMap (added in PR #8708):
+The Fastify backend routes `/core-bff/api/*` requests to the core-bff in its own pod (loopback on the entry port, certificate checked against the entry Service name) via the `coreBff` `proxyService` entry in `federation-config` ConfigMap (added in PR #8708):
 
 ```json
 {

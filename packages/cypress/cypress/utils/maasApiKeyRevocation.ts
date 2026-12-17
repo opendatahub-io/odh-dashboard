@@ -3,6 +3,9 @@ export type MaaSCompletionRequestBody = {
   messages: Array<{ role: string; content: string }>;
 };
 
+// Covers Authorino's 60-second metadata cache TTL and leaves time for polling.
+const REVOCATION_TIMEOUT_MS = 75_000;
+
 export const requestMaaSCompletion = (
   endpoint: string,
   apiKey: string,
@@ -161,7 +164,7 @@ export const verifyMaaSApiKeyRevoked = (
   endpoint: string,
   apiKey: string,
   requestBody: MaaSCompletionRequestBody,
-  timeoutMs = 75000,
+  timeoutMs = REVOCATION_TIMEOUT_MS,
 ): Cypress.Chainable<void> => {
   const retryIntervalMs = 5000;
 
@@ -186,3 +189,24 @@ export const verifyMaaSApiKeyRevoked = (
   // Start the deadline when Cypress executes this step, after earlier commands finish.
   return cy.then(() => poll(Date.now() + timeoutMs));
 };
+
+/** Allows a completion admitted just before cache expiry to finish before checking revocation. */
+export const verifyCreatedMaaSApiKeyRevoked = (completionTimeoutMs = 0): Cypress.Chainable<void> =>
+  cy
+    .get<string>('@storedApiKey', { log: false })
+    .then((apiKey) =>
+      cy
+        .get<string>('@createdEndpoint')
+        .then((endpoint) =>
+          cy
+            .get<MaaSCompletionRequestBody>('@createdRequestBody')
+            .then((requestBody) =>
+              verifyMaaSApiKeyRevoked(
+                endpoint,
+                apiKey,
+                requestBody,
+                REVOCATION_TIMEOUT_MS + completionTimeoutMs,
+              ),
+            ),
+        ),
+    );

@@ -136,10 +136,23 @@ export type PodSpec = {
 export type PodContainerStatus = {
   name: string;
   ready: boolean;
+  restartCount?: number;
+  image?: string;
+  imageID?: string;
+  containerID?: string;
+  lastState?: PodContainerStatus['state'];
   state?: {
     running?: boolean | undefined;
-    waiting?: boolean | undefined;
-    terminated?: boolean | undefined;
+    waiting?: boolean | { reason?: string; message?: string };
+    terminated?:
+      | boolean
+      | {
+          exitCode: number;
+          reason?: string;
+          startedAt?: string;
+          finishedAt?: string;
+          containerID?: string;
+        };
   };
 };
 
@@ -218,6 +231,7 @@ export type PodKind = K8sResourceCommon & {
     phase: string;
     conditions?: K8sCondition[];
     containerStatuses?: PodContainerStatus[];
+    initContainerStatuses?: PodContainerStatus[];
   };
 };
 
@@ -371,7 +385,6 @@ export type DashboardCommonConfig = {
   gpuaas?: boolean;
   hardwareProfileDRA?: boolean;
   modelCapabilities?: boolean;
-  workbenchesV2?: boolean;
   dataRegistry?: boolean;
   dataConnectHub?: boolean;
   aiSafety?: boolean;
@@ -423,6 +436,7 @@ export enum DataScienceStackComponent {
   TRAINING_OPERATOR = 'trainingoperator',
   TRUSTY_AI = 'trustyai',
   WORKBENCHES = 'workbenches',
+  WORKBENCHES_V2 = 'workbenchesV2',
   OGX_OPERATOR = 'ogx',
   TRAINER = 'trainer',
   MLFLOW = 'mlflowoperator',

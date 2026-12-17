@@ -2,8 +2,10 @@ package controller
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -131,6 +133,27 @@ func readExistingParams(path string) map[string]string {
 		}
 	}
 	return params
+}
+
+// checkRelatedImages validates the process environment before the controller starts.
+// Allow tag-based development installs and registry mirrors, but surface every
+// override whose content can change without an operator rollout.
+func checkRelatedImages() ([]string, error) {
+	var unpinned []string
+	for _, envVar := range slices.Sorted(maps.Values(imagesMap)) {
+		value := os.Getenv(envVar)
+		if value == "" {
+			continue
+		}
+		image, err := reference.ParseNormalizedNamed(value)
+		if err != nil {
+			return nil, fmt.Errorf("invalid image reference in %s: %w", envVar, err)
+		}
+		if _, pinned := image.(reference.Digested); !pinned {
+			unpinned = append(unpinned, envVar)
+		}
+	}
+	return unpinned, nil
 }
 
 func resolveImageParams() map[string]string {

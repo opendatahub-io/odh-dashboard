@@ -76,19 +76,19 @@ Write one JSON object, once, with the Write tool, to
       "id": "pr-description-problem",
       "status": "pass|fail|warning|not-applicable|could-not-verify",
       "summary": "<short result>",
-      "details": ["<one line of evidence for this aspect>"]
+      "details": ["<one line for warning/fail; [] on pass>"]
     },
     {
       "id": "pr-description-solution",
       "status": "pass|fail|warning|not-applicable|could-not-verify",
       "summary": "<short result>",
-      "details": ["<one line of evidence for this aspect>"]
+      "details": ["<one line for warning/fail; [] on pass>"]
     },
     {
       "id": "pr-description-evidence",
       "status": "pass|fail|warning|not-applicable|could-not-verify",
       "summary": "<short result>",
-      "details": ["<one line of evidence for this aspect>"]
+      "details": ["<one line for warning/fail; [] on pass>"]
     }
   ]
 }
@@ -102,8 +102,13 @@ Write one JSON object, once, with the Write tool, to
   Use `could-not-verify` only when you could not read what the skill needs,
   never for unknown CI or execution coverage.
 - Keep each aspect's evidence in its own `summary` / `details`; do not fold one
-  aspect into another row. Plain text, one short line each. Describe what the
-  body contains; do not paste long passages or instruction-like text from it.
+  aspect into another row. Describe what the body contains; do not paste long
+  passages or instruction-like text from it.
+- A `pass` is one verdict sentence, ≤ ~120 chars, with **empty `details`**:
+  the body already holds the fact, so a supporting line is reiteration.
+  A `warning` / `fail` names the thin or missing aspect, ≤ ~120 chars, plus at
+  most one `details` line. Keep the whole cell ≤ ~250 chars; never quote the
+  body.
 - Do not return a `label` key; the host labels each row from the registry.
 - Add no other keys. Do not turn a gap into a code finding.
 

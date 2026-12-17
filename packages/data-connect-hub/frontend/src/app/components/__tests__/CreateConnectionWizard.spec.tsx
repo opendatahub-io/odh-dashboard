@@ -10,19 +10,20 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import CreateConnectionWizard, { getPropertyErrors } from '~/app/components/CreateConnectionWizard';
+import CreateConnectionWizard, {
+  arePropertyRowsEqual,
+  getPropertyErrors,
+} from '~/app/components/CreateConnectionWizard';
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType.tsx';
 import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
-import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { useCreateConnectionNamespaces } from '~/app/hooks/useCreateConnectionNamespaces';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import { useConnectionNameAvailability } from '~/app/hooks/useConnectionNameAvailability';
 import { testCredentials } from '~/app/api/dch';
-import type { Connection, CreateConnectionRequest, NamespaceKind } from '~/app/types';
+import type { Connection, CreateConnectionRequest } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnectionTypes');
-jest.mock('~/app/hooks/useNamespaces');
 jest.mock('~/app/hooks/useCreateConnectionNamespaces');
 jest.mock('~/app/hooks/useConnectionAccess');
 jest.mock('~/app/hooks/useConnectionNameAvailability');
@@ -41,7 +42,6 @@ jest.mock('~/app/api/dch', () => ({
 }));
 
 const mockUseConnectionTypes = jest.mocked(useConnectionTypes);
-const mockUseNamespaces = jest.mocked(useNamespaces);
 const mockUseCreateConnectionNamespaces = jest.mocked(useCreateConnectionNamespaces);
 const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
 const mockUseConnectionNameAvailability = jest.mocked(useConnectionNameAvailability);
@@ -87,11 +87,11 @@ describe('CreateConnectionWizard', () => {
     jest.clearAllMocks();
     mockTestCredentials.mockImplementation(() => () => Promise.resolve());
     mockUseConnectionTypes.mockReturnValue([connectionTypes, true, undefined]);
-    mockUseNamespaces.mockReturnValue([[{ name: 'test-project' }], true, undefined]);
-    mockUseCreateConnectionNamespaces.mockImplementation((namespaces: NamespaceKind[]) => [
-      namespaces,
+    mockUseCreateConnectionNamespaces.mockImplementation(() => [
+      [{ name: 'test-project' }],
       true,
       undefined,
+      [],
     ]);
     mockUseConnectionAccess.mockReturnValue({ isAllowed: true, loaded: true });
     mockUseConnectionNameAvailability.mockReturnValue([
@@ -109,6 +109,36 @@ describe('CreateConnectionWizard', () => {
         { id: 3, key: '   ', value: 'three' },
       ]),
     ).toEqual({ 1: 'Key must be unique.', 2: 'Key must be unique.', 3: 'Key is required.' });
+  });
+
+  it('compares property rows without depending on order', () => {
+    expect(
+      arePropertyRowsEqual(
+        [
+          { id: 2, key: 'b', value: '2' },
+          { id: 1, key: 'a', value: '1' },
+        ],
+        [
+          { id: 1, key: 'a', value: '1' },
+          { id: 2, key: 'b', value: '2' },
+        ],
+      ),
+    ).toBe(true);
+    expect(
+      arePropertyRowsEqual(
+        [{ id: 1, key: 'a', value: 'changed' }],
+        [{ id: 1, key: 'a', value: '1' }],
+      ),
+    ).toBe(false);
+  });
+
+  it('ignores surrounding whitespace in property keys when comparing rows', () => {
+    expect(
+      arePropertyRowsEqual(
+        [{ id: 1, key: 'region ', value: 'us-east-1' }],
+        [{ id: 1, key: 'region', value: 'us-east-1' }],
+      ),
+    ).toBe(true);
   });
 
   it('loads connection types only when the wizard is open', () => {
@@ -589,8 +619,13 @@ describe('CreateConnectionWizard', () => {
     expect(screen.queryByRole('heading', { name: 'Details' })).toBeNull();
   });
 
-  it('should show connection details when namespace loading fails for valid initial form data', async () => {
-    mockUseNamespaces.mockReturnValue([[], false, new Error('namespace request failed')]);
+  it('should show connection details when the access check fails for valid initial form data', async () => {
+    mockUseCreateConnectionNamespaces.mockReturnValue([
+      [],
+      false,
+      new Error('namespace request failed'),
+      [],
+    ]);
 
     render(
       <CreateConnectionWizard
@@ -637,7 +672,7 @@ describe('CreateConnectionWizard', () => {
     expect(screen.queryByText('Checking name availability…')).toBeNull();
     expect(
       screen.getByText(
-        'A connection or secret with this name already exists in this project. Choose a different name.',
+        'A connection and a secret with this name already exist in this project. Choose a different name.',
       ),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true);
@@ -685,10 +720,11 @@ describe('CreateConnectionWizard', () => {
     const onCreate =
       jest.fn<(data: CreateConnectionRequest, selectedNamespace: string) => Promise<Connection>>();
     onCreate.mockResolvedValue(createdConnection);
-    mockUseNamespaces.mockReturnValue([
+    mockUseCreateConnectionNamespaces.mockReturnValue([
       [{ name: 'test-project', displayName: 'Test Project' }],
       true,
       undefined,
+      [],
     ]);
     render(
       <CreateConnectionWizard
@@ -787,15 +823,11 @@ describe('CreateConnectionWizard', () => {
   });
 
   it('waits for accessible projects before resolving the initial step', async () => {
-    mockUseNamespaces.mockReturnValue([
-      [{ name: 'test-project', displayName: 'Test Project' }],
-      true,
-      undefined,
-    ]);
     mockUseCreateConnectionNamespaces.mockReturnValue([
       [{ name: 'test-project', displayName: 'Test Project' }],
       false,
       undefined,
+      [],
     ]);
 
     const props = {
@@ -819,6 +851,7 @@ describe('CreateConnectionWizard', () => {
       [{ name: 'test-project', displayName: 'Test Project' }],
       true,
       undefined,
+      [],
     ]);
     rerender(<CreateConnectionWizard {...props} />);
 
@@ -2264,18 +2297,11 @@ describe('CreateConnectionWizard', () => {
 
   it('filters projects without connection creation prerequisites', async () => {
     const user = userEvent.setup();
-    mockUseNamespaces.mockReturnValue([
-      [
-        { name: 'test-project', displayName: 'Test Project' },
-        { name: 'read-only-project', displayName: 'Read-only Project' },
-      ],
-      true,
-      undefined,
-    ]);
     mockUseCreateConnectionNamespaces.mockReturnValue([
       [{ name: 'test-project', displayName: 'Test Project' }],
       true,
       undefined,
+      [],
     ]);
 
     render(
@@ -2291,13 +2317,7 @@ describe('CreateConnectionWizard', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
-    expect(mockUseCreateConnectionNamespaces).toHaveBeenCalledWith(
-      [
-        { name: 'test-project', displayName: 'Test Project' },
-        { name: 'read-only-project', displayName: 'Read-only Project' },
-      ],
-      true,
-    );
+    expect(mockUseCreateConnectionNamespaces).toHaveBeenCalledWith(true);
 
     await user.click(screen.getByTestId('connection-project-select'));
     expect(screen.getByRole('option', { name: 'Test Project' })).toBeTruthy();
@@ -2307,6 +2327,41 @@ describe('CreateConnectionWizard', () => {
     expect(
       await screen.findByText(
         'This list includes only projects in which you have permission to create connections and read connection types. To request changes to your permissions, contact your administrator.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('warns in the project popover when access checks failed', async () => {
+    const user = userEvent.setup();
+    mockUseCreateConnectionNamespaces.mockReturnValue([
+      [{ name: 'test-project', displayName: 'Test Project' }],
+      true,
+      undefined,
+      [
+        {
+          namespace: 'other-project',
+          verb: 'create',
+          group: 'dataconnecthub.opendatahub.io',
+          resource: 'data-connections',
+          message: 'access review unavailable',
+        },
+      ],
+    ]);
+
+    render(
+      <CreateConnectionWizard
+        isOpen
+        namespace="test-project"
+        onClose={jest.fn()}
+        initialFormData={{ data_connection_type_id: postgresqlConnectionTypeId }}
+      />,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Details' })).toBeTruthy();
+    await user.click(screen.getByTestId('connection-project-access-popover-link'));
+    expect(
+      await screen.findByText(
+        /Some access checks could not be completed, so this list may be incomplete/,
       ),
     ).toBeTruthy();
   });

@@ -51,12 +51,13 @@ func TestEvaluateMcpGatewayReadiness(t *testing.T) {
 	forbidden := apierrors.NewForbidden(schema.GroupResource{Group: "components.platform.opendatahub.io", Resource: "mcplifecycleoperators"}, "default", errors.New("no access"))
 
 	tests := []struct {
-		name       string
-		obj        *unstructured.Unstructured
-		getErr     error
-		deployable bool
-		reason     models.McpDeployReadinessReason
-		wantLogErr bool
+		name         string
+		obj          *unstructured.Unstructured
+		getErr       error
+		deployable   bool
+		reason       models.McpDeployReadinessReason
+		wantLogErr   bool
+		wantGateways []string
 	}{
 		{name: "CR not found", getErr: notFound, reason: models.McpDeployReadinessOperatorNotReady},
 		{name: "read forbidden", getErr: forbidden, reason: models.McpDeployReadinessGatewayStatusUnavailable, wantLogErr: true},
@@ -68,9 +69,16 @@ func TestEvaluateMcpGatewayReadiness(t *testing.T) {
 		{name: "Ready but empty gateway list", obj: mcpLifecycleOperator("True", []interface{}{}), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "all gateways not ready", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", false, "mcp")}), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "ready gateway without listeners", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true)}), reason: models.McpDeployReadinessNoGatewayAvailable},
-		{name: "one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true, "mcps")}), deployable: true},
-		{name: "mixed list with one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", true), discoveredGateway("c", true, "mcp-direct", "mcp-wild")}), deployable: true},
-		{name: "malformed gateway entry is skipped", obj: mcpLifecycleOperator("True", []interface{}{"not-an-object", discoveredGateway("a", true, "mcps")}), deployable: true},
+		{name: "one ready gateway without listeners and one with only a direct listener", obj: mcpLifecycleOperator("True", []interface{}{
+			discoveredGateway("a", true),
+			map[string]interface{}{"name": "b", "namespace": "b-ns", "ready": true, "gateway": map[string]interface{}{"name": "gw", "namespace": "gw-ns", "listeners": []interface{}{map[string]interface{}{"name": "mcp", "hostname": "mcp.example.com"}}}},
+		}), reason: models.McpDeployReadinessNoWildcardListener},
+		{name: "one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", true, "mcps")}), deployable: true, wantGateways: []string{"a"}},
+		{name: "mixed list with one usable gateway", obj: mcpLifecycleOperator("True", []interface{}{discoveredGateway("a", false, "mcps"), discoveredGateway("b", true), discoveredGateway("c", true, "mcp-direct", "mcp-wild")}), deployable: true, wantGateways: []string{"c"}},
+		{name: "malformed gateway entry is skipped", obj: mcpLifecycleOperator("True", []interface{}{"not-an-object", discoveredGateway("a", true, "mcps")}), deployable: true, wantGateways: []string{"a"}},
+		{name: "entry without a namespace is skipped", obj: mcpLifecycleOperator("True", []interface{}{
+			map[string]interface{}{"name": "a", "ready": true, "gateway": map[string]interface{}{"name": "gw", "namespace": "gw-ns", "listeners": []interface{}{map[string]interface{}{"name": "mcps", "hostname": "*.mcp.local"}}}},
+		}), reason: models.McpDeployReadinessNoGatewayAvailable},
 		{name: "malformed availableMCPGateways", obj: &unstructured.Unstructured{Object: map[string]interface{}{"status": map[string]interface{}{
 			"conditions":           []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}},
 			"availableMCPGateways": "unexpected",
@@ -93,8 +101,71 @@ func TestEvaluateMcpGatewayReadiness(t *testing.T) {
 			} else {
 				assert.NotEmpty(t, got.Message)
 			}
+			if tt.reason == models.McpDeployReadinessNoWildcardListener {
+				assert.Equal(t, mcpDeployReadinessNoWildcardListenerMessage, got.Message)
+			}
+			names := make([]string, 0, len(got.Gateways))
+			for _, g := range got.Gateways {
+				names = append(names, g.ExtensionName)
+			}
+			assert.Equal(t, tt.wantGateways, nilIfEmpty(names))
 		})
 	}
+}
+
+func nilIfEmpty(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	return s
+}
+
+func TestEvaluateMcpGatewayReadinessGateways(t *testing.T) {
+	listener := func(name, hostname string) interface{} {
+		return map[string]interface{}{"name": name, "hostname": hostname}
+	}
+	gateway := func(name string, listeners ...interface{}) interface{} {
+		return map[string]interface{}{"name": name, "namespace": name + "-ns", "ready": true, "gateway": map[string]interface{}{
+			"name": "gw-" + name, "namespace": "gw-ns", "listeners": listeners,
+		}}
+	}
+	got, err := EvaluateMcpGatewayReadiness(mcpLifecycleOperator("True", []interface{}{
+		gateway("direct-only", listener("mcp", "mcp.example.com")),
+		gateway("mixed",
+			listener("mcp", "mcp.example.com"),
+			listener("mcps", "*.mcp.example.com"),
+			listener("bare", ""),
+			listener("star", "*example.com"),
+			map[string]interface{}{"hostname": "*.unnamed.example.com"},
+		),
+		gateway("no-listeners"),
+		gateway("wildcards", listener("a", "*.a.example.com"), listener("b", "*.b.example.com")),
+	}), nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, []models.McpAvailableGateway{
+		{
+			ExtensionName:      "mixed",
+			ExtensionNamespace: "mixed-ns",
+			Gateway: models.McpGatewayTarget{
+				Name:      "gw-mixed",
+				Namespace: "gw-ns",
+				Listeners: []models.McpGatewayListener{{Name: "mcps", Hostname: "*.mcp.example.com"}},
+			},
+		},
+		{
+			ExtensionName:      "wildcards",
+			ExtensionNamespace: "wildcards-ns",
+			Gateway: models.McpGatewayTarget{
+				Name:      "gw-wildcards",
+				Namespace: "gw-ns",
+				Listeners: []models.McpGatewayListener{
+					{Name: "a", Hostname: "*.a.example.com"},
+					{Name: "b", Hostname: "*.b.example.com"},
+				},
+			},
+		},
+	}, got.Gateways)
 }
 
 func TestStaticMCPLifecycleOperatorReader(t *testing.T) {

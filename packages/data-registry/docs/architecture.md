@@ -6,8 +6,9 @@
 ODH Dashboard
   └─ Data Registry React remote (Module Federation)
        └─ Dashboard proxy / Data Registry Go BFF
-            ├─ /api/v1/user, /api/v1/namespaces, and /api/v1/connections/:namespace
-            │    └─ BFF-owned user, project, and Data Connection lookups
+            ├─ /api/v1/user, /api/v1/namespaces, /api/v1/connections/:namespace,
+            │  and /api/v1/registry-access
+            │    └─ BFF-owned identity, project, Data Connection, and registry-access lookups
             └─ remaining /api/v1/* routes
                  └─ catch-all proxy to the upstream Data Registry API
                       └─ registry metadata and referenced storage locations
@@ -18,7 +19,7 @@ loaded by the `dataRegistry` extension and mounted at
 `/ai-hub/data/browse`. The page is currently labelled **Tech Preview**.
 
 The Go BFF provides the authenticated dashboard boundary. It serves local
-static assets, owns the user, project, and Data Connection endpoints, and
+static assets, owns the user, project, Data Connection, and registry-access endpoints, and
 forwards the remaining Data Registry API routes through a catch-all proxy. The
 upstream API is the system of record for registry metadata; the dashboard
 package does not copy or store the underlying data.

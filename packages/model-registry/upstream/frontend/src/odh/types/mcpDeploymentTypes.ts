@@ -67,6 +67,7 @@ export enum McpConditionType {
   ACCEPTED = 'Accepted',
   AVAILABLE = 'Available',
   VERIFIED = 'Verified',
+  GATEWAY_REGISTERED = 'GatewayRegistered',
 }
 
 export enum McpConditionStatus {
@@ -132,6 +133,12 @@ export type McpDeploymentList = {
   size: number;
 };
 
+export type McpDeploymentGatewayRef = {
+  extensionName: string;
+  extensionNamespace: string;
+  listener: string;
+};
+
 export type McpDeploymentCreateRequest = {
   name?: string;
   displayName?: string;
@@ -141,6 +148,7 @@ export type McpDeploymentCreateRequest = {
   image: string;
   yaml?: string;
   configMaps?: McpDeploymentConfigMap[];
+  gatewayRef?: McpDeploymentGatewayRef;
 };
 
 /** Left as it is when the namespace already has a ConfigMap of that name. */
@@ -156,6 +164,22 @@ export type McpDeploymentUpdateRequest = {
   registryVersion?: string;
   image?: string;
   yaml?: string;
+};
+
+export type McpDeploymentEvent = {
+  type: string;
+  reason: string;
+  message?: string;
+  timestamp?: string;
+  firstTimestamp?: string;
+  kind: string;
+  name: string;
+};
+
+export type McpDeploymentProgress = {
+  hasGateway: boolean;
+  eventsReadable: boolean;
+  events: McpDeploymentEvent[];
 };
 
 export type McpDeployModalData = {
@@ -174,16 +198,38 @@ export type McpDeployModalData = {
    */
   registryServer?: string;
   registryVersion?: string;
+  catalogVersion?: string;
   image: string;
   yaml?: string;
 };
 
-/** Why a catalog MCP server cannot be deployed (from the BFF deploy readiness endpoint). */
+/** Why an MCP server cannot be deployed (from the BFF deploy readiness endpoint). */
 export enum McpDeployReadinessReason {
   OPERATOR_NOT_READY = 'OPERATOR_NOT_READY',
   GATEWAY_STATUS_UNAVAILABLE = 'GATEWAY_STATUS_UNAVAILABLE',
   NO_GATEWAY_AVAILABLE = 'NO_GATEWAY_AVAILABLE',
+  NO_WILDCARD_LISTENER = 'NO_WILDCARD_LISTENER',
 }
+
+export type McpMissingPermission = {
+  verb: string;
+  resource: string;
+};
+
+export type McpGatewayListener = {
+  name: string;
+  hostname: string;
+};
+
+export type McpAvailableGateway = {
+  extensionName: string;
+  extensionNamespace: string;
+  gateway: {
+    name: string;
+    namespace: string;
+    listeners: McpGatewayListener[];
+  };
+};
 
 export type McpServerDeployReadiness = {
   /** True when the server can only be deployed with an MCP gateway. */
@@ -193,7 +239,18 @@ export type McpServerDeployReadiness = {
   /** Set only when `deployable` is false. */
   reason?: McpDeployReadinessReason;
   message?: string;
+  /** Usable gateways, set only when a gateway is required and at least one is usable. */
+  gateways?: McpAvailableGateway[];
 };
+
+/** A 403 answers the readiness check, so it is a value, not an error. */
+export type McpDeployForbidden = {
+  forbidden: true;
+  message?: string;
+  missingPermission?: McpMissingPermission;
+};
+
+export type McpDeployReadinessAnswer = McpServerDeployReadiness | McpDeployForbidden;
 
 export enum McpPrerequisiteState {
   FOUND = 'found',

@@ -11,7 +11,7 @@
 - **Serving by deployment mode**:
   - Standalone and kubeflow: BFF serves compiled frontend assets.
   - Federated: APIs only on the BFF; main dashboard hosts the UI via Module Federation.
-- **Data flow**: React → BFF (`/api/v1/...`) → ai4rag engine, Kubeflow Pipelines, and/or Kubernetes → response.
+- **Data flow**: React → BFF (`/api/v1/...`) → MaaS BFF for subscription/model discovery, ai4rag engine, Kubeflow Pipelines, and/or Kubernetes → response. Subscription runs also rotate namespace-scoped MaaS credentials around pipeline submission.
 - **Local dev**: `cmd/main.go` can use in-memory mocks for Kubernetes and HTTP (ai4rag) when endpoints are unavailable.
 - **Module Federation**: Remote name `autorag`; host loads `./AutoRAGApp`. The module registers its navigation, route, and Task shortcuts entry in the main dashboard.
 
@@ -49,6 +49,7 @@ The `genAiStudio` code default is enabled, but Crimson dashboard UI's confirmati
 | Dependency         | Type             | Details                                                                   |
 | ------------------ | ---------------- | ------------------------------------------------------------------------- |
 | Kubeflow Pipelines | External API     | Experiment creation, run monitoring, artifact retrieval.                  |
+| MaaS BFF           | External API     | Subscription/model discovery and subscription-scoped credential lifecycle for AutoRAG runs. |
 | ai4rag engine      | External service | RAG parameter search jobs and optimization results.                       |
 | Main ODH Dashboard | Host application | Module Federation host in federated mode; auth context.                   |
 | model-registry     | Package          | Registers optimal RAG Pattern configurations after a successful campaign. |

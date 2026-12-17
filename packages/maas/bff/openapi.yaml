@@ -606,6 +606,8 @@ paths:
           description: Unauthorized response.
         '500':
           description: Internal Server Error
+        '503':
+          description: Service Unavailable while the upstream MaaS API is unavailable
 
   /api/v1/api-keys-config:
     get:

@@ -74,6 +74,7 @@ core-bff refusing to start: invalid configuration (2 problems):
 | `--static-assets-dir`     | `STATIC_ASSETS_DIR`                                  | `./static`             | SPA asset root. Required.                                                            |
 | `--log-level`             | `LOG_LEVEL`                                          | `INFO`                 | `error`, `warn`, `info`, `debug`.                                                    |
 | `--mf-remotes-config`     | `MF_REMOTES_CONFIG`                                  | _(empty)_              | Module federation remotes file. Errors name the setting, never the path or contents. |
+| `--branding-ui`           | `BRANDING_UI`                                        | _(empty)_              | Which UI's brand to serve: `dashboard`, `portal`, or empty for none.                 |
 
 ### Authentication
 
@@ -143,8 +144,8 @@ Headers are consulted in the configured order.
 
 ### Failing closed
 
-Every route except the public ones (`/healthcheck`, the OpenAPI document, the static SPA shell and
-the OpenShift-only NIM status routes) requires a credential. A protected route without one returns
+Every route except the public ones (`/healthcheck`, the OpenAPI document and the static SPA shell)
+requires a credential. A protected route without one returns
 `401` under the [error contract](./error-contract.md), which keeps it distinct from upstream
 transport and availability failures (`502`/`503`/`504`); the request log records
 `CREDENTIALS_MISSING` or `CREDENTIALS_INVALID`, never the value. The

@@ -4,8 +4,11 @@ import {
   type CollectionAssetRef,
 } from '~/app/utilities/collectionUtils';
 
-const table = (name: string): CollectionAssetRef => ({ name, assetType: 'table' });
-const volume = (name: string): CollectionAssetRef => ({ name, assetType: 'volume' });
+const table = (resourceName: string): CollectionAssetRef => ({ resourceName, assetType: 'table' });
+const volume = (resourceName: string): CollectionAssetRef => ({
+  resourceName,
+  assetType: 'volume',
+});
 
 describe('collection asset confirmation helpers', () => {
   it('treats same-named table and volume as different assets', () => {

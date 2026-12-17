@@ -9,6 +9,7 @@ export const useConnectionNameAvailability = (
   namespace: string,
   name: string,
   fetchEnabled: boolean,
+  checkSecretNames = true,
 ): [ConnectionNameAvailability | undefined, boolean, Error | undefined] => {
   const [debouncedName, setDebouncedName] = React.useState('');
 
@@ -26,9 +27,9 @@ export const useConnectionNameAvailability = (
       if (!fetchEnabled || !debouncedName) {
         return { available: true, conflicts_with: [] };
       }
-      return getConnectionNameAvailability('')(opts, namespace, debouncedName);
+      return getConnectionNameAvailability('')(opts, namespace, debouncedName, checkSecretNames);
     },
-    [debouncedName, fetchEnabled, namespace],
+    [checkSecretNames, debouncedName, fetchEnabled, namespace],
   );
 
   const [availability, loaded, error] = useFetchState<ConnectionNameAvailability>(

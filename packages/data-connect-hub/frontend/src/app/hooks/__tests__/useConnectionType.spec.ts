@@ -37,7 +37,7 @@ describe('useConnectionType', () => {
       true,
       undefined,
     ]);
-    expect(mockUseFetchState).toHaveBeenCalledWith(expect.any(Function), undefined, {
+    expect(mockUseFetchState).toHaveBeenCalledWith(expect.any(Function), null, {
       initialPromisePurity: true,
     });
   });
@@ -62,7 +62,7 @@ describe('useConnectionType', () => {
     testHook(useConnectionType)(namespace, id, enabled);
     const callback = mockUseFetchState.mock.calls[0][0];
 
-    await expect(callback({})).resolves.toBeUndefined();
+    await expect(callback({})).resolves.toBeNull();
     expect(mockGetConnectionType).not.toHaveBeenCalled();
     expect(fetchConnectionType).not.toHaveBeenCalled();
   });
