@@ -16,17 +16,17 @@ const deleteOneAsset = (
   collection: string,
   asset: CollectionAssetRef,
 ): Promise<void> => {
-  const { name, assetType } = asset;
+  const { resourceName, assetType } = asset;
   // The declared union is only table | volume. Widen so a bad runtime value
   // still reaches default instead of being treated as a table.
   const runtimeAssetType: string = assetType;
   switch (runtimeAssetType) {
     case 'volume':
-      return deleteVolume(project, collection, name);
+      return deleteVolume(project, collection, resourceName);
     case 'table':
-      return deleteGenericTable(project, collection, name);
+      return deleteGenericTable(project, collection, resourceName);
     default:
-      return Promise.reject(new Error(`Asset "${name}" has an unknown type.`));
+      return Promise.reject(new Error(`Asset "${resourceName}" has an unknown type.`));
   }
 };
 
@@ -39,8 +39,14 @@ export const listCollectionAssetRefs = async (
     fetchVolumes(project, collection),
   ]);
   return [
-    ...tables.assets.map((asset) => ({ name: asset.name, assetType: 'table' as const })),
-    ...volumes.volumes.map((asset) => ({ name: asset.name, assetType: 'volume' as const })),
+    ...tables.assets.map((asset) => ({
+      resourceName: asset.name,
+      assetType: 'table' as const,
+    })),
+    ...volumes.volumes.map((asset) => ({
+      resourceName: asset.name,
+      assetType: 'volume' as const,
+    })),
   ];
 };
 
@@ -58,20 +64,20 @@ export const deleteCollectionWithAssets = async (
   for (const asset of assets) {
     try {
       await deleteOneAsset(project, collection, asset);
-      deleted.push(asset.name);
+      deleted.push(asset.resourceName);
     } catch (error) {
       if (isNotFoundError(error)) {
-        deleted.push(asset.name);
+        deleted.push(asset.resourceName);
         continue;
       }
       const reason = errorMessage(error);
       if (deleted.length === 0) {
         throw new Error(
-          `Could not delete asset "${asset.name}". The collection was not deleted. ${reason}`,
+          `Could not delete asset "${asset.resourceName}". The collection was not deleted. ${reason}`,
         );
       }
       throw new Error(
-        `Deleted ${deleted.length} of ${assets.length} assets. Stopped at "${asset.name}": ${reason} The collection was not deleted. Assets already removed stay removed.`,
+        `Deleted ${deleted.length} of ${assets.length} assets. Stopped at "${asset.resourceName}": ${reason} The collection was not deleted. Assets already removed stay removed.`,
       );
     }
   }

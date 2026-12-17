@@ -26,10 +26,6 @@ export const evaluationGalleryNavigationState = { source: 'gallery' } as const;
 
 export const evaluationEvaluateNavigationState = { source: 'evaluate' } as const;
 
-export const evaluationBenchmarkSuitesNavigationState = {
-  source: 'benchmark-suites',
-} as const;
-
 export const evaluationCuratedBenchmarkSuitesNavigationState = (evaluationTarget: string) =>
   ({ sourceEvaluationTarget: evaluationTarget }) as const;
 
@@ -53,9 +49,6 @@ export const evaluationCuratedBenchmarkSuitesRoute = (
   evaluationTarget?: string,
 ): string =>
   `${evaluationBenchmarkSuitesRoute(namespace)}/${evaluationTarget ?? ':evaluationTarget'}`;
-
-export const evaluationSingleBenchmarkRoute = (namespace?: string): string =>
-  `${evaluationCreateRoute(namespace)}/single-benchmark`;
 
 export const evaluationStartRoute = (namespace?: string): string =>
   `${evaluationCreateRoute(namespace)}/start`;

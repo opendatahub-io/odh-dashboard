@@ -58,6 +58,7 @@ const expectLabelApply = (ns: string, callIndex?: number) => {
     undefined,
     undefined,
     undefined,
+    undefined,
     expect.objectContaining({ headers: expect.any(Object) }),
   ];
   if (callIndex !== undefined) {
@@ -71,6 +72,7 @@ const expectLabelRemove = (ns: string, callIndex?: number) => {
   const args = [
     ns,
     { metadata: { labels: { [GLOBAL_MLFLOW_LABEL_KEY]: null } } },
+    undefined,
     undefined,
     undefined,
     undefined,

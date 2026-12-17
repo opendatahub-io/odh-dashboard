@@ -5,6 +5,12 @@ import type {
   ConnectionAccessVerb,
 } from '~/app/utilities/connectionAccess';
 
+const RESOURCE_GROUPS: Record<ConnectionAccessResource, string> = {
+  'data-connections': 'dataconnecthub.opendatahub.io',
+  'data-connection-types': 'dataconnecthub.opendatahub.io',
+  secrets: '',
+};
+
 export const useConnectionAccess = (
   namespace: string,
   verb: ConnectionAccessVerb,
@@ -13,7 +19,7 @@ export const useConnectionAccess = (
 ): ConnectionAccessResult => {
   const [isAllowed, loaded] = useAccessReview(
     {
-      group: 'dataconnecthub.opendatahub.io',
+      group: RESOURCE_GROUPS[resource],
       resource,
       verb,
       namespace,

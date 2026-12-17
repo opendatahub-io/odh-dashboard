@@ -83,16 +83,24 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
   const { userSettings } = useSettings();
   const userId = typeof userSettings?.userId === 'string' ? userSettings.userId : '';
   const isUserIdentityUnavailable = !userId.trim();
-  const [assets, , assetsError, assetsRefresh, collectionNames] = useAssets(project);
+  // Do not keep a project-scoped asset snapshot while the modal is hidden. Re-enabling the hooks
+  // on every open fetches the current assets before collection counts and contents are derived.
+  const activeProject = isOpen ? project : '';
+  const [assets, , assetsError, assetsRefresh, collectionNames] = useAssets(activeProject);
   const [collections, , collectionsError, collectionsRefresh] = useCollections(
-    project,
+    activeProject,
     assets,
     collectionNames,
   );
 
-  const handleRefresh = React.useCallback(async () => {
-    await Promise.all([assetsRefresh(), collectionsRefresh(), onRefresh()]);
-  }, [assetsRefresh, collectionsRefresh, onRefresh]);
+  const refreshAssetsAfterMutation = React.useCallback(async () => {
+    // Collection membership changes also change the inputs to useCollections. Let that hook fetch
+    // details after the fresh asset list arrives instead of requesting details for stale names.
+    await Promise.all([assetsRefresh(), onRefresh()]);
+  }, [assetsRefresh, onRefresh]);
+  const refreshCollectionDetails = React.useCallback(async () => {
+    await Promise.all([collectionsRefresh(), onRefresh()]);
+  }, [collectionsRefresh, onRefresh]);
   const [filterText, setFilterText] = React.useState('');
   const [isCreating, setIsCreating] = React.useState(false);
   const [newCollectionName, setNewCollectionName] = React.useState('');
@@ -204,7 +212,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
 
     resetCreateForm();
     try {
-      await handleRefresh();
+      await refreshAssetsAfterMutation();
     } catch (err) {
       setActionError(
         err instanceof Error
@@ -291,7 +299,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
 
     resetEditForm();
     try {
-      await handleRefresh();
+      await (nameChanged ? refreshAssetsAfterMutation() : refreshCollectionDetails());
     } catch (err) {
       setActionError(
         err instanceof Error
@@ -671,7 +679,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
         project={project}
         collection={deleteTarget}
         access={access}
-        onDeleted={handleRefresh}
+        onDeleted={refreshAssetsAfterMutation}
       />
     </>
   );

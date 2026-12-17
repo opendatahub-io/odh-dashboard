@@ -4,6 +4,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useMLflowStatus } from '@odh-dashboard/internal/concepts/mlflow/hooks/useMLflowStatus';
 import useFetchAIHub from '@odh-dashboard/internal/concepts/areas/useFetchAIHub';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import type { AIHubNamespaceResponse } from '@odh-dashboard/k8s-core';
 import { mockMcpServer } from '~/__mocks__/mockMcpCatalog';
 import type { McpServer } from '~/app/types/mcpCatalogTypes';
@@ -21,12 +23,26 @@ jest.mock('@odh-dashboard/internal/concepts/areas/useFetchAIHub', () => ({
 jest.mock('~/app/hooks/useMcpServerCatalog', () => ({
   useMcpServerConverter: jest.fn(),
 }));
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
+}));
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn(),
+}));
 jest.mock(
   '~/odh/components/McpRegisterModal',
   () =>
-    function StubMcpRegisterModal({ onClose }: { onClose: () => void }) {
+    function StubMcpRegisterModal({
+      onClose,
+      workspace,
+    }: {
+      onClose: () => void;
+      workspace: string;
+    }) {
       return (
         <div data-testid="mcp-register-modal">
+          <span data-testid="mcp-register-modal-workspace">{workspace}</span>
           <button type="button" data-testid="stub-close-modal" onClick={() => onClose()}>
             Close
           </button>
@@ -38,6 +54,8 @@ jest.mock(
 const mockUseMLflowStatus = jest.mocked(useMLflowStatus);
 const mockUseFetchAIHub = jest.mocked(useFetchAIHub);
 const mockUseMcpServerConverter = jest.mocked(useMcpServerConverter);
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 const mockAIHub = {
   instancesNamespace: 'rhoai-model-registries',
@@ -56,6 +74,12 @@ describe('McpServerRegisterAction', () => {
     mockUseMLflowStatus.mockReturnValue({ configured: true, loaded: true, error: false });
     mockUseFetchAIHub.mockReturnValue([mockAIHub, true, undefined, jest.fn()]);
     mockUseMcpServerConverter.mockReturnValue([null, true, undefined, jest.fn()]);
+    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({ activeProject: null } as ReturnType<
+      typeof useWorkingProject
+    >);
   });
 
   it('should enable the register button when catalog, MLflow, and converter prerequisites are met', () => {
@@ -180,5 +204,79 @@ describe('McpServerRegisterAction', () => {
     rerender(<McpServerRegisterAction server={{ data: null, loaded: true }} />);
 
     expect(screen.getByTestId('mcp-register-modal')).toBeInTheDocument();
+  });
+
+  describe('UPS project snapshot behavior', () => {
+    beforeEach(() => {
+      mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+        typeof useIsAreaAvailable
+      >);
+    });
+
+    it('should bind the modal to the active project when it opens', async () => {
+      const user = userEvent.setup();
+      mockUseWorkingProject.mockReturnValue({
+        activeProject: { name: 'project-a' },
+      } as ReturnType<typeof useWorkingProject>);
+
+      renderAction();
+
+      await user.click(screen.getByTestId('mcp-register-button'));
+
+      expect(screen.getByTestId('mcp-register-modal-workspace')).toHaveTextContent('project-a');
+    });
+
+    it('should keep the modal bound to the original project when the active project changes', async () => {
+      const user = userEvent.setup();
+      mockUseWorkingProject.mockReturnValue({
+        activeProject: { name: 'project-a' },
+      } as ReturnType<typeof useWorkingProject>);
+      const { rerender } = renderAction();
+
+      await user.click(screen.getByTestId('mcp-register-button'));
+
+      mockUseWorkingProject.mockReturnValue({
+        activeProject: { name: 'project-b' },
+      } as ReturnType<typeof useWorkingProject>);
+      rerender(<McpServerRegisterAction server={{ data: mockMcpServer(), loaded: true }} />);
+
+      expect(screen.getByTestId('mcp-register-modal')).toBeInTheDocument();
+      expect(screen.getByTestId('mcp-register-modal-workspace')).toHaveTextContent('project-a');
+    });
+
+    it('should use the new project when the modal is reopened after a project change', async () => {
+      const user = userEvent.setup();
+      mockUseWorkingProject.mockReturnValue({
+        activeProject: { name: 'project-a' },
+      } as ReturnType<typeof useWorkingProject>);
+      const { rerender } = renderAction();
+
+      await user.click(screen.getByTestId('mcp-register-button'));
+      await user.click(screen.getByTestId('stub-close-modal'));
+
+      mockUseWorkingProject.mockReturnValue({
+        activeProject: { name: 'project-b' },
+      } as ReturnType<typeof useWorkingProject>);
+      rerender(<McpServerRegisterAction server={{ data: mockMcpServer(), loaded: true }} />);
+
+      await user.click(screen.getByTestId('mcp-register-button'));
+
+      expect(screen.getByTestId('mcp-register-modal-workspace')).toHaveTextContent('project-b');
+    });
+  });
+
+  it('should keep UPS registration unavailable until an active project exists', async () => {
+    const user = userEvent.setup();
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+
+    renderAction();
+
+    const button = screen.getByTestId('mcp-register-button');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+
+    await user.click(button);
+    expect(screen.queryByTestId('mcp-register-modal')).not.toBeInTheDocument();
   });
 });

@@ -37,9 +37,10 @@ const MlflowBreadcrumbs: React.FC<{
         {breadcrumbs.map((b, idx) => {
           const isLast = idx === breadcrumbs.length - 1;
           const separator = b.path.includes('?') ? '&' : '?';
-          const fullPath = `${basePath}${
-            b.path
-          }${separator}${WORKSPACE_QUERY_PARAM}=${encodeURIComponent(workspace)}`;
+          const routePath = `${basePath}${b.path}`;
+          const fullPath = `${routePath}${separator}${WORKSPACE_QUERY_PARAM}=${encodeURIComponent(
+            workspace,
+          )}`;
           return (
             <BreadcrumbItem
               key={b.path}

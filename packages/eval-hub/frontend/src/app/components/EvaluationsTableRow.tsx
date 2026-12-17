@@ -12,7 +12,7 @@ import {
   getEvaluationQueue,
   getEvaluationName,
   getFailedBenchmarkCount,
-  getResultScore,
+  getRunTableResult,
   isEvaluationJobComparable,
 } from '~/app/utilities/evaluationUtils';
 import { isPreStartFailure } from '~/app/utilities/evaluationJobPolling';
@@ -285,7 +285,7 @@ const EvaluationsTableRow: React.FC<EvaluationsTableRowProps> = ({
           {formatDate(job.resource.created_at)}
         </Td>
         <Td dataLabel="Result" data-testid="evaluation-result">
-          {getResultScore(job)}
+          {IN_PROGRESS_STATES.has(displayState) ? '-' : getRunTableResult(effectiveJob)}
         </Td>
         <Td isActionCell data-testid="evaluation-kebab">
           {actions.length > 0 && <ActionsColumn items={actions} />}

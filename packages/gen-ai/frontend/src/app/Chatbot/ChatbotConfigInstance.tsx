@@ -224,8 +224,12 @@ export const ChatbotConfigInstance: React.FC<ChatbotConfigInstanceProps> = ({
 
   return (
     // MessageBox always renders jump buttons, which duplicate the visible scrollbar.
+    // The --outer-scroll modifier restores the full-width layout that
+    // @patternfly/chatbot >= 6.9 only applies with this class — without it the
+    // shrink-to-fit box gets centered by .pf-chatbot__content's justify-content
+    // and chat responses drift toward the middle of the pane
     <div
-      className="pf-chatbot__messagebox"
+      className="pf-chatbot__messagebox pf-chatbot__messagebox--outer-scroll"
       role="region"
       tabIndex={0}
       aria-label="Scrollable message log"

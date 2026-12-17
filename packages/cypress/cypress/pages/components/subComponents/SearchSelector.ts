@@ -42,6 +42,16 @@ export class SearchSelector extends SubComponentBase {
     return this.findContextualItem('menuList');
   }
 
+  shouldBeOutside(containerTestId: string): this {
+    this.findMenu().should(($menu) => {
+      expect(
+        $menu.closest(`[data-testid="${containerTestId}"]`),
+        `menu is portaled outside ${containerTestId}`,
+      ).to.have.length(0);
+    });
+    return this;
+  }
+
   // Search for an item by typing into the search input
   searchItem(name: string): void {
     this.findSearchInput().clear().type(name);

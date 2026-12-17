@@ -132,6 +132,7 @@ const TestApp: React.FC<TestAppProps> = ({
             element={
               <RunPage
                 key={`run-${namespace}`}
+                pageProps={{ title: 'Create run', loaded: true, empty: false }}
                 contextPath={`/pipelines/${namespace}/runs`}
                 testId="create-run-page"
                 runType={RunTypeOption.ONE_TRIGGER}
@@ -144,6 +145,7 @@ const TestApp: React.FC<TestAppProps> = ({
             element={
               <RunPage
                 key={`schedule-${namespace}`}
+                pageProps={{ title: 'Create schedule', loaded: true, empty: false }}
                 contextPath={`/pipelines/${namespace}/schedules`}
                 testId="create-schedule-page"
                 runType={RunTypeOption.SCHEDULED}

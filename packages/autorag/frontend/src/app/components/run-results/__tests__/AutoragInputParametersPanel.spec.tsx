@@ -325,7 +325,7 @@ describe('AutoragInputParametersPanel', () => {
   it('should render model configuration with counts', () => {
     renderPanel();
     expect(screen.getByText('Model configuration')).toBeInTheDocument();
-    expect(screen.getByText('2 foundation models')).toBeInTheDocument();
+    expect(screen.getByText('2 generation models')).toBeInTheDocument();
     expect(screen.getByText('1 embedding model')).toBeInTheDocument();
   });
 

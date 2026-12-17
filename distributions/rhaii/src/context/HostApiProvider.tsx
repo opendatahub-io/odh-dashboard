@@ -133,6 +133,8 @@ const hostApi: HostApiServices = {
   useTemplates: () => [[], true, undefined],
   setProjectServingPlatform: (name) => Promise.resolve(name),
   useWatchConnectionTypes: () => [[], true, undefined, () => Promise.resolve([])],
+  // Keep "Existing connection" hidden until the wizard clears the selection on project changes.
+  // Otherwise, the saved name can point to a missing or different Secret in the new project.
   useServingConnections: () => [[], true, undefined, () => Promise.resolve([])],
   getDashboardConfigTemplateOrder: () => Promise.resolve([]),
   getDashboardConfigTemplateDisablement: () => Promise.resolve([]),

@@ -42,6 +42,7 @@ type ImageStreamSelectorProps = {
   selectedImageStream?: ImageStreamKind;
   onImageStreamSelect: (selection: ImageStreamKind) => void;
   compatibleIdentifiers?: string[];
+  menuAppendTo?: 'inline' | HTMLElement | (() => HTMLElement);
 };
 
 const ImageStreamSelector: React.FC<ImageStreamSelectorProps> = ({
@@ -52,6 +53,7 @@ const ImageStreamSelector: React.FC<ImageStreamSelectorProps> = ({
   onImageStreamSelect,
   buildStatuses,
   compatibleIdentifiers,
+  menuAppendTo,
 }) => {
   const isProjectScopedAvailable = useIsAreaAvailable(SupportedArea.DS_PROJECT_SCOPED).status;
   const [searchImageStreamName, setSearchImageStreamName] = React.useState('');
@@ -178,6 +180,7 @@ const ImageStreamSelector: React.FC<ImageStreamSelectorProps> = ({
           projectGroupTestId="project-scoped-notebook-images"
           globalGroupTestId="global-scoped-notebook-images"
           isFullWidth
+          appendTo={menuAppendTo}
         />
       ) : (
         <>
@@ -199,7 +202,7 @@ const ImageStreamSelector: React.FC<ImageStreamSelectorProps> = ({
                 ),
               )
             }
-            popperProps={{ appendTo: 'inline' }}
+            popperProps={{ appendTo: menuAppendTo }}
             onSelect={(_event, key) => {
               if (key === selectedImageStream?.metadata.name) {
                 return;

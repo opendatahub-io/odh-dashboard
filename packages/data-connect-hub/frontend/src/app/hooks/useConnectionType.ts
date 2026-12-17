@@ -7,11 +7,11 @@ export const useConnectionType = (
   namespace: string,
   connectionTypeId: string,
   fetchEnabled = true,
-): [ConnectionTypeInstance | undefined, boolean, Error | undefined] => {
-  const callback = React.useCallback<FetchStateCallbackPromise<ConnectionTypeInstance | undefined>>(
+): [ConnectionTypeInstance | null, boolean, Error | undefined] => {
+  const callback = React.useCallback<FetchStateCallbackPromise<ConnectionTypeInstance | null>>(
     async (opts: APIOptions) => {
       if (!namespace || !fetchEnabled) {
-        return undefined;
+        return null;
       }
 
       const connectionType = await getConnectionType('')(opts, namespace, connectionTypeId);
@@ -20,9 +20,9 @@ export const useConnectionType = (
     [connectionTypeId, fetchEnabled, namespace],
   );
 
-  const [connectionType, loaded, error] = useFetchState<ConnectionTypeInstance | undefined>(
+  const [connectionType, loaded, error] = useFetchState<ConnectionTypeInstance | null>(
     callback,
-    undefined,
+    null,
     {
       initialPromisePurity: true,
     },

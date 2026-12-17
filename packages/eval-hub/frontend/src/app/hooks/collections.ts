@@ -22,7 +22,6 @@ import type {
   ImportCollectionResponse,
   ListCollectionsParams,
 } from '~/app/types';
-import { COLLECTION_FETCH_LIMIT } from '~/app/utilities/const';
 
 export const collectionsQueryKeyPrefix = (namespace: string) =>
   ['evalhub', 'collections', namespace] as const;
@@ -30,7 +29,7 @@ export const collectionsQueryKeyPrefix = (namespace: string) =>
 export const collectionsQueryKey = (
   namespace: string,
   scope?: CollectionScope,
-  limit = COLLECTION_FETCH_LIMIT,
+  limit?: number,
   sortBy?: CollectionSortBy,
   filters?: CollectionFilterParams,
   offset?: number,
@@ -38,7 +37,9 @@ export const collectionsQueryKey = (
   [
     ...collectionsQueryKeyPrefix(namespace),
     scope ?? 'all',
-    limit,
+    // An undefined limit is the BFF fetch-all mode and must cache separately from any
+    // explicit page-size limit.
+    limit ?? 'all',
     offset ?? 0,
     sortBy ?? 'default',
     filters?.domains ?? [],
@@ -51,11 +52,13 @@ export const collectionsQueryKey = (
  * tenant in the BFF request; the BFF forwards it to EvalHub as X-Tenant.
  * The optional scope then narrows which collections are returned within that
  * tenant context (for example, tenant or system collections).
+ * An undefined limit requests the BFF fetch-all mode, which aggregates every
+ * upstream page up to an item cap.
  */
 export const useCollectionsQuery = (
   namespace: string,
   scope?: CollectionScope,
-  limit = COLLECTION_FETCH_LIMIT,
+  limit?: number,
   sortBy: CollectionSortBy | undefined = scope === 'system' ? 'curation_order' : undefined,
   filters?: CollectionFilterParams,
   offset?: number,
@@ -63,7 +66,10 @@ export const useCollectionsQuery = (
   useQuery<CollectionsListResponse, Error>({
     queryKey: collectionsQueryKey(namespace, scope, limit, sortBy, filters, offset),
     queryFn: ({ signal }) => {
-      const params: ListCollectionsParams = { namespace, limit, scope, sortBy, ...filters };
+      const params: ListCollectionsParams = { namespace, scope, sortBy, ...filters };
+      if (limit != null) {
+        params.limit = limit;
+      }
       if (offset != null) {
         params.offset = offset;
       }

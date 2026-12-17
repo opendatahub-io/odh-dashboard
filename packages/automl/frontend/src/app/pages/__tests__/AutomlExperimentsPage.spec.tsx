@@ -2,6 +2,7 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import AutomlExperimentsPage from '~/app/pages/AutomlExperimentsPage';
 
 let mockListStatusReport: { loaded: boolean; hasExperiments: boolean } = {
@@ -35,6 +36,11 @@ const mockUseNamespaceSelector = jest.fn();
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
   useNamespaceSelector: () => mockUseNamespaceSelector(),
+}));
+
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
 }));
 
 jest.mock('~/app/components/common/ProjectSelectorNavigator', () => ({
@@ -77,6 +83,8 @@ const defaultNamespaceSelector = {
   namespacesLoadError: undefined,
 };
 
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+
 function uiAtPath(initialPath: string) {
   return (
     <MemoryRouter key={initialPath} initialEntries={[initialPath]}>
@@ -96,6 +104,9 @@ describe('AutomlExperimentsPage', () => {
     jest.clearAllMocks();
     mockListStatusReport = { loaded: false, hasExperiments: false };
     mockUseNamespaceSelector.mockReturnValue(defaultNamespaceSelector);
+    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
   });
 
   it('does not show header create experiment button while list status is loading', () => {
@@ -154,5 +165,24 @@ describe('AutomlExperimentsPage', () => {
     mockListStatusReport = { loaded: true, hasExperiments: true };
     rerender(uiAtPath('/experiments/other-ns'));
     expect(screen.getByTestId('automl-header-create-experiment-button')).toBeInTheDocument();
+  });
+
+  it('should hide the legacy project selector when UPS is enabled', () => {
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockListStatusReport = { loaded: true, hasExperiments: true };
+
+    renderPage('/experiments/test-ns');
+
+    expect(screen.queryByTestId('project-nav')).not.toBeInTheDocument();
+  });
+
+  it('should render the legacy project selector when UPS is disabled', () => {
+    mockListStatusReport = { loaded: true, hasExperiments: true };
+
+    renderPage('/experiments/test-ns');
+
+    expect(screen.getByTestId('project-nav')).toBeInTheDocument();
   });
 });

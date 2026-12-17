@@ -28,10 +28,12 @@ type ListEvaluationJobsParams struct {
 }
 
 // ListCollectionsParams holds optional query parameters for the list collections endpoint.
+// Limit and Offset are kept as raw strings so an explicitly supplied value (even "0")
+// stays distinguishable from an omitted one, which selects fetch-all mode.
 type ListCollectionsParams struct {
 	Namespace         string
-	Limit             int
-	Offset            int
+	Limit             string
+	Offset            string
 	Name              string
 	Category          string
 	Tags              string
@@ -222,9 +224,11 @@ type ResultTest struct {
 }
 
 type BenchmarkResultTest struct {
-	PrimaryScore *float64 `json:"primary_score,omitempty"`
-	Threshold    *float64 `json:"threshold,omitempty"`
-	Pass         *bool    `json:"pass,omitempty"`
+	PrimaryScore       *float64 `json:"primary_score,omitempty"`
+	PrimaryScoreMetric string   `json:"primary_score_metric,omitempty"`
+	LowerIsBetter      *bool    `json:"lower_is_better,omitempty"`
+	Threshold          *float64 `json:"threshold,omitempty"`
+	Pass               *bool    `json:"pass,omitempty"`
 }
 
 type BenchmarkResult struct {
@@ -375,11 +379,13 @@ type JobBenchmark struct {
 	HardwareConfig *HardwareConfig  `json:"hardware_config,omitempty"`
 }
 
-// CollectionsResponse is the paginated response from the EvalHub API.
+// CollectionsResponse is the paginated response from the EvalHub API. In fetch-all mode
+// the BFF aggregates upstream pages; Truncated reports whether that aggregate hit its cap.
 type CollectionsResponse struct {
 	TotalCount int          `json:"total_count"`
 	Limit      int          `json:"limit"`
 	Items      []Collection `json:"items"`
+	Truncated  bool         `json:"truncated,omitempty"`
 }
 
 // ProvidersResponse is the paginated response for the providers endpoint.
@@ -947,7 +953,16 @@ func (c *EvalHubClient) CreateEvaluationJob(ctx context.Context, namespace strin
 	return resp, nil
 }
 
+const collectionsPageSize = 100
+
+// collectionsMaxItems caps how many collections the fetch-all mode aggregates, bounding
+// request latency for tenants with very large collection counts.
+const collectionsMaxItems = 1000
+
 // ListCollections retrieves benchmark collections from EvalHub with optional filtering and pagination.
+// When no pagination is requested, all upstream pages are fetched because the UI sorts, filters,
+// and paginates locally; the aggregate is capped at collectionsMaxItems. Explicit limit/offset
+// requests retain upstream pagination semantics.
 // Namespace is sent as the X-Tenant header; all other params are forwarded as query strings.
 func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollectionsParams) (CollectionsResponse, error) {
 	headers, err := tenantHeaders(params.Namespace)
@@ -955,12 +970,104 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 		return CollectionsResponse{Items: []Collection{}}, err
 	}
 
-	query := url.Values{}
-	if params.Limit > 0 {
-		query.Set("limit", fmt.Sprintf("%d", params.Limit))
+	fetchAllPages := params.Limit == "" && params.Offset == ""
+	pageParams := params
+	if fetchAllPages {
+		pageParams.Limit = strconv.Itoa(collectionsPageSize)
+		pageParams.Offset = "0"
 	}
-	if params.Offset > 0 {
-		query.Set("offset", fmt.Sprintf("%d", params.Offset))
+
+	collections := []Collection{}
+	// Offset-based pagination can re-serve a collection on a later page when collections are
+	// created or deleted concurrently; deduplicate by ID to keep the aggregate exact.
+	seen := make(map[string]struct{})
+	for {
+		resp, err := c.listCollectionsPage(ctx, pageParams, headers)
+		if err != nil {
+			return CollectionsResponse{Items: []Collection{}}, wrapClientError(err, "ListCollections")
+		}
+		if !fetchAllPages {
+			return *resp, nil
+		}
+
+		pageItemCount := len(resp.Items)
+		for _, collection := range resp.Items {
+			if _, duplicate := seen[collection.Resource.ID]; duplicate {
+				continue
+			}
+			seen[collection.Resource.ID] = struct{}{}
+			collections = append(collections, collection)
+		}
+		resp.Items = collections
+		// The upstream may clamp the requested page size; its echoed limit is the effective
+		// page size for the short-page stop and the offset advance below.
+		pageSize := resp.Limit
+		if pageSize <= 0 {
+			pageSize = pageItemCount
+		}
+		// The collections response has no next-page link, so the loop stops on an empty or
+		// short page, or once the aggregate covers the upstream total count.
+		if pageSize <= 0 || pageItemCount == 0 || pageItemCount < pageSize ||
+			(resp.TotalCount > 0 && len(collections) >= resp.TotalCount) {
+			// An effective page size that does not divide the cap can complete the
+			// aggregate past collectionsMaxItems before the loop-level cap check
+			// below runs, so enforce the cap here too.
+			if len(collections) > collectionsMaxItems {
+				slog.Warn("collections list truncated",
+					"max_items", collectionsMaxItems,
+					"total_count", resp.TotalCount,
+				)
+				resp.Items = collections[:collectionsMaxItems]
+				resp.Truncated = true
+			}
+			// limit describes the aggregate returned, not the last upstream page.
+			resp.Limit = len(resp.Items)
+			return *resp, nil
+		}
+
+		if len(collections) >= collectionsMaxItems {
+			slog.Warn("collections list truncated",
+				"max_items", collectionsMaxItems,
+				"total_count", resp.TotalCount,
+			)
+			resp.Items = collections[:collectionsMaxItems]
+			resp.Truncated = true
+			resp.Limit = len(resp.Items)
+			return *resp, nil
+		}
+		offset, err := strconv.Atoi(pageParams.Offset)
+		if err != nil {
+			return CollectionsResponse{Items: []Collection{}}, fmt.Errorf("invalid collections offset %q: %w", pageParams.Offset, err)
+		}
+		nextOffset := offset + pageSize
+		// In a well-behaved flow the item cap above returns before the offset reaches the cap;
+		// paging past it means the upstream is re-serving duplicates or short pages, so stop
+		// and flag the result truncated.
+		if nextOffset >= collectionsMaxItems {
+			slog.Warn("collections page budget exhausted",
+				"max_items", collectionsMaxItems,
+				"next_offset", nextOffset,
+				"total_count", resp.TotalCount,
+			)
+			resp.Truncated = true
+			resp.Limit = len(resp.Items)
+			return *resp, nil
+		}
+		pageParams.Offset = strconv.Itoa(nextOffset)
+	}
+}
+
+func (c *EvalHubClient) listCollectionsPage(
+	ctx context.Context,
+	params ListCollectionsParams,
+	headers map[string]string,
+) (*CollectionsResponse, error) {
+	query := url.Values{}
+	if params.Limit != "" {
+		query.Set("limit", params.Limit)
+	}
+	if params.Offset != "" {
+		query.Set("offset", params.Offset)
 	}
 	if params.Name != "" {
 		query.Set("name", params.Name)
@@ -994,12 +1101,12 @@ func (c *EvalHubClient) ListCollections(ctx context.Context, params ListCollecti
 
 	resp, err := get[CollectionsResponse](c, ctx, path, headers)
 	if err != nil {
-		return CollectionsResponse{Items: []Collection{}}, wrapClientError(err, "ListCollections")
+		return nil, err
 	}
 	if resp.Items == nil {
 		resp.Items = []Collection{}
 	}
-	return *resp, nil
+	return resp, nil
 }
 
 // CreateCollection creates a tenant-scoped collection in EvalHub.

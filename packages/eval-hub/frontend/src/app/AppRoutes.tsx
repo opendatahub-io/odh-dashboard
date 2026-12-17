@@ -6,9 +6,7 @@ import { evalHubEvaluationsRoute, evalHubRootPath } from './utilities/routes';
 import EvalHubCoreLoader from './components/EvalHubCoreLoader';
 import ToastNotifications from './components/ToastNotifications';
 import EvaluationsPage from './pages/EvaluationsPage';
-import BenchmarkSuitesPage from './pages/BenchmarkSuitesPage';
 import CuratedBenchmarkSuitesPage from './pages/CuratedBenchmarkSuitesPage';
-import SingleBenchmarkWizardPage from './pages/SingleBenchmarkWizardPage';
 import StartEvaluationRunPage from './pages/StartEvaluationRunPage';
 import EvaluationResultsPage from './pages/EvaluationResultsPage';
 import CompareEvaluationsPage from './pages/CompareEvaluationsPage';
@@ -18,7 +16,17 @@ import EvaluationReconfigureLoader from './pages/EvaluationReconfigureLoader';
 import ManualCollectionEditorPage from './pages/ManualCollectionEditorPage';
 import CreateCollectionChooserPage from './pages/CreateCollectionChooserPage';
 import CreateCollectionFromGoalPage from './pages/CreateCollectionFromGoalPage';
-import { evaluationCreateSuiteRoute, isGoalCollectionBuilderEnabled } from './routes';
+import {
+  evaluationCreateSuiteRoute,
+  evaluationEvaluateRoute,
+  isGoalCollectionBuilderEnabled,
+} from './routes';
+
+/** `/collections` now lives on the Evaluations page as the Custom collections tab. */
+const LegacyBenchmarkSuitesRedirect: React.FC = () => {
+  const { namespace } = useParams<{ namespace: string }>();
+  return <Navigate replace to={evaluationEvaluateRoute(namespace)} />;
+};
 
 export const useNavData = (): NavDataItem[] => [
   {
@@ -42,7 +50,7 @@ const AppRoutes: React.FC = () => (
         element={<EvalHubCoreLoader getInvalidRedirectPath={evalHubEvaluationsRoute} />}
       >
         <Route path=":namespace" element={<EvaluationsPage />} />
-        <Route path=":namespace/collections" element={<BenchmarkSuitesPage />} />
+        <Route path=":namespace/collections" element={<LegacyBenchmarkSuitesRedirect />} />
         <Route
           path=":namespace/collections/:evaluationTarget"
           element={<CuratedBenchmarkSuitesPage />}
@@ -88,7 +96,6 @@ const AppRoutes: React.FC = () => (
           path=":namespace/create/collections/:collectionId/copy"
           element={<ManualCollectionEditorPage mode="copy" />}
         />
-        <Route path=":namespace/create/single-benchmark" element={<SingleBenchmarkWizardPage />} />
         <Route path=":namespace/create/start" element={<StartEvaluationRunPage />} />
         <Route path=":namespace/reconfigure/:jobId" element={<EvaluationReconfigureLoader />} />
       </Route>

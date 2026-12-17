@@ -1,0 +1,170 @@
+{
+  "realm": "tenant-a",
+  "enabled": true,
+  "accessTokenLifespan": 60,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "verifyEmail": false,
+  "requiredActions": [],
+  "defaultDefaultClientScopes": [
+    "profile",
+    "email"
+  ],
+  "clients": [
+    {
+      "clientId": "test-client",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "redirectUris": [
+        "*"
+      ],
+      "webOrigins": [
+        "*"
+      ],
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "groups",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "maas-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "maas-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "maas-api-access-token-purpose",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "token_use",
+            "claim.value": "access",
+            "jsonType.label": "String",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "maas-org-id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "maasOrganizationId",
+            "claim.name": "org_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "maas-org-name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "maasOrganizationName",
+            "claim.name": "org_name",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "maas-organization-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "maasOrganizationRoles",
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "multivalued": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "ai-grid-admins"
+    }
+  ],
+  "users": [
+    {
+      "username": "grid_admin",
+      "enabled": true,
+      "emailVerified": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "{{TEST_PASSWORD}}",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "maasOrganizationId": [
+          "42c3e46f-2477-44d7-a85b-d3b43f6b31fa"
+        ],
+        "maasOrganizationName": [
+          "coke"
+        ],
+        "maasOrganizationRoles": [
+          "admins"
+        ]
+      },
+      "groups": [
+        "ai-grid-admins"
+      ]
+    },
+    {
+      "username": "grid_non_admin",
+      "enabled": true,
+      "emailVerified": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "{{TEST_PASSWORD}}",
+          "temporary": false
+        }
+      ],
+      "attributes": {
+        "maasOrganizationId": [
+          "42c3e46f-2477-44d7-a85b-d3b43f6b31fa"
+        ],
+        "maasOrganizationName": [
+          "coke"
+        ],
+        "maasOrganizationRoles": [
+          "users"
+        ]
+      },
+      "groups": [
+        "ai-grid-admins"
+      ]
+    }
+  ]
+}

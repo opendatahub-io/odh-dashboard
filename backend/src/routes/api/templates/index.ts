@@ -53,6 +53,7 @@ export default async (fastify: KubeFastifyInstance): Promise<void> => {
             undefined,
             undefined,
             undefined,
+            undefined,
             labelSelector,
           );
           return response.body;

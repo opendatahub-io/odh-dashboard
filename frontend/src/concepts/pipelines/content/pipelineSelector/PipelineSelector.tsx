@@ -12,9 +12,11 @@ import { usePipelineSelector } from '#~/concepts/pipelines/content/pipelineSelec
 type PipelineSelectorProps = {
   selection?: string;
   onSelect: (pipeline: PipelineKF) => void;
+  /** Menu mount target; portal outside overflow containers to avoid clipping. */
+  appendTo?: 'inline' | HTMLElement | (() => HTMLElement);
 };
 
-const PipelineSelector: React.FC<PipelineSelectorProps> = ({ selection, onSelect }) => {
+const PipelineSelector: React.FC<PipelineSelectorProps> = ({ selection, onSelect, appendTo }) => {
   const {
     fetchedSize,
     totalSize,
@@ -30,6 +32,7 @@ const PipelineSelector: React.FC<PipelineSelectorProps> = ({ selection, onSelect
   return (
     <SearchSelector
       dataTestId="pipeline-selector"
+      appendTo={appendTo}
       onSearchChange={(newValue) => searchProps.onChange(newValue)}
       onSearchClear={() => onSearchClear()}
       searchValue={searchProps.value ?? ''}

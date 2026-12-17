@@ -97,7 +97,7 @@ const CompareBenchmarksTable: React.FC<CompareBenchmarksTableProps> = ({
             width={10}
             info={{
               popover:
-                'The primary metric score for this evaluation run. For collections, this is the weighted average of all benchmark scores.',
+                'The primary metric score for this evaluation run. Collections show a weighted average when benchmarks share a displayable unit, or the number of thresholds met.',
             }}
           >
             Result

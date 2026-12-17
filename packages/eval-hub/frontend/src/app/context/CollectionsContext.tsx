@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { useCollectionsQuery } from '~/app/hooks/collections';
 import { CollectionsListResponse } from '~/app/types';
-import { COLLECTION_FETCH_LIMIT } from '~/app/utilities/const';
 
 const INITIAL_RESPONSE: CollectionsListResponse = { items: [] };
 
@@ -29,18 +28,15 @@ type CollectionsContextProviderProps = {
  * used by the collection picker and evaluation name lookup.
  *
  * Filtering and pagination are intentionally done client-side against this
- * prefetched set. React Query provides caching and request deduplication for
- * other consumers using the same namespace query.
+ * prefetched set, fetched in BFF fetch-all mode (no limit) so the full list is
+ * available. React Query provides caching and request deduplication for other
+ * consumers using the same namespace query.
  */
 export const CollectionsContextProvider: React.FC<CollectionsContextProviderProps> = ({
   namespace,
   children,
 }) => {
-  const { data, isSuccess, error, refetch } = useCollectionsQuery(
-    namespace,
-    undefined,
-    COLLECTION_FETCH_LIMIT,
-  );
+  const { data, isSuccess, error, refetch } = useCollectionsQuery(namespace);
   const response = data ?? INITIAL_RESPONSE;
   const refresh = React.useCallback(() => {
     void refetch();

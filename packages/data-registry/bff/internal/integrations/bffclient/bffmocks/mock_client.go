@@ -47,9 +47,11 @@ func (m *MockBFFClient) Call(ctx context.Context, method, path string, body inte
 		var payload string
 		switch parsed.Path {
 		case "/connections":
-			payload = fmt.Sprintf(`{"data":[{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440000","tenant_id":%q},"resource":{"name":"Production data","data_connection_type_id":"s3"}}]}`, parsed.Query().Get("namespace"))
-		case "/connection-types":
-			payload = `{"data":[{"metadata":{"id":"s3"},"resource":{"name":"Object storage","provider":"s3"}}]}`
+			resolvedType := ""
+			if parsed.Query().Get("resolve_connection_types") == "true" {
+				resolvedType = `,"data_connection_type":{"metadata":{"id":"s3"},"resource":{"provider":"s3"}}`
+			}
+			payload = fmt.Sprintf(`{"data":[{"metadata":{"id":"550e8400-e29b-41d4-a716-446655440000","tenant_id":%q},"resource":{"name":"Production data","data_connection_type_id":"s3"%s}}]}`, parsed.Query().Get("namespace"), resolvedType)
 		}
 		if payload != "" {
 			return json.Unmarshal([]byte(payload), response)

@@ -206,6 +206,123 @@ func TestReconcile_NotFound(t *testing.T) {
 	assert.Equal(t, ctrl.Result{}, result)
 }
 
+func TestReconcile_FailureBeforeModuleHealthRefresh(t *testing.T) {
+	tests := []struct {
+		name               string
+		platform           cluster.Platform
+		provisioningReason string
+		errorText          string
+	}{
+		{"ODH legacy cleanup", cluster.OpenDataHub, "LegacyCleanupFailed", "legacy cleanup rejected"},
+		{"XKS cert-manager configuration", cluster.XKS, "CertManagerConfigUnavailable", "reading xKS cert-manager configuration"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			dashboard := &v1alpha1.Dashboard{
+				ObjectMeta: metav1.ObjectMeta{Name: v1alpha1.DashboardInstanceName, Generation: 2, Finalizers: []string{"components.platform.opendatahub.io/cleanup"}},
+				Status: v1alpha1.DashboardStatus{
+					Status: common.Status{ObservedGeneration: 1, Conditions: []common.Condition{
+						{Type: string(common.ConditionTypeDegraded), Status: metav1.ConditionTrue, Reason: "ModulesDegraded"},
+					}},
+					ModuleStatuses: map[string]v1alpha1.ModuleStatus{"modelRegistry": {Phase: v1alpha1.ModulePhaseDegraded}},
+				},
+			}
+			scheme := testScheme(t)
+			cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(dashboard).
+				WithStatusSubresource(dashboard).WithInterceptorFuncs(interceptor.Funcs{
+				Delete: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+					if obj.GetName() == "odh-dashboard-modules" {
+						return errors.New("legacy cleanup rejected")
+					}
+					return delegate.Delete(ctx, obj, opts...)
+				},
+			}).Build()
+			r := &ctrlpkg.DashboardReconciler{
+				Client: cli, Scheme: scheme, Platform: tt.platform,
+				Namespace: testNamespace, ApplicationsNamespace: testNamespace,
+			}
+			request := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)}
+
+			_, err := r.Reconcile(ctx, request)
+			require.ErrorContains(t, err, tt.errorText)
+			require.NoError(t, cli.Get(ctx, request.NamespacedName, dashboard))
+			provisioning := conditions.FindStatusCondition(dashboard, string(common.ConditionTypeProvisioningSucceeded))
+			require.NotNil(t, provisioning)
+			assert.Equal(t, metav1.ConditionFalse, provisioning.Status)
+			assert.Equal(t, tt.provisioningReason, provisioning.Reason)
+			degraded := conditions.FindStatusCondition(dashboard, string(common.ConditionTypeDegraded))
+			require.NotNil(t, degraded)
+			assert.Equal(t, metav1.ConditionTrue, degraded.Status)
+			assert.Equal(t, "ReconcileFailed", degraded.Reason)
+			assert.Contains(t, degraded.Message, tt.errorText)
+			assert.True(t, conditions.IsStatusConditionFalse(dashboard, string(common.ConditionTypeReady)))
+			assert.Equal(t, common.PhaseNotReady, dashboard.Status.Phase)
+			assert.EqualValues(t, 1, dashboard.Status.ObservedGeneration)
+			assert.Equal(t, v1alpha1.ModulePhaseDegraded, dashboard.Status.ModuleStatuses["modelRegistry"].Phase)
+		})
+	}
+}
+
+func TestReconcile_PropagatesStatusWriteFailure(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		failReconcile bool
+	}{
+		{name: "status write fails after successful reconcile"},
+		{name: "status write and reconcile both fail", failReconcile: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := context.Background()
+			dashboard := &v1alpha1.Dashboard{ObjectMeta: metav1.ObjectMeta{
+				Name: v1alpha1.DashboardInstanceName, Generation: 1,
+				Finalizers: []string{"components.platform.opendatahub.io/cleanup"},
+			}, Spec: v1alpha1.DashboardSpec{Observability: &v1alpha1.ObservabilitySpec{Enabled: false}}}
+			statusErr := k8serrors.NewServiceUnavailable("status write rejected")
+			cleanupErr := errors.New("legacy cleanup rejected")
+			failStatus, failReconcile := true, test.failReconcile
+			scheme := testScheme(t)
+			objects := append([]client.Object{dashboard}, readyDashboardResources(testNamespace, ctrlpkg.ODHDashboardResourceName)...)
+			cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).
+				WithStatusSubresource(dashboard).WithInterceptorFuncs(interceptor.Funcs{
+				Delete: func(ctx context.Context, delegate client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+					if failReconcile && obj.GetName() == "odh-dashboard-modules" {
+						return cleanupErr
+					}
+					return delegate.Delete(ctx, obj, opts...)
+				},
+				SubResourceUpdate: func(ctx context.Context, delegate client.Client, name string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+					if failStatus && name == "status" && obj.GetName() == dashboard.Name {
+						return statusErr
+					}
+					return delegate.SubResource(name).Update(ctx, obj, opts...)
+				},
+			}).Build()
+			r := &ctrlpkg.DashboardReconciler{
+				Client: cli, Scheme: scheme, Platform: cluster.OpenDataHub,
+				ManifestsBasePath: createMinimalManifests(t), Namespace: testNamespace, ApplicationsNamespace: testNamespace,
+			}
+			request := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)}
+			_, err := r.Reconcile(ctx, request)
+			require.ErrorIs(t, err, statusErr)
+			if test.failReconcile {
+				assert.ErrorIs(t, err, cleanupErr)
+			} else {
+				assert.Equal(t, "failed to update Dashboard status: status write rejected", err.Error())
+			}
+			require.NoError(t, cli.Get(ctx, request.NamespacedName, dashboard))
+			assert.Zero(t, dashboard.Status.ObservedGeneration)
+
+			failStatus, failReconcile = false, false
+			_, err = r.Reconcile(ctx, request)
+			require.NoError(t, err)
+			require.NoError(t, cli.Get(ctx, request.NamespacedName, dashboard))
+			assert.Equal(t, dashboard.Generation, dashboard.Status.ObservedGeneration)
+			assert.True(t, conditions.IsStatusConditionTrue(dashboard, string(common.ConditionTypeReady)))
+		})
+	}
+}
+
 func TestReconcile_DisabledObservabilityCleanupFailureDoesNotBlockCore(t *testing.T) {
 	for _, explicit := range []bool{false, true} {
 		for _, operation := range []string{"list", "delete"} {
@@ -393,11 +510,12 @@ func TestReconcile_ObservabilityDetectionFailureDoesNotBlockCore(t *testing.T) {
 	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(dashboard)}
 	result, err := r.Reconcile(ctx, req)
 	require.NoError(t, err)
-	assert.Equal(t, ctrlpkg.ObservabilityRetryInterval, result.RequeueAfter)
+	assert.Equal(t, 30*time.Second, result.RequeueAfter)
 	updated := &v1alpha1.Dashboard{}
 	require.NoError(t, cli.Get(ctx, req.NamespacedName, updated))
 	condition := conditions.FindStatusCondition(updated, "ObservabilityAvailable")
 	require.NotNil(t, condition)
+	assert.Equal(t, metav1.ConditionUnknown, condition.Status)
 	assert.Equal(t, "DetectionFailed", condition.Reason)
 	assert.Equal(t, common.ConditionSeverityInfo, condition.Severity)
 	assert.True(t, conditions.IsStatusConditionTrue(updated, string(common.ConditionTypeProvisioningSucceeded)))

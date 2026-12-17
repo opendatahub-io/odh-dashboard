@@ -1,6 +1,10 @@
 import { Contextual } from '../components/Contextual';
 
 export class HomeAdminSection extends Contextual<HTMLElement> {
+  findSectionCard(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().find('.odh-home-card');
+  }
+
   findNotebookImageCard(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().findByTestId('landing-page-admin--notebook-images');
   }

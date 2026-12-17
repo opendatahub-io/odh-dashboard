@@ -499,8 +499,26 @@ class AttachConnectionModal extends Modal {
     super('Attach existing connections');
   }
 
+  findConnectionsCombobox() {
+    return this.find().findByRole('combobox', { name: 'Connections' });
+  }
+
+  findConnectionOption(name: string) {
+    return this.findConnectionsCombobox().findSelectOption(name);
+  }
+
+  shouldHaveConnectionOptionInsideDialog(name: string) {
+    this.findConnectionOption(name).should(($option) => {
+      expect(
+        $option.closest('[role="dialog"]'),
+        'overlay stays inside its modal dialog',
+      ).to.have.length(1);
+    });
+    return this;
+  }
+
   selectConnectionOption(name: string) {
-    this.find().findByRole('combobox', { name: 'Connections' }).findSelectOption(name).click();
+    this.findConnectionsCombobox().findSelectOption(name).click();
   }
 
   findAttachButton() {
@@ -607,6 +625,29 @@ class CreateSpawnerPage {
     return new StorageTable();
   }
 
+  findScrollContainer() {
+    return cy.findByTestId('workbench-spawner-page');
+  }
+
+  shouldBeOutsideScrollContainer(element: Cypress.Chainable<JQuery<HTMLElement>>) {
+    element.should(($element) => {
+      expect(
+        $element.closest('[data-testid="workbench-spawner-page"]'),
+        'overlay is portaled outside the spawner scroll container',
+      ).to.have.length(0);
+    });
+    return this;
+  }
+
+  shouldKeepUsableScrollHeight(minimumHeight: number) {
+    this.findScrollContainer().should(($element) => {
+      expect($element[0].clientHeight, 'form scroll region keeps usable height').to.be.greaterThan(
+        minimumHeight,
+      );
+    });
+    return this;
+  }
+
   getNameInput() {
     return cy.findByTestId('workbench-name');
   }
@@ -664,12 +705,28 @@ class CreateSpawnerPage {
     return cy.findByTestId('submit-button');
   }
 
+  findWorkbenchRestartAlert() {
+    return cy.findByTestId('notebook-restart-alert');
+  }
+
   findLocalQueueMissingWarning() {
     return cy.findByTestId('local-queue-missing-warning');
   }
 
   findLocalQueueMissingWarningCloseButton() {
     return cy.findByTestId('local-queue-missing-warning-close');
+  }
+
+  findLocalQueueMissingIcon() {
+    return cy.findByTestId('local-queue-missing-icon');
+  }
+
+  findLocalQueueMissingPopoverBody() {
+    return cy
+      .findByRole('dialog', { name: /Invalid hardware profile/ })
+      .findByText(
+        "This hardware profile requires a local queue that isn't available in this project. Select a different hardware profile.",
+      );
   }
 
   handleConflictIfPresent() {

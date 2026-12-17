@@ -9,6 +9,8 @@ type MockSecretListItemOptions = {
   databaseProviders?: DatabaseProvider[];
   displayName?: string;
   description?: string;
+  generatedBy?: string;
+  maasSubscription?: string;
 };
 
 export const mockSecretListItem = ({
@@ -24,6 +26,8 @@ export const mockSecretListItem = ({
   databaseProviders,
   displayName,
   description,
+  generatedBy,
+  maasSubscription,
 }: MockSecretListItemOptions = {}): SecretListItem => ({
   uuid,
   name,
@@ -32,6 +36,8 @@ export const mockSecretListItem = ({
   ...(databaseProviders && { databaseProviders }),
   ...(displayName && { displayName }),
   ...(description && { description }),
+  ...(generatedBy && { generatedBy }),
+  ...(maasSubscription && { maasSubscription }),
 });
 
 export const mockStorageSecret = (overrides: MockSecretListItemOptions = {}): SecretListItem =>

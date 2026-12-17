@@ -59,7 +59,7 @@ describe('ManageCollectionsModal', () => {
           name: 'with-assets',
           description: '',
           assetNames: ['asset-1'],
-          assets: [{ name: 'asset-1', assetType: 'table' }],
+          assets: [{ resourceName: 'asset-1', assetType: 'table' }],
           tableCount: 1,
           volumeCount: 0,
         },
@@ -74,6 +74,26 @@ describe('ManageCollectionsModal', () => {
       loaded: true,
       loadError: undefined,
     });
+  });
+
+  it('loads project assets only while open so reopening starts with fresh data', () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <ManageCollectionsModal {...defaultProps} isOpen={false} />
+      </MemoryRouter>,
+    );
+
+    expect(mockUseAssets).toHaveBeenLastCalledWith('');
+    expect(mockUseCollections).toHaveBeenLastCalledWith('', [], ['default']);
+
+    rerender(
+      <MemoryRouter>
+        <ManageCollectionsModal {...defaultProps} isOpen />
+      </MemoryRouter>,
+    );
+
+    expect(mockUseAssets).toHaveBeenLastCalledWith('test-project');
+    expect(mockUseCollections).toHaveBeenLastCalledWith('test-project', [], ['default']);
   });
 
   it('shows an inline collection row instead of opening a create modal', async () => {
@@ -219,8 +239,8 @@ describe('ManageCollectionsModal', () => {
   it('keeps creation errors separate from refresh errors', async () => {
     const user = userEvent.setup();
     const refreshError = new Error('List refresh failed');
-    const collectionsRefresh = jest.fn().mockRejectedValue(refreshError);
-    mockUseAssets.mockReturnValue([[], true, undefined, jest.fn(), ['default']]);
+    const assetsRefresh = jest.fn().mockRejectedValue(refreshError);
+    mockUseAssets.mockReturnValue([[], true, undefined, assetsRefresh, ['default']]);
     mockUseCollections.mockReturnValue([
       [
         {
@@ -234,7 +254,7 @@ describe('ManageCollectionsModal', () => {
       ],
       true,
       undefined,
-      collectionsRefresh,
+      jest.fn(),
     ]);
     mockCreateCollection.mockResolvedValue({
       namespace: ['new-collection'],

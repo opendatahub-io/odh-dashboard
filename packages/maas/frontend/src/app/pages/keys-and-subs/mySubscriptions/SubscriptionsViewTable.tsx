@@ -97,6 +97,7 @@ const SubscriptionRow: React.FC<{
               ariaLabel={`Models for ${subscription.display_name || subscription.subscription_id_header}`}
               tableTestId={`subscription-models-table-${subscription.subscription_id_header}`}
               context={ModelInfoContext.LIST_SUBSCRIPTION_VIEW}
+              tokenLimitsLabel="Token rate limit"
               isNested
             />
           </ExpandableRowContent>

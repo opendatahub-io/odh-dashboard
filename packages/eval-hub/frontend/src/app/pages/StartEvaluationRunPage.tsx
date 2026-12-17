@@ -39,11 +39,7 @@ import {
   MlflowExperimentSelector,
   useMlflowExperiments,
 } from '@odh-dashboard/internal/concepts/mlflow';
-import {
-  evaluationsBaseRoute,
-  evaluationSingleBenchmarkRoute,
-  projectHomeRoute,
-} from '~/app/routes';
+import { evaluationsBaseRoute, projectHomeRoute } from '~/app/routes';
 import { useEvaluationSelection } from '~/app/hooks/useEvaluationSelection';
 import { useInferenceServices } from '~/app/hooks/useInferenceServices';
 import { useProjectDisplayName } from '~/app/hooks/useProjectDisplayName';
@@ -136,7 +132,7 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
     warning: isWarning,
   } = useInferenceServices(namespace ?? '');
 
-  const previousRoute = evaluationSingleBenchmarkRoute(namespace);
+  const previousRoute = `${evaluationsBaseRoute(namespace)}?tab=individual-benchmarks`;
   const navigationSource =
     location.state && typeof location.state === 'object' && 'source' in location.state
       ? location.state.source
@@ -196,7 +192,7 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
     );
   }, [trackEvalHubEvent, benchmark, dataLoaded, isReconfigure, loadError]);
 
-  const breadcrumbFlowLabel = isSingleBenchmarkFlow ? 'Benchmarks' : 'Select benchmark';
+  const breadcrumbFlowLabel = isSingleBenchmarkFlow ? 'Individual benchmarks' : 'Select benchmark';
 
   const getBreadcrumbItems = (): React.ReactElement[] => {
     const items: React.ReactElement[] = [];
@@ -211,7 +207,11 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
         <BreadcrumbItem
           key="suite"
           render={() => (
-            <Link to={previousRoute} state={selectionReturnState}>
+            <Link
+              to={previousRoute}
+              state={selectionReturnState}
+              data-testid="start-evaluation-breadcrumb-link"
+            >
               {breadcrumbFlowLabel}
             </Link>
           )}
@@ -548,9 +548,9 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
     <BenchmarkThresholdField
       value={form.threshold}
       onChange={form.handleThresholdChange}
-      label={isCollectionReconfigure ? 'Collection threshold' : 'Benchmark threshold'}
+      label="Benchmark threshold"
       fieldId="benchmark-threshold"
-      metric={isCollectionReconfigure ? undefined : form.primaryMetric}
+      metric={form.primaryMetric}
     />
   );
   const primaryMetricField =
@@ -742,7 +742,7 @@ const StartEvaluationRunPage: React.FC<StartEvaluationRunPageProps> = ({
               {testDataFields}
               {hardwareProfileField}
               {benchmarkNameField}
-              {thresholdField}
+              {!isCollectionReconfigure && thresholdField}
               {primaryMetricField}
               {additionalArgumentFields}
             </>

@@ -5,6 +5,7 @@ import {
   filterComparableRunsForCompareBenchmarkSearch,
   filterJobsForCompareBenchmarkSearch,
   getCompareParentResultScore,
+  getComparableRunsForJob,
   getSelectionKeysCheckedState,
   jobMatchesCompareBenchmarkSearch,
   parseBenchmarkSelectionKey,
@@ -164,6 +165,26 @@ describe('filterComparableRunsForCompareBenchmarkSearch', () => {
   });
 });
 
+describe('getComparableRunsForJob', () => {
+  it('should link only the completed benchmark when sparse results omit indices', () => {
+    /* eslint-disable camelcase */
+    const job = mockEvaluationJob({ collectionId: 'collection' });
+    job.resource.mlflow_experiment_id = 'experiment';
+    job.benchmarks = [{ id: 'failed' }, { id: 'completed' }];
+    job.results.benchmarks = [{ id: 'completed', mlflow_run_id: 'run-completed' }];
+    /* eslint-enable camelcase */
+
+    expect(getComparableRunsForJob(job)).toEqual([
+      {
+        benchmarkId: 'completed',
+        benchmarkIndex: 1,
+        experimentId: 'experiment',
+        runUuid: 'run-completed',
+      },
+    ]);
+  });
+});
+
 describe('COMPARE_CHILD_RUN_TYPE', () => {
   it('should be "Benchmark"', () => {
     expect(COMPARE_CHILD_RUN_TYPE).toBe('Benchmark');
@@ -229,22 +250,27 @@ describe('getCompareParentResultScore', () => {
     expect(getCompareParentResultScore(job)).toBe('72%');
   });
 
-  it('should keep a benchmark suite score normalized when its first benchmark is raw', () => {
-    const job = mockEvaluationJob({ score: 0.72, collectionId: 'mixed-metric-suite' });
-    job.benchmarks = [
-      {
-        id: 'constant',
+  it('should show the raw unit for a GuideLLM collection', () => {
+    const job = mockEvaluationJob({ score: 119.543304, collectionId: 'guidellm-suite' });
+    job.collection = {
+      id: 'guidellm-suite',
+      benchmarks: ['constant', 'poisson', 'exponential'].map((id) => ({
+        id,
         provider_id: 'guidellm',
         primary_score: { metric: 'output_tokens_per_second', lower_is_better: false },
-      },
-    ];
+      })),
+    };
+    job.results.benchmarks = ['constant', 'poisson', 'exponential'].map((id) => ({
+      id,
+      test: { primary_score: 119.543304, pass: true },
+    }));
 
-    expect(getCompareParentResultScore(job)).toBe('72%');
+    expect(getCompareParentResultScore(job)).toBe('119.54 output tokens/s');
   });
   /* eslint-enable camelcase */
 
   /* eslint-disable camelcase */
-  it('should return dash for a suite without an aggregate test score', () => {
+  it('should show thresholds met for a suite without an aggregate test score', () => {
     const job = mockEvaluationJob({ collectionId: 'my-suite' });
     job.collection = {
       id: 'my-suite',
@@ -258,7 +284,7 @@ describe('getCompareParentResultScore', () => {
       { id: 'bench-b', benchmark_index: 1, test: { primary_score: 0.6 } },
     ];
     job.results.test = undefined;
-    expect(getCompareParentResultScore(job)).toBe('-');
+    expect(getCompareParentResultScore(job)).toBe('0/2 thresholds met');
   });
   /* eslint-enable camelcase */
 
