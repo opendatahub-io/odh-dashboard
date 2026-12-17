@@ -1349,6 +1349,26 @@ declare global {
             globalMLflowNamespaces: string[];
             warnings?: string[];
           }>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /gen-ai/api/v1/user',
+          response: OdhResponse<{ data: { userId: string } }>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /gen-ai/api/v1/namespaces',
+          response: OdhResponse<{ data: { name: string }[] }>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /gen-ai/api/v1/lsd/status',
+          response: OdhResponse<{ data: { name: string; phase: string; version: string } }>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /gen-ai/api/v1/lsd/vectorstores',
+          response: OdhResponse<{ data: unknown[] }>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /gen-ai/api/v1/aaa/vectorstores',
+          response: OdhResponse<{ data: unknown[] }>,
         ) => Cypress.Chainable<null>);
     }
   }
