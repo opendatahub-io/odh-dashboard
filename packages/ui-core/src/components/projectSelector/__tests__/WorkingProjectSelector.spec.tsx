@@ -34,10 +34,11 @@ describe('WorkingProjectSelector', () => {
     }
   });
 
-  it('should keep Select disabled until a project is selected during a normal open', () => {
+  it('should keep Select disabled while the active project is selected during a normal open', () => {
+    const otherProject = { name: 'project-y', displayName: 'Project Y' };
     render(
       <WorkingProjectProvider
-        projects={[project]}
+        projects={[project, otherProject]}
         activeProject={project}
         onProjectChange={jest.fn()}
       >
@@ -52,8 +53,64 @@ describe('WorkingProjectSelector', () => {
     expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
 
     fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
 
+    fireEvent.click(screen.getByTestId(`working-project-option-${otherProject.name}`));
     expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
+  });
+
+  it('should close an automatically opened review when the review is cleared', () => {
+    const { rerender } = render(
+      <WorkingProjectProvider projects={[project]} activeProject={null} onProjectChange={jest.fn()}>
+        <WorkingProjectSelector
+          emptyListContent={<div>No projects</div>}
+          projectToReview={project.name}
+        />
+      </WorkingProjectProvider>,
+    );
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    rerender(
+      <WorkingProjectProvider
+        projects={[project]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectSelector emptyListContent={<div>No projects</div>} />
+      </WorkingProjectProvider>,
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('should keep a manually opened selector open when review is cleared', () => {
+    const { rerender } = render(
+      <WorkingProjectProvider projects={[project]} activeProject={null} onProjectChange={jest.fn()}>
+        <WorkingProjectSelector emptyListContent={<div>No projects</div>} />
+      </WorkingProjectProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    rerender(
+      <WorkingProjectProvider projects={[project]} activeProject={null} onProjectChange={jest.fn()}>
+        <WorkingProjectSelector
+          emptyListContent={<div>No projects</div>}
+          projectToReview={project.name}
+        />
+      </WorkingProjectProvider>,
+    );
+    rerender(
+      <WorkingProjectProvider
+        projects={[project]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectSelector emptyListContent={<div>No projects</div>} />
+      </WorkingProjectProvider>,
+    );
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('should render the loading state without showing the project list', () => {
@@ -490,7 +547,7 @@ describe('WorkingProjectSelector', () => {
     expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
   });
 
-  it('should report a confirmed selection even when the selected project is already active', async () => {
+  it('should treat reselecting the active project as a no-op', async () => {
     const onProjectChange = jest.fn();
     const onProjectSelected = jest.fn();
 
@@ -509,15 +566,41 @@ describe('WorkingProjectSelector', () => {
 
     fireEvent.click(screen.getByTestId('working-project-selector'));
     fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
     await act(async () => fireEvent.click(screen.getByTestId('modal-submit-button')));
 
-    expect(onProjectChange).toHaveBeenCalledWith(project);
-    await waitFor(() => expect(onProjectSelected).toHaveBeenCalledWith(project));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(onProjectChange).not.toHaveBeenCalled();
+    expect(onProjectSelected).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('should disable Select when returning to a reviewed active project after selecting another', () => {
+    const otherProject = { name: 'project-y', displayName: 'Project Y' };
+    render(
+      <WorkingProjectProvider
+        projects={[project, otherProject]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectSelector
+          emptyListContent={<div>No projects</div>}
+          projectToReview={project.name}
+        />
+      </WorkingProjectProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId(`working-project-option-${otherProject.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    expect(screen.getByTestId('modal-submit-button')).toBeDisabled();
   });
 
   it.each(['success', 'failure'])(
-    'should use the direct selection path for the active project when a change handler is registered (%s)',
+    'should use the direct selection path for a reviewed active project when a change handler is registered (%s)',
     async (outcome) => {
       let resolveChange: (() => void) | undefined;
       let rejectChange: ((error: Error) => void) | undefined;
@@ -553,6 +636,7 @@ describe('WorkingProjectSelector', () => {
           <Handler />
           <WorkingProjectSelector
             emptyListContent={<div>No projects</div>}
+            projectToReview={project.name}
             onProjectSelected={onProjectSelected}
           />
         </WorkingProjectProvider>,
@@ -560,6 +644,7 @@ describe('WorkingProjectSelector', () => {
 
       fireEvent.click(screen.getByTestId('working-project-selector'));
       fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+      expect(screen.getByTestId('modal-submit-button')).toBeEnabled();
 
       await act(async () => {
         fireEvent.click(screen.getByTestId('modal-submit-button'));
@@ -1129,6 +1214,114 @@ describe('WorkingProjectSelector', () => {
     expect(screen.queryByTestId(`working-project-option-${project.name}`)).not.toBeInTheDocument();
   });
 
+  it.each(['hover', 'keyboard'])(
+    'should expose a truncated description using %s without another tab stop',
+    async (interaction) => {
+      const description = 'A long project description. '.repeat(30);
+      // JSDOM does not lay out text; simulate content taller than the two-line preview.
+      jest
+        .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+        .mockImplementation(function getMockHeight(this: HTMLElement) {
+          if (this.dataset.testid === `working-project-description-${project.name}`) {
+            return 32;
+          }
+          return this.textContent === description ? 64 : 0;
+        });
+      const user = userEvent.setup();
+      render(
+        <WorkingProjectProvider
+          projects={[project]}
+          activeProject={project}
+          onProjectChange={jest.fn()}
+        >
+          <WorkingProjectSelector
+            getProjectDescription={() => description}
+            emptyListContent="No projects"
+          />
+        </WorkingProjectProvider>,
+      );
+      await user.click(screen.getByTestId('working-project-selector'));
+      const preview = screen.getByTestId(`working-project-description-${project.name}`);
+      expect(preview).toHaveProperty('style.WebkitLineClamp', '2');
+      expect(preview).toHaveStyle({ overflow: 'hidden' });
+      expect(preview).not.toHaveAttribute('tabindex');
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+      const option = screen.getByTestId(`working-project-option-${project.name}`);
+      expect(option).toHaveAttribute('tabindex', '0');
+      expect(option).toHaveAccessibleDescription(description.trim());
+      if (interaction === 'hover') {
+        await user.hover(preview);
+      } else {
+        act(() => option.focus());
+        expect(option).toHaveFocus();
+        expect(option).toHaveAccessibleDescription(description.trim());
+        await user.tab();
+        expect(screen.getByTestId('modal-cancel-button')).toHaveFocus();
+        return;
+      }
+
+      const tooltip = await screen.findByRole('tooltip');
+      const tooltipContent = within(tooltip).getByText(description.trim());
+      expect(tooltipContent).toHaveProperty('style.WebkitLineClamp', '20');
+      expect(tooltipContent).toHaveStyle({ overflow: 'hidden' });
+    },
+  );
+
+  it('should display a short description without a tooltip', async () => {
+    const user = userEvent.setup();
+    render(
+      <WorkingProjectProvider
+        projects={[project]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectSelector
+          getProjectDescription={() => 'Short description'}
+          emptyListContent="No projects"
+        />
+      </WorkingProjectProvider>,
+    );
+    await user.click(screen.getByTestId('working-project-selector'));
+    const preview = screen.getByTestId(`working-project-description-${project.name}`);
+    expect(preview).toHaveTextContent('Short description');
+    expect(preview).not.toHaveAttribute('tabindex');
+    await user.hover(preview);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('should search the full description and allow selecting the matching project', async () => {
+    const onProjectChange = jest.fn();
+    const target = { name: 'another-project' };
+    const description = `${'A long description. '.repeat(30)}unique-search-term`;
+    render(
+      <WorkingProjectProvider
+        projects={[project, target]}
+        activeProject={project}
+        onProjectChange={onProjectChange}
+      >
+        <WorkingProjectSelector
+          getProjectDescription={(name) =>
+            name === target.name ? description : 'Short description'
+          }
+          emptyListContent="No projects"
+        />
+      </WorkingProjectProvider>,
+    );
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Filter projects by name or description' }),
+      { target: { value: 'unique-search-term' } },
+    );
+    expect(screen.queryByTestId(`working-project-option-${project.name}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId(`working-project-description-${target.name}`)).toHaveTextContent(
+      'unique-search-term',
+    );
+    fireEvent.click(screen.getByTestId(`working-project-option-${target.name}`));
+    fireEvent.click(screen.getByTestId('modal-submit-button'));
+    await waitFor(() => expect(onProjectChange).toHaveBeenCalledWith(target));
+  });
+
   it.each([
     ['a route-invalid state', WorkingProjectStatusValue.RouteInvalid],
     ['no selected project', undefined],
@@ -1249,9 +1442,10 @@ describe('WorkingProjectSelector', () => {
 
   it('should retain normal list-backed selection when the xKS opt-in is enabled', async () => {
     const onProjectChange = jest.fn();
+    const otherProject = { name: 'project-y', displayName: 'Project Y' };
     render(
       <WorkingProjectProvider
-        projects={[project]}
+        projects={[project, otherProject]}
         activeProject={project}
         onProjectChange={onProjectChange}
       >
@@ -1262,9 +1456,9 @@ describe('WorkingProjectSelector', () => {
     expect(screen.getByRole('dialog', { name: 'Project selector' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add project' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('working-project-empty-image')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId(`working-project-option-${project.name}`));
+    fireEvent.click(screen.getByTestId(`working-project-option-${otherProject.name}`));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Select' })));
-    expect(onProjectChange).toHaveBeenCalledWith(project);
+    expect(onProjectChange).toHaveBeenCalledWith(otherProject);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByTestId('working-project-updated-notification')).not.toBeInTheDocument();
   });

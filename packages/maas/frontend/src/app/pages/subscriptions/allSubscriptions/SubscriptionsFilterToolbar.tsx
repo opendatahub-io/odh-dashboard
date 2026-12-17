@@ -92,33 +92,36 @@ const SubscriptionsFilterToolbar: React.FC<SubscriptionsFilterToolbarProps> = ({
       testId={`${testIdPrefix}-table-toolbar`}
       filterOptions={subscriptionsFilterOptions}
       filterOptionRenders={{
-        [SubscriptionsFilterOptions.subscription]: ({ onChange, value }) => (
+        [SubscriptionsFilterOptions.subscription]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={subscriptionOptions}
             placeholder="Filter by subscription name"
             testId={`${testIdPrefix}-subscription-filter-toggle`}
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.SUBSCRIPTION)}
           />
         ),
-        [SubscriptionsFilterOptions.group]: ({ onChange, value }) => (
+        [SubscriptionsFilterOptions.group]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={groupOptions}
             placeholder="Filter by group name"
             testId={`${testIdPrefix}-group-filter-toggle`}
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.GROUP)}
           />
         ),
-        [SubscriptionsFilterOptions.model]: ({ onChange, value }) => (
+        [SubscriptionsFilterOptions.model]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={modelOptions}
             placeholder="Filter by model name, ID, or description"
             testId={`${testIdPrefix}-model-filter-toggle`}
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.MODEL)}
           />
         ),

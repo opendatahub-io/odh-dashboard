@@ -133,7 +133,11 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     initialData: initialDataFromYaml,
     yamlSubmitErrors,
     yamlToFormErrors,
-  } = useFormYamlResources(isAutoFallback ? existingDeployment : undefined);
+    hasImmutableIdentityError,
+  } = useFormYamlResources({
+    existingDeployment,
+    defaultNamespace: currentProjectName,
+  });
 
   const handleSwitchToForm = (updateFormWithYaml: boolean) => {
     const formDataFromYaml = initialDataFromYaml?.formData;
@@ -145,7 +149,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
       formDataFromYaml &&
       isYamlDirty(yaml?.yaml ?? '', yamlAtEntry)
     ) {
-      onReinitFromYaml(formDataFromYaml, yamlAsResources.resources.model);
+      onReinitFromYaml(formDataFromYaml, yamlAsResources.model);
     }
     // Ideally set 'LastUpdated' when a field is updated, but that's only possible for extension based fields using the dispatch to set state
     setLastUpdatedSource('form');
@@ -156,7 +160,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     useModelDeploymentSubmit(
       wizardFormData.state,
       wizardFormData.deployMethodActivationInput,
-      lastUpdatedSource === 'form' ? formAsResources : yamlAsResources.resources,
+      lastUpdatedSource === 'form' ? formAsResources : yamlAsResources,
       validation,
       externalData,
       exitWizardOnSubmit,
@@ -214,7 +218,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
               isYamlEmpty={!yaml?.yaml}
               viewMode={viewMode}
               yamlErrors={yamlToFormErrors}
-              canUpdateFormFromYaml={!!initialDataFromYaml?.formData}
+              canUpdateFormFromYaml={!!initialDataFromYaml?.formData && !hasImmutableIdentityError}
               isSwitchToFormLoading={!initialDataFromYaml?.loaded}
               // Fields re-initialize as their data loads (external data, hardware profiles,
               // connections); switching earlier snapshots stale YAML

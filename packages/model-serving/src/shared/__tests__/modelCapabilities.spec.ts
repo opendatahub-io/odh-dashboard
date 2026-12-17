@@ -2,9 +2,6 @@ import {
   parseModelCapabilities,
   MODEL_CAPABILITIES_ANNOTATION,
   getModelCapabilityLabelColor,
-  includesModelCapability,
-  isSameModelCapability,
-  normalizeModelCapability,
   resolveWellKnownModelCapability,
 } from '../modelCapabilities';
 
@@ -40,17 +37,19 @@ describe('parseModelCapabilities', () => {
   it('should parse a valid single-capability annotation', () => {
     expect(
       parseModelCapabilities({
-        [MODEL_CAPABILITIES_ANNOTATION]: JSON.stringify(['Vision']),
+        [MODEL_CAPABILITIES_ANNOTATION]: JSON.stringify(['vision']),
       }),
-    ).toEqual(['Vision']);
+    ).toEqual(['vision']);
   });
 
-  it('should parse a valid multi-capability annotation', () => {
+  it('should parse a valid multi-capability annotation verbatim', () => {
+    const capabilities = ['vision', 'audio-transcription', 'Vision', '  Custom capability  '];
+
     expect(
       parseModelCapabilities({
-        [MODEL_CAPABILITIES_ANNOTATION]: JSON.stringify(['Vision', 'Transcription']),
+        [MODEL_CAPABILITIES_ANNOTATION]: JSON.stringify(capabilities),
       }),
-    ).toEqual(['Vision', 'Transcription']);
+    ).toEqual(capabilities);
   });
 
   it('should return an empty array for an empty JSON array', () => {
@@ -62,54 +61,28 @@ describe('parseModelCapabilities', () => {
 
 describe('modelCapabilities', () => {
   describe('getModelCapabilityLabelColor', () => {
-    it('should return blue for Vision', () => {
-      expect(getModelCapabilityLabelColor('Vision')).toBe('blue');
-    });
-
-    it('should return orange for Transcription', () => {
-      expect(getModelCapabilityLabelColor('Transcription')).toBe('orange');
-    });
-
-    it('should return well-known colors for case-insensitive matches', () => {
+    it('should return well-known colors for canonical capabilities', () => {
       expect(getModelCapabilityLabelColor('vision')).toBe('blue');
-      expect(getModelCapabilityLabelColor('TRANSCRIPTION')).toBe('orange');
+      expect(getModelCapabilityLabelColor('audio-transcription')).toBe('orange');
     });
 
-    it('should return grey for custom capabilities', () => {
+    it('should return grey for legacy and custom capabilities', () => {
+      expect(getModelCapabilityLabelColor('Vision')).toBe('grey');
+      expect(getModelCapabilityLabelColor('Transcription')).toBe('grey');
       expect(getModelCapabilityLabelColor('Custom capability')).toBe('grey');
     });
   });
 
   describe('resolveWellKnownModelCapability', () => {
-    it('should resolve case-insensitive matches to canonical well-known values', () => {
-      expect(resolveWellKnownModelCapability('vision')).toBe('Vision');
-      expect(resolveWellKnownModelCapability('TRANSCRIPTION')).toBe('Transcription');
+    it('should resolve exact canonical capabilities', () => {
+      expect(resolveWellKnownModelCapability('vision')).toBe('vision');
+      expect(resolveWellKnownModelCapability('audio-transcription')).toBe('audio-transcription');
     });
 
-    it('should return undefined for unknown capabilities', () => {
+    it('should return undefined for legacy and custom capabilities', () => {
+      expect(resolveWellKnownModelCapability('Vision')).toBeUndefined();
+      expect(resolveWellKnownModelCapability('Transcription')).toBeUndefined();
       expect(resolveWellKnownModelCapability('MyCustomCap')).toBeUndefined();
-    });
-  });
-
-  describe('normalizeModelCapability', () => {
-    it('should use canonical well-known casing when matched', () => {
-      expect(normalizeModelCapability('vision')).toBe('Vision');
-    });
-
-    it('should preserve custom capability text when not well-known', () => {
-      expect(normalizeModelCapability('MyCustomCap')).toBe('MyCustomCap');
-    });
-  });
-
-  describe('includesModelCapability', () => {
-    it('should detect case-insensitive duplicates', () => {
-      expect(includesModelCapability(['Vision'], 'vision')).toBe(true);
-      expect(includesModelCapability(['custom-cap'], 'Custom-Cap')).toBe(true);
-    });
-
-    it('should not treat different capabilities as duplicates', () => {
-      expect(isSameModelCapability('Vision', 'Transcription')).toBe(false);
-      expect(includesModelCapability(['Vision'], 'Transcription')).toBe(false);
     });
   });
 });

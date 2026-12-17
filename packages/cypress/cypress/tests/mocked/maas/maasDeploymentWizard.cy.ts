@@ -1,3 +1,4 @@
+import YAML from 'js-yaml';
 import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
 import { mockMaaSModelRef } from '@odh-dashboard/internal/__mocks__/mockMaaSModelRefResource';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
@@ -412,6 +413,56 @@ describe('MaaS Deployment Wizard', () => {
     );
     // if the deployment has MaaS unchecked, we don't show the alert again
     modelServingGlobal.findMaaSPublishedPostDeployAlert().should('not.exist');
+  });
+  it('should turn MaaS off from a YAML edit of an existing MaaS deployment', () => {
+    initMaaSDeploymentIntercepts();
+    cy.interceptOdh(
+      'GET /api/config',
+      mockDashboardConfig({
+        disableNIMModelServing: true,
+        disableKServe: false,
+        genAiStudio: true,
+        modelAsService: true,
+        disableLLMd: false,
+        llmGatewayField: true,
+        deploymentWizardYAMLViewer: true,
+        bidirectionalYamlWizardGa: true,
+      }),
+    );
+    cy.interceptK8sList(
+      { model: LLMInferenceServiceModel, ns: 'test-project' },
+      // The connection lets the form read the deployment instead of falling back to YAML
+      mockK8sResourceList([
+        mockLLMInferenceServiceK8sResource({ isMaaS: true, secretName: 'test-s3-secret' }),
+      ]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+
+    // Remove the MaaS gateway in YAML
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+    const editor = modelServingWizardEdit.yaml.findYAMLCodeEditor();
+    editor.shouldContainTextInModel('maas-default-gateway');
+    editor.getValue().then((current) => {
+      const resource = YAML.load(current) as { spec: { router?: Record<string, unknown> } };
+      const router = { ...resource.spec.router, gateway: {} };
+      editor.setValue(YAML.dump({ ...resource, spec: { ...resource.spec, router } }));
+    });
+    editor.shouldContainTextInModel('gateway: {}');
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('Form').click();
+
+    // The form follows the YAML instead of keeping MaaS on from when the edit was opened
+    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+    maasWizardField.findProjectMembersRadio().should('be.checked');
+
+    // Deploying doesn't add the MaaS gateway back
+    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+    modelServingWizardEdit.findSubmitButton().click();
+    cy.wait('@updateLLMInferenceService').then((interception) => {
+      expect(interception.request.body.spec.router.gateway).to.deep.equal({});
+    });
   });
   it('should show an error if the MaaSModelRef dry run fails', () => {
     initMaaSDeploymentIntercepts();

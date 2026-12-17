@@ -218,7 +218,7 @@ export type EvaluationRunsFilterAppliedProperties =
     };
 
 export type BenchmarkDetailsViewedProperties = {
-  source: 'catalogGrid' | 'suiteEditor';
+  source: 'catalogTable' | 'suiteEditor';
 };
 
 export type CollectionCategorySelectedProperties = {

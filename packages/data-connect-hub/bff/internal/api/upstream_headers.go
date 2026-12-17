@@ -16,7 +16,7 @@ func (app *App) dataConnectHubHeaders(ctx context.Context, identity *kubernetes.
 	token := identity.Token
 	if token == "" {
 		if app.kubernetesClientFactory == nil {
-			return nil, fmt.Errorf("Kubernetes client is not configured")
+			return nil, fmt.Errorf("kubernetes client is not configured")
 		}
 		client, err := app.kubernetesClientFactory.GetClient(ctx)
 		if err != nil {
@@ -24,7 +24,7 @@ func (app *App) dataConnectHubHeaders(ctx context.Context, identity *kubernetes.
 		}
 		provider, ok := client.(bearerTokenProvider)
 		if !ok {
-			return nil, fmt.Errorf("Kubernetes client cannot provide an upstream bearer token")
+			return nil, fmt.Errorf("kubernetes client cannot provide an upstream bearer token")
 		}
 		token, err = provider.BearerToken()
 		if err != nil {

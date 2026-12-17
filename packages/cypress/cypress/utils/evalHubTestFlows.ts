@@ -17,7 +17,6 @@ import { maskSensitiveInfo } from './maskSensitiveInfo';
 import { evaluationsPage } from '../pages/evalHub/evaluationsPage';
 import { createEvaluationPage } from '../pages/evalHub/createEvaluationPage';
 import { evaluationResultsPage } from '../pages/evalHub/evaluationResultsPage';
-import { singleBenchmarkWizardPage } from '../pages/evalHub/singleBenchmarkWizardPage';
 import type { EvalHubBenchmarkSuiteTestData } from '../types';
 
 // EvalHub API cleanup helpers
@@ -837,6 +836,7 @@ const advanceCollectionEditorToBenchmarks = (
 
 /** Saves collection changes without starting an evaluation run. */
 const saveCollectionWithoutRun = (): void => {
+  createEvaluationPage.findCopySuiteNextReviewButton().should('be.enabled').click();
   createEvaluationPage.findCopySuiteSaveOnlyButton().should('be.enabled').click();
 };
 
@@ -846,10 +846,8 @@ const verifySavedCollectionsVisible = (
   collectionNames: string[],
   navigationTimeout: Partial<Cypress.Timeoutable>,
 ): void => {
-  cy.location('pathname', navigationTimeout).should(
-    'eq',
-    `/evaluation/${evaluationTenantProject}/collections`,
-  );
+  cy.location('pathname', navigationTimeout).should('eq', `/evaluation/${evaluationTenantProject}`);
+  cy.url(navigationTimeout).should('include', 'tab=evaluate');
   navigateToEvaluationsPage(evaluationTenantProject);
   collectionNames.forEach((collectionName) => {
     evaluationsPage
@@ -913,16 +911,18 @@ export const customizeCuratedCollection = (
     .its('length')
     .then((benchmarkCount) => {
       Array.from({ length: benchmarkCount }, (_value, index) => index).forEach((index) => {
-        createEvaluationPage.findBenchmarkJumpLink(index).should('be.visible').click();
         setBenchmarkNumExamples(index, 5, `Set benchmark ${index + 1} to five examples`);
 
         cy.step(`Use Chat Completions for benchmark ${index + 1}`);
-        const advancedParametersToggle = createEvaluationPage.findBenchmarkAdvancedToggle(index);
-        advancedParametersToggle.should('be.visible').then(($toggle) => {
-          if ($toggle.attr('aria-expanded') !== 'true') {
-            cy.wrap($toggle).click();
-          }
-        });
+        createEvaluationPage
+          .findBenchmarkAdvancedToggle(index)
+          .scrollIntoView()
+          .should('be.visible')
+          .then(($toggle) => {
+            if ($toggle.attr('aria-expanded') !== 'true') {
+              cy.wrap($toggle).click();
+            }
+          });
         createEvaluationPage
           .findBenchmarkAdditionalParameters(index)
           .scrollIntoView()
@@ -1170,38 +1170,34 @@ export const submitSingleBenchmarkEvaluation = (opts: SingleBenchmarkEvaluationO
     additionalBenchmarkParams,
   } = opts;
 
-  cy.step('Open individual benchmark selection from the Evaluate tab');
+  cy.step('Open the individual benchmarks catalog from the Evaluations page');
   const navigationTimeout = { timeout: 120000 };
-  evaluationsPage
-    .findBrowseAllBenchmarksExplore(navigationTimeout)
-    .should('be.visible')
-    .and('have.attr', 'href');
-  // Re-query immediately before clicking because the Evaluate tab can re-render while its
-  // curated collection data finishes loading, detaching the original button subject.
-  evaluationsPage.findBrowseAllBenchmarksExplore(navigationTimeout).click();
-  cy.location('pathname', navigationTimeout).should('match', /\/create\/single-benchmark$/);
-  singleBenchmarkWizardPage.findBreadcrumb(navigationTimeout).should('contain.text', 'Benchmarks');
-  singleBenchmarkWizardPage.findBenchmarksGallery(navigationTimeout).should('be.visible');
+  evaluationsPage.findIndividualBenchmarksTab(navigationTimeout).should('be.visible').click();
+  evaluationsPage.findIndividualBenchmarksTabContent(navigationTimeout).should('be.visible');
+  cy.url(navigationTimeout).should('include', 'tab=individual-benchmarks');
 
-  cy.step(`Select benchmark from the grid: ${benchmarkCardTitle}`);
-  singleBenchmarkWizardPage
-    .findBenchmarkSearch(navigationTimeout)
+  cy.step(`Select benchmark: ${benchmarkCardTitle}`);
+  // Filter first: the catalog paginates at 24 per page, so the target card is not
+  // guaranteed to be on the first page without searching.
+  evaluationsPage
+    .findBenchmarkCatalogSearch(navigationTimeout)
     .should('be.visible')
     .clear()
     .type(benchmarkId);
-  singleBenchmarkWizardPage
-    .findBenchmarkCard({ benchmarkId, providerId: benchmarkProviderId }, navigationTimeout)
+  evaluationsPage
+    .findIndividualBenchmarkCardTitleRegion(benchmarkProviderId, benchmarkId, navigationTimeout)
     .scrollIntoView()
     .should('be.visible')
-    .and('contain.text', benchmarkCardTitle);
-  singleBenchmarkWizardPage
-    .findSelectBenchmarkButton({ benchmarkId, providerId: benchmarkProviderId }, navigationTimeout)
-    .should('be.enabled')
     .click();
-  createEvaluationPage.findStartEvaluationForm(navigationTimeout).should('be.visible');
-  createEvaluationPage
-    .findStartEvaluationRunBreadcrumb()
-    .should('contain.text', benchmarkCardTitle);
+  evaluationsPage.findBenchmarkDrawerPanel(navigationTimeout).should('be.visible');
+  evaluationsPage.findBenchmarkDrawerPrimaryAction(navigationTimeout).click();
+  cy.url(navigationTimeout).should('include', '/create/start');
+  cy.url(navigationTimeout).should('include', 'type=benchmark');
+  cy.url(navigationTimeout).should('include', `providerId=${benchmarkProviderId}`);
+  // The app serializes this query param with URLSearchParams, which percent-encodes
+  // benchmark IDs containing slashes (e.g. "provider/name" → "provider%2Fname").
+  cy.url(navigationTimeout).should('include', new URLSearchParams({ benchmarkId }).toString());
+  createEvaluationPage.findStartEvaluationForm({ timeout: 120000 }).should('exist');
 
   cy.step('Enter evaluation name');
   createEvaluationPage
@@ -1276,11 +1272,7 @@ export const createBenchmarkSuite = (opts: BenchmarkSuiteCreationOptions): void 
 
   cy.step(`Create benchmark collection: ${suiteName}`);
   const navigationTimeout = { timeout: 120000 };
-  evaluationsPage
-    .findCreateSuiteButton(navigationTimeout)
-    .should('be.visible')
-    .and('have.attr', 'href');
-  // Re-query before clicking because the gallery can replace the card while its data finishes loading.
+  evaluationsPage.findCreateSuiteButton(navigationTimeout).should('be.visible');
   evaluationsPage.findCreateSuiteButton(navigationTimeout).click();
   cy.location('pathname', navigationTimeout).should('match', /\/create\/collections\/new$/);
 
@@ -1325,6 +1317,8 @@ export const createBenchmarkSuite = (opts: BenchmarkSuiteCreationOptions): void 
     }
   });
 
+  createEvaluationPage.findCopySuiteNextReviewButton().should('be.enabled').click();
+
   if (runAfterSave) {
     cy.step('Save the collection and open the evaluation run form');
     createEvaluationPage.findCreateSuiteSaveAndRunButton().should('be.enabled').click();
@@ -1336,7 +1330,8 @@ export const createBenchmarkSuite = (opts: BenchmarkSuiteCreationOptions): void 
 
   cy.step('Add the collection to my collections');
   createEvaluationPage.findCopySuiteSaveOnlyButton().should('be.enabled').click();
-  cy.location('pathname', { timeout: 120000 }).should('match', /\/evaluation\/[^/]+\/collections$/);
+  cy.location('pathname', { timeout: 120000 }).should('match', /\/evaluation\/[^/]+$/);
+  cy.url({ timeout: 120000 }).should('include', 'tab=evaluate');
 };
 
 type CollectionRunConfigurationOptions = Omit<BenchmarkSuiteEvaluationOptions, 'suiteName'> & {
@@ -1532,39 +1527,40 @@ export const verifyEvaluationCompletedAndViewResults = (
   evaluationsPage.findStatusModalViewResultsButton(statusTimeout).should('be.visible');
   evaluationsPage.findStatusModalViewResultsButton(statusTimeout).click();
 
-  cy.step('Verify evaluation results page renders with score and metadata');
+  cy.step('Verify evaluation results page renders with the expected summary and metadata');
   evaluationResultsPage.findResultsContent().should('be.visible');
-  evaluationResultsPage.findScoreValue().should('be.visible');
   evaluationResultsPage.findMetadata().should('be.visible');
-  evaluationResultsPage.findBenchmarkDetailsInfo().should('be.visible');
 
   if (expectedBenchmarkIds.length > 0) {
+    evaluationResultsPage.findCollectionResultSummary().should('be.visible');
+    evaluationResultsPage.findCollectionThresholdCount().should('be.visible');
+    evaluationResultsPage.findCollectionBenchmarkSummary().should('be.visible');
+
     cy.step(`Verify all ${expectedBenchmarkIds.length} benchmark results are displayed`);
-    if (expectedBenchmarkIds.length === 1) {
-      evaluationResultsPage
-        .findBenchmarkProviderLabel()
-        .should('contain.text', expectedBenchmarkIds[0]);
-    } else {
-      evaluationResultsPage.findBenchmarksGrid().should('be.visible');
-      evaluationResultsPage.findBenchmarkResultCards().then(($cards) => {
-        if ($cards.length < expectedBenchmarkIds.length) {
-          evaluationResultsPage.findViewMoreButton().should('be.visible').click();
-        }
-      });
-      evaluationResultsPage
-        .findBenchmarkResultCards()
-        .should('have.length', expectedBenchmarkIds.length);
-      const expectedOccurrences = new Map<string, number>();
-      expectedBenchmarkIds.forEach((benchmarkId) => {
-        expectedOccurrences.set(benchmarkId, (expectedOccurrences.get(benchmarkId) ?? 0) + 1);
-      });
-      expectedOccurrences.forEach((expectedCount, benchmarkId) => {
+    evaluationResultsPage.findBenchmarksGrid().should('be.visible');
+    const observedBenchmarkIds: string[] = [];
+    evaluationResultsPage.findCollectionCategoryTabs().then(($tabs) => {
+      for (let index = 0; index < $tabs.length; index += 1) {
+        evaluationResultsPage.findCollectionCategoryTabs().eq(index).click();
         evaluationResultsPage
-          .findBenchmarkResultCardById(benchmarkId)
-          .should('have.length', expectedCount)
-          .and('be.visible');
+          .findVisibleBenchmarkResultCards()
+          .should('have.length.greaterThan', 0)
+          .then(($cards) => {
+            $cards.each((_, card) => {
+              const testId = card.getAttribute('data-testid') ?? '';
+              const match = /^benchmark-result-card-(.+)-\d+$/.exec(testId);
+              expect(match, `benchmark card test ID ${testId}`).not.to.equal(null);
+              observedBenchmarkIds.push(match?.[1] ?? '');
+            });
+          });
+      }
+      cy.then(() => {
+        expect(observedBenchmarkIds.toSorted()).to.deep.equal(expectedBenchmarkIds.toSorted());
       });
-    }
+    });
+  } else {
+    evaluationResultsPage.findSingleBenchmarkResultSummary().should('be.visible');
+    evaluationResultsPage.findScoreValue().should('be.visible');
   }
 
   cy.step('Verify About this result popover opens');

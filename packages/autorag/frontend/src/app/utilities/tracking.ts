@@ -145,8 +145,8 @@ export type ModelsSelectedProperties = {
 };
 
 /**
- * Fires when the user completes (or abandons) the "Model configuration" milestone — the
- * foundation/embedding model selection modal reached from "Models to test" in the configure
+ * Fires when the user completes (or abandons) the "Candidate models" milestone — the
+ * generation/embedding model selection tear sheet reached from "Candidate models" in the configure
  * step. `outcome: submit` fires when Save is clicked (the modal is only dirty-enabled, so a
  * submit always reflects a change to the selection); `outcome: cancel` fires when Cancel is
  * clicked or the modal is dismissed (X/Escape/backdrop), in which case the in-progress selection

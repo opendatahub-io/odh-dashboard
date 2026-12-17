@@ -56,9 +56,11 @@ ignores that directive there — so framing protection in those deployments stil
 
 ## Nonce
 
-The SPA shell carries one inline `<script>` — the PatternFly theme bootstrap that must run
-before the bundle so tokens are correct on first paint. It is admitted by a per-request nonce
-rather than by `'unsafe-inline'`, a hash, or an external file:
+The SPA shell carries one inline `<script>` — PatternFly theme bootstrap (so tokens are
+correct on first paint) and Zod 4 `jitless` via `globalThis.__zod_globalConfig` (so federated
+remotes do not probe `new Function` under a production `script-src` without `'unsafe-eval'`).
+Both must run before app bundles load. The script is admitted by a per-request nonce rather
+than by `'unsafe-inline'`, a hash, or an external file:
 
 1. The server mints a nonce (`crypto.randomBytes(16).toString('base64url')` in Node, the same
    via `crypto/rand` in core-bff) for one document response.
@@ -74,9 +76,9 @@ compiler's output filesystem; core-bff reads `index.html` instead of handing it 
 successful compile) it sends no policy at all — a document without a policy is safe, a
 document whose nonce does not match its header is not.
 
-The nonce is never reused: `theme-bootstrap`-style inline scripts are the only permitted inline
-script, and adding another one means adding a `nonce` attribute to it, not widening
-`script-src`. `script-src` is the only directive the nonce widens.
+The nonce is never reused: this shell inline script is the only permitted inline script, and
+adding another one means adding a `nonce` attribute to it, not widening `script-src`.
+`script-src` is the only directive the nonce widens.
 
 No directive allows plain `http:`, and there is no `report-uri` or `report-to` (see
 [Violation reporting](#violation-reporting)).
@@ -110,16 +112,18 @@ start if the shared policy drops a directive the delta widens:
 There is no server-side collector: the gateway authenticates every request, so an
 unauthenticated `report-uri`/`report-to` endpoint would answer `401`. Violations are captured
 in the browser by the reporter in `frontend/src/concepts/csp`: every violation is logged with
-`console.warn`; each unique violation (disposition, effective directive, blocked host) is
-forwarded through the host tracking adapter as a `CSP Violation` event, so it carries the same
-cluster and version metadata as the rest of the dashboard telemetry. Capture starts at module
-load of the dashboard entry (`bufferCspViolationsUntilReporter`) and is replayed when the
-reporter installs on the first render, so violations raised while the document loads, and while
-SDK initialization withholds the tree, are recorded. Violations raised before the SDK is
-initialized are held and passed to the tracking adapter when the SDK signals readiness
-(`subscribeToSegmentReady`, notified by `initSegment`), even if the violation never recurs.
-Outside development, the 24-hour throttle for each unique violation in a browser starts when
-Segment's `track()` call returns without throwing. Asynchronous delivery is best effort, and a
-later failure leaves the throttle in place. URLs are stripped of credentials, query strings and
-fragments. The reporter uses `invalid` for an unparseable URL. In development, the reporter
-logs violations with `console.warn` and skips telemetry.
+`console.warn`; each unique violation (disposition, effective directive, blocked origin —
+scheme + host) is forwarded through the host tracking adapter as a `CSP Violation` event, so
+it carries the same cluster and version metadata as the rest of the dashboard telemetry. The
+event includes a sanitized `blockedURI` (scheme + host + path) for the first failing path on
+that origin; later paths are throttled. Capture starts at module load of the dashboard entry
+(`bufferCspViolationsUntilReporter`) and is replayed when the reporter installs on the first
+render, so violations raised while the document loads, and while SDK initialization withholds
+the tree, are recorded. Violations raised before the SDK is initialized are held and passed to
+the tracking adapter when the SDK signals readiness (`subscribeToSegmentReady`, notified by
+`initSegment`), even if the violation never recurs. Outside development, the 24-hour throttle
+for each unique violation in a browser starts when Segment's `track()` call returns without
+throwing. Asynchronous delivery is best effort, and a later failure leaves the throttle in
+place. URLs are stripped of credentials, query strings and fragments. The reporter uses
+`invalid` for an unparseable URL. Puppeteer `pptr` sourceFiles are not forwarded to Segment.
+In development, the reporter logs violations with `console.warn` and skips telemetry.

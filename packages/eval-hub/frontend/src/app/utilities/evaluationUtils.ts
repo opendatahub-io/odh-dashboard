@@ -3,6 +3,7 @@ import {
   EvaluationJob,
   EvaluationJobState,
   HardwareProfileInfo,
+  Provider,
 } from '~/app/types';
 import { CollectionNameMap } from '~/app/hooks/useCollectionNameMap';
 
@@ -103,35 +104,132 @@ export const getLatestEvaluationJob = (
 export const isEvaluationJobQueued = (job: EvaluationJob): boolean =>
   job.status.state === 'pending' && Boolean(getEvaluationQueue(job));
 
+type JobBenchmark = NonNullable<EvaluationJob['benchmarks']>[number];
+type JobBenchmarkResult = NonNullable<EvaluationJob['results']['benchmarks']>[number];
+
+/** Assign result entries to configured occurrences without treating a sparse result list as a config list. */
+const resolveBenchmarkResultIndices = (
+  job: EvaluationJob,
+  benchmarks: JobBenchmark[],
+): (number | undefined)[] => {
+  const results = job.results.benchmarks ?? [];
+  const assigned: (number | undefined)[] = benchmarks.map(() => undefined);
+  const usedResults = new Set<number>();
+
+  // An explicit index identifies the occurrence even when results arrive out of order.
+  results.forEach((result, resultIndex) => {
+    if (result.benchmark_index == null) {
+      return;
+    }
+    const occurrence = benchmarks.findIndex(
+      (benchmark, index) =>
+        benchmark.id === result.id &&
+        (benchmark.benchmark_index ?? index) === result.benchmark_index &&
+        assigned[index] === undefined,
+    );
+    if (occurrence >= 0) {
+      assigned[occurrence] = resultIndex;
+      usedResults.add(resultIndex);
+    }
+  });
+
+  results.forEach((result, resultIndex) => {
+    if (result.benchmark_index != null || usedResults.has(resultIndex)) {
+      return;
+    }
+    const availableOccurrences = benchmarks.filter(
+      (benchmark, index) => benchmark.id === result.id && assigned[index] === undefined,
+    ).length;
+    const remainingResults = results
+      .slice(resultIndex)
+      .filter((item) => item.id === result.id && item.benchmark_index == null).length;
+    const isSparse = remainingResults < availableOccurrences;
+    let bestOccurrence = -1;
+    let bestRank = -Infinity;
+    benchmarks.forEach((benchmark, index) => {
+      if (benchmark.id !== result.id || assigned[index] !== undefined) {
+        return;
+      }
+      const benchmarkIndex = benchmark.benchmark_index ?? index;
+      const status = job.status.benchmarks?.find(
+        (item, statusIndex) =>
+          item.id === benchmark.id && (item.benchmark_index ?? statusIndex) === benchmarkIndex,
+      );
+      const rank =
+        (result.provider_id && benchmark.provider_id === result.provider_id ? 4 : 0) +
+        (isSparse
+          ? status?.status === 'failed'
+            ? -2
+            : status?.status === 'completed'
+              ? 2
+              : 0
+          : 0);
+      if (rank > bestRank) {
+        bestOccurrence = index;
+        bestRank = rank;
+      }
+    });
+    if (bestOccurrence >= 0) {
+      assigned[bestOccurrence] = resultIndex;
+      usedResults.add(resultIndex);
+    }
+  });
+
+  return assigned;
+};
+
 export const getJobBenchmarks = (job: EvaluationJob): NonNullable<EvaluationJob['benchmarks']> => {
   if (job.benchmarks?.length) {
     return job.benchmarks;
   }
   if (job.collection?.benchmarks?.length) {
     const collBenchmarks = job.collection.benchmarks;
-    const resultsBenchmarks = job.results.benchmarks;
-    if (resultsBenchmarks?.length) {
-      /* eslint-disable camelcase */
-      return resultsBenchmarks.map((rb, rbIdx) => {
-        const config = collBenchmarks.find(
-          (cb, cbIdx) =>
-            cb.id === rb.id && (cb.benchmark_index ?? cbIdx) === (rb.benchmark_index ?? rbIdx),
-        );
-        return {
-          id: rb.id,
-          provider_id: rb.provider_id,
-          benchmark_index: rb.benchmark_index,
-          primary_score: config?.primary_score,
-          pass_criteria: config?.pass_criteria,
-        };
-      });
-      /* eslint-enable camelcase */
-    }
+    const resultIndices = resolveBenchmarkResultIndices(job, collBenchmarks);
     /* eslint-disable camelcase */
     return collBenchmarks.map((b, i) => ({
       ...b,
+      provider_id: job.results.benchmarks?.[resultIndices[i] ?? -1]?.provider_id ?? b.provider_id,
       benchmark_index: b.benchmark_index ?? i,
     }));
+    /* eslint-enable camelcase */
+  }
+  if (job.status.benchmarks?.length) {
+    const statusBenchmarks = job.status.benchmarks.map((status, index) => ({
+      ...status,
+      // eslint-disable-next-line camelcase
+      benchmark_index: status.benchmark_index ?? index,
+    }));
+    /* eslint-disable camelcase */
+    const resultIndices = resolveBenchmarkResultIndices(job, statusBenchmarks);
+    const assignedResults = new Set(resultIndices.filter((index) => index !== undefined));
+    const usedBenchmarkIndices = new Set(statusBenchmarks.map((status) => status.benchmark_index));
+    const fromStatus = statusBenchmarks.map((status, index) => {
+      const result = job.results.benchmarks?.[resultIndices[index] ?? -1];
+      return {
+        id: status.id,
+        provider_id: status.provider_id ?? result?.provider_id,
+        benchmark_index: status.benchmark_index,
+      };
+    });
+    const fromResults =
+      job.results.benchmarks?.flatMap((result, resultIndex) => {
+        if (assignedResults.has(resultIndex)) {
+          return [];
+        }
+        let benchmarkIndex = result.benchmark_index ?? resultIndex;
+        if (result.benchmark_index == null) {
+          while (usedBenchmarkIndices.has(benchmarkIndex)) {
+            benchmarkIndex += 1;
+          }
+        }
+        usedBenchmarkIndices.add(benchmarkIndex);
+        return [
+          { id: result.id, provider_id: result.provider_id, benchmark_index: benchmarkIndex },
+        ];
+      }) ?? [];
+    return [...fromStatus, ...fromResults].toSorted(
+      (a, b) => a.benchmark_index - b.benchmark_index,
+    );
     /* eslint-enable camelcase */
   }
   if (job.results.benchmarks?.length) {
@@ -144,6 +242,27 @@ export const getJobBenchmarks = (job: EvaluationJob): NonNullable<EvaluationJob[
     /* eslint-enable camelcase */
   }
   return [];
+};
+
+/** The result assigned to a configured occurrence, including results without benchmark_index. */
+export const getBenchmarkResult = (
+  job: EvaluationJob,
+  benchmarkId: string,
+  benchmarkIndex?: number,
+): JobBenchmarkResult | undefined => {
+  if (benchmarkIndex === undefined) {
+    return job.results.benchmarks?.find((result) => result.id === benchmarkId);
+  }
+  const benchmarks = getJobBenchmarks(job);
+  const occurrence = benchmarks.findIndex(
+    (benchmark, index) =>
+      benchmark.id === benchmarkId && (benchmark.benchmark_index ?? index) === benchmarkIndex,
+  );
+  if (occurrence >= 0) {
+    const resultIndex = resolveBenchmarkResultIndices(job, benchmarks)[occurrence];
+    return resultIndex === undefined ? undefined : job.results.benchmarks?.[resultIndex];
+  }
+  return undefined;
 };
 
 export const getBenchmarkName = (
@@ -233,16 +352,16 @@ const WHOLE_NUMBER_THRESHOLD_METRICS: ReadonlySet<string> = new Set([
 ]);
 /* eslint-enable camelcase */
 
-export const getMetricUnit = (metric?: string): string | undefined =>
+export const getMetricUnit = (metric?: string | null): string | undefined =>
   metric ? METRIC_UNITS[metric] : undefined;
 
-// An omitted metric is reserved for normalized collection-level aggregate scores. Named metrics
-// must be explicitly listed above; unknown metrics are displayed as flat values for safety.
-export const isPercentageMetric = (metric?: string): boolean =>
-  metric === undefined || PERCENTAGE_METRICS.has(metric);
+// An omitted metric represents a normalized aggregate; null represents an aggregate without
+// a shared metric unit. Named metrics must be explicitly listed to be shown as percentages.
+export const isPercentageMetric = (metric?: string | null): boolean =>
+  metric === undefined || (metric !== null && PERCENTAGE_METRICS.has(metric));
 
-export const isWholeNumberThresholdMetric = (metric?: string): boolean =>
-  metric !== undefined && WHOLE_NUMBER_THRESHOLD_METRICS.has(metric);
+export const isWholeNumberThresholdMetric = (metric?: string | null): boolean =>
+  metric != null && WHOLE_NUMBER_THRESHOLD_METRICS.has(metric);
 
 const formatMetricNumber = (value: number): string =>
   Number.isFinite(value) ? Number(value.toFixed(2)).toString() : '-';
@@ -275,6 +394,17 @@ const getBenchmarkConfig = (
       b.id === benchmarkId &&
       (benchmarkIndex === undefined || (b.benchmark_index ?? idx) === benchmarkIndex),
   );
+
+const getBenchmarkConfigForResult = (
+  job: EvaluationJob,
+  resultIndex: number,
+): JobBenchmark | undefined => {
+  const benchmarks = getJobBenchmarks(job);
+  const occurrence = resolveBenchmarkResultIndices(job, benchmarks).findIndex(
+    (index) => index === resultIndex,
+  );
+  return benchmarks[occurrence];
+};
 
 /**
  * Extract a display score from a benchmark result, formatted according to its primary metric.
@@ -322,15 +452,68 @@ export const formatBenchmarkScore = (
   return null;
 };
 
+// A collection aggregate has a benchmark unit only when every scored benchmark uses the
+// same higher-is-better metric. EvalHub inverts lower-is-better scores before averaging.
+const getSuiteAggregateMetric = (job: EvaluationJob): string | null | undefined => {
+  const benchmarks = job.benchmarks?.length ? job.benchmarks : job.collection?.benchmarks;
+  // EvalHub may select a status-event or provider metric when the configured metric
+  // is absent from the emitted results. Prefer the metric and direction it actually used.
+  const resultScores = (job.results.benchmarks ?? []).flatMap((result, index) => {
+    const { test } = result;
+    if (test?.primary_score == null || !Number.isFinite(test.primary_score)) {
+      return [];
+    }
+    const configured = getBenchmarkConfigForResult(job, index)?.primary_score;
+    return [
+      {
+        metric: test.primary_score_metric ?? configured?.metric,
+        lowerIsBetter: test.lower_is_better ?? configured?.lower_is_better,
+      },
+    ];
+  });
+  const scores = resultScores.length
+    ? resultScores
+    : (benchmarks?.map((benchmark) => ({
+        metric: benchmark.primary_score?.metric,
+        lowerIsBetter: benchmark.primary_score?.lower_is_better,
+      })) ?? []);
+
+  // EvalHub transforms lower-is-better values to 1 - primary_score before averaging.
+  if (scores.some((primaryScore) => primaryScore.lowerIsBetter === true)) {
+    return null;
+  }
+  if (
+    scores.length &&
+    scores.every((primaryScore) => primaryScore.metric && isPercentageMetric(primaryScore.metric))
+  ) {
+    return scores[0]?.metric;
+  }
+  if (
+    scores.every((primaryScore) => !primaryScore.metric || isPercentageMetric(primaryScore.metric))
+  ) {
+    return undefined;
+  }
+
+  const firstScore = scores[0];
+  if (
+    !isPercentageMetric(firstScore.metric) &&
+    scores.every(
+      (primaryScore) =>
+        primaryScore.metric === firstScore.metric && primaryScore.lowerIsBetter === false,
+    )
+  ) {
+    return firstScore.metric;
+  }
+  return null;
+};
+
 export const getResultScore = (job: EvaluationJob, includeMetricUnit = true): string => {
   const jobBenchmarks = getJobBenchmarks(job);
   const isBenchmarkSuite = Boolean(job.collection) || jobBenchmarks.length > 1;
   const resultBenchmark = job.results.benchmarks?.[0];
-  const resolvedIndex = resultBenchmark?.benchmark_index ?? 0;
-  const configBenchmark = resultBenchmark
-    ? getBenchmarkConfig(job, resultBenchmark.id, resolvedIndex)
-    : jobBenchmarks[0];
-  const primaryMetric = configBenchmark?.primary_score?.metric;
+  const configBenchmark = resultBenchmark ? getBenchmarkConfigForResult(job, 0) : jobBenchmarks[0];
+  const primaryMetric =
+    resultBenchmark?.test?.primary_score_metric ?? configBenchmark?.primary_score?.metric;
   const score = job.results.test?.score;
 
   if (!isBenchmarkSuite && resultBenchmark) {
@@ -341,9 +524,17 @@ export const getResultScore = (job: EvaluationJob, includeMetricUnit = true): st
   }
 
   if (score != null && Number.isFinite(score)) {
-    return isBenchmarkSuite
-      ? formatAsPercentage(score)
-      : formatMetricValue(score, primaryMetric, includeMetricUnit);
+    if (!isBenchmarkSuite) {
+      return formatMetricValue(score, primaryMetric, includeMetricUnit);
+    }
+    const aggregateMetric = getSuiteAggregateMetric(job);
+    if (aggregateMetric === null) {
+      return '-';
+    }
+    if (aggregateMetric) {
+      return formatMetricValue(score, aggregateMetric, includeMetricUnit);
+    }
+    return score >= 0 && score <= 1 ? formatAsPercentage(score) : '-';
   }
   if (job.collection) {
     return '-';
@@ -354,21 +545,149 @@ export const getResultScore = (job: EvaluationJob, includeMetricUnit = true): st
   return '-';
 };
 
+/** Summary shown in the Runs table; raw metric values remain available on the results page. */
+export const getRunTableResult = (job: EvaluationJob): string => {
+  if (
+    job.status.state === 'pending' ||
+    job.status.state === 'running' ||
+    job.status.state === 'stopping'
+  ) {
+    return '-';
+  }
+
+  const results = job.results.benchmarks ?? [];
+  const hasEvaluatedBenchmark =
+    results.some(
+      (benchmark) =>
+        benchmark.test?.pass != null ||
+        benchmark.test?.primary_score != null ||
+        (benchmark.metrics &&
+          Object.values(benchmark.metrics).some(
+            (value) => typeof value === 'number' && Number.isFinite(value),
+          )),
+    ) || (job.status.benchmarks ?? []).some((benchmark) => benchmark.status === 'completed');
+  const score = getResultScore(job);
+  // A failed run may have started a runner without evaluating a benchmark. Its job-level
+  // score alone must not make that attempt look like it produced a result.
+  const hasCompletedJobResult =
+    job.status.state === 'completed' && (score !== '-' || job.results.test?.pass != null);
+  if (!hasEvaluatedBenchmark && !hasCompletedJobResult) {
+    return '-';
+  }
+  if (score.endsWith('%')) {
+    return score;
+  }
+
+  // Status and result arrays can cover different benchmarks when a suite fails.
+  const total = Math.max(
+    getJobBenchmarks(job).length,
+    job.benchmarks?.length ?? 0,
+    job.collection?.benchmarks?.length ?? 0,
+    job.status.benchmarks?.length ?? 0,
+    results.length,
+  );
+  if (!total) {
+    return '-';
+  }
+
+  const hasBenchmarkPassOutcome = results.some((benchmark) => benchmark.test?.pass != null);
+  if (total > 1 && !hasBenchmarkPassOutcome && job.results.test?.pass === true) {
+    return '-';
+  }
+
+  // Failed result entries may omit test.pass; only an explicit true counts as passing.
+  const passed = results.filter((benchmark) => benchmark.test?.pass === true).length;
+  const singleBenchmarkPass =
+    total === 1 && !hasBenchmarkPassOutcome && job.results.test?.pass === true ? 1 : 0;
+  return `${passed + singleBenchmarkPass}/${total} thresholds met`;
+};
+
+/** The collection summary counts individual benchmark thresholds, never the aggregate job test. */
+export const getBenchmarkThresholdCounts = (
+  job: EvaluationJob,
+): { passed: number; evaluated: number; total: number } => {
+  const results = job.results.benchmarks ?? [];
+  return {
+    passed: results.filter((benchmark) => benchmark.test?.pass === true).length,
+    evaluated: results.filter((benchmark) => benchmark.test?.pass != null).length,
+    total: Math.max(
+      getJobBenchmarks(job).length,
+      job.benchmarks?.length ?? 0,
+      job.collection?.benchmarks?.length ?? 0,
+      job.status.benchmarks?.length ?? 0,
+      results.length,
+    ),
+  };
+};
+
+type BenchmarkResultData = {
+  result?: NonNullable<EvaluationJob['results']['benchmarks']>[number];
+  benchmarkConfig?: NonNullable<EvaluationJob['benchmarks']>[number];
+  providerBenchmark?: NonNullable<Provider['benchmarks']>[number];
+  primaryMetric?: string;
+  threshold?: number;
+  passStatus?: boolean;
+  benchmarkFailed: boolean;
+  failReason?: string;
+  benchmarkName: string;
+};
+
+/** Resolve the result, configuration, and catalog metadata for one benchmark occurrence. */
+export const getBenchmarkResultData = (
+  job: EvaluationJob,
+  benchmarkId: string,
+  benchmarkIndex: number,
+  provider?: Provider,
+): BenchmarkResultData => {
+  const result = getBenchmarkResult(job, benchmarkId, benchmarkIndex);
+  const benchmarkConfig = getBenchmarkConfig(job, benchmarkId, benchmarkIndex);
+  const providerBenchmark = provider?.benchmarks?.find((benchmark) => benchmark.id === benchmarkId);
+  const primaryMetric =
+    result?.test?.primary_score_metric ??
+    benchmarkConfig?.primary_score?.metric ??
+    providerBenchmark?.primary_score?.metric ??
+    Object.keys(result?.metrics ?? {})
+      .toSorted()
+      .at(0);
+  const configuredThreshold =
+    result?.test?.threshold ??
+    benchmarkConfig?.pass_criteria?.threshold ??
+    (!job.collection ? job.pass_criteria?.threshold : undefined) ??
+    providerBenchmark?.pass_criteria?.threshold;
+  const threshold =
+    typeof configuredThreshold === 'number' && Number.isFinite(configuredThreshold)
+      ? configuredThreshold
+      : undefined;
+  const passStatus = result?.test?.pass;
+  const benchmarkFailed = passStatus == null && isBenchmarkFailed(job, benchmarkId, benchmarkIndex);
+
+  return {
+    result,
+    benchmarkConfig,
+    providerBenchmark,
+    primaryMetric,
+    threshold,
+    passStatus,
+    benchmarkFailed,
+    failReason: benchmarkFailed
+      ? getBenchmarkErrorMessage(job, benchmarkId, benchmarkIndex)
+      : undefined,
+    benchmarkName: providerBenchmark?.name.trim() || getBenchmarkDisplayName(benchmarkId),
+  };
+};
+
 export const getBenchmarkResultScore = (
   job: EvaluationJob,
   benchmarkId: string,
   benchmarkIndex?: number,
 ): string => {
-  const benchmark = job.results.benchmarks?.find(
-    (b, idx) =>
-      b.id === benchmarkId &&
-      (benchmarkIndex === undefined || (b.benchmark_index ?? idx) === benchmarkIndex),
-  );
+  const benchmark = getBenchmarkResult(job, benchmarkId, benchmarkIndex);
   if (!benchmark) {
     return '-';
   }
   const configBenchmark = getBenchmarkConfig(job, benchmarkId, benchmarkIndex);
-  return formatBenchmarkScore(benchmark, configBenchmark?.primary_score?.metric) ?? '-';
+  const metric = benchmark.test?.primary_score_metric ?? configBenchmark?.primary_score?.metric;
+  return formatBenchmarkScore(benchmark, metric) ?? '-';
 };
 
 export const getResultPass = (job: EvaluationJob): boolean | null => {
@@ -533,14 +852,14 @@ export const getBenchmarkErrorMessage = (
   findBenchmarkStatusEntry(job, benchmarkId, benchmarkIndex)?.error_message?.message;
 /* eslint-enable camelcase */
 
-export const getThresholdInputValue = (threshold: number, metric?: string): number =>
+export const getThresholdInputValue = (threshold: number, metric?: string | null): number =>
   isPercentageMetric(metric)
     ? normalizeThreshold(threshold)
     : isWholeNumberThresholdMetric(metric)
       ? Math.round(threshold)
       : threshold;
 
-export const getThresholdRequestValue = (threshold: number, metric?: string): number =>
+export const getThresholdRequestValue = (threshold: number, metric?: string | null): number =>
   isPercentageMetric(metric)
     ? threshold / 100
     : isWholeNumberThresholdMetric(metric)

@@ -19,8 +19,12 @@ import {
   useNamespaceSelector,
   useSettings,
 } from 'mod-arch-core';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import AppRoutes from '~/app/AppRoutes';
+import NotFound from '~/app/components/NotFound';
+import { globAiSafetyAll, guardrailsRoute } from '~/app/utilities/routes';
 import { AppContext } from '~/app/context/AppContext';
+import MainPage from './pages/MainPage';
 
 const App: React.FC = () => {
   const {
@@ -94,7 +98,14 @@ const App: React.FC = () => {
   ) : (
     <AppContext.Provider value={contextValue}>
       <Page mainContainerId="primary-app-container" isManagedSidebar={isStandalone}>
-        <AppRoutes />
+        <Routes>
+          <Route path="/" element={<Navigate to="/main-view" replace />} />
+          <Route path="/main-view/*" element={<MainPage />} />
+          <Route path={globAiSafetyAll} element={<AppRoutes />} />
+          {/* Legacy pre-ai-safety-root path. */}
+          <Route path="/guardrails" element={<Navigate to={guardrailsRoute} replace />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
       </Page>
     </AppContext.Provider>
   );

@@ -93,13 +93,15 @@ export type Deployment<
   /** Model-scoped Pods and watch state, independent of the subset used for status. */
   podDiscovery?: {
     pods: readonly PodKind[];
+    /** Optional platform-provided role descriptions keyed by Pod UID. */
+    rolesByUid?: Readonly<Record<string, string | undefined>>;
     loaded: boolean;
     error?: Error;
   };
 };
 ```
 
-Platforms can register `model-serving.platform/events-discovery` to describe the controller resources for deployment Events. The hub handles owner-UID traversal and uses `podDiscovery` from the existing platform Pod watch rather than opening another Pod watch.
+Platforms can register `model-serving.platform/events-discovery` to describe the controller resources for deployment Events. The hub handles owner-UID traversal and uses `podDiscovery` from the existing platform Pod watch rather than opening another Pod watch. The Logs selector prefers platform-provided `rolesByUid` descriptions and falls back to recognized values on shared component labels.
 
 If you can accomplish everything you need for a deployment using the generic `K8sResourceCommon` types here, the code can live in `model-serving` (for example reading and setting annotations or other metadata properties).
 

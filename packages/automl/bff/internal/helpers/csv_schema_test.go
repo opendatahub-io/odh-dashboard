@@ -1,9 +1,14 @@
 package helper
 
 import (
+	"encoding/csv"
+	"errors"
 	"fmt"
+	"io"
+	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 // --- Test Helpers ---
@@ -46,6 +51,90 @@ func numberedRows(n int, cols int, fill string) [][]string {
 }
 
 // === InferCSVSchema ===
+
+func TestInferCSVSchema_UTF8BOM(t *testing.T) {
+	for _, header := range []string{"id,value", "\"id\",value"} {
+		t.Run(header, func(t *testing.T) {
+			body := header + "\n" + strings.Repeat("123,\ufeffkept\n", minDataRowsRequired)
+			want, err := InferCSVSchema(strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := InferCSVSchema(strings.NewReader("\ufeff" + body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("BOM changed schema or sample: got %#v, want %#v", got, want)
+			}
+			if got.Columns[0].Name != "id" || got.SampleRows[0][1] != "\ufeffkept" {
+				t.Fatalf("expected only the leading BOM to be removed: %#v", got)
+			}
+		})
+	}
+}
+
+func TestInferCSVSchema_QuotedCRLFHeader(t *testing.T) {
+	input := "\"name\"\r\n" + strings.Repeat("value\r\n", minDataRowsRequired)
+	got, err := InferCSVSchema(strings.NewReader(input))
+	if err != nil || got.SampleSize != minDataRowsRequired || len(got.Columns) != 1 || got.Columns[0].Name != "name" {
+		t.Fatalf("expected complete CRLF CSV to succeed, got %#v, %v", got, err)
+	}
+}
+
+func TestInferCSVSchema_MalformedHeader(t *testing.T) {
+	for _, header := range []string{"na\"me,age\n", "\"name,age\n", "\"name\"\rx"} {
+		t.Run(header, func(t *testing.T) {
+			_, err := InferCSVSchema(strings.NewReader(header))
+			var parseError *csv.ParseError
+			if !errors.Is(err, ErrCSVValidation) || !errors.As(err, &parseError) {
+				t.Fatalf("expected CSV validation and parse errors, got: %v", err)
+			}
+		})
+	}
+}
+
+func TestInferCSVSchema_HeaderReadFailure(t *testing.T) {
+	readErr := errors.New("upstream read failed")
+	for _, prefix := range []string{"", "\"name"} {
+		t.Run(prefix, func(t *testing.T) {
+			_, err := InferCSVSchema(io.MultiReader(strings.NewReader(prefix), iotest.ErrReader(readErr)))
+			if !errors.Is(err, readErr) || errors.Is(err, ErrCSVValidation) {
+				t.Fatalf("expected transport failure without CSV validation, got: %v", err)
+			}
+		})
+	}
+}
+
+type oneShotHeaderErrorReader struct{ failed bool }
+
+func (r *oneShotHeaderErrorReader) Read([]byte) (int, error) {
+	if r.failed {
+		return 0, io.EOF
+	}
+	r.failed = true
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestInferCSVSchema_OneShotHeaderReadFailure(t *testing.T) {
+	for _, prefix := range []string{"", "i", "id", "\xef", "\xef\xbb", "\ufeff", "\"name\"\r", "\"name"} {
+		t.Run(fmt.Sprintf("prefix %q", prefix), func(t *testing.T) {
+			input := io.MultiReader(strings.NewReader(prefix), &oneShotHeaderErrorReader{})
+			_, err := InferCSVSchema(input)
+			if !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, ErrCSVValidation) {
+				t.Fatalf("expected retryable transport failure without CSV validation, got: %v", err)
+			}
+		})
+	}
+}
+
+func TestInferCSVSchema_RecordReadFailure(t *testing.T) {
+	input := io.MultiReader(strings.NewReader("name\n\"value\"\r"), &oneShotHeaderErrorReader{})
+	_, err := InferCSVSchema(input)
+	if !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, ErrCSVValidation) {
+		t.Fatalf("expected retryable record transfer failure without CSV validation, got: %v", err)
+	}
+}
 
 func TestInferCSVSchema_EmptyFile(t *testing.T) {
 	_, err := InferCSVSchema(strings.NewReader(""))
@@ -154,6 +243,23 @@ func TestInferCSVSchema_ParseWarningsCount(t *testing.T) {
 	}
 }
 
+func TestInferCSVSchema_MalformedQuotesAreSkipped(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("value\n")
+	sb.WriteString("bad\"quote\n")
+	for i := 0; i < minDataRowsRequired; i++ {
+		fmt.Fprintf(&sb, "value-%d\n", i)
+	}
+
+	result, err := InferCSVSchema(strings.NewReader(sb.String()))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.ParseWarnings != 1 {
+		t.Fatalf("expected one skipped malformed-quote row, got %d", result.ParseWarnings)
+	}
+}
+
 func TestInferCSVSchema_HeaderWhitespaceTrimmed(t *testing.T) {
 	header := []string{"  name  ", " age ", " active "}
 	rows := numberedRows(minDataRowsRequired, 3, "hello")
@@ -187,6 +293,23 @@ func TestInferCSVSchema_InvalidUTF8(t *testing.T) {
 	_, err := InferCSVSchema(strings.NewReader(data))
 	if err == nil {
 		t.Fatal("expected error for invalid UTF-8")
+	}
+	if !strings.Contains(err.Error(), "UTF-8") {
+		t.Errorf("expected UTF-8 error, got: %v", err)
+	}
+}
+
+func TestInferCSVSchema_InvalidUTF8InParseableData(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("value\n")
+	for i := 0; i < minDataRowsRequired; i++ {
+		_ = sb.WriteByte(0xff)
+		_ = sb.WriteByte('\n')
+	}
+
+	_, err := InferCSVSchema(strings.NewReader(sb.String()))
+	if err == nil {
+		t.Fatal("expected error for invalid UTF-8 in a parseable data row")
 	}
 	if !strings.Contains(err.Error(), "UTF-8") {
 		t.Errorf("expected UTF-8 error, got: %v", err)
@@ -855,5 +978,24 @@ func TestInferCSVSchema_TwoColumnTemporalMetadata(t *testing.T) {
 				t.Fatalf("unexpected metadata: %+v", result.Columns)
 			}
 		})
+	}
+}
+
+func TestInferCSVSchema_ReturnsBoundedSample(t *testing.T) {
+	rows := numberedRows(130, 3, "001")
+	rows[0][1] = ""
+	csvData := "id,empty,code\ninvalid,row\n" + strings.SplitN(buildCSV([]string{"id", "empty", "code"}, rows), "\n", 2)[1]
+	result, err := InferCSVSchema(strings.NewReader(csvData))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.SampleSize != 100 || len(result.SampleRows) != 100 {
+		t.Fatalf("expected 100 sampled rows, got %d", result.SampleSize)
+	}
+	if !reflect.DeepEqual(result.SampleRows, rows[:100]) {
+		t.Fatal("preview must preserve raw valid cells in column order")
+	}
+	if result.ParseWarnings != 1 {
+		t.Fatalf("expected one skipped row, got %d", result.ParseWarnings)
 	}
 }

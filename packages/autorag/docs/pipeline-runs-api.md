@@ -41,8 +41,10 @@ This endpoint requires authentication via the standard authentication method con
 - `internal`: Uses the BFF's service account with user identity from `kubeflow-userid` header
 - `disabled`: No authentication (for development/testing only)
 
+Subscription automation is supported only with `user_token` authentication because the AutoRAG BFF must forward the authenticated user's token to the MaaS BFF. Subscription-backed requests are unsupported in `internal` auth mode; manual `maas_secret_name` requests remain available there.
+
 **Authorization:**
-The endpoint enforces RBAC authorization checks to verify that the authenticated user has permission to list DSPipelineApplications in the requested namespace.
+The endpoint enforces RBAC authorization checks to verify that the authenticated user has permission to list DSPipelineApplications in the requested namespace. Subscription-backed pipeline creation additionally requires namespace-scoped `get`, `create`, and `patch` access to the principal-scoped generated MaaS Secret. No lifecycle ConfigMap or Lease permissions are required by the expiry-based flow.
 
 ## Parameters
 
@@ -384,7 +386,8 @@ The request body accepts AutoRAG-specific parameters. The BFF translates these i
 | `input_data_secret_name` | string | Yes | Name of the K8s secret containing input data credentials |
 | `input_data_bucket_name` | string | Yes | S3 bucket name for input data |
 | `input_data_keys` | string[] | Yes | Ordered object keys within the input data bucket; 1 to 10 keys are supported by the public request contract |
-| `maas_secret_name` | string | Yes | Name of the K8s secret containing `MAAS_BASE_URL` and `MAAS_API_KEY` |
+| `maas_secret_name` | string | One of these | Name of a manually managed K8s secret containing `MAAS_BASE_URL` and `MAAS_API_KEY` |
+| `maas_subscription` | string | One of these | MaaS subscription identifier; AutoRAG generates the namespace-scoped credential Secret at submission time |
 | `db_secret_name` | string | Yes | Name of the K8s secret containing the selected database connection |
 | `embedding_models` | string[] | No | List of embedding model identifiers |
 | `generation_models` | string[] | No | List of generation model identifiers |
@@ -395,7 +398,7 @@ The request body accepts AutoRAG-specific parameters. The BFF translates these i
 - Unknown JSON fields are rejected (strict decoding)
 - `input_data_keys` supports one to ten input locations in the public request contract. The current UI selects one location.
 - `input_data_keys` is forwarded to KFP as the ordered list of input locations. `input_data_key` is not part of the public create request contract or new-run runtime parameters.
-- `maas_secret_name` and `db_secret_name` are required for new creation flows. Legacy provider fields remain readable for existing results and compatibility paths.
+- Exactly one of `maas_secret_name` or `maas_subscription` is required for new creation flows. Legacy provider fields remain readable for existing results and compatibility paths.
 - `pipeline_id` and `pipeline_version_id` are automatically discovered and injected by the BFF - no manual configuration needed
 - The BFF injects `plugins_input.mlflow.disabled: true` on every created run (optimization and
   indexing), disabling the platform MLflow integration (AutoRAG owns its own experiment tracking)
@@ -411,6 +414,7 @@ The request body accepts AutoRAG-specific parameters. The BFF translates these i
 ```bash
 curl -X POST "http://localhost:4000/api/v1/pipeline-runs?namespace=my-namespace" \
   -H "kubeflow-userid: user@example.com" \
+  -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
   -d '{
     "display_name": "my-optimization-run",
@@ -426,6 +430,32 @@ curl -X POST "http://localhost:4000/api/v1/pipeline-runs?namespace=my-namespace"
     "optimization_metric": "overall_score"
   }'
 ```
+
+### Subscription-backed Request Example
+
+Use `maas_subscription` instead of `maas_secret_name` when the BFF should prepare the principal-scoped MaaS credential Secret:
+
+```bash
+curl -X POST "http://localhost:4000/api/v1/pipeline-runs?namespace=my-namespace" \
+  -H "kubeflow-userid: user@example.com" \
+  -H "Authorization: Bearer <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "display_name": "subscription-backed-run",
+    "test_data_secret_name": "minio-secret",
+    "test_data_bucket_name": "autorag",
+    "test_data_key": "test_data.json",
+    "input_data_secret_name": "minio-secret",
+    "input_data_bucket_name": "autorag",
+    "input_data_keys": ["documents/"],
+    "embedding_models": ["granite-embedding-278m"],
+    "generation_models": ["granite-3-8b-instruct"],
+    "maas_subscription": "enterprise-subscription",
+    "db_secret_name": "database-secret"
+  }'
+```
+
+The response keeps the existing pipeline-run contract. AutoRAG resolves `maas_subscription` to its generated Secret internally; callers do not supply or receive the MaaS API key through this endpoint.
 
 ### Response Format
 
@@ -466,12 +496,14 @@ Returns `200 OK` with the created pipeline run:
 
 | Status | Condition |
 |--------|-----------|
-| `400 Bad Request` | Missing required fields, invalid `optimization_metric`, unknown JSON fields, malformed JSON, or missing `namespace` |
+| `400 Bad Request` | Missing required fields (including `maas_secret_name or maas_subscription`), invalid `optimization_metric`, unknown JSON fields, malformed JSON, or missing `namespace` |
 | `401 Unauthorized` | Missing or invalid authentication |
-| `403 Forbidden` | User lacks permission to access pipeline servers in the namespace |
+| `403 Forbidden` | User lacks permission to access the Pipeline Server or principal-scoped namespace Secret |
 | `404 Not Found` | Required managed pipelines are unavailable in the namespace (List, Create, Get, Delete, Terminate, and Retry) |
+| `409 Conflict` | A generated Secret collides with an existing resource or a concurrent Secret update conflicts |
 | `500 Internal Server Error` | KFP client failure or internal error |
-| `503 Service Unavailable` | Pipeline Server exists but is not ready |
+| `502 Bad Gateway` | MaaS BFF or another upstream MaaS request failed |
+| `503 Service Unavailable` | Pipeline Server exists but is not ready or MaaS subscription access is unavailable |
 
 #### Example Validation Errors
 
@@ -481,7 +513,7 @@ Returns `200 OK` with the created pipeline run:
 {
   "error": {
     "code": "400",
-        "message": "missing required fields: display_name, test_data_secret_name, input_data_keys, maas_secret_name, db_secret_name"
+    "message": "missing required fields: display_name, test_data_secret_name, input_data_keys, maas_secret_name or maas_subscription, db_secret_name"
   }
 }
 ```

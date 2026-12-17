@@ -2,7 +2,15 @@ openapi: 3.0.3
 info:
   title: Data Connect Hub REST API
   version: 1.0.0
-  description: REST API Data Connect Hub BFF
+  description: |
+    REST API Data Connect Hub BFF. The BFF validates and projects the fields exposed
+    by these schemas rather than validating every field in the upstream DCH document.
+    Unknown upstream fields are ignored. In upstream connection responses, omitted or
+    null property maps are normalized to empty objects; null map members are rejected. Nullable
+    upstream credential-field descriptions, defaults, and enum lists are omitted
+    when null. Optional boolean fields may be omitted but cannot be null.
+    Connection names must be present strings; empty names are preserved in responses,
+    while create requests require a nonempty name.
   license:
     name: Apache 2.0
     url: 'https://www.apache.org/licenses/LICENSE-2.0'
@@ -81,6 +89,7 @@ paths:
         - DataOperation
       parameters:
         - $ref: '#/components/parameters/namespace'
+        - $ref: '#/components/parameters/resolve_connection_types'
       responses:
         '200':
           $ref: '#/components/responses/ConnectionsResponse'
@@ -98,7 +107,17 @@ paths:
           $ref: '#/components/responses/UpstreamErrorResponse'
       operationId: getConnections
       summary: Get data connections
-      description: Returns the data connections belonging to the selected project.
+      description: >-
+        Returns the data connections belonging to the selected project. Set
+        resolve_connection_types=true to include each associated type and read its
+        provider at resource.data_connection_type.resource.provider in one request.
+        Types are resolved with one batch lookup, not one request per connection.
+        Malformed unrelated types and entries without usable IDs are ignored.
+        An invalid upstream connection or resolved type fails the request with 500;
+        no partial data is returned.
+        Upstream list responses must contain a non-null items array. Missing or null
+        items, non-array items, and malformed JSON return 500 with error.code
+        UPSTREAM_INVALID_RESPONSE. An empty items array returns 200 with data: [].
     post:
       tags:
         - DataOperation
@@ -148,6 +167,16 @@ paths:
             pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
           in: query
           required: true
+        - name: check_secret_names
+          description: >-
+            Whether to report existing secret names as conflicts. Defaults to true.
+            Edit flows that only rename the connection pass false because they do
+            not create or rename a secret.
+          schema:
+            type: boolean
+            default: true
+          in: query
+          required: false
       responses:
         '200':
           $ref: '#/components/responses/ConnectionNameAvailabilityResponse'
@@ -165,7 +194,11 @@ paths:
           $ref: '#/components/responses/UpstreamErrorResponse'
       operationId: getConnectionNameAvailability
       summary: Check data connection name availability
-      description: Returns whether a connection or secret already uses the requested name in the selected project.
+      description: >-
+        Returns whether a connection or, when check_secret_names is true, a secret
+        already uses the requested name in the selected project. An invalid upstream
+        connection list returns 500 with error.code UPSTREAM_INVALID_RESPONSE instead
+        of reporting the name as available.
   /api/v1/connection-types:
     summary: Path used to list connection types for a project.
     get:
@@ -190,7 +223,13 @@ paths:
           $ref: '#/components/responses/UpstreamErrorResponse'
       operationId: getConnectionTypes
       summary: Get connection types
-      description: Returns the connection types available to the selected project.
+      description: >-
+        Returns valid connection types available to the selected project.
+        Malformed entries are omitted without discarding other types. An invalid
+        upstream list response or upstream HTTP error still fails the request.
+        Missing or null items, non-array items, and malformed JSON return 500 with
+        error.code UPSTREAM_INVALID_RESPONSE. An empty items array returns 200
+        with data: [].
   /api/v1/connection-types/{id}:
     summary: Path used to retrieve a connection type for a project.
     get:
@@ -246,13 +285,14 @@ paths:
       summary: Verify a data connection
       description: Checks the connection and updates its readiness status.
   /api/v1/connections/{id}:
-    summary: Path used to retrieve or delete a data connection.
+    summary: Path used to retrieve, update, or delete a data connection.
     get:
       tags:
         - DataOperation
       parameters:
         - $ref: '#/components/parameters/id'
         - $ref: '#/components/parameters/namespace'
+        - $ref: '#/components/parameters/resolve_connection_types'
       responses:
         '200':
           $ref: '#/components/responses/ConnectionResponse'
@@ -270,7 +310,53 @@ paths:
           $ref: '#/components/responses/UpstreamErrorResponse'
       operationId: getConnection
       summary: Get a data connection
-      description: Returns a data connection belonging to the selected project.
+      description: >-
+        Returns a data connection belonging to the selected project. Set
+        resolve_connection_types=true to include its associated type and read its
+        provider at resource.data_connection_type.resource.provider.
+        If the referenced type is not found, returns the connection with 200 and
+        its original data_connection_type_id, omitting data_connection_type.
+        An invalid upstream connection or resolved type fails the request with 500;
+        no partial data is returned.
+    patch:
+      tags:
+        - DataOperation
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/namespace'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateConnectionRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ConflictResponse'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        default:
+          $ref: '#/components/responses/UpstreamErrorResponse'
+      operationId: updateConnection
+      summary: Update a data connection
+      description: |
+        Partially updates the editable fields of a data connection. The connection
+        type, format, and project cannot be changed. When credentials are supplied,
+        the values are written to the secret referenced by the connection using the
+        caller's Kubernetes identity. Credentials that cannot be represented as JSON
+        strings are rejected with 422 before any write occurs.
     delete:
       tags:
         - DataOperation
@@ -295,6 +381,38 @@ paths:
       operationId: deleteConnection
       summary: Delete a data connection
       description: Deletes a data connection from the selected project.
+  /api/v1/connections/{id}/credentials:
+    summary: Path used to read the credentials stored for a data connection.
+    get:
+      tags:
+        - DataOperation
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/namespace'
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectionCredentialsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        default:
+          $ref: '#/components/responses/UpstreamErrorResponse'
+      operationId: getConnectionCredentials
+      summary: Get data connection credentials
+      description: |
+        Returns the credential values stored in the Kubernetes secret referenced by
+        the data connection. Requires permission to read the secret in the project.
+        Returns 422 when the secret contains non-UTF-8 values that cannot be
+        represented losslessly as JSON strings.
   /api/v1/test/credentials:
     summary: Path used to test data connection credentials.
     post:
@@ -326,8 +444,125 @@ paths:
           $ref: '#/components/responses/UpstreamErrorResponse'
       operationId: testCredentials
       description: Tests credentials against the selected data source without creating a connection.
+  /api/v1/namespaces/access:
+    summary: Path used to list namespaces where the caller has a set of accesses.
+    post:
+      tags:
+        - K8SOperation
+      summary: List namespaces with access
+      description: >-
+        Returns the namespaces from the caller's visible namespace list where every requested
+        access check is allowed for the caller. Checks that cannot be completed are reported in
+        `metadata.failedChecks`; the affected namespaces are omitted from `data`. When the request
+        deadline expires, namespaces whose checks completed are still returned and the unfinished
+        ones are reported as failures; a canceled request fails instead. Cluster administrators
+        receive all visible namespaces without per-namespace access reviews. The endpoint does not
+        grant access and only reports the caller's own permissions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NamespaceAccessRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/NamespacesWithAccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+      operationId: getNamespacesWithAccess
 components:
   schemas:
+    NamespaceAccessRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - checks
+      properties:
+        checks:
+          type: array
+          minItems: 1
+          maxItems: 8
+          description: Duplicate checks are evaluated once.
+          items:
+            $ref: '#/components/schemas/ResourceAccessCheck'
+      example:
+        checks:
+          - verb: create
+            group: dataconnecthub.opendatahub.io
+            resource: data-connections
+          - verb: get
+            group: ''
+            resource: secrets
+    NamespaceAccessFailure:
+      type: object
+      required:
+        - namespace
+        - verb
+        - group
+        - resource
+        - message
+      properties:
+        namespace:
+          type: string
+          example: analytics
+        verb:
+          type: string
+          example: create
+        group:
+          type: string
+          example: dataconnecthub.opendatahub.io
+        resource:
+          type: string
+          example: data-connections
+        message:
+          type: string
+          description: >-
+            Safe summary of the failure. Raw client errors, which can contain internal endpoints,
+            are logged server-side and are not returned.
+          example: access check could not be completed
+      example:
+        namespace: analytics
+        verb: create
+        group: dataconnecthub.opendatahub.io
+        resource: data-connections
+        message: access check could not be completed
+    ResourceAccessCheck:
+      type: object
+      additionalProperties: false
+      required:
+        - verb
+        - group
+        - resource
+      properties:
+        verb:
+          type: string
+          enum:
+            - get
+            - list
+            - create
+            - update
+            - patch
+            - delete
+          example: create
+        group:
+          type: string
+          maxLength: 253
+          description: >-
+            API group to check. Use the empty string for the core API group (for example secrets).
+          example: dataconnecthub.opendatahub.io
+        resource:
+          type: string
+          minLength: 1
+          maxLength: 253
+          example: data-connections
+      example:
+        verb: create
+        group: dataconnecthub.opendatahub.io
+        resource: data-connections
     CreateConnectionRequest:
       type: object
       required:
@@ -339,6 +574,7 @@ components:
       properties:
         name:
           type: string
+          minLength: 1
         description:
           type: string
           nullable: true
@@ -363,6 +599,48 @@ components:
               additionalProperties:
                 type: string
         properties:
+          type: object
+          additionalProperties:
+            type: string
+    UpdateConnectionRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: |
+        Partial update for a data connection. Omitted fields are left unchanged.
+        Set `description` to `null` to remove it. Credential values are written to
+        the secret referenced by the connection. Unknown fields, such as the
+        immutable connection type or project, are rejected.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+        description:
+          type: string
+          nullable: true
+        properties:
+          type: object
+          description: Connector properties. Keys omitted from this map are removed.
+          additionalProperties:
+            type: string
+        credentials:
+          type: object
+          description: >-
+            Credential values to write to the referenced secret. This map replaces
+            the complete Secret data set; keys omitted from the map are removed.
+            Callers must send the full credential map, and each key must be a valid
+            Kubernetes ConfigMap key.
+          minProperties: 1
+          additionalProperties:
+            type: string
+    ConnectionCredentials:
+      type: object
+      required:
+        - credentials
+      properties:
+        credentials:
           type: object
           additionalProperties:
             type: string
@@ -433,6 +711,10 @@ components:
               type: string
               example: 550e8400-e29b-41d4-a716-446655440003
               pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            data_connection_type:
+              allOf:
+                - $ref: '#/components/schemas/ConnectionType'
+              description: Included only when resolve_connection_types=true; the original type ID is retained.
             format:
               type: string
               enum: [tabular, binary]
@@ -456,6 +738,7 @@ components:
             state:
               type: string
               enum: [ready, ingestion_not_ready, not_ready]
+              description: Connection health state. Unsupported upstream values are rejected.
             message:
               type: string
             updated_at:
@@ -503,6 +786,7 @@ components:
           type: string
         enum_values:
           type: array
+          nullable: true
           description: |
             Allowed values for enum fields. Only values present in this list are retained when
             rendering or submitting an enum field; unknown stored values are ignored.
@@ -814,6 +1098,59 @@ components:
                       type: string
                       example: default-namespace
       description: List of available namespaces
+    NamespacesWithAccessResponse:
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+              - metadata
+            properties:
+              metadata:
+                type: object
+                required:
+                  - failedChecks
+                properties:
+                  failedChecks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NamespaceAccessFailure'
+              data:
+                type: array
+                items:
+                  type: object
+                  required:
+                    - name
+                  properties:
+                    name:
+                      type: string
+                      example: default-namespace
+                    displayName:
+                      type: string
+          examples:
+            allChecksAllowed:
+              summary: Every requested check is allowed for the caller
+              value:
+                data:
+                  - name: analytics
+                    displayName: Analytics
+                  - name: default-namespace
+                metadata:
+                  failedChecks: []
+            incompleteChecks:
+              summary: Some checks could not be completed and are omitted from data
+              value:
+                data:
+                  - name: default-namespace
+                metadata:
+                  failedChecks:
+                    - namespace: analytics
+                      verb: create
+                      group: dataconnecthub.opendatahub.io
+                      resource: data-connections
+                      message: access check could not be completed
+      description: Namespaces allowed for every requested access check
     NotFound:
       content:
         application/json:
@@ -849,7 +1186,17 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
-      description: Unexpected internal server error
+          examples:
+            invalidUpstreamResponse:
+              value:
+                error:
+                  code: UPSTREAM_INVALID_RESPONSE
+                  message: Data Connect Hub returned an invalid response
+      description: >-
+        Unexpected internal server error. Invalid upstream JSON, a created connection
+        that fails response validation, or a list envelope without a non-null items
+        array uses error.code UPSTREAM_INVALID_RESPONSE.
+        No data is returned on failure.
     UpstreamErrorResponse:
       content:
         application/json:
@@ -894,6 +1241,63 @@ components:
                 type: array
                 items:
                   $ref: '#/components/schemas/Connection'
+          examples:
+            resolvedConnectionTypes:
+              summary: GET with resolve_connection_types=true
+              value:
+                data:
+                  - metadata:
+                      id: 550e8400-e29b-41d4-a716-446655440001
+                      tenant_id: example-project
+                      created_at: '2026-09-07T16:00:00Z'
+                      updated_at: '2026-09-08T16:00:00Z'
+                    resource:
+                      name: warehouse
+                      data_connection_type_id: 550e8400-e29b-41d4-a716-446655440003
+                      data_connection_type:
+                        metadata:
+                          id: 550e8400-e29b-41d4-a716-446655440003
+                          tenant_id: example-project
+                          created_at: '2026-09-07T16:00:00Z'
+                          updated_at: '2026-09-08T16:00:00Z'
+                        resource:
+                          name: PostgreSQL
+                          provider: postgres
+                          credentials_fields: []
+                        status:
+                          flight_ready: true
+                      format: tabular
+                      credentials_ref:
+                        secret: warehouse
+                      properties: {}
+                    status:
+                      state: ready
+                  - metadata:
+                      id: 550e8400-e29b-41d4-a716-446655440002
+                      tenant_id: example-project
+                      created_at: '2026-09-07T16:00:00Z'
+                      updated_at: '2026-09-08T16:00:00Z'
+                    resource:
+                      name: object-store
+                      data_connection_type_id: 550e8400-e29b-41d4-a716-446655440004
+                      data_connection_type:
+                        metadata:
+                          id: 550e8400-e29b-41d4-a716-446655440004
+                          tenant_id: example-project
+                          created_at: '2026-09-07T16:00:00Z'
+                          updated_at: '2026-09-08T16:00:00Z'
+                        resource:
+                          name: S3
+                          provider: s3
+                          credentials_fields: []
+                        status:
+                          flight_ready: true
+                      format: binary
+                      credentials_ref:
+                        secret: object-store
+                      properties: {}
+                    status:
+                      state: ready
       description: List of data connections for a project.
     ConnectionResponse:
       content:
@@ -907,7 +1311,40 @@ components:
                 type: object
               data:
                 $ref: '#/components/schemas/Connection'
-      description: Created data connection.
+          examples:
+            connectionWithoutResolvedType:
+              summary: POST response or GET with type resolution disabled
+              value:
+                data:
+                  metadata:
+                    id: 550e8400-e29b-41d4-a716-446655440001
+                    tenant_id: example-project
+                    created_at: '2026-09-07T16:00:00Z'
+                    updated_at: '2026-09-08T16:00:00Z'
+                  resource:
+                    name: warehouse
+                    data_connection_type_id: 550e8400-e29b-41d4-a716-446655440003
+                    format: tabular
+                    credentials_ref:
+                      secret: warehouse
+                    properties: {}
+                  status:
+                    state: ready
+      description: Retrieved or created data connection.
+
+    ConnectionCredentialsResponse:
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              metadata:
+                type: object
+              data:
+                $ref: '#/components/schemas/ConnectionCredentials'
+      description: Credential values for a data connection.
     ConnectionNameAvailabilityResponse:
       content:
         application/json:
@@ -1036,6 +1473,29 @@ components:
         $ref: '#/components/schemas/SortOrder'
       in: query
       required: false
+    resolve_connection_types:
+      name: resolve_connection_types
+      in: query
+      required: false
+      description: >-
+        Include the referenced connection type in each connection's resource.data_connection_type.
+        When present, this parameter must occur exactly once with the literal lowercase value
+        true or false. Bare or empty values, numeric values such as 0 or 1, mixed-case values,
+        and repeated parameters return 400. Malformed query encodings also return 400.
+        Omitting the parameter disables resolution.
+        Requires get access to data-connection-types in the selected namespace.
+        Resolved types must include a non-null credentials_fields array, which may be empty.
+        When listing connections, types absent from the available types list are omitted;
+        their original data_connection_type_id is retained and other types are still resolved.
+        When retrieving a connection, a 404 from its type lookup also leaves the type omitted
+        and returns the existing connection with 200, retaining its data_connection_type_id.
+        The batch lookup ignores malformed unrelated types and entries without usable IDs.
+        An invalid resolved type or invalid upstream response fails the request with 500;
+        other upstream HTTP errors are forwarded.
+      schema:
+        type: boolean
+        default: false
+      example: true
     namespace:
       name: namespace
       description: The namespace to filter resources by.

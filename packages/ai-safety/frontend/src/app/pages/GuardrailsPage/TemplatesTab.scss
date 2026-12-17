@@ -1,0 +1,17 @@
+// Every gallery row matches the tallest card so all cards render at a
+// consistent size, and the card body grows so the footer pills pin to
+// the bottom of the card.
+.guardrails-templates-gallery {
+  grid-auto-rows: 1fr;
+}
+
+// The explicit cursor is required: PatternFly v6's pf-m-clickable card
+// modifier carries NO cursor rule (verified in the 6.6 and 6.7
+// stylesheets — only checkbox-selectable cards get one, via the label
+// overlay). isClickable styles the border/hover only. isFullHeight fills
+// the gallery row; the body's flex-grow is the pf-v6-u-flex-grow-1
+// utility applied directly to CardBody, so the footer pills pin to the
+// bottom of the card.
+.guardrails-template-card {
+  cursor: pointer;
+}

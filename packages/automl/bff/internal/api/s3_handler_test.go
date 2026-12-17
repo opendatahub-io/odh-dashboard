@@ -204,6 +204,18 @@ func TestGetS3FileHandler(t *testing.T) {
 			wantBodyContains: "age",
 		},
 		{
+			name:        "view=schema malformed header returns validation error",
+			namespace:   "test-ns",
+			key:         "bad.csv",
+			queryString: "secretName=my-secret&view=schema",
+			setupMock: func(repo *mockS3Repo) {
+				result, err := helper.InferCSVSchema(strings.NewReader("na\"me,age\n"))
+				repo.On("GetCSVSchema", mock.Anything, mock.Anything, "bad.csv").Return(result, err)
+			},
+			wantStatusCode:   http.StatusBadRequest,
+			wantBodyContains: "CSV validation error",
+		},
+		{
 			name:        "view=schema repo error returns appropriate error",
 			namespace:   "test-ns",
 			key:         "bad.csv",
@@ -214,6 +226,40 @@ func TestGetS3FileHandler(t *testing.T) {
 			},
 			wantStatusCode:   http.StatusBadRequest,
 			wantBodyContains: "csv issue",
+		},
+		{
+			name:      "view=row-count returns total data rows",
+			namespace: "test-ns", key: "data.csv",
+			queryString: "secretName=my-secret&view=row-count",
+			setupMock: func(repo *mockS3Repo) {
+				repo.On("GetCSVRowCount", mock.Anything, repositories.S3RequestContext{
+					Namespace: "test-ns", SecretName: "my-secret",
+				}, "data.csv").Return(repositories.CSVRowCountResult{RowCount: 144, ETag: "object-v1"}, nil)
+			},
+			wantStatusCode:   http.StatusOK,
+			wantBodyContains: `"etag": "object-v1"`,
+		},
+		{
+			name:        "view=row-count returns a validation error for exceeded limits",
+			namespace:   "test-ns",
+			key:         "data.csv",
+			queryString: "secretName=my-secret&view=row-count",
+			setupMock: func(repo *mockS3Repo) {
+				repo.On("GetCSVRowCount", mock.Anything, mock.Anything, "data.csv").
+					Return(repositories.CSVRowCountResult{}, fmt.Errorf("%w: row counting supports CSV records up to 1 MiB", s3.ErrInvalidCSV))
+			},
+			wantStatusCode:   http.StatusBadRequest,
+			wantBodyContains: "records up to 1 MiB",
+		},
+		{
+			name:      "view=row-count propagates access errors",
+			namespace: "test-ns", key: "data.csv",
+			queryString: "secretName=my-secret&view=row-count",
+			setupMock: func(repo *mockS3Repo) {
+				repo.On("GetCSVRowCount", mock.Anything, mock.Anything, "data.csv").Return(repositories.CSVRowCountResult{}, s3.ErrAccessDenied)
+			},
+			wantStatusCode:   http.StatusForbidden,
+			wantBodyContains: "access denied",
 		},
 		{
 			name:        "force download sets Content-Disposition",
@@ -845,10 +891,17 @@ func TestHandleS3RepoError(t *testing.T) {
 			wantStatusCode: http.StatusBadRequest,
 		},
 		{
-			name:           "helper ErrCSVValidation",
-			err:            fmt.Errorf("wrapped: %w", helper.ErrCSVValidation),
-			key:            "",
-			wantStatusCode: http.StatusBadRequest,
+			name:             "helper ErrCSVValidation",
+			err:              fmt.Errorf("wrapped: %w", helper.ErrCSVValidation),
+			key:              "",
+			wantStatusCode:   http.StatusBadRequest,
+			wantBodyContains: `"code": "CSV_VALIDATION"`,
+		},
+		{
+			name:             "helper ErrCSVSampleLimit",
+			err:              fmt.Errorf("wrapped: %w", helper.ErrCSVSampleLimit),
+			wantStatusCode:   http.StatusBadRequest,
+			wantBodyContains: `"code": "CSV_SAMPLE_LIMIT"`,
 		},
 		{
 			name:           "generic error returns 500",

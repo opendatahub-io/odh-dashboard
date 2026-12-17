@@ -33,6 +33,20 @@ const getDatabaseProviders = (secret: SecretListItem): DatabaseProvider[] =>
 const isDatabaseSecretType = (type?: string): boolean =>
   type === 'database' || type === 'vector-db';
 
+const getSecretResolutionKey = (secret: SecretListItem, invalid: boolean): string =>
+  JSON.stringify({
+    name: secret.name,
+    uuid: secret.uuid,
+    type: secret.type,
+    displayName: secret.displayName,
+    description: secret.description,
+    invalid,
+    data: Object.entries(secret.data ?? {}).toSorted(([left], [right]) =>
+      left.localeCompare(right),
+    ),
+    databaseProviders: secret.databaseProviders,
+  });
+
 export type SecretSelectorProps = Omit<
   TypeaheadSelectProps,
   'selectOptions' | 'selected' | 'onSelect' | 'onChange'
@@ -46,6 +60,7 @@ export type SecretSelectorProps = Omit<
   value?: string;
   valueName?: string;
   onChange: (selection: SecretSelection | undefined) => void;
+  onResolvedSelection?: (selection: SecretSelection) => void;
   additionalRequiredKeys?: Readonly<Partial<Record<string, readonly string[]>>>;
   onRefreshReady?: (refresh: () => Promise<SecretListItem[] | undefined>) => void;
   showDescription?: boolean;
@@ -62,6 +77,7 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
   value,
   valueName,
   onChange,
+  onResolvedSelection,
   placeholder = 'Select a secret',
   isDisabled = false,
   isRequired = false,
@@ -76,9 +92,11 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
   ...props
 }) => {
   const [validationError, setValidationError] = React.useState<string>('');
+  const resolvedSelectionRef = React.useRef<string>();
   const {
     data: secrets,
     isPending: loading,
+    isFetching,
     error,
     refetch,
   } = useSecretsQuery(namespace, type, provider);
@@ -88,7 +106,7 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
     onRefreshReady?.(refresh);
   }, [refresh, onRefreshReady]);
 
-  const loaded = !loading;
+  const loaded = !loading && !isFetching;
   const availableSecrets = React.useMemo(() => {
     const allSecrets = Array.isArray(secrets) ? secrets : [];
     if (!isDatabaseSecretType(type)) {
@@ -117,7 +135,7 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
   }, [availableSecrets, preserveSelectedValue, preservedSelection, type, valueName]);
   const hasSecrets = displaySecrets.length > 0;
   const hasError = !!error;
-  const isLoading = !loaded;
+  const isLoading = loading;
   const hasNoSecrets = loaded && !hasError && !hasSecrets;
   const isSelectDisabled = isDisabled || hasError || !hasSecrets || isLoading;
   const selectedValue = valueName
@@ -175,6 +193,28 @@ const SecretSelector: React.FC<SecretSelectorProps> = ({
       onChange(undefined);
     }
   }, [availableSecrets, error, loaded, onChange, selectedValue]);
+
+  React.useEffect(() => {
+    if (!valueName) {
+      resolvedSelectionRef.current = undefined;
+      return;
+    }
+    if (!loaded || error) {
+      return;
+    }
+    const secret = availableSecrets.find((item) => item.name === valueName);
+    if (!secret) {
+      resolvedSelectionRef.current = undefined;
+      return;
+    }
+    const missingKeys = validateSecretKeys(secret);
+    const selectionKey = getSecretResolutionKey(secret, missingKeys.length > 0);
+    if (resolvedSelectionRef.current === selectionKey) {
+      return;
+    }
+    resolvedSelectionRef.current = selectionKey;
+    onResolvedSelection?.({ ...secret, invalid: missingKeys.length > 0 });
+  }, [availableSecrets, error, loaded, onResolvedSelection, validateSecretKeys, valueName]);
 
   const options: TypeaheadSelectOption[] = React.useMemo(
     () =>

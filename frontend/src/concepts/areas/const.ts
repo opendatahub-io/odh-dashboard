@@ -1,3 +1,4 @@
+import type { AreaExtension } from '@odh-dashboard/plugin-core/extension-points';
 import type { DashboardCommonConfig } from '@odh-dashboard/k8s-core';
 import {
   SupportedArea,
@@ -63,7 +64,6 @@ export const devTemporaryFeatureFlags = {
   nimServiceOperator: false,
   agentOpsDeploy: false,
   agentsCatalog: false,
-  workbenchesV2: false,
 } satisfies Partial<DashboardCommonConfig>;
 
 // Group 1: Core Dashboard Features
@@ -140,9 +140,7 @@ const allFeatureFlagsConfig = {
 export const definedFeatureFlags: string[] = Object.keys(allFeatureFlagsConfig);
 
 // Defaults for dev-only area flags that are unset in flagState. Unlisted dev flags default to off.
-export const devFlagDefaults: Partial<Record<string, boolean>> = {
-  guidedTour: true,
-};
+export const devFlagDefaults: Partial<Record<string, boolean>> = {};
 
 export const SupportedAreasStateMap: SupportedAreasState = {
   [SupportedArea.BYON]: {
@@ -361,16 +359,18 @@ export const SupportedAreasStateMap: SupportedAreasState = {
     reliantAreas: [SupportedArea.MODEL_SERVING],
   },
   [SupportedArea.PLUGIN_NOTEBOOKS]: {
-    featureFlags: ['workbenchesV2'],
+    requiredComponents: [DataScienceStackComponent.WORKBENCHES_V2],
+    // Legacy clusters without DSC status default requiredComponents to available.
+    customCondition: ({ dscStatus }) => Boolean(dscStatus),
   },
   [SupportedArea.PLUGIN_DATA_REGISTRY]: {
     featureFlags: ['dataRegistry'],
     reliantAreas: [SupportedArea.DATA_REGISTRY],
   },
   [SupportedArea.GUIDED_TOUR]: {
-    // Dev-only flag — not in OdhDashboardConfig CRD. On by default via devFlagDefaults;
-    // useIsGuidedTourAvailable additionally hides the tour on ODH regardless of this flag.
-    devFlags: ['guidedTour'],
+    // The tour ships with GA releases only, so it is off on EA builds.
+    // Re-enable with the 3.7 GA tour: https://redhat.atlassian.net/browse/RHAI-151501
+    customCondition: () => false,
   },
   [SupportedArea.UNIFIED_PROJECT_SELECTOR]: {
     // Dev-only gate — not in OdhDashboardConfig CRD. Off by default.
@@ -385,4 +385,15 @@ export const SupportedAreasStateMap: SupportedAreasState = {
   [SupportedArea.INFERENCE_PRIORITY_FIELD]: {
     featureFlags: ['inferencePriorityField'],
   },
+};
+
+export const getAreaStateMap = (extensions: AreaExtension[]): SupportedAreasState => {
+  const stateMap = { ...SupportedAreasStateMap };
+  for (const { properties } of extensions) {
+    // Older notebooks remotes register this area with a retired feature flag.
+    if (properties.id !== SupportedArea.PLUGIN_NOTEBOOKS) {
+      stateMap[properties.id] = properties;
+    }
+  }
+  return stateMap;
 };

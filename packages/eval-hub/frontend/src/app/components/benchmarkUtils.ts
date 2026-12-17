@@ -115,6 +115,7 @@ const CATEGORY_LABEL_COLOR_MAP: Readonly<Partial<Record<string, CategoryColor>>>
   trustworthiness: 'red',
   multilingual: 'grey',
   multimodal: 'yellow',
+  performance: 'orange',
 };
 /* eslint-enable camelcase */
 

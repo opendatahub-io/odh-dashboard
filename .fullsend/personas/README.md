@@ -8,7 +8,8 @@ copied or changed.
 
 | File | Stock role | What it adds |
 | --- | --- | --- |
-| `challenger.md` | replaces the stock challenger | Stock text plus PR `## Justifications` handling and the challenger audit |
+| `challenger.md` | replaces the stock challenger | Stock text plus PR `## Justifications` handling, the challenger audit, and rules for a finding with an open prior id: never removed or absorbed; downgraded to `info` when it fails the evidence check; kept and recorded `justified` with its id when a Justifications claim is Sufficient |
+| `docs-currency.md` | replaces the stock docs-currency | Stock text with `always: true`. On a re-review the stock skill re-runs docs-currency only when the push touched a doc file, so code-only pushes that left docs stale were never checked (19 of 98 re-reviews from Dec 1 to Dec 16, 2026) |
 | `rating.md` | added, always dispatched | Risk and confidence for the host verdict, and the change summary |
 | `style-review.md` | added, conditional | Runs `.claude/skills/style-review` |
 | `rbac-review.md` | added, conditional | Runs `.claude/skills/rbac-review` |
@@ -56,8 +57,8 @@ Rules for every side file:
 | `challenger.json` | `{"as_raised": [finding], "adjudicated": [finding + "challenger_action" + "challenger_reason" + optional "merged_into"]}` | Producers table, challenger audit, Justified section |
 | `rating.json` | `{"risk": {"level", "why"}, "confidence": {"level", "why"}, "change_summary": string}` | Signal table, verdict policy, change summary |
 | `product-ask-review.json` | `{"product_ask": {...}}` | Product ask section |
-| `test-impact-review.json` | `{"check": {"id": "test-impact", "status", "summary", "details"}}` | Checks table and verdict policy |
-| `pr-description-review.json` | `{"check": {"id": "pr-description", "status", "summary", "details"}}` | Checks table and verdict policy |
+| `test-impact-review.json` | `{"checks": [{"id": "test-impact-automation"\|"test-impact-efficiency"\|"test-impact-evidence"\|"test-impact-visual", "status", "summary", "details"}]}` | Checks table (one row per aspect) and verdict policy |
+| `pr-description-review.json` | `{"checks": [{"id": "pr-description-problem"\|"pr-description-solution"\|"pr-description-evidence", "status", "summary", "details"}]}` | Checks table (one row per aspect) and verdict policy |
 
 Field details:
 
@@ -79,8 +80,25 @@ Field details:
   `rating.json` because the rating persona runs on every review.
 - `risk.level` is `low`, `medium`, `high` or `critical`; `confidence.level`
   is `low`, `medium` or `high`. Each `why` is one or two sentences.
+- A check persona writes `checks[]`, one object per registry-declared
+  sub-check id (`checks[]` in its `dimensions.json` row), and returns exactly
+  one object per declared id. The host flattens them into one Checks-table
+  row each, labelled from the registry; it drops an undeclared id and floors a
+  declared id the persona omitted to `could-not-verify`. A single-check
+  persona may still write one `{"check": {...}}` object, which is treated as a
+  one-element array. Each object must carry its registry-declared `id`; any
+  `label` it writes is ignored, because the host labels every row from the
+  registry.
 - `check.status` is `pass`, `fail`, `warning`, `not-applicable` or
   `could-not-verify`.
+- `check.summary` is the scannable verdict; `check.details` is an optional
+  list of short supporting paragraphs, rendered after `summary` with a blank
+  line between. A pass is a short summary with no detail lines, except one
+  limitation line for an extra artifact offered beside accepted proof that does
+  not show the change — a `Could not verify image evidence: <detail>` line when
+  it could not be inspected, or a brief note when it was unrelated; a
+  `not-applicable` row likewise adds only that line to its one reason. Other
+  detail lines carry only the gap and remedy of a `warning` or `fail`.
 - `product_ask` keeps the shape the `product-ask-review` skill defines
   (`status`, `aligned`, `mismatched`, `justified_in_description`,
   `needs_human`, `issues`).

@@ -8,11 +8,14 @@ import {
   isModArchResponse,
 } from 'mod-arch-core';
 import {
+  createCollectionGeneration,
+  deleteCollectionGeneration,
   deleteCollection,
   patchCollection,
   cloneCollection,
   createCollection,
   getCollection,
+  getCollectionGeneration,
   getCollections,
   getEvalHubCRStatus,
   validateHardwareProfiles,
@@ -29,6 +32,8 @@ import {
 } from '~/app/api/k8s';
 import type {
   Collection,
+  CollectionGenerationRequest,
+  CollectionGenerationResource,
   CreateCollectionRequest,
   CreateEvaluationJobRequest,
   EvalHubCRStatus,
@@ -646,6 +651,217 @@ describe('createCollection', () => {
   });
 });
 
+describe('collection generation API', () => {
+  const mockFetch = jest.fn();
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (handleRestFailures as jest.Mock).mockImplementation((promise: Promise<unknown>) => promise);
+    global.fetch = mockFetch;
+  });
+
+  afterAll(() => {
+    global.fetch = originalFetch;
+  });
+
+  const request: CollectionGenerationRequest = {
+    evaluation_goal: 'Evaluate instruction following and factual accuracy',
+    model: {
+      name: 'generator-model',
+      url: 'https://models.example.com/v1',
+      parameters: { temperature: 0.2 },
+      auth: { secret_ref: 'model-credentials' },
+    },
+    provider_filter: 'provider-a,provider-b',
+    max_benchmarks: 8,
+    strictness: 'moderate',
+    generation_effort: 'standard',
+  };
+
+  const generation: CollectionGenerationResource = {
+    resource: {
+      id: 'generation-1',
+      tenant: 'test-ns',
+      owner: 'user@example.com',
+      created_at: '2026-11-17T12:00:00Z',
+      updated_at: '2026-11-17T12:00:00Z',
+    },
+    request: {
+      ...request,
+      max_benchmarks: 8,
+      strictness: 'moderate',
+      generation_effort: 'standard',
+    },
+    status: { state: 'completed' },
+    result: {
+      collection: {
+        name: 'Instruction following collection',
+        domains: ['trustworthiness'],
+        benchmarks: [{ id: 'truthfulqa_mc1', provider_id: 'provider-a' }],
+      },
+      yaml: 'name: Instruction following collection',
+      rationale: 'Covers instruction following and factual accuracy.',
+      explanation: {
+        selected_benchmarks: [
+          {
+            provider_id: 'provider-a',
+            id: 'truthfulqa_mc1',
+            reason: 'Measures factual accuracy.',
+          },
+        ],
+        rejected_benchmarks: [],
+      },
+      actions: [],
+    },
+  };
+
+  it('should submit the request with namespace and return the generation resource', async () => {
+    mockRestCREATE.mockResolvedValue({ data: generation });
+    mockIsModArchResponse.mockReturnValue(true);
+
+    await expect(createCollectionGeneration('', 'test-ns', request)({})).resolves.toEqual(
+      generation,
+    );
+    expect(mockRestCREATE).toHaveBeenCalledWith(
+      '',
+      '/eval-hub/api/v1/evaluations/collections/generation',
+      request,
+      { namespace: 'test-ns' },
+      {},
+    );
+  });
+
+  it('should fetch a generation resource using an encoded ID', async () => {
+    mockRestGET.mockResolvedValue({ data: generation });
+    mockIsModArchResponse.mockReturnValue(true);
+
+    await expect(getCollectionGeneration('', 'test-ns', 'generation/one')({})).resolves.toEqual(
+      generation,
+    );
+    expect(mockRestGET).toHaveBeenCalledWith(
+      '',
+      '/eval-hub/api/v1/evaluations/collections/generation/generation%2Fone',
+      { namespace: 'test-ns' },
+      {},
+    );
+  });
+
+  it('should reject an invalid generation response envelope', async () => {
+    mockRestGET.mockResolvedValue({ invalid: 'format' });
+    mockIsModArchResponse.mockReturnValue(false);
+
+    await expect(getCollectionGeneration('', 'test-ns', 'generation-1')({})).rejects.toThrow(
+      'Invalid collection generation response format',
+    );
+  });
+
+  it('should reject empty generation IDs without making a request', async () => {
+    await expect(getCollectionGeneration('', 'test-ns', '')({})).rejects.toThrow(
+      'Collection generation ID must not be empty',
+    );
+    expect(mockRestGET).not.toHaveBeenCalled();
+  });
+
+  it('should delete a generation and preserve the namespace, headers, and abort signal', async () => {
+    mockFetch.mockResolvedValue({ ok: true, status: 204 });
+    const opts = {
+      headers: { Authorization: 'Bearer test-token' },
+      signal: new AbortController().signal,
+    };
+
+    await expect(
+      deleteCollectionGeneration('http://my-host', 'test-ns', 'generation/one')(opts),
+    ).resolves.toBe(undefined);
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://my-host/eval-hub/api/v1/evaluations/collections/generation/generation%2Fone?namespace=test-ns',
+      { method: 'DELETE', ...opts },
+    );
+  });
+
+  it('should reject an empty generation ID without making a request', async () => {
+    await expect(deleteCollectionGeneration('', 'test-ns', '')({})).rejects.toThrow(
+      'Collection generation ID must not be empty',
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('should treat an already deleted generation as clean', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 404,
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({
+            error: { code: 'NOT_FOUND', message: 'collection generation not found' },
+          }),
+        ),
+    });
+
+    await expect(deleteCollectionGeneration('', 'test-ns', 'generation-1')({})).resolves.toBe(
+      undefined,
+    );
+  });
+
+  it('should reject an empty-body server failure', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 502,
+      statusText: 'Bad Gateway',
+      text: () => Promise.resolve(''),
+    });
+
+    await expect(deleteCollectionGeneration('', 'test-ns', 'generation-1')({})).rejects.toThrow(
+      'Failed to delete collection generation: 502 Bad Gateway',
+    );
+  });
+
+  it('should not treat a server failure with a NOT_FOUND code as a successful delete', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 502,
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Upstream delete failed' } }),
+        ),
+    });
+
+    await expect(deleteCollectionGeneration('', 'test-ns', 'generation-1')({})).rejects.toThrow(
+      'Upstream delete failed',
+    );
+  });
+
+  it('should not confuse an empty 404 with an already deleted generation', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 404,
+      statusText: 'Not Found',
+      text: () => Promise.resolve(''),
+    });
+
+    await expect(deleteCollectionGeneration('', 'test-ns', 'generation-1')({})).rejects.toThrow(
+      'Failed to delete collection generation: 404 Not Found',
+    );
+  });
+
+  it('should surface the BFF error message', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({
+            error: { code: 'INTERNAL', message: 'Generation could not be deleted' },
+          }),
+        ),
+    });
+
+    await expect(deleteCollectionGeneration('', 'test-ns', 'generation-1')({})).rejects.toThrow(
+      'Generation could not be deleted',
+    );
+  });
+});
+
 describe('getCollections', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -660,6 +876,23 @@ describe('getCollections', () => {
     const result = await getCollections('', { namespace: 'test-ns' })({});
 
     expect(result).toEqual({ items: collections });
+  });
+
+  it('should map total_count, limit, and truncated from object response', async () => {
+    const collections: Collection[] = [{ resource: { id: 'col-1' }, name: 'Alpha' }];
+    mockRestGET.mockResolvedValue({
+      data: { items: collections, total_count: 258, limit: 100, truncated: true },
+    });
+    mockIsModArchResponse.mockReturnValue(true);
+
+    const result = await getCollections('', { namespace: 'test-ns' })({});
+
+    expect(result).toEqual({
+      items: collections,
+      total_count: 258,
+      limit: 100,
+      truncated: true,
+    });
   });
 
   it('should wrap array response in items object for backward compatibility', async () => {

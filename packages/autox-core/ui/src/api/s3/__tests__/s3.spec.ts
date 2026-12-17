@@ -27,6 +27,28 @@ describe('createS3Api', () => {
   });
 
   describe('uploadFileToS3', () => {
+    it('should forward the cancellation signal to the upload request', async () => {
+      const controller = new AbortController();
+      const file = new File(['content'], 'data.csv');
+      mockHandleRestWithUIErrors.mockResolvedValue({ uploaded: true, key: 'data.csv' });
+      await uploadFileToS3(
+        '',
+        {
+          namespace: 'ns',
+          secretName: 'secret',
+          key: 'data.csv',
+          signal: controller.signal,
+        },
+        file,
+      );
+      expect(mockRestCREATE).toHaveBeenCalledWith(
+        '',
+        expect.any(String),
+        expect.any(FormData),
+        { namespace: 'ns', secretName: 'secret' },
+        { signal: controller.signal },
+      );
+    });
     it('should throw for empty key', async () => {
       const file = new File(['content'], 'test.csv', { type: 'text/csv' });
       await expect(
@@ -205,6 +227,17 @@ describe('createS3Api', () => {
   });
 
   describe('fetchS3File', () => {
+    it('should preserve the structured error code for callers', async () => {
+      jest.mocked(global.fetch).mockResolvedValue({
+        ok: false,
+        statusText: 'Bad request',
+        json: async () => ({ error: { code: 'CSV_VALIDATION', message: 'Invalid document' } }),
+      } as Response);
+      await expect(fetchS3File('ns', 'data.csv')).rejects.toMatchObject({
+        code: 'CSV_VALIDATION',
+        message: 'Failed to fetch file: Invalid document',
+      });
+    });
     it('should pass an already-aborted caller signal to the fetch request', async () => {
       const callerController = new AbortController();
       callerController.abort();

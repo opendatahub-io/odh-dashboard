@@ -186,6 +186,13 @@ func TestEvalHubClient_GetEvaluationJob_DecodesNonNumericMetricsAndArtifacts(t *
 					"artifacts": {
 						"evalhub.eval_card": "evalcards/job-1-card",
 						"evalhub.env_card": "envcards/job-1-env"
+					},
+					"test": {
+						"primary_score": 0.95,
+						"primary_score_metric": "refusal_rate",
+						"lower_is_better": false,
+						"threshold": 0.8,
+						"pass": true
 					}
 				}
 			]
@@ -216,6 +223,10 @@ func TestEvalHubClient_GetEvaluationJob_DecodesNonNumericMetricsAndArtifacts(t *
 		"evalhub.eval_card": "evalcards/job-1-card",
 		"evalhub.env_card":  "envcards/job-1-env",
 	}, benchmark.Artifacts)
+	require.NotNil(t, benchmark.Test)
+	assert.Equal(t, "refusal_rate", benchmark.Test.PrimaryScoreMetric)
+	require.NotNil(t, benchmark.Test.LowerIsBetter)
+	assert.False(t, *benchmark.Test.LowerIsBetter)
 
 	// The BFF serves the decoded job to the frontend unmodified, so the values
 	// must survive a JSON round-trip. JSONEq alone cannot catch precision loss
@@ -527,6 +538,369 @@ func TestEvalHubClient_ListCollections_ParsesTopLevelDerivedFrom(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, result.Items, 1)
 	assert.Equal(t, "knowledge-reasoning-v1", result.Items[0].DerivedFrom)
+}
+
+func TestEvalHubClient_ListCollections_FetchesAllPages(t *testing.T) {
+	const upstreamTotal = 250
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/evaluations/collections", r.URL.Path)
+		assert.Equal(t, "my-ns", r.Header.Get("X-Tenant"))
+		assert.Equal(t, "100", r.URL.Query().Get("limit"))
+		offsetStr := r.URL.Query().Get("offset")
+		if offsetStr == "" {
+			offsetStr = "0"
+		}
+		offset, err := strconv.Atoi(offsetStr)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		remaining := upstreamTotal - offset
+		if remaining > collectionsPageSize {
+			remaining = collectionsPageSize
+		}
+		items := make([]Collection, 0, remaining)
+		for i := 0; i < remaining; i++ {
+			items = append(items, Collection{Resource: CollectionResource{ID: fmt.Sprintf("col-%d", offset+i)}})
+		}
+
+		resp := CollectionsResponse{
+			TotalCount: upstreamTotal,
+			Limit:      collectionsPageSize,
+			Items:      items,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "", false, nil, "/api/v1")
+	result, err := client.ListCollections(context.Background(), ListCollectionsParams{Namespace: "my-ns"})
+
+	require.NoError(t, err)
+	require.Len(t, result.Items, upstreamTotal)
+	assert.Equal(t, upstreamTotal, result.TotalCount)
+	assert.Equal(t, upstreamTotal, result.Limit)
+	assert.False(t, result.Truncated)
+	assert.Equal(t, "col-0", result.Items[0].Resource.ID)
+	assert.Equal(t, "col-249", result.Items[upstreamTotal-1].Resource.ID)
+}
+
+func TestEvalHubClient_ListCollections_TruncatesAtMaxItems(t *testing.T) {
+	const upstreamTotal = 2500
+	var requestCount atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "100", r.URL.Query().Get("limit"))
+		offsetStr := r.URL.Query().Get("offset")
+		if offsetStr == "" {
+			offsetStr = "0"
+		}
+		offset, err := strconv.Atoi(offsetStr)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		items := make([]Collection, 0, collectionsPageSize)
+		for i := 0; i < collectionsPageSize; i++ {
+			items = append(items, Collection{Resource: CollectionResource{ID: fmt.Sprintf("col-%d", offset+i)}})
+		}
+		requestCount.Add(1)
+
+		resp := CollectionsResponse{
+			TotalCount: upstreamTotal,
+			Limit:      collectionsPageSize,
+			Items:      items,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "", false, nil, "/api/v1")
+	result, err := client.ListCollections(context.Background(), ListCollectionsParams{Namespace: "my-ns"})
+
+	require.NoError(t, err)
+	assert.Len(t, result.Items, collectionsMaxItems)
+	assert.Equal(t, upstreamTotal, result.TotalCount)
+	assert.Equal(t, collectionsMaxItems, result.Limit)
+	assert.True(t, result.Truncated)
+	assert.Equal(t, "col-999", result.Items[collectionsMaxItems-1].Resource.ID)
+	// No further pages are requested once the cap is reached.
+	assert.Equal(t, collectionsMaxItems/collectionsPageSize, int(requestCount.Load()))
+}
+
+func TestEvalHubClient_ListCollections_TruncatesCompletionPastMaxItems(t *testing.T) {
+	// The upstream clamps the requested page size to 70, which does not divide the
+	// item cap, and reports a total just above it: the total-count completion fires
+	// with the aggregate past the cap, so the completion branch must enforce it.
+	const pageSize = 70
+	const upstreamTotal = 15 * pageSize
+	var requestCount atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "100", r.URL.Query().Get("limit"))
+		offsetStr := r.URL.Query().Get("offset")
+		if offsetStr == "" {
+			offsetStr = "0"
+		}
+		offset, err := strconv.Atoi(offsetStr)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		remaining := upstreamTotal - offset
+		if remaining > pageSize {
+			remaining = pageSize
+		}
+		items := make([]Collection, 0, remaining)
+		for i := 0; i < remaining; i++ {
+			items = append(items, Collection{Resource: CollectionResource{ID: fmt.Sprintf("col-%d", offset+i)}})
+		}
+		requestCount.Add(1)
+
+		resp := CollectionsResponse{
+			TotalCount: upstreamTotal,
+			Limit:      pageSize,
+			Items:      items,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "", false, nil, "/api/v1")
+	result, err := client.ListCollections(context.Background(), ListCollectionsParams{Namespace: "my-ns"})
+
+	require.NoError(t, err)
+	assert.Len(t, result.Items, collectionsMaxItems)
+	assert.Equal(t, upstreamTotal, result.TotalCount)
+	assert.Equal(t, collectionsMaxItems, result.Limit)
+	assert.True(t, result.Truncated)
+	assert.Equal(t, "col-999", result.Items[collectionsMaxItems-1].Resource.ID)
+	// Every upstream page is fetched because the aggregate only completes on the
+	// final page.
+	assert.Equal(t, upstreamTotal/pageSize, int(requestCount.Load()))
+}
+
+func TestEvalHubClient_ListCollections_StopsAtPageBudget(t *testing.T) {
+	// Misbehaving upstream: reports total_count 0 and re-serves the same items so dedup
+	// keeps the aggregate below the item cap. The offset budget must terminate the loop.
+	var requestCount atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "100", r.URL.Query().Get("limit"))
+		offsetStr := r.URL.Query().Get("offset")
+		if offsetStr == "" {
+			offsetStr = "0"
+		}
+		offset, err := strconv.Atoi(offsetStr)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		items := make([]Collection, 0, collectionsPageSize)
+		for i := 0; i < collectionsPageSize; i++ {
+			items = append(items, Collection{
+				Resource: CollectionResource{ID: fmt.Sprintf("col-%d", offset%(2*collectionsPageSize)+i)},
+			})
+		}
+		requestCount.Add(1)
+
+		resp := CollectionsResponse{
+			TotalCount: 0,
+			Limit:      collectionsPageSize,
+			Items:      items,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "", false, nil, "/api/v1")
+	result, err := client.ListCollections(context.Background(), ListCollectionsParams{Namespace: "my-ns"})
+
+	require.NoError(t, err)
+	assert.True(t, result.Truncated)
+	assert.Equal(t, 0, result.TotalCount)
+	assert.Equal(t, len(result.Items), result.Limit)
+	// The loop stops once the offset reaches the item cap, i.e. after
+	// maxItems/pageSize requests, even though every page re-serves duplicates.
+	assert.Equal(t, collectionsMaxItems/collectionsPageSize, int(requestCount.Load()))
+	assert.NotEmpty(t, result.Items)
+}
+
+func TestEvalHubClient_ListCollections_WithParams(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/evaluations/collections", r.URL.Path)
+		assert.Equal(t, "my-ns", r.Header.Get("X-Tenant"))
+		assert.Equal(t, "10", r.URL.Query().Get("limit"))
+		assert.Equal(t, "5", r.URL.Query().Get("offset"))
+		assert.Equal(t, "tenant", r.URL.Query().Get("scope"))
+		assert.Equal(t, "curation_order", r.URL.Query().Get("sort_by"))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(CollectionsResponse{
+			TotalCount: 1,
+			Limit:      10,
+			Items:      []Collection{{Resource: CollectionResource{ID: "col-1"}}},
+		})
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "test-token", false, nil, "/api/v1")
+	result, err := client.ListCollections(context.Background(), ListCollectionsParams{
+		Namespace: "my-ns",
+		Limit:     "10",
+		Offset:    "5",
+		Scope:     "tenant",
+		SortBy:    "curation_order",
+	})
+
+	require.NoError(t, err)
+	assert.Len(t, result.Items, 1)
+	assert.Equal(t, "col-1", result.Items[0].Resource.ID)
+	assert.False(t, result.Truncated)
+}
+
+// An explicitly supplied offset=0 (with no limit) must select single-page mode and
+// be forwarded to the upstream as-is, not trigger fetch-all aggregation.
+func TestEvalHubClient_ListCollections_ExplicitZeroOffsetIsSinglePage(t *testing.T) {
+	var requestCount atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount.Add(1)
+		assert.Equal(t, "0", r.URL.Query().Get("offset"))
+		assert.Empty(t, r.URL.Query().Get("limit"))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(CollectionsResponse{
+			TotalCount: 5,
+			Items:      []Collection{{Resource: CollectionResource{ID: "col-1"}}},
+		})
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "test-token", false, nil, "/api/v1")
+	result, err := client.ListCollections(context.Background(), ListCollectionsParams{
+		Namespace: "my-ns",
+		Offset:    "0",
+	})
+
+	require.NoError(t, err)
+	assert.Len(t, result.Items, 1)
+	assert.False(t, result.Truncated)
+	assert.Equal(t, int32(1), requestCount.Load())
+}
+
+func TestEvalHubClient_CreateCollectionGeneration(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/v1/evaluations/collections/generation", r.URL.Path)
+		assert.Equal(t, "test-namespace", r.Header.Get("X-Tenant"))
+		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
+
+		body, err := io.ReadAll(r.Body)
+		if !assert.NoError(t, err) {
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		assert.NotContains(t, string(body), "collection_name")
+		assert.NotContains(t, string(body), "collection_description")
+		var request CreateCollectionGenerationRequest
+		if !assert.NoError(t, json.Unmarshal(body, &request)) {
+			http.Error(w, "invalid request JSON", http.StatusBadRequest)
+			return
+		}
+		assert.Equal(t, "Build a reasoning collection", request.EvaluationGoal)
+		assert.Equal(t, "generator", request.Model.Name)
+		assert.Equal(t, "https://models.example.com/v1", request.Model.URL)
+		require.NotNil(t, request.MaxBenchmarks)
+		assert.Equal(t, 100, *request.MaxBenchmarks)
+		if !assert.NotNil(t, request.Model.Auth) {
+			http.Error(w, "missing model auth", http.StatusBadRequest)
+			return
+		}
+		assert.Equal(t, "model-secret", request.Model.Auth.SecretRef)
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{
+			"resource": {"id":"generation-001","tenant":"test-namespace","owner":"user@example.com","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},
+			"request": {"evaluation_goal":"Build a reasoning collection","model":{"name":"generator","url":"https://models.example.com/v1"},"max_benchmarks":100,"strictness":"moderate","generation_effort":"standard"},
+			"status": {"state":"pending"}
+		}`))
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "", false, nil, "/api/v1")
+	maxBenchmarks := 100
+	result, err := client.CreateCollectionGeneration(context.Background(), "test-namespace", CreateCollectionGenerationRequest{
+		EvaluationGoal: "Build a reasoning collection",
+		Model:          JobModel{Name: "generator", URL: "https://models.example.com/v1", Auth: &ModelAuth{SecretRef: "model-secret"}},
+		MaxBenchmarks:  &maxBenchmarks,
+	})
+
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.Equal(t, "generation-001", result.Resource.ID)
+	assert.Equal(t, "pending", result.Status.State)
+	assert.Equal(t, 100, result.Request.MaxBenchmarks)
+}
+
+func TestEvalHubClient_GetCollectionGeneration(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/api/v1/evaluations/collections/generation/generation-001", r.URL.Path)
+		assert.Equal(t, "test-namespace", r.Header.Get("X-Tenant"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"resource": {"id":"generation-001","tenant":"test-namespace","owner":"user@example.com","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},
+			"request": {"evaluation_goal":"Build a reasoning collection","model":{"name":"generator","url":"https://models.example.com/v1"},"max_benchmarks":12,"strictness":"moderate","generation_effort":"standard"},
+			"status": {"state":"completed"},
+			"result": {"collection":{"name":"Reasoning","benchmarks":[{"id":"arc_challenge","provider_id":"lm_evaluation_harness"}]},"yaml":"name: Reasoning","rationale":"A rationale","explanation":{"selected_benchmarks":[{"provider_id":"lm_evaluation_harness","id":"arc_challenge","reason":"Tests reasoning"}],"rejected_benchmarks":[]},"actions":[]}
+		}`))
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "", false, nil, "/api/v1")
+	result, err := client.GetCollectionGeneration(context.Background(), "generation-001", "test-namespace")
+
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.Equal(t, "completed", result.Status.State)
+	assert.JSONEq(t, `{"collection":{"name":"Reasoning","benchmarks":[{"id":"arc_challenge","provider_id":"lm_evaluation_harness"}]},"yaml":"name: Reasoning","rationale":"A rationale","explanation":{"selected_benchmarks":[{"provider_id":"lm_evaluation_harness","id":"arc_challenge","reason":"Tests reasoning"}],"rejected_benchmarks":[]},"actions":[]}`, string(result.Result))
+}
+
+func TestEvalHubClient_DeleteCollectionGeneration(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodDelete, r.Method)
+		assert.Equal(t, "/api/v1/evaluations/collections/generation/generation-001", r.URL.Path)
+		assert.Equal(t, "test-namespace", r.Header.Get("X-Tenant"))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "", false, nil, "/api/v1")
+	require.NoError(t, client.DeleteCollectionGeneration(context.Background(), "generation-001", "test-namespace"))
+}
+
+func TestEvalHubClient_DeleteCollectionGenerationPreservesNotFound(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"message":"generation expired"}`, http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	client := NewEvalHubClient(server.URL, "", false, nil, "/api/v1")
+	err := client.DeleteCollectionGeneration(context.Background(), "generation-expired", "test-namespace")
+
+	require.Error(t, err)
+	var ehErr *EvalHubError
+	require.ErrorAs(t, err, &ehErr)
+	assert.Equal(t, ErrCodeNotFound, ehErr.Code)
+	assert.Equal(t, http.StatusNotFound, ehErr.StatusCode)
 }
 
 func TestEvalHubClient_DeleteCollection(t *testing.T) {

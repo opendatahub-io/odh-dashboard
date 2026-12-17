@@ -11,13 +11,11 @@ uriConnectionModelUri: 'https://example.com/model'
 
 # Model Capabilities Test Data
 wellKnownCapabilities:
-  - 'Vision'
-  - 'Transcription'
-  - 'CodeGen'
-  - 'Summarization'
+  - 'vision'
+  - 'audio-transcription'
 
 customCapabilities:
-  - 'MyCustomCap'
+  - 'Transcription'
   - 'ToRemove'
   - 'Existing Custom'
 
@@ -28,11 +26,11 @@ servingRuntimeType: 'generative'
 # Test Scenarios
 testScenarios:
   basicDeployment:
-    capabilities: ['Vision', 'Transcription']
+    capabilities: ['vision', 'audio-transcription']
   overflowScenario:
-    capabilities: ['Vision', 'Transcription', 'CodeGen', 'Summarization']
+    capabilities: ['vision', 'audio-transcription', 'CodeGen', 'Summarization']
   editDeployment:
-    initialCapabilities: ['Vision']
-    addedCapabilities: ['Transcription']
+    initialCapabilities: ['vision']
+    addedCapabilities: ['audio-transcription']
   emptyCapabilities:
     capabilities: []

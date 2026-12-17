@@ -12,6 +12,10 @@ class InfrastructurePage {
     return appChrome.findNavItem({ name: 'Infrastructure', rootSection: 'Observe & monitor' });
   }
 
+  findTabs() {
+    return cy.findByTestId('infrastructure-tabs');
+  }
+
   findUtilizationTab() {
     return cy.findByTestId('infrastructure-tab-utilization');
   }

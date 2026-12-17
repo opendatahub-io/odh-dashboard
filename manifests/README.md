@@ -18,7 +18,7 @@ A couple key points to get out of the way first:
 1. There are multiple "types" of manifest files (specifics can be found in [this ADR](https://github.com/opendatahub-io/architecture-decision-records/blob/main/architecture-decision-records/operator/ODH-ADR-Operator-0008-resources-lifecycle.md))
     * **Unmanaged** (Rare) -- An "install once" mentality; gets onto a cluster but after that it's a user-resource (never to be managed by us again)
     * **Fully Managed** (Very Common) -- Part of the ecosystem of the Dashboard; upgrades, user-changes, and effectively anything you do to the resources on the cluster should result in the Operator setting it back to what is in the manifest file -- this is the most desired state for most of our manifests
-    * **Partially Managed** (Rare) -- Some resources (like the [Dashboard Deployment](./base/deployment.yaml)) can have some fields modified (like replica count or resource requests/limits) but the rest falls under the managed state -- this is handled as internal Operator logic and not something we typically have any control over
+    * **Partially Managed** (Rare) -- Some resources, such as the [Dashboard Deployment](./base/deployment.yaml), allow overrides to replica count and resource requests or limits. See [Dashboard Operator controller behavior](../docs/dashboard-operator-operations.md#controller-behavior) for how the management annotation controls restoration on OpenShift.
 2. The entirety of the `manifests` folder is not installed _ever_ -- a subset of it is based on which "deployment type" you choose
 
 With those said, the key takeaways from this section are:
@@ -45,6 +45,16 @@ You can use the `kustomize` tool to process the manifest for the `oc apply` comm
 # Set the namespace in the manifest where you want to deploy the dashboard
 kustomize edit set namespace <DESTINATION NAMESPACE>
 kustomize build odh | oc apply -f -
+```
+
+On OpenShift, also let the Dashboard read the `console-config` ConfigMap, which it uses for cluster branding. These commands grant `get` on that one ConfigMap in `openshift-console` to the `odh-dashboard` service account:
+
+```markdown
+oc create role odh-dashboard-console-config --namespace=openshift-console \
+  --verb=get --resource=configmaps --resource-name=console-config
+oc create rolebinding odh-dashboard-console-config --namespace=openshift-console \
+  --role=odh-dashboard-console-config \
+  --serviceaccount=<DESTINATION NAMESPACE>:odh-dashboard
 ```
 
 ## Testing Changes
@@ -76,14 +86,17 @@ Viewing the diffs will help you understand what changed.
 
 ## Automated Validation
 
-The repository includes a GitHub Actions workflow (`.github/workflows/validate-kustomize.yml`) that automatically validates manifest changes using Kustomize. This workflow:
+The repository includes two GitHub Actions workflows that validate manifest changes:
 
-- **Triggers automatically** on pushes and pull requests that modify files in the `manifests/` directory
-- **Validates all deployment types** in parallel:
+- `.github/workflows/validate-kustomize.yml` builds every deployment type with Kustomize in parallel:
   - RHOAI (`manifests/rhoai`)
   - ODH (`manifests/odh`)
+- `.github/workflows/kube-linter.yml` renders each controller-selected deployment context and runs the pinned kube-linter policy against it. The contexts include core, modules, observability, MaaS Portal, the XKS/RHAII bundle, and the operator install paths.
 
-Dashboard-operator manifest tests also validate the RHAII bundle's Gateway
-parameters.
+Dashboard-operator manifest tests also validate the RHAII bundle's Gateway parameters.
 
-This validation ensures that any manifest changes don't break the Kustomize build process before they're merged. If you see validation failures in CI, you can run the same `kustomize build` commands locally to debug the issue.
+Run the enforcing lint suite locally from the repository root with `make lint-manifests`. `make print-lint-profiles` lists every profile, the profile registry and per-profile targets live in `hack/lint-manifests.mk`, and the namespace-aware overlays live in `hack/lint-manifests/profiles/`. The engine's failure-path regression tests run with `make test-lint-manifests`.
+
+The Dashboard-specific rationale for every check in `.kube-linter.yaml`, including the manifest kinds it scopes to, checked-in examples, and known limitations, is recorded in [`docs/kube-linter-check-selection.md`](../docs/kube-linter-check-selection.md).
+
+This validation ensures that manifest changes neither break Kustomize rendering nor introduce policy findings before they merge. If a profile fails, run the same command from `hack/lint-manifests.mk` locally to reproduce it.

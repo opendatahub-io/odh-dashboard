@@ -88,7 +88,7 @@ export const MetricScores: React.FC<{
           <Content component={ContentVariants.small}>
             <strong>{group.label}</strong>
           </Content>
-          <Stack>
+          <Stack className="pf-v6-u-h-auto">
             {Array.from(groupMetricsByKey(group.metrics).values()).map((metricGroup) => {
               const metric = metricGroup[0];
               const description = getMetricDescription(metric.name);

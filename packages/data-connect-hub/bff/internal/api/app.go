@@ -28,13 +28,14 @@ import (
 )
 
 const (
-	Version           = "1.0.0"
-	PathPrefix        = "/data-connect-hub"
-	ApiPathPrefix     = "/api/v1"
-	HealthCheckPath   = "/healthcheck"
-	BackendHealthPath = "/healthcheck/backend"
-	UserPath          = ApiPathPrefix + "/user"
-	NamespacePath     = ApiPathPrefix + "/namespaces"
+	Version             = "1.0.0"
+	PathPrefix          = "/data-connect-hub"
+	ApiPathPrefix       = "/api/v1"
+	HealthCheckPath     = "/healthcheck"
+	BackendHealthPath   = "/healthcheck/backend"
+	UserPath            = ApiPathPrefix + "/user"
+	NamespacePath       = ApiPathPrefix + "/namespaces"
+	NamespaceAccessPath = ApiPathPrefix + "/namespaces/access"
 )
 
 type App struct {
@@ -52,6 +53,7 @@ type App struct {
 	dataConnectHubAPIURL        *helper.StringHolder
 	discoveryCancel             context.CancelFunc
 	dataConnectHubHTTPTransport *http.Transport
+	dataConnectHubTypeWarnings  repositories.ConnectionTypeWarnings
 }
 
 func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
@@ -214,6 +216,7 @@ func (app *App) Routes() http.Handler {
 	// Minimal Kubernetes-backed starter endpoints
 	apiRouter.GET(UserPath, app.UserHandler)
 	apiRouter.GET(NamespacePath, app.GetNamespacesHandler)
+	apiRouter.POST(NamespaceAccessPath, app.GetNamespacesWithAccessHandler)
 	apiRouter.GET(ConnectionsPath, app.GetConnectionsHandler)
 	apiRouter.GET(ConnectionNameAvailabilityPath, app.ConnectionNameAvailabilityHandler)
 	apiRouter.GET(ConnectionTypesPath, app.GetConnectionTypesHandler)
@@ -222,7 +225,9 @@ func (app *App) Routes() http.Handler {
 	apiRouter.POST(ConnectionReadinessPath, app.CheckConnectionReadinessHandler)
 	apiRouter.POST(TestCredentialsPath, app.TestCredentialsHandler)
 	apiRouter.GET(ConnectionPath, app.GetConnectionHandler)
+	apiRouter.PATCH(ConnectionPath, app.UpdateConnectionHandler)
 	apiRouter.DELETE(ConnectionPath, app.DeleteConnectionHandler)
+	apiRouter.GET(ConnectionCredentialsPath, app.GetConnectionCredentialsHandler)
 
 	// Inter-BFF Communication routes — wire your target BFF endpoints here.
 	// Example:

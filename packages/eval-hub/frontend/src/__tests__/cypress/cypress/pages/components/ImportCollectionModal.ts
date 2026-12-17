@@ -2,16 +2,28 @@ import { Modal } from './Modal';
 
 type MonacoModel = {
   getValue: () => string;
+  uri: object;
+};
+
+type MonacoMarker = {
+  message: string;
+  severity: number;
 };
 
 type MonacoGlobal = {
+  MarkerSeverity: { Warning: number };
   editor: {
     getEditors: () => {
       getDomNode: () => HTMLElement | null;
       getModel: () => MonacoModel | null;
     }[];
+    getModelMarkers: (filter: { owner: string; resource: object }) => MonacoMarker[];
   };
 };
+
+// monaco.MarkerSeverity.Warning — the enum is not imported to keep Monaco out
+// of the Cypress bundle.
+const MONACO_MARKER_SEVERITY_WARNING = 4;
 
 export class ImportCollectionModal extends Modal {
   constructor() {
@@ -60,7 +72,7 @@ export class ImportCollectionModal extends Modal {
       });
   }
 
-  findFileInput(): Cypress.Chainable<JQuery<HTMLInputElement>> {
+  findFileInput(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findEditor().findByTestId('import-collection-file-input');
   }
 
@@ -69,9 +81,33 @@ export class ImportCollectionModal extends Modal {
     return this.findEditor().find('.squiggly-error');
   }
 
-  /** Monaco's warning marker squiggles (advisory warnings). */
-  findWarningSquiggles(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findEditor().find('.squiggly-warning');
+  /** Retry against the live Monaco model until the expected warning markers are published. */
+  shouldHaveWarningMarkers(expectedMessages: string[]): void {
+    this.waitForEditorReady();
+    this.findEditor().should(($container) => {
+      const win = $container[0].ownerDocument.defaultView as unknown as {
+        monaco?: MonacoGlobal;
+      };
+      if (!win.monaco) {
+        throw new Error('Monaco editor was not found on window');
+      }
+      const { monaco } = win;
+      const editor = monaco.editor.getEditors().find((candidate) => {
+        const node = candidate.getDomNode();
+        return node !== null && $container[0].contains(node);
+      });
+      if (!editor) {
+        throw new Error('Monaco editor inside the import dialog was not found');
+      }
+      const model = editor.getModel();
+      if (!model) {
+        throw new Error('The import editor has no Monaco model');
+      }
+      const warnings = monaco.editor
+        .getModelMarkers({ owner: 'evalhub-import', resource: model.uri })
+        .filter((marker) => marker.severity === monaco.MarkerSeverity.Warning);
+      expect(warnings.map(({ message }) => message)).to.include.members(expectedMessages);
+    });
   }
 
   /**
@@ -128,6 +164,43 @@ export class ImportCollectionModal extends Modal {
   }
 
   /**
+   * Asserts the advisory warnings on the editor's Monaco model. Markers are
+   * read from the model rather than counted as squiggle DOM nodes: squiggle
+   * rendering is asynchronous and can merge markers displaced by a
+   * full-content swap, while the model markers are the source of truth the
+   * squiggles, margin icons, and hover text derive from.
+   */
+  shouldHaveWarningMessages(expected: RegExp[]): void {
+    this.waitForEditorReady();
+    this.findEditor().should(($container) => {
+      const win = $container[0].ownerDocument.defaultView as unknown as {
+        monaco?: MonacoGlobal;
+      };
+      if (!win.monaco) {
+        throw new Error('Monaco editor was not found on window');
+      }
+      const editors = win.monaco.editor.getEditors().filter((editor) => {
+        const node = editor.getDomNode();
+        return node !== null && $container[0].contains(node);
+      });
+      expect(editors, 'Monaco editor inside the import dialog').to.have.length(1);
+      const model = editors[0].getModel();
+      if (!model) {
+        throw new Error('The import editor has no Monaco model');
+      }
+      const warnings = win.monaco.editor
+        .getModelMarkers({ owner: 'evalhub-import', resource: model.uri })
+        .filter((marker) => marker.severity === MONACO_MARKER_SEVERITY_WARNING);
+      expected.forEach((pattern) => {
+        expect(
+          warnings.some((warning) => pattern.test(warning.message)),
+          `warning marker matching ${pattern}`,
+        ).to.equal(true);
+      });
+    });
+  }
+
+  /**
    * Replaces the editor content by selecting it through the dialog's hidden
    * file input, which exercises the same validated read path as a real
    * upload.
@@ -151,7 +224,7 @@ export class ImportCollectionModal extends Modal {
     return this.find().find('.pf-v6-c-code-editor__tab-text');
   }
 
-  findNameInput(): Cypress.Chainable<JQuery<HTMLInputElement>> {
+  findNameInput(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().findByTestId('import-collection-name');
   }
 

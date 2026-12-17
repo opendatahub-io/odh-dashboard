@@ -104,7 +104,7 @@ const ModelSchemaTab: React.FC<TabContentProps> = ({
       onPrintDataReady?.();
     }
   }, [print, isSchemaSettled, onPrintDataReady]);
-  const columns: ColumnSchema[] = React.useMemo(() => schemaQuery.data ?? [], [schemaQuery.data]);
+  const columns: ColumnSchema[] = React.useMemo(() => schemaQuery.data, [schemaQuery.data]);
 
   const rows = React.useMemo(
     () =>

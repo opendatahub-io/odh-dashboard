@@ -1,7 +1,9 @@
 import React from 'react';
 import { fireEvent, screen } from '@testing-library/react';
-import MlflowPromptManagementPage from '../MlflowPromptManagementPage';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { renderWithTracking } from '../../shared/__tests__/TrackingProvider';
+import MlflowPromptManagementPage from '../MlflowPromptManagementPage';
 
 let mockGlobalPromptsEnabled = true;
 let mockGlobalNamespace: string | undefined = 'global-prompts';
@@ -36,6 +38,18 @@ jest.mock('@odh-dashboard/plugin-core', () => ({
   LazyCodeRefComponent: () => null,
 }));
 
+jest.mock('@odh-dashboard/plugin-core/areas', () => ({
+  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
+  useIsAreaAvailable: jest.fn(),
+}));
+
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn(),
+}));
+
+const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
+
 jest.mock('@odh-dashboard/ui-core', () => ({
   ...jest.requireActual<typeof import('@odh-dashboard/ui-core')>('@odh-dashboard/ui-core'),
   ApplicationsPage: ({ title }: { title: React.ReactNode }) => <>{title}</>,
@@ -59,6 +73,12 @@ describe('MlflowPromptManagementPage tracking', () => {
   beforeEach(() => {
     mockGlobalPromptsEnabled = true;
     mockGlobalNamespace = 'global-prompts';
+    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({ activeProject: null } as ReturnType<
+      typeof useWorkingProject
+    >);
   });
 
   it.each([
@@ -96,5 +116,35 @@ describe('MlflowPromptManagementPage tracking', () => {
       ],
     ]);
     expect(tracking.trackPageEvent).not.toHaveBeenCalled();
+  });
+
+  it('should track UPS active project changes', () => {
+    const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
+    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
+      typeof useIsAreaAvailable
+    >);
+    mockUseWorkingProject.mockReturnValue({ activeProject: { name: 'my-project' } } as ReturnType<
+      typeof useWorkingProject
+    >);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    const { rerender } = renderWithTracking(<MlflowPromptManagementPage />, tracking);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    rerender(<MlflowPromptManagementPage />);
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    expect(tracking.trackEvent).not.toHaveBeenCalled();
+
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: { name: 'global-prompts' },
+    } as ReturnType<typeof useWorkingProject>);
+    rerender(<MlflowPromptManagementPage />);
+
+    expect(tracking.trackEvent).toHaveBeenCalledTimes(1);
+    expect(tracking.trackEvent).toHaveBeenCalledWith('Prompts global project changed', {
+      isGlobalProject: true,
+      selectedProject: 'global-prompts',
+    });
   });
 });

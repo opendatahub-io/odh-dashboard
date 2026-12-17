@@ -56,6 +56,45 @@ describe('getConnectedKServeResourceLabels', () => {
     expect(labels).toEqual([{ key: 'is-match', title: 'My NIM Model', kind: 'connected-models' }]);
   });
 
+  it('should label an inference service that references the PVC directly in its storage URI', () => {
+    const pvc = mockPVCK8sResource({ name: 'my-pvc' });
+    const inferenceServices = [
+      mockInferenceServiceK8sResource({
+        name: 'is-direct',
+        displayName: 'Direct Model',
+        storageUri: 'pvc://my-pvc/model.bin',
+      }),
+      mockInferenceServiceK8sResource({
+        name: 'is-other',
+        displayName: 'Other Model',
+        storageUri: 'pvc://other-pvc/model.bin',
+      }),
+    ];
+
+    expect(
+      getConnectedKServeResourceLabels(pvc, { inferenceServices, servingRuntimes: [] }),
+    ).toEqual([{ key: 'is-direct', title: 'Direct Model', kind: 'connected-models' }]);
+  });
+
+  it('should label an inference service only once when both its storage URI and runtime use the PVC', () => {
+    const pvc = mockPVCK8sResource({ name: 'my-pvc' });
+    const inferenceServices = [
+      mockInferenceServiceK8sResource({
+        name: 'is-both',
+        displayName: 'Both Model',
+        runtimeName: 'sr-match',
+        storageUri: 'pvc://my-pvc/model.bin',
+      }),
+    ];
+
+    expect(
+      getConnectedKServeResourceLabels(pvc, {
+        inferenceServices,
+        servingRuntimes: [runtimeWithClaims('sr-match', ['my-pvc'])],
+      }),
+    ).toEqual([{ key: 'is-both', title: 'Both Model', kind: 'connected-models' }]);
+  });
+
   it('should exclude an inference service whose runtime has no matching serving runtime', () => {
     const pvc = mockPVCK8sResource({ name: 'my-pvc' });
     const inferenceServices = [

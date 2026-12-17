@@ -1,5 +1,6 @@
 import type { MatcherOptions } from '@testing-library/cypress';
 import type { Matcher, MatcherOptions as DTLMatcherOptions } from '@testing-library/dom';
+import { TOUR_SEEN_STORAGE_KEY } from '@odh-dashboard/internal/concepts/whatsNew/const';
 import type { UserAuthConfig, DashboardConfig } from '../../types';
 import { HTPASSWD_CLUSTER_ADMIN_USER } from '../../utils/e2eUsers';
 import { isMaaSPortalUrl } from '../../utils/maasPortalUrl';
@@ -8,6 +9,42 @@ import {
   getNotebookControllerConfig,
   getNotebookControllerCullerConfig,
 } from '../../utils/oc_commands/project';
+
+const TOUR_SEEN_VALUE = JSON.stringify(true);
+
+const getDashboardOrigins = (): string[] => {
+  const origins = new Set<string>();
+  const baseUrl = Cypress.config('baseUrl');
+  if (typeof baseUrl === 'string' && baseUrl.length > 0) {
+    origins.add(new URL(baseUrl).origin);
+  }
+  const canonicalUrl = Cypress.env('ODH_DASHBOARD_CANONICAL_URL');
+  if (typeof canonicalUrl === 'string' && canonicalUrl.length > 0) {
+    origins.add(new URL(canonicalUrl).origin);
+  }
+  return [...origins];
+};
+
+/**
+ * Ensures the What's New auto-launch cannot fire after a cross-origin login.
+ *
+ * Cypress only fires `window:before:load` for the OAuth window in direct-login
+ * mode, so the support-file suppression lands on the OAuth origin instead of
+ * the dashboard origin. Set the key once the dashboard has loaded and reload
+ * so the app reads it during initialization.
+ */
+const ensureTourIsSuppressed = (): void => {
+  const dashboardOrigins = getDashboardOrigins();
+  cy.location('origin', { log: false }).should((origin) => {
+    expect(origin, 'dashboard origin').to.be.oneOf(dashboardOrigins);
+  });
+  cy.window({ log: false }).then((win) => {
+    if (win.localStorage.getItem(TOUR_SEEN_STORAGE_KEY) !== TOUR_SEEN_VALUE) {
+      win.localStorage.setItem(TOUR_SEEN_STORAGE_KEY, TOUR_SEEN_VALUE);
+      cy.reload();
+    }
+  });
+};
 
 /* eslint-disable @typescript-eslint/no-namespace */
 declare global {
@@ -262,9 +299,22 @@ Cypress.Commands.addQuery(
 );
 
 /**
+ * Origins accepted when an authenticated browser returns to the dashboard.
+ */
+const getExpectedDashboardOrigins = (): string[] => {
+  const expectedOrigins = getDashboardOrigins();
+  if (expectedOrigins.length === 0) {
+    throw new Error(
+      'Cypress baseUrl or ODH_DASHBOARD_CANONICAL_URL is required to validate the OAuth redirect',
+    );
+  }
+  return expectedOrigins;
+};
+
+/**
  * Helper function to handle Keycloak/OIDC login
  */
-const handleKeycloakLogin = (credentials: UserAuthConfig): void => {
+const handleKeycloakLogin = (credentials: UserAuthConfig, destinationUrl: string): void => {
   cy.log('Keycloak login flow detected - completing authentication');
 
   const usernameSelector = '#username, input[name="username"]';
@@ -311,9 +361,18 @@ const handleKeycloakLogin = (credentials: UserAuthConfig): void => {
   // Click the Sign In button
   cy.get(submitSelector).should('be.enabled').click();
 
-  // Wait for redirect back to dashboard
-  cy.url({ timeout: 30000 }).should('not.include', 'keycloak');
-  cy.url().should('not.include', '/protocol/openid-connect');
+  // The OAuth callback can include the Keycloak issuer in its `iss` query
+  // parameter. Wait for the actual destination path, not text in the URL.
+  const destination = new URL(destinationUrl);
+  const expectedOrigins = [...new Set([...getExpectedDashboardOrigins(), destination.origin])];
+  cy.url({ timeout: 30000 }).should((currentUrl) => {
+    const current = new URL(currentUrl);
+    expect(current.origin, 'Keycloak redirect origin').to.be.oneOf(expectedOrigins);
+    expect(current.pathname).to.include(destination.pathname.replace(/\/$/, '') || '/');
+    expect(current.pathname).to.not.match(/^\/oauth2(?:\/|$)/);
+    expect(current.pathname).to.not.include('/oauth2/callback');
+    expect(current.pathname).to.not.include('/protocol/openid-connect');
+  });
 };
 
 /**
@@ -335,10 +394,7 @@ const handleOAuthLogin = (credentials: UserAuthConfig, targetUrl: string): void 
   cy.get('input[type="submit"], button[type="submit"]').click();
 
   // Wait for redirect back to dashboard
-  const baseUrl = Cypress.config('baseUrl');
-  if (typeof baseUrl !== 'string' || baseUrl.length === 0) {
-    throw new Error('Cypress baseUrl is required to validate the OAuth redirect');
-  }
+  const expectedOrigins = getExpectedDashboardOrigins();
 
   cy.url().should('not.include', '/login/');
   cy.url().should('not.include', '/oauth');
@@ -351,12 +407,6 @@ const handleOAuthLogin = (credentials: UserAuthConfig, targetUrl: string): void 
 
   cy.findByRole('banner', { name: 'page masthead' }).should('be.visible');
 
-  const expectedOrigins = [new URL(baseUrl).origin];
-  const canonicalDashboardUrl = Cypress.env('ODH_DASHBOARD_CANONICAL_URL');
-  if (typeof canonicalDashboardUrl === 'string' && canonicalDashboardUrl.length > 0) {
-    expectedOrigins.push(new URL(canonicalDashboardUrl).origin);
-  }
-
   cy.location('origin').should((origin) => {
     expect(origin, 'OAuth redirect origin').to.be.oneOf(expectedOrigins);
   });
@@ -368,6 +418,7 @@ Cypress.Commands.add('visitWithLogin', (relativeUrl, credentials = HTPASSWD_CLUS
     Cypress.env('E2E_PROXY') && new URL(relativeUrl, baseUrl).origin === new URL(baseUrl).origin;
   if (Cypress.env('MOCK')) {
     cy.visit(relativeUrl);
+    ensureTourIsSuppressed();
   } else if (isLocalProxyVisit) {
     cy.request('POST', '/e2e-login', {
       username: credentials.USERNAME,
@@ -376,6 +427,7 @@ Cypress.Commands.add('visitWithLogin', (relativeUrl, credentials = HTPASSWD_CLUS
       .its('status')
       .should('eq', 200);
     cy.visit(relativeUrl);
+    ensureTourIsSuppressed();
   } else {
     const isBYOIDCCluster = Cypress.env('CLUSTER_AUTH') === 'oidc';
     let fullUrl: string;
@@ -399,7 +451,7 @@ Cypress.Commands.add('visitWithLogin', (relativeUrl, credentials = HTPASSWD_CLUS
         cy.get('form[action="/oauth/start"]').submit();
 
         if (isBYOIDCCluster) {
-          handleKeycloakLogin(credentials);
+          handleKeycloakLogin(credentials, fullUrl);
         } else {
           cy.findAllByRole('link', credentials.AUTH_TYPE ? { name: credentials.AUTH_TYPE } : {})
             .last()
@@ -416,11 +468,24 @@ Cypress.Commands.add('visitWithLogin', (relativeUrl, credentials = HTPASSWD_CLUS
       ) {
         throw new Error(`Failed to visit '${fullUrl}'. Status code: ${statusCode || 'unknown'}`);
       }
+
+      // The Portal's initial 302 may arrive before the browser reaches
+      // Keycloak. Wait for that page before deciding whether to log in.
+      if (
+        isBYOIDCCluster &&
+        (statusCode === 301 || statusCode === 302) &&
+        new URL(fullUrl).pathname.startsWith('/maas-portal')
+      ) {
+        cy.location('pathname', { timeout: 30000 }).should(
+          'include',
+          '/protocol/openid-connect/auth',
+        );
+      }
     });
 
     cy.url().then((currentUrl) => {
       if (currentUrl.includes('keycloak') || currentUrl.includes('/protocol/openid-connect/auth')) {
-        handleKeycloakLogin(credentials);
+        handleKeycloakLogin(credentials, fullUrl);
       } else if (
         currentUrl.includes('/oauth/authorize') ||
         currentUrl.includes('oauth-openshift')
@@ -428,6 +493,9 @@ Cypress.Commands.add('visitWithLogin', (relativeUrl, credentials = HTPASSWD_CLUS
         handleOAuthLogin(credentials, fullUrl);
       }
     });
+    if (!isMaaSPortalUrl(fullUrl)) {
+      ensureTourIsSuppressed();
+    }
   }
 });
 

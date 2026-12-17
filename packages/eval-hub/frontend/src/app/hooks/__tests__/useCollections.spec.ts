@@ -66,10 +66,10 @@ describe('useCollections', () => {
     expect(renderResult.result.current.loadError).toBe(loadError);
   });
 
-  it('should flag isTruncated when API total_count exceeds the fetch limit', () => {
+  it('should flag isTruncated when the fetch-all aggregate hit the BFF item cap', () => {
     mockUseCollectionsContext.mockReturnValue({
       // eslint-disable-next-line camelcase
-      response: { items: [], total_count: 250 },
+      response: { items: [], total_count: 1000, truncated: true },
       loaded: true,
       loadError: undefined,
       refresh: mockRefresh,
@@ -80,10 +80,10 @@ describe('useCollections', () => {
     expect(renderResult.result.current.isTruncated).toBe(true);
   });
 
-  it('should not flag isTruncated when total_count is within the fetch limit', () => {
+  it('should not flag isTruncated when the aggregate is under the BFF item cap', () => {
     mockUseCollectionsContext.mockReturnValue({
       // eslint-disable-next-line camelcase
-      response: { items: [], total_count: 50 },
+      response: { items: [], total_count: 250, truncated: false },
       loaded: true,
       loadError: undefined,
       refresh: mockRefresh,

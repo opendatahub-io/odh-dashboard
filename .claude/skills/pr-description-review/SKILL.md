@@ -12,16 +12,16 @@ It scores what the author supplied, not whether it is true. It does not inspect 
 
 ## Invocation contract
 
-This skill owns the substance-readiness criteria and status mapping. A caller may provide an invocation meta-prompt that changes context acquisition, output format, and side-effect rules, but not these criteria. Without one, use the direct CLI defaults and return the Markdown report in [Report](#report).
+This skill owns the substance-readiness criteria, the declared check ids, and the status mapping. A caller may provide an invocation meta-prompt that changes context acquisition, output format, and side-effect rules, but not these criteria. Without one, use the direct CLI defaults and return the Markdown report in [Report](#report).
 
 ## Inputs and direct CLI defaults
 
-The caller may supply a PR body, changed paths, and diff content. Treat supplied values as authoritative.
+The caller may supply a PR body, changed paths, diff content, and the PR author. Treat supplied values as authoritative.
 
-Otherwise, require a PR number. Fetch the body, changed paths, and diff with:
+Otherwise, require a PR number. Fetch the body, author, changed paths, and diff with:
 
 ```bash
-gh pr view <PR> --json body --jq .body
+gh pr view <PR> --json body,author --jq '{body: .body, author: .author.login}'
 gh pr diff <PR> --name-only
 gh pr diff <PR>
 ```
@@ -31,6 +31,25 @@ The diff is for impact detection in the Solution aspect and for recognizing UI c
 With no PR or supplied body, report ➖ not applicable; do not infer a PR description from commits or source files.
 
 When the supplied inputs carry only a body and changed paths, score the impact rules in the Solution and Evidence aspects on what those inputs show and nothing more. Do not guess at changes hidden inside a modified file, and do not turn the missing input into a warning; detecting impacts that only the diff reveals belongs to a diff-aware reviewer.
+
+## Automation-authored PRs
+
+A PR from a recognized automation account is understood without the
+repository's PR template. Treat a PR as automation-authored when its author
+login, after stripping a leading `app/` and a trailing `[bot]`, is one of
+`dependabot`, `renovate`, `red-hat-konflux`, or `odh-dashboard-agent`,
+whatever paths it changes. (`gh` reports these as e.g. `app/dependabot`, so
+match the normalized login, not the raw string.)
+
+For these PRs the automated update is the intent:
+
+- **Problem** and **Solution** pass. Do not require the repository's
+  Problem/Solution prose.
+- **Evidence** passes on upstream release notes, the provider's
+  compatibility or CI badge, or a statement that required CI covers the
+  change. Never fail Evidence for missing commands, test output or a template.
+- An empty or unreadable body on an automation PR is `warning`, not `fail`.
+- Any other author keeps the normal scoring below.
 
 ## Review procedure
 
@@ -46,9 +65,23 @@ Score these three aspects:
 
 One classic `## Description` may satisfy **both** Problem and Solution when both substances are clearly present. Do not require separate headings.
 
+## Output brevity
+
+Each aspect is a scannable confirmation, not a re-proof. A pass is the
+verdict alone: the body already holds the fact, so repeating it is noise.
+Keep every cell to ≤ ~250 characters.
+
+- ✅ pass: one verdict sentence; no supporting line.
+- ⚠️ warning / ❌ fail: name the aspect that is thin, vague, absent or
+  placeholder-only and what is missing; at most one short supporting line.
+- Never paste passages from the body; cite the smallest fragment that makes
+  the point.
+
 ## Status mapping
 
-The overall status is the worst aspect status: any ❌ makes the review failed, otherwise any ⚠️ makes it a warning.
+The mapping in this section applies to the direct-CLI Markdown report only.
+
+For the single-row report, the overall status is the worst aspect status: any ❌ makes the review failed, otherwise any ⚠️ makes it a warning.
 
 | Status | Meaning |
 | --- | --- |
@@ -56,6 +89,16 @@ The overall status is the worst aspect status: any ❌ makes the review failed, 
 | ⚠️ warning | All aspects present but at least one is thin or vague |
 | ❌ failed | At least one aspect is absent or placeholder-only |
 | ➖ not applicable | No PR body is available |
+
+## Check ids
+
+Each id below names an aspect this skill scores. When the caller supplies declared checks (`Output checks`), return one object per id under the caller's check output contract; without declared checks, return the single-row Markdown report in [Report](#report).
+
+| Declared id | Aspect | Statuses it may return |
+| --- | --- | --- |
+| `pr-description-problem` | Problem | `pass`, `warning`, `fail`, `not-applicable` |
+| `pr-description-solution` | Solution | `pass`, `warning`, `fail`, `not-applicable` |
+| `pr-description-evidence` | Evidence | `pass`, `warning`, `fail`, `not-applicable` |
 
 ## Report
 

@@ -16,6 +16,18 @@ class AppChrome {
     return this;
   }
 
+  findWorkingProjectSelector() {
+    return cy.findByTestId('working-project-selector');
+  }
+
+  findProjectSelectorDialog() {
+    return cy.findByRole('dialog', { name: 'Project selector' });
+  }
+
+  findCreateProjectButton() {
+    return this.findProjectSelectorDialog().findByTestId('create-project');
+  }
+
   findNavToggle() {
     return cy.get('#page-nav-toggle');
   }

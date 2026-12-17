@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ActionsColumn, IAction, Td, Tr } from '@patternfly/react-table';
+import { IAction, Td } from '@patternfly/react-table';
 import {
   Flex,
   FlexItem,
@@ -11,6 +11,7 @@ import {
 } from '@patternfly/react-core';
 import { ExclamationTriangleIcon, HddIcon } from '@patternfly/react-icons';
 import type { PersistentVolumeClaimKind } from '@odh-dashboard/k8s-core';
+import { ResourceTr, ResourceActionsColumn } from '@odh-dashboard/ui-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import type { ConnectedResourceLabel } from '@odh-dashboard/plugin-core/extension-points';
 import {
@@ -23,7 +24,6 @@ import { TableRowTitleDescription } from '#~/components/table';
 import { getStorageClassConfig } from '#~/pages/storageClasses/utils';
 import AccessModeFullName from '#~/pages/projects/screens/detail/storage/AccessModeFullName';
 import ConnectedResources from '#~/pages/projects/screens/detail/connections/ConnectedResources';
-import { useInferenceServicesForConnection } from '#~/pages/projects/useInferenceServicesForConnection';
 import useIsRootVolume from './useIsRootVolume';
 import StorageWarningStatus from './StorageWarningStatus';
 import { StorageTableData } from './types';
@@ -78,27 +78,8 @@ const StorageTableRow: React.FC<StorageTableRowProps> = ({
     });
   }
 
-  // Temporary workaround until we implement using the connected resources extension point for PVCs
-  const legacyConnectedModels = useInferenceServicesForConnection(obj.pvc);
-
-  const extensionResources = getConnectedResourceLabels(obj.pvc);
-
-  // Prevent duplicates by combining the extension resources and the legacy connected models
-  const connectedResources = [
-    ...extensionResources,
-    ...legacyConnectedModels
-      .filter(
-        (model) => !extensionResources.some((resource) => resource.key === model.metadata.name),
-      )
-      .map((model) => ({
-        key: model.metadata.name,
-        title: getDisplayNameFromK8sResource(model),
-        kind: 'connected-models' as const,
-      })),
-  ];
-
   return (
-    <Tr {...(rowIndex % 2 === 0 && { isStriped: true })}>
+    <ResourceTr resource={obj.pvc} {...(rowIndex % 2 === 0 && { isStriped: true })}>
       <Td dataLabel="Name">
         <Flex spaceItems={{ default: 'spaceItemsSm' }} alignItems={{ default: 'alignItemsCenter' }}>
           <FlexItem>
@@ -200,15 +181,15 @@ const StorageTableRow: React.FC<StorageTableRowProps> = ({
         <Td dataLabel="Connected resources">
           <ConnectedResources
             pvc={obj.pvc}
-            additionalResources={connectedResources}
+            additionalResources={getConnectedResourceLabels(obj.pvc)}
             additionalResourcesLoaded={additionalResourcesLoaded}
           />
         </Td>
       )}
       <Td isActionCell>
-        <ActionsColumn items={actions} />
+        <ResourceActionsColumn resource={obj.pvc} items={actions} />
       </Td>
-    </Tr>
+    </ResourceTr>
   );
 };
 

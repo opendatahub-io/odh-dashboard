@@ -7,8 +7,9 @@ const renderHookWithAccess = (
   checkAccess: HostApiCoreServices['checkAccess'],
   verb: 'create' | 'delete' | 'get',
   resource?: 'data-connections' | 'data-connection-types',
+  enabled = true,
 ) =>
-  renderHook(() => useConnectionAccess('test-project', verb, resource), {
+  renderHook(() => useConnectionAccess('test-project', verb, resource, enabled), {
     wrapper: ({ children }: { children: React.ReactNode }) => (
       <HostApiCoreContext.Provider value={{ checkAccess } as HostApiCoreServices}>
         {children}
@@ -17,6 +18,14 @@ const renderHookWithAccess = (
   });
 
 describe('useConnectionAccess', () => {
+  it('does not review access when disabled', () => {
+    const checkAccess = jest.fn(() => Promise.resolve(true));
+    const { result } = renderHookWithAccess(checkAccess, 'create', undefined, false);
+
+    expect(result.current).toEqual({ isAllowed: false, loaded: false });
+    expect(checkAccess).not.toHaveBeenCalled();
+  });
+
   it('checks create access for data connections in the namespace', async () => {
     const checkAccess = jest.fn(() => Promise.resolve(true));
     const { result } = renderHookWithAccess(checkAccess, 'create');

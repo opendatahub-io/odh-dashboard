@@ -1,19 +1,22 @@
 import { connectionRowMatches, connectionTypeCardMatches } from './connectionSelectors';
 import { appChrome } from '../appChrome';
+import type { UserAuthConfig } from '../../types';
 
 const DATA_CONNECT_HUB_DEV_FEATURE_FLAGS = 'devFeatureFlags=dataConnectHub=true';
 
 class DataConnectHubConnectionsPage {
-  visitConnectionTypes(namespace: string) {
+  visitConnectionTypes(namespace: string, credentials?: UserAuthConfig) {
     cy.visitWithLogin(
       `/ai-hub/connections/connection-types?project=${namespace}&${DATA_CONNECT_HUB_DEV_FEATURE_FLAGS}`,
+      credentials,
     );
     this.wait();
   }
 
-  visitConnections(namespace: string) {
+  visitConnections(namespace: string, credentials?: UserAuthConfig) {
     cy.visitWithLogin(
       `/ai-hub/connections/connections?project=${namespace}&${DATA_CONNECT_HUB_DEV_FEATURE_FLAGS}`,
+      credentials,
     );
     this.wait();
   }
@@ -52,6 +55,18 @@ class DataConnectHubConnectionsPage {
 
   findEmptyStateCreateConnectionButton() {
     return cy.findByTestId('connections-empty-state-create-button');
+  }
+
+  /**
+   * The page renders the empty-state button when the project has no connections and the toolbar
+   * button once connections exist. Callers that only need to open the wizard can use this helper
+   * regardless of which one is present.
+   */
+  findCreateConnectionButton() {
+    return cy.get(
+      '[data-testid="connections-empty-state-create-button"], ' +
+        '[data-testid="connections-toolbar-create-button"]',
+    );
   }
 
   findCreateConnectionTearsheet() {

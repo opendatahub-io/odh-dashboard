@@ -1,5 +1,10 @@
-export type ConnectionAccessVerb = 'create' | 'delete' | 'get' | 'list';
-export type ConnectionAccessResource = 'data-connections' | 'data-connection-types';
+export type ConnectionAccessVerb = 'create' | 'delete' | 'get' | 'list' | 'update';
+export type ConnectionAccessResource = 'data-connections' | 'data-connection-types' | 'secrets';
+
+export type ConnectionAccessResult = {
+  isAllowed: boolean;
+  loaded: boolean;
+};
 
 export const getConnectionAccessTooltip = (
   verb: ConnectionAccessVerb,

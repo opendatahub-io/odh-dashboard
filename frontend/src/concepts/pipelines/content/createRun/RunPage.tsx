@@ -4,6 +4,8 @@ import { PageSection } from '@patternfly/react-core';
 import { asEnumMember } from '@odh-dashboard/foundation';
 import type { ValueOf } from '@odh-dashboard/foundation';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import type { ApplicationsPageProps } from '@odh-dashboard/ui-core';
 import ProjectChangeGuard from '#~/components/ProjectChangeGuard';
 import { useBrowserUnloadBlocker } from '#~/utilities/useBrowserUnloadBlocker';
 import useIsMlflowPipelinesAvailable from '#~/concepts/mlflow/hooks/useIsMlflowPipelinesAvailable';
@@ -30,6 +32,10 @@ import { PipelineRunSearchParam } from '#~/concepts/pipelines/content/types';
 import useDefaultExperiment from '#~/pages/pipelines/global/experiments/useDefaultExperiment';
 
 type RunPageProps = {
+  pageProps: Omit<
+    ApplicationsPageProps,
+    'children' | 'footer' | 'scrollableContentId' | 'scrollableContentAriaLabel'
+  >;
   duplicateRun?: PipelineRunKF | PipelineRecurringRunKF | null;
   contextPath: string;
   testId?: string;
@@ -38,6 +44,7 @@ type RunPageProps = {
 };
 
 const RunPage: React.FC<RunPageProps> = ({
+  pageProps,
   duplicateRun,
   contextPath,
   testId,
@@ -136,12 +143,22 @@ const RunPage: React.FC<RunPageProps> = ({
   );
 
   return (
-    <div data-testid={testId}>
+    <ApplicationsPage
+      {...pageProps}
+      scrollableContentId="pipeline-run-form-content"
+      scrollableContentAriaLabel="Run configuration"
+      footer={<RunPageFooter data={formData} contextPath={contextPath} />}
+    >
       {unifiedProjectSelectorEnabled && hasUserEdited && (
         <ProjectChangeGuard description="Your unsaved changes to this run will be discarded." />
       )}
-      <PageSection hasBodyWrapper={false} isFilled>
-        <GenericSidebar sections={jumpToSections} titles={runPageSectionTitles} maxWidth={175}>
+      <PageSection hasBodyWrapper={false} isFilled data-testid={testId}>
+        <GenericSidebar
+          sections={jumpToSections}
+          titles={runPageSectionTitles}
+          maxWidth={175}
+          scrollableSelector="#pipeline-run-form-content"
+        >
           <RunForm
             isDuplicated={!!duplicateRun}
             hasUserEdited={hasUserEdited}
@@ -151,10 +168,7 @@ const RunPage: React.FC<RunPageProps> = ({
           />
         </GenericSidebar>
       </PageSection>
-      <PageSection hasBodyWrapper={false} stickyOnBreakpoint={{ default: 'bottom' }}>
-        <RunPageFooter data={formData} contextPath={contextPath} />
-      </PageSection>
-    </div>
+    </ApplicationsPage>
   );
 };
 

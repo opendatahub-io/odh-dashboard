@@ -5,7 +5,6 @@ import {
   CollectionsContextProvider,
   useCollectionsContext,
 } from '~/app/context/CollectionsContext';
-import { COLLECTION_FETCH_LIMIT } from '~/app/utilities/const';
 
 const mockUseCollectionsQuery = jest.fn();
 
@@ -39,11 +38,8 @@ describe('CollectionsContextProvider', () => {
     );
 
     expect(screen.getByTestId('collections-loaded')).toHaveTextContent('true');
-    expect(mockUseCollectionsQuery).toHaveBeenCalledWith(
-      'test-ns',
-      undefined,
-      COLLECTION_FETCH_LIMIT,
-    );
+    // No limit: the context prefetch uses the BFF fetch-all mode.
+    expect(mockUseCollectionsQuery).toHaveBeenCalledWith('test-ns');
   });
 
   it('should mark the context loaded when fetching collections fails', () => {

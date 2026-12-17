@@ -140,6 +140,8 @@ describe('RegisterDataModal', () => {
     render(<RegisterDataModal {...defaultProps} />);
 
     expect(screen.getByText('Create data asset')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Data asset details' })).toBeTruthy();
+    expect(screen.getByTestId('data-project-input')).toHaveValue('test-project');
     expect(screen.getByTestId('data-name-input')).toBeTruthy();
     expect(screen.getByTestId('data-description-input')).toBeTruthy();
     expect(screen.getByTestId('asset-type-toggle')).toBeTruthy();
@@ -279,7 +281,7 @@ describe('RegisterDataModal', () => {
     await user.click(screen.getByTestId('register-data-submit'));
 
     await waitFor(() => {
-      expect(screen.getByText('Asset name is required')).toBeTruthy();
+      expect(screen.getByText('Data asset name is required')).toBeTruthy();
     });
 
     expect(mockCreateVolume).not.toHaveBeenCalled();
@@ -301,6 +303,64 @@ describe('RegisterDataModal', () => {
     expect(mockCreateVolume).not.toHaveBeenCalled();
   });
 
+  it('should derive and allow editing the resource name independently', async () => {
+    const user = userEvent.setup();
+    mockCreateGenericTable.mockResolvedValue(
+      mockAssetResponse({ name: 'claims-custom', display_name: 'Claims Déjà Vu' }),
+    );
+    render(<RegisterDataModal {...defaultProps} />);
+
+    const displayNameInput = screen.getByTestId('data-name-input');
+    await user.type(displayNameInput, 'Claims Déjà Vu');
+    expect(screen.getByText(/The resource name will be/)).toHaveTextContent('claims-deja-vu');
+
+    await user.click(screen.getByTestId('data-edit-resource-name'));
+    const resourceNameInput = screen.getByTestId('data-resource-name-input');
+    await user.type(displayNameInput, ' Updated');
+    expect(resourceNameInput).toHaveValue('claims-deja-vu-updated');
+    await user.clear(resourceNameInput);
+    await user.type(resourceNameInput, 'claims-custom');
+    await user.click(screen.getByRole('button', { name: 'Hide resource name' }));
+    expect(screen.queryByTestId('data-resource-name-input')).toBeNull();
+    await user.clear(displayNameInput);
+    await user.type(displayNameInput, 'Final Claims Name');
+    await user.click(screen.getByTestId('data-collection-toggle'));
+    await user.click(screen.getByText('collection-1'));
+    await user.click(screen.getByTestId('register-data-submit'));
+
+    await waitFor(() => {
+      expect(mockCreateGenericTable).toHaveBeenCalledWith('test-project', 'collection-1', {
+        name: 'claims-custom',
+        display_name: 'Final Claims Name',
+        format: 'other',
+      });
+    });
+  });
+
+  it('should validate a customized resource name while typing and explain the field', async () => {
+    const user = userEvent.setup();
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.type(screen.getByTestId('data-name-input'), 'Customer orders');
+    await user.click(screen.getByTestId('data-edit-resource-name'));
+    const resourceNameInput = screen.getByTestId('data-resource-name-input');
+
+    await user.clear(resourceNameInput);
+    await user.type(resourceNameInput, 'a'.repeat(31));
+    expect(resourceNameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(resourceNameInput).toHaveFocus();
+
+    await user.type(resourceNameInput, '{backspace}');
+    await waitFor(() => expect(resourceNameInput).not.toHaveAttribute('aria-invalid', 'true'));
+
+    await user.click(screen.getByRole('button', { name: 'Resource name help' }));
+    expect(
+      await screen.findByText(
+        'The resource name is the immutable technical identifier used in API paths and integrations. It is generated from the data asset name and cannot be changed after registration.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('should submit as volume when asset type is unstructured', async () => {
     const user = userEvent.setup();
     mockCreateVolume.mockResolvedValue(mockVolumeInfo({ name: 'test-volume' }));
@@ -319,6 +379,7 @@ describe('RegisterDataModal', () => {
     await waitFor(() => {
       expect(mockCreateVolume).toHaveBeenCalledWith('test-project', 'collection-1', {
         name: 'test-volume',
+        display_name: 'test-volume',
         format: 'other',
       });
     });
@@ -356,6 +417,7 @@ describe('RegisterDataModal', () => {
     await waitFor(() => {
       expect(mockCreateGenericTable).toHaveBeenCalledWith('test-project', 'collection-1', {
         name: 'test-table',
+        display_name: 'test-table',
         format: 'other',
       });
     });
@@ -467,6 +529,50 @@ describe('RegisterDataModal', () => {
     rerender(<RegisterDataModal {...defaultProps} isOpen />);
 
     expect(screen.getByTestId('data-name-input')).toHaveValue('asset-under-construction');
+  });
+
+  it('should preserve the custom resource-name editor across collection management', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<RegisterDataModal {...defaultProps} />);
+
+    const displayNameInput = screen.getByTestId('data-name-input');
+    await user.type(displayNameInput, 'Customer orders');
+    await user.click(screen.getByTestId('data-edit-resource-name'));
+    await user.clear(screen.getByTestId('data-resource-name-input'));
+    await user.type(screen.getByTestId('data-resource-name-input'), 'orders-custom');
+
+    await user.click(screen.getByRole('button', { name: 'Manage collections' }));
+    rerender(<RegisterDataModal {...defaultProps} isOpen={false} />);
+    rerender(<RegisterDataModal {...defaultProps} isOpen />);
+
+    expect(screen.getByTestId('data-resource-name-input')).toHaveValue('orders-custom');
+    await user.clear(displayNameInput);
+    await user.type(displayNameInput, 'Final orders name');
+    expect(screen.getByTestId('data-resource-name-input')).toHaveValue('orders-custom');
+  });
+
+  it('should reveal an invalid hidden resource name when registration is attempted', async () => {
+    const user = userEvent.setup();
+    render(<RegisterDataModal {...defaultProps} />);
+
+    await user.type(screen.getByTestId('data-name-input'), 'Customer orders');
+    await user.click(screen.getByTestId('data-edit-resource-name'));
+    await user.clear(screen.getByTestId('data-resource-name-input'));
+    await user.type(screen.getByTestId('data-resource-name-input'), 'INVALID_NAME');
+    await user.click(screen.getByRole('button', { name: 'Hide resource name' }));
+    expect(screen.queryByTestId('data-resource-name-input')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('data-collection-toggle'));
+    await user.click(screen.getByText('collection-1'));
+    await user.click(screen.getByTestId('register-data-submit'));
+
+    expect(await screen.findByTestId('data-resource-name-input')).toHaveValue('INVALID_NAME');
+    expect(
+      screen.getByText(
+        'Must start and end with a letter or number. Valid characters include lowercase letters, numbers, and hyphens (-).',
+      ),
+    ).toBeInTheDocument();
+    expect(mockCreateGenericTable).not.toHaveBeenCalled();
   });
 
   it('should keep added labels as editable rows with remove controls', async () => {
@@ -622,6 +728,7 @@ describe('RegisterDataModal', () => {
     await waitFor(() =>
       expect(mockCreateGenericTable).toHaveBeenCalledWith('test-project', 'collection-1', {
         name: 'dch-asset',
+        display_name: 'dch-asset',
         format: 'other',
         connection_ref: { type: 'dch', id: createdConnection.id },
       }),
@@ -830,6 +937,7 @@ describe('RegisterDataModal', () => {
     await waitFor(() => {
       expect(mockCreateVolume).toHaveBeenCalledWith('test-project', 'collection-1', {
         name: 'test-volume',
+        display_name: 'test-volume',
         format: 'other',
         connection_ref: { type: 'secret', secret_name: 'my-s3-connection' },
       });
@@ -855,6 +963,7 @@ describe('RegisterDataModal', () => {
     await waitFor(() => {
       expect(mockCreateGenericTable).toHaveBeenCalledWith('test-project', 'collection-1', {
         name: 'test-table',
+        display_name: 'test-table',
         format: 'other',
         connection_ref: { type: 'secret', secret_name: 'my-s3-connection' },
       });
@@ -937,6 +1046,7 @@ describe('RegisterDataModal', () => {
     await waitFor(() => {
       expect(mockCreateVolume).toHaveBeenCalledWith('test-project', 'collection-1', {
         name: 'minimal',
+        display_name: 'minimal',
         format: 'other',
       });
     });

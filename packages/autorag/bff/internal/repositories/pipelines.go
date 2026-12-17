@@ -49,19 +49,21 @@ func NewValidationError(message string) error {
 // delegating generic work to autox-core's PipelinesService and keeping
 // autorag-specific logic (validation, ownership, definitions) local.
 type PipelinesRepository struct {
-	core   pipelines.Service
-	config PipelinesRepositoryConfig
-	logger *slog.Logger
+	core           pipelines.Service
+	config         PipelinesRepositoryConfig
+	logger         *slog.Logger
+	maasConnection MaaSConnectionService
 }
 
 type PipelinesRepositoryConfig struct {
 	AutoRAGPipelineName    string
 	IndexingPipelineName   string
 	DefaultPipelineVersion string
+	MaaSConnection         MaaSConnectionService
 }
 
 func NewPipelinesRepository(logger *slog.Logger, core pipelines.Service, cfg PipelinesRepositoryConfig) *PipelinesRepository {
-	return &PipelinesRepository{core: core, config: cfg, logger: logger}
+	return &PipelinesRepository{core: core, config: cfg, logger: logger, maasConnection: cfg.MaaSConnection}
 }
 
 // --- Managed Pipelines ---
@@ -224,8 +226,15 @@ func (r *PipelinesRepository) GetManagedRun(ctx context.Context, namespace, runI
 
 // CreateRun validates the request and creates a pipeline run.
 func (r *PipelinesRepository) CreateRun(ctx context.Context, namespace string, req models.CreateAutoRAGRunRequest) (*models.PipelineRun, error) {
+	req.MaaSSecretName = strings.TrimSpace(req.MaaSSecretName)
+	req.MaaSSubscription = strings.TrimSpace(req.MaaSSubscription)
 	if err := ValidateCreateAutoRAGRunRequest(req); err != nil {
 		return nil, err
+	}
+	if req.MaaSSecretName != "" && r.maasConnection != nil {
+		if err := r.maasConnection.ValidateManualSecret(ctx, namespace, req.MaaSSecretName); err != nil {
+			return nil, fmt.Errorf("failed to validate MaaS connection: %w", err)
+		}
 	}
 
 	discovered, err := r.DiscoverNamedPipelines(ctx, namespace)
@@ -235,6 +244,22 @@ func (r *PipelinesRepository) CreateRun(ctx context.Context, namespace string, r
 	dp := discovered[constants.PipelineTypeAutoRAG]
 	if dp == nil {
 		return nil, ErrManagedPipelinesNotFound
+	}
+
+	var rotation *SubscriptionSecretRotation
+	if strings.TrimSpace(req.MaaSSubscription) != "" {
+		if r.maasConnection == nil {
+			return nil, ErrMaaSSubscriptionUnavailable
+		}
+		rotation, err = r.maasConnection.PrepareSubscriptionSecret(ctx, namespace, req.MaaSSubscription)
+		if err != nil {
+			return nil, fmt.Errorf("failed to prepare MaaS subscription access: %w", err)
+		}
+		// The subscription is a control-plane source selector. The pipeline
+		// receives only the generated Secret name, preserving the existing
+		// runtime contract and keeping subscription identifiers out of KFP
+		// parameters.
+		req.MaaSSecretName = rotation.SecretName
 	}
 
 	input := BuildPipelineRunInput(req, dp.PipelineID, dp.PipelineVersionID)
@@ -298,6 +323,24 @@ func (r *PipelinesRepository) CreateIndexingRun(ctx context.Context, namespace s
 		}
 		droppedNames = append(droppedNames, name)
 	}
+	if rawSecretName, found := filteredParameters["maas_secret_name"]; found {
+		secretName, ok := rawSecretName.(string)
+		if !ok || strings.TrimSpace(secretName) == "" {
+			return nil, NewValidationError("maas_secret_name must be a non-empty string")
+		}
+		secretName = strings.TrimSpace(secretName)
+		filteredParameters["maas_secret_name"] = secretName
+		// Indexing runs reuse the effective MaaS Secret from the AutoRAG
+		// pattern. Generated subscription Secrets must cross the same
+		// principal, canonical-name, subscription-access, and runway guard
+		// used at the retry boundary; ordinary manual Secret names remain
+		// unchanged by that guard.
+		if r.maasConnection != nil {
+			if err := r.maasConnection.PrepareSecretForRetry(ctx, namespace, secretName); err != nil {
+				return nil, fmt.Errorf("failed to prepare MaaS subscription access for indexing: %w", err)
+			}
+		}
+	}
 
 	if len(filteredParameters) == 0 {
 		return nil, NewValidationError("no supported indexing pipeline parameters were provided")
@@ -358,8 +401,16 @@ func (r *PipelinesRepository) TerminateRun(ctx context.Context, namespace, runID
 }
 
 func (r *PipelinesRepository) RetryRun(ctx context.Context, namespace, runID string) error {
-	if _, err := r.GetManagedRun(ctx, namespace, runID); err != nil {
+	run, err := r.GetManagedRun(ctx, namespace, runID)
+	if err != nil {
 		return err
+	}
+	if r.maasConnection != nil {
+		if secretName := maaSSecretNameForRetry(run); secretName != "" {
+			if err := r.maasConnection.PrepareSecretForRetry(ctx, namespace, secretName); err != nil {
+				return fmt.Errorf("failed to prepare MaaS subscription access for retry: %w", err)
+			}
+		}
 	}
 	return r.core.RetryRun(ctx, namespace, runID)
 }
@@ -372,6 +423,17 @@ func (r *PipelinesRepository) DeleteRun(ctx context.Context, namespace, runID st
 }
 
 // --- Helpers ---
+
+func maaSSecretNameForRetry(run *models.PipelineRun) string {
+	if run == nil || run.RuntimeConfig == nil {
+		return ""
+	}
+	secretName, ok := run.RuntimeConfig.Parameters["maas_secret_name"].(string)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(secretName)
+}
 
 func (r *PipelinesRepository) isManaged(run pipelines.PipelineRun, discovered map[string]*pipelines.DiscoveredPipeline) bool {
 	if run.PipelineVersionReference == nil {
@@ -448,8 +510,16 @@ func ValidateCreateAutoRAGRunRequest(req models.CreateAutoRAGRunRequest) error {
 	if len(req.InputDataKeys) == 0 {
 		missing = append(missing, "input_data_keys")
 	}
-	if req.MaaSSecretName == "" {
-		missing = append(missing, "maas_secret_name")
+	hasMaaSSecret := strings.TrimSpace(req.MaaSSecretName) != ""
+	hasMaaSSubscription := strings.TrimSpace(req.MaaSSubscription) != ""
+	if req.HasBothMaaSSelectors() {
+		return NewValidationError("provide exactly one of maas_secret_name or maas_subscription")
+	}
+	if !hasMaaSSecret && !hasMaaSSubscription {
+		missing = append(missing, "maas_secret_name or maas_subscription")
+	}
+	if hasMaaSSecret && hasMaaSSubscription {
+		return NewValidationError("provide exactly one of maas_secret_name or maas_subscription")
 	}
 	if req.DBSecretName == "" {
 		missing = append(missing, "db_secret_name")

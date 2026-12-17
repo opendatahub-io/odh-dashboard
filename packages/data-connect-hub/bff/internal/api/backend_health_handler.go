@@ -24,7 +24,7 @@ func (app *App) BackendHealthHandler(w http.ResponseWriter, r *http.Request, _ h
 		apiURL = app.dataConnectHubAPIURL.Get()
 	}
 	if apiURL == "" {
-		app.serviceUnavailableResponse(w, r, errors.New("Data Connect Hub API URL is not configured"))
+		app.serviceUnavailableResponse(w, r, errors.New("data connect hub API URL is not configured"))
 		return
 	}
 

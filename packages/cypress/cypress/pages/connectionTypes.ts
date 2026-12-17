@@ -42,6 +42,32 @@ class CreateConnectionTypeTableRow extends TableRow {
 }
 
 class CreateConnectionTypePage {
+  private findScrollContainer() {
+    return cy.findByTestId('applications-page-scroll-content');
+  }
+
+  private positionToggleNearScrollBoundary(toggle: Cypress.Chainable<JQuery<HTMLElement>>) {
+    this.findScrollContainer().then(($scroll) => {
+      toggle.then(($toggle) => {
+        const scroll = $scroll[0];
+        scroll.scrollTop = 0;
+        const regionBottom = scroll.getBoundingClientRect().bottom;
+        const toggleBottomAtTop = $toggle[0].getBoundingClientRect().bottom;
+        scroll.scrollTop = Math.max(0, toggleBottomAtTop - (regionBottom - 40));
+      });
+    });
+  }
+
+  shouldBeOutsideScrollContainer(element: Cypress.Chainable<JQuery<HTMLElement>>) {
+    element.should(($element) => {
+      expect(
+        $element.closest('[data-testid="applications-page-scroll-content"]'),
+        'menu is portaled outside the form scroll region',
+      ).to.have.length(0);
+    });
+    return this;
+  }
+
   visitCreatePage() {
     cy.visitWithLogin('/settings/environment-setup/connection-types/create');
     cy.findAllByText('Create connection type').should('exist');
@@ -112,6 +138,10 @@ class CreateConnectionTypePage {
     return new CategorySection(() => cy.findByTestId('connection-type-category-toggle'));
   }
 
+  positionCategorySelectorNearScrollBoundary() {
+    this.positionToggleNearScrollBoundary(this.getCategorySection().find());
+  }
+
   findDuplicateConnectionTypeButton() {
     return cy.findByTestId('duplicate-connection-type');
   }
@@ -124,8 +154,12 @@ class CreateConnectionTypePage {
     return cy.findByTestId('select-model-serving-compatible-type');
   }
 
+  positionModelServingCompatibleTypeDropdownNearScrollBoundary() {
+    this.positionToggleNearScrollBoundary(this.findModelServingCompatibleTypeDropdown());
+  }
+
   findModelServingCompatibleTypeOption(name: string) {
-    return this.findModelServingCompatibleTypeDropdown().findByRole('menuitem', {
+    return cy.findByRole('menuitem', {
       name: new RegExp(name),
     });
   }

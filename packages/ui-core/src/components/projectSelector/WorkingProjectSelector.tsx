@@ -55,6 +55,7 @@ import {
 import SimpleSelect from '../SimpleSelect';
 import FieldGroupHelpLabelIcon from '../FieldGroupHelpLabelIcon';
 import DashboardModalFooter from '../DashboardModalFooter';
+import TruncatedText from '../TruncatedText';
 import './WorkingProjectSelector.scss';
 
 type Props = {
@@ -315,9 +316,16 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
     (ProjectIdentity & { notificationId: number }) | null
   >(null);
   const [open, setOpen] = React.useState(false);
+  const openSource = React.useRef<'manual' | 'review' | null>(null);
   React.useEffect(() => {
     if (props.projectToReview) {
-      setOpen(true);
+      if (openSource.current !== 'manual') {
+        openSource.current = 'review';
+        setOpen(true);
+      }
+    } else if (openSource.current === 'review') {
+      openSource.current = null;
+      setOpen(false);
     }
   }, [props.projectToReview]);
   const [adding, setAdding] = React.useState(false);
@@ -325,6 +333,7 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const close = () => {
     setOpen(false);
+    openSource.current = null;
     setAdding(false);
     setAddedProjectToReview(undefined);
     if (props.projectToReview) {
@@ -375,6 +384,7 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
         isLoading={status === WorkingProjectStatusValue.Loading}
         icon={isEmptyProjectList ? undefined : <OutlinedFolderIcon />}
         onClick={() => {
+          openSource.current = 'manual';
           setOpen(true);
         }}
       >
@@ -528,10 +538,12 @@ const WorkingProjectModal: React.FC<
   const [selectedName, setSelectedName] = React.useState(
     projectToReview ?? activeProject?.name ?? '',
   );
+  const [isReviewSelection, setIsReviewSelection] = React.useState(Boolean(projectToReview));
   React.useEffect(() => {
     if (projectToReview) {
       setSelectedName(projectToReview);
       setHasUserSelectedProject(true);
+      setIsReviewSelection(true);
     }
   }, [projectToReview]);
   const [search, setSearch] = React.useState('');
@@ -550,6 +562,9 @@ const WorkingProjectModal: React.FC<
     setSelectedName(name);
     setHasUserSelectedProject(true);
     setSelectionError(undefined);
+    if (name !== projectToReview) {
+      setIsReviewSelection(false);
+    }
   };
   const aiProjectCount = isAiProject ? projects.filter(({ name }) => isAiProject(name)).length : 0;
   const projectCount = filter === 'ai' ? aiProjectCount : projects.length;
@@ -639,8 +654,15 @@ const WorkingProjectModal: React.FC<
   const emptyProjectContent =
     typeof emptyListContent === 'function' ? emptyListContent(onClose) : emptyListContent;
 
+  const isActiveProjectSelected = selectedName === activeProject?.name && !isReviewSelection;
+
   const submitSelection = async () => {
-    if (!selectedProject || (manualFallback && selectedName === activeProject?.name) || selecting) {
+    if (
+      !selectedProject ||
+      (manualFallback && selectedName === activeProject?.name) ||
+      isActiveProjectSelected ||
+      selecting
+    ) {
       return;
     }
     setSelecting(true);
@@ -858,6 +880,11 @@ const WorkingProjectModal: React.FC<
                         key={name}
                         id={name}
                         aria-labelledby={`working-project-${name}`}
+                        aria-describedby={
+                          manualFallback || getProjectDescription?.(name)
+                            ? `working-project-description-${name}`
+                            : undefined
+                        }
                         data-testid={`working-project-option-${name}`}
                       >
                         <DataListItemRow>
@@ -894,7 +921,13 @@ const WorkingProjectModal: React.FC<
                                       component="small"
                                       className="pf-v6-u-text-color-subtle"
                                     >
-                                      {getProjectDescription?.(name) || 'No description'}
+                                      <TruncatedText
+                                        maxLines={2}
+                                        tooltipMaxLines={20}
+                                        content={getProjectDescription?.(name) || 'No description'}
+                                        id={`working-project-description-${name}`}
+                                        data-testid={`working-project-description-${name}`}
+                                      />
                                     </Content>
                                   )}
                                 </Stack>
@@ -941,6 +974,7 @@ const WorkingProjectModal: React.FC<
         activeProject={activeProject}
         selecting={selecting}
         hasUserSelectedProject={hasUserSelectedProject}
+        isActiveProjectSelected={isActiveProjectSelected}
         selectionError={selectionError}
         onSubmit={submitSelection}
         onClose={close}

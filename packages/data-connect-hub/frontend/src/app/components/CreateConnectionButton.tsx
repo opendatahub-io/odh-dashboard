@@ -1,25 +1,42 @@
 import React from 'react';
 import { Button, Tooltip } from '@patternfly/react-core';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
-import { getConnectionAccessTooltip } from '~/app/utilities/connectionAccess';
+import {
+  type ConnectionAccessResult,
+  getConnectionAccessTooltip,
+} from '~/app/utilities/connectionAccess';
 
 type CreateConnectionButtonProps = {
   namespace: string;
   onCreate: () => void;
   testId?: string;
+  createAccess?: ConnectionAccessResult;
+  connectionTypesAccess?: ConnectionAccessResult;
 };
 
 const CreateConnectionButton: React.FC<CreateConnectionButtonProps> = ({
   namespace,
   onCreate,
   testId,
+  createAccess,
+  connectionTypesAccess,
 }) => {
-  const { isAllowed: canCreateConnection, loaded: createAccessLoaded } = useConnectionAccess(
+  const checkedCreateAccess = useConnectionAccess(
     namespace,
     'create',
+    'data-connections',
+    createAccess === undefined,
   );
+  const checkedConnectionTypesAccess = useConnectionAccess(
+    namespace,
+    'get',
+    'data-connection-types',
+    connectionTypesAccess === undefined,
+  );
+  const { isAllowed: canCreateConnection, loaded: createAccessLoaded } =
+    createAccess ?? checkedCreateAccess;
   const { isAllowed: canGetConnectionTypes, loaded: connectionTypesAccessLoaded } =
-    useConnectionAccess(namespace, 'get', 'data-connection-types');
+    connectionTypesAccess ?? checkedConnectionTypesAccess;
   const loaded = createAccessLoaded && connectionTypesAccessLoaded;
   const isDisabled = !canCreateConnection || !canGetConnectionTypes || !loaded;
 

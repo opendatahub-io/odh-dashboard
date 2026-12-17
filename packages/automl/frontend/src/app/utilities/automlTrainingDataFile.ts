@@ -79,16 +79,7 @@ export function resolveSingleFileDropOutcome(
  * The BFF must enforce limits independently.
  */
 export function isAllowedTrainingDataUploadFile(file: File): boolean {
-  const dot = file.name.lastIndexOf('.');
-  const ext = dot === -1 ? '' : file.name.slice(dot).toLowerCase();
-  if (ext) {
-    for (const allowed of Object.values(TRAINING_DATA_FILE_ACCEPT).flat()) {
-      if (allowed.toLowerCase() === ext) {
-        return true;
-      }
-    }
-  }
-  return Boolean(file.type && file.type in TRAINING_DATA_FILE_ACCEPT);
+  return file.name.toLowerCase().endsWith('.csv');
 }
 
 type TrainingRejectedNotification = { title: string; description: string } | null;

@@ -20,6 +20,7 @@ export const mockDscStatus = ({
         { managementState: 'Managed' },
       ]),
     ),
+    [DataScienceStackComponent.WORKBENCHES_V2]: { managementState: 'Removed' },
     // Override specific components with additional fields
     [DataScienceStackComponent.MODEL_REGISTRY]: {
       managementState: 'Managed',

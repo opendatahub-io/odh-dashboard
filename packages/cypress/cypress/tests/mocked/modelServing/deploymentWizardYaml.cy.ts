@@ -12,7 +12,7 @@ import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/
 import { mockLLMInferenceServiceConfigK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceConfigK8sResource';
 // eslint-disable-next-line import/no-extraneous-dependencies
 import { ConfigType, TopologyType } from '@odh-dashboard/llmd-serving/types';
-import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
+import { MODELS_AS_A_SERVICE_READY, isGeneratedSecretName } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
@@ -24,6 +24,7 @@ import {
   modelServingWizard,
   modelServingWizardEdit,
 } from '../../../pages/modelServing';
+import type { DeploymentWizardYaml } from '../../../pages/modelServing/DeploymentWizardYaml';
 import { hardwareProfileSection } from '../../../pages/components/HardwareProfileSection';
 import { initMockGatewayIntercepts } from '../../../utils/modelServingUtils';
 import {
@@ -41,7 +42,11 @@ const MODEL_NAME = 'test-yaml-model';
 
 /** The parts of the LLMInferenceService YAML that wizard fields read and write */
 type WizardYamlResource = {
-  metadata: { annotations?: Record<string, string>; labels?: Record<string, string> };
+  metadata: {
+    namespace?: string;
+    annotations?: Record<string, string>;
+    labels?: Record<string, string>;
+  };
   spec: {
     replicas?: unknown;
     router?: { gateway?: { refs?: { name: string; namespace: string }[] } };
@@ -177,14 +182,35 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
   };
 
+  /** Configures a valid new URI location while opting out of saving a named connection. */
+  const setupWizardWithUnsavedUriConnection = () => {
+    const modelUri = 'https://unsaved-uri-model';
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.findDeployModelButton().click();
+
+    modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
+    modelServingWizard.findUrilocationInput().type(modelUri);
+    modelServingWizard.findSaveConnectionCheckbox().should('be.checked').click();
+
+    modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
+    modelServingWizard.findNextButton().click();
+
+    modelServingWizard.findModelDeploymentNameInput().type(MODEL_NAME);
+    modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
+  };
+
   /**
    * With the GA flag on, the YAML toggle opens the editor directly in edit mode.
    * Rewrites the editor content so the exact quote style emitted by `stringify` does not matter.
    * `expectedText` must appear in the rewritten YAML; waiting for it confirms the app has applied
    * the edit before the test switches views (the editor is fed by an uploaded file, asynchronously).
    */
-  const editYaml = (mutate: (yaml: string) => string, expectedText: string) => {
-    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+  const editYaml = (
+    mutate: (yaml: string) => string,
+    expectedText: string,
+    yamlView: DeploymentWizardYaml = modelServingWizard.yaml,
+  ) => {
+    const editor = yamlView.findYAMLCodeEditor();
     editor.getValue().then((current) => {
       const updated = mutate(current);
       // Guards against a no-op edit silently passing the test
@@ -226,15 +252,20 @@ describe('Deployment wizard YAML view', () => {
   const editYamlResource = (
     update: (resource: WizardYamlResource) => WizardYamlResource,
     expectedText: string,
+    yamlView: DeploymentWizardYaml = modelServingWizard.yaml,
   ) =>
     editYaml(
       (current) => YAML.dump(update(YAML.load(current) as WizardYamlResource), { lineWidth: -1 }),
       expectedText,
+      yamlView,
     );
 
   /** Asserts on the editor YAML as a parsed resource. */
-  const expectYamlResource = (assert: (resource: WizardYamlResource) => void) =>
-    modelServingWizard.yaml
+  const expectYamlResource = (
+    assert: (resource: WizardYamlResource) => void,
+    yamlView: DeploymentWizardYaml = modelServingWizard.yaml,
+  ) =>
+    yamlView
       .findYAMLCodeEditor()
       .getValue()
       .then((current) => assert(YAML.load(current) as WizardYamlResource));
@@ -525,15 +556,35 @@ describe('Deployment wizard YAML view', () => {
     });
   });
 
-  it('keeps Next disabled when a YAML edit gives a form field the wrong type', () => {
+  it('drops a form field with the wrong type when forcing continue to the form', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
     editYaml((yaml) => setReplicasOnYaml(yaml, '"abc"'), 'replicas: "abc"');
 
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
-    modelServingWizard.findNumReplicasInput().should('exist');
-    modelServingWizard.findNextButton().should('be.disabled');
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should('contain.text', 'spec.replicas will be dropped: Expected number, received string');
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    // The dropped replicas fall back to the form default
+    modelServingWizard.findNumReplicasInputField().should('have.value', '1');
+    modelServingWizard.findNextButton().should('be.enabled');
+  });
+
+  it('does not deploy YAML with a field of the wrong type, and says what is wrong with it', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYaml((yaml) => setReplicasOnYaml(yaml, '"abc"'), 'replicas: "abc"');
+
+    modelServingWizard.findDeployButton().click();
+    // Nothing is dropped on submit: the YAML is refused as written
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'spec.replicas: Expected number, received string')
+      .and('not.contain.text', 'will be dropped');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
   });
 
   it('keeps the schema-aware YAML editor mounted for typed YAML edits', () => {
@@ -596,7 +647,7 @@ describe('Deployment wizard YAML view', () => {
         }),
       ]),
     );
-    cy.intercept('PUT', '**/llminferenceservices/test-llm-inference-service*', (req) => {
+    cy.intercept('PUT', '**/llminferenceservices/**', (req) => {
       req.reply({ statusCode: 200, body: req.body });
     }).as('updateLLMInferenceService');
 
@@ -804,6 +855,112 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.findGatewaySelect().should('not.contain.text', 'other-gateway');
   });
 
+  it('creates and references the form-generated hidden connection when submitting YAML', () => {
+    let realSecretName = '';
+    cy.interceptK8s('POST', { model: SecretModel, ns: 'test-project' }, (req) => {
+      req.reply({ statusCode: 200, body: req.body });
+    }).as('createSecret');
+    cy.intercept('GET', '**/namespaces/test-project/secrets/secret-*', (req) => {
+      const secretName = (req.url.split('/').pop() ?? '').split('?')[0];
+      req.reply(mockSecretK8sResource({ name: secretName }));
+    }).as('getGeneratedSecret');
+
+    setupWizardWithUnsavedUriConnection();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // Generic URI locations are stored in the hidden Secret; the model resource itself may keep
+    // an empty spec.model.uri and is populated by the serving controller from that Secret.
+    expectYamlResource(({ metadata }) => {
+      expect(metadata.annotations?.['opendatahub.io/connections']).to.equal('');
+    });
+
+    modelServingWizard.findDeployButton().click();
+
+    cy.wait('@createSecret').then(({ request }) => {
+      expect(request.url).to.include('?dryRun=All');
+      expect(isGeneratedSecretName(request.body.metadata.name)).to.equal(true);
+    });
+    cy.wait('@createSecret').then(({ request }) => {
+      realSecretName = request.body.metadata.name;
+      expect(request.url).to.not.include('?dryRun=All');
+      expect(isGeneratedSecretName(realSecretName)).to.equal(true);
+      expect(request.body.stringData.URI).to.equal('https://unsaved-uri-model');
+      expect(request.body.metadata.annotations['opendatahub.io/connection-hidden']).to.equal(
+        'true',
+      );
+    });
+
+    cy.wait('@createLLMInferenceService').then(({ request }) => {
+      expect(request.url).to.include('?dryRun=All');
+      expect(request.body.metadata.annotations).to.not.have.property('opendatahub.io/connections');
+    });
+    cy.wait('@createLLMInferenceService').then(({ request }) => {
+      expect(request.url).to.not.include('?dryRun=All');
+      expect(request.body.metadata.annotations?.['opendatahub.io/connections']).to.equal(
+        realSecretName,
+      );
+    });
+  });
+
+  it('deploys YAML without an explicit namespace using the current project', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYamlResource((resource) => {
+      const metadata = { ...resource.metadata };
+      delete metadata.namespace;
+      return { ...resource, metadata };
+    }, `name: ${MODEL_NAME}`);
+
+    modelServingWizard.findDeployButton().click();
+    cy.wait('@createLLMInferenceService').then((interception) => {
+      expect(interception.request.body.metadata.namespace).to.equal('test-project');
+    });
+    modelServingWizard.findErrorMessageAlert().should('not.exist');
+  });
+
+  it('shows a deployment error when YAML uses a namespace outside the current project', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    editYamlResource(
+      (resource) => ({
+        ...resource,
+        metadata: { ...resource.metadata, namespace: 'test-project2' },
+      }),
+      'namespace: test-project2',
+    );
+
+    modelServingWizard.findDeployButton().click();
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'metadata.namespace must be test-project');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
+  });
+
+  it('shows a deployment error when no project is selected and YAML has no namespace', () => {
+    modelServingWizard.visit();
+    modelServingWizard.findPreconfigureStep().should('exist');
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.findStartFromScratchButton().click();
+    editor.waitForReady();
+    editor.setValue(`apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceService
+metadata:
+  name: ${MODEL_NAME}
+spec: {}
+`);
+    editor.shouldContainTextInModel(`name: ${MODEL_NAME}`);
+
+    modelServingWizard.findDeployButton().click();
+    modelServingWizard
+      .findErrorMessageAlert()
+      .should('contain.text', 'metadata.namespace: Required when no project is selected');
+    cy.get('@createLLMInferenceService.all').should('have.length', 0);
+  });
+
   it('submits the YAML-edited values when the last change was in the YAML editor', () => {
     setupWizardWithFormData();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
@@ -816,6 +973,75 @@ describe('Deployment wizard YAML view', () => {
         'submitted-from-yaml',
       );
     });
+  });
+
+  it('blocks switching to the form when YAML changes immutable deployment identity fields', () => {
+    cy.interceptK8sList(
+      LLMInferenceServiceModel,
+      mockK8sResourceList([
+        mockLLMInferenceServiceK8sResource({
+          name: 'test-llm-inference-service',
+          displayName: 'Test LLM Inference Service',
+          secretName: 'test-s3-secret',
+        }),
+      ]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+    editYamlResource(
+      (resource) => ({
+        ...resource,
+        metadata: { ...resource.metadata, name: 'test-llm-inference-service-1' },
+      }),
+      'name: test-llm-inference-service-1',
+      modelServingWizardEdit.yaml,
+    );
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizardEdit.yaml.findYamlErrorsModal().should('exist');
+    modelServingWizardEdit.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'YAML cannot change metadata.name when editing an existing deployment.',
+      );
+  });
+
+  it('blocks submit when YAML changes immutable deployment identity fields', () => {
+    cy.interceptK8sList(
+      LLMInferenceServiceModel,
+      mockK8sResourceList([
+        mockLLMInferenceServiceK8sResource({
+          name: 'test-llm-inference-service',
+          displayName: 'Test LLM Inference Service',
+          secretName: 'test-s3-secret',
+        }),
+      ]),
+    );
+    cy.intercept('PUT', '**/llminferenceservices/**', (req) => {
+      req.reply({ statusCode: 200, body: req.body });
+    }).as('updateLLMInferenceService');
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+    editYamlResource(
+      (resource) => ({
+        ...resource,
+        metadata: { ...resource.metadata, name: 'test-llm-inference-service-1' },
+      }),
+      'name: test-llm-inference-service-1',
+      modelServingWizardEdit.yaml,
+    );
+
+    modelServingWizardEdit.findDeployButton().should('be.enabled').click();
+    modelServingWizardEdit
+      .findErrorMessageAlert()
+      .should(
+        'contain.text',
+        'YAML cannot change metadata.name when editing an existing deployment.',
+      );
   });
 
   it('disables the Form toggle in YAML edit mode when the GA feature flag is off', () => {
@@ -864,6 +1090,55 @@ spec: {}
     modelServingWizard.findModelDeploymentNameInput().should('exist');
   });
 
+  it('lists what an invalid shape drops and continues to the form without it', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // Valid YAML, but refs must be a list: form fields would crash reading or applying it
+    editYaml(
+      (yaml) => yaml.replace(/\n(\s*)gateway: \{\}/, '\n$1gateway:\n$1  refs: invalid'),
+      'refs: invalid',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'spec.router.gateway.refs will be dropped: Expected array, received string',
+      );
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
+  });
+
+  it('drops an annotation that is not a string and keeps the rest of the metadata', () => {
+    setupWizardWithFormData();
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+
+    // An unquoted number: YAML doesn't read it as the string an annotation has to be
+    editYaml(
+      (yaml) =>
+        yaml.replace(/^(\s*)(.*openshift\.io\/display-name.*)$/m, '$1$2\n$1example.com/retries: 3'),
+      'example.com/retries: 3',
+    );
+
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizard.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'metadata.annotations.example.com/retries will be dropped: Expected string, received number',
+      );
+    modelServingWizard.yaml.findForceContinueToFormButton().click();
+    modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
+
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    expectYamlResource(({ metadata }) => {
+      expect(metadata.annotations).to.not.have.property('example.com/retries');
+      expect(metadata.annotations).to.have.property('openshift.io/display-name', MODEL_NAME);
+    });
+  });
+
   it('falls back to YAML edit mode when an existing deployment cannot be displayed in the form', () => {
     // Default mock has an hf:// uri and no connections annotation -> extraction fails validation
     cy.interceptK8sList(
@@ -880,6 +1155,36 @@ spec: {}
     editor.containsText('kind: LLMInferenceService');
     // Auto-fallback lands directly in editable YAML (upload is only enabled in yaml-edit mode)
     editor.upload().should('exist');
+  });
+
+  it('does not create a connection while saving an auto-fallback YAML deployment', () => {
+    const existingDeployment = mockLLMInferenceServiceK8sResource({});
+    cy.interceptK8sList(LLMInferenceServiceModel, mockK8sResourceList([existingDeployment]));
+    cy.intercept('PUT', '**/llminferenceservices/test-llm-inference-service*', (req) => {
+      req.reply({ statusCode: 200, body: req.body });
+    }).as('validateLLMInferenceService');
+    cy.interceptK8s('POST', { model: SecretModel, ns: 'test-project' }, (req) => {
+      req.reply({ statusCode: 200, body: req.body });
+    }).as('createSecret');
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+
+    modelServingWizard.yaml.findYAMLEditFallbackAlert().should('be.visible');
+    editYamlResource((resource) => withSpec(resource, { replicas: 2 }), 'replicas: 2');
+
+    modelServingWizard.findDeployButton().click();
+
+    // Connection creation runs during the save's validation request. Waiting for that request is
+    // enough to catch the regression without coupling the test to the number of later update calls.
+    cy.wait('@validateLLMInferenceService').then((interception) => {
+      expect(interception.request.url).to.include('?dryRun=All');
+      expect(interception.request.body.spec.replicas).to.equal(2);
+      expect(interception.request.body.metadata.annotations).to.not.have.property(
+        'opendatahub.io/connections',
+      );
+    });
+    cy.get<Interception[]>('@createSecret.all').should('have.length', 0);
   });
 
   it('turns opted-out settings back on from a YAML edit', () => {

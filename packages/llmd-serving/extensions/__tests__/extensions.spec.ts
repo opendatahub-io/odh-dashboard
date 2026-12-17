@@ -131,19 +131,20 @@ describe('llm-d deployment tracking registration', () => {
 const routeExtensions = extensions.filter((extension) => extension.type === 'app.route');
 
 describe('LLM-d connected resources registration', () => {
-  it('should register connected resources when LLM-d serving is enabled', () => {
-    const store = new PluginStore({ llmd: extensions });
-    const connectedResources = () =>
-      store
-        .getExtensions()
-        .filter((extension) => extension.type === 'app.connections/connected-resources');
+  it.each(['app.connections/connected-resources', 'app.cluster-storage/connected-resources'])(
+    'should register %s when LLM-d serving is enabled',
+    (extensionType) => {
+      const store = new PluginStore({ llmd: extensions });
+      const connectedResources = () =>
+        store.getExtensions().filter((extension) => extension.type === extensionType);
 
-    store.setFeatureFlags({ [SupportedArea.LLMD_SERVING]: true });
-    expect(connectedResources()).toHaveLength(1);
+      store.setFeatureFlags({ [SupportedArea.LLMD_SERVING]: true });
+      expect(connectedResources()).toHaveLength(1);
 
-    store.setFeatureFlags({ [SupportedArea.LLMD_SERVING]: false });
-    expect(connectedResources()).toHaveLength(0);
-  });
+      store.setFeatureFlags({ [SupportedArea.LLMD_SERVING]: false });
+      expect(connectedResources()).toHaveLength(0);
+    },
+  );
 });
 
 const acceleratorTab = extensions.find(

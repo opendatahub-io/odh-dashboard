@@ -16,6 +16,8 @@ import { ManageHardwareProfileSectionID } from './types';
 import { HardwareProfileFeatureVisibilityTitles } from './const';
 import { ManageHardwareProfileSectionTitles } from '../const';
 
+const appendMenuToDocumentBody = () => document.body;
+
 type HardwareProfileUseCaseSectionProps = {
   visibility: string[];
   setVisibility: (visibility: string[]) => void;
@@ -100,6 +102,8 @@ export const HardwareProfileVisibilitySection: React.FC<HardwareProfileUseCaseSe
               }}
               ariaLabel="Select workloads"
               placeholder="Select workloads"
+              toggleTestId="workload-visibility-select"
+              popperProps={{ appendTo: appendMenuToDocumentBody }}
             />
           )
         }

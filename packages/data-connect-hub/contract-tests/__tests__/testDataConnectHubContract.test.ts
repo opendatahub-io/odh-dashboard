@@ -58,6 +58,55 @@ describe('Data Connect Hub BFF Contract Tests', () => {
     });
   });
 
+  describe('Namespace Access Endpoint', () => {
+    it('should return namespaces matching the requested access checks', async () => {
+      const result = await apiClient.post('/api/v1/namespaces/access', {
+        checks: [
+          { verb: 'create', group: 'dataconnecthub.opendatahub.io', resource: 'data-connections' },
+          {
+            verb: 'get',
+            group: 'dataconnecthub.opendatahub.io',
+            resource: 'data-connection-types',
+          },
+        ],
+      });
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/NamespacesWithAccessResponse/content/application~1json/schema',
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const body = result.response.data as { metadata?: { failedChecks?: unknown } };
+        expect(Array.isArray(body.metadata?.failedChecks)).toBe(true);
+      }
+    });
+
+    it('should accept the empty core API group for checks', async () => {
+      const result = await apiClient.post('/api/v1/namespaces/access', {
+        checks: [{ verb: 'get', group: '', resource: 'secrets' }],
+      });
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/NamespacesWithAccessResponse/content/application~1json/schema',
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('should reject an empty access check list', async () => {
+      const result = await apiClient.post('/api/v1/namespaces/access', { checks: [] });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          bffSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
+    });
+  });
+
   describe('Connections Endpoint', () => {
     it('should retrieve connections for a project', async () => {
       const result = await apiClient.get('/api/v1/connections?namespace=default');
@@ -65,6 +114,27 @@ describe('Data Connect Hub BFF Contract Tests', () => {
         ref: '#/components/responses/ConnectionsResponse/content/application~1json/schema',
         status: 200,
       });
+    });
+
+    it('should resolve connection types when listing connections', async () => {
+      const result = await apiClient.get(
+        '/api/v1/connections?namespace=default&resolve_connection_types=true',
+      );
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/ConnectionsResponse/content/application~1json/schema',
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.response.data).toHaveProperty(
+          'data.0.resource.data_connection_type.resource.provider',
+          'postgres',
+        );
+        expect(result.response.data).toHaveProperty(
+          'data.1.resource.data_connection_type.resource.provider',
+          's3',
+        );
+      }
     });
 
     it('should create a connection for a project', async () => {
@@ -125,9 +195,122 @@ describe('Data Connect Hub BFF Contract Tests', () => {
       });
     });
 
+    it('should resolve the type when retrieving a connection', async () => {
+      const result = await apiClient.get(
+        `/api/v1/connections/${connectionId}?namespace=default&resolve_connection_types=true`,
+      );
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/ConnectionResponse/content/application~1json/schema',
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.response.data).toHaveProperty(
+          'data.resource.data_connection_type.resource.provider',
+          'postgres',
+        );
+      }
+    });
+
+    it('should update a connection for a project', async () => {
+      const result = await apiClient.patch(
+        `/api/v1/connections/${connectionId}?namespace=default`,
+        {
+          name: 'warehouse-renamed',
+          description: 'Updated description',
+          properties: { region: 'us-east-2' },
+          credentials: { URI: 'postgres://example-updated' },
+        },
+      );
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/ConnectionResponse/content/application~1json/schema',
+        status: 200,
+      });
+    });
+
+    it('should return bad request for an empty connection update', async () => {
+      const result = await apiClient.patch(
+        `/api/v1/connections/${connectionId}?namespace=default`,
+        {},
+      );
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          bffSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
+    });
+
+    it('should reject an update that only sets an immutable field', async () => {
+      const result = await apiClient.patch(
+        `/api/v1/connections/${connectionId}?namespace=default`,
+        // eslint-disable-next-line camelcase
+        { data_connection_type_id: '550e8400-e29b-41d4-a716-446655440003' },
+      );
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          bffSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
+    });
+
+    it('should reject an update that includes an unknown field with a valid one', async () => {
+      const result = await apiClient.patch(
+        `/api/v1/connections/${connectionId}?namespace=default`,
+        { name: 'warehouse-renamed', unknownField: 'value' },
+      );
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          bffSchema,
+          {
+            ref: '#/components/responses/BadRequest/content/application~1json/schema',
+            status: 400,
+          },
+        );
+      }
+    });
+
     it('should return not found for an unknown connection', async () => {
       const result = await apiClient.get(
         `/api/v1/connections/${unknownResourceId}?namespace=default`,
+      );
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect({ status: result.error.status, data: result.error.data }).toMatchContract(
+          bffSchema,
+          {
+            ref: '#/components/responses/NotFound/content/application~1json/schema',
+            status: 404,
+          },
+        );
+      }
+    });
+  });
+
+  describe('Connection Credentials Endpoint', () => {
+    it('should retrieve credentials for a connection', async () => {
+      const result = await apiClient.get(
+        `/api/v1/connections/${connectionId}/credentials?namespace=default`,
+      );
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/ConnectionCredentialsResponse/content/application~1json/schema',
+        status: 200,
+      });
+    });
+
+    it('should return not found for an unknown connection', async () => {
+      const result = await apiClient.get(
+        `/api/v1/connections/${unknownResourceId}/credentials?namespace=default`,
       );
       expect(result.success).toBe(false);
       if (!result.success) {

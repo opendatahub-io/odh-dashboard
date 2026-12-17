@@ -2,7 +2,11 @@ import { isEqual } from 'lodash-es';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { removeManagedFields } from './removeManagedFields';
-import { DeploymentAssemblyResources } from '../../../../extension-points/deployment-wizard';
+import { type Deployment } from '../../../../extension-points';
+import {
+  DeploymentAssemblyResources,
+  UncheckedAssemblyResources,
+} from '../../../../extension-points/deployment-wizard';
 
 export type YamlKindReference = {
   apiVersion: string;
@@ -14,7 +18,10 @@ export type YamlKindReference = {
 export const getKindReferenceKey = (kindReference: YamlKindReference | null): string | null =>
   kindReference ? `${kindReference.group}::${kindReference.version}::${kindReference.kind}` : null;
 
-// The wizard requires named, namespaced resources. Extensions validate kind-specific fields.
+// The editor may omit `metadata.namespace` when the wizard already knows the target project.
+// `convertYamlToResources` adds the default before a resource leaves this module. A platform's
+// `validateResources` checks the rest of the resource, including other metadata (e.g. labels), so
+// it can drop what doesn't match instead of the whole resource being refused here.
 const kubernetesResourceSchema = z
   .object({
     apiVersion: z.string().min(1),
@@ -22,12 +29,10 @@ const kubernetesResourceSchema = z
     metadata: z
       .object({
         name: z.string().min(1),
-        namespace: z.string().min(1),
-        annotations: z.record(z.string()).optional(),
-        labels: z.record(z.string()).optional(),
+        namespace: z.string().min(1).optional(),
       })
       .passthrough(),
-    spec: z.record(z.any()),
+    spec: z.record(z.unknown()),
   })
   .passthrough();
 
@@ -58,30 +63,116 @@ export const convertResourcesToYaml = (
 };
 
 export type ResourcesParseResult = {
-  resources: DeploymentAssemblyResources;
+  /** Only the resource shell is checked: a platform's `validateResources` checks the rest */
+  resources: UncheckedAssemblyResources;
   error?: Error;
 };
 
-export const convertYamlToResources = (yaml?: string): ResourcesParseResult => {
+type ImmutableYamlIdentity = {
+  apiVersion: string;
+  kind: string;
+  metadata: {
+    name: string;
+    namespace: string;
+  };
+};
+
+type ConvertYamlToResourcesOptions = {
+  defaultNamespace?: string;
+};
+
+export const convertYamlToResources = (
+  yaml?: string,
+  { defaultNamespace }: ConvertYamlToResourcesOptions = {},
+): ResourcesParseResult => {
   try {
     if (!yaml?.trim()) {
       throw new Error('YAML cannot be empty');
     }
-    const model: unknown = parse(yaml);
-    const result = kubernetesResourceSchema.safeParse(model);
+
+    const result = kubernetesResourceSchema.safeParse(parse(yaml));
     if (!result.success) {
       const details = result.error.issues
         .map((issue) => `${issue.path.join('.') || 'resource'}: ${issue.message}`)
         .join('; ');
       throw new Error(`Invalid Kubernetes resource YAML: ${details}`);
     }
-    return { resources: { model: result.data } };
+
+    const parsed = result.data;
+    const namespace = parsed.metadata.namespace ?? defaultNamespace;
+    if (!namespace) {
+      throw new Error(
+        'Invalid Kubernetes resource YAML: metadata.namespace: Required when no project is selected',
+      );
+    }
+    if (
+      defaultNamespace &&
+      parsed.metadata.namespace !== undefined &&
+      parsed.metadata.namespace !== defaultNamespace
+    ) {
+      throw new Error(`metadata.namespace must be ${defaultNamespace}`);
+    }
+
+    return {
+      resources: {
+        model: {
+          ...parsed,
+          metadata: {
+            ...parsed.metadata,
+            namespace,
+          },
+        },
+      },
+    };
   } catch (error) {
     return {
       resources: { model: undefined },
       error: error instanceof Error ? error : new Error('Failed to parse YAML'),
     };
   }
+};
+
+export const getImmutableIdentityError = (
+  original: ImmutableYamlIdentity | undefined,
+  editedModel: Deployment['model'],
+  expectedNamespace?: string,
+): Error | undefined => {
+  const apiVersion = Reflect.get(editedModel, 'apiVersion');
+  const kind = Reflect.get(editedModel, 'kind');
+  const metadataName = Reflect.get(editedModel.metadata, 'name');
+  const metadataNamespace = Reflect.get(editedModel.metadata, 'namespace');
+
+  if (
+    typeof apiVersion !== 'string' ||
+    typeof kind !== 'string' ||
+    typeof metadataName !== 'string' ||
+    typeof metadataNamespace !== 'string'
+  ) {
+    return undefined;
+  }
+
+  if (!original && expectedNamespace && metadataNamespace !== expectedNamespace) {
+    return new Error('YAML cannot change metadata.namespace when creating a deployment.');
+  }
+
+  if (!original) {
+    return undefined;
+  }
+
+  const changedFields = [
+    original.apiVersion !== apiVersion ? 'apiVersion' : null,
+    original.kind !== kind ? 'kind' : null,
+    original.metadata.name !== metadataName ? 'metadata.name' : null,
+    original.metadata.namespace !== metadataNamespace ? 'metadata.namespace' : null,
+  ].filter((field): field is string => field !== null);
+
+  if (changedFields.length === 0) {
+    return undefined;
+  }
+
+  return new Error(
+    `YAML cannot change ${changedFields.join(', ')} when editing an existing deployment.`,
+  );
 };
 
 /**

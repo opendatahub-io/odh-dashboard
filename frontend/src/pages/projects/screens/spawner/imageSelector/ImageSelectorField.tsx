@@ -21,6 +21,7 @@ type ImageSelectorFieldProps = {
   selectedImage: ImageStreamAndVersion;
   setSelectedImage: React.Dispatch<React.SetStateAction<ImageStreamAndVersion>>;
   compatibleIdentifiers?: string[];
+  menuAppendTo?: 'inline' | HTMLElement | (() => HTMLElement);
 };
 
 const ImageSelectorField: React.FC<ImageSelectorFieldProps> = ({
@@ -28,6 +29,7 @@ const ImageSelectorField: React.FC<ImageSelectorFieldProps> = ({
   selectedImage,
   setSelectedImage,
   compatibleIdentifiers,
+  menuAppendTo,
 }) => {
   const { dashboardNamespace } = useDashboardNamespace();
   const buildStatuses = useBuildStatuses(dashboardNamespace);
@@ -94,6 +96,7 @@ const ImageSelectorField: React.FC<ImageSelectorFieldProps> = ({
         onImageStreamSelect={onImageStreamSelect}
         selectedImageStream={selectedImage.imageStream}
         compatibleIdentifiers={compatibleIdentifiers}
+        menuAppendTo={menuAppendTo}
       />
       <ImageVersionSelector
         data={imageVersionData}
@@ -104,6 +107,7 @@ const ImageSelectorField: React.FC<ImageSelectorFieldProps> = ({
           }))
         }
         selectedImageVersion={selectedImage.imageVersion}
+        menuAppendTo={menuAppendTo}
       />
       <ImageStreamPopover
         selectedImage={
