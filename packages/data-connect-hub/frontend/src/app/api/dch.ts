@@ -2,6 +2,7 @@ import { APIOptions, handleRestFailures, isModArchResponse, restGET } from 'mod-
 import { BFF_API_VERSION, URL_PREFIX } from '~/app/utilities/const';
 import {
   Connection,
+  ConnectedAsset,
   ConnectionType,
   ConnectionNameAvailability,
   CreateConnectionRequest,
@@ -202,6 +203,58 @@ export const getConnectionNameAvailability =
       parsed.data.conflicts_with.every((conflict) => typeof conflict === 'string')
     ) {
       return parsed.data as ConnectionNameAvailability;
+    }
+    throw new Error('Invalid response format');
+  };
+
+const isConnectedAsset = (value: unknown): value is ConnectedAsset =>
+  isRecord(value) &&
+  typeof value.uuid === 'string' &&
+  value.uuid.length > 0 &&
+  typeof value.name === 'string' &&
+  value.name.length > 0 &&
+  typeof value.display_name === 'string' &&
+  value.display_name.length > 0 &&
+  (value.description === undefined || typeof value.description === 'string') &&
+  (value.owner === undefined || typeof value.owner === 'string') &&
+  (value.asset_type === 'table' || value.asset_type === 'volume') &&
+  typeof value.format === 'string' &&
+  value.format.length > 0 &&
+  typeof value.collection === 'string' &&
+  value.collection.length > 0;
+
+export const getConnectionAssets =
+  (hostPath: string) =>
+  async (opts: APIOptions, namespace: string, connectionId: string): Promise<ConnectedAsset[]> => {
+    const searchParams = new URLSearchParams({ namespace });
+    const response = await fetch(
+      `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections/${encodeURIComponent(
+        connectionId,
+      )}/assets?${searchParams.toString()}`,
+      {
+        method: 'GET',
+        headers: opts.headers,
+        signal: opts.signal,
+      },
+    );
+    const body = await response.text();
+
+    if (!response.ok) {
+      throw new ConnectionApiError(getResponseErrorMessage(body, response.status), response.status);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      throw new Error('Invalid response format');
+    }
+    if (
+      isModArchResponse<unknown>(parsed) &&
+      Array.isArray(parsed.data) &&
+      parsed.data.every(isConnectedAsset)
+    ) {
+      return parsed.data;
     }
     throw new Error('Invalid response format');
   };

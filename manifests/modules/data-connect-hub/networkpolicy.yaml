@@ -36,6 +36,14 @@ spec:
                   - odh-dashboard
                   - rhods-dashboard
   egress:
+    # Connected-asset lookups call the Data Registry BFF pod-to-pod.
+    - to:
+        - podSelector:
+            matchLabels:
+              deployment: data-registry-ui
+      ports:
+        - port: 9143
+          protocol: TCP
     - to:
         - namespaceSelector:
             matchLabels:

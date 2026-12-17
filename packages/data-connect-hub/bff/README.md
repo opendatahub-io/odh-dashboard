@@ -46,30 +46,54 @@ make run LOG_LEVEL=DEBUG
 
 ## Flags / Environment Variables
 
-| Flag | Env Var | Description |
-|------|---------|-------------|
-| `-port` | `PORT` | Listen port (default 4000) |
-| `-deployment-mode` | `DEPLOYMENT_MODE` | `standalone` or `integrated` (default `standalone`) |
-| `-dev-mode` | `DEV_MODE` | Enables development-only behaviors, including local cluster access |
-| `-mock-k8s-client` | `MOCK_K8S_CLIENT` | Use in‑memory stub for namespace/user resolution |
-| `-static-assets-dir` | `STATIC_ASSETS_DIR` | Directory to serve single‑page frontend assets |
-| `-log-level` | `LOG_LEVEL` | ERROR, WARN, INFO, DEBUG (default INFO) |
-| `-allowed-origins` | `ALLOWED_ORIGINS` | Comma separated CORS origins |
-| `-auth-method` | `AUTH_METHOD` | `user_token` (default, recommended) or `internal` (Kubeflow only) |
-| `-auth-token-header` | `AUTH_TOKEN_HEADER` | Header to read token from (default `x-forwarded-access-token` for ODH) |
-| `-auth-token-prefix` | `AUTH_TOKEN_PREFIX` | Expected value prefix (default empty for ODH; use `Bearer` with standard `Authorization`) |
-| `-client-qps` | `CLIENT_QPS` | Kubernetes client request rate limit (default 30 QPS; client-go defaults to 5) |
-| `-client-burst` | `CLIENT_BURST` | Kubernetes client request burst limit (default 60; client-go defaults to 10) |
-| `-cert-file` | `CERT_FILE` | TLS certificate path (enables TLS when paired with key) |
-| `-key-file` | `KEY_FILE` | TLS key path |
-| `-insecure-skip-verify` | `INSECURE_SKIP_VERIFY` | Skip upstream TLS verify (dev only) |
-| `-mock-bff-clients` | `MOCK_BFF_CLIENTS` | Use mock BFF clients (no real HTTP calls to other BFFs) |
+| Flag                                   | Env Var                               | Description                                                                               |
+| -------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `-port`                                | `PORT`                                | Listen port (default 4000)                                                                |
+| `-deployment-mode`                     | `DEPLOYMENT_MODE`                     | `standalone` or `integrated` (default `standalone`)                                       |
+| `-dev-mode`                            | `DEV_MODE`                            | Enables development-only behaviors, including local cluster access                        |
+| `-mock-k8s-client`                     | `MOCK_K8S_CLIENT`                     | Use in‑memory stub for namespace/user resolution                                          |
+| `-static-assets-dir`                   | `STATIC_ASSETS_DIR`                   | Directory to serve single‑page frontend assets                                            |
+| `-log-level`                           | `LOG_LEVEL`                           | ERROR, WARN, INFO, DEBUG (default INFO)                                                   |
+| `-allowed-origins`                     | `ALLOWED_ORIGINS`                     | Comma separated CORS origins                                                              |
+| `-auth-method`                         | `AUTH_METHOD`                         | `user_token` (default, recommended) or `internal` (Kubeflow only)                         |
+| `-auth-token-header`                   | `AUTH_TOKEN_HEADER`                   | Header to read token from (default `x-forwarded-access-token` for ODH)                    |
+| `-auth-token-prefix`                   | `AUTH_TOKEN_PREFIX`                   | Expected value prefix (default empty for ODH; use `Bearer` with standard `Authorization`) |
+| `-client-qps`                          | `CLIENT_QPS`                          | Kubernetes client request rate limit (default 30 QPS; client-go defaults to 5)            |
+| `-client-burst`                        | `CLIENT_BURST`                        | Kubernetes client request burst limit (default 60; client-go defaults to 10)              |
+| `-cert-file`                           | `CERT_FILE`                           | TLS certificate path (enables TLS when paired with key)                                   |
+| `-key-file`                            | `KEY_FILE`                            | TLS key path                                                                              |
+| `-insecure-skip-verify`                | `INSECURE_SKIP_VERIFY`                | Skip upstream TLS verify (dev only)                                                       |
+| `-mock-bff-clients`                    | `MOCK_BFF_CLIENTS`                    | Use mock BFF clients (no real HTTP calls to other BFFs)                                   |
+| `-bff-data-registry-service-name`      | `BFF_DATA_REGISTRY_SERVICE_NAME`      | Data Registry BFF service name; empty disables connected-asset lookups                    |
+| `-bff-data-registry-service-namespace` | `BFF_DATA_REGISTRY_SERVICE_NAMESPACE` | Data Registry BFF namespace; defaults to this pod's namespace                             |
+| `-bff-data-registry-service-port`      | `BFF_DATA_REGISTRY_SERVICE_PORT`      | Data Registry BFF service port (default 9143)                                             |
+| `-bff-data-registry-tls-enabled`       | `BFF_DATA_REGISTRY_TLS_ENABLED`       | Use HTTPS for inter-BFF calls (disabling requires `DEV_MODE=true`)                        |
+| `-bff-data-registry-auth-token-header` | `BFF_DATA_REGISTRY_AUTH_TOKEN_HEADER` | User-token header expected by the Data Registry BFF (default `x-forwarded-access-token`)  |
+| `-bff-data-registry-auth-token-prefix` | `BFF_DATA_REGISTRY_AUTH_TOKEN_PREFIX` | User-token prefix expected by the Data Registry BFF (default empty)                       |
+| `-bff-data-registry-dev-url`           | `BFF_DATA_REGISTRY_DEV_URL`           | Local Data Registry BFF URL override, including `/api/v1`                                 |
+| `-bff-data-registry-timeout-seconds`   | `BFF_DATA_REGISTRY_TIMEOUT_SECONDS`   | Deadline for connected-asset lookups (default 5)                                          |
+
+### Local development with Data Registry
+
+The Data Registry BFF supplies connected-asset lookups. Run
+`make dev-start-federated` in both `packages/data-registry` and
+`packages/data-connect-hub`. The DCH federated dev target defaults to the
+Data Registry BFF at `http://127.0.0.1:4000/api/v1`.
+
+If another process already owns that address (for example the main dashboard
+backend), override the target when starting DCH:
+
+```bash
+BFF_DATA_REGISTRY_DEV_URL=http://[::1]:4000/api/v1 make dev-start-federated
+```
+
+The URL must include `/api/v1`.
 
 ### TLS
 
 If both `cert-file` and `key-file` are provided the server starts with HTTPS.
 
-When TLS is enabled (`-cert-file` and `-key-file` both set), the HTTPS listener resolves its TLS policy (minimum version and cipher suites) from the OpenShift cluster-wide TLS security profile (`apiservers.config.openshift.io/cluster`) instead of using a fixed configuration. The listener re-reads the profile periodically and gracefully restarts to apply changes without a pod restart. This requires permission to read (`get`) the `apiservers` resource in the `config.openshift.io` API group (granted via the module's ClusterRole). Startup fails closed if the profile read is denied (403/401) or the profile is malformed. On non-OpenShift clusters (the API group is absent) and on transient API errors, the listener falls back to Mozilla Intermediate defaults (TLS 1.2). Note the startup vs. reload distinction: the Intermediate fallback on transient errors applies only at **startup**; during a periodic **reload**, any failed profile read (transient, denied, or malformed) instead **retains the current configuration** and keeps serving, re-applying automatically on the next clean read. The cluster profile's cipher list governs only TLS 1.2 and earlier — Go always manages TLS 1.3 cipher suites itself, so they cannot be restricted through the profile (this applies to Custom profiles too). The reload retention described here applies to *failed* reads; a successful read that finds the APIServer config API absent (`NotFound`) resolves to Intermediate rather than retaining the previous policy.
+When TLS is enabled (`-cert-file` and `-key-file` both set), the HTTPS listener resolves its TLS policy (minimum version and cipher suites) from the OpenShift cluster-wide TLS security profile (`apiservers.config.openshift.io/cluster`) instead of using a fixed configuration. The listener re-reads the profile periodically and gracefully restarts to apply changes without a pod restart. This requires permission to read (`get`) the `apiservers` resource in the `config.openshift.io` API group (granted via the module's ClusterRole). Startup fails closed if the profile read is denied (403/401) or the profile is malformed. On non-OpenShift clusters (the API group is absent) and on transient API errors, the listener falls back to Mozilla Intermediate defaults (TLS 1.2). Note the startup vs. reload distinction: the Intermediate fallback on transient errors applies only at **startup**; during a periodic **reload**, any failed profile read (transient, denied, or malformed) instead **retains the current configuration** and keeps serving, re-applying automatically on the next clean read. The cluster profile's cipher list governs only TLS 1.2 and earlier — Go always manages TLS 1.3 cipher suites itself, so they cannot be restricted through the profile (this applies to Custom profiles too). The reload retention described here applies to _failed_ reads; a successful read that finds the APIServer config API absent (`NotFound`) resolves to Intermediate rather than retaining the previous policy.
 
 ## Running the linter locally
 
@@ -147,7 +171,7 @@ The BFF includes a `bffclient` package (`internal/integrations/bffclient/`) that
 1. Add target-specific config fields to `internal/config/environment.go` (e.g. `BFF<Target>ServiceName`, `BFF<Target>ServicePort`, etc.)
 2. Add corresponding CLI flags to `cmd/main.go`
 3. Apply config overrides in `NewApp()` in `internal/api/app.go`
-4. Create a handler in `internal/api/` using `bffclient.GetClient()` and `bffclient.AttachBFFClient()` middleware
+4. Create a handler in `internal/api/`. Use the `bffclient.AttachBFFClient()` middleware to attach a client to the request context, or create a client directly from `app.bffClientFactory` when the lookup needs a custom timeout/error policy (the Data Registry connected-assets handler does this).
 5. Wire routes in `Routes()`
 
 See the `bffclient` package README and the implementation spec for detailed guidance.

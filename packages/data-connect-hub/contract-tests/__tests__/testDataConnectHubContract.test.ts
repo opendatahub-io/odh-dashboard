@@ -297,6 +297,30 @@ describe('Data Connect Hub BFF Contract Tests', () => {
     });
   });
 
+  describe('Connection Assets Endpoint', () => {
+    it('should return an empty asset list when Data Registry is not configured', async () => {
+      const result = await apiClient.get(`/api/v1/connections/${connectionId}/assets`, {
+        params: { namespace: 'test-project' },
+      });
+      expect(result).toMatchContract(bffSchema, {
+        ref: '#/components/responses/ConnectedAssetsResponse/content/application~1json/schema',
+        status: 200,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect((result.response.data as { data: unknown[] }).data).toEqual([]);
+      }
+    });
+
+    it('should require a namespace', async () => {
+      const result = await apiClient.get(`/api/v1/connections/${connectionId}/assets`);
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.status).toBe(400);
+      }
+    });
+  });
+
   describe('Connection Credentials Endpoint', () => {
     it('should retrieve credentials for a connection', async () => {
       const result = await apiClient.get(

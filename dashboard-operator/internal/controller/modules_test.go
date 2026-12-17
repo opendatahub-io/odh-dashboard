@@ -15,6 +15,8 @@ import (
 
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
+
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
 
@@ -523,6 +525,35 @@ func TestModuleRegistry(t *testing.T) {
 			assert.NotEmpty(t, mod.ManifestSlug, "module must have ManifestSlug")
 		})
 	}
+}
+
+func TestAddInterBFFParamsDataConnectHub(t *testing.T) {
+	params := map[string]string{}
+	addInterBFFParams(params, "dataConnectHub", map[string]v1alpha1.ModuleStatus{
+		"dataRegistry": {Phase: v1alpha1.ModulePhaseDeployed},
+	}, cluster.SelfManagedRhoai)
+
+	assert.Equal(t, "odh-dashboard-data-registry-ui", params["BFF_DATA_REGISTRY_SERVICE_NAME"])
+	assert.Equal(t, "9143", params["BFF_DATA_REGISTRY_SERVICE_PORT"])
+
+	params = map[string]string{
+		"BFF_DATA_REGISTRY_SERVICE_NAME": "stale",
+		"BFF_DATA_REGISTRY_SERVICE_PORT": "9143",
+	}
+	addInterBFFParams(params, "dataConnectHub", map[string]v1alpha1.ModuleStatus{
+		"dataRegistry": {Phase: v1alpha1.ModulePhaseDisabled},
+	}, cluster.SelfManagedRhoai)
+
+	assert.NotContains(t, params, "BFF_DATA_REGISTRY_SERVICE_NAME")
+	assert.NotContains(t, params, "BFF_DATA_REGISTRY_SERVICE_PORT")
+}
+
+func TestDataConnectHubInterBFFDependency(t *testing.T) {
+	deps := moduleRegistry["dataConnectHub"].InterBFFDeps
+	require.Len(t, deps, 1)
+	assert.Equal(t, "BFF_DATA_REGISTRY_SERVICE_NAME", deps[0].EnvServiceName)
+	assert.Equal(t, "BFF_DATA_REGISTRY_SERVICE_PORT", deps[0].EnvServicePort)
+	assert.Equal(t, "dataRegistry", deps[0].TargetModule)
 }
 
 func TestModuleNames(t *testing.T) {

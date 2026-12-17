@@ -74,6 +74,7 @@ export type NamespacesWithAccess = {
 };
 
 export type { Connection } from '~/types/connection';
+export type { ConnectedAsset } from '~/types/connected-asset';
 export type {
   ConnectionType,
   ConnectionTypeCredentialField,

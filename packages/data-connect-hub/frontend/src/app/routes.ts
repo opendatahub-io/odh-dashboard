@@ -1,5 +1,6 @@
 import { DeploymentMode } from 'mod-arch-core';
 import { DEPLOYMENT_MODE } from '~/app/utilities/const';
+import type { ConnectedAsset } from '~/app/types';
 
 const routeBase =
   DEPLOYMENT_MODE === DeploymentMode.Federated ? '/ai-hub/connections' : '/main-view';
@@ -24,6 +25,14 @@ export const getListingRouteForParams = (
     .filter((paramName) => params[paramName] !== undefined)
     .map((paramName) => detailRouteListingByParam[paramName])
     .find(Boolean);
+
+export const dataRegistryAssetDetailsRoute = (
+  project: string,
+  asset: Pick<ConnectedAsset, 'asset_type' | 'collection' | 'name'>,
+): string =>
+  `/ai-hub/data/browse/assets/${asset.asset_type}/${encodeURIComponent(
+    project,
+  )}/${encodeURIComponent(asset.collection)}/${encodeURIComponent(asset.name)}`;
 
 export const projectHomeRoute = (namespace: string): string | undefined =>
   DEPLOYMENT_MODE === DeploymentMode.Federated ? `/projects/${namespace}` : undefined;

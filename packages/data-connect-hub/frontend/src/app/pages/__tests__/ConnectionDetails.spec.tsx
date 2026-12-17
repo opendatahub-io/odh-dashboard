@@ -16,6 +16,8 @@ import { deleteConnection, getConnection, verifyConnection } from '~/app/api/dch
 import { mockConnectionType } from '~/__mocks__/mockConnectionType';
 import ConnectionDetails from '~/app/pages/ConnectionDetails';
 import { useConnection } from '~/app/hooks/useConnection';
+import { useConnectionAssets } from '~/app/hooks/useConnectionAssets';
+import { useNotification } from '~/app/hooks/useNotification';
 import { useConnectionType } from '~/app/hooks/useConnectionType';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
@@ -25,6 +27,8 @@ import * as snippets from '~/app/utilities/dchSnippets';
 import type { Connection } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnection');
+jest.mock('~/app/hooks/useConnectionAssets');
+jest.mock('~/app/hooks/useNotification');
 jest.mock('~/app/hooks/useConnectionType');
 jest.mock('~/app/hooks/useNamespaces');
 jest.mock('~/app/hooks/useConnectionAccess');
@@ -50,11 +54,13 @@ jest.mock('~/app/api/dch', () => ({
 jest.mock('@odh-dashboard/ui-core', () => ({
   ...jest.requireActual<typeof import('@odh-dashboard/ui-core')>('@odh-dashboard/ui-core'),
   DeleteModal: ({
+    children,
     deleteName,
     error,
     onClose,
     onDelete,
   }: {
+    children: React.ReactNode;
     deleteName: string;
     error?: Error;
     onClose: () => void;
@@ -62,6 +68,7 @@ jest.mock('@odh-dashboard/ui-core', () => ({
   }) => (
     <div data-testid="delete-modal">
       <span>{deleteName}</span>
+      {children}
       {error && <span>{error.message}</span>}
       <button type="button" data-testid="delete-confirm" onClick={onDelete}>
         Confirm delete
@@ -74,6 +81,8 @@ jest.mock('@odh-dashboard/ui-core', () => ({
 }));
 
 const mockUseConnection = jest.mocked(useConnection);
+const mockUseConnectionAssets = jest.mocked(useConnectionAssets);
+const mockUseNotification = jest.mocked(useNotification);
 const mockUseConnectionType = jest.mocked(useConnectionType);
 const mockUseNamespaces = jest.mocked(useNamespaces);
 const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
@@ -85,6 +94,7 @@ const { useConnection: useActualConnection } = jest.requireActual<
   typeof import('~/app/hooks/useConnection')
 >('~/app/hooks/useConnection');
 const mockTrackEvent = jest.fn();
+const mockWarningNotification = jest.fn();
 const TrackingWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
   <TrackingProvider trackEvent={mockTrackEvent}>{children}</TrackingProvider>
 );
@@ -184,6 +194,19 @@ describe('ConnectionDetails', () => {
       undefined,
     ]);
     mockUseConnectionType.mockReturnValue([mockConnectionType(), true, undefined]);
+    mockUseConnectionAssets.mockReturnValue([
+      [],
+      true,
+      undefined,
+      jest.fn(() => Promise.resolve([])),
+    ]);
+    mockUseNotification.mockReturnValue({
+      success: jest.fn(),
+      error: jest.fn(),
+      info: jest.fn(),
+      warning: mockWarningNotification,
+      remove: jest.fn(),
+    });
   });
 
   it('renders the connection header and breadcrumb', () => {
@@ -347,6 +370,72 @@ describe('ConnectionDetails', () => {
     expect(screen.getByTestId('connection-status-label').textContent).toBe('Verified');
     expect(screen.getByTestId('connection-last-tested').textContent).toBe('2 days ago');
     expect(screen.getByRole('button', { name: 'Verify connection' })).toBeTruthy();
+  });
+
+  it('renders connected assets beneath the verification card with links to asset details', () => {
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+    mockUseConnectionAssets.mockReturnValue([
+      [
+        {
+          uuid: '0b703375-87ac-4cba-8db9-74ceb474c16c',
+          name: 'customers',
+          display_name: 'Customers',
+          asset_type: 'table',
+          format: 'csv',
+          collection: 'default',
+        },
+        {
+          uuid: '1b703375-87ac-4cba-8db9-74ceb474c16d',
+          name: 'source-documents',
+          display_name: 'Source Documents',
+          asset_type: 'volume',
+          format: 'documents',
+          collection: 'archive',
+        },
+      ],
+      true,
+      undefined,
+      jest.fn(() => Promise.resolve([])),
+    ]);
+
+    renderDetails();
+
+    const card = screen.getByTestId('connected-assets-card');
+    expect(within(card).getByText('Connected assets')).toBeTruthy();
+    expect(screen.getByTestId('connected-assets-count').textContent).toBe('2');
+    expect(screen.getByRole('link', { name: 'Customers' }).getAttribute('href')).toBe(
+      '/ai-hub/data/browse/assets/table/test-project/default/customers',
+    );
+    expect(screen.getByRole('link', { name: 'Source Documents' }).getAttribute('href')).toBe(
+      '/ai-hub/data/browse/assets/volume/test-project/archive/source-documents',
+    );
+  });
+
+  it('does not render the connected assets card when no assets are returned', () => {
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+
+    renderDetails();
+
+    expect(screen.queryByTestId('connected-assets-card')).toBeNull();
+  });
+
+  it('warns once when connected assets cannot be loaded', () => {
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+    mockUseConnectionAssets.mockReturnValue([
+      [],
+      true,
+      new Error('registry unavailable'),
+      jest.fn(() => Promise.resolve([])),
+    ]);
+
+    renderDetails();
+
+    expect(mockWarningNotification).toHaveBeenCalledTimes(1);
+    expect(mockWarningNotification).toHaveBeenCalledWith(
+      'Unable to load connected assets',
+      expect.any(String),
+    );
+    expect(screen.queryByTestId('connected-assets-card')).toBeNull();
   });
 
   it('renders unverified when the connection was updated after verification', () => {

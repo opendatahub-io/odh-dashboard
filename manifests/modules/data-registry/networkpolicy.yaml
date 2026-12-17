@@ -16,6 +16,14 @@ spec:
         - port: 9143
           protocol: TCP
       from:
+        # Data Connect Hub BFF reads connected assets for connection details and delete warnings.
+        - podSelector:
+            matchLabels:
+              deployment: data-connect-hub-ui
+    - ports:
+        - port: 9143
+          protocol: TCP
+      from:
         # Core-bff front-door proxy runs in the main dashboard pod (ODH: odh-dashboard,
         # RHOAI: rhods-dashboard) and proxies /<module>/api/* to this BFF pod-to-pod.
         # See docs/inter-bff-communication.md. matchExpressions covers both variants in

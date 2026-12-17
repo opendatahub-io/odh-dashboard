@@ -137,6 +137,33 @@ spec:
             - name: modules-sa-token
               mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               readOnly: true
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # Operator-owned inter-BFF coordinates. Optional refs stay unset when the
+            # Data Registry module is not deployed, which disables the lookup.
+            - name: BFF_DATA_REGISTRY_SERVICE_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: data-connect-hub-params
+                  key: BFF_DATA_REGISTRY_SERVICE_NAME
+                  optional: true
+            - name: BFF_DATA_REGISTRY_SERVICE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: BFF_DATA_REGISTRY_SERVICE_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: data-connect-hub-params
+                  key: BFF_DATA_REGISTRY_SERVICE_PORT
+                  optional: true
+            - name: BFF_DATA_REGISTRY_TLS_ENABLED
+              value: 'true'
+            - name: BFF_DATA_REGISTRY_TIMEOUT_SECONDS
+              value: '5'
           args:
             - '--deployment-mode=federated'
             - '--auth-method=user_token'

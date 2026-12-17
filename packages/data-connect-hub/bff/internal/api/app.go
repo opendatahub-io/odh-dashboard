@@ -155,7 +155,21 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	bffConfig := bffclient.NewDefaultBFFClientConfig()
 	bffConfig.MockBFFClients = cfg.MockBFFClients
 	bffConfig.InsecureSkipVerify = cfg.InsecureSkipVerify
-
+	bffConfig.PodNamespace = os.Getenv("POD_NAMESPACE")
+	if cfg.BFFDataRegistryServiceName != "" {
+		bffConfig.ServiceConfigs[bffclient.BFFTargetDataRegistry] = &bffclient.BFFServiceConfig{
+			Target:          bffclient.BFFTargetDataRegistry,
+			ServiceName:     cfg.BFFDataRegistryServiceName,
+			Namespace:       cfg.BFFDataRegistryServiceNamespace,
+			Port:            cfg.BFFDataRegistryServicePort,
+			PathPrefix:      "/api/v1",
+			TLSEnabled:      cfg.BFFDataRegistryTLSEnabled,
+			AuthMethod:      "user_token",
+			AuthTokenHeader: cfg.BFFDataRegistryAuthTokenHeader,
+			AuthTokenPrefix: cfg.BFFDataRegistryAuthTokenPrefix,
+			DevOverrideURL:  cfg.BFFDataRegistryDevURL,
+		}
+	}
 	// Apply target-specific configuration overrides from CLI flags/env vars here.
 	// Example: to configure a target BFF, add fields to EnvConfig and apply them:
 	//
@@ -172,6 +186,9 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		logger.Info("Using real BFF client factory")
 		bffFactory = bffclient.NewRealClientFactory(bffConfig, rootCAs, cfg.InsecureSkipVerify, logger)
 	}
+	logger.Info("Inter-BFF targets configured",
+		"data_registry_enabled", cfg.BFFDataRegistryServiceName != "",
+		"mock_bff_clients", cfg.MockBFFClients)
 
 	app := &App{
 		config:                      cfg,
@@ -225,6 +242,7 @@ func (app *App) Routes() http.Handler {
 	apiRouter.POST(ConnectionReadinessPath, app.CheckConnectionReadinessHandler)
 	apiRouter.POST(TestCredentialsPath, app.TestCredentialsHandler)
 	apiRouter.GET(ConnectionPath, app.GetConnectionHandler)
+	apiRouter.GET(ConnectionAssetsPath, app.GetConnectionAssetsHandler)
 	apiRouter.PATCH(ConnectionPath, app.UpdateConnectionHandler)
 	apiRouter.DELETE(ConnectionPath, app.DeleteConnectionHandler)
 	apiRouter.GET(ConnectionCredentialsPath, app.GetConnectionCredentialsHandler)

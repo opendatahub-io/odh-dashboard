@@ -22,12 +22,13 @@ bffclient/
 
 ## Port Assignments
 
-| BFF              | Port | BFFTarget Constant |
-|------------------|------|--------------------|
-| Model Registry   | 8043 | `model-registry`   |
-| Gen-AI           | 8143 | `gen-ai`           |
-| MaaS             | 8243 | `maas`             |
-| MLflow           | 8343 | `mlflow`           |
+| BFF            | Port | BFFTarget Constant |
+| -------------- | ---- | ------------------ |
+| Model Registry | 8043 | `model-registry`   |
+| Gen-AI         | 8143 | `gen-ai`           |
+| MaaS           | 8243 | `maas`             |
+| MLflow         | 8343 | `mlflow`           |
+| Data Registry  | 9143 | `data-registry`    |
 
 ## Usage
 

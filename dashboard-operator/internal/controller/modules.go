@@ -143,6 +143,13 @@ var moduleRegistry = map[string]ModuleDefinition{
 		ImageEnvVar:   "RELATED_IMAGE_ODH_MOD_ARCH_DATA_CONNECT_HUB_IMAGE",
 		ManifestSlug:  "data-connect-hub",
 		TLS:           true,
+		// Connected-asset lookups are optional and only enabled while the
+		// Data Registry module is deployed.
+		InterBFFDeps: []interBFFDependency{{
+			EnvServiceName: "BFF_DATA_REGISTRY_SERVICE_NAME",
+			EnvServicePort: "BFF_DATA_REGISTRY_SERVICE_PORT",
+			TargetModule:   "dataRegistry",
+		}},
 		ProxyPaths: []proxyRoute{
 			{Path: "/data-connect-hub/api", PathRewrite: "/api"},
 			{Path: "/data-connect-hub/healthcheck", PathRewrite: "/healthcheck"},

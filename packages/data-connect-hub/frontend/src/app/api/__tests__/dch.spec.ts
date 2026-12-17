@@ -1,11 +1,12 @@
 import { handleRestFailures, isModArchResponse, restGET } from 'mod-arch-core';
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mockConnectionType } from '~/__mocks__/mockConnectionType';
 import {
   ConnectionApiError,
   createConnection,
   deleteConnection,
   getConnection,
+  getConnectionAssets,
   getConnectionNameAvailability,
   getConnections,
   getConnectionCredentials,
@@ -130,6 +131,77 @@ describe('getConnectionType', () => {
 
 const response = (status: number, body = '') =>
   ({ status, ok: status >= 200 && status < 300, text: () => Promise.resolve(body) }) as Response;
+
+describe('getConnectionAssets', () => {
+  afterEach(() => {
+    delete (globalThis as { fetch?: typeof fetch }).fetch;
+  });
+
+  const connectionId = '550e8400-e29b-41d4-a716-446655440001';
+  const asset = {
+    uuid: '0b703375-87ac-4cba-8db9-74ceb474c16c',
+    name: 'customers',
+    display_name: 'Customers',
+    description: 'A CSV with customer information',
+    owner: 'test-user',
+    asset_type: 'table',
+    format: 'csv',
+    collection: 'default',
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockIsModArchResponse.mockReturnValue(true);
+  });
+
+  it('returns connected assets from a valid response', async () => {
+    global.fetch = jest.fn(() =>
+      Promise.resolve(response(200, JSON.stringify({ data: [asset] }))),
+    ) as unknown as typeof fetch;
+
+    await expect(getConnectionAssets('')({}, 'test-project', connectionId)).resolves.toEqual([
+      asset,
+    ]);
+    expect(global.fetch).toHaveBeenCalledWith(
+      `/data-connect-hub/api/v1/connections/${connectionId}/assets?namespace=test-project`,
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
+
+  it('returns an empty list', async () => {
+    global.fetch = jest.fn(() =>
+      Promise.resolve(response(200, JSON.stringify({ data: [] }))),
+    ) as unknown as typeof fetch;
+
+    await expect(getConnectionAssets('')({}, 'test-project', connectionId)).resolves.toEqual([]);
+  });
+
+  it('rejects non-success responses with the connection API error', async () => {
+    global.fetch = jest.fn(() =>
+      Promise.resolve(response(403, JSON.stringify({ error: { message: 'Access forbidden' } }))),
+    ) as unknown as typeof fetch;
+
+    await expect(getConnectionAssets('')({}, 'test-project', connectionId)).rejects.toMatchObject({
+      name: 'ConnectionApiError',
+      status: 403,
+      message: 'Access forbidden',
+    });
+  });
+
+  it.each([
+    ['missing display name', { ...asset, display_name: '' }],
+    ['unsupported asset type', { ...asset, asset_type: 'dataset' }],
+    ['missing collection', { ...asset, collection: '' }],
+  ])('rejects an asset with %s', async (_description, invalidAsset) => {
+    global.fetch = jest.fn(() =>
+      Promise.resolve(response(200, JSON.stringify({ data: [invalidAsset] }))),
+    ) as unknown as typeof fetch;
+
+    await expect(getConnectionAssets('')({}, 'test-project', connectionId)).rejects.toThrow(
+      'Invalid response format',
+    );
+  });
+});
 
 describe('getConnections', () => {
   beforeEach(() => {

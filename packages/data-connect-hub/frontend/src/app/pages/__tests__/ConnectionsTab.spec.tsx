@@ -8,6 +8,7 @@ import ConnectionsTab, { synchronizeTypeSelection } from '~/app/pages/Connection
 import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
 import { useConnections } from '~/app/hooks/useConnections';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
+import { useConnectionAssets } from '~/app/hooks/useConnectionAssets';
 import {
   ConnectionApiError,
   createConnection,
@@ -21,6 +22,7 @@ import type { CreateConnectionRequest } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnections');
 jest.mock('~/app/hooks/useConnectionAccess');
+jest.mock('~/app/hooks/useConnectionAssets');
 jest.mock('~/app/components/CreateConnectionWizard', () => ({
   __esModule: true,
   default: jest.fn(() => null),
@@ -38,11 +40,13 @@ jest.mock('~/app/api/dch', () => ({
 }));
 jest.mock('@odh-dashboard/ui-core', () => ({
   DeleteModal: ({
+    children,
     deleteName,
     error,
     onClose,
     onDelete,
   }: {
+    children: React.ReactNode;
     deleteName: string;
     error?: Error;
     onClose: () => void;
@@ -50,6 +54,7 @@ jest.mock('@odh-dashboard/ui-core', () => ({
   }) => (
     <div data-testid="delete-modal">
       <span>{deleteName}</span>
+      {children}
       {error && <span>{error.message}</span>}
       <button type="button" data-testid="delete-confirm" onClick={onDelete}>
         Confirm delete
@@ -63,6 +68,7 @@ jest.mock('@odh-dashboard/ui-core', () => ({
 
 const mockUseConnections = jest.mocked(useConnections);
 const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
+const mockUseConnectionAssets = jest.mocked(useConnectionAssets);
 const mockCreateConnectionWizard = jest.mocked(CreateConnectionWizard);
 const mockEditConnectionWizard = jest.mocked(EditConnectionWizard);
 const mockCreateConnection = jest.mocked(createConnection);
@@ -170,6 +176,12 @@ const createRequest: CreateConnectionRequest = {
 describe('ConnectionsTab', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseConnectionAssets.mockReturnValue([
+      [],
+      true,
+      undefined,
+      jest.fn(() => Promise.resolve([])),
+    ]);
     mockVerifyConnection.mockImplementation(() => () => Promise.resolve());
     mockDeleteConnection.mockImplementation(() => () => Promise.resolve());
     mockUseConnections.mockReturnValue([connections, true, undefined, jest.fn()]);
@@ -505,7 +517,7 @@ describe('ConnectionsTab', () => {
       ],
       true,
       undefined,
-      jest.fn(),
+      jest.fn(() => Promise.resolve([])),
     ]);
 
     renderConnectionsTab({ namespace: 'test-project' });
@@ -524,7 +536,7 @@ describe('ConnectionsTab', () => {
       ],
       true,
       undefined,
-      jest.fn(),
+      jest.fn(() => Promise.resolve([])),
     ]);
 
     render(
@@ -875,7 +887,7 @@ describe('ConnectionsTab', () => {
       ],
       true,
       undefined,
-      jest.fn(),
+      jest.fn(() => Promise.resolve([])),
     ]);
 
     renderConnectionsTab({ namespace: 'test-project' });
@@ -894,7 +906,7 @@ describe('ConnectionsTab', () => {
       ],
       true,
       undefined,
-      jest.fn(),
+      jest.fn(() => Promise.resolve([])),
     ]);
 
     renderConnectionsTab({ namespace: 'test-project' });
@@ -973,7 +985,7 @@ describe('ConnectionsTab', () => {
       ],
       true,
       undefined,
-      jest.fn(),
+      jest.fn(() => Promise.resolve([])),
     ]);
     rerender(
       <MemoryRouter>
@@ -1102,7 +1114,7 @@ describe('ConnectionsTab', () => {
       ],
       true,
       undefined,
-      jest.fn(),
+      jest.fn(() => Promise.resolve([])),
     ]);
     rerender(
       <MemoryRouter>
