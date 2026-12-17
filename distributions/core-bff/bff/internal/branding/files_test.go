@@ -2,6 +2,9 @@ package branding
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -103,11 +106,21 @@ func TestFileTypeRefusal(t *testing.T) {
 		withSVG[i].extensions = append([]string{".svg"}, withSVG[i].extensions...)
 	}
 	assert.Equal(t, ".svg, .png (tab icons add .ico)", fileTypeHint(withSVG))
-	assert.Equal(t, "<slot>: the file type is not allowed; use .svg, .png (tab icons add .ico)",
-		"<slot>: the file type is not allowed; use "+fileTypeHint(withSVG), "docs/branding-settings.md, Refusals")
 
 	assert.Equal(t, ".png", fileTypeHint(Slots()[:2]), "no tab icon: nothing added")
 	assert.Equal(t, "", fileTypeHint(nil))
+}
+
+// The settings API doc and the OpenAPI spec give the wrong-file-type text as the code builds it,
+// so a file type added to a slot fails here until both are updated. Paths are relative to this
+// package.
+func TestFileTypeRefusalIsDocumented(t *testing.T) {
+	want := "<slot>: the file type is not allowed; use " + fileTypeHint(slots)
+	for _, path := range []string{"../../../../../docs/branding-settings.md", "../../openapi/src/core-bff.yaml"} {
+		raw, err := os.ReadFile(filepath.Clean(path))
+		require.NoError(t, err)
+		assert.True(t, strings.Contains(string(raw), want), "%s does not give the text %q", path, want)
+	}
 }
 
 func TestSlotLookups(t *testing.T) {

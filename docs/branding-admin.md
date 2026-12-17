@@ -33,12 +33,11 @@ binaryData:
 
 - Place the ConfigMap in the dashboard namespace. Substitute real file base64 for every `<base64 ...>` placeholder; keeping placeholders leads to
   `illegal base64 data at input byte 0`.
-- The dashboard-operator seeds an empty ConfigMap. `oc replace` depends on that resource; if absent you see
-  `configmaps "dashboard-brand-default" not found`. When it does not exist yet, use `oc create` or `oc apply --server-side` first.
+- The ConfigMap exists only after the first save through the settings API or your own apply. `oc replace` needs it; if absent you see
+  `configmaps "dashboard-brand-default" not found`. `oc apply --server-side` creates or updates it.
 - Applying the ConfigMap through `oc` or GitOps requires sufficient permissions—yours or the pipeline's—on that object. The
   dashboard-admin role permits saving from the Branding page alone: it does not authorize reading the
   ConfigMap, so users limited to that role cannot use `oc get`, `oc patch`, or client-side `oc apply`.
-- Build the same object from local files with `oc create configmap`: `--from-literal=productName='Example AI Cloud'`, `--from-file=logo-light.png=./light.png`. Use `--dry-run=client -o yaml | oc replace -f -` to overwrite the full ConfigMap.
 - Check the result with `oc get configmap dashboard-brand-default -n <namespace> -o yaml`, and as any
   signed-in user with `GET /core-bff/api/v1/branding/config` on the dashboard or
   `GET /maas-portal/api/v1/branding/config` on the portal (the only one of the two when only the portal
@@ -47,9 +46,8 @@ binaryData:
 - To restore default branding, click "Reset to default branding" on the Branding page, or
   `oc replace` with a ConfigMap containing no `data` and no `binaryData` (`oc replace` replaces the entire
   resource). A plain apply drops only keys that earlier applies with the same apply method added, so it cannot
-  fully clear branding saved from the page or applied another way. Do not delete
-  the ConfigMap: the dashboard-operator recreates it empty, and until then saves from the page fail because the
-  brand ConfigMap is missing.
+  fully clear branding saved from the page or applied another way. Deleting
+  the ConfigMap also shows the default look; the next save through the settings API creates it again.
 - Maintain one source of truth. When GitOps manages the ConfigMap, change branding in Git rather than through the
   Branding page.
 - Keep your apply method consistent. Client-side `oc apply` after branding was created differently does not remove files the new manifest no longer lists, so old logos stay in the brand.
