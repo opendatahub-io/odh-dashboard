@@ -13,6 +13,10 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
+// BrandChangedAtAnnotation holds the time of the last save or reset of the brand from the settings API,
+// in RFC 3339 UTC.
+const BrandChangedAtAnnotation = "dashboard.opendatahub.io/branding-changed-at"
+
 // partialMetadataAccept is the Accept value that limits the API response to object metadata, excluding data.
 const partialMetadataAccept = "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1,application/json"
 

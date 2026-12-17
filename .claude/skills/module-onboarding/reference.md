@@ -198,7 +198,7 @@ Ports are inline in the recipes; the only Makefile variable is `E2E_BFF_PORT ?= 
 
 Federated modules use `Dockerfile.workspace` — a multi-stage build from the repository root:
 
-1. **Stage 1 (Node, `ubi9/nodejs-22`)**: install the pinned pnpm from `prefetch/pnpm` (`npm ci --prefix ./prefetch/pnpm`, hermetic for Konflux), copy the root manifests (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc`) and shared packages (`app-config`, `foundation`, `k8s-core`, `plugin-core`, `tsconfig`, `ui-core`), `pnpm install --frozen-lockfile --prefer-offline`, then `pnpm run build:prod` with `DEPLOYMENT_MODE=federated`
+1. **Stage 1 (Node, `ubi9/nodejs-22`)**: install the pinned pnpm from `prefetch/pnpm` (`npm ci --prefix ./prefetch/pnpm`, hermetic for Konflux); copy only `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` and `patches/` and run `pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules` (a dependency layer that source edits don't invalidate); copy `package.json`, the module and the shared packages (`app-config`, `foundation`, `k8s-core`, `plugin-core`, `tsconfig`, `ui-core`); `pnpm install --frozen-lockfile --offline`, then `pnpm run build:prod` with `DEPLOYMENT_MODE=federated`
 2. **Stage 2 (Go, `ubi9/go-toolset:1.26`)**: `go build -tags strictfipsruntime -o bff ./cmd` (copy `pkg/tls/` too if the BFF uses the shared TLS package)
 3. **Stage 3 (`ubi9-minimal`)**: BFF binary + `dist/` as `./static/`
 

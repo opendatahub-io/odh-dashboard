@@ -133,7 +133,7 @@ const NotebookTableRow: React.FC<NotebookTableRowProps> = ({
           isRunning: false,
           isStopping: false,
         });
-        obj.refresh().then(() => setInProgress(false));
+        return obj.refresh().then(() => setInProgress(false));
       })
       .catch(() => {
         setInProgress(false);
