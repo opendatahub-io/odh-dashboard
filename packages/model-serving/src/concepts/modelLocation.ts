@@ -60,6 +60,12 @@ const getFamily = (data: ModelLocationData): ModelLocationFamily => {
     case ModelLocationType.NIM:
       return 'nim';
     case ModelLocationType.NEW:
+      // The selected connection type owns how the form edits the location. A uri-v1 connection
+      // may legitimately contain an oci:// value, so only infer from the model when no connection
+      // type is available (for example an extracted YAML location).
+      if (data.connectionTypeObject) {
+        return getConnectionFamily(data);
+      }
       if (data.additionalFields.modelPath) {
         return 'new-s3';
       }
@@ -69,7 +75,7 @@ const getFamily = (data: ModelLocationData): ModelLocationFamily => {
       if (getModelUri(data)) {
         return 'new-uri';
       }
-      return getConnectionFamily(data);
+      return 'new-draft';
     default:
       return 'new-draft';
   }

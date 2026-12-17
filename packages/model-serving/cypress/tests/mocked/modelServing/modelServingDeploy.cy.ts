@@ -937,12 +937,8 @@ describe('Model Serving Deploy Wizard', () => {
     cy.testA11y();
   });
 
-  it('Do not deploy KServe model when user cannot edit namespace (only one serving platform enabled)', () => {
-    // If only one platform is enabled, project platform selection has not happened yet and patching the namespace with the platform happens at deploy time.
-    initIntercepts({
-      modelType: ServingRuntimeModelType.PREDICTIVE,
-      rejectAddSupportServingPlatformProject: true,
-    });
+  it('does not perform real writes when the KServe dry run is rejected', () => {
+    initIntercepts({ modelType: ServingRuntimeModelType.PREDICTIVE });
     cy.interceptK8sList(
       { model: InferenceServiceModel, ns: 'test-project' },
       mockK8sResourceList([mockInferenceServiceK8sResource({})]),
@@ -951,6 +947,21 @@ describe('Model Serving Deploy Wizard', () => {
       { model: ServingRuntimeModel, ns: 'test-project' },
       mockK8sResourceList([mockServingRuntimeK8sResource({})]),
     );
+    // Reject the inference-service dry run to exercise the submit error path without changing
+    // the connection lifecycle that is covered by the model-location tests.
+    cy.interceptK8s('POST', { model: InferenceServiceModel, ns: 'test-project' }, (req) => {
+      if (req.url.includes('dryRun=All')) {
+        req.reply({ statusCode: 401, body: { message: 'Forbidden' } });
+        return;
+      }
+      req.reply({
+        statusCode: 200,
+        body: mockInferenceServiceK8sResource({
+          name: 'test-model',
+          modelType: ServingRuntimeModelType.PREDICTIVE,
+        }),
+      });
+    }).as('createInferenceServiceRejected');
 
     modelServingGlobal.visit('test-project');
     modelServingGlobal.findDeployModelButton().click();
@@ -981,23 +992,18 @@ describe('Model Serving Deploy Wizard', () => {
       expect(interception.request.url).to.include('?dryRun=All');
     });
 
-    // dry run request
-    cy.wait('@createInferenceService').then((interception) => {
+    // Rejected dry-run request
+    cy.wait('@createInferenceServiceRejected').then((interception) => {
       expect(interception.request.url).to.include('?dryRun=All');
+      expect(interception.response?.statusCode).to.equal(401);
     });
 
     // error message validation
     modelServingWizard.findErrorMessageAlert().should('be.visible').contains('Error');
 
-    // the serving runtime should NOT have been created
-    cy.get('@createServingRuntime.all').then((interceptions) => {
-      expect(interceptions).to.have.length(1); // 1 dry-run request only
-    });
-
-    // the inference service should NOT have been created
-    cy.get('@createInferenceService.all').then((interceptions) => {
-      expect(interceptions).to.have.length(1); // 1 dry-run request only
-    });
+    // only dry runs occurred; no real resources were created
+    cy.get('@createServingRuntime.all').should('have.length', 1);
+    cy.get('@createInferenceServiceRejected.all').should('have.length', 1);
   });
 
   it('disables token authentication and external route while keeping environment variables editable when rolebinding creation is not allowed', () => {

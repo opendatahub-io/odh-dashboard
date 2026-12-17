@@ -237,6 +237,65 @@ describe('mergeModelLocationData', () => {
     });
   });
 
+  it('should treat an oci-looking URI as URI when the selected connection type is uri-v1', () => {
+    const form: ModelLocationData = {
+      type: ModelLocationType.NEW,
+      connectionTypeObject: uriType,
+      connection: 'saved-uri',
+      fieldValues: { URI: 'oci://registry/model:1' },
+      additionalFields: { modelUri: 'oci://registry/model:1' },
+    };
+    const state = buildModelLocationState(form, createConnectionData(true, 'saved-uri'));
+
+    const result = mergeModelLocationData(
+      {
+        type: ModelLocationType.EXISTING,
+        connection: 'saved-uri',
+        fieldValues: {},
+        additionalFields: { modelUri: 'oci://registry/model:2' },
+      },
+      state,
+    );
+
+    expect(result).toStrictEqual({
+      type: ModelLocationType.NEW,
+      connectionTypeObject: uriType,
+      connection: 'saved-uri',
+      fieldValues: { URI: 'oci://registry/model:2' },
+      additionalFields: {
+        modelPath: undefined,
+        modelUri: undefined,
+        pvcConnection: undefined,
+      },
+    });
+  });
+
+  it('should update an oci-looking URI for an unsaved uri-v1 connection', () => {
+    const form: ModelLocationData = {
+      type: ModelLocationType.NEW,
+      connectionTypeObject: uriType,
+      fieldValues: { URI: 'oci://registry/model:1' },
+      additionalFields: { modelUri: 'oci://registry/model:1' },
+    };
+    const state = buildModelLocationState(form, {
+      saveConnection: false,
+      generatedConnectionName: 'secret-abc123',
+    });
+
+    const result = mergeModelLocationData(
+      {
+        type: ModelLocationType.EXISTING,
+        connection: 'secret-abc123',
+        fieldValues: {},
+        additionalFields: { modelUri: 'oci://registry/model:2' },
+      },
+      state,
+    );
+
+    expect(result?.connectionTypeObject).toBe(uriType);
+    expect(result?.fieldValues).toStrictEqual({ URI: 'oci://registry/model:2' });
+  });
+
   it('should update an OCI model URI without losing the selected custom type', () => {
     const form: ModelLocationData = {
       type: ModelLocationType.NEW,
