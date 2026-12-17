@@ -1,0 +1,101 @@
+apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceService
+metadata:
+  name: '{{MODEL_NAME}}'
+  namespace: '{{MODEL_NAMESPACE}}'
+  annotations:
+    opendatahub.io/model-type: generative
+  labels:
+    opendatahub.io/dashboard: 'true'
+spec:
+  model:
+    uri: hf://Qwen/Qwen3.5-0.8B:2fc06364715b967f1860aea9cf38778875588b17
+    name: '{{MODEL_NAME}}'
+  replicas: 1
+  # vLLM fetches the pinned Hugging Face revision itself.
+  storageInitializer:
+    enabled: false
+  router:
+    route: {}
+    gateway:
+      refs:
+        - name: maas-default-gateway
+          namespace: openshift-ingress
+  template:
+    nodeSelector:
+      kubernetes.io/arch: amd64
+    containers:
+      - name: main
+        # vLLM 0.35.0 CPU runtime for amd64.
+        image: docker.io/vllm/vllm-openai-cpu@sha256:5af55dea0e78377c16e1c54d328e6a39134d62ea6c88374fd6bebe2918977a35
+        command: [vllm, serve, Qwen/Qwen3.5-0.8B]
+        args:
+          - --revision
+          - 2fc06364715b967f1860aea9cf38778875588b17
+          - --served-model-name
+          - '{{MODEL_NAME}}'
+          - 'publishers/{{MODEL_NAMESPACE}}/models/{{MODEL_NAME}}'
+          - --host
+          - '0.0.0.0'
+          - --port
+          - '8000'
+          # Qwen's CPU attention kernel requires BF16 with this runtime.
+          - --dtype
+          - bfloat16
+          - --language-model-only
+          - --max-model-len
+          - '2048'
+          - --max-num-seqs
+          - '1'
+          - --kv-cache-memory-bytes
+          - '1073741824'
+          - --enforce-eager
+          - --enable-auto-tool-choice
+          - --tool-call-parser
+          - qwen3_coder
+          - --ssl-certfile
+          - /var/run/kserve/tls/tls.crt
+          - --ssl-keyfile
+          - /var/run/kserve/tls/tls.key
+        env:
+          - name: HOME
+            value: /tmp
+          - name: HF_HOME
+            value: /tmp/qwen-hf
+          - name: HF_HUB_CACHE
+            value: /tmp/qwen-hf/hub
+          - name: HF_HUB_DISABLE_TELEMETRY
+            value: '1'
+          - name: VLLM_CACHE_ROOT
+            value: /tmp/qwen-vllm
+          - name: VLLM_CPU_OMP_THREADS_BIND
+            value: nobind
+          - name: OMP_NUM_THREADS
+            value: '4'
+        ports:
+          - name: https
+            containerPort: 8000
+            protocol: TCP
+        resources:
+          requests:
+            cpu: '2'
+            memory: 6Gi
+          limits:
+            cpu: '4'
+            memory: 10Gi
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8000
+            scheme: HTTPS
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 120
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+            scheme: HTTPS
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3

@@ -46,6 +46,7 @@
       "workspaces/frontend/manifests/",
       "workspaces/frontend/.vscode/",
       "workspaces/controller/internal/",
+      "workspaces/controller/cmd/",
       "workspaces/controller/test/",
       "workspaces/controller/hack/",
       "workspaces/controller/manifests/kustomize/components/",

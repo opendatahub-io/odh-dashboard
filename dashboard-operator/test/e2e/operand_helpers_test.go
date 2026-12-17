@@ -164,7 +164,7 @@ func TestBFFTargets(t *testing.T) {
 }
 
 func TestExpectedModuleOperands(t *testing.T) {
-	require.Len(t, expectedModuleOperands, 10)
+	require.Len(t, expectedModuleOperands, 9)
 	deployments := make(map[string]struct{}, len(expectedModuleOperands))
 	services := make(map[string]struct{}, len(expectedModuleOperands))
 	for _, operand := range expectedModuleOperands {
