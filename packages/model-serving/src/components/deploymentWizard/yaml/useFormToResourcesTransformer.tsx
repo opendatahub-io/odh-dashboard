@@ -80,6 +80,7 @@ export const useFormToResourcesTransformer = (
     return {
       model: deployment.model,
       ...(deployment.server ? { server: deployment.server } : {}),
+      ...(deployment.modelLocation ? { modelLocation: deployment.modelLocation } : {}),
     };
   }, [applyFieldData, assembleDeploymentFn, latestResourcesFromYamlOrEdit, formData]);
 

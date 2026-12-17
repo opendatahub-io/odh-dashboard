@@ -856,6 +856,7 @@ describe('Deployment wizard YAML view', () => {
   });
 
   it('creates and references the form-generated hidden connection when submitting YAML', () => {
+    let reservedSecretName = '';
     let realSecretName = '';
     cy.interceptK8s('POST', { model: SecretModel, ns: 'test-project' }, (req) => {
       req.reply({ statusCode: 200, body: req.body });
@@ -868,22 +869,23 @@ describe('Deployment wizard YAML view', () => {
     setupWizardWithUnsavedUriConnection();
     modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
 
-    // Generic URI locations are stored in the hidden Secret; the model resource itself may keep
-    // an empty spec.model.uri and is populated by the serving controller from that Secret.
+    // The form reserves the hidden connection name and writes it into YAML. The model resource
+    // may keep an empty spec.model.uri and is populated by the serving controller from that Secret.
     expectYamlResource(({ metadata }) => {
-      expect(metadata.annotations?.['opendatahub.io/connections']).to.equal('');
+      reservedSecretName = metadata.annotations?.['opendatahub.io/connections'] ?? '';
+      expect(isGeneratedSecretName(reservedSecretName)).to.equal(true);
     });
 
     modelServingWizard.findDeployButton().click();
 
     cy.wait('@createSecret').then(({ request }) => {
       expect(request.url).to.include('?dryRun=All');
-      expect(isGeneratedSecretName(request.body.metadata.name)).to.equal(true);
+      expect(request.body.metadata.name).to.equal(reservedSecretName);
     });
     cy.wait('@createSecret').then(({ request }) => {
       realSecretName = request.body.metadata.name;
       expect(request.url).to.not.include('?dryRun=All');
-      expect(isGeneratedSecretName(realSecretName)).to.equal(true);
+      expect(realSecretName).to.equal(reservedSecretName);
       expect(request.body.stringData.URI).to.equal('https://unsaved-uri-model');
       expect(request.body.metadata.annotations['opendatahub.io/connection-hidden']).to.equal(
         'true',
