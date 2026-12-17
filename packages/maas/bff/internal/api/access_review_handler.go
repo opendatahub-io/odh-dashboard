@@ -1,15 +1,11 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/julienschmidt/httprouter"
-	authv1 "k8s.io/api/authorization/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
@@ -44,16 +40,8 @@ func AccessReviewHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 			return
 		}
 
-		client, err := app.kubernetesClientFactory.GetClient(r.Context())
-		if err != nil {
-			app.serverErrorResponse(w, r, fmt.Errorf("failed to get Kubernetes client: %w", err))
-			return
-		}
-
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-
-		allowed, err = checkSubjectAccess(ctx, client, identity, req.Group, req.Resource, req.Verb, req.Namespace, req.Name)
+		var err error
+		allowed, err = app.repositories.AccessReview.CheckAccess(r.Context(), req.Group, req.Resource, req.Verb, req.Namespace, req.Name)
 		if err != nil {
 			app.serverErrorResponse(w, r, err)
 			return
@@ -66,16 +54,10 @@ func AccessReviewHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 			return
 		}
 
-		client, err := k8s.NewTokenKubernetesClient(identity.Token, app.logger)
+		var err error
+		allowed, err = app.repositories.AccessReview.CheckAccess(r.Context(), req.Group, req.Resource, req.Verb, req.Namespace, req.Name)
 		if err != nil {
-			app.serverErrorResponse(w, r, fmt.Errorf("failed to create Kubernetes client: %w", err))
-			return
-		}
-
-		var err2 error
-		allowed, err2 = client.CheckResourceAccess(r.Context(), req.Group, req.Resource, req.Verb, req.Namespace, req.Name)
-		if err2 != nil {
-			app.serverErrorResponse(w, r, err2)
+			app.serverErrorResponse(w, r, err)
 			return
 		}
 	}
@@ -87,27 +69,4 @@ func AccessReviewHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 	if err := app.WriteJSON(w, http.StatusOK, responseEnvelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
-}
-
-func checkSubjectAccess(ctx context.Context, client k8s.KubernetesClientInterface, identity *k8s.RequestIdentity, group, resource, verb, namespace, name string) (bool, error) {
-	sar := &authv1.SubjectAccessReview{
-		Spec: authv1.SubjectAccessReviewSpec{
-			User:   identity.UserID,
-			Groups: identity.Groups,
-			ResourceAttributes: &authv1.ResourceAttributes{
-				Group:     group,
-				Resource:  resource,
-				Verb:      verb,
-				Namespace: namespace,
-				Name:      name,
-			},
-		},
-	}
-
-	resp, err := client.GetKubeClient().AuthorizationV1().SubjectAccessReviews().Create(ctx, sar, metav1.CreateOptions{})
-	if err != nil {
-		return false, fmt.Errorf("failed to perform access review: %w", err)
-	}
-
-	return resp.Status.Allowed, nil
 }

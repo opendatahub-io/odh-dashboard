@@ -110,11 +110,14 @@ paths:
       summary: Check Resource Access
       operationId: checkAccessReview
       description: >
-        Performs a SelfSubjectAccessReview for the caller against the requested
-        resource attributes. Used by the overview to gate Edit/Delete actions
-        in non-federated deployments where the host has no SSAR service and the
-        BFF must enforce RBAC. Returns `allowed: true` only when the Kubernetes
-        API authorizes the verb on the named resource; otherwise `allowed: false`.
+        Performs an access review for the caller against the requested resource attributes.
+        Used by the overview to gate Edit/Delete actions in non-federated deployments where
+        the host has no SSAR service and the BFF must enforce RBAC. In `user_token` deployments
+        the BFF performs a `SelfSubjectAccessReview` using the caller token from the configured
+        auth header (`Authorization: Bearer <token>` by default). In `internal` deployments the
+        BFF performs a `SubjectAccessReview` for the identity injected from `kubeflow-userid`
+        and `kubeflow-groups` headers. Returns `allowed: true` only when the Kubernetes API
+        authorizes the verb on the named resource; otherwise `allowed: false`.
       requestBody:
         required: true
         content:
@@ -157,7 +160,7 @@ paths:
                 data:
                   allowed: true
         '400':
-          description: Bad Request (missing token or required fields)
+          description: Bad Request (missing authentication identity — token for `user_token` mode or `kubeflow-userid` for `internal` mode — or missing `resource`/`verb`)
           content:
             application/json:
               schema:

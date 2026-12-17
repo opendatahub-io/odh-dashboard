@@ -115,6 +115,10 @@ export const useMaaSGovernanceAccessReview = (
   return result?.key === requestKey ? [result.allowed, true] : [false, false];
 };
 
-// Export for tests to clear coalescing state
-// eslint-disable-next-line @typescript-eslint/naming-convention
-export const pendingChecksForTest = pendingChecks;
+// Test helper — do not use in production code
+export const pendingChecksForTest = {
+  clear: () => pendingChecks.clear(),
+  get size() {
+    return pendingChecks.size;
+  },
+} as const;
