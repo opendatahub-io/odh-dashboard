@@ -308,6 +308,9 @@ var svgHostileFiles = map[string]svgRule{
 	"element-in-xmlns-namespace.svg":          svgNamespaceDeclaration,
 	// An HTML parser lowercases attribute names, so it reads XLINK:href as xlink:href, in the XLink namespace.
 	"xlink-prefix-upper-case-bound-to-editor.svg": svgXLinkPrefix,
+	// An editor element takes any unprefixed name, and an HTML parser reads HREF and STYLE as href and style.
+	"href-upper-case-on-editor-element.svg":  svgExternalHref,
+	"style-upper-case-on-editor-element.svg": svgStyleText,
 	// An editor namespace as the default would make every unprefixed child an editor element, whose name
 	// is not checked; an HTML parser ignores xmlns and reads script, foreignObject or iframe as markup.
 	"default-namespace-editor-script.svg":         svgDefaultNamespace,
@@ -471,6 +474,8 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"a backslash on an editor element is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" name="a\b"/>`), svgBackslash},
 		{"an external url( on an editor element is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" bg="url(https://example.invalid/)"/>`), svgExternalURL},
 		{"an editor element's href in no namespace must be #id", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" href="https://example.invalid/"/>`), svgExternalHref},
+		{"an editor element's href in mixed case must be #id", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" hReF="https://example.invalid/"/>`), svgExternalHref},
+		{"an editor element's style in mixed case gets the style text check", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" Style="-moz-binding: url(#r)"/>`), svgStyleText},
 		{"an editor element's xlink:href must be #id", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="https://example.invalid/"/>`), svgExternalHref},
 		{"an xml: attribute other than space and lang is refused", svgWith(`<rect xml:id="x"/>`), svgAttributeNamespace},
 		{"an attribute in an unbound prefix is refused", svgWith(`<rect ev:event="click"/>`), svgAttributeNamespace},
@@ -831,7 +836,7 @@ func svgOracle(data []byte) string {
 					return "it has a backslash"
 				}
 				// A URL that starts with # is a fragment of this file, whatever follows.
-				if a.Name.Local == "href" && a.Name.Space != "xmlns" && !strings.HasPrefix(a.Value, "#") {
+				if strings.EqualFold(a.Name.Local, "href") && a.Name.Space != "xmlns" && !strings.HasPrefix(a.Value, "#") {
 					return "it has an href that leaves the file"
 				}
 				lower := strings.ToLower(a.Value)

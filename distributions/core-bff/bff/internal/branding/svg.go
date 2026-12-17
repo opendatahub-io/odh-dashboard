@@ -425,14 +425,16 @@ func checkSVGValue(a xml.Attr) svgRule {
 	if strings.Contains(v, `\`) {
 		return svgBackslash
 	}
-	isHref := a.Name.Local == "href" && (a.Name.Space == "" || a.Name.Space == xlinkNamespace)
+	// An editor element takes any unprefixed name, and an HTML parser lowercases attribute names, so HREF and
+	// STYLE are href and style there.
+	isHref := strings.EqualFold(a.Name.Local, "href") && (a.Name.Space == "" || a.Name.Space == xlinkNamespace)
 	if isHref && !svgLocalHref.MatchString(v) {
 		return svgExternalHref
 	}
 	if len(svgURLOpen.FindAllStringIndex(v, -1)) != len(svgLocalURL.FindAllStringIndex(v, -1)) {
 		return svgExternalURL
 	}
-	if a.Name.Space == "" && a.Name.Local == "style" && svgStyleDanger.MatchString(v) {
+	if a.Name.Space == "" && strings.EqualFold(a.Name.Local, "style") && svgStyleDanger.MatchString(v) {
 		return svgStyleText
 	}
 	if a.Name.Space == "" && svgLabelAttributes[a.Name.Local] {

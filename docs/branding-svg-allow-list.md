@@ -55,7 +55,9 @@ browsers do not act on attributes in these namespaces.
     references count, including those a `<use>` passes to the copy it makes of a target that holds a
     clip path, mask or pattern).
 - On an element in an editor namespace, an unprefixed attribute may have any name except one that
-  starts with `on` (in any letter case), and its value is checked like any other attribute value.
+  starts with `on` (in any letter case), and its value is checked like any other attribute value. An
+  `href` or `style` there is checked as `href` or `style` in any letter case (`HREF` included), because
+  an HTML parser lowercases attribute names.
 - No rule limits rendering cost. These are not checked: filter regions, blur radius (`stdDeviation`),
   morphology `radius`, the number of filter primitives in one `<filter>`, the CSS filter functions the
   allow-list accepts in a `filter` or `style` value (`blur()`, `brightness()`, `contrast()`,
