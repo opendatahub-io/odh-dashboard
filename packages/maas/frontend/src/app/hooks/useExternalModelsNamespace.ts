@@ -55,6 +55,7 @@ type NamespaceState = {
   namespacesLoadError: Error | undefined;
   shouldRedirect: boolean;
   isRouteInvalid: boolean;
+  hasUnresolvedRoute: boolean;
 };
 
 function getUnifiedNamespaceState({
@@ -64,11 +65,17 @@ function getUnifiedNamespaceState({
   workingProjectStatus,
 }: UnifiedNamespaceSources): NamespaceState {
   const requiresProjectSelection = requiresWorkingProjectSelection(workingProjectStatus);
+  const hasKnownUrlNamespace =
+    Boolean(urlNamespace) && workingProjects.some(({ name }) => name === urlNamespace);
   const isRouteInvalid =
     workingProjectStatus === WorkingProjectStatusValue.RouteInvalid ||
     (workingProjectStatus === WorkingProjectStatusValue.Listed &&
       Boolean(urlNamespace) &&
-      !workingProjects.some(({ name }) => name === urlNamespace));
+      !hasKnownUrlNamespace);
+  const hasUnresolvedRoute =
+    workingProjectStatus === WorkingProjectStatusValue.ListingUnavailable &&
+    Boolean(urlNamespace) &&
+    !hasKnownUrlNamespace;
   const shouldRedirect =
     workingProjectStatus === WorkingProjectStatusValue.Listed &&
     !urlNamespace &&
@@ -85,6 +92,7 @@ function getUnifiedNamespaceState({
         : undefined,
     shouldRedirect,
     isRouteInvalid,
+    hasUnresolvedRoute,
   };
 }
 
@@ -112,6 +120,7 @@ function getLegacyNamespaceState({
       namespacesLoadError: projectsLoadError,
       shouldRedirect: projectsLoaded && projects.length > 0,
       isRouteInvalid: false,
+      hasUnresolvedRoute: false,
     };
   }
 
@@ -124,6 +133,7 @@ function getLegacyNamespaceState({
     namespacesLoadError: modArchError,
     shouldRedirect: modArchLoaded && namespaces.length > 0,
     isRouteInvalid: false,
+    hasUnresolvedRoute: false,
   };
 }
 
@@ -133,7 +143,7 @@ function resolveNamespace(
 ): Omit<UseExternalModelsNamespaceResult, 'urlNamespace'> {
   let resolvedNamespace = state.fallbackNamespace;
 
-  if (state.isRouteInvalid) {
+  if (state.isRouteInvalid || state.hasUnresolvedRoute) {
     resolvedNamespace = undefined;
   } else if (state.namespaces.some(({ name }) => name === urlNamespace)) {
     resolvedNamespace = urlNamespace;

@@ -31,6 +31,7 @@ jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
     Listed: 'listed',
     EmptyList: 'empty-list',
     NoProjectSelected: 'no-project-selected',
+    ListingUnavailable: 'listing-unavailable',
     ProjectSourceError: 'project-source-error',
     RouteInvalid: 'route-invalid',
   },
@@ -122,6 +123,42 @@ describe('useExternalModelsNamespace', () => {
       resolvedNamespace: undefined,
       isRouteInvalid: true,
       namespacesLoaded: true,
+    });
+  });
+
+  it('does not resolve an unknown explicit URL project to the active project while listing is unavailable', () => {
+    mockUseParams.mockReturnValue({ namespace: 'unlisted-project' });
+    setWorkingProjectState(
+      WorkingProjectStatusValue.ListingUnavailable,
+      [{ name: 'active-project' }],
+      { name: 'active-project' },
+    );
+
+    const { result } = renderHook(() => useExternalModelsNamespace(), { wrapper });
+
+    expect(result.current).toMatchObject({
+      urlNamespace: 'unlisted-project',
+      resolvedNamespace: undefined,
+      isRouteInvalid: false,
+      shouldRedirect: false,
+    });
+  });
+
+  it('resolves a known URL project while listing is unavailable', () => {
+    mockUseParams.mockReturnValue({ namespace: 'remembered-project' });
+    setWorkingProjectState(
+      WorkingProjectStatusValue.ListingUnavailable,
+      [{ name: 'remembered-project' }, { name: 'active-project' }],
+      { name: 'active-project' },
+    );
+
+    const { result } = renderHook(() => useExternalModelsNamespace(), { wrapper });
+
+    expect(result.current).toMatchObject({
+      urlNamespace: 'remembered-project',
+      resolvedNamespace: 'remembered-project',
+      isRouteInvalid: false,
+      shouldRedirect: false,
     });
   });
 
