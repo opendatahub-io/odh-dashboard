@@ -332,7 +332,11 @@ describe('Verify models can be deployed from model registry', () => {
 
       cy.step('Advanced settings');
       // Fill serving runtime arguments (textarea is always visible)
-      modelServingWizard.findRuntimeArgsTextBox().type(servingRuntimeArgs);
+      const runtimeArgs =
+        clusterArchitecture === 's390x'
+          ? `${servingRuntimeArgs} --gpu-memory-utilization=0.80`
+          : servingRuntimeArgs;
+      modelServingWizard.findRuntimeArgsTextBox().type(runtimeArgs);
 
       // Enable and fill environment variables (one row per entry)
       modelServingWizard.findEnvVariablesCheckbox().click();
