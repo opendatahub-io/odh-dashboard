@@ -9,6 +9,8 @@ type MockResourceConfigType = {
   isPending?: boolean;
   isRunning?: boolean;
   labels?: Record<string, string>;
+  containerStatuses?: NonNullable<PodKind['status']>['containerStatuses'];
+  initContainerStatuses?: NonNullable<PodKind['status']>['initContainerStatuses'];
 };
 
 export const mockPodK8sResource = ({
@@ -18,6 +20,8 @@ export const mockPodK8sResource = ({
   isPending = false,
   isRunning = true,
   labels,
+  containerStatuses,
+  initContainerStatuses,
 }: MockResourceConfigType): PodKind => ({
   kind: 'Pod',
   apiVersion: 'project.openshift.io/v1',
@@ -349,7 +353,7 @@ export const mockPodK8sResource = ({
       },
     ],
     startTime: '2023-02-14T22:06:45Z',
-    containerStatuses: [
+    containerStatuses: containerStatuses ?? [
       {
         name,
         state: {
@@ -358,6 +362,7 @@ export const mockPodK8sResource = ({
         ready: isRunning,
       },
     ],
+    initContainerStatuses,
     qosClass: 'Burstable',
   },
 });

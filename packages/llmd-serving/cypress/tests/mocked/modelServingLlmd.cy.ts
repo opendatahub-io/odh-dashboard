@@ -7,6 +7,7 @@ import { mockInferenceServiceK8sResource } from '@odh-dashboard/model-serving/__
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
 import { mock200Status } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
+import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { mockServingRuntimeK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockServingRuntimeK8sResource';
 import {
   type InferenceServiceKind,
@@ -37,7 +38,7 @@ import {
   initMockGatewayIntercepts,
   initMockModelAuthIntercepts,
 } from '@odh-dashboard/cypress/cypress/utils/modelServingUtils';
-import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
+import { PodModel, SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import {
   HardwareProfileModel,
   InferenceServiceModel,
@@ -214,6 +215,55 @@ describe('Model Serving LLMD', () => {
       cy.findByTestId('deployment-status-edit-button').should('not.exist');
       cy.findByTestId('deployment-status-stop-button').should('not.exist');
       cy.screenshot('llmd-deletion-progress', { scale: true });
+    });
+
+    it('should show Failed and pod diagnostics for an LLMD container in CrashLoopBackOff', () => {
+      const failureMessage = 'Back-off restarting failed container main in pod crashloop-llmd-pod';
+      initIntercepts({
+        llmInferenceServices: [
+          mockLLMInferenceServiceK8sResource({
+            name: 'crashloop-llmd-model',
+            displayName: 'CrashLoop LLMD Model',
+            isReady: false,
+          }),
+        ],
+      });
+      cy.interceptK8sList(
+        { model: PodModel, ns: 'test-project' },
+        mockK8sResourceList([
+          mockPodK8sResource({
+            name: 'crashloop-llmd-pod',
+            isRunning: false,
+            labels: {
+              'app.kubernetes.io/name': 'crashloop-llmd-model',
+              'app.kubernetes.io/part-of': 'llminferenceservice',
+              'app.kubernetes.io/component': 'llminferenceservice-workload',
+            },
+            containerStatuses: [
+              {
+                name: 'main',
+                ready: false,
+                state: {
+                  waiting: { reason: 'CrashLoopBackOff', message: failureMessage },
+                },
+              },
+            ],
+          }),
+        ]),
+      );
+
+      modelServingGlobal.visit('test-project');
+
+      modelServingGlobal
+        .getDeploymentRow('CrashLoop LLMD Model')
+        .findStatusLabel('Failed')
+        .should('be.visible');
+      modelServingGlobal
+        .openDeploymentStatusModal('CrashLoop LLMD Model')
+        .should('be.visible')
+        .and('contain.text', 'CrashLoopBackOff')
+        .and('contain.text', failureMessage);
+      cy.testA11y();
     });
 
     it('should display LLMD deployment in deployments table (projects)', () => {

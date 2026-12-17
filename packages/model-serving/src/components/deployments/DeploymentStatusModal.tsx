@@ -304,6 +304,14 @@ const DeploymentProgressTab: React.FC<{
     </Content>
   ) : (
     <Stack hasGutter>
+      {deploymentStatus?.state === ModelDeploymentState.FAILED_TO_LOAD &&
+      deploymentStatus.message ? (
+        <StackItem>
+          <Content component={ContentVariants.p} data-testid="deployment-failure-message">
+            {deploymentStatus.message}
+          </Content>
+        </StackItem>
+      ) : null}
       <StackItem>
         <DeploymentProgressDisclaimer />
       </StackItem>
