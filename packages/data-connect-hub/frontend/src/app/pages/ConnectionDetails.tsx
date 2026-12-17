@@ -557,7 +557,7 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
                   {!assetsError && assetsLoaded && assets.length === 0 && (
                     <span>No registered assets use this connection.</span>
                   )}
-                  {!assetsError && assetsLoaded && assets.length && (
+                  {!assetsError && assetsLoaded && Boolean(assets.length) && (
                     <List isPlain>
                       {assets.map((asset) => (
                         <ListItem key={asset.uuid}>

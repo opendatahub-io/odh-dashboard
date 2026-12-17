@@ -310,6 +310,9 @@ describe('ConnectionDetails', () => {
 
     expect(screen.getByText('No registered assets use this connection.')).toBeTruthy();
     expect(screen.getByTestId('connection-connected-assets-count').textContent).toBe('0');
+    expect(screen.getByTestId('connection-connected-assets-card').textContent).toMatch(
+      /No registered assets use this connection\.$/,
+    );
   });
 
   it('should show lookup failures without an empty state or asset count', () => {
