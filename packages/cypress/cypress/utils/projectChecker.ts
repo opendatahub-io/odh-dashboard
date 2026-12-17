@@ -43,10 +43,11 @@ export const createCleanProject = (
     if (exists) {
       cy.log(`Project ${projectName} already exists. Deleting it.`);
       return deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true }).then(() => {
-        // Verify the project is actually gone before creating a new one
-        // Projects can be in "Terminating" state even after delete --wait returns
+        // Verify the project is actually gone before creating a new one.
+        // The non-blocking delete (wait: false) may leave the project in
+        // "Terminating" state, so we poll until the namespace is fully removed.
         cy.log(`Waiting for project ${projectName} to be fully deleted...`);
-        const maxAttempts = 30;
+        const maxAttempts = 180;
         const checkDeleted = (attempt = 1): Cypress.Chainable<boolean> => {
           return verifyOpenShiftProjectExists(projectName).then(
             (stillExists): Cypress.Chainable<boolean> => {
