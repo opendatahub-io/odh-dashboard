@@ -306,6 +306,8 @@ var svgHostileFiles = map[string]svgRule{
 	"xhtml-default-namespace.svg":             svgElementNamespace,
 	"unbound-prefix.svg":                      svgElementNamespace,
 	"element-in-xmlns-namespace.svg":          svgNamespaceDeclaration,
+	// An HTML parser lowercases attribute names, so it reads XLINK:href as xlink:href, in the XLink namespace.
+	"xlink-prefix-upper-case-bound-to-editor.svg": svgXLinkPrefix,
 	// An editor namespace as the default would make every unprefixed child an editor element, whose name
 	// is not checked; an HTML parser ignores xmlns and reads script, foreignObject or iframe as markup.
 	"default-namespace-editor-script.svg":         svgDefaultNamespace,
@@ -482,6 +484,12 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"an editor prefix bound to the XML namespace is refused", svgWith(`<g xmlns:inkscape="http://www.w3.org/XML/1998/namespace"/>`), svgNamespaceDeclaration},
 		{"xmlns:xlink bound to an editor namespace on a nested element is refused", svgWith(`<g xmlns:xlink="http://ns.adobe.com/AdobeIllustrator/10.0/"/>`), svgXLinkPrefix},
 		{"an empty xmlns:xlink is refused", svgWith(`<g xmlns:xlink=""/>`), svgXLinkPrefix},
+		{"an xlink prefix in mixed case bound to an editor namespace is refused", svgWith(`<g xmlns:xLiNk="http://ns.adobe.com/AdobeIllustrator/10.0/"><use xLiNk:href="https://example.invalid/x.svg#a"/></g>`), svgXLinkPrefix},
+		{"an xlink prefix in upper case bound to another URI is refused", svgWith(`<g xmlns:XLink="urn:x"><use XLink:href="#r"/></g>`), svgXLinkPrefix},
+		// Go reads an xmlns prefix in another letter case as an unbound prefix, not as a declaration.
+		{"XMLNS:xlink is an attribute in an unbound prefix", svgWith(`<g XMLNS:xlink="http://www.inkscape.org/namespaces/inkscape"><use xlink:href="https://example.invalid/x.svg#a"/></g>`), svgAttributeNamespace},
+		{"Xmlns:XLink is an attribute in an unbound prefix", svgWith(`<g Xmlns:XLink="http://www.inkscape.org/namespaces/inkscape"><use XLink:href="https://example.invalid/x.svg#a"/></g>`), svgAttributeNamespace},
+		{"xlink:HREF is refused", svgWith(`<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:HREF="https://example.invalid/x.svg#a"/>`), svgAttributeNamespace},
 		{"an element local part starting with a hyphen is refused", svgWith(`<i:-a xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/"/>`), svgQualifiedName},
 		{"an element name with a leading colon is refused", svgWith(`<:rect/>`), svgQualifiedName},
 		{"an element name with a trailing colon is refused", svgWith(`<rect:/>`), svgQualifiedName},
@@ -528,6 +536,7 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"text in other scripts and at the edges of the XML character range", svgWith("<text>café 日本語 \u00a0\ud7ff\ue000\ufffd\U0001F600\U00010000\U0010FFFF</text>")},
 		{"xmlns:xml bound to the XML namespace", svgWith(`<g xmlns:xml="http://www.w3.org/XML/1998/namespace" xml:space="preserve"><rect/></g>`)},
 		{"editor and xlink prefixes declared on a nested element", svgWith(`<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" inkscape:label="Layer 1"><use xlink:href="#r"/></g>`)},
+		{"an xlink prefix in upper case bound to the XLink namespace", svgWith(`<g xmlns:XLINK="http://www.w3.org/1999/xlink"><use XLINK:href="#r"/></g>`)},
 		{"names with digits, hyphens and dots after the first character", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns:a1.b-c="http://www.inkscape.org/namespaces/inkscape" i:a-1.b="1" i:_x="2" a1.b-c:label="Layer 1"><rect data-a1-b.c="x"/></i:pgf>`)},
 		{"an editor element and attribute with non-ASCII letters", svgWith(`<i:é xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" i:ñame="1"/>`)},
 		{"U+3007, a letter-number Go accepts first in a name, as an editor element local part", svgWith("<i:\u3007 xmlns:i=\"http://ns.adobe.com/AdobeIllustrator/10.0/\"/>")},
@@ -720,7 +729,7 @@ func FuzzSVG(f *testing.F) {
 
 // svgOracle checks an accepted file for the things that must never pass, without the checker's functions (it shares only the editor namespace list):
 // control characters, U+FFFE and U+FFFF, a spaced or non-UTF-8 XML declaration, declarations, other processing instructions,
-// comments holding < or >, a root outside the SVG namespace, a reserved or empty namespace declaration, a name part that is not an NCName, elements outside the lists, event handlers,
+// comments holding < or >, a root outside the SVG namespace, a reserved or empty namespace declaration, an xlink prefix in any letter case bound to another namespace, a name part that is not an NCName, elements outside the lists, event handlers,
 // links that leave the file, url( that is not url(#id), backslashes and more than 32 <use> elements.
 func svgOracle(data []byte) string {
 	if !strings.HasPrefix(strings.TrimLeft(string(data), " \t\r\n"), "<") {
@@ -806,6 +815,11 @@ func svgOracle(data []byte) string {
 					(a.Name.Local == "xml") != (a.Value == "http://www.w3.org/XML/1998/namespace")
 				if a.Name.Space == "xmlns" && reserved {
 					return "it has a reserved or empty namespace declaration"
+				}
+				// An HTML parser lowercases attribute names and reads xlink: ones in the XLink namespace,
+				// whatever the prefix is bound to.
+				if a.Name.Space == "xmlns" && strings.EqualFold(a.Name.Local, "xlink") && a.Value != "http://www.w3.org/1999/xlink" {
+					return "it binds an xlink prefix, in any letter case, to a namespace other than XLink"
 				}
 				if svgEditorNamespaces[a.Name.Space] {
 					continue

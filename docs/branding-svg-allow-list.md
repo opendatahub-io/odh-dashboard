@@ -20,7 +20,8 @@ another prefix bound to the XML namespace or to `http://www.w3.org/2000/xmlns/`,
 empty prefixed binding such as `xmlns:a=""`. `xmlns:xlink` bound to anything but
 `http://www.w3.org/1999/xlink` is refused too: an HTML parser reads `xlink:` attributes in the XLink
 namespace whatever the prefix is bound to, so an `xlink` prefix bound to an editor namespace would
-carry an `xlink:href` that is never checked.
+carry an `xlink:href` that is never checked. The prefix counts in any letter case (`xmlns:XLINK`
+included), because an HTML parser lowercases attribute names and so reads `XLINK:href` as `xlink:href`.
 The values of attributes in an editor namespace are not checked (an `rdf:resource` URL, for one):
 browsers do not act on attributes in these namespaces.
 

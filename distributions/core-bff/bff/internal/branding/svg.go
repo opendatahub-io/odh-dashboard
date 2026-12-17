@@ -378,10 +378,11 @@ func checkSVGAttribute(a xml.Attr, onEditorElement bool) svgRule {
 			if a.Value != xmlNamespace {
 				return svgNamespaceDeclaration
 			}
-		} else if a.Name.Local == "xlink" {
+		} else if strings.EqualFold(a.Name.Local, "xlink") {
 			// An HTML parser reads xlink: attributes in the XLink namespace whatever xmlns:xlink says, as it
 			// reads xml: ones in the XML namespace. Go reads them in the namespace bound here, so an xlink
-			// prefix bound to an editor namespace would carry an xlink:href that is never checked.
+			// prefix bound to an editor namespace would carry an xlink:href that is never checked. The HTML
+			// parser also lowercases attribute names, so XLINK:href is xlink:href there: any letter case counts.
 			if a.Value != xlinkNamespace {
 				return svgXLinkPrefix
 			}
