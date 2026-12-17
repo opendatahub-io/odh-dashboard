@@ -140,6 +140,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
   });
 
   const handleSwitchToForm = (updateFormWithYaml: boolean) => {
+    clearSubmitError();
     const formDataFromYaml = initialDataFromYaml?.formData;
     // A content check, not a click check: form-only state (e.g. a typed Hugging Face token)
     // must survive a round-trip that didn't change the YAML
