@@ -37,6 +37,16 @@ class MaaSWizardField {
   findSubscribedUsersCard() {
     return cy.findByTestId('subscribed-users-card');
   }
+
+  selectProjectMembers(): void {
+    this.findProjectMembersCard().click();
+    this.findProjectMembersRadio().should('be.checked');
+  }
+
+  selectSubscribedUsers(): void {
+    this.findSubscribedUsersCard().click();
+    this.findSubscribedUsersRadio().should('be.checked');
+  }
 }
 
 class APIKeysPage {

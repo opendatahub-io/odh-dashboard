@@ -17,7 +17,7 @@ import type {
   HardwareProfileConfig,
 } from '@odh-dashboard/hardware-profiles/shared';
 import { applyHardwareProfileConfig } from '@odh-dashboard/hardware-profiles/shared';
-import { setUpTokenAuth } from '@odh-dashboard/model-serving/concepts/auth';
+import { assembleTokenSecrets, setUpTokenAuth } from '@odh-dashboard/model-serving/concepts/auth';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { applyReplicas, LLMD_INFERENCE_SERVICE_HARDWARE_PROFILE_PATHS } from './hardware';
 import {
@@ -261,6 +261,12 @@ export const assembleLLMdDeployment = (
       false,
     ),
     server: llmInferenceServiceConfig,
+    authTokenSecrets: assembleTokenSecrets(
+      wizardData.state.tokenAuthentication.data ?? [],
+      k8sName,
+      wizardData.state.project.projectName ?? '',
+      wizardData.initialData?.existingAuthTokens,
+    ),
   };
   result = applyFieldData?.(result) ?? result;
   return result;
@@ -365,7 +371,7 @@ export const deployLLMdDeployment = async (
     { dryRun, overwrite },
   );
 
-  const createTokenAuth =
+  const hasTokensForAuth =
     (wizardData.tokenAuthentication.data && wizardData.tokenAuthentication.data.length > 0) ??
     false;
 
@@ -374,7 +380,7 @@ export const deployLLMdDeployment = async (
       wizardData.tokenAuthentication.data,
       llmInferenceService.metadata.name,
       llmInferenceService.metadata.namespace,
-      createTokenAuth,
+      hasTokensForAuth,
       llmInferenceService,
       'llminferenceservices',
       initialWizardData?.existingAuthTokens,
