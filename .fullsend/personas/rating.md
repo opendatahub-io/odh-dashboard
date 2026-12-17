@@ -55,35 +55,57 @@ unjustified product-ask mismatch), so do not pre-empt those.
 
 ## Risk
 
-**Purpose:** bound auto-approve when a change is clean but its blast radius
-is too large to trust without a human.
+**Purpose:** bound auto-approve when a change is clean but a wrong behavior
+would reach further than a human should accept without looking.
 
-**Definition:** how far wrongness reaches if this head ships wrong. Risk is
-not finding severity, and it is independent of confidence: a wide change can
-be high risk with high confidence, a narrow one low risk with low
-confidence.
+**Definition:** the reach of a wrong behavior or contract if this head ships
+wrong. Risk is not finding severity, not diff size, and not how well the
+change is tested: evidence and test coverage belong to confidence. A wide
+change can be high risk with high confidence, and a narrow one low risk with
+low confidence.
 
 | Level | Meaning |
 | --- | --- |
-| `low` | Narrow blast radius: isolated, focused, internal. Wrongness stays local, including large diffs when isolation holds. |
-| `medium` | Feature-local, sensitive-adjacent, or a coherent cross-touch within a limited surface. |
-| `high` | Wide blast radius: multi-package coupling, exposed or shared API churn, unfocused multi-concern heads, or behavior hard to validate across many interacting edges. |
-| `critical` | Trust-boundary or data-loss class impact, or a change to the shared foundation of the monorepo such that failure would hit essentially every consumer. |
+| `low` | The wrong behavior reaches only internal code with no consumer of its own. |
+| `medium` | The wrong behavior reaches the feature's own runtime surface. |
+| `high` | The wrong behavior reaches consumers outside the changed files, multiple independent surfaces, or a shared contract. |
+| `critical` | Trust-boundary or data-loss impact, or a change to the shared foundation of the monorepo such that failure would hit essentially every consumer. |
 
-Take the **max** band any one dimension justifies. Raw size (files, lines)
-alone never moves the band.
+Score in this order and take the highest band earned:
 
-1. **Sensitivity**: trust, secrets, privilege, irreversible data. Often `critical`.
-2. **Monorepo foundation**: the shared platform nearly every package depends
-   on (core UI/runtime stack, package-manager or workspace substrate).
-   Feature work that merely uses those stacks stays lower; replacing or
-   upgrading the substrate is `critical`.
-3. **Audience / product surface**: who feels a mistake.
-4. **Package / shared-surface span**: how many packages or shared layers one head couples.
-5. **Exposed contract churn**: exported or public APIs, multi-consumer contracts.
-6. **Focus**: one coherent purpose, or many unrelated concerns.
-7. **Verification difficulty**: hard to validate, many interacting edges.
-8. **Reversibility**: how hard a rollback is.
+1. **Does the diff change runtime behavior or a contract at all?**
+   No — it emits no runtime behavior **and** alters no contract:
+   internal-only types, formatting-only, docs, test-only, or output of a
+   checked-in generator. Then risk is **at most `medium`**; file and package
+   count never raise it.
+   Yes — continue. A change to an exported type or signature is a contract
+   change even though it emits no runtime behavior.
+2. **Who can be affected?**
+   - Consumers outside the changed files (imports of an exported API,
+     extension implementers, route or event clients, downstream BFFs,
+     distribution consumers) → `high`.
+   - Only the feature's own runtime surface → `medium`.
+   - Only internal code with no consumer → `low`.
+3. **Independent failure modes:** if the diff makes different behavioral
+   decisions in different places rather than one behavior propagated, raise
+   one band.
+4. **Sensitivity** (trust, secrets, privilege, irreversible data) → `critical`.
+5. **Monorepo foundation:** replacing or upgrading the shared platform nearly
+   every package depends on → `critical`. Feature work that merely uses those
+   stacks stays lower.
+6. **Reversibility:** a hard or irreversible rollback raises one band.
+
+A **contract change** alters something other code programs against: an
+exported type or signature, an extension API, a route, an event name, a config
+schema or a CLI surface. It is **breaking** when a consumer outside the diff
+must change to keep compiling or working; then risk is at least `high`.
+Additive optional members, and changes whose consumers are all updated in the
+diff, are not breaking. Internal reuse across packages is coupling, not a
+contract — score it by reach in step 2.
+
+Never raise the band for file count, test coverage, CI state, or "this area is
+usually risky". Raw size and the number of touched packages are not reach;
+consumers and independent behaviors are.
 
 ## Confidence
 
@@ -132,6 +154,15 @@ if inspection is not `high`, overall cannot be `high`.
 - **Manual verification is optional when automation covers the flow.**
   "Author-reported" is not a downgrade when the same scenario is automated
   in the diff.
+- **Hard-to-observe behavior lowers verified evidence unless the proof
+  accounts for it.** Many interacting edges, or behavior that cannot be
+  observed from the diff, mean the evidence must demonstrate those edges;
+  otherwise verified evidence is not `high`. Difficulty of validation belongs
+  here, never in risk.
+- **Lockfile/manifest-only dependency change:** a clear semver baseline plus
+  the repository's install/build checks are the proof. Verified evidence is
+  `medium` at most and does not require a new test file. A CVE override still
+  needs the CVE list and the containers it applies to.
 
 **Inspection (ceiling only).** This replaces the old completeness ceiling,
 which counted which reviewers ran: you cannot see that, and the host caps
@@ -151,18 +182,26 @@ high confidence.
 
 | Band hint | Areas / path patterns |
 | --- | --- |
-| Often `low` | Single feature package UI polish; Cypress mock-only; backend const/default; docs-only; reverts; patch dependency bumps |
-| Often `medium` | One feature package behavior change; operator tests only; 2-package coherent fix; large but isolated package refactors; minor dependency bumps (default) |
-| Often `high` | Cross-package product contracts; secrets/token wiring across packages; CI/e2e infra spanning packages and manifests; Fullsend/harness behavior; minor bumps on core app packages (React, PatternFly, rspack/webpack, shared k8s clients) |
+| Often `low` | Single feature package UI polish; Cypress mock-only; backend const/default; docs-only; test-only; type-only or formatting-only with no contract change; reverts; patch dependency bumps |
+| Often `medium` | One feature package behavior change; operator tests only; 2-package coherent fix; no-runtime changes that span packages; large but isolated package refactors; minor dependency bumps (default) |
+| Often `high` | Cross-package behavior; exported contracts with consumers outside the diff; secrets/token wiring across packages; CI/e2e infra spanning packages and manifests; review-pipeline behavior (scripts, orchestration, policy, and persona or skill prompt text); minor bumps on core app packages (React, PatternFly, rspack/webpack, shared k8s clients) |
 | Often `critical` | Trust/authz/secrets platform; monorepo foundation; major dependency bumps |
+
+**Fullsend overlay:** there is no blanket harness band. Judge `.fullsend/`
+changes by the behavior they change. Scripts, orchestration, policy and
+persona or skill prompt text are the review pipeline's behavior; when their
+reach is the review of every PR they are `high`. Prompt text is code.
+`.fullsend` README or docs prose is `low`.
 
 - **Dependency bumps:** max band any bumped package justifies: patch `low`,
   minor `medium`, minor on a core app package `high`, major `critical`.
   Touching several lockfiles does not raise the band. A core app package is
   critical to the running app and widely referenced, not merely listed in
   several lockfiles.
-- **Size is not a band.** Large isolated package work stays `medium` when
-  focus holds. A tiny harness or workflow pin can still be `high`.
+- **Size is not a band.** File count and package count are not reach. A large
+  isolated change stays `medium` when focus holds; a one-line change can still
+  be `high` when its behavior or contract reaches every consumer. Judge what
+  the change can affect, not how many files it touches.
 - **Reverts** start at `low` risk (they restore a shipped state) unless
   another dimension applies: a revert that removes an authorization
   safeguard or restores a data-loss path keeps the higher band. Confidence
@@ -171,8 +210,9 @@ high confidence.
   automatically `critical`: judge them on the dimensions, usually `high`.
   The host separately requires a human for them.
 - A thin description lowers confidence, not risk.
-- Test-only changes across packages can stay `medium` risk when runtime
-  contracts are unchanged.
+- A change that alters no contract and emits no runtime behavior stays at most
+  `medium` however many packages it spans. A runtime default or side effect
+  hidden in the same diff returns the band to what that behavior reaches.
 
 Proportionate proof for `high` verified evidence:
 
@@ -188,10 +228,12 @@ Proportionate proof for `high` verified evidence:
 | Shape | Risk | Conf | Binding notes |
 | --- | --- | --- | --- |
 | Tiny backend const + screenshots | `low` | `high` | internal audience |
-| One-package minify-only crash fix + unit tests | `medium` | `high` | verification difficulty, still isolated |
+| One-package minify-only crash fix + unit tests | `medium` | `high` | interacting edges; failure stays internal |
 | UI behavior fix + focused Cypress regression | `low` | `high` | inspectable test drives the flow |
 | Two remotes, one shared build knob | `medium` | `medium` | package span, same concern |
 | Multi-package Cypress mocks only | `medium` | `high` | test-only; runtime contracts unchanged |
+| Type-only rename across 8 packages, every consumer updated in the diff | `medium` | `high` | no runtime behavior; file count is not reach |
+| Same rename plus a runtime default change | `medium`/`high` | `high` | reach follows the behavior that changed |
 | Secret/token wiring across serving packages | `high` | `high` | sensitivity + exposed contracts |
 | npm CVE overrides (max = minor on non-core) | `medium` | `medium` | semver baseline, not lockfile count |
 | Fullsend CLI pin / sticky harness rework | `high` | `medium` | review-pipeline blast; proof often incomplete |

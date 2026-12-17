@@ -30,7 +30,7 @@ gh pr diff <PR>
 - With a branch name, validate and resolve it, then inspect `git diff main...<branch>` (names and content as needed).
 - With no argument, use `git diff main` (names and content as needed).
 
-**Required-CI suites are presumed to run and gate.** Unit tests, type checks, lint, and Cypress run under required PR status checks, so treat them as executed and gated — a scoring presumption, not a verified fact. Do not verify it, enumerate the workflows, infer additional coverage from tests that happen to exist in the tree, or fail, warn, or report “could not verify” because no caller supplied coverage information. The presumption covers only what those standard suites run; manual or cluster checks, scripts, and suites outside required CI still need author proof.
+**Required-CI suites are presumed to run and gate.** Unit tests, type checks, lint, and Cypress run under required PR status checks, so treat them as executed and gated — a scoring presumption, not a verified fact. Do not verify it, enumerate the workflows, infer additional coverage from tests that happen to exist in the tree, or fail, warn, or report “could not verify” because no caller supplied coverage information. The presumption covers only what those standard suites run; manual or cluster checks, scripts, and suites outside required CI still need author proof. For a **dependency-file-only** diff (dependency manifests and lockfiles with no runtime source change), the same presumption covers dependency resolution, install and build **as the precondition**; the suites that gate the affected packages are the proof (see Evidence depth).
 
 Do **not** pass Evidence depth from the test tree alone when the description omits testing proof — unless required-CI suites cover the change under the presumption above (see Evidence depth below).
 
@@ -77,7 +77,8 @@ Dig into available testing evidence (author-supplied and required-CI suites, plu
 - Proof present but does not cover the changed behavior, or green tests would not protect integrity → ❌.
 - Proof present but thin / partially matched to the change → ⚠️.
 - Proof in the description adequately covers the change and supports integrity-while-green → ✅.
-- **Still scored** for docs, manifests, lockfiles, CI config, and similar: require verification proof (install/deploy check, override rationale, etc.) that fits the change. Verification performed by required CI satisfies this where it covers the change, and for non-behavioral edits (localization strings, docs, formatting) an explicit scope statement such as “localization only; no behavior change” is sufficient. Otherwise the proof belongs in the description. Missing proof → ❌.
+- **Still scored** for docs, manifests, lockfiles, CI config, and similar: require verification proof (install/deploy check, override rationale, etc.) that fits the change. Verification performed by required CI satisfies this where it covers the change, and for non-behavioral edits (localization strings, docs, formatting) an explicit scope statement such as “localization only; no behavior change” is sufficient. Otherwise the proof belongs in the description. Missing proof → ❌, except for the dependency-file-only case below.
+- **Dependency-file-only diff:** the bump must resolve, and the required-CI suites that gate the affected packages are the proof. Evidence depth is ✅ when it resolves and those suites cover the affected behavior; ⚠️ when it resolves but no required suite covers it (install/build only); ❌ when it does not resolve. Never ❌ merely for absent author-run commands. Automation and Efficiency are ➖ for such a head; Visual evidence follows its triage gate.
 - **➖** only when no PR body is available (cannot evaluate description call-out). Do **not** mark the whole check ➖ merely because the head is docs/manifest/lockfile-only.
 
 ### 4. Visual evidence
@@ -96,7 +97,7 @@ Score the visual artifact this head requires, using the [visual-evidence triage]
 
 ### Visual-evidence triage
 
-Decide what artifact could falsify this head before asking for one. Classify the change itself, not its file extension and not the package it lives in. The resulting class decides what this aspect requires and which status it may return.
+Decide what artifact could falsify this head before asking for one. Classify the change itself, not its file extension and not the package it lives in. A dependency bump that changes a UI library's version is a change to that UI: classify it by what the new version can render, not as a lockfile-only edit. The resulting class decides what this aspect requires and which status it may return.
 
 **Gate:** could a visual artifact (still or recording) fail while every committed assertion that actually covers this change still passes? If no → `none`. If yes → choose `screenshot` or `recording` from the table. Mixed heads take the strongest class: `recording` > `screenshot` > `none`.
 
