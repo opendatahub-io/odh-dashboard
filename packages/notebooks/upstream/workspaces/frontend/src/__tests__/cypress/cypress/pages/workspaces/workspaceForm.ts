@@ -265,6 +265,12 @@ class WorkspaceForm {
     cy.contains('No results found').should('be.visible');
   }
 
+  assertEmptyStateVisible(): void {
+    cy.contains(
+      'No Workspace Kinds are available. Contact your administrator for assistance.',
+    ).should('be.visible');
+  }
+
   assertVolumesCount(count: number): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy
       .findAllByTestId('volumes-count')
@@ -282,7 +288,14 @@ class WorkspaceForm {
   }
 
   findSecretsExpandableToggle(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.contains('button', 'Secrets') as unknown as Cypress.Chainable<JQuery<HTMLElement>>;
+    return cy.findByTestId('secrets-expandable-section').find('button[aria-expanded]').first();
+  }
+
+  findDataVolumesExpandableToggle(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy
+      .findByTestId('workspace-data-volume-expandable-section')
+      .find('button[aria-expanded]')
+      .first();
   }
 
   expandSecretsSection(): Cypress.Chainable<JQuery<HTMLElement>> {

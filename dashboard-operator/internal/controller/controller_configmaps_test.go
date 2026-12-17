@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/event"
@@ -44,10 +45,10 @@ func TestAPIReaderPrefersAPIReaderAndFallsBackForUnitTests(t *testing.T) {
 	}).Build()
 
 	r := &DashboardReconciler{Client: cached, APIReader: direct}
-	assert.Equal(t, 30*time.Second, readOperatorConfig(context.Background(), r.apiReader(), "test-ns").ReconcileInterval)
+	assert.Equal(t, 30*time.Second, readOperatorConfig(context.Background(), r.apiReader(), "test-ns", nil).ReconcileInterval)
 
 	r.APIReader = nil
-	assert.Equal(t, 10*time.Second, readOperatorConfig(context.Background(), r.apiReader(), "test-ns").ReconcileInterval)
+	assert.Equal(t, 10*time.Second, readOperatorConfig(context.Background(), r.apiReader(), "test-ns", nil).ReconcileInterval)
 }
 
 func configTestScheme(t *testing.T) *runtime.Scheme {
@@ -444,86 +445,36 @@ func TestReadDistributionConfigPlatformVersion(t *testing.T) {
 }
 
 func TestReadOperatorConfig(t *testing.T) {
-	tests := []struct {
-		name          string
-		configMap     *corev1.ConfigMap
-		wantReconcile time.Duration
+	ctx := context.Background()
+	cli := fake.NewClientBuilder().WithScheme(configTestScheme(t)).Build()
+	recorder := events.NewFakeRecorder(1)
+	read := func() time.Duration { return readOperatorConfig(ctx, cli, "test-ns", recorder).ReconcileInterval }
+	require.Zero(t, read())
+	cm := newConfigMap(operatorConfigMapName, "test-ns", nil, nil)
+	require.NoError(t, cli.Create(ctx, cm))
+	require.Zero(t, read())
+	for _, tc := range []struct {
+		value    string
+		interval time.Duration
+		warn     bool
 	}{
-		{
-			name:          "configmap does not exist",
-			configMap:     nil,
-			wantReconcile: 0,
-		},
-		{
-			name: "valid config",
-			configMap: &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{Name: operatorConfigMapName, Namespace: "test-ns"},
-				Data: map[string]string{
-					"reconcileInterval": "30s",
-				},
-			},
-			wantReconcile: 30 * time.Second,
-		},
-		{
-			name: "invalid reconcile interval",
-			configMap: &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{Name: operatorConfigMapName, Namespace: "test-ns"},
-				Data: map[string]string{
-					"reconcileInterval": "not-a-duration",
-				},
-			},
-			wantReconcile: 0,
-		},
-		{
-			name: "empty data",
-			configMap: &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{Name: operatorConfigMapName, Namespace: "test-ns"},
-				Data:       map[string]string{},
-			},
-			wantReconcile: 0,
-		},
-		{
-			name: "nil data map",
-			configMap: &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{Name: operatorConfigMapName, Namespace: "test-ns"},
-			},
-			wantReconcile: 0,
-		},
-		{
-			name: "reconcile interval below minimum is ignored",
-			configMap: &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{Name: operatorConfigMapName, Namespace: "test-ns"},
-				Data: map[string]string{
-					"reconcileInterval": "1ms",
-				},
-			},
-			wantReconcile: 0,
-		},
-		{
-			name: "reconcile interval at exact minimum is accepted",
-			configMap: &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{Name: operatorConfigMapName, Namespace: "test-ns"},
-				Data: map[string]string{
-					"reconcileInterval": "5s",
-				},
-			},
-			wantReconcile: 5 * time.Second,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := configTestScheme(t)
-			builder := fake.NewClientBuilder().WithScheme(s)
-
-			if tt.configMap != nil {
-				builder = builder.WithObjects(tt.configMap)
+		{"bad", 5 * time.Minute, true}, {"", 5 * time.Minute, true}, {"0", 5 * time.Second, true},
+		{"-1s", 5 * time.Second, true}, {"4999ms", 5 * time.Second, true}, {"5s", 5 * time.Second, false},
+		{"30s", 30 * time.Second, false}, {"1h", time.Hour, false}, {"3601s", time.Hour, true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			cm.Data = map[string]string{"reconcileInterval": tc.value}
+			require.NoError(t, cli.Update(ctx, cm))
+			require.Equal(t, tc.interval, read())
+			select {
+			case warning := <-recorder.Events:
+				require.True(t, tc.warn)
+				assert.Contains(t, warning, "Warning InvalidReconcileInterval")
+				assert.Contains(t, warning, tc.value)
+				assert.Contains(t, warning, "using "+tc.interval.String())
+			default:
+				assert.False(t, tc.warn, "expected warning event")
 			}
-
-			cli := builder.Build()
-			cfg := readOperatorConfig(context.Background(), cli, "test-ns")
-
-			assert.Equal(t, tt.wantReconcile, cfg.ReconcileInterval)
 		})
 	}
 }

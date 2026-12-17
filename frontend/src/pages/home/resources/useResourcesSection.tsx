@@ -70,6 +70,7 @@ export const useResourcesSection = (): React.ReactNode => {
                   data-testid={`resource-card-${doc.metadata.name}`}
                   key={`${doc.metadata.name}`}
                   odhDoc={doc}
+                  isGlass
                   showFavorite={false}
                 />
               ))}

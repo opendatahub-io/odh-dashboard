@@ -5,7 +5,7 @@ type BenchmarkIdentifier = {
 
 class SingleBenchmarkWizardPage {
   visit(namespace: string) {
-    cy.visit(`/evaluation/${namespace}/create/single-benchmark`);
+    cy.visit(`/evaluation/${namespace}?tab=individual-benchmarks`);
     this.findSelectionTitle().should('be.visible');
     this.findBenchmarkGallery().should('exist');
     cy.testA11y();
@@ -13,10 +13,6 @@ class SingleBenchmarkWizardPage {
 
   findSelectionTitle() {
     return cy.findByTestId('app-page-title');
-  }
-
-  findBreadcrumb() {
-    return cy.findByTestId('single-benchmark-breadcrumb');
   }
 
   findBenchmarkGallery() {

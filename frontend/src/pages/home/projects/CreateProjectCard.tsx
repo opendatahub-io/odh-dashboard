@@ -13,6 +13,7 @@ const CreateProjectCard: React.FC<CreateProjectCardProps> = ({ allowCreate, onCr
   <TypeBorderedCard
     data-testid={allowCreate ? 'create-project-card' : 'request-project-card'}
     sectionType={SectionType.organize}
+    isGlass
   >
     <CardBody>
       <Bullseye>

@@ -1,0 +1,16 @@
+apiVersion: inference.opendatahub.io/v1alpha1
+kind: ExternalModel
+metadata:
+  name: '{{RESOURCE_NAME}}'
+  namespace: '{{PROJECT_NAME}}'
+spec:
+  modelName: '{{TARGET_MODEL}}'
+  gatewayRefs:
+    - name: '{{API_GATEWAY_NAME}}'
+      namespace: '{{API_GATEWAY_NAMESPACE}}'
+  externalProviderRefs:
+    - ref:
+        name: '{{RESOURCE_NAME}}'
+      targetModel: '{{TARGET_MODEL}}'
+      apiFormat: openai-chat
+      path: /v1/chat/completions

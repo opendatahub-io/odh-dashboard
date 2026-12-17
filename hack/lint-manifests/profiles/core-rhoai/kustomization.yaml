@@ -1,0 +1,8 @@
+# Complete deployment context for the controller's self-managed RHOAI core
+# render. dashboard-operator/internal/controller/support.go selects
+# manifests/rhoai and the controller injects ApplicationsNamespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: redhat-ods-applications
+resources:
+  - ../../../../manifests/rhoai

@@ -279,6 +279,8 @@ run_adapter() {
     FULLSEND_ADAPTER_BASE_REF="${PR_BASE_REF:-}" \
     FULLSEND_ADAPTER_BASE_SHA="${PR_BASE_SHA:-}" \
     FULLSEND_ADAPTER_HEAD_SHA="${PR_HEAD_SHA:-}" \
+    FULLSEND_ADAPTER_PRIOR_SHA="${CODERABBIT_PRIOR_SHA:-}" \
+    FULLSEND_ADAPTER_SCOPE_BASE="${CODERABBIT_SCOPE_BASE:-}" \
     REVIEW_PR_TITLE="${REVIEW_PR_TITLE:-}" \
     REVIEW_PR_BODY="${REVIEW_PR_BODY:-}" \
     bash "${_SCRIPT_DIR}/../${runner}"
@@ -296,7 +298,7 @@ write_adapter_failure_envelope() {
 }
 
 # Adapters are independent, so they run at once and the review waits only for
-# the slowest (CodeRabbit, up to 20 minutes). Each one's output is buffered and
+# the slowest (CodeRabbit, up to 20 minutes, or 30 when it retries a failure). Each one's output is buffered and
 # printed whole, in registry order. An adapter that exits non-zero, or exits
 # zero without writing its envelope, gets an `error` envelope in place of
 # whatever it left, so the review reports it as errored instead of missing.
@@ -425,6 +427,20 @@ fetch_pr_view() {
 # Everything after the stock script: PR image capture and the adapters. Each
 # step that must stop the review exits explicitly; this function does not rely
 # on errexit, which the shell suspends when a caller tests its status.
+# CodeRabbit's earlier findings live in the findings ledger. When the stock
+# script rejected that ledger (it empties PRIOR_REVIEW_FILE), they are gone, so
+# the checkpoint captured in main must not scope or skip this run's CodeRabbit
+# review. Usage: drop_coderabbit_checkpoint_without_ledger [run-dir]
+drop_coderabbit_checkpoint_without_ledger() {
+  local checkpoint="${1:-${_SCRIPT_DIR}/../.run}/coderabbit-prior.json"
+  [[ -e "${checkpoint}" ]] || return 0
+  if [[ -z "${PRIOR_REVIEW_FILE:-}" || ! -s "${PRIOR_REVIEW_FILE}" ]] \
+     || ! jq -e '(.findings | type) == "array"' "${PRIOR_REVIEW_FILE}" >/dev/null 2>&1; then
+    rm -f "${checkpoint}"
+    echo "CodeRabbit memory: the prior findings ledger was not accepted; full CodeRabbit review"
+  fi
+}
+
 run_host_adapters() {
   local pr_view image_log="" image_pid=""
 
@@ -457,7 +473,22 @@ run_host_adapters() {
     image_pid="$!"
   fi
 
+  drop_coderabbit_checkpoint_without_ledger
+
+  # The head the previous review's CodeRabbit findings describe (captured in
+  # main). With the same head, the adapter does not run the CLI again. When
+  # this head only adds commits to it, CodeRabbit reviews just those commits.
+  PR_BASE_REF="${PR_BASE_REF:-}" PR_BASE_SHA="${PR_BASE_SHA:-}" PR_HEAD_SHA="${PR_HEAD_SHA}" REPO="${REPO}" \
+  GH_TOKEN="${REVIEW_TOKEN}" bash "${_SCRIPT_DIR}/coderabbit-memory.sh" check-base \
+    || rm -f "${_SCRIPT_DIR}/../.run/coderabbit-prior.json"
+  CODERABBIT_PRIOR_SHA="$(jq -r '.head_sha // empty' "${_SCRIPT_DIR}/../.run/coderabbit-prior.json" 2>/dev/null || true)"
+  CODERABBIT_SCOPE_BASE="$(REPO="${REPO}" PR_HEAD_SHA="${PR_HEAD_SHA}" GH_TOKEN="${REVIEW_TOKEN}" \
+    bash "${_SCRIPT_DIR}/coderabbit-memory.sh" scope-base 2>/dev/null || true)"
   run_pre_review_adapters || exit 1
+  # Carry CodeRabbit's earlier findings on code the scoped review did not
+  # cover (coderabbit-memory.sh). A full review is used as it is.
+  PR_HEAD_SHA="${PR_HEAD_SHA}" bash "${_SCRIPT_DIR}/coderabbit-memory.sh" scope \
+    || echo "::warning::CodeRabbit memory failed; CodeRabbit's findings this run are used as they are"
   aggregate_cli_adapters || exit 1
 
   if [[ -n "${image_pid}" ]]; then
@@ -483,6 +514,10 @@ main() {
     exit 1
   }
 
+  # Before the stock script, which rewrites PRIOR_REVIEW_FILE to its ledger:
+  # the CodeRabbit findings the previous review posted, for this re-review.
+  bash "${_SCRIPT_DIR}/coderabbit-memory.sh" capture \
+    || echo "::warning::CodeRabbit memory could not be read; full CodeRabbit review"
   run_stock_pre_review "$@" || exit 1
   if [[ "${STOCK_STATUS}" -ne 0 ]]; then
     exit "${STOCK_STATUS}"
@@ -603,6 +638,25 @@ run_self_test() {
   pass() { echo "PASS $1"; }
   flunk() { echo "FAIL $1" >&2; fail=1; }
 
+  # --- CodeRabbit checkpoint without a findings ledger ---------------------
+  local cr_dir
+  cr_dir="$(mktemp -d)"
+  printf '%s' '{"version":1,"head_sha":"'"$(printf 'a%.0s' {1..40})"'","findings":[]}' > "${cr_dir}/coderabbit-prior.json"
+  printf '%s' '{"version":2,"findings":[]}' > "${cr_dir}/ledger.json"
+  PRIOR_REVIEW_FILE="${cr_dir}/ledger.json" drop_coderabbit_checkpoint_without_ledger "${cr_dir}" >/dev/null
+  if [[ -s "${cr_dir}/coderabbit-prior.json" ]]; then
+    : > "${cr_dir}/ledger.json"
+    PRIOR_REVIEW_FILE="${cr_dir}/ledger.json" drop_coderabbit_checkpoint_without_ledger "${cr_dir}" >/dev/null
+    if [[ -e "${cr_dir}/coderabbit-prior.json" ]]; then
+      flunk "the CodeRabbit checkpoint survived a findings ledger the stock script rejected"
+    else
+      pass "the CodeRabbit checkpoint is kept with an accepted ledger and dropped with a rejected one"
+    fi
+  else
+    flunk "the CodeRabbit checkpoint was dropped although the findings ledger was accepted"
+  fi
+  rm -rf "${cr_dir}"
+
   # --- The vendored stock script -------------------------------------------
   if verify_stock_files; then
     pass "stock files match SHA256SUMS"
@@ -666,11 +720,16 @@ run_self_test() {
     mutate '(.dimensions[] | select(.output | startswith("signal:"))) |= del(.result_fields)'; if check; then exit 1; fi
     # The exemption is for cli-adapter rows only.
     mutate '.dimensions[0].categories += ["coderabbit"]'; if check; then exit 1; fi
+    # checks[] ids are host contract: canonical, unique, and never a producer id.
+    mutate '.dimensions |= map(if .id == "test-impact-review" then .checks[0].id = " test-impact-automation" else . end)'; if check; then exit 1; fi
+    mutate '.dimensions |= map(if .id == "test-impact-review" then .checks[0].id = "test-impact-automation\n" else . end)'; if check; then exit 1; fi
+    mutate '.dimensions |= map(if .id == "pr-description-review" then .checks[0].id = "test-impact-automation" else . end)'; if check; then exit 1; fi
+    mutate '.dimensions |= map(if .id == "test-impact-review" then .checks[0].id = "correctness" else . end)'; if check; then exit 1; fi
     true
   ); then
-    pass "dimension registry rejects malformed rows and non-stock categories"
+    pass "dimension registry rejects malformed rows, non-stock categories and non-canonical check ids"
   else
-    flunk "dimension registry accepted a malformed row or a non-stock category"
+    flunk "dimension registry accepted a malformed row, non-stock category or non-canonical check id"
   fi
   rm -rf "${temp_dir}"
 
@@ -732,6 +791,8 @@ run_self_test() {
     && has_line 'FULLSEND_ADAPTER_BIN=/opt/tool' "${root}/scripts/a.env" \
     && has_line 'FULLSEND_ADAPTER_REPO=o/r' "${root}/scripts/a.env" \
     && has_line 'FULLSEND_ADAPTER_BASE_REF=main' "${root}/scripts/a.env" \
+    && has_text '^FULLSEND_ADAPTER_PRIOR_SHA=' "${root}/scripts/a.env" \
+    && has_text '^FULLSEND_ADAPTER_SCOPE_BASE=' "${root}/scripts/a.env" \
     && has_line "FULLSEND_ADAPTER_HEAD_SHA=$(printf 'a%.0s' {1..40})" "${root}/scripts/a.env" \
     && has_line "FULLSEND_ADAPTER_BASE_SHA=$(printf 'b%.0s' {1..40})" "${root}/scripts/a.env" \
     && has_line 'REVIEW_PR_TITLE=fix: t' "${root}/scripts/a.env" \
@@ -857,6 +918,13 @@ run_self_test() {
     pass "PR coordinates from PR_URL"
   else
     flunk "PR coordinates from PR_URL"
+  fi
+
+  if cr_memory_output="$(bash "${_SCRIPT_DIR}/coderabbit-memory.sh" --self-test 2>&1)"; then
+    pass "CodeRabbit re-review memory self-test"
+  else
+    flunk "CodeRabbit re-review memory self-test"
+    printf '%s\n' "${cr_memory_output}" >&2
   fi
 
   if [[ -f "${_SCRIPT_DIR}/fetch-pr-images.sh" ]]; then

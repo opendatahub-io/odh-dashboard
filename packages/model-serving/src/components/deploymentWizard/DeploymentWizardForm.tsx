@@ -133,7 +133,11 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     initialData: initialDataFromYaml,
     yamlSubmitErrors,
     yamlToFormErrors,
-  } = useFormYamlResources(isAutoFallback ? existingDeployment : undefined);
+    hasImmutableIdentityError,
+  } = useFormYamlResources({
+    existingDeployment,
+    defaultNamespace: currentProjectName,
+  });
 
   const handleSwitchToForm = (updateFormWithYaml: boolean) => {
     const formDataFromYaml = initialDataFromYaml?.formData;
@@ -214,7 +218,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
               isYamlEmpty={!yaml?.yaml}
               viewMode={viewMode}
               yamlErrors={yamlToFormErrors}
-              canUpdateFormFromYaml={!!initialDataFromYaml?.formData}
+              canUpdateFormFromYaml={!!initialDataFromYaml?.formData && !hasImmutableIdentityError}
               isSwitchToFormLoading={!initialDataFromYaml?.loaded}
               // Fields re-initialize as their data loads (external data, hardware profiles,
               // connections); switching earlier snapshots stale YAML

@@ -48,6 +48,7 @@ import {
 import { generateTestUUID } from '../../../utils/uuidGenerator';
 
 const uuid = generateTestUUID();
+const GEMINI_PROVIDER_ENDPOINT = 'generativelanguage.googleapis.com';
 
 let projectName: string;
 let existingSecretName: string;
@@ -58,12 +59,14 @@ let externalModelName: string;
 let externalModelDescription: string;
 let providerType: string;
 let providerEndpoint: string;
+let providerApiKey: string;
 let providerAuthType: string;
 let providerConfigPair: {
   key: string;
   value: string;
 };
 let targetModel: string;
+let targetPath: string;
 let weight: number;
 let weightPercentage: number;
 let providerRef: {
@@ -87,6 +90,25 @@ const setupExternalModelProject = (scenario: string) => {
   cy.log('Loading external model test data');
   return loadExternalModelFixture('e2e/maas/testExternalModels.yaml')
     .then((fixtureData: ExternalModelTestData) => {
+      const configuredEndpoint: unknown = Cypress.env('MAAS_EXTERNAL_PROVIDER_ENDPOINT');
+      const configuredApiKey: unknown = Cypress.env('MAAS_EXTERNAL_PROVIDER_API_KEY');
+      const endpointOverride =
+        typeof configuredEndpoint === 'string' ? configuredEndpoint.trim() : '';
+      const apiKeyOverride = typeof configuredApiKey === 'string' ? configuredApiKey.trim() : '';
+      if (
+        (configuredEndpoint !== undefined || configuredApiKey !== undefined) &&
+        (!endpointOverride || !apiKeyOverride)
+      ) {
+        throw new Error(
+          'Set both MAAS_EXTERNAL_PROVIDER_ENDPOINT and MAAS_EXTERNAL_PROVIDER_API_KEY to use a test provider override.',
+        );
+      }
+      const selectedProviderApiKey: unknown = endpointOverride
+        ? apiKeyOverride
+        : Cypress.env('GEMINI_API_KEY');
+      if (typeof selectedProviderApiKey !== 'string' || !selectedProviderApiKey.trim()) {
+        throw new Error('Set GEMINI_API_KEY in test-variables.yml to use Gemini.');
+      }
       projectName = `${fixtureData.projectResourceName}-${uuid}-${scenario}`;
       existingSecretName = `${fixtureData.existingSecretName}-${uuid}-${scenario}`;
       externalProviderName = `${fixtureData.externalProviderName}-${uuid}-${scenario}`;
@@ -95,18 +117,21 @@ const setupExternalModelProject = (scenario: string) => {
       externalModelName = `${fixtureData.externalModelName}-${uuid}-${scenario}`;
       externalModelDescription = `${fixtureData.externalModelDescription}`;
       providerType = fixtureData.providerType;
-      providerEndpoint = fixtureData.providerEndpoint;
+      providerEndpoint = endpointOverride || GEMINI_PROVIDER_ENDPOINT;
+      providerApiKey = selectedProviderApiKey.trim();
       providerAuthType = fixtureData.providerAuthType;
       providerConfigPair = fixtureData.providerConfigPair;
-      targetModel = fixtureData.targetModel;
+      targetModel = endpointOverride ? fixtureData.overrideTargetModel : fixtureData.targetModel;
+      targetPath = endpointOverride ? Path.OPENAI_CHAT : fixtureData.targetPath;
       weight = fixtureData.weight;
       weightPercentage = fixtureData.weightPercentage;
       providerRef = {
         ...fixtureData.providerRef,
         displayName: `${fixtureData.providerRef.displayName}-${uuid}-${scenario}`,
+        endpoint: providerEndpoint,
         newSecret: {
-          ...fixtureData.providerRef.newSecret,
           name: `${fixtureData.providerRef.newSecret.name}-${uuid}-${scenario}`,
+          apiKey: apiKeyOverride || fixtureData.providerRef.newSecret.apiKey,
         },
       };
       pathPlaceholderKey = fixtureData.pathPlaceholderKey;
@@ -137,7 +162,7 @@ const setupExternalModelProject = (scenario: string) => {
     .then(() => {
       ensureAdminOcSession();
       cy.log(`Create a Secret for the External Provider`);
-      createExternalProviderSecret(projectName, existingSecretName);
+      createExternalProviderSecret(projectName, existingSecretName, undefined, providerApiKey);
       checkSecretExists(projectName, existingSecretName);
       setupComplete = true;
     });
@@ -220,6 +245,9 @@ const createExternalModelFromUI = (withSecondProvider: boolean): void => {
   addProviderReferenceWizard.selectOpenAIFormat();
   addProviderReferenceWizard.findTargetModelInput().clear().type(targetModel);
   addProviderReferenceWizard.findPathInput().should('have.value', Path.OPENAI_CHAT);
+  if (targetPath !== Path.OPENAI_CHAT) {
+    addProviderReferenceWizard.fillPath(targetPath);
+  }
   addProviderReferenceWizard.findAddButton().should('be.enabled').click();
 
   cy.step('Verify provider ref Table');

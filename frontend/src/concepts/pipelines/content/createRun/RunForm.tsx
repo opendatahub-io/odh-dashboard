@@ -167,6 +167,7 @@ const RunForm: React.FC<RunFormProps> = ({
             dataTestId="run-group-selector"
             selection={data.experiment?.display_name}
             onSelect={(runGroup) => onValueChange('experiment', runGroup)}
+            appendTo={() => document.body}
           />
         </FormGroup>
 

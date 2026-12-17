@@ -11,26 +11,28 @@ import {
 } from '../shared/const';
 import WorkspaceRouteLoader from '../shared/WorkspaceRouteLoader';
 
-const GlobalMLflowPromptManagementRoutes: React.FC = () => (
-  <ProjectsRoutes>
-    <Route
-      path="/*"
-      element={
-        <WorkspaceRouteLoader
-          title={
-            <TitleWithIcon
-              title={PROMPT_MANAGEMENT_PAGE_TITLE}
-              objectType={ProjectObjectType.promptManagement}
-            />
-          }
-          getRedirectPath={mlflowPromptManagementBaseRoute}
-          noProjectsMessage={PROMPT_MANAGEMENT_NO_PROJECTS_MESSAGE}
-          noProjectsTestId="prompt-management-no-projects-empty-state"
-          PageComponent={MlflowPromptManagementPage}
-        />
-      }
-    />
-  </ProjectsRoutes>
-);
+const GlobalMLflowPromptManagementRoutes: React.FC = () => {
+  return (
+    <ProjectsRoutes>
+      <Route
+        path="/*"
+        element={
+          <WorkspaceRouteLoader
+            title={
+              <TitleWithIcon
+                title={PROMPT_MANAGEMENT_PAGE_TITLE}
+                objectType={ProjectObjectType.promptManagement}
+              />
+            }
+            getRedirectPath={mlflowPromptManagementBaseRoute}
+            noProjectsMessage={PROMPT_MANAGEMENT_NO_PROJECTS_MESSAGE}
+            noProjectsTestId="prompt-management-no-projects-empty-state"
+            PageComponent={MlflowPromptManagementPage}
+          />
+        }
+      />
+    </ProjectsRoutes>
+  );
+};
 
 export default GlobalMLflowPromptManagementRoutes;

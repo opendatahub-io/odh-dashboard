@@ -460,26 +460,7 @@ const WorkspaceForm: React.FC = () => {
     setError(null);
 
     try {
-      // Strip the UI-only `isAttached` field from homeVolume, volumes, and secrets before submitting
-      const { homeVolume } = data.properties;
-      const preparedData: WorkspaceFormData = {
-        ...data,
-        properties: {
-          ...data.properties,
-          homeVolume: homeVolume
-            ? {
-                pvcName: homeVolume.pvcName,
-                mountPath: homeVolume.mountPath,
-                readOnly: homeVolume.readOnly,
-              }
-            : undefined,
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          secrets: data.properties.secrets.map(({ isAttached: _, ...rest }) => rest),
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          volumes: data.properties.volumes.map(({ isAttached: _, ...rest }) => rest),
-        },
-      };
-      await submitFormData({ mode, data: preparedData, api, namespace });
+      await submitFormData({ mode, data, api, namespace });
       navigate(-1);
       notification.success(
         `Workspace '${data.properties.displayName || data.properties.name}' ${mode === 'create' ? 'created' : 'updated'} successfully`,
@@ -628,7 +609,7 @@ const WorkspaceForm: React.FC = () => {
                 </Stack>
               </PageSection>
             </FlexItem>
-            <FlexItem flex={{ default: 'flex_1' }}>
+            <FlexItem flex={{ default: 'flex_1' }} className="workspace-form__main-content">
               <PageSection className="workspace-form__full-height" isFilled>
                 <Stack hasGutter>
                   {error && (
@@ -695,6 +676,7 @@ const WorkspaceForm: React.FC = () => {
                         isResourceNameEditing={isResourceNameEditing}
                         onStartResourceNameEdit={onStartResourceNameEdit}
                         onResourceNameChange={onResourceNameChange}
+                        workspaceName={workspaceName}
                       />
                     )}
                     {currentStep === WorkspaceFormSteps.Summary && (

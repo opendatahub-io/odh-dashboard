@@ -96,33 +96,36 @@ const AuthPoliciesToolbar: React.FC<AuthPoliciesToolbarProps> = ({
       testId="auth-policies-table-toolbar"
       filterOptions={authPoliciesFilterOptions}
       filterOptionRenders={{
-        [AuthPoliciesFilterOptions.model]: ({ onChange, value }) => (
+        [AuthPoliciesFilterOptions.model]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={modelOptions}
             placeholder="Filter by model name, ID, or description"
             testId="auth-policies-model-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.MODEL)}
           />
         ),
-        [AuthPoliciesFilterOptions.group]: ({ onChange, value }) => (
+        [AuthPoliciesFilterOptions.group]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={groupOptions}
             placeholder="Filter by group name"
             testId="auth-policies-group-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.GROUP)}
           />
         ),
-        [AuthPoliciesFilterOptions.policy]: ({ onChange, value }) => (
+        [AuthPoliciesFilterOptions.policy]: ({ onChange, value, label }) => (
           <TypeaheadFilterField
             options={policyOptions}
             placeholder="Filter by authorization policy name"
             testId="auth-policies-policy-filter-toggle"
             onChange={onChange}
             value={value}
+            label={label}
             onFilterApplied={() => fireFiltered(EventTrackingFilterAttribute.POLICY)}
           />
         ),

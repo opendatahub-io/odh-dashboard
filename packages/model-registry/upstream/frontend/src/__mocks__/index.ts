@@ -10,6 +10,7 @@ export * from './mockCatalogLabelList';
 export * from './mockMcpCatalogTestData';
 export * from './mockMcpCatalogSourceConfigList';
 export * from './mockMcpDeployment';
+export * from './mockMcpDeployReadiness';
 export * from './mockModelArtifact';
 export * from './mockModelTransferJob';
 export * from './mockAgentsCatalogTestData';

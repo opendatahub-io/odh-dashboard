@@ -1,6 +1,6 @@
 class ChooseBenchmarkPage {
   visit(namespace: string) {
-    cy.visit(`/evaluation/${namespace}/create/single-benchmark`);
+    cy.visit(`/evaluation/${namespace}?tab=individual-benchmarks`);
     this.waitForLoad();
   }
 

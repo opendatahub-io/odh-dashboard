@@ -112,6 +112,10 @@ func (app *App) GetConnectionsHandler(w http.ResponseWriter, r *http.Request, ps
 						app.unauthorizedResponse(w, r, fmt.Errorf("DCH authentication failed"))
 					case upstream != nil && upstream.StatusCode == http.StatusForbidden:
 						app.forbiddenResponse(w, r, "DCH connection lookup denied")
+					case upstream != nil && upstream.Code == bffclient.ErrCodeUpstreamInvalidResponse:
+						app.errorResponse(w, r, &HTTPError{StatusCode: http.StatusBadGateway, Error: ErrorPayload{
+							Code: bffclient.ErrCodeUpstreamInvalidResponse, Message: "Data Connect Hub returned an invalid response.",
+						}})
 					default:
 						app.errorResponse(w, r, &HTTPError{StatusCode: http.StatusBadGateway, Error: ErrorPayload{
 							Code: "502", Message: "Unable to load connections: the connection service returned an invalid response or rejected the request.",

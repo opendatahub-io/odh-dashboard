@@ -1,13 +1,9 @@
 import {
   McpConditionType,
   McpConditionStatus,
-  McpAcceptedReason,
-  McpReadyReason,
-  McpDeploymentCondition,
+  McpAvailableReason,
 } from '~/odh/types/mcpDeploymentTypes';
 import {
-  getCondition,
-  isConditionTrue,
   getConnectionUrl,
   getDeploymentDisplayName,
   getMcpServerSortKey,
@@ -15,6 +11,20 @@ import {
   getStatusInfo,
   getStatusSortWeight,
 } from '~/odh/pages/mcpDeployments/utils';
+import { getCondition } from '~/odh/utils/mcpServerConditions';
+import {
+  mockAuthRequiredConditions,
+  mockConfigInvalidConditions,
+  mockGatewayNotRegisteredConditions,
+  mockGatewayStartingConditions,
+  mockHandshakeFailedConditions,
+  mockMcpAcceptedCondition,
+  mockMcpAvailableCondition,
+  mockMcpNotVerifiedCondition,
+  mockMcpUnavailableCondition,
+  mockMcpVerifiedCondition,
+  mockScaledToZeroConditions,
+} from '~/__mocks__/mockMcpDeployment';
 import {
   createMockDeployment,
   createReadyConditions,
@@ -22,35 +32,14 @@ import {
   createFailedConditions,
 } from './mcpDeploymentTestUtils';
 
-describe('getCondition', () => {
-  it('should return matching condition or undefined', () => {
-    const conditions = createReadyConditions();
-    expect(getCondition(conditions, McpConditionType.READY)).toBeDefined();
-    expect(getCondition([], McpConditionType.READY)).toBeUndefined();
-  });
-});
+const { FALSE, UNKNOWN } = McpConditionStatus;
+const { ACCEPTED, AVAILABLE, VERIFIED } = McpConditionType;
+const ADDRESS = { url: 'http://ocp.example.svc:8080/mcp' };
 
-describe('isConditionTrue', () => {
-  it('should return true when condition status is True', () => {
-    const condition: McpDeploymentCondition = {
-      type: McpConditionType.READY,
-      status: McpConditionStatus.TRUE,
-    };
-    expect(isConditionTrue(condition)).toBe(true);
-  });
-
-  it('should return false when condition status is False', () => {
-    const condition: McpDeploymentCondition = {
-      type: McpConditionType.READY,
-      status: McpConditionStatus.FALSE,
-    };
-    expect(isConditionTrue(condition)).toBe(false);
-  });
-
-  it('should return false when condition is undefined', () => {
-    expect(isConditionTrue(undefined)).toBe(false);
-  });
-});
+const accepted = mockMcpAcceptedCondition();
+const available = mockMcpAvailableCondition();
+const verified = mockMcpVerifiedCondition();
+const notVerified = mockMcpNotVerifiedCondition();
 
 describe('getDeploymentDisplayName', () => {
   it('should return displayName when set', () => {
@@ -75,12 +64,13 @@ describe('getDeploymentDisplayName', () => {
 });
 
 describe('getConnectionUrl', () => {
-  it('should return address URL when Ready condition is True', () => {
-    const deployment = createMockDeployment({
-      conditions: createReadyConditions(),
-      address: { url: 'https://kubernetes-mcp.example.com:8080' },
-    });
-    expect(getConnectionUrl(deployment)).toBe('https://kubernetes-mcp.example.com:8080');
+  it.each([
+    ['running', createReadyConditions()],
+    ['running and asks for authentication', mockAuthRequiredConditions()],
+  ])('should return the address URL for a server that is %s', (_, conditions) => {
+    expect(getConnectionUrl(createMockDeployment({ conditions, address: ADDRESS }))).toBe(
+      ADDRESS.url,
+    );
   });
 
   it('should return undefined when no address URL is set', () => {
@@ -90,131 +80,153 @@ describe('getConnectionUrl', () => {
     expect(getConnectionUrl(deployment)).toBeUndefined();
   });
 
-  it('should return undefined when Ready condition is not True', () => {
+  it.each([
+    ['has no conditions', []],
+    ['is starting', createInitializingConditions()],
+    ['is crash looping', createFailedConditions()],
+    ['failed the handshake', mockHandshakeFailedConditions()],
+    ['is not registered by its gateway yet', mockGatewayNotRegisteredConditions()],
+    ['is scaled to zero', mockScaledToZeroConditions()],
+  ])('should return undefined for a server that %s', (_, conditions) => {
     expect(
-      getConnectionUrl(
-        createMockDeployment({
-          conditions: createFailedConditions(),
-          address: { url: 'https://stale-url.example.com:8080' },
-        }),
-      ),
+      getConnectionUrl(createMockDeployment({ conditions, address: ADDRESS })),
     ).toBeUndefined();
-    expect(getConnectionUrl(createMockDeployment({ conditions: [] }))).toBeUndefined();
   });
 });
 
 describe('getStatusInfo', () => {
-  it('should return Available for Ready=True', () => {
-    const result = getStatusInfo(createReadyConditions());
-    expect(result.label).toBe('Available');
-    expect(result.status).toBe('success');
-  });
+  it.each([
+    ['Available', 'success', 'a running server', createReadyConditions(), AVAILABLE],
+    [
+      'Available, not verified',
+      'neutral',
+      'a server that asks for authentication',
+      mockAuthRequiredConditions(
+        'Endpoint reachable but MCP protocol not verified: requires authentication',
+      ),
+      VERIFIED,
+    ],
+    ['Initializing', 'info', 'a starting server', createInitializingConditions(), AVAILABLE],
+    [
+      'Initializing',
+      'info',
+      'a starting server its gateway has not registered yet',
+      mockGatewayStartingConditions(),
+      AVAILABLE,
+    ],
+    ['Unavailable', 'danger', 'a crash looping server', createFailedConditions(), AVAILABLE],
+    [
+      'Not ready',
+      'warning',
+      'a server that failed the handshake',
+      mockHandshakeFailedConditions('Handshake failed'),
+      VERIFIED,
+    ],
+    [
+      'Not ready',
+      'warning',
+      'a server its gateway has not registered yet',
+      mockGatewayNotRegisteredConditions(),
+      AVAILABLE,
+    ],
+    [
+      'Not ready',
+      'warning',
+      'a server its gateway has not registered that failed the handshake',
+      mockGatewayNotRegisteredConditions(
+        mockMcpVerifiedCondition({
+          status: FALSE,
+          reason: 'EndpointUnavailable',
+          message: 'Handshake failed',
+        }),
+      ),
+      VERIFIED,
+    ],
+    [
+      'Configuration invalid',
+      'danger',
+      'a rejected server',
+      mockConfigInvalidConditions('Bad config.'),
+      ACCEPTED,
+    ],
+    [
+      'Scaled to zero',
+      'info',
+      'a server scaled to zero',
+      mockScaledToZeroConditions('Scaled to zero'),
+      AVAILABLE,
+    ],
+  ])(
+    "should return %s (%s) with the operator's message for %s",
+    (label, status, _, conditions, type) => {
+      const message = getCondition(conditions, type)?.message;
+      expect(message).toBeTruthy();
+      expect(getStatusInfo(conditions)).toEqual({ label, status, popoverBody: message });
+    },
+  );
 
-  it('should return Initializing for Ready=False with Initializing reason', () => {
-    const result = getStatusInfo(createInitializingConditions());
-    expect(result.label).toBe('Initializing');
-    expect(result.status).toBe('info');
-  });
+  it.each([
+    ['Pending', 'info', 'This MCP server is starting up and will be available shortly.', []],
+    ['Unknown', 'info', 'The status of this MCP server is unknown.', [accepted]],
+    [
+      'Initializing',
+      'info',
+      'This MCP server is starting up and will be available shortly.',
+      [
+        accepted,
+        mockMcpAvailableCondition({ status: UNKNOWN, reason: McpAvailableReason.INITIALIZING }),
+      ],
+    ],
+    [
+      'Initializing',
+      'info',
+      'The server is available. Waiting for the MCP handshake.',
+      [accepted, available, notVerified],
+    ],
+    [
+      'Available',
+      'success',
+      'The MCP server is ready and serving requests.',
+      [accepted, available, verified],
+    ],
+    [
+      'Available, not verified',
+      'neutral',
+      'The MCP handshake could not be verified because the server asks for authentication.',
+      mockAuthRequiredConditions(),
+    ],
+    [
+      'Unavailable',
+      'danger',
+      'The server deployment is unavailable.',
+      [accepted, mockMcpUnavailableCondition()],
+    ],
+    ['Not ready', 'warning', 'The MCP server is not ready.', mockHandshakeFailedConditions()],
+    [
+      'Configuration invalid',
+      'danger',
+      'The server configuration is invalid.',
+      [accepted, mockMcpUnavailableCondition({ reason: McpAvailableReason.CONFIGURATION_INVALID })],
+    ],
+    [
+      'Scaled to zero',
+      'info',
+      'This MCP server has been scaled to zero replicas.',
+      mockScaledToZeroConditions(),
+    ],
+  ])(
+    'should return %s (%s) with its own text "%s" when the operator gives no message to show',
+    (label, status, popoverBody, conditions) => {
+      expect(getStatusInfo(conditions)).toEqual({ label, status, popoverBody });
+    },
+  );
 
-  it('should return Unavailable for Ready=False with DeploymentUnavailable reason', () => {
-    const result = getStatusInfo(createFailedConditions());
-    expect(result.label).toBe('Unavailable');
-    expect(result.status).toBe('danger');
-  });
-
-  it('should return Configuration invalid for Accepted=False with Invalid reason', () => {
-    const conditions: McpDeploymentCondition[] = [
-      {
-        type: McpConditionType.ACCEPTED,
-        status: McpConditionStatus.FALSE,
-        reason: McpAcceptedReason.INVALID,
-        message: 'Invalid port configuration.',
-      },
-    ];
-    const result = getStatusInfo(conditions);
-    expect(result.label).toBe('Configuration invalid');
-    expect(result.status).toBe('danger');
-    expect(result.popoverBody).toBe('Invalid port configuration.');
-  });
-
-  it('should return Configuration invalid for Ready=False with ConfigurationInvalid reason', () => {
-    const conditions: McpDeploymentCondition[] = [
-      {
-        type: McpConditionType.ACCEPTED,
-        status: McpConditionStatus.TRUE,
-        reason: McpAcceptedReason.VALID,
-      },
-      {
-        type: McpConditionType.READY,
-        status: McpConditionStatus.FALSE,
-        reason: McpReadyReason.CONFIGURATION_INVALID,
-        message: 'Container image pull failed.',
-      },
-    ];
-    const result = getStatusInfo(conditions);
-    expect(result.label).toBe('Configuration invalid');
-    expect(result.status).toBe('danger');
-    expect(result.popoverBody).toBe('Container image pull failed.');
-  });
-
-  it('should return Scaled to zero for Ready=True with ScaledToZero reason', () => {
-    const conditions: McpDeploymentCondition[] = [
-      {
-        type: McpConditionType.ACCEPTED,
-        status: McpConditionStatus.TRUE,
-        reason: McpAcceptedReason.VALID,
-      },
-      {
-        type: McpConditionType.READY,
-        status: McpConditionStatus.TRUE,
-        reason: McpReadyReason.SCALED_TO_ZERO,
-        message: 'Server is ready (scaled to 0 replicas)',
-      },
-    ];
-    const result = getStatusInfo(conditions);
-    expect(result.label).toBe('Scaled to zero');
-    expect(result.status).toBe('info');
-  });
-
-  it('should return Pending when there are no conditions', () => {
-    const result = getStatusInfo([]);
-    expect(result.label).toBe('Pending');
-    expect(result.status).toBe('info');
-  });
-
-  it('should return Not ready for unknown Ready=False reason', () => {
-    const conditions: McpDeploymentCondition[] = [
-      {
-        type: McpConditionType.READY,
-        status: McpConditionStatus.FALSE,
-        reason: 'SomeOtherReason',
-        message: 'Something happened.',
-      },
-    ];
-    const result = getStatusInfo(conditions);
-    expect(result.label).toBe('Not ready');
-    expect(result.status).toBe('warning');
-    expect(result.popoverBody).toBe('Something happened.');
-  });
-
-  it('should prioritize Accepted=False over Ready condition', () => {
-    const conditions: McpDeploymentCondition[] = [
-      {
-        type: McpConditionType.ACCEPTED,
-        status: McpConditionStatus.FALSE,
-        reason: McpAcceptedReason.INVALID,
-        message: 'Bad config.',
-      },
-      {
-        type: McpConditionType.READY,
-        status: McpConditionStatus.FALSE,
-        reason: McpReadyReason.DEPLOYMENT_UNAVAILABLE,
-        message: 'Deploy failed.',
-      },
-    ];
-    const result = getStatusInfo(conditions);
-    expect(result.label).toBe('Configuration invalid');
-    expect(result.popoverBody).toBe('Bad config.');
+  it('should ignore the conditions that do not describe the workload or the handshake', () => {
+    const conditions = createReadyConditions();
+    const others = ['PolicyEnforced', 'NetworkPolicyRestricted', 'GatewayRegistered'].map(
+      (type) => ({ type, status: FALSE, message: 'Some message' }),
+    );
+    expect(getStatusInfo([...conditions, ...others])).toEqual(getStatusInfo(conditions));
   });
 });
 
@@ -269,11 +281,22 @@ describe('getStatusSortWeight', () => {
     expect(getStatusSortWeight(createFailedConditions())).toBe(0);
   });
 
-  it('should give highest weight (last) to success statuses', () => {
-    expect(getStatusSortWeight(createReadyConditions())).toBe(3);
+  it('should place warning statuses after danger', () => {
+    expect(getStatusSortWeight(mockHandshakeFailedConditions())).toBe(1);
   });
 
   it('should place info statuses in the middle', () => {
     expect(getStatusSortWeight(createInitializingConditions())).toBe(2);
+  });
+
+  it('should give highest weight (last) to success statuses', () => {
+    expect(getStatusSortWeight(createReadyConditions())).toBe(4);
+  });
+
+  it('should place the neutral status before success', () => {
+    expect(getStatusSortWeight(mockAuthRequiredConditions())).toBe(3);
+    expect(getStatusSortWeight(mockAuthRequiredConditions())).toBeLessThan(
+      getStatusSortWeight(createReadyConditions()),
+    );
   });
 });

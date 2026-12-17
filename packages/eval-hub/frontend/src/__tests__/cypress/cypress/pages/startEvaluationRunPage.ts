@@ -17,6 +17,10 @@ class StartEvaluationRunPage {
     return cy.findByTestId('start-evaluation-breadcrumb-active');
   }
 
+  findBreadcrumbLink() {
+    return cy.findByTestId('start-evaluation-breadcrumb-link');
+  }
+
   findAdvancedConfigurationToggle() {
     return cy.findByTestId('start-evaluation-run-advanced-toggle').find('button').first();
   }

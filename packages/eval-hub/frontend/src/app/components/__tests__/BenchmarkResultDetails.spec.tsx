@@ -3,18 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { mockEvaluationJob } from '~/__tests__/unit/testUtils/mockEvaluationData';
 import BenchmarkResultDetails from '~/app/components/BenchmarkResultDetails';
-import { useProvider } from '~/app/hooks/useProvider';
 import { Provider } from '~/app/types';
-
-jest.mock('~/app/hooks/useProvider', () => ({
-  useProvider: jest.fn(),
-}));
-
-const mockUseProvider = jest.mocked(useProvider);
-
-beforeEach(() => {
-  jest.clearAllMocks();
-});
 
 /* eslint-disable camelcase */
 const renderDetails = (
@@ -22,12 +11,6 @@ const renderDetails = (
   provider?: Provider,
   benchmarkId = 'default-benchmark',
 ) => {
-  mockUseProvider.mockReturnValue({
-    provider,
-    loaded: true,
-    loadError: undefined,
-  });
-
   const job = mockEvaluationJob({
     score: 0.75,
     scorePass: true,
@@ -38,7 +21,12 @@ const renderDetails = (
 
   return render(
     <MemoryRouter>
-      <BenchmarkResultDetails benchmarkId={benchmarkId} benchmarkIndex={0} job={job} />
+      <BenchmarkResultDetails
+        benchmarkId={benchmarkId}
+        benchmarkIndex={0}
+        job={job}
+        provider={provider}
+      />
     </MemoryRouter>,
   );
 };
@@ -50,8 +38,40 @@ describe('BenchmarkResultDetails', () => {
     expect(screen.getByTestId('benchmark-details-info')).toBeInTheDocument();
   });
 
+  it('should show the primary metric selected for the result', () => {
+    renderDetails({
+      resultBenchmarks: [
+        {
+          id: 'default-benchmark',
+          test: {
+            primary_score: 42,
+            primary_score_metric: 'requests_per_second',
+            lower_is_better: false,
+            pass: true,
+          },
+        },
+      ],
+    });
+
+    expect(screen.getByTestId('benchmark-details-info')).toHaveTextContent('Requests per second');
+  });
+
+  it('should not show a collection threshold as a benchmark threshold', () => {
+    const job = mockEvaluationJob({ collectionId: 'suite', score: 0.75, scorePass: true });
+    job.pass_criteria = { threshold: 0.5 };
+
+    render(
+      <MemoryRouter>
+        <BenchmarkResultDetails benchmarkId="default-benchmark" benchmarkIndex={0} job={job} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('benchmark-details-info')).not.toHaveTextContent(
+      'Benchmark threshold',
+    );
+  });
+
   it('should render nothing when no result exists for the benchmark', () => {
-    mockUseProvider.mockReturnValue({ provider: undefined, loaded: true, loadError: undefined });
     const job = mockEvaluationJob({ benchmarkId: 'other-benchmark' });
 
     const { container } = render(
@@ -94,7 +114,6 @@ describe('BenchmarkResultDetails', () => {
   });
 
   it('should render the AboutBenchmarkResultPopover when primary_score is set', () => {
-    mockUseProvider.mockReturnValue({ provider: undefined, loaded: true, loadError: undefined });
     const job = mockEvaluationJob({
       score: 0.75,
       benchmarkId: 'default-benchmark',
@@ -141,6 +160,25 @@ describe('BenchmarkResultDetails', () => {
 
     expect(screen.getByTestId('benchmark-fail-reason-default-benchmark-0')).toHaveTextContent(
       'inspect eval failed (exit 1)',
+    );
+  });
+
+  it('should show a failed benchmark even when the runner produced no result entry', () => {
+    renderDetails({
+      resultBenchmarks: [],
+      benchmarkStatuses: [
+        {
+          id: 'default-benchmark',
+          benchmark_index: 0,
+          status: 'failed',
+          error_message: { message: 'Runner failed' },
+        },
+      ],
+    });
+
+    expect(screen.getByTestId('details-pass-label-default-benchmark-0')).toHaveTextContent('Fail');
+    expect(screen.getByTestId('benchmark-fail-reason-default-benchmark-0')).toHaveTextContent(
+      'Runner failed',
     );
   });
 

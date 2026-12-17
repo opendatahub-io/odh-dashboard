@@ -3,12 +3,48 @@ import { Alert, AlertActionLink, Bullseye, Spinner } from '@patternfly/react-cor
 import { loadRemote } from '@module-federation/runtime';
 import { EVAL_HUB_EVENTS } from '~/app/tracking/evalhubTrackingConstants';
 import { useEvalHubTracking } from '~/app/tracking/useEvalHubTracking';
+import './MlflowRunTabs.scss';
 
 export interface MlflowRunTabsProps {
   experimentId: string;
   runUuid: string;
   workspace?: string;
 }
+
+type MlflowRemoteProps = MlflowRunTabsProps & {
+  onTabChange?: (tabName: string) => void;
+};
+
+type MlflowRunSlotProps = {
+  Remote: React.ComponentType<MlflowRemoteProps>;
+  run: MlflowRunTabsProps;
+  runKey: string;
+  isPending: boolean;
+  onRunReady: (runKey: string) => void;
+};
+
+const getRunKey = ({ workspace, experimentId, runUuid }: MlflowRunTabsProps): string =>
+  JSON.stringify([workspace, experimentId, runUuid]);
+
+const MlflowRunSlot: React.FC<MlflowRunSlotProps> = ({
+  Remote,
+  run,
+  runKey,
+  isPending,
+  onRunReady,
+}) => {
+  const handleTabChange = React.useCallback(() => onRunReady(runKey), [onRunReady, runKey]);
+
+  return (
+    <div
+      className={isPending ? 'evalhub-mlflow-run-tabs__pending' : undefined}
+      aria-hidden={isPending || undefined}
+      data-testid={isPending ? 'mlflow-run-tabs-pending' : 'mlflow-run-tabs-active'}
+    >
+      <Remote {...run} onTabChange={handleTabChange} />
+    </div>
+  );
+};
 
 const REMOTE_NAME = 'mlflowEmbedded/MlflowRunTabsWrapper';
 
@@ -32,8 +68,22 @@ const MlflowRunTabs: React.FC<MlflowRunTabsProps> = (props) => {
 
   const [attempt, setAttempt] = React.useState(0);
   const [remoteComponent, setRemoteComponent] =
-    React.useState<React.ComponentType<MlflowRunTabsProps> | null>(null);
+    React.useState<React.ComponentType<MlflowRemoteProps> | null>(null);
   const [loadState, setLoadState] = React.useState<'loading' | 'loaded' | 'error'>('loading');
+  const [displayedRun, setDisplayedRun] = React.useState(props);
+  const requestedRunRef = React.useRef(props);
+  requestedRunRef.current = props;
+  const requestedRunKey = JSON.stringify([props.workspace, props.experimentId, props.runUuid]);
+  const requestedRunKeyRef = React.useRef(requestedRunKey);
+  requestedRunKeyRef.current = requestedRunKey;
+
+  const handleRunReady = React.useCallback((runKey: string) => {
+    if (runKey === requestedRunKeyRef.current) {
+      setDisplayedRun((current) =>
+        getRunKey(current) === runKey ? current : requestedRunRef.current,
+      );
+    }
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -42,7 +92,7 @@ const MlflowRunTabs: React.FC<MlflowRunTabsProps> = (props) => {
     setLoadState('loading');
 
     const attemptLoad = (loadAttempt: number): void => {
-      loadRemote<{ default: React.ComponentType<MlflowRunTabsProps> }>(REMOTE_NAME)
+      loadRemote<{ default: React.ComponentType<MlflowRemoteProps> }>(REMOTE_NAME)
         .then((mod) => {
           if (cancelled) {
             return;
@@ -111,7 +161,36 @@ const MlflowRunTabs: React.FC<MlflowRunTabsProps> = (props) => {
   }
 
   const Remote = remoteComponent;
-  return Remote ? <Remote {...props} /> : null;
+  if (!Remote) {
+    return null;
+  }
+
+  const displayedRunKey = getRunKey(displayedRun);
+  const isSwitchingRuns = displayedRunKey !== requestedRunKey;
+  const runs = isSwitchingRuns ? [displayedRun, props] : [displayedRun];
+
+  return (
+    <div className="evalhub-mlflow-run-tabs" aria-busy={isSwitchingRuns}>
+      {runs.map((run) => {
+        const runKey = getRunKey(run);
+        return (
+          <MlflowRunSlot
+            key={runKey}
+            Remote={Remote}
+            run={run}
+            runKey={runKey}
+            isPending={runKey !== displayedRunKey}
+            onRunReady={handleRunReady}
+          />
+        );
+      })}
+      {isSwitchingRuns && (
+        <Bullseye className="evalhub-mlflow-run-tabs__loading">
+          <Spinner aria-label="Loading selected benchmark charts" />
+        </Bullseye>
+      )}
+    </div>
+  );
 };
 
 export default MlflowRunTabs;

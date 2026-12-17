@@ -65,7 +65,7 @@ describe('useFormYamlResources', () => {
   });
 
   it('should initialize yaml and resources from the existing deployment', () => {
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
     expect(renderResult.result.current.yaml).toEqual({ yaml: stringify(mockModel) });
     expect(renderResult.result.current.resources).toEqual({ model: mockModel });
   });
@@ -92,10 +92,12 @@ describe('useFormYamlResources', () => {
 
   it('should remove managedFields from the initial editor YAML', () => {
     const renderResult = testHook(useFormYamlResources)({
-      ...mockDeployment,
-      model: {
-        ...mockModel,
-        metadata: { ...mockModel.metadata, managedFields: [{ manager: 'kubectl' }] },
+      existingDeployment: {
+        ...mockDeployment,
+        model: {
+          ...mockModel,
+          metadata: { ...mockModel.metadata, managedFields: [{ manager: 'kubectl' }] },
+        },
       },
     });
 
@@ -103,7 +105,7 @@ describe('useFormYamlResources', () => {
   });
 
   it('should return yaml-parsed resources after setYaml is called', () => {
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
     const editedModel = { ...mockModel, metadata: { ...mockModel.metadata, name: 'edited' } };
     act(() => {
       renderResult.result.current.setYaml({ yaml: stringify(editedModel) });
@@ -111,6 +113,31 @@ describe('useFormYamlResources', () => {
 
     expect(renderResult.result.current.resources).toStrictEqual({
       model: editedModel,
+      server: undefined,
+    });
+  });
+
+  it('should apply the selected project namespace to YAML that omits it', () => {
+    const renderResult = testHook(useFormYamlResources)({ defaultNamespace: 'project-ns' });
+    const editedModel = {
+      ...mockModel,
+      metadata: { name: mockModel.metadata.name },
+    };
+
+    act(() => {
+      renderResult.result.current.setYaml({ yaml: stringify(editedModel) });
+    });
+
+    const modelWithProjectNamespace = {
+      ...mockModel,
+      metadata: { ...mockModel.metadata, namespace: 'project-ns' },
+    };
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: modelWithProjectNamespace,
+    });
+    expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith({
+      modelServingPlatformId: 'test-platform',
+      model: modelWithProjectNamespace,
       server: undefined,
     });
   });
@@ -147,7 +174,9 @@ describe('useFormYamlResources', () => {
       kind: 'LLMInferenceServiceConfig',
       metadata: { name: 'existing-server', namespace: 'test-ns' },
     };
-    const renderResult = testHook(useFormYamlResources)({ ...mockDeployment, server });
+    const renderResult = testHook(useFormYamlResources)({
+      existingDeployment: { ...mockDeployment, server },
+    });
     expect(renderResult.result.current.resources.server).toBe(server);
   });
 
@@ -157,7 +186,9 @@ describe('useFormYamlResources', () => {
       kind: 'LLMInferenceServiceConfig',
       metadata: { name: 'first-server', namespace: 'test-ns' },
     };
-    const renderResult = testHook(useFormYamlResources)({ ...mockDeployment, server });
+    const renderResult = testHook(useFormYamlResources)({
+      existingDeployment: { ...mockDeployment, server },
+    });
     const replacement = { ...server, metadata: { ...server.metadata, name: 'second-server' } };
     act(() => {
       renderResult.result.current.reinitYamlFromResources({
@@ -179,7 +210,9 @@ describe('useFormYamlResources', () => {
       kind: 'LLMInferenceServiceConfig',
       metadata: { name: 'test-server', namespace: 'test-ns' },
     };
-    const renderResult = testHook(useFormYamlResources)({ ...mockDeployment, server });
+    const renderResult = testHook(useFormYamlResources)({
+      existingDeployment: { ...mockDeployment, server },
+    });
     act(() => {
       renderResult.result.current.setYaml({ yaml: 'invalid: yaml:' });
     });
@@ -199,7 +232,7 @@ describe('useFormYamlResources', () => {
         errors: ['spec.router.gateway.refs: Expected array, received string'],
       })),
     ]);
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
 
     const schemaError = new Error('spec.router.gateway.refs: Expected array, received string');
     expect(renderResult.result.current.resources).toStrictEqual({
@@ -222,7 +255,7 @@ describe('useFormYamlResources', () => {
         errors: [asWritten],
       })),
     ]);
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
 
     expect(renderResult.result.current.resources).toStrictEqual({
       model: mockModel,
@@ -242,7 +275,7 @@ describe('useFormYamlResources', () => {
         throw new RangeError('Maximum call stack size exceeded');
       }),
     ]);
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
 
     const unchecked = new Error('This YAML could not be checked, so it cannot be used');
     expect(renderResult.result.current.resources).toStrictEqual({
@@ -257,7 +290,7 @@ describe('useFormYamlResources', () => {
   it('should report not loaded while the platform check is still resolving', () => {
     const { mockUseResolvedExtensions } = mockExtensions([]);
     mockUseResolvedExtensions.mockReturnValue([[], false, []]);
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
 
     expect(renderResult.result.current.initialData?.loaded).toBe(false);
     expect(renderResult.result.current.yamlToFormErrors).toStrictEqual([]);
@@ -266,7 +299,7 @@ describe('useFormYamlResources', () => {
 
   it('should refuse the YAML when no platform check is available', () => {
     mockExtensions([mockFormDataExtension()]);
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
 
     expect(renderResult.result.current.yamlSubmitErrors).toStrictEqual([
       new Error('This YAML could not be checked, so it cannot be used'),
@@ -279,7 +312,7 @@ describe('useFormYamlResources', () => {
       mockFormDataExtension(() => ({ success: false, errors: ['kind: wrong kind'] }), 'other'),
       mockFormDataExtension(acceptModel, 'accepting'),
     ]);
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
 
     expect(renderResult.result.current.yamlSubmitErrors).toStrictEqual([]);
     expect(mockUseExtractFormDataFromDeployment).toHaveBeenLastCalledWith({
@@ -289,13 +322,13 @@ describe('useFormYamlResources', () => {
   });
 
   it('should return a stable value on rerender with the same input', () => {
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
-    renderResult.rerender(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
+    renderResult.rerender({ existingDeployment: mockDeployment });
     expect(renderResult).hookToBeStable();
   });
 
   it('should update yaml and resources when explicitly reinitialized from the form', () => {
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
     const updatedModel = {
       ...mockModel,
       metadata: { ...mockModel.metadata, name: 'updated-model' },
@@ -309,7 +342,7 @@ describe('useFormYamlResources', () => {
   });
 
   it('should have no yaml snapshot when the editor is seeded from an existing deployment', () => {
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
     expect(renderResult.result.current.yamlAtEntry).toBeUndefined();
   });
 
@@ -328,7 +361,7 @@ describe('useFormYamlResources', () => {
   });
 
   it('should not replace edited yaml when the initial deployment prop changes', () => {
-    const renderResult = testHook(useFormYamlResources)(mockDeployment);
+    const renderResult = testHook(useFormYamlResources)({ existingDeployment: mockDeployment });
     const customYaml = stringify({
       ...mockModel,
       metadata: { ...mockModel.metadata, name: 'custom' },
@@ -337,8 +370,10 @@ describe('useFormYamlResources', () => {
       renderResult.result.current.setYaml({ yaml: customYaml });
     });
     renderResult.rerender({
-      ...mockDeployment,
-      model: { ...mockModel, metadata: { ...mockModel.metadata, name: 'updated-model' } },
+      existingDeployment: {
+        ...mockDeployment,
+        model: { ...mockModel, metadata: { ...mockModel.metadata, name: 'updated-model' } },
+      },
     });
 
     expect(renderResult.result.current.yaml).toEqual({ yaml: customYaml });

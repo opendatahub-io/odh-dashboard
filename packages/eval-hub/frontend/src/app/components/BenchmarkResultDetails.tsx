@@ -10,61 +10,56 @@ import {
   Label,
   Title,
 } from '@patternfly/react-core';
-import { CheckCircleIcon, TimesCircleIcon } from '@patternfly/react-icons';
-import { EvaluationJob } from '~/app/types';
-import { useProvider } from '~/app/hooks/useProvider';
+import { EvaluationJob, Provider } from '~/app/types';
 import {
+  formatCategory,
+  getCategoryColor,
+  getMetricDisplayName,
+} from '~/app/components/benchmarkUtils';
+import {
+  formatBenchmarkScore,
   formatThresholdValue,
   getBenchmarkDisplayName,
-  getBenchmarkErrorMessage,
-  getJobBenchmarks,
-  isBenchmarkFailed,
+  getBenchmarkResultData,
 } from '~/app/utilities/evaluationUtils';
 import AboutBenchmarkResultPopover from '~/app/components/AboutBenchmarkResultPopover';
-import { getMetricDisplayName } from './benchmarkUtils';
+import BenchmarkResultStatusLabel from '~/app/components/BenchmarkResultStatusLabel';
+import GuideLLMMetricsSummary from '~/app/components/GuideLLMMetricsSummary';
 
 type BenchmarkResultDetailsProps = {
   benchmarkId: string;
   benchmarkIndex: number;
   job: EvaluationJob;
+  provider?: Provider;
 };
 
 const BenchmarkResultDetails: React.FC<BenchmarkResultDetailsProps> = ({
   benchmarkId,
   benchmarkIndex,
   job,
+  provider,
 }) => {
-  const result = job.results.benchmarks?.find(
-    (b, idx) => b.id === benchmarkId && (b.benchmark_index ?? idx) === benchmarkIndex,
-  );
-  const benchmarkConfig = getJobBenchmarks(job).find(
-    (b, idx) => b.id === benchmarkId && (b.benchmark_index ?? idx) === benchmarkIndex,
-  );
+  const {
+    result,
+    providerBenchmark,
+    primaryMetric,
+    threshold,
+    passStatus,
+    benchmarkFailed,
+    failReason,
+    benchmarkName,
+  } = getBenchmarkResultData(job, benchmarkId, benchmarkIndex, provider);
 
-  const providerId = benchmarkConfig?.provider_id ?? result?.provider_id;
-  const { provider } = useProvider(providerId);
-
-  if (!result) {
+  if (!result && !benchmarkFailed) {
     return null;
   }
 
-  const passStatus = result.test?.pass ?? null;
-  // Failed benchmark runs never produce test results — derive the fail mark from the job's
-  // per-benchmark status so the details still show a failure indicator and its reason.
-  const benchmarkFailed = passStatus == null && isBenchmarkFailed(job, benchmarkId, benchmarkIndex);
-  const failReason = benchmarkFailed
-    ? getBenchmarkErrorMessage(job, benchmarkId, benchmarkIndex)
-    : undefined;
-  const metricKeys = result.metrics ? Object.keys(result.metrics).toSorted() : [];
-  const primaryMetricName =
-    benchmarkConfig?.primary_score?.metric ?? (metricKeys.length > 0 ? metricKeys[0] : '-');
-  const threshold =
-    benchmarkConfig?.pass_criteria?.threshold ??
-    job.pass_criteria?.threshold ??
-    result.test?.threshold;
+  const primaryMetricName = primaryMetric ?? '-';
+  const score = result ? (formatBenchmarkScore(result, primaryMetric) ?? '-') : '-';
 
   const rawComplements = provider?.agent?.complements;
   const complements = Array.isArray(rawComplements) ? rawComplements : undefined;
+  const category = providerBenchmark?.category?.trim();
 
   return (
     <div data-testid={`benchmark-details-${benchmarkId}-${benchmarkIndex}`}>
@@ -74,24 +69,15 @@ const BenchmarkResultDetails: React.FC<BenchmarkResultDetailsProps> = ({
         className="pf-v6-u-mb-xs"
       >
         <FlexItem>
-          <Title headingLevel="h3">{getBenchmarkDisplayName(benchmarkId)}</Title>
+          <Title headingLevel="h3">{benchmarkName}</Title>
         </FlexItem>
         {passStatus != null || benchmarkFailed ? (
           <FlexItem>
-            <Label
-              variant="outline"
-              color={passStatus ? 'green' : 'red'}
-              icon={
-                passStatus ? (
-                  <CheckCircleIcon color="var(--pf-t--global--color--status--success--default)" />
-                ) : (
-                  <TimesCircleIcon color="var(--pf-t--global--color--status--danger--default)" />
-                )
-              }
-              data-testid={`details-pass-label-${benchmarkId}-${benchmarkIndex}`}
-            >
-              {passStatus ? 'Pass' : 'Fail'}
-            </Label>
+            <BenchmarkResultStatusLabel
+              passed={passStatus === true}
+              isOutlined
+              testId={`details-pass-label-${benchmarkId}-${benchmarkIndex}`}
+            />
           </FlexItem>
         ) : null}
         <FlexItem>
@@ -103,6 +89,16 @@ const BenchmarkResultDetails: React.FC<BenchmarkResultDetailsProps> = ({
           />
         </FlexItem>
       </Flex>
+      {category && (
+        <Label color={getCategoryColor(category)} className="pf-v6-u-mb-sm">
+          {formatCategory(category)}
+        </Label>
+      )}
+      {providerBenchmark?.description && (
+        <Content component="p" className="pf-v6-u-mb-sm">
+          {providerBenchmark.description}
+        </Content>
+      )}
       <Content
         component="p"
         className="pf-v6-u-mb-md"
@@ -122,6 +118,17 @@ const BenchmarkResultDetails: React.FC<BenchmarkResultDetailsProps> = ({
         </Content>
       ) : null}
 
+      {score !== '-' && (
+        <Title
+          headingLevel="h4"
+          size="3xl"
+          className="pf-v6-u-mb-md"
+          data-testid="selected-benchmark-score"
+        >
+          {score}
+        </Title>
+      )}
+
       <DescriptionList
         isHorizontal
         isCompact
@@ -135,7 +142,7 @@ const BenchmarkResultDetails: React.FC<BenchmarkResultDetailsProps> = ({
             {primaryMetricName !== '-' ? getMetricDisplayName(primaryMetricName) : '-'}
           </DescriptionListDescription>
         </DescriptionListGroup>
-        {typeof threshold === 'number' && Number.isFinite(threshold) && (
+        {threshold !== undefined && (
           <DescriptionListGroup>
             <DescriptionListTerm>Benchmark threshold</DescriptionListTerm>
             <DescriptionListDescription>
@@ -152,6 +159,12 @@ const BenchmarkResultDetails: React.FC<BenchmarkResultDetailsProps> = ({
           </DescriptionListGroup>
         ) : null}
       </DescriptionList>
+      <GuideLLMMetricsSummary
+        job={job}
+        benchmarkId={benchmarkId}
+        benchmarkIndex={benchmarkIndex}
+        provider={provider}
+      />
     </div>
   );
 };

@@ -50,4 +50,26 @@ describe('AuthPoliciesToolbar', () => {
       label: 'Granite A',
     });
   });
+
+  it('should show an exact selection with its friendly label instead of the resource ID', () => {
+    render(
+      <TrackingProvider trackEvent={jest.fn()}>
+        <MemoryRouter>
+          <AuthPoliciesToolbar
+            filterData={{
+              ...initialAuthPoliciesFilterData,
+              model: { label: 'Granite A', value: 'granite-8b' },
+            }}
+            onFilterUpdate={jest.fn()}
+            authPolicies={[policy('policy-a', 'Granite A')]}
+          />
+        </MemoryRouter>
+      </TrackingProvider>,
+    );
+
+    const combobox = within(screen.getByTestId('auth-policies-table-toolbar')).getByRole(
+      'combobox',
+    );
+    expect(combobox).toHaveValue('Granite A');
+  });
 });

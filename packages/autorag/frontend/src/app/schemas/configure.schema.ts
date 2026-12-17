@@ -51,7 +51,8 @@ function createConfigureSchema() {
       test_data_key: z.string().min(1).default(''),
 
       preset: z.enum(PRESETS).default(PRESET_FASTER),
-      maas_secret_name: z.string().min(1).default(''),
+      maas_secret_name: z.string().default(''),
+      maas_subscription: z.string().default(''),
       db_secret_name: z.string().min(1).default(''),
 
       generation_models: z.array(z.string().trim().min(1)).min(1).default([]),
@@ -87,12 +88,27 @@ function createConfigureSchema() {
                 {
                   code: 'custom' as const,
                   input: modelId,
-                  message: `Model "${modelId}" cannot be selected as both a foundation and embedding model`,
+                  message: `Model "${modelId}" cannot be selected as both a generation and embedding model`,
                   path: ['embedding_models', index],
                 },
               ]
             : [],
         );
+      },
+      (data) => {
+        const hasSecret = data.maas_secret_name.trim().length > 0;
+        const hasSubscription = data.maas_subscription.trim().length > 0;
+        if (hasSecret === hasSubscription) {
+          return [
+            {
+              code: 'custom' as const,
+              message: 'Choose exactly one MaaS model access source',
+              path: ['maas_secret_name'],
+              input: data.maas_secret_name,
+            },
+          ];
+        }
+        return [];
       },
       (data) =>
         data.optimization_max_rag_patterns > MAX_RAG_PATTERNS
@@ -122,6 +138,18 @@ function createConfigureSchema() {
       (data) => {
         if (data.description === '') {
           delete data.description;
+        }
+        const maasSecretName = data.maas_secret_name.trim();
+        const maasSubscription = data.maas_subscription.trim();
+        if (maasSecretName === '') {
+          Reflect.deleteProperty(data, 'maas_secret_name');
+        } else {
+          Reflect.set(data, 'maas_secret_name', maasSecretName);
+        }
+        if (maasSubscription === '') {
+          Reflect.deleteProperty(data, 'maas_subscription');
+        } else {
+          Reflect.set(data, 'maas_subscription', maasSubscription);
         }
         delete data.detected_language;
         delete data.detected_language_confidence;

@@ -75,6 +75,7 @@ const BENCHMARK_STATUS_CONFIG: Partial<Record<string, BenchmarkStatusConfig>> = 
   completed: { icon: <CheckCircleIcon />, iconStatus: 'success' },
   running: { icon: <InProgressIcon className="ai-u-spin" />, iconStatus: 'info' },
   failed: { icon: <TimesCircleIcon />, iconStatus: 'danger' },
+  pending: { icon: <PendingIcon />, iconStatus: 'info' },
 };
 
 const DEFAULT_BENCHMARK_STATUS: BenchmarkStatusConfig = { icon: <PendingIcon /> };
@@ -82,7 +83,7 @@ const DEFAULT_BENCHMARK_STATUS: BenchmarkStatusConfig = { icon: <PendingIcon /> 
 const BenchmarkStepIcon: React.FC<{ status: string }> = ({ status }) => {
   const config = BENCHMARK_STATUS_CONFIG[status] ?? DEFAULT_BENCHMARK_STATUS;
   return (
-    <Icon status={config.iconStatus} isInline>
+    <Icon status={config.iconStatus} isInline data-testid="benchmark-heading-icon">
       {config.icon}
     </Icon>
   );
@@ -178,7 +179,11 @@ const BenchmarkDetailRow: React.FC<{
           />
         </FlexItem>
         <FlexItem alignSelf={isFailed ? { default: 'alignSelfFlexStart' } : undefined}>
-          <Icon status={config.iconStatus} isInline>
+          <Icon
+            status={config.iconStatus}
+            isInline
+            data-testid={bm.status === 'pending' ? `benchmark-detail-icon-${bm.key}` : undefined}
+          >
             {config.icon}
           </Icon>
         </FlexItem>

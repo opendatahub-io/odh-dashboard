@@ -79,7 +79,7 @@ const ModelGroupRow: React.FC<{
                 <Tr resetOffset>
                   <Th width={40}>Subscription</Th>
                   <Th width={30}>API keys</Th>
-                  <Th width={30}>Token limits</Th>
+                  <Th width={30}>Token rate limit</Th>
                 </Tr>
               </Thead>
               <Tbody>
@@ -112,7 +112,7 @@ const ModelGroupRow: React.FC<{
                       <Td dataLabel="API keys">
                         <ApiKeyCountLabel keyCount={sub.keyCount ?? 0} />
                       </Td>
-                      <Td dataLabel="Token limits">
+                      <Td dataLabel="Token rate limit">
                         {formatTokenLimit(sub.tokenRateLimits, sub.unlimited)}
                       </Td>
                     </Tr>

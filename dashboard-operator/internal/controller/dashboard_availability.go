@@ -60,23 +60,12 @@ func (r *DashboardReconciler) reconcileDashboardAvailability(
 			conditions.WithMessage("Waiting for Dashboard Deployment %q to become Available", target.deploymentName))
 		return dashboardAvailabilityRetryInterval, nil
 	}
-	if !deploymentRolloutComplete(deployment) {
-		// Keep Ready true while the old ReplicaSet is still serving. This makes
-		// rollout progress observable without reporting an availability outage.
-		cm.MarkFalse(conditionDashboardAvailable,
-			conditions.WithReason("DeploymentRolloutInProgress"),
-			conditions.WithMessage("Waiting for Dashboard Deployment %q to finish rolling out", target.deploymentName),
-			conditions.WithSeverity(common.ConditionSeverityInfo))
-		return dashboardAvailabilityRetryInterval, nil
-	}
-
 	route := &gatewayv1.HTTPRoute{}
 	if err := r.apiReader().Get(ctx, client.ObjectKey{Name: target.httpRouteName, Namespace: r.ApplicationsNamespace}, route); err != nil {
 		if meta.IsNoMatchError(err) {
 			cm.MarkFalse(conditionDashboardAvailable,
 				conditions.WithReason("GatewayAPIUnavailable"),
-				conditions.WithMessage("Waiting for Gateway API HTTPRoute support"),
-				conditions.WithSeverity(common.ConditionSeverityInfo))
+				conditions.WithMessage("Waiting for Gateway API HTTPRoute support"))
 			return dashboardAvailabilityRetryInterval, nil
 		}
 		if k8serrors.IsNotFound(err) {
@@ -94,6 +83,15 @@ func (r *DashboardReconciler) reconcileDashboardAvailability(
 		cm.MarkFalse(conditionDashboardAvailable,
 			conditions.WithReason("HTTPRouteNotAccepted"),
 			conditions.WithMessage("Waiting for Dashboard HTTPRoute %q to be accepted with resolved references", target.httpRouteName))
+		return dashboardAvailabilityRetryInterval, nil
+	}
+
+	if !deploymentRolloutComplete(deployment) {
+		// An accepted route and serving old replicas keep the Dashboard available.
+		cm.MarkFalse(conditionDashboardAvailable,
+			conditions.WithReason("DeploymentRolloutInProgress"),
+			conditions.WithMessage("Waiting for Dashboard Deployment %q to finish rolling out", target.deploymentName),
+			conditions.WithSeverity(common.ConditionSeverityInfo))
 		return dashboardAvailabilityRetryInterval, nil
 	}
 

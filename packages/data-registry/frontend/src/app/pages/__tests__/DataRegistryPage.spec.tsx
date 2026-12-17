@@ -82,11 +82,13 @@ jest.mock('~/app/components/RegistryTable', () => ({
     onManageCollections,
     onManageLabels,
     onRegisterData,
+    onRetry,
   }: {
     project: string;
     onManageCollections: () => void;
     onManageLabels: () => void;
     onRegisterData: () => void;
+    onRetry: () => void;
   }) => (
     <>
       <div data-testid="registry-project">{project}</div>
@@ -99,6 +101,9 @@ jest.mock('~/app/components/RegistryTable', () => ({
       </button>
       <button data-testid="open-register" onClick={onRegisterData}>
         Register
+      </button>
+      <button data-testid="retry-registry" onClick={onRetry}>
+        Retry
       </button>
     </>
   ),
@@ -523,6 +528,20 @@ describe('DataRegistryPage UPS project synchronization', () => {
 
     await waitFor(() => {
       expect(mockAssetsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockCollectionsRefresh).not.toHaveBeenCalled();
+      expect(mockConnectionsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockLabelsRefresh).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('should refresh collection details when retrying a table load failure', async () => {
+    const user = userEvent.setup();
+
+    renderPage('/ai-hub/data/browse?project=project-a');
+    await user.click(screen.getByTestId('retry-registry'));
+
+    await waitFor(() => {
+      expect(mockAssetsRefresh).toHaveBeenCalledTimes(1);
       expect(mockCollectionsRefresh).toHaveBeenCalledTimes(1);
       expect(mockConnectionsRefresh).toHaveBeenCalledTimes(1);
       expect(mockLabelsRefresh).toHaveBeenCalledTimes(1);
@@ -539,7 +558,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
 
     await waitFor(() => {
       expect(mockAssetsRefresh).toHaveBeenCalledTimes(1);
-      expect(mockCollectionsRefresh).toHaveBeenCalledTimes(1);
+      expect(mockCollectionsRefresh).not.toHaveBeenCalled();
       expect(mockConnectionsRefresh).toHaveBeenCalledTimes(1);
       expect(mockLabelsRefresh).toHaveBeenCalledTimes(1);
     });
