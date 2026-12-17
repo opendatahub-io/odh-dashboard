@@ -173,6 +173,7 @@ wizard support until those host integrations are implemented and verified.
 The deployment status modal uses the serving platform's existing project Pod watch (`Deployment.podDiscovery`) to offer model-associated Pods without another Pod watch. The **Logs** tab checks namespaced `get pods/log` access and fetches a bounded snapshot for the selected Pod and regular or init container through the Kubernetes proxy.
 
 - With a loaded **Current** snapshot, the open tab checks for fresher output at the Dashboard's configured polling interval (30 seconds by default). When new output is available, it highlights **Refresh** without replacing the displayed snapshot. Use **Refresh** to apply the latest output or fetch on demand. **Previous** remains manual-only.
+- If the container is still starting, or **Previous** is selected and there is no terminated instance, the tab shows **No logs found** with the Kubernetes message instead of displaying the error as log output. Use **Refresh** to retry.
 - **Download snapshot** saves the displayed text without another request. **Expand logs** enlarges the modal and log viewport; **Collapse logs** restores the default Logs size.
 - The tab does not stream logs or retrieve logs from deleted Pods.
 

@@ -64,6 +64,13 @@ export const resolvePhase = (fs: FeatureStoreKind | null): DeploymentPhase => {
   return 'Unknown';
 };
 
+type ContainerLogResult = { key: string } & ({ text: string } | { error: Error });
+
+type LogBatch = {
+  logs: Record<string, string>;
+  partialError?: Error;
+};
+
 const INITIAL_DATA: DeploymentData = { featureStore: null, pods: [] };
 
 const useWatchFeatureStoreDeployment = (namespace: string, name: string): DeploymentStatus => {
@@ -126,28 +133,41 @@ const useWatchFeatureStoreDeployment = (namespace: string, name: string): Deploy
     [data.pods],
   );
 
-  const fetchLogs = React.useCallback(() => {
+  const fetchLogs = React.useCallback(async (): Promise<LogBatch> => {
     if (!namespace || pods.length === 0) {
-      return Promise.reject(new NotReadyError('No pods available'));
+      throw new NotReadyError('No pods available');
     }
-    const entries: Promise<[string, string]>[] = [];
+
+    const fetchContainerLogs = async (
+      podName: string,
+      containerName: string,
+      isInit: boolean,
+    ): Promise<ContainerLogResult> => {
+      const key = `${podName}/${isInit ? 'init:' : ''}${containerName}`;
+      try {
+        const text = await getPodContainerLogText(
+          namespace,
+          podName,
+          containerName,
+          LOG_TAIL_LINES,
+        );
+        return { key, text };
+      } catch (cause) {
+        if (isTransientLogError(cause)) {
+          return { key, text: transientLogMessage(isInit) };
+        }
+        return { key, error: cause instanceof Error ? cause : new Error(String(cause)) };
+      }
+    };
+
+    const entries: Promise<ContainerLogResult>[] = [];
     const recentPods = pods.slice(0, MAX_LOG_PODS);
     for (const pod of recentPods) {
       for (const initContainer of pod.spec.initContainers ?? []) {
         if (entries.length >= MAX_LOG_ENTRIES) {
           break;
         }
-        const key = `${pod.metadata.name}/init:${initContainer.name}`;
-        entries.push(
-          getPodContainerLogText(namespace, pod.metadata.name, initContainer.name, LOG_TAIL_LINES)
-            .then((text): [string, string] => [key, text])
-            .catch((e): [string, string] => {
-              if (isTransientLogError(e)) {
-                return [key, transientLogMessage(true)];
-              }
-              throw e;
-            }),
-        );
+        entries.push(fetchContainerLogs(pod.metadata.name, initContainer.name, true));
       }
       if (entries.length >= MAX_LOG_ENTRIES) {
         break;
@@ -156,29 +176,49 @@ const useWatchFeatureStoreDeployment = (namespace: string, name: string): Deploy
         if (entries.length >= MAX_LOG_ENTRIES) {
           break;
         }
-        const key = `${pod.metadata.name}/${container.name}`;
-        entries.push(
-          getPodContainerLogText(namespace, pod.metadata.name, container.name, LOG_TAIL_LINES)
-            .then((text): [string, string] => [key, text])
-            .catch((e): [string, string] => {
-              if (isTransientLogError(e)) {
-                return [key, transientLogMessage(false)];
-              }
-              throw e;
-            }),
-        );
+        entries.push(fetchContainerLogs(pod.metadata.name, container.name, false));
       }
     }
-    return Promise.all(entries).then((results) =>
-      results.reduce<Record<string, string>>((acc, [k, v]) => {
-        acc[k] = v;
-        return acc;
-      }, {}),
-    );
+
+    const results = await Promise.all(entries);
+    const logs: Record<string, string> = {};
+    const failures: { key: string; error: Error }[] = [];
+    for (const result of results) {
+      if ('text' in result) {
+        logs[result.key] = result.text;
+      } else {
+        failures.push(result);
+      }
+    }
+
+    const firstFailure = failures.at(0);
+    if (!firstFailure) {
+      return { logs };
+    }
+    if (failures.length === results.length) {
+      throw firstFailure.error;
+    }
+    return {
+      logs,
+      partialError: new Error(
+        failures.map((failure) => `${failure.key}: ${failure.error.message}`).join('; '),
+      ),
+    };
   }, [namespace, pods]);
 
   const logPollRate = isTerminal(phase) ? 0 : FAST_POLL_INTERVAL;
-  const podLogs = useFetch<Record<string, string>>(fetchLogs, {}, { refreshRate: logPollRate });
+  const logBatch = useFetch(fetchLogs, { logs: {} }, { refreshRate: logPollRate });
+  const { refresh: refreshLogBatch } = logBatch;
+  const refreshLogs = React.useCallback(
+    async () => (await refreshLogBatch())?.logs,
+    [refreshLogBatch],
+  );
+  const podLogs = {
+    data: logBatch.data.logs,
+    loaded: logBatch.loaded,
+    error: logBatch.error ?? logBatch.data.partialError,
+    refresh: refreshLogs,
+  };
 
   return {
     featureStore,
