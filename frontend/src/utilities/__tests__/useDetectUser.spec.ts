@@ -70,6 +70,39 @@ describe('useDetectUser', () => {
       expect(dispatchMock).toHaveBeenCalledWith(getUserRejected(testError));
     });
   });
+  it.each([
+    ['a network error without a response', new Error('Network Error')],
+    ['a response without error data', Object.assign(new Error('Request failed'), { response: {} })],
+    [
+      'a response with null error data',
+      Object.assign(new Error('Request failed'), { response: { data: null } }),
+    ],
+  ])('should dispatch the original error for %s', async (_scenario, error) => {
+    jest.mocked(axios.get).mockRejectedValueOnce(error);
+    useAppDispatchMock.mockReturnValueOnce(dispatchMock);
+
+    testHook(useDetectUser)();
+
+    await waitFor(() => {
+      expect(dispatchMock).toHaveBeenCalledWith(getUserRejected(error));
+    });
+    expect(axios.get).toHaveBeenCalledWith('/api/status');
+    expect(dispatchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('should ignore a network error after unmount', async () => {
+    jest.mocked(axios.get).mockRejectedValueOnce(new Error('Network Error'));
+    useAppDispatchMock.mockReturnValueOnce(dispatchMock);
+
+    const { unmount } = renderHook(() => useDetectUser());
+    await act(async () => {
+      unmount();
+    });
+
+    expect(dispatchMock).toHaveBeenCalledTimes(1);
+    expect(dispatchMock).toHaveBeenCalledWith(getUserPending());
+  });
+
   it('should cancel the API call when cancelled is true', async () => {
     jest.mocked(axios.get).mockResolvedValueOnce({ data: {} });
     useAppDispatchMock.mockReturnValueOnce(dispatchMock);
