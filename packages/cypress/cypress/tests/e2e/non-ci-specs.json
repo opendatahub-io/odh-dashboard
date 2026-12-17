@@ -8,10 +8,5 @@
     "path": "packages/cypress/cypress/tests/e2e/modelCatalog/testCatalogHfDeployWithApiKey.cy.ts",
     "owner": "quality-e2e-testing-reviewers",
     "reason": "The spec's only test is tagged @NonConcurrent, which PR E2E selection skips; it runs in the nightly E2E jobs."
-  },
-  {
-    "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalClusterAdmin.cy.ts",
-    "owner": "quality-e2e-testing-reviewers",
-    "reason": "Requires the RH-AI gateway MaaS Portal to be enabled; the shared cluster does not enable it by default. Restore it to CI after RHAI-50075 enables the Portal on dash-e2e-int."
   }
 ]

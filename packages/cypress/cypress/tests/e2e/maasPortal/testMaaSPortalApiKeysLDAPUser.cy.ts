@@ -55,6 +55,10 @@ const modelName = `portal-oc-model-${suffix}`;
 const subscriptionName = `portal-oc-sub-${suffix}`;
 const policyName = `portal-oc-policy-${suffix}`;
 const apiKeyName = `portal-oc-key-${suffix}`;
+const ldapUserOwnerReplacements = {
+  OWNER_GROUPS: '[]',
+  OWNER_USERS: JSON.stringify([LDAP_CONTRIBUTOR_USER.USERNAME]),
+};
 const runPortalOnlyE2E =
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === true ||
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === 'true';
@@ -105,8 +109,16 @@ describe('MaaS Portal API keys with an LDAP OpenShift user', () => {
       'Cypress OpenShift MaaS Portal subscription',
       projectName,
       modelName,
+      'resources/maas/MaaSSubscription.yaml',
+      ldapUserOwnerReplacements,
     );
-    createMaaSAuthPolicy(policyName, projectName, modelName);
+    createMaaSAuthPolicy(
+      policyName,
+      projectName,
+      modelName,
+      'resources/maas/MaaSAuthPolicy.yaml',
+      ldapUserOwnerReplacements,
+    );
     checkMaaSSubscriptionState(subscriptionName, modelsAsAServiceNamespace, {
       phase: 'Active',
       models: [modelName],
