@@ -1,5 +1,7 @@
 import * as React from 'react';
 import {
+  Alert,
+  AlertActionCloseButton,
   EmptyState,
   EmptyStateBody,
   EmptyStateVariant,
@@ -15,6 +17,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import {
+  LOKI_MAX_QUERY_RANGE,
   PersesDashboard,
   PersesProvider,
   PersesTimeControls,
@@ -28,6 +31,13 @@ const DASHBOARD_PATH = '/observe-and-monitor/dashboard';
 const DASHBOARD_TITLE = 'Observability';
 const DASHBOARD_DESCRIPTION =
   'Monitor the health, performance, and resource usage of your AI workloads, cluster, and models.';
+
+/** In-app path for a dashboard tab, preserving the current query string. */
+const buildDashboardPath = (name: string, searchParams: URLSearchParams): string => {
+  const params = new URLSearchParams(searchParams);
+  params.set('dashboard', name);
+  return `${DASHBOARD_PATH}?${params.toString()}`;
+};
 
 const ObservabilityUnavailable: React.FC = () => (
   <PageSection hasBodyWrapper={false} isFilled>
@@ -71,10 +81,28 @@ const TimeControls: React.FC = () => (
   </Flex>
 );
 
+/** Copy shown when a requested range had to be shortened to the supported window. */
+const RANGE_ADJUSTED_MESSAGE =
+  'The selected time range is longer than the usage data keeps available. Showing a shorter window instead.';
+
+/**
+ * Only same-origin paths may become a tab href. The portal base path is a
+ * constant that starts with "/", and the dashboard name is percent-encoded by
+ * URLSearchParams, so this can never resolve to a `javascript:` URL.
+ */
+const isSafeHref = (href: string): boolean =>
+  href.startsWith('/') || href.startsWith('http://') || href.startsWith('https://');
+
 const ObservabilityDashboard: React.FC = () => {
   const { dashboards, dashboardsLoaded, dashboardsError } = useObservabilityDashboardData();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [rangeAdjusted, setRangeAdjusted] = React.useState(false);
+
+  // These dashboards read Loki through the maas-api tenancy proxy, where a read
+  // range is capped by Loki's max_query_length. Say so when a range had to be
+  // shortened; otherwise the charts silently show a different window.
+  const handleTimeRangeAdjusted = React.useCallback(() => setRangeAdjusted(true), []);
 
   // Seed from window.location ONCE and keep a sticky selection: Perses syncToUrl
   // (time range) rewrites the query string and drops `dashboard=`, which would
@@ -96,6 +124,23 @@ const ObservabilityDashboard: React.FC = () => {
     [dashboards, selectedDashboardName],
   );
   const activeDashboardName = dashboards.length > 0 ? activeDashboard.metadata.name : '';
+
+  // Build every tab href up front. The JSX below never assembles a URL from
+  // BFF-provided data, and isSafeHref keeps the value a same-origin path.
+  const dashboardTabs = React.useMemo(
+    () =>
+      dashboards.map((dashboard) => {
+        const path = `${PORTAL_BASE_PATH}${buildDashboardPath(
+          dashboard.metadata.name,
+          searchParams,
+        )}`;
+        return {
+          dashboard,
+          href: isSafeHref(path) ? path : PORTAL_BASE_PATH,
+        };
+      }),
+    [dashboards, searchParams],
+  );
 
   // Re-assert `dashboard=` after Perses syncToUrl drops it, so refresh keeps the
   // tab. setSearchParams only — a full navigate() here would loop and wipe the
@@ -162,11 +207,7 @@ const ObservabilityDashboard: React.FC = () => {
     );
   }
 
-  const dashboardUrl = (name: string): string => {
-    const params = new URLSearchParams(searchParams);
-    params.set('dashboard', name);
-    return `${DASHBOARD_PATH}?${params.toString()}`;
-  };
+  const dashboardUrl = (name: string): string => buildDashboardPath(name, searchParams);
   const handleTabSelect = (
     event: React.MouseEvent<HTMLElement>,
     eventKey: string | number,
@@ -185,6 +226,8 @@ const ObservabilityDashboard: React.FC = () => {
       dashboardResource={activeDashboard}
       syncToUrl
       persesProxyBasePath={PERSES_PROXY_BASE_PATH}
+      maxAbsoluteRange={LOKI_MAX_QUERY_RANGE}
+      onTimeRangeAdjusted={handleTimeRangeAdjusted}
     >
       <ApplicationsPage
         title={DASHBOARD_TITLE}
@@ -201,7 +244,7 @@ const ObservabilityDashboard: React.FC = () => {
           mountOnEnter
           unmountOnExit
         >
-          {dashboards.map((dashboard) => (
+          {dashboardTabs.map(({ dashboard, href }) => (
             <Tab
               key={dashboard.metadata.name}
               eventKey={dashboard.metadata.name}
@@ -210,9 +253,19 @@ const ObservabilityDashboard: React.FC = () => {
                   {dashboard.spec.display?.name || dashboard.metadata.name}
                 </TabTitleText>
               }
-              href={`${PORTAL_BASE_PATH}${dashboardUrl(dashboard.metadata.name)}`}
+              href={href}
             >
               <PageSection hasBodyWrapper={false} isFilled>
+                {rangeAdjusted && (
+                  <Alert
+                    isInline
+                    isPlain
+                    variant="warning"
+                    title={RANGE_ADJUSTED_MESSAGE}
+                    data-testid="portal-observability-range-adjusted"
+                    actionClose={<AlertActionCloseButton onClose={() => setRangeAdjusted(false)} />}
+                  />
+                )}
                 <PersesVariables />
                 <PersesDashboard />
               </PageSection>

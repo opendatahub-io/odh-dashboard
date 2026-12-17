@@ -20,9 +20,15 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { QueryParamProvider } from 'use-query-params';
 import { ReactRouter6Adapter } from 'use-query-params/adapters/react-router-6';
+import { TimeRangeBounds } from './TimeRangeBounds';
 import { createPluginLoader } from '../persesPluginsLoader';
 import { OdhDatasourceApi, CachedDatasourceAPI, PERSES_PROXY_BASE_PATH } from '../perses-client';
 import { usePatternFlyTheme } from '../theme';
+import {
+  normalizeTimeRange,
+  type TimeRangeAdjustmentReason,
+  type TimeRangeRejectionReason,
+} from '../../utils/timeRangeBounds';
 
 export { PersesDashboardGate } from './PersesDashboardGate';
 export type { PersesDashboardGateProps } from './PersesDashboardGate';
@@ -30,12 +36,37 @@ export type { PersesDashboardGateProps } from './PersesDashboardGate';
 const DEFAULT_DURATION: DurationString = '30m';
 const DEFAULT_REFRESH_INTERVAL: DurationString = '60s';
 
+/**
+ * Retry a failed panel query once. Perses renders every query error as a panel
+ * alert and never retries on its own, so a transient datasource hiccup used to
+ * leave the page broken until it was reloaded. 4xx answers are not retried: the
+ * request itself is wrong, and repeating it cannot help.
+ */
+const getErrorStatus = (error: object): number | undefined => {
+  if ('status' in error) {
+    const { status } = error;
+    if (typeof status === 'number') {
+      return status;
+    }
+  }
+  return undefined;
+};
+
+const shouldRetryQuery = (failureCount: number, error: unknown): boolean => {
+  if (failureCount >= 1) {
+    return false;
+  }
+
+  const status = typeof error === 'object' && error !== null ? getErrorStatus(error) : undefined;
+  return !(status !== undefined && status >= 400 && status < 500);
+};
+
 const createQueryClient = () =>
   new QueryClient({
     defaultOptions: {
       queries: {
         refetchOnWindowFocus: false,
-        retry: 0,
+        retry: shouldRetryQuery,
         keepPreviousData: true,
       },
     },
@@ -56,11 +87,35 @@ export type PersesProviderProps = {
   syncToUrl?: boolean;
   /** Same-origin Perses proxy used for dashboards, datasources, and plugin assets. */
   persesProxyBasePath?: string;
+  /**
+   * Longest absolute time range the backing datasources can answer. Omit for no
+   * limit (Prometheus/Thanos). Set it for Loki-backed dashboards, whose read
+   * ranges are capped by `limits_config.max_query_length`; a longer range is
+   * shortened to this window instead of failing every panel on the page.
+   */
+  maxAbsoluteRange?: DurationString;
+  /** Clamp an absolute time range whose end lies in the future back to now. */
+  clampFutureEnd?: boolean;
+  /** Called when a requested range was shortened before reaching Perses. */
+  onTimeRangeAdjusted?: (
+    requested: TimeRangeValue,
+    adjusted: TimeRangeValue,
+    reason: TimeRangeAdjustmentReason,
+  ) => void;
+  /** Called when a requested range could not be queried and was ignored. */
+  onTimeRangeRejected?: (requested: TimeRangeValue, reason: TimeRangeRejectionReason) => void;
   children: React.ReactNode;
 };
 
-type PersesProviderCoreProps = {
+type PersesTimeRangeBoundsProps = Pick<
+  PersesProviderProps,
+  'maxAbsoluteRange' | 'clampFutureEnd' | 'onTimeRangeAdjusted' | 'onTimeRangeRejected'
+>;
+
+type PersesProviderCoreProps = PersesTimeRangeBoundsProps & {
   dashboardResource: DashboardResource;
+  /** Duration used when the requested or stored range cannot be queried. */
+  defaultDuration: DurationString;
   initialTimeRange: TimeRangeValue;
   initialRefreshInterval: DurationString;
   syncToUrl: boolean;
@@ -71,12 +126,26 @@ type PersesProviderCoreProps = {
 const PersesProviderCore: React.FC<PersesProviderCoreProps> = ({
   children,
   dashboardResource,
+  defaultDuration,
   initialTimeRange,
   initialRefreshInterval,
+  maxAbsoluteRange,
+  clampFutureEnd,
+  onTimeRangeAdjusted,
+  onTimeRangeRejected,
   syncToUrl,
   persesProxyBasePath,
 }) => {
   const { muiTheme, chartsTheme } = usePatternFlyTheme();
+
+  // A range restored from the URL can be unqueryable (unparsable, `end` before
+  // `start`, longer than the datasource accepts). Perses turns such a range into
+  // an error alert on every panel and keeps it until the provider remounts, so
+  // fall back to the dashboard default instead of letting the page break.
+  const safeInitialTimeRange = useMemo(() => {
+    const result = normalizeTimeRange(initialTimeRange, { maxAbsoluteRange, clampFutureEnd });
+    return result.outcome === 'rejected' ? { pastDuration: defaultDuration } : result.value;
+  }, [initialTimeRange, maxAbsoluteRange, clampFutureEnd, defaultDuration]);
 
   const datasourceApi = useMemo(
     () => new CachedDatasourceAPI(new OdhDatasourceApi(persesProxyBasePath)),
@@ -122,26 +191,33 @@ const PersesProviderCore: React.FC<PersesProviderCoreProps> = ({
         >
           <PluginRegistry pluginLoader={pluginLoader}>
             <TimeRangeProvider
-              initialTimeRange={initialTimeRange}
+              initialTimeRange={safeInitialTimeRange}
               initialRefreshInterval={initialRefreshInterval}
             >
-              <VariablesProvider initialVariableDefinitions={dashboardResource.spec.variables}>
-                <DatasourceStoreProvider
-                  dashboardResource={dashboardResource}
-                  datasourceApi={datasourceApi}
-                >
-                  <DataQueriesProvider definitions={[]}>
-                    <DashboardProvider
-                      initialState={{
-                        isEditMode: false,
-                        dashboardResource,
-                      }}
-                    >
-                      {children}
-                    </DashboardProvider>
-                  </DataQueriesProvider>
-                </DatasourceStoreProvider>
-              </VariablesProvider>
+              <TimeRangeBounds
+                maxAbsoluteRange={maxAbsoluteRange}
+                clampFutureEnd={clampFutureEnd}
+                onTimeRangeAdjusted={onTimeRangeAdjusted}
+                onTimeRangeRejected={onTimeRangeRejected}
+              >
+                <VariablesProvider initialVariableDefinitions={dashboardResource.spec.variables}>
+                  <DatasourceStoreProvider
+                    dashboardResource={dashboardResource}
+                    datasourceApi={datasourceApi}
+                  >
+                    <DataQueriesProvider definitions={[]}>
+                      <DashboardProvider
+                        initialState={{
+                          isEditMode: false,
+                          dashboardResource,
+                        }}
+                      >
+                        {children}
+                      </DashboardProvider>
+                    </DataQueriesProvider>
+                  </DatasourceStoreProvider>
+                </VariablesProvider>
+              </TimeRangeBounds>
             </TimeRangeProvider>
           </PluginRegistry>
         </SnackbarProvider>
@@ -156,7 +232,6 @@ const PersesProviderCore: React.FC<PersesProviderCoreProps> = ({
  */
 const PersesProviderWithUrlSync: React.FC<
   Omit<PersesProviderCoreProps, 'initialTimeRange' | 'initialRefreshInterval' | 'syncToUrl'> & {
-    defaultDuration: DurationString;
     defaultRefreshInterval: DurationString;
   }
 > = ({ defaultDuration, defaultRefreshInterval, ...rest }) => {
@@ -166,6 +241,7 @@ const PersesProviderWithUrlSync: React.FC<
   return (
     <PersesProviderCore
       {...rest}
+      defaultDuration={defaultDuration}
       initialTimeRange={initialTimeRange}
       initialRefreshInterval={initialRefreshInterval}
       syncToUrl
@@ -204,6 +280,7 @@ const PersesProvider: React.FC<PersesProviderProps> = ({
       <PanelFocusProvider>
         <PersesProviderCore
           {...rest}
+          defaultDuration={defaultDuration}
           initialTimeRange={{ pastDuration: defaultDuration }}
           initialRefreshInterval={defaultRefreshInterval}
           syncToUrl={false}
