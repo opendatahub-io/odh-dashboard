@@ -29,6 +29,13 @@ filters:
   '^((bff|cypress|frontend|services)/)?(package\.json|go\.(mod|sum))$':
     approvers:
       - dependency-approvers
+      - platform-approvers
+
+  # Build & tooling infra: changes do not require package team approval.
+  # See docs/adding-owners-and-reviewers.md#platform-approvers
+  '^((bff|cypress|frontend|services)/)?(Dockerfile[^/]*|Makefile|\.eslintrc\.js|tsconfig\.json|jest\.config\.(ts|js)|\.gitignore)$':
+    approvers:
+      - platform-approvers
 
 options:
   no_parent_owners: true
@@ -53,16 +60,28 @@ CVE fixes and dependency bumps often touch `package.json` or `go.mod`/`go.sum` i
 | Path | Who can approve |
 | --- | --- |
 | `pnpm-lock.yaml`, `pnpm-workspace.yaml`, root/`frontend`/`backend` `package.json`, `pkg/*/go.mod` | root `OWNERS` approvers **or** `dependency-approvers` |
-| `packages/<pkg>/{,bff/,cypress/,frontend/,services/}{package.json,go.mod,go.sum}` (same for `distributions/<name>/`, `dashboard-operator/`) | the package team **or** `dependency-approvers` |
-| Everything else (code, `Dockerfile*`, workflows, manifests, `upstream/` trees) | the owning team only |
+| `packages/<pkg>/{,bff/,cypress/,frontend/,services/}{package.json,go.mod,go.sum}` (same for `distributions/<name>/`, `dashboard-operator/`) | the package team **or** `dependency-approvers` **or** `platform-approvers` |
+| Everything else (code, workflows, manifests, `upstream/` trees) | the owning team only |
 
 A multi-package CVE PR that only changes manifests and lockfiles therefore needs a single `/approve` from a dependency approver. If it also contains code changes (for example an API migration), the owning teams still approve those files; Prow lists exactly which `OWNERS` files are outstanding.
-
-`Dockerfile*` is deliberately excluded. Base-image and Go-toolchain bumps are rare upstream (MintMaker pins digests downstream), and Dockerfiles carry arbitrary build steps.
 
 When adding a new package, distribution or Go module, copy the template above so its manifests stay approvable by `dependency-approvers`. A missing filter is not a security risk; the package team's approval is simply required again. Keep the regex anchored (`^...$`) so it never reaches code or `upstream/` trees.
 
 `dependency-approvers` is intentionally **not** in the `OWNERS_ALIASES` approvers filter, so its members cannot approve alias changes. Membership changes follow the same review as any other alias edit; reviewers should treat additions to this group like granting approval rights across every package.
+
+## Platform approvers
+
+Build infrastructure and shared tooling configs are not domain-specific and do not require the package team's approval. The `platform-approvers` alias can approve these files in every package:
+
+| Path | Who can approve |
+| --- | --- |
+| `packages/<pkg>/{,bff/,cypress/,frontend/,services/}{Dockerfile*,Makefile,.eslintrc.js,tsconfig.json,jest.config.ts,jest.config.js,.gitignore}` (same for `distributions/<name>/`, `dashboard-operator/`) | the package team **or** `platform-approvers` |
+| `packages/<pkg>/{,bff/,cypress/,frontend/,services/}{package.json,go.mod,go.sum}` | the package team **or** `dependency-approvers` **or** `platform-approvers` |
+| Everything else (feature code, extensions, `upstream/` trees) | the owning team only |
+
+`platform-approvers` is added alongside `dependency-approvers` on the manifest filter so an infrastructure PR that also bumps a dependency (for example a Dockerfile change bundled with a package version update) does not need the package team's sign-off.
+
+`platform-approvers` is intentionally **not** in the `OWNERS_ALIASES` approvers filter, so its members cannot approve alias changes without going through the same review path as any other team.
 
 ## Authorization Model
 
@@ -251,6 +270,13 @@ filters:
   '^((bff|cypress|frontend|services)/)?(package\.json|go\.(mod|sum))$':
     approvers:
       - dependency-approvers
+      - platform-approvers
+
+  # Build & tooling infra: changes do not require package team approval.
+  # See docs/adding-owners-and-reviewers.md#platform-approvers
+  '^((bff|cypress|frontend|services)/)?(Dockerfile[^/]*|Makefile|\.eslintrc\.js|tsconfig\.json|jest\.config\.(ts|js)|\.gitignore)$':
+    approvers:
+      - platform-approvers
 
 options:
   no_parent_owners: true

@@ -19,6 +19,13 @@ filters:
   '^((bff|cypress|frontend|services)/)?(package\.json|go\.(mod|sum))$':
     approvers:
       - dependency-approvers
+      - platform-approvers
+
+  # Build & tooling infra: changes do not require package team approval.
+  # See docs/adding-owners-and-reviewers.md#platform-approvers
+  '^((bff|cypress|frontend|services)/)?(Dockerfile[^/]*|Makefile|\.eslintrc\.js|tsconfig\.json|jest\.config\.(ts|js)|\.gitignore)$':
+    approvers:
+      - platform-approvers
 
 options:
   no_parent_owners: true
