@@ -632,6 +632,30 @@ func TestGetManagedRun(t *testing.T) {
 		}
 	})
 
+	t.Run("incomplete managed-pipeline discovery is distinct from a missing run", func(t *testing.T) {
+		mock := &mockPipelinesService{
+			getPipelineRunWithSpecFn: func(ctx context.Context, namespace, runID string) (*pipelines.PipelineRun, error) {
+				return &pipelines.PipelineRun{
+					RunID:                    "r1",
+					PipelineVersionReference: &pipelines.PipelineVersionReference{PipelineID: "rag-pid"},
+				}, nil
+			},
+			discoverNamedPipelinesFn: func(ctx context.Context, namespace, defaultVersion string, definitions map[string]string) (map[string]*pipelines.DiscoveredPipeline, error) {
+				return map[string]*pipelines.DiscoveredPipeline{}, nil
+			},
+		}
+		repo := NewPipelinesRepository(
+			slog.Default(),
+			mock,
+			PipelinesRepositoryConfig{AutoRAGPipelineName: "rag"},
+		)
+
+		_, err := repo.GetManagedRun(context.Background(), "ns", "r1")
+		if !errors.Is(err, ErrPipelineRunDiscoveryIncomplete) {
+			t.Errorf("expected ErrPipelineRunDiscoveryIncomplete, got %v", err)
+		}
+	})
+
 	t.Run("core not found mapped to local error", func(t *testing.T) {
 		mock := &mockPipelinesService{
 			getPipelineRunWithSpecFn: func(ctx context.Context, namespace, runID string) (*pipelines.PipelineRun, error) {

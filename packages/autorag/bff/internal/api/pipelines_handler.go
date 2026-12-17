@@ -304,6 +304,10 @@ func (h *PipelinesHandler) RetryPipelineRunHandler(w http.ResponseWriter, r *htt
 
 // mapPipelineError maps domain errors to HTTP responses.
 func (h *PipelinesHandler) mapPipelineError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, repositories.ErrPipelineRunDiscoveryIncomplete) {
+		notFoundResponseWithMessage(h.logger, w, r, err.Error())
+		return
+	}
 	if errors.Is(err, repositories.ErrPipelineRunNotFound) {
 		notFoundResponse(h.logger, w, r)
 		return

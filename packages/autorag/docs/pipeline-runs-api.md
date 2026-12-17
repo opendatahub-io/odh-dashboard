@@ -358,6 +358,19 @@ Returned when the specified run ID does not exist:
 }
 ```
 
+#### 404 Not Found - Managed Pipeline Discovery Incomplete
+
+Returned when the core service returned a run but the configured managed pipelines could not be discovered, so the BFF cannot verify that the run belongs to AutoRAG. The caller should retry after managed-pipeline discovery is healthy:
+
+```json
+{
+  "error": {
+    "code": "404",
+    "message": "pipeline run ownership could not be verified because managed pipeline discovery is incomplete"
+  }
+}
+```
+
 ## Create Pipeline Run
 
 ### Endpoint

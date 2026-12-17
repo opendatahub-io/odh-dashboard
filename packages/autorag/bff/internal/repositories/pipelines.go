@@ -22,11 +22,16 @@ import (
 // packages/autorag/frontend/src/app/utilities/pipelineServerEmptyState.ts — update both if changing.
 const ManagedPipelinesNotFoundMessage = "required managed pipelines not found in namespace - enable AutoML and AutoRAG pipelines on the pipeline server"
 
+// PipelineRunDiscoveryIncompleteMessage distinguishes an existing core run whose managed
+// pipeline ownership cannot currently be verified from a run absent in the core service.
+const PipelineRunDiscoveryIncompleteMessage = "pipeline run ownership could not be verified because managed pipeline discovery is incomplete"
+
 var (
-	ErrPipelineRunNotFound         = errors.New("pipeline run not found")
-	ErrValidation                  = errors.New("validation error")
-	ErrManagedPipelinesNotFound    = errors.New(ManagedPipelinesNotFoundMessage)
-	ErrIndexingPipelineUnavailable = errors.New("indexing pipeline input schema unavailable")
+	ErrPipelineRunNotFound            = errors.New("pipeline run not found")
+	ErrPipelineRunDiscoveryIncomplete = errors.New(PipelineRunDiscoveryIncompleteMessage)
+	ErrValidation                     = errors.New("validation error")
+	ErrManagedPipelinesNotFound       = errors.New(ManagedPipelinesNotFoundMessage)
+	ErrIndexingPipelineUnavailable    = errors.New("indexing pipeline input schema unavailable")
 )
 
 type ValidationError struct {
@@ -215,6 +220,9 @@ func (r *PipelinesRepository) GetManagedRun(ctx context.Context, namespace, runI
 	}
 
 	if !r.isManaged(*coreRun, discovered) {
+		if r.managedPipelineDiscoveryIncomplete(discovered) {
+			return nil, ErrPipelineRunDiscoveryIncomplete
+		}
 		return nil, ErrPipelineRunNotFound
 	}
 
@@ -441,6 +449,24 @@ func (r *PipelinesRepository) isManaged(run pipelines.PipelineRun, discovered ma
 	}
 	for _, dp := range discovered {
 		if run.PipelineVersionReference.PipelineID == dp.PipelineID {
+			return true
+		}
+	}
+	return false
+}
+
+// managedPipelineDiscoveryIncomplete reports whether a configured managed pipeline could not
+// be resolved. A run whose pipeline is not managed is still returned as not found when discovery
+// completed, preserving the ownership boundary; only incomplete discovery gets a distinct error.
+func (r *PipelinesRepository) managedPipelineDiscoveryIncomplete(
+	discovered map[string]*pipelines.DiscoveredPipeline,
+) bool {
+	definitions := map[string]string{
+		constants.PipelineTypeAutoRAG:  r.config.AutoRAGPipelineName,
+		constants.PipelineTypeIndexing: r.config.IndexingPipelineName,
+	}
+	for pipelineType, name := range definitions {
+		if name != "" && discovered[pipelineType] == nil {
 			return true
 		}
 	}
