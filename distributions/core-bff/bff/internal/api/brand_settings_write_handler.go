@@ -12,6 +12,7 @@ import (
 
 	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/httpcontract"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
@@ -149,7 +150,7 @@ func (app *App) brandForWrite(w http.ResponseWriter, r *http.Request) (*corev1.C
 		app.brandStoreErrorResponse(w, r, err, "read")
 		return nil, false
 	}
-	ifMatch, ifNoneMatch := r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
+	ifMatch, ifNoneMatch := r.Header.Get(constants.HeaderIfMatch), r.Header.Get(constants.HeaderIfNoneMatch)
 	switch {
 	case (ifMatch == "") == (ifNoneMatch == ""), ifNoneMatch != "" && ifNoneMatch != "*":
 		app.brandRefused(w, r, refuseBrand(http.StatusConflict, brandMsgNoIfMatch))
