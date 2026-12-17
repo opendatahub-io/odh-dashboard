@@ -12,12 +12,47 @@ import (
 	"github.com/opendatahub-io/mlflow/bff/internal/models"
 )
 
+// MaxPromptPages bounds the number of pages fetched per namespace.
+const MaxPromptPages = 10
+
+const promptPageSize = 1000
+
 // PromptsRepository handles MLflow prompt-related operations and data transformations.
 type PromptsRepository struct{}
 
 // NewPromptsRepository creates a new prompts repository.
 func NewPromptsRepository() *PromptsRepository {
 	return &PromptsRepository{}
+}
+
+// ListAllPrompts retrieves all prompts using the client from the request context.
+// The boolean reports whether the page cap truncated the results.
+func (r *PromptsRepository) ListAllPrompts(ctx context.Context, nameFilter string) (*models.PromptsResponse, bool, error) {
+	client, err := helper.GetContextMLflowClient(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	return r.ListAllPromptsWithClient(ctx, client, nameFilter)
+}
+
+// ListAllPromptsWithClient follows pagination for one namespace, bounded by
+// MaxPromptPages. The boolean reports whether the page cap truncated the results.
+// An error on any page discards the namespace's partial results.
+func (r *PromptsRepository) ListAllPromptsWithClient(ctx context.Context, client mlflow.ClientInterface, nameFilter string) (*models.PromptsResponse, bool, error) {
+	result := &models.PromptsResponse{Prompts: []models.Prompt{}}
+	pageToken := ""
+	for range MaxPromptPages {
+		promptList, err := listPromptsPage(ctx, client, pageToken, strconv.Itoa(promptPageSize), nameFilter)
+		if err != nil {
+			return nil, false, err
+		}
+		result.Prompts = append(result.Prompts, toPrompts(promptList.Prompts)...)
+		if promptList.NextPageToken == "" || promptList.NextPageToken == pageToken {
+			return result, false, nil
+		}
+		pageToken = promptList.NextPageToken
+	}
+	return result, true, nil
 }
 
 // ListPrompts retrieves available prompts using the client from the request context.
@@ -32,6 +67,14 @@ func (r *PromptsRepository) ListPrompts(ctx context.Context, pageToken string, m
 // ListPromptsWithClient retrieves prompts using an explicit client, allowing
 // the caller to target a specific namespace (e.g., global namespaces).
 func (r *PromptsRepository) ListPromptsWithClient(ctx context.Context, client mlflow.ClientInterface, pageToken string, maxResults string, nameFilter string) (*models.PromptsResponse, error) {
+	promptList, err := listPromptsPage(ctx, client, pageToken, maxResults, nameFilter)
+	if err != nil {
+		return nil, err
+	}
+	return &models.PromptsResponse{Prompts: toPrompts(promptList.Prompts)}, nil
+}
+
+func listPromptsPage(ctx context.Context, client mlflow.ClientInterface, pageToken string, maxResults string, nameFilter string) (*promptregistry.PromptList, error) {
 	var opts []promptregistry.ListPromptsOption
 	if pageToken != "" {
 		opts = append(opts, promptregistry.WithPageToken(pageToken))
@@ -52,9 +95,12 @@ func (r *PromptsRepository) ListPromptsWithClient(ctx context.Context, client ml
 	if err != nil {
 		return nil, fmt.Errorf("listing prompts: %w", err)
 	}
+	return promptList, nil
+}
 
-	prompts := make([]models.Prompt, len(promptList.Prompts))
-	for i, p := range promptList.Prompts {
+func toPrompts(sdkPrompts []promptregistry.Prompt) []models.Prompt {
+	prompts := make([]models.Prompt, len(sdkPrompts))
+	for i, p := range sdkPrompts {
 		prompts[i] = models.Prompt{
 			Name:              p.Name,
 			Description:       p.Description,
@@ -64,10 +110,7 @@ func (r *PromptsRepository) ListPromptsWithClient(ctx context.Context, client ml
 			CreationTimestamp: p.CreationTimestamp,
 		}
 	}
-
-	return &models.PromptsResponse{
-		Prompts: prompts,
-	}, nil
+	return prompts
 }
 
 // toPromptModelConfig converts an SDK PromptModelConfig to a BFF model.
