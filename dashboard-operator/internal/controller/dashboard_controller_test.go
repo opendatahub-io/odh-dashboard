@@ -1540,8 +1540,6 @@ func TestReconcile_XKSStatusContract(t *testing.T) {
 		"successful removal must acknowledge the removed generation")
 	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), client.ObjectKeyFromObject(deployment), &appsv1.Deployment{})))
 	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), client.ObjectKeyFromObject(route), &gatewayv1.HTTPRoute{})))
-	// XKS has no branding: no Managed or Removed pass creates the brand ConfigMap.
-	assert.True(t, k8serrors.IsNotFound(cli.Get(context.Background(), types.NamespacedName{Name: ctrlpkg.BrandConfigMapName, Namespace: applicationsNamespace}, &corev1.ConfigMap{})))
 }
 
 func TestReconcile_ODHLegacyRedirectFailureDoesNotBlockCore(t *testing.T) {

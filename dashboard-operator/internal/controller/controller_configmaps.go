@@ -203,9 +203,6 @@ func addConfigMapWatches(mgr ctrl.Manager, controllerBuilder *builder.Builder, r
 		&corev1.ConfigMap{},
 		handler.TypedEnqueueRequestForOwner[*corev1.ConfigMap](mgr.GetScheme(), mgr.GetRESTMapper(), &v1alpha1.Dashboard{}, handler.OnlyControllerOwner()),
 	))
-	if err := addBrandConfigMapWatch(mgr, controllerBuilder, r); err != nil {
-		return err
-	}
 	for _, namedConfigMapCache := range namedConfigMapCaches {
 		controllerBuilder.WatchesRawSource(source.Kind(
 			namedConfigMapCache,

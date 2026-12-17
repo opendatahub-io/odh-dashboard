@@ -34,10 +34,6 @@ type deferredCoreApplyResources struct {
 // reconcileOpenShiftCore applies only the dashboard's core manifest overlay.
 // Feature operands are composed by the ODH and RHOAI lifecycles afterwards.
 func (r *DashboardReconciler) reconcileOpenShiftCore(ctx context.Context, dashboard *v1alpha1.Dashboard, cm *conditions.Manager, manifest render.ManifestInfo) (*deferredCoreApplyResources, error) {
-	if err := r.ensureBrandConfigMap(ctx); err != nil {
-		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithError(err), conditions.WithReason("BrandConfigMapFailed"))
-		return nil, fmt.Errorf("failed to ensure the brand ConfigMap: %w", err)
-	}
 	if err := r.cleanupLegacyResources(ctx); err != nil {
 		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded), conditions.WithError(err), conditions.WithReason("LegacyCleanupFailed"))
 		return nil, fmt.Errorf("failed to clean up legacy resources: %w", err)

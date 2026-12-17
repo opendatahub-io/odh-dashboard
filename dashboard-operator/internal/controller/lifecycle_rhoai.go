@@ -60,14 +60,6 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 	r := l.reconciler
 	cm.ClearCondition(conditionModelRegistryConfigValid)
 	portalManaged := r.maasPortalManaged(dashboard)
-	// On self-managed RHOAI the portal reads the brand too, so a portal-only
-	// install keeps it.
-	if portalManaged {
-		if err := r.ensureBrandConfigMap(ctx); err != nil {
-			r.persistReconcileFailureStatus(ctx, dashboard, previousStatus, cm, "BrandConfigMapFailed", err)
-			return dashboardRemovalResult{}, fmt.Errorf("failed to ensure the brand ConfigMap for the MaaS Portal: %w", err)
-		}
-	}
 	// A managed MaaS Portal can retain observability resources after core
 	// dashboard removal. Resolve its configuration before deciding whether to
 	// preserve those resources and the existing Perses federation entry.

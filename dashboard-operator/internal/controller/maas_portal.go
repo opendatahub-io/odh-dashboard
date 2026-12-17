@@ -61,6 +61,12 @@ const (
 	maasPortalPartOf              = maasPortalDeploymentName
 	maasPortalGatewayName         = "data-science-gateway"
 	maasPortalBasePath            = "/maas-portal/"
+	// maasPortalBrandRBACName names the portal Role and RoleBinding that grant
+	// get on the brand ConfigMap (manifests/distributions/maas-portal).
+	maasPortalBrandRBACName = "maas-portal-dashboard-brand"
+	// brandConfigMapName is the brand ConfigMap in the applications namespace.
+	// The operator never creates or changes it.
+	brandConfigMapName = "dashboard-brand-default"
 )
 
 var ErrMaaSPortalUnsupportedPlatform = errors.New("MaaS Portal is supported only on RHOAI")
