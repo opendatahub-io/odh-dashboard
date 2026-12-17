@@ -45,6 +45,7 @@ describe('deleteAutoragPipelineRun', () => {
           return Promise.resolve(callback?.());
         },
         wrap: (value: unknown) => Promise.resolve(value),
+        wait: () => Promise.resolve(),
       },
       Cypress: {
         log,
@@ -69,6 +70,9 @@ describe('deleteAutoragPipelineRun', () => {
 
     await expect(asPromise(deleteAutoragPipelineRun('project', 'run-id'))).resolves.toBe(true);
     expect(fetch).toHaveBeenCalledTimes(1);
+    const [, options] = fetch.mock.calls[0] as [string, RequestInit];
+    // Jest uses jsdom here, so assert the exact Fetch option instead of constructing Request.
+    expect(options.credentials).toBe('same-origin');
   });
 
   it('does not treat missing pipeline prerequisites as a deleted run', async () => {
@@ -85,6 +89,22 @@ describe('deleteAutoragPipelineRun', () => {
     await expect(asPromise(deleteAutoragPipelineRun('project', 'run-id'))).resolves.toBe(false);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalled();
+  });
+
+  it('terminates an active run before retrying a rejected deletion', async () => {
+    fetch
+      .mockResolvedValueOnce(response(400, { error: { message: 'run is still active' } }))
+      .mockResolvedValueOnce(response(200, {}))
+      .mockResolvedValueOnce(response(200, { data: { state: 'CANCELED' } }))
+      .mockResolvedValueOnce(response(204, {}));
+
+    await expect(asPromise(deleteAutoragPipelineRun('project', 'run-id'))).resolves.toBe(true);
+    expect(fetch.mock.calls.map(([, options]) => (options as RequestInit).method)).toEqual([
+      'DELETE',
+      'POST',
+      'GET',
+      'DELETE',
+    ]);
   });
 
   it('converts a cleanup transport failure into an incomplete result', async () => {
