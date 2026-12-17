@@ -28,6 +28,9 @@ func newBrandApp(t *testing.T, ui branding.UI, src brandSource, cm *corev1.Confi
 	t.Helper()
 	app := newTestApp(overrides...)
 	app.brand = newBrandLoader(ui, src, quietLogger())
+	if writes, ok := src.(brandWriter); ok {
+		app.brandWrites = writes
+	}
 	if cm != nil {
 		app.brand.apply(cm)
 	}

@@ -29,28 +29,10 @@ func (app *App) GetBrandSettingsHandler(w http.ResponseWriter, r *http.Request, 
 	defer cancel()
 	cm, err := app.brand.source.Get(ctx)
 	if err != nil {
-		app.brandStoreErrorResponse(w, r, err)
+		app.brandStoreErrorResponse(w, r, err, "read")
 		return
 	}
-	out := models.BrandSettings{Files: map[string]models.BrandSettingsFile{}}
-	if cm != nil {
-		out.ProductName = cm.Data[branding.KeyProductName]
-		out.PortalName = cm.Data[branding.KeyPortalName]
-		out.AboutText = cm.Data[branding.KeyAboutText]
-		out.ResourceVersion = cm.ResourceVersion
-		out.ChangedAt = cm.Annotations[repositories.BrandChangedAtAnnotation]
-		for _, slot := range branding.Slots() {
-			key, data, ok := storedSlotFile(cm, slot)
-			if !ok {
-				continue
-			}
-			contentType, _ := branding.ContentTypeFor(key)
-			sum := sha256.Sum256(data)
-			out.Files[slot.FormName] = models.BrandSettingsFile{
-				Key: key, ContentType: contentType, Size: len(data), SHA256: hex.EncodeToString(sum[:]),
-			}
-		}
-	}
+	out := brandSettingsFrom(cm)
 	app.brand.readUnlessCurrent(ctx, out.ResourceVersion)
 	out.Status = app.brand.current().statusFor(out.ResourceVersion)
 	if err := app.WriteJSON(w, http.StatusOK, out, nil); err != nil {
@@ -74,7 +56,7 @@ func (app *App) GetBrandSettingsFileHandler(w http.ResponseWriter, r *http.Reque
 	defer cancel()
 	cm, err := app.brand.source.Get(ctx)
 	if err != nil {
-		app.brandStoreErrorResponse(w, r, err)
+		app.brandStoreErrorResponse(w, r, err, "read")
 		return
 	}
 	if cm == nil {
@@ -109,20 +91,47 @@ func (app *App) brandReadContext(r *http.Request) (context.Context, context.Canc
 	return context.WithTimeout(r.Context(), app.brand.readTimeout)
 }
 
-// brandStoreErrorResponse answers a failed read of the brand ConfigMap with core-bff's service account.
+// brandStoreErrorResponse answers a failed call on the brand ConfigMap with core-bff's service
+// account; verb names the call in the log ("read", or "create" for a save to a missing ConfigMap).
 // Forbidden or Unauthorized there is about core-bff's own access, an install problem, not about the
 // caller, whose admin check has already passed with their own token: it answers 500 with the cause in
 // the log, so it reads neither as "you are not an admin" nor as an expired session. Any other failure
 // answers as on every other route (serverErrorResponse).
-func (app *App) brandStoreErrorResponse(w http.ResponseWriter, r *http.Request, err error) {
+func (app *App) brandStoreErrorResponse(w http.ResponseWriter, r *http.Request, err error, verb string) {
 	if !k8serrors.IsForbidden(err) && !k8serrors.IsUnauthorized(err) {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
-	httpcontract.Log(app.logger, r).Error("service account may not read the brand ConfigMap",
+	httpcontract.Log(app.logger, r).Error("service account may not "+verb+" the brand ConfigMap",
 		"code", httpcontract.Local(http.StatusInternalServerError).Error.Code,
 		"cause", httpcontract.SafeErrorCode(err), "method", r.Method)
 	httpcontract.WriteLocal(w, r, http.StatusInternalServerError)
+}
+
+// brandSettingsFrom is the settings body for the stored ConfigMap cm (nil when missing), without
+// the status: the values as stored and each slot's file metadata.
+func brandSettingsFrom(cm *corev1.ConfigMap) models.BrandSettings {
+	out := models.BrandSettings{Files: map[string]models.BrandSettingsFile{}}
+	if cm == nil {
+		return out
+	}
+	out.ProductName = cm.Data[branding.KeyProductName]
+	out.PortalName = cm.Data[branding.KeyPortalName]
+	out.AboutText = cm.Data[branding.KeyAboutText]
+	out.ResourceVersion = cm.ResourceVersion
+	out.ChangedAt = cm.Annotations[repositories.BrandChangedAtAnnotation]
+	for _, slot := range branding.Slots() {
+		key, data, ok := storedSlotFile(cm, slot)
+		if !ok {
+			continue
+		}
+		contentType, _ := branding.ContentTypeFor(key)
+		sum := sha256.Sum256(data)
+		out.Files[slot.FormName] = models.BrandSettingsFile{
+			Key: key, ContentType: contentType, Size: len(data), SHA256: hex.EncodeToString(sum[:]),
+		}
+	}
+	return out
 }
 
 // storedSlotFile finds the stored file of slot in the order the brand rules look for it: the slot's
