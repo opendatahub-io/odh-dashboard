@@ -6,7 +6,10 @@ import {
   createRoleIfMissing,
   createRoleBindingIfMissing,
   createTokenSecrets,
+  assembleTokenSecrets,
+  assertUniqueTokenSecretNames,
   getTokenNames,
+  getTokensWhenNoneAreSet,
   type TokenAuthEntry,
 } from '../auth';
 
@@ -393,9 +396,155 @@ describe('setUpTokenAuth', () => {
   });
 });
 
+describe('assembleTokenSecrets', () => {
+  it('should assemble a secret per token for the model service account, in order', () => {
+    const tokens: TokenAuthEntry[] = [
+      { displayName: 'token-a', uuid: 'uuid-a' },
+      { displayName: 'token-b', k8sName: 'saved-secret', uuid: 'uuid-b' },
+    ];
+
+    expect(assembleTokenSecrets(tokens, 'test-model', 'test-ns')).toStrictEqual([
+      { metadata: { name: 'token-a-test-model-sa', namespace: 'test-ns' } },
+      { metadata: { name: 'saved-secret', namespace: 'test-ns' } },
+    ]);
+  });
+
+  it('should return no secrets when there are no tokens', () => {
+    expect(assembleTokenSecrets([], 'test-model', 'test-ns')).toStrictEqual([]);
+  });
+
+  describe('with saved secrets', () => {
+    const savedSecret = {
+      apiVersion: 'v1',
+      kind: 'Secret',
+      metadata: {
+        name: 'saved-secret',
+        namespace: 'test-ns',
+        uid: 'uid-saved',
+        resourceVersion: '1',
+      },
+    };
+
+    it('should return a saved secret as it is saved and assemble the others', () => {
+      const tokens: TokenAuthEntry[] = [
+        { displayName: 'token-a', uuid: 'uuid-a' },
+        { displayName: 'token-b', k8sName: 'saved-secret', uuid: 'uuid-b' },
+      ];
+
+      const secrets = assembleTokenSecrets(tokens, 'test-model', 'test-ns', [savedSecret]);
+
+      expect(secrets).toStrictEqual([
+        { metadata: { name: 'token-a-test-model-sa', namespace: 'test-ns' } },
+        savedSecret,
+      ]);
+      expect(secrets[1]).toBe(savedSecret);
+    });
+
+    it('should assemble a new token that is named like a saved secret', () => {
+      const tokens: TokenAuthEntry[] = [{ displayName: 'saved-secret', uuid: 'uuid-a' }];
+      const likeNamed = {
+        ...savedSecret,
+        metadata: { ...savedSecret.metadata, name: 'saved-secret-test-model-sa' },
+      };
+
+      expect(assembleTokenSecrets(tokens, 'test-model', 'test-ns', [likeNamed])).toStrictEqual([
+        { metadata: { name: 'saved-secret-test-model-sa', namespace: 'test-ns' } },
+      ]);
+    });
+
+    it('should assemble a token whose saved secret is not in the list', () => {
+      const tokens: TokenAuthEntry[] = [
+        { displayName: 'token-b', k8sName: 'other-secret', uuid: 'uuid-b' },
+      ];
+
+      expect(assembleTokenSecrets(tokens, 'test-model', 'test-ns', [savedSecret])).toStrictEqual([
+        { metadata: { name: 'other-secret', namespace: 'test-ns' } },
+      ]);
+    });
+  });
+});
+
+describe('getTokensWhenNoneAreSet', () => {
+  const savedSecret = (name: string, displayName?: string, uid?: string) => ({
+    apiVersion: 'v1',
+    kind: 'Secret',
+    metadata: {
+      name,
+      namespace: 'test-ns',
+      uid,
+      resourceVersion: '1',
+      ...(displayName && { annotations: { 'openshift.io/display-name': displayName } }),
+    },
+  });
+
+  it('should return a default token when there are no saved secrets', () => {
+    const defaultToken = { uuid: 'default-name', displayName: 'default-name', error: '' };
+
+    expect(getTokensWhenNoneAreSet()).toStrictEqual([defaultToken]);
+    expect(getTokensWhenNoneAreSet([])).toStrictEqual([defaultToken]);
+  });
+
+  it('should return the tokens of the saved secrets, tied to them by their resource name', () => {
+    expect(
+      getTokensWhenNoneAreSet([
+        savedSecret('secret-a', 'Token A', 'uid-a'),
+        savedSecret('secret-b'),
+      ]),
+    ).toStrictEqual([
+      { uuid: 'uid-a', k8sName: 'secret-a', displayName: 'Token A', error: '' },
+      // Without a uid or a display name, the resource name stands in for both
+      { uuid: 'secret-b', k8sName: 'secret-b', displayName: 'secret-b', error: '' },
+    ]);
+  });
+});
+
+describe('assertUniqueTokenSecretNames', () => {
+  it('should accept tokens that are saved in different secrets', () => {
+    const tokens: TokenAuthEntry[] = [
+      { displayName: 'token-a', uuid: 'uuid-a' },
+      { displayName: 'token-b', k8sName: 'saved-secret', uuid: 'uuid-b' },
+    ];
+
+    expect(() => assertUniqueTokenSecretNames(tokens, 'test-model', 'test-ns')).not.toThrow();
+    expect(() => assertUniqueTokenSecretNames([], 'test-model', 'test-ns')).not.toThrow();
+  });
+
+  it('should reject a new token that would be saved in the secret of a kept one', () => {
+    const tokens: TokenAuthEntry[] = [
+      { displayName: 'Kept', k8sName: 'kept-test-model-sa', uuid: 'uuid-kept' },
+      { displayName: 'kept', uuid: 'uuid-new' },
+    ];
+
+    expect(() => assertUniqueTokenSecretNames(tokens, 'test-model', 'test-ns')).toThrow(
+      'Token secret names must be unique: more than one would be saved as "kept-test-model-sa".',
+    );
+  });
+});
+
 describe('createTokenSecrets', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('should create, not replace, a new token that is named like an existing secret', async () => {
+    // e.g. a saved token removed and a new one added with its name: it doesn't take over the
+    // existing secret, and the cluster refuses to create it
+    const tokens: TokenAuthEntry[] = [{ displayName: 'default-name', uuid: 'uuid-new' }];
+    const existingSecrets = [{ metadata: { name: 'default-name-test-model-sa' } }] as never[];
+    const alreadyExists = new Error('secrets "default-name-test-model-sa" already exists');
+    secretsMock.createSecret.mockRejectedValueOnce(alreadyExists);
+
+    await expect(
+      createTokenSecrets(tokens, 'test-model', 'test-ns', mockOwner, existingSecrets),
+    ).rejects.toBe(alreadyExists);
+
+    expect(secretsMock.createSecret).toHaveBeenCalledTimes(1);
+    expect(secretsMock.createSecret).toHaveBeenCalledWith(
+      { metadata: { name: 'default-name-test-model-sa', namespace: 'test-ns' } },
+      undefined,
+    );
+    expect(secretsMock.replaceSecret).not.toHaveBeenCalled();
+    expect(secretsMock.deleteSecret).not.toHaveBeenCalled();
   });
 
   it('should not delete obsolete secrets when a token write fails', async () => {
@@ -410,6 +559,24 @@ describe('createTokenSecrets', () => {
       createTokenSecrets(tokens, 'test-model', 'test-ns', mockOwner, existingSecrets),
     ).rejects.toBe(failure);
 
+    expect(secretsMock.deleteSecret).not.toHaveBeenCalled();
+  });
+
+  it('should reject, before writing anything, tokens that would be saved in the same secret', async () => {
+    const tokens: TokenAuthEntry[] = [
+      { displayName: 'Kept', k8sName: 'kept-test-model-sa', uuid: 'uuid-kept' },
+      { displayName: 'kept', uuid: 'uuid-new' },
+    ];
+    const existingSecrets = [{ metadata: { name: 'kept-test-model-sa' } }] as never[];
+
+    await expect(
+      createTokenSecrets(tokens, 'test-model', 'test-ns', mockOwner, existingSecrets),
+    ).rejects.toThrow(
+      'Token secret names must be unique: more than one would be saved as "kept-test-model-sa".',
+    );
+
+    expect(secretsMock.createSecret).not.toHaveBeenCalled();
+    expect(secretsMock.replaceSecret).not.toHaveBeenCalled();
     expect(secretsMock.deleteSecret).not.toHaveBeenCalled();
   });
 });

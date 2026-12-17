@@ -10,6 +10,7 @@ import { isModelServingDeploymentFormDataExtension } from '../../../extension-po
 import { isModelServingAuthExtension } from '../../../extension-points';
 import { useResolvedDeploymentExtension } from '../../concepts/extensionUtils';
 import { useDeploymentAuthTokens } from '../../concepts/auth';
+import { isExistingResource } from '../../concepts/utils';
 import type { HuggingFaceApiKeyFieldData } from '../../shared/wizard-fields';
 
 const collectExtractionErrors = (
@@ -78,9 +79,9 @@ export const useExtractFormDataFromDeployment = (
   );
   const platformAuthCheck = authExtension?.properties.usePlatformAuthEnabled;
 
-  // Fetch deployment authentication tokens/secrets
+  // Fetch the deployment's saved authentication tokens/secrets
   const {
-    data: deploymentSecrets,
+    data: savedAuthTokenSecrets,
     loaded: deploymentSecretsLoaded,
     error: deploymentSecretsError,
   } = useDeploymentAuthTokens(deployment);
@@ -172,7 +173,7 @@ export const useExtractFormDataFromDeployment = (
       };
     }
 
-    const isExistingResource = !!deployment.model.metadata.resourceVersion;
+    const isEditing = isExistingResource(deployment.model);
 
     try {
       const hardwareProfileResult =
@@ -188,7 +189,7 @@ export const useExtractFormDataFromDeployment = (
         // Setup K8s name and description fields with deployment model data
         k8sNameDesc: setupDefaults({
           initialData: deployment.model,
-          editableK8sName: !isExistingResource,
+          editableK8sName: !isEditing,
         }),
 
         hardwareProfile: hardwareProfileResult?.data ?? undefined,
@@ -210,13 +211,19 @@ export const useExtractFormDataFromDeployment = (
 
         // Extract token authentication configuration
         tokenAuthentication: getTokenAuthenticationFromDeployment(
-          deployment,
-          deploymentSecrets,
+          {
+            ...deployment,
+            // A deployment assembled from the wizard form holds the form's token secrets, saved or
+            // not. Otherwise, or when the form had none, they are the saved ones.
+            authTokenSecrets: deployment.authTokenSecrets?.length
+              ? deployment.authTokenSecrets
+              : savedAuthTokenSecrets,
+          },
           platformAuthCheck,
         ),
 
         // Include existing authentication tokens
-        existingAuthTokens: deploymentSecrets,
+        existingAuthTokens: savedAuthTokenSecrets,
 
         // Extract deployment strategy configuration
         deploymentStrategy:
@@ -247,7 +254,7 @@ export const useExtractFormDataFromDeployment = (
             dashboardNamespace,
           ) ?? undefined,
         // Set to true if resource already exists
-        isEditing: isExistingResource,
+        isEditing,
         // Include extracted data from dynamic wizard fields (spread as top-level properties)
         ...extractedFieldData,
       };
@@ -264,7 +271,7 @@ export const useExtractFormDataFromDeployment = (
   }, [
     deployment,
     formDataExtension,
-    deploymentSecrets,
+    savedAuthTokenSecrets,
     dashboardNamespace,
     loaded,
     loadingError,

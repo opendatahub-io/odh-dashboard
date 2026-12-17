@@ -8,7 +8,7 @@ import type {
   RoleBindingKind,
   ServiceAccountKind,
 } from '@odh-dashboard/k8s-core';
-import { KnownLabels } from '@odh-dashboard/k8s-core';
+import { KnownLabels, getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import {
   assembleSecretSA,
   createSecret,
@@ -43,6 +43,9 @@ export type TokenAuthEntry = {
   uuid: string;
   error?: string;
 };
+
+/** The name of the token a deployment gets when token authentication is on and none was chosen */
+export const DEFAULT_TOKEN_NAME = 'default-name';
 
 const getModelServingRuntimeName = (namespace: string): string => `model-server-${namespace}`;
 const getModelServiceAccountName = (name: string): string => `${name}-sa`;
@@ -151,6 +154,68 @@ export const createRoleBindingIfMissing = async (
     return Promise.reject(e);
   });
 
+/**
+ * The secrets that hold a deployment's tokens, one per entry and in the same order. An entry with
+ * a `k8sName` is a saved secret and keeps that name; the others are named after their display
+ * name.
+ *
+ * @param savedSecrets when set, a saved secret is returned as it is saved instead of assembled,
+ * which tells it apart (`isExistingResource`) from the secrets that are still to be created
+ */
+export const assembleTokenSecrets = (
+  tokenAuthData: TokenAuthEntry[],
+  deploymentName: string,
+  namespace: string,
+  savedSecrets?: SecretKind[],
+): SecretKind[] => {
+  const { serviceAccountName } = getTokenNames(deploymentName, namespace);
+  return tokenAuthData.map(
+    (token) =>
+      (token.k8sName && savedSecrets?.find((secret) => secret.metadata.name === token.k8sName)) ||
+      assembleSecretSA(token.displayName, serviceAccountName, namespace, token.k8sName),
+  );
+};
+
+/** The token of a saved secret: its `k8sName` ties it to that secret, so a deploy keeps it */
+export const getTokenFromSavedSecret = (secret: SecretKind): TokenAuthEntry => ({
+  uuid: secret.metadata.uid ?? secret.metadata.name,
+  k8sName: secret.metadata.name,
+  displayName: getDisplayNameFromK8sResource(secret),
+  error: '',
+});
+
+/**
+ * The tokens of a deployment that has token authentication on but was given none (e.g. it was
+ * turned on in the YAML editor while the form had it off): its saved secrets are kept, and without
+ * any it gets a default token. It's what the wizard form starts from for such a deployment.
+ */
+export const getTokensWhenNoneAreSet = (savedSecrets: SecretKind[] = []): TokenAuthEntry[] =>
+  savedSecrets.length > 0
+    ? savedSecrets.map(getTokenFromSavedSecret)
+    : [{ uuid: DEFAULT_TOKEN_NAME, displayName: DEFAULT_TOKEN_NAME, error: '' }];
+
+/**
+ * Rejects tokens that would be saved in the same secret: e.g. `default-name` and `default name`
+ * both become `default-name` (hyphenated). A deploy calls it before it writes anything, so that
+ * it doesn't stop halfway: `createTokenSecrets` only runs after the deployment is saved.
+ */
+export const assertUniqueTokenSecretNames = (
+  tokenAuth: TokenAuthEntry[],
+  deploymentName: string,
+  namespace: string,
+): void => {
+  const secretNames = assembleTokenSecrets(tokenAuth, deploymentName, namespace).map(
+    (secret) => secret.metadata.name,
+  );
+  const sharedName = secretNames.find((name, index) => secretNames.indexOf(name) !== index);
+  if (sharedName) {
+    // todo: move to form validation
+    throw new Error(
+      `Token secret names must be unique: more than one would be saved as "${sharedName}".`,
+    );
+  }
+};
+
 export const createTokenSecrets = async (
   tokenAuth: TokenAuthEntry[] | undefined,
   deployedModelName: string,
@@ -163,19 +228,21 @@ export const createTokenSecrets = async (
     return;
   }
 
-  const { serviceAccountName } = getTokenNames(deployedModelName, namespace);
+  assertUniqueTokenSecretNames(tokenAuth, deployedModelName, namespace);
+
+  // Only a token's `k8sName` ties it to an existing secret: a new token that is named like one is
+  // still created (and refused by the cluster), it doesn't take over that secret
   const deletedSecrets =
     existingSecrets
       ?.map((secret) => secret.metadata.name)
-      .filter((token: string) => !tokenAuth.some((tokenEdit) => tokenEdit.k8sName === token)) || [];
+      .filter((name) => !tokenAuth.some((token) => token.k8sName === name)) ?? [];
 
   await Promise.all<SecretKind>(
-    tokenAuth.map((token) => {
-      const secretToken = addOwnerReference(
-        assembleSecretSA(token.displayName, serviceAccountName, namespace, token.k8sName),
-        owner,
-      );
-      return token.k8sName ? replaceSecret(secretToken, opts) : createSecret(secretToken, opts);
+    assembleTokenSecrets(tokenAuth, deployedModelName, namespace).map((secret, index) => {
+      const secretToken = addOwnerReference(secret, owner);
+      return tokenAuth[index].k8sName
+        ? replaceSecret(secretToken, opts)
+        : createSecret(secretToken, opts);
     }),
   );
 
