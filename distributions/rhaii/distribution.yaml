@@ -16,4 +16,5 @@ packages:
         llmd-serving: true
 
 featureFlags:
+  # The standard LLM-d wizard extensions require this flag to be explicitly false.
   vllm-on-maas: false

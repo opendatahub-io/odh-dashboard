@@ -13,7 +13,7 @@ Run the RHAII dashboard against a local [Kind](https://kind.sigs.k8s.io/) cluste
 | `curl` | — | Used by setup scripts |
 | `go` | — | Builds `cloud-provider-kind` |
 
-The image builder uses Node.js and pnpm to install dependencies and build the dashboard frontend.
+Running the [runtime audit](../docs/runtime-audit.md) locally requires Node.js and pnpm on the host.
 
 ## Podman users
 
@@ -79,7 +79,7 @@ Run `make help` for the full list. The key targets:
 
 ## Testing a pre-built image
 
-By default Tilt builds the dashboard image from your working tree for live reload. To run a pre-built image instead — for example, the Konflux `odh-stable` image from main, or a `odh-pr-<number>` image from a pull request — pass `RHAII_IMAGE`:
+By default Tilt builds the dashboard image from your working tree and rebuilds it when serving frontend code changes. To run a pre-built image instead — for example, the Konflux `odh-stable` image from main, or a `odh-pr-<number>` image from a pull request — pass `RHAII_IMAGE`:
 
 ```bash
 make tilt-up RHAII_IMAGE=quay.io/opendatahub/odh-rhaii-dashboard:odh-stable
@@ -93,7 +93,6 @@ make load-image RHAII_IMAGE=quay.io/opendatahub/odh-rhaii-dashboard:odh-pr-10797
 
 Notes:
 
-- Without `RHAII_IMAGE`, everything behaves as before: local build with live reload.
 - The next `make tilt-up` needs `RHAII_IMAGE` set again — otherwise Tilt rebuilds locally and the deployment rolls back onto the locally built image.
 - Use this to verify what CI produced. Use the default local build for day-to-day development.
 

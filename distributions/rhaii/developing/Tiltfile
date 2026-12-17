@@ -29,7 +29,7 @@ repo_root = os.path.join(tilt_root, "../../..")
 # RHAII_IMAGE=<image-reference> skips the local image build and deploys that
 # image instead. Pair with `make tilt-up RHAII_IMAGE=<image-reference>`, which
 # pulls, retags, and loads the image into Kind first. Without it, Tilt builds
-# from the working tree for live reload.
+# from the working tree when watched sources change.
 if os.environ.get("RHAII_IMAGE"):
     print("RHAII_IMAGE is set: skipping local image build; deploying the pre-built image loaded by `make load-image`")
 else:

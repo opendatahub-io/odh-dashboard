@@ -10,7 +10,7 @@ From `distributions/rhaii`, with workspace dependencies installed:
 pnpm run check:runtime-boundary
 ```
 
-This command builds with Tilt fixtures disabled and fails if the build emits forbidden modules, an external runtime module, or a federation remote entry. Run `pnpm run audit:runtime` to collect forbidden-module findings without failing on the findings themselves. Build failures, remote entry assets, and incomplete statistics fail both commands.
+The CI unit-test job runs this check. The command rejects `RHAII_TILT_FIXTURES=true` and fails if the build emits forbidden modules, an external runtime module, or a federation remote entry. Run `pnpm run audit:runtime` to collect forbidden-module findings without failing on the findings themselves. Build failures, remote entry assets, and incomplete statistics fail both commands.
 
 The audit writes ignored artifacts under `dist/runtime-audit/`:
 
