@@ -48,4 +48,17 @@ describe('AutoML experiments navigation', () => {
     expect(commands.off).toHaveBeenCalledWith('window:before:load', beforeLoad);
     expect(mockElement.should).toHaveBeenCalledWith('be.visible');
   });
+
+  it('should wait for the federated AutoML header with the MF mount timeout by default', () => {
+    const commands = {
+      findByTestId: jest.fn(() => mockElement),
+    };
+    Object.assign(globalThis, { cy: commands });
+
+    automlExperimentsPage.findModuleHeaderIconContainer();
+
+    expect(commands.findByTestId).toHaveBeenCalledWith('automl-header-icon-container', {
+      timeout: 120000,
+    });
+  });
 });
