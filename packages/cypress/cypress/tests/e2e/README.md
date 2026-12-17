@@ -94,7 +94,7 @@ Before you begin, ensure you have the following installed:
 ### MaaS Portal portal-only E2E prerequisites
 
 By default the OpenShift-authenticated MaaS Portal spec
-(`maasPortal/testMaaSPortalOpenShift.cy.ts`) is read-only: the Portal must
+(`maasPortal/testMaaSPortalApiKeysLDAPUser.cy.ts`) is read-only: the Portal must
 already be enabled, and the spec changes no cluster-wide state.
 
 In both modes the spec deploys its model in a new project, so the MaaS gateway
@@ -138,10 +138,10 @@ logged in to the cluster:
 
 ```bash
 # Read-only: the Portal must already be enabled.
-pnpm run cypress:run --spec "$PWD/../packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts"
+pnpm run cypress:run --spec "$PWD/../packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalApiKeysLDAPUser.cy.ts"
 
 # Portal-only lane: switch the DSC, run the journey, restore the DSC.
-CYPRESS_ENABLE_MAAS_PORTAL_ONLY_E2E=true pnpm run cypress:run --spec "$PWD/../packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalOpenShift.cy.ts"
+CYPRESS_ENABLE_MAAS_PORTAL_ONLY_E2E=true pnpm run cypress:run --spec "$PWD/../packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalApiKeysLDAPUser.cy.ts"
 ```
 
 A normal run restores the DSC to the state it captured, so a Portal that was

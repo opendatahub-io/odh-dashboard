@@ -1,0 +1,8 @@
+# Complete deployment context for the RHOAI observability render. support.go
+# selects manifests/observability/rhoai and monitoringNamespace() is
+# redhat-ods-monitoring.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: redhat-ods-monitoring
+resources:
+  - ../../../../manifests/observability/rhoai
