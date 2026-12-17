@@ -168,7 +168,7 @@ const OverviewTab: React.FC = () => {
   );
 
   return (
-    <PageSection isFilled>
+    <>
       {toolbar}
       {view === 'groups' ? (
         <GroupsTable
@@ -183,7 +183,7 @@ const OverviewTab: React.FC = () => {
           hasNoRegisteredModels={rows.length === 0}
         />
       )}
-    </PageSection>
+    </>
   );
 };
 

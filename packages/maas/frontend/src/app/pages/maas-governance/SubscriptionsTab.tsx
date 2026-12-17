@@ -195,28 +195,26 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
   return (
     <>
       {loaded && (
-        <PageSection isFilled>
-          <SubscriptionsTable
-            subscriptions={filteredSubscriptions}
-            onClearFilters={onClearFilters}
-            toolbarContent={
-              <SubscriptionsToolbar
-                filterData={filterData}
-                onFilterUpdate={onFilterUpdate}
-                subscriptions={subscriptions}
-                returnTo={returnTo}
-                showCreateButton={!readOnly}
-                testIdPrefix={readOnly ? 'model-access' : 'subscriptions'}
-              />
-            }
-            setDeleteSubscription={setDeleteSubscription}
-            returnTo={returnTo}
-            tokenLimitsLabel={tokenLimitsLabel}
-            showStatus={!readOnly}
-            showActions={!readOnly}
-            getSubscriptionDetailUrl={getSubscriptionDetailUrl}
-          />
-        </PageSection>
+        <SubscriptionsTable
+          subscriptions={filteredSubscriptions}
+          onClearFilters={onClearFilters}
+          toolbarContent={
+            <SubscriptionsToolbar
+              filterData={filterData}
+              onFilterUpdate={onFilterUpdate}
+              subscriptions={subscriptions}
+              returnTo={returnTo}
+              showCreateButton={!readOnly}
+              testIdPrefix={readOnly ? 'model-access' : 'subscriptions'}
+            />
+          }
+          setDeleteSubscription={setDeleteSubscription}
+          returnTo={returnTo}
+          tokenLimitsLabel={tokenLimitsLabel}
+          showStatus={!readOnly}
+          showActions={!readOnly}
+          getSubscriptionDetailUrl={getSubscriptionDetailUrl}
+        />
       )}
       {!readOnly && deleteSubscription && (
         <DeleteSubscriptionModal

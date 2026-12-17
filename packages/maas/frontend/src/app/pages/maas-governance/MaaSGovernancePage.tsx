@@ -1,6 +1,14 @@
 import React from 'react';
-import { ApplicationsPage } from '@odh-dashboard/ui-core';
-import { Tab, Tabs, TabTitleText } from '@patternfly/react-core';
+import {
+  Alert,
+  Bullseye,
+  Content,
+  PageSection,
+  Spinner,
+  Tab,
+  Tabs,
+  TabTitleText,
+} from '@patternfly/react-core';
 import { useNavigate, useParams } from 'react-router-dom';
 import { URL_PREFIX } from '~/app/utilities/const';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
@@ -29,25 +37,22 @@ const MaaSGovernancePage: React.FC = () => {
     [navigate],
   );
 
-  return (
-    <ApplicationsPage
-      title="MaaS governance"
-      description="Manage subscriptions and authorization policies that control access to models through the Models-as-a-Service (MaaS) gateway."
-      loaded={overviewLoaded || !!overviewError}
-      empty={isEmpty}
-      loadError={overviewError}
-      emptyStatePage={
-        <EmptyStatePage
-          returnTo={`${URL_PREFIX}/maas-governance`}
-          testId="empty-overview-page"
-          title="Configure MaaS governance"
-          bodyText="No subscriptions or authorization policies exist. Create subscriptions to define token limits and authorization policies to control model access."
-          showSubsButton
-          showPoliciesButton
-          cubeIcon
-        />
-      }
-    >
+  const titleSection = (
+    <PageSection>
+      <Content>
+        <Content component="h1" data-testid="app-page-title">
+          MaaS governance
+        </Content>
+        <Content component="p" data-testid="app-page-description">
+          Manage subscriptions and authorization policies that control access to models through the
+          Models-as-a-Service (MaaS) gateway.
+        </Content>
+      </Content>
+    </PageSection>
+  );
+
+  const tabsSection = (
+    <PageSection>
       <Tabs
         activeKey={activeTab}
         onSelect={onSelectTab}
@@ -61,34 +66,87 @@ const MaaSGovernancePage: React.FC = () => {
           title={<TabTitleText>Overview</TabTitleText>}
           aria-label="Overview tab"
           data-testid="overview-tab"
-        >
-          {activeTab === OVERVIEW_TAB && <OverviewTab />}
-        </Tab>
+        />
         <Tab
           eventKey={SUBSCRIPTIONS_TAB}
           title={<TabTitleText>Subscriptions</TabTitleText>}
           aria-label="Subscriptions tab"
           data-testid="subscriptions-tab"
-        >
+        />
+        <Tab
+          eventKey={AUTH_POLICIES_TAB}
+          title={<TabTitleText>Authorization policies</TabTitleText>}
+          aria-label="Authorization policies tab"
+          data-testid="auth-policies-tab"
+        />
+      </Tabs>
+    </PageSection>
+  );
+
+  if (!overviewLoaded && !overviewError) {
+    return (
+      <>
+        {titleSection}
+        <PageSection isFilled>
+          <Bullseye>
+            <Spinner />
+          </Bullseye>
+        </PageSection>
+      </>
+    );
+  }
+
+  if (overviewError) {
+    return (
+      <>
+        {titleSection}
+        <PageSection isFilled>
+          <Alert variant="danger" isInline title="Error loading overview data">
+            {overviewError.message}
+          </Alert>
+        </PageSection>
+      </>
+    );
+  }
+
+  if (isEmpty) {
+    return (
+      <>
+        {titleSection}
+        <PageSection isFilled>
+          <EmptyStatePage
+            returnTo={`${URL_PREFIX}/maas-governance`}
+            testId="empty-overview-page"
+            title="Configure MaaS governance"
+            bodyText="No subscriptions or authorization policies exist. Create subscriptions to define token limits and authorization policies to control model access."
+            showSubsButton
+            showPoliciesButton
+            cubeIcon
+          />
+        </PageSection>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {titleSection}
+      {tabsSection}
+      <PageSection isFilled>
+        <div>
+          {activeTab === OVERVIEW_TAB && <OverviewTab />}
           {activeTab === SUBSCRIPTIONS_TAB && (
             <SubscriptionsTab
               returnTo={`${URL_PREFIX}/maas-governance/${SUBSCRIPTIONS_TAB}`}
               tokenLimitsLabel="Token rate limit"
             />
           )}
-        </Tab>
-        <Tab
-          eventKey={AUTH_POLICIES_TAB}
-          title={<TabTitleText>Authorization policies</TabTitleText>}
-          aria-label="Authorization policies tab"
-          data-testid="auth-policies-tab"
-        >
           {activeTab === AUTH_POLICIES_TAB && (
             <AuthPoliciesTab returnTo={`${URL_PREFIX}/maas-governance/${AUTH_POLICIES_TAB}`} />
           )}
-        </Tab>
-      </Tabs>
-    </ApplicationsPage>
+        </div>
+      </PageSection>
+    </>
   );
 };
 
