@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -221,16 +222,18 @@ var _ = Describe("AccessReviewHandler", Ordered, func() {
 			})
 
 			allowedReq := AccessReviewRequest{Group: "maas.opendatahub.io", Resource: "maassubscriptions", Verb: "update", Namespace: "maas-system", Name: "premium-team-sub"}
-			allowed, rs, err := setupApiTest[Envelope[AccessReviewResult, None]](
-				http.MethodPost,
-				"/api/v1/access-review",
-				allowedReq,
-				k8Factory,
-				&kubernetes.RequestIdentity{UserID: "bellaNonAdmin@example.com"},
-			)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(rs.StatusCode).To(Equal(http.StatusOK))
-			Expect(allowed.Data.Allowed).To(BeTrue(), "SAR should allow the granted resource name")
+			Eventually(func(g Gomega) {
+				allowed, rs, err := setupApiTest[Envelope[AccessReviewResult, None]](
+					http.MethodPost,
+					"/api/v1/access-review",
+					allowedReq,
+					k8Factory,
+					&kubernetes.RequestIdentity{UserID: "bellaNonAdmin@example.com"},
+				)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(rs.StatusCode).To(Equal(http.StatusOK))
+				g.Expect(allowed.Data.Allowed).To(BeTrue(), "SAR should allow the granted resource name")
+			}).WithTimeout(5 * time.Second).WithPolling(200 * time.Millisecond).Should(Succeed())
 
 			deniedReq := AccessReviewRequest{Group: "maas.opendatahub.io", Resource: "maassubscriptions", Verb: "update", Namespace: "maas-system", Name: "other-sub"}
 			denied, rs2, err := setupApiTest[Envelope[AccessReviewResult, None]](
@@ -418,18 +421,20 @@ var _ = Describe("AccessReviewHandler", Ordered, func() {
 			app := &App{config: cfg, logger: logger, kubernetesClientFactory: tokenFactory, repositories: repos, maasApiURL: helper.NewMaasApiURLHolder("http://example.com")}
 
 			allowedBody, _ := json.Marshal(AccessReviewRequest{Group: "maas.opendatahub.io", Resource: "maassubscriptions", Verb: "update", Namespace: "maas-system", Name: "premium-team-sub"})
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/access-review", bytes.NewReader(allowedBody))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set(config.DefaultAuthTokenHeader, "FAKE_BELLA_TOKEN")
-			ctx := context.WithValue(req.Context(), constants.RequestIdentityKey, bellaTokenIdentity)
-			req = req.WithContext(ctx)
-			rr := httptest.NewRecorder()
-			app.Routes().ServeHTTP(rr, req)
-			Expect(rr.Code).To(Equal(http.StatusOK))
-			var allowedOut Envelope[AccessReviewResult, None]
-			b, _ := io.ReadAll(rr.Body)
-			Expect(json.Unmarshal(b, &allowedOut)).To(Succeed())
-			Expect(allowedOut.Data.Allowed).To(BeTrue(), "SSAR should allow the granted resource name")
+			Eventually(func(g Gomega) {
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/access-review", bytes.NewReader(allowedBody))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set(config.DefaultAuthTokenHeader, "FAKE_BELLA_TOKEN")
+				ctx := context.WithValue(req.Context(), constants.RequestIdentityKey, bellaTokenIdentity)
+				req = req.WithContext(ctx)
+				rr := httptest.NewRecorder()
+				app.Routes().ServeHTTP(rr, req)
+				g.Expect(rr.Code).To(Equal(http.StatusOK))
+				var allowedOut Envelope[AccessReviewResult, None]
+				b, _ := io.ReadAll(rr.Body)
+				g.Expect(json.Unmarshal(b, &allowedOut)).To(Succeed())
+				g.Expect(allowedOut.Data.Allowed).To(BeTrue(), "SSAR should allow the granted resource name")
+			}).WithTimeout(5 * time.Second).WithPolling(200 * time.Millisecond).Should(Succeed())
 
 			deniedBody, _ := json.Marshal(AccessReviewRequest{Group: "maas.opendatahub.io", Resource: "maassubscriptions", Verb: "update", Namespace: "maas-system", Name: "other-sub"})
 			req2 := httptest.NewRequest(http.MethodPost, "/api/v1/access-review", bytes.NewReader(deniedBody))
