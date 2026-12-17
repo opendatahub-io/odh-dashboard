@@ -61,6 +61,7 @@ const AppRoutes = (): React.ReactElement => (
           title="Playground"
           icon={PlaygroundIcon}
           getInvalidRedirectPath={genAiChatPlaygroundRoute}
+          preserveRouteState={false}
         />
       }
     >
