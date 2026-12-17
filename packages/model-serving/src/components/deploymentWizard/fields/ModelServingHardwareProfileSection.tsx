@@ -24,7 +24,7 @@ export const ModelServingHardwareProfileSection: React.FC<
   hardwareProfileConfig,
   project,
   isEditing = false,
-  isHardwareProfileSupported = () => true,
+  isHardwareProfileSupported = () => false,
   isHardwareProfilePreferred,
 }) => {
   const podSpecOptionsState: HardwarePodSpecOptionsState<PodSpecOptions> = React.useMemo(
