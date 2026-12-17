@@ -464,118 +464,123 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
             </Stack>
           </GridItem>
           <GridItem lg={4} md={12}>
-            <Card data-testid="connection-verification-card">
-              <CardTitle>Verification status</CardTitle>
-              <CardBody>
-                <DescriptionList isCompact>
-                  <DescriptionListGroup>
-                    <DescriptionListTerm>Status</DescriptionListTerm>
-                    <DescriptionListDescription data-testid="connection-status-label">
-                      {verifying ? (
-                        <Label
-                          color="blue"
-                          variant="outline"
-                          icon={<InProgressIcon color={InfoIconColor.var} className="ai-u-spin" />}
-                        >
-                          Verifying
-                        </Label>
-                      ) : testedConnection && !isStaleVerification ? (
-                        <Label
-                          variant="outline"
-                          status={statusVariant[testedConnection.status.state]}
-                        >
-                          {testedConnection.status.state === 'ready' ? 'Verified' : 'Failed'}
-                        </Label>
-                      ) : (
-                        <Label variant="outline" color="grey">
-                          Unverified
-                        </Label>
-                      )}
-                    </DescriptionListDescription>
-                  </DescriptionListGroup>
-                  <DescriptionListGroup>
-                    <DescriptionListTerm>Last tested</DescriptionListTerm>
-                    <DescriptionListDescription data-testid="connection-last-tested">
-                      {testedConnection?.status.updated_at && !isStaleVerification ? (
-                        <RelativeTimestamp datetime={testedConnection.status.updated_at} />
-                      ) : (
-                        '-'
-                      )}
-                    </DescriptionListDescription>
-                  </DescriptionListGroup>
-                </DescriptionList>
-              </CardBody>
-              <CardBody>
-                {isVerifyAccessDisabled ? (
-                  <Tooltip
-                    content={
-                      verifyAccessLoaded
-                        ? getConnectionAccessTooltip('create')
-                        : 'Checking access...'
-                    }
-                  >
-                    {verifyButton}
-                  </Tooltip>
-                ) : (
-                  verifyButton
-                )}
-                {verificationError && (
-                  <HelperText>
-                    <HelperTextItem variant="error">{verificationError.message}</HelperTextItem>
-                  </HelperText>
-                )}
-              </CardBody>
-            </Card>
-            {dataRegistryEnabled && (
-              <Card data-testid="connection-connected-assets-card">
-                <CardTitle>
-                  <Flex
-                    justifyContent={{ default: 'justifyContentSpaceBetween' }}
-                    alignItems={{ default: 'alignItemsCenter' }}
-                  >
-                    <FlexItem>Connected assets</FlexItem>
-                    {assetsLoaded && !assetsError && (
-                      <FlexItem>
-                        <Label color="grey" data-testid="connection-connected-assets-count">
-                          {assets.length}
-                        </Label>
-                      </FlexItem>
+            <Stack hasGutter>
+              <StackItem>
+                <Card data-testid="connection-verification-card">
+                  <CardTitle>Verification status</CardTitle>
+                  <CardBody>
+                    <DescriptionList isCompact>
+                      <DescriptionListGroup>
+                        <DescriptionListTerm>Status</DescriptionListTerm>
+                        <DescriptionListDescription data-testid="connection-status-label">
+                          {verifying ? (
+                            <Label
+                              color="blue"
+                              variant="outline"
+                              icon={
+                                <InProgressIcon color={InfoIconColor.var} className="ai-u-spin" />
+                              }
+                            >
+                              Verifying
+                            </Label>
+                          ) : testedConnection && !isStaleVerification ? (
+                            <Label
+                              variant="outline"
+                              status={statusVariant[testedConnection.status.state]}
+                            >
+                              {testedConnection.status.state === 'ready' ? 'Verified' : 'Failed'}
+                            </Label>
+                          ) : (
+                            <Label variant="outline" color="grey">
+                              Unverified
+                            </Label>
+                          )}
+                        </DescriptionListDescription>
+                      </DescriptionListGroup>
+                      <DescriptionListGroup>
+                        <DescriptionListTerm>Last tested</DescriptionListTerm>
+                        <DescriptionListDescription data-testid="connection-last-tested">
+                          {testedConnection?.status.updated_at && !isStaleVerification ? (
+                            <RelativeTimestamp datetime={testedConnection.status.updated_at} />
+                          ) : (
+                            '-'
+                          )}
+                        </DescriptionListDescription>
+                      </DescriptionListGroup>
+                    </DescriptionList>
+                  </CardBody>
+                  <CardBody>
+                    {isVerifyAccessDisabled ? (
+                      <Tooltip
+                        content={
+                          verifyAccessLoaded
+                            ? getConnectionAccessTooltip('create')
+                            : 'Checking access...'
+                        }
+                      >
+                        {verifyButton}
+                      </Tooltip>
+                    ) : (
+                      verifyButton
                     )}
-                  </Flex>
-                </CardTitle>
-                <CardBody>
-                  {assetsError && (
-                    <HelperText>
-                      <HelperTextItem variant="error" role="alert">
-                        Unable to load connected assets. {assetsError.message}
-                      </HelperTextItem>
-                    </HelperText>
-                  )}
-                  {!assetsError && !assetsLoaded && (
-                    <Skeleton screenreaderText="Loading connected assets" />
-                  )}
-                  {!assetsError && assetsLoaded && assets.length === 0 && (
-                    <span>No registered assets use this connection.</span>
-                  )}
-                  {!assetsError && assetsLoaded && Boolean(assets.length) && (
-                    <List isPlain>
-                      {assets.map((asset) => (
-                        <ListItem key={asset.uuid}>
-                          <Link
-                            data-testid={`connection-connected-asset-${asset.uuid}`}
-                            to={`/ai-hub/data/browse/assets/${asset.asset_type}/${encodeURIComponent(
-                              namespace,
-                            )}/${encodeURIComponent(asset.collection)}/${encodeURIComponent(asset.name)}`}
-                          >
-                            {asset.display_name || asset.name}
-                          </Link>
-                        </ListItem>
-                      ))}
-                    </List>
-                  )}
-                </CardBody>
-              </Card>
-            )}
+                    {verificationError && (
+                      <HelperText>
+                        <HelperTextItem variant="error">{verificationError.message}</HelperTextItem>
+                      </HelperText>
+                    )}
+                  </CardBody>
+                </Card>
+              </StackItem>
+              {dataRegistryEnabled && (
+                <StackItem>
+                  <Card data-testid="connection-connected-assets-card">
+                    <CardTitle>
+                      <Flex alignItems={{ default: 'alignItemsCenter' }}>
+                        <FlexItem>Connected assets</FlexItem>
+                        {assetsLoaded && !assetsError && (
+                          <FlexItem>
+                            <Label color="grey" data-testid="connection-connected-assets-count">
+                              {assets.length}
+                            </Label>
+                          </FlexItem>
+                        )}
+                      </Flex>
+                    </CardTitle>
+                    <CardBody>
+                      {assetsError && (
+                        <HelperText>
+                          <HelperTextItem variant="error" role="alert">
+                            Unable to load connected assets. {assetsError.message}
+                          </HelperTextItem>
+                        </HelperText>
+                      )}
+                      {!assetsError && !assetsLoaded && (
+                        <Skeleton screenreaderText="Loading connected assets" />
+                      )}
+                      {!assetsError && assetsLoaded && assets.length === 0 && (
+                        <span>No registered assets use this connection.</span>
+                      )}
+                      {!assetsError && assetsLoaded && Boolean(assets.length) && (
+                        <List isPlain>
+                          {assets.map((asset) => (
+                            <ListItem key={asset.uuid}>
+                              <Link
+                                data-testid={`connection-connected-asset-${asset.uuid}`}
+                                to={`/ai-hub/data/browse/assets/${asset.asset_type}/${encodeURIComponent(
+                                  namespace,
+                                )}/${encodeURIComponent(asset.collection)}/${encodeURIComponent(asset.name)}`}
+                              >
+                                {asset.display_name || asset.name}
+                              </Link>
+                            </ListItem>
+                          ))}
+                        </List>
+                      )}
+                    </CardBody>
+                  </Card>
+                </StackItem>
+              )}
+            </Stack>
           </GridItem>
         </Grid>
       </PageSection>
