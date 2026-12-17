@@ -3,6 +3,7 @@ import { checkAccess as k8sCheckAccess } from '@odh-dashboard/k8s-core/api/acces
 import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
 import { DeploymentMode, ModularArchContext } from 'mod-arch-core';
 import { checkAccessViaBFF } from '~/app/api/accessReview';
+import { cacheKey, pendingChecks } from './maasGovernanceAccessReviewCache';
 
 /**
  * MaaS governance access review with fail-closed semantics.
@@ -18,10 +19,6 @@ import { checkAccessViaBFF } from '~/app/api/accessReview';
  * Coalesces concurrent checks for the same {group,resource,name,namespace,verb} to
  * avoid 160 calls on Expand all when models share subscriptions/policies.
  */
-const pendingChecks = new Map<string, Promise<boolean>>();
-
-const cacheKey = (attrs: Required<AccessReviewResourceAttributes>): string =>
-  `${attrs.group}|${attrs.resource}|${attrs.subresource}|${attrs.verb}|${attrs.namespace}|${attrs.name}`;
 
 export const useMaaSGovernanceAccessReview = (
   resourceAttributes: AccessReviewResourceAttributes,
@@ -114,11 +111,3 @@ export const useMaaSGovernanceAccessReview = (
   }
   return result?.key === requestKey ? [result.allowed, true] : [false, false];
 };
-
-// Test helper — do not use in production code
-export const pendingChecksForTest = {
-  clear: () => pendingChecks.clear(),
-  get size() {
-    return pendingChecks.size;
-  },
-} as const;

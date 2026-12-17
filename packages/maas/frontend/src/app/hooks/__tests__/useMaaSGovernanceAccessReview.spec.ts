@@ -4,10 +4,8 @@ import { DeploymentMode, ModularArchContext } from 'mod-arch-core';
 import { checkAccess as k8sCheckAccess } from '@odh-dashboard/k8s-core/api/accessReview';
 import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
 import { checkAccessViaBFF } from '~/app/api/accessReview';
-import {
-  useMaaSGovernanceAccessReview,
-  pendingChecksForTest,
-} from '~/app/hooks/useMaaSGovernanceAccessReview';
+import { useMaaSGovernanceAccessReview } from '~/app/hooks/useMaaSGovernanceAccessReview';
+import { pendingChecks } from '~/app/hooks/maasGovernanceAccessReviewCache';
 
 jest.mock('@odh-dashboard/k8s-core/api/accessReview', () => ({
   checkAccess: jest.fn(),
@@ -50,7 +48,7 @@ const wrapperFor =
 describe('useMaaSGovernanceAccessReview', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    pendingChecksForTest.clear();
+    pendingChecks.clear();
   });
 
   it('should allow federated access when SSAR returns true and use failureMode reject', async () => {
@@ -155,7 +153,7 @@ describe('useMaaSGovernanceAccessReview', () => {
     await waitFor(() => expect(kubeflow.current).toEqual([false, true]));
     expect(mockCheckAccessViaBFF).toHaveBeenCalledTimes(1);
     mockCheckAccessViaBFF.mockClear();
-    pendingChecksForTest.clear();
+    pendingChecks.clear();
 
     const innerAllow = jest.fn().mockResolvedValue({ allowed: true });
     mockCheckAccessViaBFF.mockReturnValue(
@@ -252,7 +250,7 @@ describe('useMaaSGovernanceAccessReview', () => {
     });
 
     expect(mockK8sCheckAccess).toHaveBeenCalledTimes(1);
-    expect(pendingChecksForTest.size).toBe(1);
+    expect(pendingChecks.size).toBe(1);
     expect(r1.current).toEqual([false, false]);
     expect(r2.current).toEqual([false, false]);
 
@@ -262,7 +260,7 @@ describe('useMaaSGovernanceAccessReview', () => {
 
     await waitFor(() => expect(r1.current).toEqual([true, true]));
     await waitFor(() => expect(r2.current).toEqual([true, true]));
-    expect(pendingChecksForTest.size).toBe(0);
+    expect(pendingChecks.size).toBe(0);
   });
 
   it('should coalesce concurrent BFF checks for same resource and cleanup', async () => {
@@ -284,14 +282,14 @@ describe('useMaaSGovernanceAccessReview', () => {
 
     expect(mockCheckAccessViaBFF).toHaveBeenCalledTimes(1);
     expect(inner).toHaveBeenCalledTimes(1);
-    expect(pendingChecksForTest.size).toBe(1);
+    expect(pendingChecks.size).toBe(1);
 
     await act(async () => {
       resolve({ allowed: false });
     });
     await waitFor(() => expect(r1.current).toEqual([false, true]));
     await waitFor(() => expect(r2.current).toEqual([false, true]));
-    expect(pendingChecksForTest.size).toBe(0);
+    expect(pendingChecks.size).toBe(0);
   });
 
   it('should handle changed resource (stale request) by ignoring earlier resolve', async () => {
@@ -340,7 +338,7 @@ describe('useMaaSGovernanceAccessReview', () => {
       wrapper: wrapperFor(DeploymentMode.Federated),
     });
     await waitFor(() => expect(result.current).toEqual([false, true]));
-    expect(pendingChecksForTest.size).toBe(0);
+    expect(pendingChecks.size).toBe(0);
   });
 
   it('should return [false,false] when shouldRunCheck false regardless of mode', () => {
