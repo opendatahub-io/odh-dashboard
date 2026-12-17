@@ -30,20 +30,11 @@ func AccessReviewHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 		return
 	}
 
-	var allowed bool
-
 	if app.config.AuthMethod == config.AuthMethodInternal {
 		identityVal := r.Context().Value(constants.RequestIdentityKey)
 		identity, ok := identityVal.(*k8s.RequestIdentity)
 		if !ok || identity == nil || identity.UserID == "" {
 			app.badRequestResponse(w, r, fmt.Errorf("no authentication identity found in kubeflow-userid header"))
-			return
-		}
-
-		var err error
-		allowed, err = app.repositories.AccessReview.CheckAccess(r.Context(), req.Group, req.Resource, req.Verb, req.Namespace, req.Name)
-		if err != nil {
-			app.serverErrorResponse(w, r, err)
 			return
 		}
 	} else {
@@ -53,13 +44,12 @@ func AccessReviewHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 			app.badRequestResponse(w, r, fmt.Errorf("no authentication token found in %s header", app.config.AuthTokenHeader))
 			return
 		}
+	}
 
-		var err error
-		allowed, err = app.repositories.AccessReview.CheckAccess(r.Context(), req.Group, req.Resource, req.Verb, req.Namespace, req.Name)
-		if err != nil {
-			app.serverErrorResponse(w, r, err)
-			return
-		}
+	allowed, err := app.repositories.AccessReview.CheckAccess(r.Context(), req.Group, req.Resource, req.Verb, req.Namespace, req.Name)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
 	}
 
 	responseEnvelope := Envelope[AccessReviewResult, None]{

@@ -114,10 +114,12 @@ paths:
         Used by the overview to gate Edit/Delete actions in non-federated deployments where
         the host has no SSAR service and the BFF must enforce RBAC. In `user_token` deployments
         the BFF performs a `SelfSubjectAccessReview` using the caller token from the configured
-        auth header (`Authorization: Bearer <token>` by default). In `internal` deployments the
-        BFF performs a `SubjectAccessReview` for the identity injected from `kubeflow-userid`
-        and `kubeflow-groups` headers. Returns `allowed: true` only when the Kubernetes API
-        authorizes the verb on the named resource; otherwise `allowed: false`.
+        auth header (`x-forwarded-access-token` without a prefix by default; configure
+        `Authorization: Bearer <token>` via `AUTH_TOKEN_HEADER` and `AUTH_TOKEN_PREFIX` when
+        required). In `internal` deployments the BFF performs a `SubjectAccessReview` for the
+        identity injected from `kubeflow-userid` and `kubeflow-groups` headers. Returns
+        `allowed: true` only when the Kubernetes API authorizes the verb on the named resource;
+        otherwise `allowed: false`.
       requestBody:
         required: true
         content:

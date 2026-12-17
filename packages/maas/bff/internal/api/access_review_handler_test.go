@@ -5,12 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 
-	"github.com/julienschmidt/httprouter"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -394,7 +391,3 @@ type mockFailingAccessReview struct{ err error }
 func (m *mockFailingAccessReview) CheckAccess(ctx context.Context, group, resource, verb, namespace, name string) (bool, error) {
 	return false, m.err
 }
-
-// Ensure imports are used
-var _ = httprouter.Params{}
-var _ = slog.New(slog.NewTextHandler(os.Stdout, nil))
