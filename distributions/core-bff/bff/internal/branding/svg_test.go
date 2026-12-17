@@ -491,6 +491,7 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"an empty xmlns:xlink is refused", svgWith(`<g xmlns:xlink=""/>`), svgXLinkPrefix},
 		{"an xlink prefix in mixed case bound to an editor namespace is refused", svgWith(`<g xmlns:xLiNk="http://ns.adobe.com/AdobeIllustrator/10.0/"><use xLiNk:href="https://example.invalid/x.svg#a"/></g>`), svgXLinkPrefix},
 		{"an xlink prefix in upper case bound to another URI is refused", svgWith(`<g xmlns:XLink="urn:x"><use XLink:href="#r"/></g>`), svgXLinkPrefix},
+		{"an external href under an xlink prefix in upper case bound to XLink is refused", svgWith(`<g xmlns:XLINK="http://www.w3.org/1999/xlink"><use XLINK:href="https://example.invalid/x.svg#a"/></g>`), svgExternalHref},
 		// Go reads an xmlns prefix in another letter case as an unbound prefix, not as a declaration.
 		{"XMLNS:xlink is an attribute in an unbound prefix", svgWith(`<g XMLNS:xlink="http://www.inkscape.org/namespaces/inkscape"><use xlink:href="https://example.invalid/x.svg#a"/></g>`), svgAttributeNamespace},
 		{"Xmlns:XLink is an attribute in an unbound prefix", svgWith(`<g Xmlns:XLink="http://www.inkscape.org/namespaces/inkscape"><use XLink:href="https://example.invalid/x.svg#a"/></g>`), svgAttributeNamespace},
