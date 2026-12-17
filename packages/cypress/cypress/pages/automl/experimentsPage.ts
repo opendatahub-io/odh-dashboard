@@ -31,9 +31,8 @@ class AutomlExperimentsPage {
 
   // Renders once the lazy AutoML route has actually mounted — the host's loading fallback
   // for lazy routes is empty, so waiting on this proves AutoML content is on the page.
-  // Default matches visit(): federated remotes often need well over Cypress's 10s default.
-  findModuleHeaderIconContainer(timeout = 120000) {
-    return cy.findByTestId('automl-header-icon-container', { timeout });
+  findModuleHeaderIconContainer(timeout?: number) {
+    return cy.findByTestId('automl-header-icon-container', timeout ? { timeout } : undefined);
   }
 
   findEmptyState(timeout?: number) {
