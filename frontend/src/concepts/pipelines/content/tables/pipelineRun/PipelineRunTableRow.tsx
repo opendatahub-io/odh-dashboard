@@ -141,7 +141,8 @@ const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
       ];
     }
 
-    const isPipelineSupported = !isArgoWorkflow(version?.pipeline_spec);
+    // Hide Retry until the version resolves, so unknown (possibly Argo) versions are not retried.
+    const isPipelineSupported = !!version && !isArgoWorkflow(version.pipeline_spec);
 
     return [
       ...(isPipelineSupported

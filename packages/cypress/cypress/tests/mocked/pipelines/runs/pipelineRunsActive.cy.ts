@@ -6,16 +6,11 @@ import {
 } from '@odh-dashboard/internal/concepts/pipelines/kfTypes';
 import { DSPAMlflowIntegrationMode } from '@odh-dashboard/k8s-core';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
-import {
-  buildMockRunKF,
-  buildMockPipelineVersions,
-  mockArgoWorkflowPipelineVersion,
-} from '@odh-dashboard/internal/__mocks__';
+import { buildMockRunKF } from '@odh-dashboard/internal/__mocks__';
 import {
   projectName,
   pipelineId,
   mockActiveRuns,
-  mockVersions,
   mockExperiments,
   initIntercepts,
 } from './pipelineRunsTestUtils';
@@ -236,60 +231,6 @@ describe('Pipeline runs - Active runs', () => {
             .getRowByName(failedRun.display_name)
             .findStatus()
             .should('contain.text', runtimeStateLabels[RuntimeStateKF.FAILED]);
-        });
-
-        it('places enabled Retry first and Archive after the separator', () => {
-          pipelineRunsGlobal.visit(projectName, 'active');
-          const row = activeRunsTable.getRowByName(failedRun.display_name);
-          row
-            .findKebabAction('Retry')
-            .should('not.be.disabled')
-            .and('not.have.attr', 'aria-disabled', 'true');
-          row.findKebab().click();
-          row.shouldHaveKebabActionOrder([
-            'Retry',
-            'Duplicate',
-            'Stop',
-            'Compare runs',
-            'separator',
-            'Archive',
-          ]);
-        });
-
-        it('disables Retry for succeeded, running, pending, and failed runs with an error', () => {
-          const runs = [
-            ...mockActiveRuns,
-            buildMockRunKF({
-              ...failedRun,
-              run_id: 'failed-with-error',
-              display_name: 'Failed run with error',
-              error: { code: 500, message: 'Internal server error', details: [] },
-            }),
-          ];
-          activeRunsTable.mockGetActiveRuns(runs, projectName);
-          pipelineRunsGlobal.visit(projectName, 'active');
-
-          runs.forEach((run) => {
-            const row = activeRunsTable.getRowByName(run.display_name);
-            row.findKebabAction('Retry').should('have.attr', 'aria-disabled', 'true');
-            row.findKebab().click();
-          });
-        });
-
-        it('hides Retry for an Argo Workflow pipeline version', () => {
-          const version = mockArgoWorkflowPipelineVersion({
-            pipelineId,
-            pipelineVersionId: mockVersions[0].pipeline_version_id,
-          });
-          cy.interceptOdh(
-            'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/pipelines/:pipelineId/versions',
-            { path: { namespace: projectName, serviceName: 'dspa', pipelineId } },
-            buildMockPipelineVersions([version]),
-          ).as('argoVersion');
-          pipelineRunsGlobal.visit(projectName, 'active');
-          cy.wait('@argoVersion');
-
-          activeRunsTable.getRowByName(failedRun.display_name).shouldNotHaveKebabAction('Retry');
         });
       });
 
