@@ -11,6 +11,10 @@ import { NumReplicasField } from '../fields/NumReplicasField';
 import { GenericFieldRenderer } from '../fields/GenericFieldRenderer';
 import { ExternalDataMap } from '../ExternalDataLoader';
 import { isNonSingleNodeTopologyActive } from '../topologyUtils';
+import {
+  getHardwareProfileSupportedPredicate,
+  getModelServerRecommendedAccelerators,
+} from '../hardwareProfileCompatibilityUtils';
 
 const EXPLICIT_TOPOLOGY_FIELD_IDS = [
   'llmd-serving/topology-type',
@@ -41,6 +45,18 @@ export const ModelDeploymentStepContent: React.FC<ModelDeploymentStepProps> = ({
         ? (profile) => isHardwareProfileWithAcceleratorPrefix(profile, preferredAccelerator)
         : undefined,
     [preferredAccelerator],
+  );
+
+  const selectedModelServer = wizardState.state.modelServer?.data?.selection;
+  // Only the Compatible badge follows the runtime. Preference stays NIM-only so hardware profile
+  // and runtime auto-selection can't feed each other.
+  const isHardwareProfileSupported = React.useMemo(
+    () =>
+      getHardwareProfileSupportedPredicate(
+        isHardwareProfileWithPreferredAccelerator,
+        getModelServerRecommendedAccelerators(selectedModelServer),
+      ),
+    [isHardwareProfileWithPreferredAccelerator, selectedModelServer],
   );
 
   const modelDeploymentExtensionFields = React.useMemo(
@@ -100,7 +116,7 @@ export const ModelDeploymentStepContent: React.FC<ModelDeploymentStepProps> = ({
             project={projectName}
             hardwareProfileConfig={wizardState.state.hardwareProfileConfig}
             isEditing={wizardState.initialData?.isEditing}
-            isHardwareProfileSupported={isHardwareProfileWithPreferredAccelerator}
+            isHardwareProfileSupported={isHardwareProfileSupported}
             isHardwareProfilePreferred={isHardwareProfileWithPreferredAccelerator}
           />
         )}
