@@ -572,7 +572,25 @@ const BRAND_FILE_HEADERS = {
   'content-length': String(BRAND_FILE.length),
 };
 
-/** Stub core-bff for this pod that serves one brand file, or never answers. */
+/** A hand-written SVG logo, served as core-bff serves an SVG, with a charset. */
+const SVG_FILE = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+);
+const SVG_FILE_HEADERS = {
+  'content-type': 'image/svg+xml; charset=utf-8',
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  'cross-origin-resource-policy': 'same-origin',
+  'cache-control': CACHE_CONTROL_NO_STORE,
+  'content-length': String(SVG_FILE.length),
+};
+
+const BRAND_FILES: Record<string, { body: Buffer; headers: Record<string, string> }> = {
+  '/branding/favicon.png': { body: BRAND_FILE, headers: BRAND_FILE_HEADERS },
+  '/branding/logo-light.svg': { body: SVG_FILE, headers: SVG_FILE_HEADERS },
+};
+
+/** Stub core-bff for this pod that serves the brand files above, or never answers. */
 const startBrandFileCoreBff = async (certificate: { key: string; cert: string }, answer = true) => {
   const requests: UpstreamRequest[] = [];
   const server = https.createServer(certificate, (request, response) => {
@@ -580,8 +598,14 @@ const startBrandFileCoreBff = async (certificate: { key: string; cert: string },
     if (!answer) {
       return;
     }
-    response.writeHead(200, BRAND_FILE_HEADERS);
-    response.end(request.method === 'HEAD' ? undefined : BRAND_FILE);
+    const file = BRAND_FILES[(request.url ?? '').split('?')[0]];
+    if (!file) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    response.writeHead(200, file.headers);
+    response.end(request.method === 'HEAD' ? undefined : file.body);
   });
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', resolve);
@@ -649,6 +673,19 @@ describe('brand files over loopback', () => {
       expect.objectContaining({ method: 'GET', url: '/branding/favicon.png?v=abc' }),
     ]);
     expect(local.requests[0].headers.authorization).toBeUndefined();
+  });
+
+  it('should pass an SVG file through with its charset, CSP, cache policy and bytes unchanged', async () => {
+    const { app: proxyApp } = await start();
+
+    const response = await proxyApp.inject({
+      method: 'GET',
+      url: '/branding/logo-light.svg?v=old',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers).toMatchObject(SVG_FILE_HEADERS);
+    expect(response.rawPayload).toEqual(SVG_FILE);
   });
 
   it('should pass HEAD through with the same headers', async () => {
