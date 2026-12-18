@@ -23,6 +23,7 @@ var ComputeFederationConfigHash = computeFederationConfigHash
 var MainDashboardDeploymentName = mainDashboardDeploymentName
 
 const FederationHashAnnotation = federationHashAnnotation
+const InterBFFHashAnnotation = interBFFHashAnnotation
 
 const CommunityPluginsNamespace = communityPluginsNamespace
 
