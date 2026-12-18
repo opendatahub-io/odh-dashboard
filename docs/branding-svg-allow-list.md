@@ -35,7 +35,9 @@ browsers do not act on attributes in these namespaces.
   no namespace and is refused, as a browser draws nothing for it; `<s:rect>` is accepted.
 - The file must be UTF-8, with no control character from U+0000 to U+001F other than tab, line feed
   and carriage return, and no U+FFFE or U+FFFF (XML 1.0 allows neither; Go's decoder does not check
-  them in a comment).
+  them in a comment). A numeric character reference must name a character XML allows: Go's decoder
+  turns one to a surrogate (`&#xD800;`, `&#55296;`) into U+FFFD, so such a reference is refused as not
+  well-formed, wherever it is written (in a comment or a CDATA section too).
 - An XML declaration, if there is one, must be `<?xml version="1.0"`, then optionally
   ` encoding="UTF-8"` (any letter case) and ` standalone="yes"` or ` standalone="no"`, in that order,
   with one space before each, no space around `=`, single or double quotes, and `?>` (one space before

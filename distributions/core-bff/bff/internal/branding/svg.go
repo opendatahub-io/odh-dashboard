@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -211,6 +212,11 @@ func checkSVG(data []byte) svgRule {
 			return svgNotXMLCharacter
 		}
 	}
+	// Go's decoder turns a character reference to a surrogate, such as &#xD800;, into U+FFFD, so the
+	// loop above never sees it. XML allows a reference only to a character it allows.
+	if !svgReferencesXMLChars(data) {
+		return svgNotWellFormed
+	}
 	d := xml.NewDecoder(bytes.NewReader(data))
 	// Strict mode is the default; setting it documents the dependency. Entity nil leaves only the five
 	// predefined entities and character references. With no CharsetReader the decoder fails on an encoding
@@ -303,6 +309,26 @@ func checkSVG(data []byte) svgRule {
 // root svg without xmlns from another root, and the tree reads such names as SVG; an element under the
 // root must be in the SVG namespace itself (checkSVGElement).
 func inSVGNamespace(space string) bool { return space == svgNamespace || space == "" }
+
+// svgCharacterReference is a numeric character reference, decimal or hexadecimal.
+var svgCharacterReference = regexp.MustCompile(`&#(x[0-9A-Fa-f]+|[0-9]+);`)
+
+// svgReferencesXMLChars is true when every numeric character reference in data names a character in
+// the XML Char production. The whole file is read, so such a reference written in a comment or a CDATA
+// section, where it is not a reference, is checked too.
+func svgReferencesXMLChars(data []byte) bool {
+	for _, m := range svgCharacterReference.FindAllSubmatch(data, -1) {
+		digits, base := m[1], 10
+		if digits[0] == 'x' {
+			digits, base = digits[1:], 16
+		}
+		n, err := strconv.ParseUint(string(digits), base, 32)
+		if err != nil || n > unicode.MaxRune || !svgXMLChar(rune(n)) {
+			return false
+		}
+	}
+	return true
+}
 
 // svgAttributesSeparated is true when white space, / or > follows every quoted attribute value in raw,
 // the bytes of one start tag the decoder accepted. Quotes appear in such a tag only around values.

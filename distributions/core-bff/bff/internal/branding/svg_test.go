@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -442,6 +443,12 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"U+FFFF in an attribute value is refused", svgWith("<rect data-x=\"\uFFFF\"/>"), svgNotXMLCharacter},
 		{"U+FFFE in a CDATA section is refused", svgWith("<text><![CDATA[\uFFFE]]></text>"), svgNotXMLCharacter},
 		{"a character reference to U+FFFE is not well-formed", svgWith("<text>&#xFFFE;</text>"), svgNotWellFormed},
+		{"a hex character reference to a surrogate in text is not well-formed", svgWith("<text>&#xD800;</text>"), svgNotWellFormed},
+		{"a decimal character reference to a surrogate in text is not well-formed", svgWith("<text>&#55296;</text>"), svgNotWellFormed},
+		{"a hex character reference to a surrogate in an attribute value is not well-formed", svgWith(`<rect aria-label="&#xDFFF;"/>`), svgNotWellFormed},
+		{"a decimal character reference to a surrogate in an attribute value is not well-formed", svgWith(`<rect aria-label="&#55296;"/>`), svgNotWellFormed},
+		{"a mixed-case hex reference to a surrogate with leading zeros is not well-formed", svgWith("<text>&#x000dBfF;</text>"), svgNotWellFormed},
+		{"a character reference to U+0001 is not well-formed", svgWith("<text>&#x1;</text>"), svgNotWellFormed},
 		{"a declaration with a space before = is refused", append([]byte(`<?xml version ="1.0"?>`), svgWith("")...), svgXMLDeclarationForm},
 		{"a declaration with a space after = is refused", append([]byte(`<?xml version="1.0" encoding= "UTF-8"?>`), svgWith("")...), svgXMLDeclarationForm},
 		{"a declaration with two spaces is refused", append([]byte(`<?xml  version="1.0"?>`), svgWith("")...), svgXMLDeclarationForm},
@@ -573,6 +580,8 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"U+3007, a letter-number Go accepts first in a name, as an editor element local part", svgWith("<i:\u3007 xmlns:i=\"http://ns.adobe.com/AdobeIllustrator/10.0/\"/>")},
 		{"U+3007 as an editor attribute local part", svgWith("<i:pgf xmlns:i=\"http://ns.adobe.com/AdobeIllustrator/10.0/\" i:\u3007=\"1\"/>")},
 		{"U+3007 as a declared prefix", svgWith("<g xmlns:\u3007=\"http://www.inkscape.org/namespaces/inkscape\" \u3007:label=\"Layer 1\"/>")},
+		{"a literal U+FFFD", svgWith("<text>\uFFFD</text>")},
+		{"character references to U+FFFD, U+10000 and tab", svgWith(`<text aria-label="&#65533;">&#xFFFD;&#x10000;&#9;</text>`)},
 		{"two attributes with a space between them", svgWith(`<rect width="10" height="10"/>`)},
 		{"attributes separated by a tab and a line break, and a value holding the other quote", svgWith("<rect width=\"10\"\theight='10'\naria-label='say \"hi\"'/>")},
 		{"svg: prefixed elements", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>`)},
@@ -772,7 +781,7 @@ var svgOracleStartTag = regexp.MustCompile(`^<[^\s=/>"']+(\s+[^\s=/>"']+\s*=\s*(
 // control characters, U+FFFE and U+FFFF, a spaced or non-UTF-8 XML declaration, declarations, other processing instructions,
 // comments and CDATA sections holding < or >, a root outside the SVG namespace, a reserved or empty namespace declaration, an xlink prefix in any letter case bound to another namespace, a name part that is not an NCName, elements outside the lists, event handlers,
 // links that leave the file, url( that is not url(#id), backslashes, more than 32 <use> elements and a start tag
-// with no white space between two attributes.
+// with no white space between two attributes, and a character reference to a character XML does not allow.
 func svgOracle(data []byte) string {
 	if !strings.HasPrefix(strings.TrimLeft(string(data), " \t\r\n"), "<") {
 		return "it does not start with <"
@@ -783,6 +792,27 @@ func svgOracle(data []byte) string {
 		}
 		if r == 0xFFFE || r == 0xFFFF {
 			return "it has U+FFFE or U+FFFF"
+		}
+	}
+	for rest := string(data); ; {
+		_, ref, ok := strings.Cut(rest, "&#")
+		if !ok {
+			break
+		}
+		rest = ref
+		num, _, _ := strings.Cut(ref, ";")
+		var n int64
+		var err error
+		if hex, isHex := strings.CutPrefix(num, "x"); isHex {
+			n, err = strconv.ParseInt(hex, 16, 64)
+		} else {
+			n, err = strconv.ParseInt(num, 10, 64)
+		}
+		if err != nil {
+			continue
+		}
+		if n >= 0xD800 && n <= 0xDFFF || n == 0xFFFE || n == 0xFFFF || n > 0x10FFFF || n < 0x20 && n != '\t' && n != '\n' && n != '\r' {
+			return "it has a character reference to a character XML does not allow"
 		}
 	}
 	if decl, ok := strings.CutPrefix(string(data), "<?xml"); ok {
