@@ -14,20 +14,53 @@ GATEWAY_NAME="${MAAS_PORTAL_E2E_API_GATEWAY_NAME:-maas-default-gateway}"
 GATEWAY_ROUTE_NAME="${MAAS_PORTAL_E2E_GATEWAY_ROUTE_NAME:-maas-gateway-route}"
 TENANT_NAME="${MAAS_PORTAL_E2E_TENANT_NAME:-models-as-a-service}"
 PRECREATED_NAMESPACE="${MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE:-}"
-if [[ -n "$PRECREATED_NAMESPACE" ]]; then
-  NAMESPACE="$PRECREATED_NAMESPACE"
+# Stable identifiers for the persistent Keycloak ensure mode provisions or reuses.
+# Do not prefix KEYCLOAK_NAME with switch mode's maas-e2e-kc-: either mode's
+# checks classify issuers bearing that prefix as belonging to a switch workflow.
+ENSURE_KEYCLOAK_NAME=maas-portal-e2e-keycloak
+ENSURE_CLIENT_SECRET_NAME=maas-portal-e2e-oidc
+ENSURE_USERS_SECRET_NAME=maas-portal-e2e-users
+ENSURE_POSTGRES_STORAGE=1Gi
+# MaaS re-evaluates OIDCReady=False on a five-minute cadence; a refreshed DSCI
+# customCABundle typically lands within the same window (see models-as-a-service
+# docs/content/advanced-administration/external-oidc.md:208 and :219).
+TRUSTED_CA_TIMEOUT_SECONDS=600
+if [[ "$MODE" == ensure ]]; then
+  NAMESPACE="${MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE:?MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE is required in ensure mode}"
+  KEYCLOAK_NAME="$ENSURE_KEYCLOAK_NAME"
+  CLIENT_SECRET_NAME="$ENSURE_CLIENT_SECRET_NAME"
+  REALM=tenant-a
 else
-  NAMESPACE="${MAAS_PORTAL_E2E_NAMESPACE:?MAAS_PORTAL_E2E_NAMESPACE is required}"
+  if [[ -n "$PRECREATED_NAMESPACE" ]]; then
+    NAMESPACE="$PRECREATED_NAMESPACE"
+  else
+    NAMESPACE="${MAAS_PORTAL_E2E_NAMESPACE:?MAAS_PORTAL_E2E_NAMESPACE is required}"
+  fi
+  KEYCLOAK_NAME="${MAAS_PORTAL_E2E_KEYCLOAK_NAME:?MAAS_PORTAL_E2E_KEYCLOAK_NAME is required}"
+  CLIENT_SECRET_NAME="${MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME:?MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME is required}"
+  REALM="${MAAS_PORTAL_E2E_KEYCLOAK_REALM:-tenant-a}"
 fi
-KEYCLOAK_NAME="${MAAS_PORTAL_E2E_KEYCLOAK_NAME:?MAAS_PORTAL_E2E_KEYCLOAK_NAME is required}"
-CLIENT_SECRET_NAME="${MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME:?MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME is required}"
-REALM="${MAAS_PORTAL_E2E_KEYCLOAK_REALM:-tenant-a}"
 CLIENT_ID="${MAAS_PORTAL_E2E_OIDC_CLIENT_ID:-portal-e2e-client}"
 AUTH_PROXY_NAME="maas-consumer-portal-auth-proxy"
-STATE_FILE="${MAAS_PORTAL_E2E_STATE_FILE:?MAAS_PORTAL_E2E_STATE_FILE is required}"
+if [[ "$MODE" == ensure ]]; then
+  # Resources created in ensure mode are left in place; no rollback state file.
+  STATE_FILE=''
+else
+  STATE_FILE="${MAAS_PORTAL_E2E_STATE_FILE:?MAAS_PORTAL_E2E_STATE_FILE is required}"
+fi
 REALMS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/realms" && pwd)"
 NAMESPACE_CREATED=false
 KEYCLOAK_BASE_URL=''
+# Setup still uses --insecure as today; ensure overwrites CURL_TLS_ARGS inside
+# prepare_ingress_trust and does not disable certificate checks.
+CURL_TLS_ARGS=(--insecure)
+WORK_DIR=''
+INGRESS_CA_FILES=()
+USERS_SECRET_CREATED=false
+ADMIN_PASSWORD=''
+USER_PASSWORD=''
+KEYCLOAK_ADMIN_TOKEN=''
+OIDC_CLIENT_SECRET=''
 
 require_command() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -174,7 +207,16 @@ restore_tenant() {
 }
 
 create_keycloak() {
-  local domain hostname keycloak_api_version db_name db_password
+  local db_name
+  db_name="${KEYCLOAK_NAME}-postgres"
+  oc create secret generic "${db_name}-credentials" -n "$NAMESPACE" \
+    --from-literal=username=keycloak \
+    --from-literal=password="$(openssl rand -hex 24)" >/dev/null
+  apply_keycloak_resources
+}
+
+apply_keycloak_resources() {
+  local domain hostname keycloak_api_version db_name strategy volume_source
   domain="$(cluster_domain)"
   hostname="${KEYCLOAK_NAME}.${domain}"
   keycloak_api_version="$(oc get crd keycloaks.k8s.keycloak.org -o json |
@@ -183,11 +225,16 @@ create_keycloak() {
   [[ -n "$keycloak_api_version" ]] ||
     fail 'The installed Keycloak CRD does not serve v2beta1 or v2alpha1'
   db_name="${KEYCLOAK_NAME}-postgres"
-  db_password="$(openssl rand -hex 24)"
-
-  oc create secret generic "${db_name}-credentials" -n "$NAMESPACE" \
-    --from-literal=username=keycloak \
-    --from-literal=password="$db_password" >/dev/null
+  if [[ "$MODE" == ensure ]]; then
+    # A ReadWriteOnce volume attaches to one node at a time. Recreate stops the
+    # old database pod first, so a new pod on another node can attach it, and two
+    # PostgreSQL servers never share one data directory.
+    strategy=$'  strategy:\n    type: Recreate\n'
+    volume_source=$'          persistentVolumeClaim:\n            claimName: '"${db_name}-data"
+  else
+    strategy=''
+    volume_source='          emptyDir: {}'
+  fi
 
   oc apply -f - >/dev/null <<EOF
 apiVersion: apps/v1
@@ -199,7 +246,7 @@ metadata:
     app.kubernetes.io/managed-by: maas-portal-e2e
 spec:
   replicas: 1
-  selector:
+${strategy}  selector:
     matchLabels:
       app: ${db_name}
   template:
@@ -230,7 +277,7 @@ spec:
               mountPath: /var/lib/pgsql/data
       volumes:
         - name: data
-          emptyDir: {}
+${volume_source}
 ---
 apiVersion: v1
 kind: Service
@@ -309,7 +356,7 @@ keycloak_admin_token() {
     -o jsonpath='{.data.username}' | base64 -d)"
   password="$(oc get secret "${KEYCLOAK_NAME}-initial-admin" -n "$NAMESPACE" \
     -o jsonpath='{.data.password}' | base64 -d)"
-  curl --fail --silent --show-error --insecure \
+  curl --fail --silent --show-error ${CURL_TLS_ARGS[@]+"${CURL_TLS_ARGS[@]}"} \
     --connect-timeout 10 --max-time 60 \
     -X POST "${base_url}/realms/master/protocol/openid-connect/token" \
     -H 'Content-Type: application/x-www-form-urlencoded' \
@@ -319,17 +366,8 @@ keycloak_admin_token() {
     --data-urlencode "password=${password}" | jq -r '.access_token'
 }
 
-configure_realm() {
-  local base_url="$1" token portal admin_password user_password client_secret realm_file
-  token="$(keycloak_admin_token "$base_url")"
-  [[ -n "$token" && "$token" != null ]] ||
-    fail 'Could not obtain the local Keycloak admin token'
-  portal="$(portal_origin)"
-  admin_password="${MAAS_PORTAL_ADMIN_USER_PASSWORD:?MAAS_PORTAL_ADMIN_USER_PASSWORD is required}"
-  user_password="${MAAS_PORTAL_USER_PASSWORD:?MAAS_PORTAL_USER_PASSWORD is required}"
-  client_secret="$(openssl rand -hex 24)"
-  realm_file="${REALMS_DIR}/tenant-a-realm.json"
-
+render_realm() {
+  local portal="$1" admin_password="$2" user_password="$3" client_secret="$4"
   jq -e \
     --arg adminPass "$admin_password" \
     --arg userPass "$user_password" \
@@ -368,8 +406,21 @@ configure_realm() {
           .secret = $clientSecret | .redirectUris = [$redirect] |
           .webOrigins = [$origin])]
       else . end
-    ' "$realm_file" |
-    curl --fail --silent --show-error --insecure \
+    ' "${REALMS_DIR}/tenant-a-realm.json"
+}
+
+configure_realm() {
+  local base_url="$1" token portal admin_password user_password client_secret
+  token="$(keycloak_admin_token "$base_url")"
+  [[ -n "$token" && "$token" != null ]] ||
+    fail 'Could not obtain the local Keycloak admin token'
+  portal="$(portal_origin)"
+  admin_password="${MAAS_PORTAL_ADMIN_USER_PASSWORD:?MAAS_PORTAL_ADMIN_USER_PASSWORD is required}"
+  user_password="${MAAS_PORTAL_USER_PASSWORD:?MAAS_PORTAL_USER_PASSWORD is required}"
+  client_secret="$(openssl rand -hex 24)"
+
+  render_realm "$portal" "$admin_password" "$user_password" "$client_secret" |
+    curl --fail --silent --show-error ${CURL_TLS_ARGS[@]+"${CURL_TLS_ARGS[@]}"} \
       --connect-timeout 10 --max-time 60 -X POST \
       "${base_url}/admin/realms" \
       -H "Authorization: Bearer ${token}" \
@@ -380,21 +431,26 @@ configure_realm() {
     --dry-run=client -o yaml | oc apply -f - >/dev/null
 }
 
+tenant_oidc_json() {
+  jq -cnS \
+    --arg issuer "$1" \
+    --arg client "$2" \
+    --arg secret "$CLIENT_SECRET_NAME" \
+    '{
+      issuerUrl:$issuer,
+      clientId:$client,
+      audience:"maas-api",
+      accessTokenPurposeClaim:"token_use",
+      accessTokenPurpose:"access",
+      clientSecretRef:{name:$secret,key:"clientSecret"}
+    }'
+}
+
 configure_default_tenant() {
   local issuer_url="$1" client_id="$2"
   oc patch aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" --type=merge \
-    -p "$(jq -n \
-      --arg issuer "$issuer_url" \
-      --arg client "$client_id" \
-      --arg secret "$CLIENT_SECRET_NAME" \
-      '{spec:{oidc:{
-        issuerUrl:$issuer,
-        clientId:$client,
-        audience:"maas-api",
-        accessTokenPurposeClaim:"token_use",
-        accessTokenPurpose:"access",
-        clientSecretRef:{name:$secret,key:"clientSecret"}
-      }}}')" >/dev/null
+    -p "$(jq -n --argjson oidc "$(tenant_oidc_json "$issuer_url" "$client_id")" \
+      '{spec:{oidc:$oidc}}')" >/dev/null
 }
 
 wait_for_portal() {
@@ -526,28 +582,385 @@ cleanup() {
   fi
 }
 
+check_shared_prerequisites() {
+  oc wait --for=condition=Programmed "gateway/${GATEWAY_NAME}" \
+    -n "$GATEWAY_NAMESPACE" --timeout=5m >/dev/null
+  [[ -n "$(gateway_route_host)" ]] || fail "Route ${GATEWAY_NAMESPACE}/${GATEWAY_ROUTE_NAME} has no hostname"
+  oc wait --for=condition=Ready "aitenant/${TENANT_NAME}" \
+    -n "$TENANT_NAMESPACE" --timeout=5m >/dev/null
+  APPLICATIONS_NAMESPACE="$(applications_namespace)"
+  [[ -n "$APPLICATIONS_NAMESPACE" ]] ||
+    fail 'Could not resolve the dashboard applications namespace'
+  oc get service maas-portal -n "$APPLICATIONS_NAMESPACE" >/dev/null
+}
+
+# --- ensure mode ---------------------------------------------------------------
+# Ensure mode keeps one Keycloak per cluster and points the default AITenant at
+# it. It creates what is missing and adopts what exists; it never deletes and
+# never restores the tenant. Secrets holding generated values are made with
+# `oc create`, so a second ensure run started at the same time fails at the API
+# server instead of overwriting them.
+
+resource_exists() {
+  local found
+  found="$(oc get "$1" "$2" -n "$3" --ignore-not-found -o name)" ||
+    fail "Could not read $1 $3/$2"
+  [[ -n "$found" ]]
+}
+
+secret_value() {
+  oc get secret "$2" -n "$1" -o json | jq -r --arg key "$3" '.data[$key] // empty' | base64 -d
+}
+
+ensure_fail_if_foreign_issuer() {
+  local own_issuer="$1" current_issuer
+  current_issuer="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json |
+    jq -r '.spec.oidc.issuerUrl // empty')" ||
+    fail "Could not read AITenant ${TENANT_NAMESPACE}/${TENANT_NAME}"
+  # Keep this prefix aligned with keycloakNamePrefix in maas-portal-e2e.ts.
+  if [[ "$current_issuer" == https://maas-e2e-kc-* ]]; then
+    fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} uses a temporary MaaS Portal E2E issuer (${current_issuer}); a switch-mode run may be active or need recovery"
+  fi
+  if [[ -n "$current_issuer" && "$current_issuer" != "$own_issuer" ]]; then
+    fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} uses issuer ${current_issuer}, not ${own_issuer}; ensure mode does not replace another issuer"
+  fi
+}
+
+ensure_keycloak_namespace() {
+  local phase
+  [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] ||
+    fail "Invalid Keycloak namespace name: $NAMESPACE"
+  phase="$(oc get namespace "$NAMESPACE" -o json 2>/dev/null | jq -r '.status.phase // empty')" ||
+    fail "Keycloak namespace $NAMESPACE does not exist or is not accessible"
+  [[ "$phase" == Active ]] ||
+    fail "Keycloak namespace $NAMESPACE is not Active (phase: ${phase:-unknown})"
+  oc get crd keycloaks.k8s.keycloak.org >/dev/null 2>&1 ||
+    fail 'The Keycloak Operator CRD keycloaks.k8s.keycloak.org is not installed'
+}
+
+# Write each PEM certificate of file $1 to its own file named $2<n>.pem.
+split_certificates() {
+  awk -v prefix="$2" '
+    /-----BEGIN CERTIFICATE-----/ { count++; file = prefix count ".pem" }
+    file != "" { print > file }
+    /-----END CERTIFICATE-----/ { close(file); file = "" }
+  ' "$1"
+}
+
+# Print the SHA-256 fingerprint of every certificate in PEM file $1.
+certificate_fingerprints() {
+  local directory cert
+  directory="$(mktemp -d "${WORK_DIR}/split.XXXXXX")"
+  split_certificates "$1" "${directory}/cert-"
+  for cert in "$directory"/cert-*.pem; do
+    [[ -e "$cert" ]] || continue
+    openssl x509 -in "$cert" -noout -fingerprint -sha256
+  done
+}
+
+# Trust the default ingress certificate without turning off TLS verification.
+# With the operator-generated ingress CA, default-ingress-cert holds the wildcard
+# certificate and a self-signed CA (subject equals issuer, CA:TRUE); curl then
+# gets the bundle with --cacert. With a publicly signed ingress certificate it
+# holds no self-signed CA, and curl uses the system trust store. An empty or
+# unreadable ConfigMap fails in both cases.
+prepare_ingress_trust() {
+  local bundle cert subject issuer constraints
+  bundle="$(oc get configmap default-ingress-cert -n openshift-config-managed -o json |
+    jq -r '.data["ca-bundle.crt"] // empty')" ||
+    fail 'Could not read ConfigMap openshift-config-managed/default-ingress-cert'
+  [[ "$bundle" == *'-----BEGIN CERTIFICATE-----'* ]] ||
+    fail 'ConfigMap openshift-config-managed/default-ingress-cert has no certificate in ca-bundle.crt'
+  printf '%s\n' "$bundle" >"${WORK_DIR}/ingress-ca-bundle.crt"
+  split_certificates "${WORK_DIR}/ingress-ca-bundle.crt" "${WORK_DIR}/ingress-cert-"
+  INGRESS_CA_FILES=()
+  for cert in "${WORK_DIR}"/ingress-cert-*.pem; do
+    subject="$(openssl x509 -in "$cert" -noout -subject -nameopt RFC2253)" ||
+      fail 'ConfigMap openshift-config-managed/default-ingress-cert holds a certificate openssl cannot read'
+    issuer="$(openssl x509 -in "$cert" -noout -issuer -nameopt RFC2253)"
+    constraints="$(openssl x509 -in "$cert" -noout -ext basicConstraints 2>/dev/null || true)"
+    if [[ "${subject#subject=}" == "${issuer#issuer=}" && "$constraints" == *CA:TRUE* ]]; then
+      INGRESS_CA_FILES+=("$cert")
+    fi
+  done
+  if ((${#INGRESS_CA_FILES[@]} > 0)); then
+    CURL_TLS_ARGS=(--cacert "${WORK_DIR}/ingress-ca-bundle.crt")
+  else
+    CURL_TLS_ARGS=()
+  fi
+}
+
+# The users Secret is the contract with the test runner: keys adminUsername,
+# adminPassword, userUsername and userPassword. Its passwords are generated
+# once and kept.
+ensure_users_secret() {
+  if ! resource_exists secret "$ENSURE_USERS_SECRET_NAME" "$NAMESPACE"; then
+    oc create secret generic "$ENSURE_USERS_SECRET_NAME" -n "$NAMESPACE" \
+      --from-literal=adminUsername=grid_admin \
+      --from-literal=adminPassword="$(openssl rand -hex 24)" \
+      --from-literal=userUsername=grid_non_admin \
+      --from-literal=userPassword="$(openssl rand -hex 24)" >/dev/null
+    USERS_SECRET_CREATED=true
+  fi
+  ADMIN_PASSWORD="$(secret_value "$NAMESPACE" "$ENSURE_USERS_SECRET_NAME" adminPassword)"
+  USER_PASSWORD="$(secret_value "$NAMESPACE" "$ENSURE_USERS_SECRET_NAME" userPassword)"
+  [[ -n "$ADMIN_PASSWORD" && -n "$USER_PASSWORD" ]] ||
+    fail "Secret ${NAMESPACE}/${ENSURE_USERS_SECRET_NAME} has no adminPassword or userPassword"
+}
+
+# The sclorg image keeps PGDATA in the userdata subdirectory of the mount
+# (postgresql-container 1a57f08e04, 15/root/usr/share/container-scripts/postgresql/common.sh:267
+# with HOME=/var/lib/pgsql from 15/Dockerfile.c9s:15) and moves files only when
+# PG_VERSION is at the mount root (common.sh:270-276). A lost+found directory on
+# a new volume therefore needs no subPath.
+ensure_postgres_storage() {
+  local db_name default_class
+  db_name="${KEYCLOAK_NAME}-postgres"
+  if ! resource_exists secret "${db_name}-credentials" "$NAMESPACE"; then
+    if resource_exists persistentvolumeclaim "${db_name}-data" "$NAMESPACE"; then
+      fail "PersistentVolumeClaim ${NAMESPACE}/${db_name}-data exists but Secret ${NAMESPACE}/${db_name}-credentials does not, so the database password is lost; ensure mode does not regenerate it or delete the claim"
+    fi
+    oc create secret generic "${db_name}-credentials" -n "$NAMESPACE" \
+      --from-literal=username=keycloak \
+      --from-literal=password="$(openssl rand -hex 24)" >/dev/null
+  fi
+  if ! resource_exists persistentvolumeclaim "${db_name}-data" "$NAMESPACE"; then
+    default_class="$(oc get storageclass -o json | jq -r '
+      [.items[] |
+        select(.metadata.annotations["storageclass.kubernetes.io/is-default-class"] == "true") |
+        .metadata.name] | first // empty')"
+    [[ -n "$default_class" ]] ||
+      fail "The cluster has no default StorageClass for PersistentVolumeClaim ${NAMESPACE}/${db_name}-data"
+    oc create -f - >/dev/null <<EOF
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ${db_name}-data
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/managed-by: maas-portal-e2e
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: ${ENSURE_POSTGRES_STORAGE}
+EOF
+  fi
+}
+
+# Print the HTTP status of a Keycloak admin request; the body goes to file $3.
+keycloak_request() {
+  local method="$1" url="$2" output="$3"
+  shift 3
+  curl --silent --show-error ${CURL_TLS_ARGS[@]+"${CURL_TLS_ARGS[@]}"} \
+    --connect-timeout 10 --max-time 60 -X "$method" -o "$output" -w '%{http_code}' \
+    -H "Authorization: Bearer ${KEYCLOAK_ADMIN_TOKEN}" "$@" "$url"
+}
+
+ensure_realm() {
+  local admin_url portal client_json client_uuid code user user_id password
+  KEYCLOAK_ADMIN_TOKEN="$(keycloak_admin_token "$KEYCLOAK_BASE_URL")"
+  [[ -n "$KEYCLOAK_ADMIN_TOKEN" && "$KEYCLOAK_ADMIN_TOKEN" != null ]] ||
+    fail 'Could not obtain the local Keycloak admin token'
+  admin_url="${KEYCLOAK_BASE_URL}/admin/realms/${REALM}"
+  portal="$(portal_origin)"
+
+  code="$(keycloak_request GET "$admin_url" "${WORK_DIR}/realm.json")"
+  if [[ "$code" == 404 ]]; then
+    OIDC_CLIENT_SECRET="$(openssl rand -hex 24)"
+    render_realm "$portal" "$ADMIN_PASSWORD" "$USER_PASSWORD" "$OIDC_CLIENT_SECRET" \
+      >"${WORK_DIR}/realm-import.json"
+    code="$(keycloak_request POST "${KEYCLOAK_BASE_URL}/admin/realms" /dev/null \
+      -H 'Content-Type: application/json' --data-binary "@${WORK_DIR}/realm-import.json")"
+    [[ "$code" == 201 ]] || fail "Importing realm $REALM failed with HTTP $code"
+    return 0
+  fi
+  [[ "$code" == 200 ]] || fail "Reading realm $REALM failed with HTTP $code"
+
+  # Adopt the existing realm. Changes to tenant-a-realm.json do not reach it.
+  code="$(keycloak_request GET "${admin_url}/clients?clientId=${CLIENT_ID}" "${WORK_DIR}/clients.json")"
+  [[ "$code" == 200 ]] || fail "Reading client $CLIENT_ID in realm $REALM failed with HTTP $code"
+  client_json="$(jq -c '.[0] // empty' "${WORK_DIR}/clients.json")"
+  [[ -n "$client_json" ]] ||
+    fail "Realm $REALM exists without client $CLIENT_ID; ensure mode does not add clients to an existing realm"
+  client_uuid="$(jq -r '.id' <<<"$client_json")"
+  if ! jq -e --arg redirect "${portal}/oauth2/callback" --arg origin "$portal" \
+    '.redirectUris == [$redirect] and .webOrigins == [$origin]' <<<"$client_json" >/dev/null; then
+    jq --arg redirect "${portal}/oauth2/callback" --arg origin "$portal" \
+      '.redirectUris = [$redirect] | .webOrigins = [$origin]' <<<"$client_json" >"${WORK_DIR}/client.json"
+    code="$(keycloak_request PUT "${admin_url}/clients/${client_uuid}" /dev/null \
+      -H 'Content-Type: application/json' --data-binary "@${WORK_DIR}/client.json")"
+    [[ "$code" == 204 ]] || fail "Updating the redirect URI of client $CLIENT_ID failed with HTTP $code"
+  fi
+  code="$(keycloak_request GET "${admin_url}/clients/${client_uuid}/client-secret" "${WORK_DIR}/client-secret.json")"
+  [[ "$code" == 200 ]] || fail "Reading the secret of client $CLIENT_ID failed with HTTP $code"
+  OIDC_CLIENT_SECRET="$(jq -r '.value // empty' "${WORK_DIR}/client-secret.json")"
+  [[ -n "$OIDC_CLIENT_SECRET" ]] || fail "Client $CLIENT_ID in realm $REALM has no secret"
+
+  # A new users Secret holds new passwords; set them on the adopted users.
+  [[ "$USERS_SECRET_CREATED" == true ]] || return 0
+  for user in grid_admin grid_non_admin; do
+    if [[ "$user" == grid_admin ]]; then password="$ADMIN_PASSWORD"; else password="$USER_PASSWORD"; fi
+    code="$(keycloak_request GET "${admin_url}/users?username=${user}&exact=true" "${WORK_DIR}/user.json")"
+    [[ "$code" == 200 ]] || fail "Reading user $user in realm $REALM failed with HTTP $code"
+    user_id="$(jq -r '.[0].id // empty' "${WORK_DIR}/user.json")"
+    [[ -n "$user_id" ]] || fail "Realm $REALM has no user $user"
+    jq -n --arg value "$password" '{type:"password",value:$value,temporary:false}' \
+      >"${WORK_DIR}/password.json"
+    code="$(keycloak_request PUT "${admin_url}/users/${user_id}/reset-password" /dev/null \
+      -H 'Content-Type: application/json' --data-binary "@${WORK_DIR}/password.json")"
+    [[ "$code" == 204 ]] || fail "Setting the password of user $user failed with HTTP $code"
+  done
+}
+
+ensure_tenant_client_secret() {
+  local workload_namespace
+  workload_namespace="$(tenant_workload_namespace)"
+  [[ -n "$workload_namespace" ]] || fail 'The default MaaS AITenant has no tenant namespace'
+  if ! resource_exists secret "$CLIENT_SECRET_NAME" "$workload_namespace"; then
+    oc create secret generic "$CLIENT_SECRET_NAME" -n "$workload_namespace" \
+      --from-literal=clientSecret="$OIDC_CLIENT_SECRET" >/dev/null
+  elif [[ "$(secret_value "$workload_namespace" "$CLIENT_SECRET_NAME" clientSecret)" != "$OIDC_CLIENT_SECRET" ]]; then
+    oc patch secret "$CLIENT_SECRET_NAME" -n "$workload_namespace" --type=merge \
+      -p "$(jq -n --arg value "$OIDC_CLIENT_SECRET" '{data:{clientSecret:($value | @base64)}}')" >/dev/null
+  fi
+}
+
+# Print the files of the ingress CAs whose fingerprint is missing from PEM file $1.
+missing_ingress_cas() {
+  local present cert
+  present="$(certificate_fingerprints "$1")"
+  for cert in ${INGRESS_CA_FILES[@]+"${INGRESS_CA_FILES[@]}"}; do
+    if [[ "$present" != *"$(openssl x509 -in "$cert" -noout -fingerprint -sha256)"* ]]; then
+      printf '%s\n' "$cert"
+    fi
+  done
+}
+
+# The Portal auth proxy verifies the issuer with the platform's
+# odh-trusted-ca-bundle ConfigMap (ai-gateway-controller 3bb2af2a74,
+# pkg/consumerportal/render.go:31-32), whose odh-ca-bundle.crt key the operator fills
+# from the DSCI customCABundle (models-as-a-service 129dd82080,
+# test/e2e/scripts/deploy-maas-portal.sh:103-124 adds the ingress CA the same way). The proxy runs in the infra namespace in both OIDC and
+# OpenShift portal modes (render.go:127 and :159, openshift.go:150-161).
+ensure_trusted_ingress_ca() {
+  local dsci_json dsci_name existing management missing proxy_namespace deadline cert newline=$'\n'
+  ((${#INGRESS_CA_FILES[@]} > 0)) || return 0
+  dsci_json="$(oc get dscinitializations.dscinitialization.opendatahub.io -o json | jq -c '.items[0] // empty')"
+  [[ -n "$dsci_json" ]] || fail 'No DSCInitialization holds the trusted CA bundle'
+  dsci_name="$(jq -r '.metadata.name' <<<"$dsci_json")"
+  existing="$(jq -r '.spec.trustedCABundle.customCABundle // empty' <<<"$dsci_json")"
+  management="$(jq -r '.spec.trustedCABundle.managementState // empty' <<<"$dsci_json")"
+  printf '%s\n' "$existing" >"${WORK_DIR}/custom-ca-bundle.crt"
+  missing="$(missing_ingress_cas "${WORK_DIR}/custom-ca-bundle.crt")"
+  if [[ -n "$missing" || "$management" != Managed ]]; then
+    while IFS= read -r cert; do
+      [[ -n "$cert" ]] || continue
+      existing="${existing:+${existing}${newline}}$(cat "$cert")"
+    done <<<"$missing"
+    oc patch dscinitializations.dscinitialization.opendatahub.io "$dsci_name" --type=merge \
+      -p "$(jq -n --arg ca "$existing" \
+        '{spec:{trustedCABundle:{managementState:"Managed",customCABundle:$ca}}}')" >/dev/null
+  fi
+
+  proxy_namespace="$(oc get deployments -A -o json | jq -r \
+    --arg name "$AUTH_PROXY_NAME" \
+    '[.items[] | select(.metadata.name == $name) | .metadata.namespace] | first // empty')"
+  [[ -n "$proxy_namespace" ]] ||
+    fail "The shared Portal auth proxy deployment/$AUTH_PROXY_NAME does not exist"
+  deadline=$((SECONDS + TRUSTED_CA_TIMEOUT_SECONDS))
+  while :; do
+    oc get configmap odh-trusted-ca-bundle -n "$proxy_namespace" -o json 2>/dev/null |
+      jq -r '.data["odh-ca-bundle.crt"] // empty' >"${WORK_DIR}/trusted-ca-bundle.crt" || true
+    [[ -z "$(missing_ingress_cas "${WORK_DIR}/trusted-ca-bundle.crt")" ]] && break
+    ((SECONDS < deadline)) ||
+      fail "ConfigMap ${proxy_namespace}/odh-trusted-ca-bundle did not receive the ingress CA within ${TRUSTED_CA_TIMEOUT_SECONDS}s"
+    sleep 5
+  done
+}
+
+ensure_default_tenant_oidc() {
+  local issuer_url="$1" current
+  current="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json | jq -cS '
+    .spec.oidc // {} |
+    {issuerUrl, clientId, audience, accessTokenPurposeClaim, accessTokenPurpose, clientSecretRef}')"
+  if [[ "$current" != "$(tenant_oidc_json "$issuer_url" "$CLIENT_ID")" ]]; then
+    configure_default_tenant "$issuer_url" "$CLIENT_ID"
+  fi
+}
+
+# One request, no retry: get a user token and call the MaaS API through the
+# Gateway (models-as-a-service external-oidc.md:142-150). Tokens must carry an
+# azp claim equal to the tenant's clientId (external-oidc.md:34), so use that client.
+ensure_token_check() {
+  local token models_url code
+  token="$(curl --fail --silent --show-error ${CURL_TLS_ARGS[@]+"${CURL_TLS_ARGS[@]}"} \
+    --connect-timeout 10 --max-time 60 \
+    -X POST "${KEYCLOAK_BASE_URL}/realms/${REALM}/protocol/openid-connect/token" \
+    -H 'Content-Type: application/x-www-form-urlencoded' \
+    --data-urlencode grant_type=password \
+    --data-urlencode "client_id=${CLIENT_ID}" \
+    --data-urlencode "client_secret=${OIDC_CLIENT_SECRET}" \
+    --data-urlencode username=grid_non_admin \
+    --data-urlencode "password=${USER_PASSWORD}" | jq -r '.access_token // empty')"
+  [[ -n "$token" ]] || fail "Could not obtain a grid_non_admin access token from realm $REALM"
+  models_url="$(portal_origin)/maas-api/v1/models"
+  code="$(curl --silent --show-error ${CURL_TLS_ARGS[@]+"${CURL_TLS_ARGS[@]}"} \
+    --connect-timeout 10 --max-time 60 -o /dev/null -w '%{http_code}' \
+    -H "Authorization: Bearer ${token}" "$models_url")" || code="${code:-none}"
+  [[ "$code" == 200 ]] ||
+    fail "GET ${models_url} with a grid_non_admin token returned HTTP ${code}. With a private ingress CA, see the open question in RHAI-154680 on whether Gateway token validation trusts that CA; this script does not work around it."
+}
+
+ensure_environment() {
+  local domain own_issuer
+  domain="$(cluster_domain)"
+  [[ -n "$domain" ]] || fail 'Could not read the cluster ingress domain'
+  own_issuer="https://${KEYCLOAK_NAME}.${domain}/realms/${REALM}"
+  # Refuse a foreign or switch-mode issuer before reading or changing anything else.
+  ensure_fail_if_foreign_issuer "$own_issuer"
+  check_shared_prerequisites
+  ensure_keycloak_namespace
+  WORK_DIR="$(mktemp -d)"
+  trap 'rm -rf "$WORK_DIR"' EXIT
+  prepare_ingress_trust
+  ensure_users_secret
+  ensure_postgres_storage
+  apply_keycloak_resources
+  ensure_realm
+  ensure_tenant_client_secret
+  # The proxy must trust the issuer before the tenant points at it.
+  ensure_trusted_ingress_ca
+  ensure_default_tenant_oidc "$own_issuer"
+  oc wait --for=condition=OIDCReady=True "aitenant/${TENANT_NAME}" \
+    -n "$TENANT_NAMESPACE" --timeout="${TRUSTED_CA_TIMEOUT_SECONDS}s" >/dev/null ||
+    fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} did not report OIDCReady=True"
+  oc wait --for=condition=ConsumerPortalProxyReady=True "aitenant/${TENANT_NAME}" \
+    -n "$TENANT_NAMESPACE" --timeout="${TRUSTED_CA_TIMEOUT_SECONDS}s" >/dev/null ||
+    fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} did not report ConsumerPortalProxyReady=True"
+  ensure_token_check
+  printf '%s\n' "$(portal_origin)/maas-portal/"
+}
+
 if [[ "$MODE" == cleanup ]]; then
   [[ -f "$STATE_FILE" ]] || fail "Cleanup state does not exist: $STATE_FILE"
   cleanup
   exit 0
 fi
 
-[[ "$MODE" == setup ]] || fail "Usage: $0 [setup|cleanup]"
+if [[ "$MODE" == ensure ]]; then
+  ensure_environment
+  exit 0
+fi
+
+[[ "$MODE" == setup ]] || fail "Usage: $0 [setup|ensure|cleanup]"
 
 trap 'status=$?; trap - EXIT; if (( status != 0 )); then cleanup; fi' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-oc wait --for=condition=Programmed "gateway/${GATEWAY_NAME}" \
-  -n "$GATEWAY_NAMESPACE" --timeout=5m >/dev/null
-[[ -n "$(gateway_route_host)" ]] || fail "Route ${GATEWAY_NAMESPACE}/${GATEWAY_ROUTE_NAME} has no hostname"
-oc wait --for=condition=Ready "aitenant/${TENANT_NAME}" \
-  -n "$TENANT_NAMESPACE" --timeout=5m >/dev/null
-APPLICATIONS_NAMESPACE="$(applications_namespace)"
-[[ -n "$APPLICATIONS_NAMESPACE" ]] ||
-  fail 'Could not resolve the dashboard applications namespace'
-oc get service maas-portal -n "$APPLICATIONS_NAMESPACE" >/dev/null
-
+check_shared_prerequisites
 prepare_keycloak_namespace
 save_state
 create_keycloak

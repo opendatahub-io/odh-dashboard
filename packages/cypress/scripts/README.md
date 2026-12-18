@@ -98,6 +98,67 @@ the default MaaS Gateway, as described above. The spec remains in
 `non-ci-specs.json` until the complete run is verified on representative
 clusters. Do not commit live tokens or credentials.
 
+## Long-lived Keycloak (ensure mode)
+
+`maas-portal-shared-environment.sh ensure` keeps one Keycloak per cluster and
+points the default `AITenant` at it, instead of switching the tenant for one
+run. It needs a logged-in `oc`, a pre-created namespace watched by a Keycloak
+Operator in `MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE`, and the same Gateway, tenant
+and Route variables as setup mode. It prints the Portal URL.
+
+```bash
+MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE=keycloak-operator \
+bash scripts/maas-portal-shared-environment.sh ensure
+```
+
+Each run creates what is missing and adopts what exists. It never deletes
+anything and never restores the tenant's previous OIDC configuration. A second
+run on a ready cluster changes nothing.
+
+- **Guard.** Before any change, the run reads the tenant's issuer. It continues
+  only when the issuer is empty or is its own,
+  `https://maas-portal-e2e-keycloak.<cluster domain>/realms/tenant-a`. It exits
+  non-zero for a `https://maas-e2e-kc-*` issuer (a setup-mode run is active or
+  needs recovery) and for any other issuer.
+- **Names.** Keycloak `maas-portal-e2e-keycloak`, PostgreSQL
+  `maas-portal-e2e-keycloak-postgres`, and the users Secret
+  `maas-portal-e2e-users` in the Keycloak namespace. The OIDC client Secret
+  `maas-portal-e2e-oidc` is in the tenant workload namespace.
+- **Users Secret.** `maas-portal-e2e-users` holds the keys `adminUsername`
+  (`grid_admin`), `adminPassword`, `userUsername` (`grid_non_admin`) and
+  `userPassword`. The passwords are generated once and kept. Read the
+  credentials from this Secret.
+- **Database.** PostgreSQL stores its data on a 1Gi `ReadWriteOnce`
+  PersistentVolumeClaim, `maas-portal-e2e-keycloak-postgres-data`, on the
+  cluster's default StorageClass. The Deployment uses the `Recreate` strategy.
+  The run fails when the cluster has no default StorageClass. It also fails when
+  the claim exists but its credentials Secret does not, because the database
+  password is then lost; delete the claim by hand to start over.
+- **One run at a time.** Run ensure once at a time per cluster. Secrets with
+  generated values are created with `oc create`, so a concurrent run fails
+  instead of overwriting them; there is no lock.
+- **Realm.** A missing `tenant-a` realm is imported from
+  `realms/tenant-a-realm.json`. An existing realm is adopted: the run corrects
+  the Portal client's redirect URI when it differs, and sets the users'
+  passwords when the users Secret is new. Not decided: changes to
+  `tenant-a-realm.json` do not reach an adopted realm.
+- **TLS.** The run never turns off certificate checks. It reads
+  `openshift-config-managed/default-ingress-cert` and fails when that ConfigMap
+  is empty or unreadable. When the bundle holds a self-signed CA (the operator's
+  generated ingress CA), `curl` trusts the bundle. That CA is also added to the
+  DSCInitialization `spec.trustedCABundle.customCABundle`, keeping the CAs
+  already there, and the run waits up to 10 minutes for the auth proxy's
+  `odh-trusted-ca-bundle` ConfigMap to hold it before pointing the tenant at
+  Keycloak. When the bundle has no self-signed CA (a publicly signed ingress
+  certificate), `curl` uses the system trust store and the DSCInitialization is
+  not changed.
+- **Check.** The run waits for the tenant's `OIDCReady` and
+  `ConsumerPortalProxyReady` conditions. It then gets a `grid_non_admin` token
+  and sends one `GET /maas-api/v1/models` request through the Gateway; a status
+  other than 200 fails the run. With a private ingress CA, such a failure can
+  come from the open question in RHAI-154680 on whether Gateway token
+  validation trusts that CA.
+
 ## Shared E2E model
 
 Set `SHARED_E2E_MODEL_FIXTURE: qwen35-08b` in the test variables for a run that
