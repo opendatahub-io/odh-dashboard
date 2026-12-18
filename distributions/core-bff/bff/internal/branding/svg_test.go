@@ -480,6 +480,9 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"a CDATA section with a newline after the root is refused", []byte("<svg xmlns=\"http://www.w3.org/2000/svg\"/><![CDATA[\n]]>"), svgTextOutsideRoot},
 		{"an empty document has no root", []byte(" \n"), svgNoRoot},
 		{"an attribute given twice is refused", svgWith(`<rect fill="#fff" fill="#000"/>`), svgDuplicateAttribute},
+		{"two attributes with no white space between them are not well-formed", svgWith(`<rect width="10"height="10"/>`), svgNotWellFormed},
+		{"two single-quoted attributes with no white space between them are not well-formed", svgWith(`<rect width='10'height='10'/>`), svgNotWellFormed},
+		{"root attributes with no white space between them are not well-formed", []byte(`<svg xmlns="http://www.w3.org/2000/svg"viewBox="0 0 1 1"/>`), svgNotWellFormed},
 		{"an href with a trailing newline is refused", svgWith(`<use href="#r&#10;"/>`), svgExternalHref},
 		{"an href to #id with a space is refused", svgWith(`<use href=" #r"/>`), svgExternalHref},
 		{"an empty href is refused", svgWith(`<use href=""/>`), svgExternalHref},
@@ -570,6 +573,8 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"U+3007, a letter-number Go accepts first in a name, as an editor element local part", svgWith("<i:\u3007 xmlns:i=\"http://ns.adobe.com/AdobeIllustrator/10.0/\"/>")},
 		{"U+3007 as an editor attribute local part", svgWith("<i:pgf xmlns:i=\"http://ns.adobe.com/AdobeIllustrator/10.0/\" i:\u3007=\"1\"/>")},
 		{"U+3007 as a declared prefix", svgWith("<g xmlns:\u3007=\"http://www.inkscape.org/namespaces/inkscape\" \u3007:label=\"Layer 1\"/>")},
+		{"two attributes with a space between them", svgWith(`<rect width="10" height="10"/>`)},
+		{"attributes separated by a tab and a line break, and a value holding the other quote", svgWith("<rect width=\"10\"\theight='10'\naria-label='say \"hi\"'/>")},
 		{"svg: prefixed elements", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>`)},
 		{"an s:rect under an s: prefixed root", []byte(`<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:rect width="1" height="1"/></s:svg>`)},
 		{"an unprefixed rect under a default-namespace root", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>`)},
@@ -760,10 +765,14 @@ func FuzzSVG(f *testing.F) {
 	})
 }
 
+// svgOracleStartTag is the XML grammar of a start tag: a name, then attributes that each follow white space.
+var svgOracleStartTag = regexp.MustCompile(`^<[^\s=/>"']+(\s+[^\s=/>"']+\s*=\s*("[^"]*"|'[^']*'))*\s*/?>$`)
+
 // svgOracle checks an accepted file for the things that must never pass, without the checker's functions (it shares only the editor namespace list):
 // control characters, U+FFFE and U+FFFF, a spaced or non-UTF-8 XML declaration, declarations, other processing instructions,
 // comments and CDATA sections holding < or >, a root outside the SVG namespace, a reserved or empty namespace declaration, an xlink prefix in any letter case bound to another namespace, a name part that is not an NCName, elements outside the lists, event handlers,
-// links that leave the file, url( that is not url(#id), backslashes and more than 32 <use> elements.
+// links that leave the file, url( that is not url(#id), backslashes, more than 32 <use> elements and a start tag
+// with no white space between two attributes.
 func svgOracle(data []byte) string {
 	if !strings.HasPrefix(strings.TrimLeft(string(data), " \t\r\n"), "<") {
 		return "it does not start with <"
@@ -800,6 +809,7 @@ func svgOracle(data []byte) string {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	depth, roots, nUses := 0, 0, 0
 	for first := true; ; first = false {
+		offset := d.InputOffset()
 		tok, err := d.Token()
 		if errors.Is(err, io.EOF) {
 			break
@@ -825,6 +835,9 @@ func svgOracle(data []byte) string {
 		case xml.EndElement:
 			depth--
 		case xml.StartElement:
+			if !svgOracleStartTag.Match(data[offset:d.InputOffset()]) {
+				return "it has a start tag with no white space between two attributes"
+			}
 			names := []string{t.Name.Local}
 			for _, a := range t.Attr {
 				names = append(names, a.Name.Local)

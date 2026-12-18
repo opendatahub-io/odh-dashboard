@@ -79,7 +79,9 @@ browsers do not act on attributes in these namespaces.
   ([Set a Brand with oc or GitOps](branding-admin.md#set-a-brand-with-oc-or-gitops)).
 - These are also refused, with the general text in the next bullet: an element nested more than 128
   levels deep (the root `<svg>` is level 1), a file that starts with a UTF-8 byte order mark, an
-  attribute given twice on one element (compared after namespace prefixes are resolved), an element
+  attribute given twice on one element (compared after namespace prefixes are resolved), a start tag
+  with no white space between two attributes (`<rect width="1"height="1"/>`, which Go's decoder
+  accepts), an element
   name, attribute name or declared prefix whose prefix or local part is not a valid XML name on its own
   (it starts with a digit, `-` or `.`, or a colon leads or trails it), text other
   than literal whitespace (a CDATA section or a character reference included) or a second element

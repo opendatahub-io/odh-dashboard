@@ -261,6 +261,11 @@ func checkSVG(data []byte) svgRule {
 				return svgCDATAMarkup
 			}
 		case xml.StartElement:
+			// Go's decoder accepts a start tag with no white space between two attributes, such as
+			// <rect width="1"height="1"/>, which XML does not allow.
+			if !svgAttributesSeparated(data[offset:d.InputOffset()]) {
+				return svgNotWellFormed
+			}
 			if depth == 0 {
 				// Top level allows exactly one root; a second start element at depth zero violates that.
 				if roots++; roots > 1 {
@@ -298,6 +303,25 @@ func checkSVG(data []byte) svgRule {
 // root svg without xmlns from another root, and the tree reads such names as SVG; an element under the
 // root must be in the SVG namespace itself (checkSVGElement).
 func inSVGNamespace(space string) bool { return space == svgNamespace || space == "" }
+
+// svgAttributesSeparated is true when white space, / or > follows every quoted attribute value in raw,
+// the bytes of one start tag the decoder accepted. Quotes appear in such a tag only around values.
+func svgAttributesSeparated(raw []byte) bool {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '"' && raw[i] != '\'' {
+			continue
+		}
+		end := bytes.IndexByte(raw[i+1:], raw[i])
+		if end < 0 {
+			return true
+		}
+		i += 1 + end
+		if i+1 < len(raw) && strings.IndexByte(" \t\r\n/>", raw[i+1]) < 0 {
+			return false
+		}
+	}
+	return true
+}
 
 // svgCDATAHoldsMarkup is true when a CDATA section in raw, the bytes of one character data token, holds < or >.
 // Every section in raw is checked, not only the first.
