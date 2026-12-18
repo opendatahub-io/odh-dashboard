@@ -582,6 +582,8 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"U+3007 as a declared prefix", svgWith("<g xmlns:\u3007=\"http://www.inkscape.org/namespaces/inkscape\" \u3007:label=\"Layer 1\"/>")},
 		{"a literal U+FFFD", svgWith("<text>\uFFFD</text>")},
 		{"character references to U+FFFD, U+10000 and tab", svgWith(`<text aria-label="&#65533;">&#xFFFD;&#x10000;&#9;</text>`)},
+		{"signed &# sequences in a comment, which are not references", svgWith(`<!-- &#-1; &#+65; &#x-1; &#x+41; -->`)},
+		{"signed &# sequences in a CDATA section, which are not references", svgWith(`<text><![CDATA[&#-1; &#+65; &#x-1;]]></text>`)},
 		{"two attributes with a space between them", svgWith(`<rect width="10" height="10"/>`)},
 		{"attributes separated by a tab and a line break, and a value holding the other quote", svgWith("<rect width=\"10\"\theight='10'\naria-label='say \"hi\"'/>")},
 		{"svg: prefixed elements", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>`)},
@@ -758,6 +760,9 @@ func FuzzSVG(f *testing.F) {
 		}
 	}
 	f.Add(svgWith(""))
+	// Signed &# sequences are not references; the checker accepts them, and so must the oracle.
+	f.Add(svgWith(`<!-- &#-1; &#+65; &#x-1; &#x+41; -->`))
+	f.Add(svgWith(`<text><![CDATA[&#-1; &#+65; &#x-1;]]></text>`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > MaxFileBytes {
 			return
@@ -801,12 +806,13 @@ func svgOracle(data []byte) string {
 		}
 		rest = ref
 		num, _, _ := strings.Cut(ref, ";")
-		var n int64
+		// ParseUint takes no sign, so &#-1; and &#+65; are not references, as in the checker.
+		var n uint64
 		var err error
 		if hex, isHex := strings.CutPrefix(num, "x"); isHex {
-			n, err = strconv.ParseInt(hex, 16, 64)
+			n, err = strconv.ParseUint(hex, 16, 64)
 		} else {
-			n, err = strconv.ParseInt(num, 10, 64)
+			n, err = strconv.ParseUint(num, 10, 64)
 		}
 		if err != nil {
 			continue
