@@ -92,6 +92,7 @@ describe('ConnectionDeleteModal', () => {
     expect(list.getAllByRole('listitem')).toHaveLength(2);
     expect(list.getByText('Sales table (Data Registry)')).toBeTruthy();
     expect(list.getByText('documents (Data Registry)')).toBeTruthy();
+    expect(list.queryByRole('link')).toBeNull();
     expect(mockGetConnectionAssets).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Hide 2 linked data assets' }));
@@ -143,12 +144,31 @@ describe('ConnectionDeleteModal', () => {
     assetsRequest.mockRejectedValue(new Error('Registry unavailable'));
     renderModal();
 
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'Unable to check linked data assets. You can still delete this connection.',
-    );
+    const warning = (await screen.findByRole('status')).textContent;
+    expect(warning).toContain('Unable to check linked data assets.');
+    expect(warning).toContain('This connection may still have linked data assets.');
+    expect(warning).toContain('You can still delete this connection.');
     expect(screen.queryByText('No registered assets use this connection.')).toBeNull();
     expect(screen.queryByTestId('connection-delete-linked-assets')).toBeNull();
     expect(screen.queryByTestId('delete-model-error-message-alert')).toBeNull();
+  });
+
+  it('should show permission guidance and allow deletion when the lookup is forbidden', async () => {
+    const user = userEvent.setup();
+    const onSuccess = jest.fn();
+    const deleteRequest = jest.fn(() => Promise.resolve());
+    mockDeleteConnection.mockReturnValue(deleteRequest);
+    assetsRequest.mockRejectedValue(Object.assign(new Error('Access forbidden'), { status: 403 }));
+    renderModal({ onSuccess });
+
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'You do not have permission to view linked Data Registry assets. Contact your administrator.',
+    );
+    expect(screen.queryByText('No registered assets use this connection.')).toBeNull();
+    await confirmDelete(user);
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(deleteRequest).toHaveBeenCalledWith({}, 'test-project', connection.metadata.id);
   });
 
   it('should preserve confirmation and allow deletion with linked assets', async () => {

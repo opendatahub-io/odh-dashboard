@@ -13,6 +13,7 @@ import { DeleteModal } from '@odh-dashboard/ui-core';
 import { deleteConnection } from '~/app/api/dch';
 import { useConnectionAssets } from '~/app/hooks/useConnectionAssets';
 import { useDataRegistry } from '~/app/hooks/useDataRegistry';
+import { getConnectedAssetsErrorMessage } from '~/app/utilities/connectedAssets';
 import type { Connection } from '~/app/types';
 
 type ConnectionDeleteModalProps = {
@@ -88,7 +89,9 @@ const ConnectionDeleteModal: React.FC<ConnectionDeleteModalProps> = ({
   };
 
   const connectionName = connection.resource.name;
-  const linkedAssetsLabel = `${assets.length} linked data ${assets.length === 1 ? 'asset' : 'assets'}`;
+  const linkedAssetsLabel = `${assets.length} linked data ${
+    assets.length === 1 ? 'asset' : 'assets'
+  }`;
   return (
     <DeleteModal
       title={`Permanently delete connection "${connectionName}"?`}
@@ -112,7 +115,8 @@ const ConnectionDeleteModal: React.FC<ConnectionDeleteModalProps> = ({
             {assetsError && (
               <HelperText>
                 <HelperTextItem variant="warning" role="status">
-                  Unable to check linked data assets. You can still delete this connection.
+                  Unable to check linked data assets. {getConnectedAssetsErrorMessage(assetsError)}{' '}
+                  You can still delete this connection.
                 </HelperTextItem>
               </HelperText>
             )}

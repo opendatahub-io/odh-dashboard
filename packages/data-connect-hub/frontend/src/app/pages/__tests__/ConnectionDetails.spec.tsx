@@ -315,17 +315,44 @@ describe('ConnectionDetails', () => {
     );
   });
 
-  it('should show lookup failures without an empty state or asset count', () => {
+  it.each([
+    {
+      name: 'unavailable registry',
+      error: new Error('Registry unavailable'),
+      message: 'This connection may still have linked data assets.',
+    },
+    {
+      name: 'forbidden lookup',
+      error: Object.assign(new Error('Access forbidden'), { status: 403 }),
+      message:
+        'You do not have permission to view linked Data Registry assets. Contact your administrator.',
+    },
+  ])('should show an $name warning without an empty state or asset count', ({ error, message }) => {
     mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
-    mockUseConnectionAssets.mockReturnValue([[], false, new Error('Registry unavailable')]);
+    mockUseConnectionAssets.mockReturnValue([
+      [
+        {
+          uuid: 'stale-id',
+          name: 'stale-asset',
+          display_name: 'Stale asset',
+          owner: 'data-team',
+          asset_type: 'table',
+          format: 'csv',
+          collection: 'default',
+        },
+      ],
+      false,
+      error,
+    ]);
 
     renderDetails();
 
     expect(screen.getByRole('alert').textContent).toContain(
-      'Unable to load connected assets. Registry unavailable',
+      `Unable to load connected assets. ${message}`,
     );
     expect(screen.queryByTestId('connection-connected-assets-count')).toBeNull();
     expect(screen.queryByText('No registered assets use this connection.')).toBeNull();
+    expect(screen.queryByText('Stale asset')).toBeNull();
     expect(screen.getByTestId('connection-details-card')).toBeTruthy();
   });
 

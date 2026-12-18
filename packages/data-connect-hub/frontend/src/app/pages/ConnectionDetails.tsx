@@ -22,8 +22,6 @@ import {
   HelperText,
   HelperTextItem,
   Label,
-  List,
-  ListItem,
   MenuToggle,
   PageSection,
   Skeleton,
@@ -48,6 +46,7 @@ import {
 import { updateConnection, verifyConnection } from '~/app/api/dch';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import ConnectionDeleteModal from '~/app/components/ConnectionDeleteModal';
+import ConnectedAssetsCard from '~/app/components/ConnectedAssetsCard';
 import EditConnectionWizard from '~/app/components/EditConnectionWizard';
 import RelativeTimestamp from '~/app/components/RelativeTimestamp';
 import { useConnection } from '~/app/hooks/useConnection';
@@ -284,14 +283,14 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
                         content: isEditDisabledByVerification
                           ? 'Wait for verification to finish before editing.'
                           : !isEditAccessLoaded
-                            ? 'Checking access...'
-                            : !canUpdateConnection
-                              ? getConnectionAccessTooltip('update')
-                              : !canReadSecrets
-                                ? getConnectionAccessTooltip('get', 'secrets')
-                                : !canUpdateSecrets
-                                  ? getConnectionAccessTooltip('update', 'secrets')
-                                  : getConnectionAccessTooltip('get', 'data-connection-types'),
+                          ? 'Checking access...'
+                          : !canUpdateConnection
+                          ? getConnectionAccessTooltip('update')
+                          : !canReadSecrets
+                          ? getConnectionAccessTooltip('get', 'secrets')
+                          : !canUpdateSecrets
+                          ? getConnectionAccessTooltip('update', 'secrets')
+                          : getConnectionAccessTooltip('get', 'data-connection-types'),
                       }
                     : undefined
                 }
@@ -533,51 +532,12 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
               </StackItem>
               {dataRegistryEnabled && (
                 <StackItem>
-                  <Card data-testid="connection-connected-assets-card">
-                    <CardTitle>
-                      <Flex alignItems={{ default: 'alignItemsCenter' }}>
-                        <FlexItem>Connected assets</FlexItem>
-                        {assetsLoaded && !assetsError && (
-                          <FlexItem>
-                            <Label color="grey" data-testid="connection-connected-assets-count">
-                              {assets.length}
-                            </Label>
-                          </FlexItem>
-                        )}
-                      </Flex>
-                    </CardTitle>
-                    <CardBody>
-                      {assetsError && (
-                        <HelperText>
-                          <HelperTextItem variant="error" role="alert">
-                            Unable to load connected assets. {assetsError.message}
-                          </HelperTextItem>
-                        </HelperText>
-                      )}
-                      {!assetsError && !assetsLoaded && (
-                        <Skeleton screenreaderText="Loading connected assets" />
-                      )}
-                      {!assetsError && assetsLoaded && assets.length === 0 && (
-                        <span>No registered assets use this connection.</span>
-                      )}
-                      {!assetsError && assetsLoaded && Boolean(assets.length) && (
-                        <List isPlain>
-                          {assets.map((asset) => (
-                            <ListItem key={asset.uuid}>
-                              <Link
-                                data-testid={`connection-connected-asset-${asset.uuid}`}
-                                to={`/ai-hub/data/browse/assets/${asset.asset_type}/${encodeURIComponent(
-                                  namespace,
-                                )}/${encodeURIComponent(asset.collection)}/${encodeURIComponent(asset.name)}`}
-                              >
-                                {asset.display_name || asset.name}
-                              </Link>
-                            </ListItem>
-                          ))}
-                        </List>
-                      )}
-                    </CardBody>
-                  </Card>
+                  <ConnectedAssetsCard
+                    project={namespace}
+                    assets={assets}
+                    loaded={assetsLoaded}
+                    error={assetsError}
+                  />
                 </StackItem>
               )}
             </Stack>
