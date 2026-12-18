@@ -4,13 +4,17 @@ import {
 } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import React from 'react';
-import { renderHook } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 import {
   NotificationContext,
   NotificationWatcherContext,
   NotificationResponseStatus,
 } from '@odh-dashboard/ui-core';
-import type { NotificationWatcherItem } from '@odh-dashboard/ui-core/contexts/NotificationWatcherContext';
+import {
+  NotificationWatcherContextProvider,
+  type NotificationWatcherItem,
+} from '@odh-dashboard/ui-core/contexts/NotificationWatcherContext';
+import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { ModelDeploymentState } from '../../shared';
@@ -50,6 +54,14 @@ describe('useModelDeploymentNotification', () => {
   const registerNotification = jest.fn<void, [NotificationWatcherItem]>();
   let model: Deployment;
   let kueueFailed: Deployment;
+  const snapshot = (status: KueueWorkloadStatus): Deployment => ({
+    ...model,
+    status: {
+      ...model.status,
+      state: ModelDeploymentState.PENDING,
+      kueueStatus: { status },
+    },
+  });
   const wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
     <NotificationContext.Provider value={{ error, warning, success: jest.fn(), info: jest.fn() }}>
       <NotificationWatcherContext.Provider
@@ -135,12 +147,94 @@ describe('useModelDeploymentNotification', () => {
       expect(notify).not.toHaveBeenCalled();
       list.unmount();
       unmount();
-      expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.STOP });
+      expect(await callback(signal)).toEqual({
+        status:
+          status === KueueWorkloadStatus.Failed
+            ? NotificationResponseStatus.STOP
+            : NotificationResponseStatus.REPOLL,
+      });
       expect(notify).toHaveBeenCalledTimes(1);
       await callback(signal);
       expect(notify).toHaveBeenCalledTimes(1);
     },
   );
+
+  it.each([
+    [KueueWorkloadStatus.Preempted, false, false],
+    [KueueWorkloadStatus.Preempted, true, false],
+    [KueueWorkloadStatus.Inadmissible, false, false],
+    [KueueWorkloadStatus.Inadmissible, true, false],
+    [KueueWorkloadStatus.Preempted, false, true],
+  ] as const)(
+    'should keep polling after %s away from the list (queued: %s, running: %s)',
+    async (status, queued, running) => {
+      jest.useFakeTimers();
+      const Starter: React.FC = () => {
+        const { watchDeployment: start } = useModelDeploymentNotification(model);
+        React.useEffect(() => start(), [start]);
+        return null;
+      };
+      const notifications = { error, warning, success: jest.fn(), info: jest.fn() };
+      const App: React.FC<{ showStarter: boolean }> = ({ showStarter }) => (
+        <NotificationContext.Provider value={notifications}>
+          <NotificationWatcherContextProvider>
+            {showStarter ? <Starter /> : null}
+          </NotificationWatcherContextProvider>
+        </NotificationContext.Provider>
+      );
+      fetch
+        .mockReset()
+        .mockResolvedValueOnce(snapshot(status))
+        .mockResolvedValueOnce(snapshot(status));
+      if (queued) fetch.mockResolvedValueOnce(snapshot(KueueWorkloadStatus.Queued));
+      fetch.mockResolvedValue(
+        running
+          ? {
+              ...model,
+              status: {
+                state: ModelDeploymentState.LOADED,
+                stoppedStates: { isRunning: true, isStarting: false, isStopped: false },
+                kueueStatus: { status: KueueWorkloadStatus.Running },
+              },
+            }
+          : snapshot(KueueWorkloadStatus.Failed),
+      );
+      const app = render(<App showStarter />);
+      try {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        app.rerender(<App showStarter={false} />);
+        expect(warning).toHaveBeenCalledTimes(1);
+        await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL));
+        expect(warning).toHaveBeenCalledTimes(1);
+        if (queued) await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL));
+        await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL));
+        expect(error).toHaveBeenCalledTimes(running ? 0 : 1);
+        if (running) await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL));
+        const calls = fetch.mock.calls.length;
+        await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL * 2));
+        expect(fetch).toHaveBeenCalledTimes(calls);
+      } finally {
+        app.unmount();
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it('should notify a new inadmissible episode after poll-only recovery', async () => {
+    const inadmissible = snapshot(KueueWorkloadStatus.Inadmissible);
+    fetch
+      .mockReset()
+      .mockResolvedValueOnce(inadmissible)
+      .mockResolvedValueOnce(snapshot(KueueWorkloadStatus.Queued))
+      .mockResolvedValue(inadmissible);
+    const { callback, signal } = watchDeployment();
+    for (let index = 0; index < 3; index++) {
+      expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.REPOLL });
+    }
+    expect(warning).toHaveBeenCalledTimes(2);
+  });
 
   it('should use the latest Kueue configuration in the registered callback', async () => {
     jest.mocked(useKueueConfiguration).mockReturnValue({

@@ -66,8 +66,21 @@ const getModelKey = (model: K8sResourceCommon): string => {
   return `${namespace}/${model.kind}/${name}/${uid}`;
 };
 
+// The startup poller can observe recovery even when no deployment list is mounted.
+export const resetKueueDeploymentAlerts = (model: K8sResourceCommon): void => {
+  const prefix = `${getModelKey(model)}/`;
+  for (const event of alertedKueueEvents) {
+    if (event.startsWith(prefix)) {
+      alertedKueueEvents.delete(event);
+      observedAlertEvents.delete(event);
+    }
+  }
+};
+
 const getEventKey = (model: K8sResourceCommon, info: KueueWorkloadStatusWithMessage): string =>
-  `${getModelKey(model)}/${info.workloadName ?? ''}/${info.status}/${info.timestamp ?? ''}`;
+  `${getModelKey(model)}/${info.workloadName ?? ''}/${info.status}/${
+    info.status === KueueWorkloadStatus.Preempted ? info.timestamp ?? '' : ''
+  }`;
 
 const getModelPreemptionToastBody = (name: string, timestamp?: string): string => {
   const date = timestamp ? new Date(timestamp) : undefined;
@@ -108,9 +121,8 @@ export const notifyKueueDeploymentStatus = (
 ): void => {
   if (!info || !ALERT_STATUSES.has(info.status) || !isK8sDSGResource(model)) return;
 
-  const shouldTrack = info.status !== KueueWorkloadStatus.Preempted || Boolean(info.timestamp);
-  const eventKey = shouldTrack ? getEventKey(model, info) : undefined;
-  if (eventKey && alertedKueueEvents.has(eventKey)) return;
+  const eventKey = getEventKey(model, info);
+  if (alertedKueueEvents.has(eventKey)) return;
 
   const { namespace = '', uid = '' } = model.metadata;
   const displayName = getDisplayNameFromK8sResource(model);
@@ -151,7 +163,7 @@ export const notifyKueueDeploymentStatus = (
       viewDetails,
     ]);
   }
-  if (eventKey) recordEvent(alertedKueueEvents, eventKey);
+  recordEvent(alertedKueueEvents, eventKey);
 };
 
 export const useKueueDeploymentAlerts = (
@@ -199,14 +211,11 @@ export const useKueueDeploymentAlerts = (
       const info = deployment.status?.kueueStatus;
 
       if (!info) {
+        releaseModelEvents(key, new Set());
         continue;
       }
 
       const eventKey = getEventKey(deployment.model, info);
-      const transition =
-        info.status === KueueWorkloadStatus.Preempted
-          ? eventKey
-          : `${info.workloadName ?? ''}/${info.status}`;
       // Only list-observed alerts can be cleared by recovery, including after remounting.
       if (ALERT_STATUSES.has(info.status)) {
         recordEvent(observedAlertEvents, eventKey);
@@ -214,14 +223,14 @@ export const useKueueDeploymentAlerts = (
         releaseModelEvents(key, baselinedEvents.current);
       }
 
-      nextTransitions.set(key, transition);
+      nextTransitions.set(key, eventKey);
       if (!initializedNamespaces.current.has(namespace)) {
         // Baselines suppress list replay only; they are not delivered notifications.
         baselinedEvents.current.add(eventKey);
         continue;
       }
       if (
-        previousTransitions.current.get(key) === transition ||
+        previousTransitions.current.get(key) === eventKey ||
         baselinedEvents.current.has(eventKey)
       ) {
         continue;

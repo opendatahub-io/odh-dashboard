@@ -9,8 +9,13 @@ import {
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
+import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
-import { ALERT_STATUSES, notifyKueueDeploymentStatus } from '../hooks/useKueueDeploymentAlerts';
+import {
+  ALERT_STATUSES,
+  notifyKueueDeploymentStatus,
+  resetKueueDeploymentAlerts,
+} from '../hooks/useKueueDeploymentAlerts';
 import { deploymentsLegacyPath } from '../components/global/deploymentsPaths';
 import {
   Deployment,
@@ -52,6 +57,7 @@ export const useModelDeploymentNotification = (
     const fetchDeploymentExtension = fetchDeploymentExtensions.find(
       (extension) => extension.properties.platform === target.modelServingPlatformId,
     );
+    let previousKueueStatus: KueueWorkloadStatus | undefined;
     registerNotification({
       callbackDelay: FAST_POLL_INTERVAL,
       callback: async () => {
@@ -71,18 +77,32 @@ export const useModelDeploymentNotification = (
           if (fetchedDeployment?.model.metadata.uid !== target.model.metadata.uid) {
             return { status: NotificationResponseStatus.STOP };
           }
-          const deploymentStatus = fetchedDeployment?.status;
-
-          const currentStatus = deploymentStatus;
+          const currentStatus = fetchedDeployment?.status;
           if (!currentStatus) {
             return { status: NotificationResponseStatus.STOP };
           }
 
           // Kueue can reject or preempt the workload while the deployment itself remains Pending.
           const { kueueStatus } = currentStatus;
+          if (
+            kueueAlertsEnabled.current &&
+            kueueStatus &&
+            previousKueueStatus &&
+            ALERT_STATUSES.has(previousKueueStatus) &&
+            !ALERT_STATUSES.has(kueueStatus.status)
+          ) {
+            resetKueueDeploymentAlerts(target.model);
+          }
+          previousKueueStatus = kueueStatus?.status;
           if (kueueAlertsEnabled.current && kueueStatus && ALERT_STATUSES.has(kueueStatus.status)) {
             notifyKueueDeploymentStatus(target.model, kueueStatus, notification, navigate);
-            return { status: NotificationResponseStatus.STOP };
+            lastSeenState.current = currentStatus.state;
+            return {
+              status:
+                kueueStatus.status === KueueWorkloadStatus.Failed
+                  ? NotificationResponseStatus.STOP
+                  : NotificationResponseStatus.REPOLL,
+            };
           }
 
           const deploymentState = currentStatus.state;

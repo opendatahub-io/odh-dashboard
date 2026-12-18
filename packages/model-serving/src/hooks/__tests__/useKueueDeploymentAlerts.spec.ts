@@ -118,8 +118,32 @@ describe('useKueueDeploymentAlerts', () => {
     });
   });
 
+  it.each([
+    [KueueWorkloadStatus.Failed, '2026-11-23T12:00:00Z', '2026-11-23T12:01:00Z'],
+    [KueueWorkloadStatus.Inadmissible, '2026-11-23T12:00:00Z', '2026-11-23T12:01:00Z'],
+    [KueueWorkloadStatus.Preempted, undefined, undefined],
+  ] as const)(
+    'should deduplicate %s between the list and startup poller',
+    (status, first, second) => {
+      const hook = testHook(useAlerts)([model], true);
+      const info = { status, workloadName: 'workload-1', timestamp: first };
+      hook.rerender([withStatus(model, info)], true);
+      notifyKueueDeploymentStatus(
+        model.model,
+        { ...info, timestamp: second },
+        { error, warning, success: jest.fn(), info: jest.fn() },
+        navigate,
+      );
+      const notify = status === KueueWorkloadStatus.Failed ? error : warning;
+      expect(notify).toHaveBeenCalledTimes(1);
+      hook.rerender([model], true);
+      hook.rerender([withStatus(model, info)], true);
+      expect(notify).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it.each([true, false])(
-    'should alert for the first deployment only in a managed project: %s',
+    'should alert after an empty list only when the project is Kueue-managed: %s',
     (enableKueue) => {
       projects = [
         mockProjectK8sResource({
@@ -142,8 +166,8 @@ describe('useKueueDeploymentAlerts', () => {
     const notify = status === KueueWorkloadStatus.Failed ? error : warning;
     const info = { status, timestamp, workloadName: 'workload-1' };
     const failed = withStatus(model, info);
-    const hook = testHook(useAlerts)([failed], false);
-    hook.rerender([failed], true);
+    const hook = testHook(useAlerts)([failed], true);
+    expect(notify).not.toHaveBeenCalled();
     hook.rerender([withStatus(model)], true);
     hook.rerender([failed], true);
     expect(notify).not.toHaveBeenCalled();
@@ -220,7 +244,7 @@ describe('useKueueDeploymentAlerts', () => {
   );
 
   it.each([KueueWorkloadStatus.Queued, KueueWorkloadStatus.Admitted])(
-    'should retain startup alert suppression when the list reports %s',
+    'should not repeat a startup-watcher alert after the list reports %s',
     (status) => {
       const hook = testHook(useAlerts)(
         [withStatus(model, { status: KueueWorkloadStatus.Queued })],

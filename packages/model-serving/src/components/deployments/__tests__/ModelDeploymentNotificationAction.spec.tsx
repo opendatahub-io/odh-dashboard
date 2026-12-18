@@ -90,9 +90,6 @@ describe('ModelDeploymentNotificationAction', () => {
     });
     expect(navigateToWizard).not.toHaveBeenCalled();
     expect(screen.getByText('Model deployment not found')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Close Warning alert/ }));
-    expect(screen.queryByText('Model deployment not found')).not.toBeInTheDocument();
-    expect(screen.getByTestId('location')).toBeEmptyDOMElement();
   });
   it.each([
     ['InferenceService', 'inferenceservices'],

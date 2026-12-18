@@ -48,6 +48,12 @@ const section = (queue: string) => {
   return <ModelServingHardwareProfileSection project="project" hardwareProfileConfig={config} />;
 };
 
+const expectQueueMissing = (isLocalQueueMissing: boolean) =>
+  expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
+    expect.objectContaining({ isLocalQueueMissing }),
+    expect.anything(),
+  );
+
 describe('ModelServingHardwareProfileSection', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -63,28 +69,15 @@ describe('ModelServingHardwareProfileSection', () => {
     };
     jest.mocked(listLocalQueues).mockResolvedValue([queue]);
     const { rerender } = render(section('missing'));
-    await waitFor(() =>
-      expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
-        expect.objectContaining({ isLocalQueueMissing: true }),
-        expect.anything(),
-      ),
-    );
+    await waitFor(() => expectQueueMissing(true));
     await act(async () => rerender(section('existing')));
-    expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
-      expect.objectContaining({ isLocalQueueMissing: false }),
-      expect.anything(),
-    );
+    expectQueueMissing(false);
   });
 
   it('should clear the missing-queue warning while a new lookup loads or fails', async () => {
     jest.mocked(listLocalQueues).mockResolvedValueOnce([]);
     const { rerender } = render(section('missing'));
-    await waitFor(() =>
-      expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
-        expect.objectContaining({ isLocalQueueMissing: true }),
-        expect.anything(),
-      ),
-    );
+    await waitFor(() => expectQueueMissing(true));
     let rejectLookup!: (error: Error) => void;
     jest.mocked(listLocalQueues).mockReturnValueOnce(
       new Promise((_, reject) => {
@@ -92,15 +85,9 @@ describe('ModelServingHardwareProfileSection', () => {
       }),
     );
     rerender(section('another-queue'));
-    expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
-      expect.objectContaining({ isLocalQueueMissing: false }),
-      expect.anything(),
-    );
+    expectQueueMissing(false);
     await act(async () => rejectLookup(new Error('Queue lookup failed')));
-    expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
-      expect.objectContaining({ isLocalQueueMissing: false }),
-      expect.anything(),
-    );
+    expectQueueMissing(false);
   });
 
   it('should skip validation when Kueue is disabled', () => {

@@ -1,6 +1,6 @@
-import { k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
 import type { K8sAPIOptions, K8sWatchResult, PodKind, WorkloadKind } from '@odh-dashboard/k8s-core';
 import { WorkloadModel, PodModel } from '@odh-dashboard/k8s-core/api/models';
+import { listWorkloads } from '@odh-dashboard/k8s-core/api/workloads';
 import { groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
 import {
   aggregateKueueStatusForModel,
@@ -114,12 +114,13 @@ export const countActiveModelDeploymentPods = (deploymentKey: string, pods: PodK
 };
 
 /**
- * One-shot Kueue status for a single InferenceService (used by KServe fetchDeploymentStatus poll).
+ * One-shot Kueue status for a single InferenceService or LLMInferenceService startup poll.
  * Mirrors the aggregation in useKueueStatusForDeployments without a watch subscription.
  */
 export const resolveKueueStatusForInferenceService = async (
-  inferenceService: InferenceServiceKind,
+  inferenceService: Pick<InferenceServiceKind, 'metadata'>,
   pods: PodKind[],
+  kind: 'InferenceService' | 'LLMInferenceService' = 'InferenceService',
 ): Promise<KueueWorkloadStatusWithMessage | null> => {
   const { namespace, name } = inferenceService.metadata;
   if (!namespace || !name) {
@@ -127,12 +128,14 @@ export const resolveKueueStatusForInferenceService = async (
   }
 
   try {
-    const workloads = await k8sListResourceItems<WorkloadKind>({
-      model: WorkloadModel,
-      queryOptions: { ns: namespace },
-    });
-    const deploymentKey = buildModelDeploymentKey('InferenceService', name);
-    const workloadMap = buildWorkloadMapForDeployments(workloads, pods, [inferenceService]);
+    const workloads = await listWorkloads(namespace);
+    const deploymentKey = buildModelDeploymentKey(kind, name);
+    const workloadMap = buildWorkloadMapForDeployments(
+      workloads,
+      pods,
+      kind === 'InferenceService' ? [inferenceService] : [],
+      kind === 'LLMInferenceService' ? [inferenceService] : [],
+    );
     const isWorkloads = workloadMap[deploymentKey] ?? [];
     const aggregated = aggregateKueueStatusForModel(isWorkloads, {
       activePodCount: countActiveModelDeploymentPods(deploymentKey, pods),
