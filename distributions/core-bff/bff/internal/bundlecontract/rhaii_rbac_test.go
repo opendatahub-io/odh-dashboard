@@ -84,6 +84,52 @@ func TestRHAIIBundle_DeploymentKeepsTheContractPreconditions(t *testing.T) {
 	assert.Empty(t, profileViolations(b.deployment(t)))
 }
 
+func TestRHAIIBundle_InjectsOptionalSegmentKey(t *testing.T) {
+	b := loadBundle(t)
+	pod := b.deployment(t).Spec.Template.Spec
+	var keys []corev1.EnvVar
+	for _, container := range append(pod.InitContainers, pod.Containers...) {
+		for _, env := range container.Env {
+			if env.Name == "SEGMENT_KEY" {
+				require.Equal(t, dashboardName, container.Name)
+				keys = append(keys, env)
+			}
+		}
+	}
+	require.Len(t, keys, 1)
+	assert.Empty(t, keys[0].Value)
+	require.NotNil(t, keys[0].ValueFrom)
+	ref := keys[0].ValueFrom.SecretKeyRef
+	require.NotNil(t, ref)
+	assert.Equal(t, "segment-key", ref.Name)
+	assert.Equal(t, "segmentKey", ref.Key)
+	require.NotNil(t, ref.Optional)
+	assert.True(t, *ref.Optional)
+}
+
+func TestRHAIIBundle_InjectsOptionalClusterID(t *testing.T) {
+	b := loadBundle(t)
+	pod := b.deployment(t).Spec.Template.Spec
+	var ids []corev1.EnvVar
+	for _, container := range pod.Containers {
+		for _, env := range container.Env {
+			if env.Name == "CLUSTER_ID" {
+				require.Equal(t, dashboardName, container.Name)
+				ids = append(ids, env)
+			}
+		}
+	}
+	require.Len(t, ids, 1)
+	assert.Empty(t, ids[0].Value)
+	require.NotNil(t, ids[0].ValueFrom)
+	ref := ids[0].ValueFrom.ConfigMapKeyRef
+	require.NotNil(t, ref)
+	assert.Equal(t, "segment-key-config", ref.Name)
+	assert.Equal(t, "clusterID", ref.Key)
+	require.NotNil(t, ref.Optional)
+	assert.True(t, *ref.Optional)
+}
+
 var nameValueArg = regexp.MustCompile(`^--[a-z0-9-]+=`)
 
 // saMountPath is where client-go's in-cluster config reads the token.

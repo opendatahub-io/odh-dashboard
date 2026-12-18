@@ -654,6 +654,23 @@ paths:
         '504':
           $ref: '#/components/responses/K8sTimeout'
 
+  /api/segment-key:
+    get:
+      tags:
+        - Status
+      operationId: getSegmentKey
+      summary: Get the browser Segment write key
+      description: >-
+        Requires authentication and returns 404 on unsupported platforms. Returns enabled
+        only when tracking is opted in and a browser write key is configured.
+      responses:
+        '200':
+          $ref: '#/components/responses/SegmentKeyResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+
   /api/status:
     get:
       tags:
@@ -2541,6 +2558,7 @@ components:
           type: string
         clusterID:
           type: string
+          description: Cluster identifier, or an empty string when unavailable. On xKS, the installer can supply the kube-system namespace UID.
         clusterBranding:
           type: string
         isAdmin:
@@ -3134,6 +3152,46 @@ components:
               code: 'SERVICE_UNAVAILABLE'
               message: 'the upstream service is temporarily unavailable'
               requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    SegmentKeyResponse:
+      description: Browser tracking configuration
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+          example: no-store
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - type: object
+                required:
+                  - enabled
+                additionalProperties: false
+                properties:
+                  enabled:
+                    type: boolean
+                    enum: [false]
+              - type: object
+                required:
+                  - enabled
+                  - segmentKey
+                properties:
+                  enabled:
+                    type: boolean
+                    enum: [true]
+                  segmentKey:
+                    type: string
+                    minLength: 1
+                    description: Browser write key for the configured Segment source.
+          examples:
+            disabled:
+              value:
+                enabled: false
+            enabled:
+              value:
+                enabled: true
+                segmentKey: example-browser-write-key
 
     StatusResponse:
       headers:

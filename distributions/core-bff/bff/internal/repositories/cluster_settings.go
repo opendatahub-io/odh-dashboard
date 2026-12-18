@@ -17,6 +17,7 @@ import (
 const (
 	cullerConfigName           = "notebook-controller-culler-config"
 	segmentKeyConfigName       = "odh-segment-key-config"
+	trackingOptInConfigName    = "segment-key-config"
 	defaultCullerTimeout       = 31536000
 	defaultPVCSize             = 20
 	defaultIdlenessCheckPeriod = "1"
@@ -31,15 +32,23 @@ const (
 )
 
 // ClusterSettingsRepository handles cluster settings derived from DashboardConfig and ConfigMaps.
-// Both endpoints are admin-only and user-initiated, so every ConfigMap and
-// Deployment access follows the credential policy: the service account on
-// OpenShift (privileged watcher model), the caller on xKS.
+// Admin settings operations follow the configured credential policy.
+// The tracking opt-in read uses the service account.
 type ClusterSettingsRepository struct {
 	clients clientSource
 }
 
 func NewClusterSettingsRepository(saClientset kubernetes.Interface) *ClusterSettingsRepository {
 	return &ClusterSettingsRepository{clients: saSource(saClientset, nil)}
+}
+
+// ReadTrackingOptIn reads the dashboard's tracking opt-in flag as the service account.
+func (r *ClusterSettingsRepository) ReadTrackingOptIn(ctx context.Context, namespace string) (bool, error) {
+	cs, err := r.clients.serviceAccountTyped()
+	if err != nil {
+		return false, err
+	}
+	return readUserTrackingEnabled(ctx, cs, namespace, trackingOptInConfigName)
 }
 
 // GetClusterSettings builds a ClusterSettings from DashboardConfig and ConfigMaps.
@@ -62,7 +71,7 @@ func (r *ClusterSettingsRepository) GetClusterSettings(
 	settings.CullerTimeout = cullerTimeout
 
 	if dashConfig != nil && !dashConfig.Spec.DashboardConfig.DisableTracking {
-		tracking, err := readUserTrackingEnabled(ctx, cs, namespace)
+		tracking, err := readUserTrackingEnabled(ctx, cs, namespace, segmentKeyConfigName)
 		switch {
 		case err != nil && r.clients.policy == CredentialPolicyCaller:
 			// Under the caller policy a failed read is the caller's answer, as

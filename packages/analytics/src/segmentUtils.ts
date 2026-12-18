@@ -20,8 +20,8 @@ export const computeAnonymousUserId = async (username: string): Promise<string> 
 
 export type IdentifyTraits = {
   isAdmin: boolean;
-  canCreateProjects: boolean;
-  clusterID: string;
+  canCreateProjects?: boolean;
+  clusterID?: string;
 };
 
 const PAGE_CONTEXT_KEYS: ReadonlyArray<keyof TrackingPageContext> = [
@@ -89,7 +89,7 @@ const deliverEvent = (send: () => unknown): boolean => {
 export const fireTrackingEvent = (
   eventName: string,
   properties: BaseTrackingEventProperties,
-  params: { clusterID: string; devMode: boolean; version: string },
+  params: { clusterID: string | null; devMode: boolean; version: string },
   options?: TrackEventOptions,
 ): boolean => {
   const { clusterID, devMode, version } = params;
@@ -108,10 +108,11 @@ export const fireTrackingEvent = (
     if (options?.pageContextPolicy && !isCompletePageContext(page)) {
       throw new Error('Page-context policies must return all page fields as strings');
     }
+    const clusterProps = clusterID === null ? {} : { clusterID };
     return deliverEvent(() =>
       window.analytics.track(
         eventName,
-        { ...properties, clusterID },
+        { ...properties, ...clusterProps },
         {
           app: { version },
           ...(page ? { page } : {}),
@@ -123,43 +124,45 @@ export const fireTrackingEvent = (
 };
 
 export const firePageEvent = (params: {
-  clusterID: string;
+  clusterID: string | null;
   devMode: boolean;
   version: string;
+  pageContext?: TrackingPageContext;
 }): void => {
-  const { clusterID, devMode, version } = params;
+  const { clusterID, devMode, version, pageContext } = params;
   if (devMode) {
     /* eslint-disable-next-line no-console */
     console.log(`Page event triggered for version ${version} : ${window.location.pathname}`);
   } else if (window.analytics) {
+    const clusterProps = clusterID === null ? {} : { clusterID };
+    const context = { app: { version }, ...(pageContext && { page: pageContext }) };
+    // Segment copies browser page fields into both the context and the event properties.
     deliverEvent(() =>
-      window.analytics.page(
-        undefined,
-        { clusterID },
-        {
-          app: {
-            version,
-          },
-        },
-      ),
+      window.analytics.page(undefined, { ...pageContext, ...clusterProps }, context),
     );
   }
 };
 
 export const fireIdentifyEvent = (
   properties: IdentifyEventProperties,
-  params: { clusterID: string; devMode: boolean },
+  params: { clusterID: string | null; devMode: boolean; pageContext?: TrackingPageContext },
 ): void => {
-  const { clusterID, devMode } = params;
+  const { clusterID, devMode, pageContext } = params;
   if (devMode) {
     /* eslint-disable-next-line no-console */
     console.log(`Identify event triggered: ${JSON.stringify(properties)}`);
   } else if (window.analytics) {
+    const clusterProps = clusterID === null ? {} : { clusterID };
+    const projectTraits =
+      properties.canCreateProjects === undefined
+        ? {}
+        : { canCreateProjects: properties.canCreateProjects };
     const traits: IdentifyTraits = {
-      clusterID,
       isAdmin: properties.isAdmin,
-      canCreateProjects: properties.canCreateProjects,
+      ...clusterProps,
+      ...projectTraits,
     };
-    window.analytics.identify(properties.userID, traits);
+    const contextArgs = pageContext ? [{ page: pageContext }] : [];
+    deliverEvent(() => window.analytics.identify(properties.userID, traits, ...contextArgs));
   }
 };

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -306,6 +307,7 @@ func initStartupClusterInfoWith(
 	}
 
 	if cfg.PlatformType.IsXKS() {
+		ci.clusterID = strings.TrimSpace(cfg.ClusterID)
 		if cfg.MockK8Client {
 			ci.serverURL = k8sResult.testEnv.Config.Host
 		} else if kubeconfig, err := k8sResult.restConfig(); err == nil {

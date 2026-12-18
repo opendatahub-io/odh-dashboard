@@ -1,4 +1,4 @@
-export { initSegment } from './initSegment';
+export { initSegment, redHatSegmentEndpoints } from './initSegment';
 export type { InitSegmentOptions, SegmentConnectionOptions } from './initSegment';
 export { useSegmentSetup } from './useSegmentSetup';
 export { usePageTracking } from './usePageTracking';

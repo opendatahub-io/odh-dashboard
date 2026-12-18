@@ -127,6 +127,18 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            - name: SEGMENT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: segment-key
+                  key: segmentKey
+                  optional: true
+            - name: CLUSTER_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: segment-key-config
+                  key: clusterID
+                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true

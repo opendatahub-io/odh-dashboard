@@ -1,6 +1,12 @@
 import { isRecord } from '../utils/typeGuards';
 
-export type BootstrapStatus = {
+type TelemetryFields = {
+  userID: string | undefined;
+  clusterID: string | undefined;
+  isAdmin: boolean;
+};
+
+export type BootstrapStatus = TelemetryFields & {
   namespace: string;
   userName: string | undefined;
 };
@@ -9,6 +15,34 @@ const readString = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
 
 const API_STATUS_PATH = '/api/status';
+
+const readTelemetryField = <T>(
+  kube: Record<string, unknown> | undefined,
+  field: keyof TelemetryFields,
+  parse: (value: unknown) => T | undefined,
+): T | undefined => {
+  const value = parse(kube?.[field]);
+  if (value === undefined) {
+    console.debug(`Missing or invalid kube.${field} in ${API_STATUS_PATH}`);
+  }
+  return value;
+};
+
+const readTelemetryFields = (kube: Record<string, unknown> | undefined): TelemetryFields => {
+  const userID = readTelemetryField(kube, 'userID', (value) =>
+    typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) ? value : undefined,
+  );
+  const clusterID = readTelemetryField(
+    kube,
+    'clusterID',
+    (value) => readString(value)?.trim() || undefined,
+  );
+  const isAdmin =
+    readTelemetryField(kube, 'isAdmin', (value) =>
+      typeof value === 'boolean' ? value : undefined,
+    ) ?? false;
+  return { userID, clusterID, isAdmin };
+};
 
 /** Only the namespace is required: a missing user name is not a bootstrap failure. */
 export const fetchBootstrapStatus = async (signal?: AbortSignal): Promise<BootstrapStatus> => {
@@ -32,5 +66,5 @@ export const fetchBootstrapStatus = async (signal?: AbortSignal): Promise<Bootst
   const userName =
     readString(kube?.userName) ??
     (isRecord(kube?.currentUser) ? readString(kube.currentUser.name) : undefined);
-  return { namespace, userName };
+  return { namespace, userName, ...readTelemetryFields(kube) };
 };

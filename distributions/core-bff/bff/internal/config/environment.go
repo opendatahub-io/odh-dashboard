@@ -175,6 +175,9 @@ type EnvConfig struct {
 	// PlatformType indicates the target platform.
 	PlatformType PlatformType
 
+	// ClusterID is the optional cluster identifier supplied by the installer.
+	ClusterID string
+
 	// AdmissionMode selects the dashboard admission contract used by the
 	// bootstrap endpoints. Empty means "resolve from the platform at startup"
 	// (see ResolveAdmissionMode).
@@ -195,6 +198,9 @@ type EnvConfig struct {
 
 	// EnabledAppsCM is the name of the ConfigMap that tracks enabled applications.
 	EnabledAppsCM string
+
+	// SegmentKey is the optional browser write key used for analytics delivery.
+	SegmentKey string
 
 	// MFRemotesConfig is the filesystem path to the module federation remotes config file.
 	MFRemotesConfig string

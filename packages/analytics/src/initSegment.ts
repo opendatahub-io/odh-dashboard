@@ -10,18 +10,26 @@ export type SegmentConnectionOptions = {
   protocol?: 'http' | 'https';
 };
 
+export const redHatSegmentEndpoints = {
+  cdnURL: 'https://console.redhat.com/connections/cdn',
+  apiHost: 'console.redhat.com/connections/api/v1',
+} satisfies SegmentConnectionOptions;
+
 export type InitSegmentOptions = SegmentConnectionOptions & {
   /** Segment write key; an empty value skips initialization. */
   segmentKey: string;
   /** Whether to initialize the SDK; false leaves any existing client unchanged. */
   enabled: boolean;
+  /** Whether Segment should process analytics parameters in the page URL. */
+  useQueryString?: boolean;
 };
 
 export const initSegment = async (props: InitSegmentOptions): Promise<void> => {
-  const { segmentKey, enabled, cdnURL, apiHost, protocol = 'https' } = props;
+  const { segmentKey, enabled, cdnURL, apiHost, protocol = 'https', useQueryString } = props;
   if (!enabled || !segmentKey) {
     return;
   }
+  const queryStringOptions = useQueryString === undefined ? {} : { useQueryString };
   window.analytics = AnalyticsBrowser.load(
     {
       writeKey: segmentKey,
@@ -29,6 +37,7 @@ export const initSegment = async (props: InitSegmentOptions): Promise<void> => {
     },
 
     {
+      ...queryStringOptions,
       integrations: {
         'Segment.io': {
           apiHost,

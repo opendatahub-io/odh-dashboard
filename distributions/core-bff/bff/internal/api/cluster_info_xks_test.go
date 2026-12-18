@@ -78,12 +78,13 @@ func TestInitStartupClusterInfo_NonXKSUsesTheProbe(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var probes int
-			cfg := config.EnvConfig{PlatformType: tc.configured, MockK8Client: true}
+			cfg := config.EnvConfig{PlatformType: tc.configured, MockK8Client: true, ClusterID: "installer-id"}
 
-			_, platform, confirmed := initStartupClusterInfoWith(cfg, k8sResult, discardLogger(),
+			ci, platform, confirmed := initStartupClusterInfoWith(cfg, k8sResult, discardLogger(),
 				countingProbe(tc.probeResult, nil, &probes))
 
 			assert.Equal(t, 1, probes, "a non-xKS startup resolves the platform from the probe")
+			assert.Equal(t, tc.probeResult.clusterID, ci.GetClusterID())
 			assert.Equal(t, tc.wantPlatform, platform)
 			assert.True(t, confirmed, "a probe that succeeded confirms the platform")
 		})

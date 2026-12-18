@@ -39,8 +39,8 @@ func cullerTimeoutOf(cm *corev1.ConfigMap) int {
 	return defaultCullerTimeout
 }
 
-func readUserTrackingEnabled(ctx context.Context, saClientset kubernetes.Interface, namespace string) (bool, error) {
-	cm, err := getConfigMap(ctx, saClientset, namespace, segmentKeyConfigName)
+func readUserTrackingEnabled(ctx context.Context, clientset kubernetes.Interface, namespace, name string) (bool, error) {
+	cm, err := getConfigMap(ctx, clientset, namespace, name)
 	if err != nil {
 		return false, fmt.Errorf("failed to get segment key config: %w", err)
 	}

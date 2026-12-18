@@ -165,6 +165,10 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 
 	// ─── Core BFF ─────────────────────────────────────────────
 	envPlatformType := getEnvAsString("ODH_PLATFORM_TYPE", "")
+	// On xKS the installer supplies the kube-system namespace UID so the dashboard
+	// needs no cluster-scoped namespace read. OpenShift ignores CLUSTER_ID and
+	// reads ClusterVersion.spec.clusterID.
+	cfg.ClusterID = getEnvAsString("CLUSTER_ID", "")
 	fs.Var(&cfg.PlatformType, "platform-type", "Platform type: OpenShift, XKS, or empty (auto-detect)")
 
 	envAdmissionMode := getEnvAsString("ADMISSION_MODE", "")
@@ -184,6 +188,7 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 	fs.StringVar(&cfg.EnabledAppsCM, "enabled-apps-cm",
 		getEnvAsString("ENABLED_APPS_CM", ""),
 		"Name of the ConfigMap that tracks enabled applications")
+	cfg.SegmentKey = getEnvAsString("SEGMENT_KEY", "")
 	fs.StringVar(&cfg.MFRemotesConfig, "mf-remotes-config",
 		getEnvAsString("MF_REMOTES_CONFIG", ""),
 		"Path to module federation remotes config file")
