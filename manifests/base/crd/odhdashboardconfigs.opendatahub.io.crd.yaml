@@ -227,7 +227,7 @@ spec:
                       description: 'When true, enables model capabilities selection in the deployment wizard and the Capabilities column on the deployments table.'
                     workbenchesV2:
                       type: boolean
-                      description: 'When true, enables the new notebooks v2 features.'
+                      description: 'DEPRECATED: Configure DataScienceCluster spec.components.workbenches.workbenchesV2.managementState to enable Workbenches V2.'
                     projectRBAC:
                       type: boolean
                       description: 'When true, enables project-level RBAC (Role-Based Access Control) settings.'
@@ -288,6 +288,8 @@ spec:
                       message: 'DEPRECATED: spec.dashboardConfig.disableFineTuning must be removed or left unchanged.'
                     - rule: '!has(self.mlflow) || (has(oldSelf.mlflow) && self.mlflow == oldSelf.mlflow)'
                       message: 'DEPRECATED: spec.dashboardConfig.mlflow must be removed or left unchanged.'
+                    - rule: '!has(self.workbenchesV2) || (has(oldSelf.workbenchesV2) && self.workbenchesV2 == oldSelf.workbenchesV2)'
+                      message: 'DEPRECATED: spec.dashboardConfig.workbenchesV2 must be removed or left unchanged.'
                     - rule: '!has(self.externalModels) || self.externalModels == oldSelf.externalModels'
                       message: 'DEPRECATED: spec.dashboardConfig.externalModels must be removed or left unchanged.'
                     - rule: '!has(self.maasAuthPolicies) || self.maasAuthPolicies == oldSelf.maasAuthPolicies'

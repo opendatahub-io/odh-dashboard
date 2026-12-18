@@ -1069,13 +1069,22 @@ jobs:
             https://127.0.0.1:4000/ > /tmp/rhaii-index.html
           grep -qi '<html' /tmp/rhaii-index.html
 
-          curl --insecure --fail --silent --show-error \
-            --header "Authorization: Bearer ${SMOKE_TOKEN}" \
-            --dump-header /tmp/rhaii-remote.headers \
-            --output /tmp/rhaii-remote.js \
-            https://127.0.0.1:4000/_mf/modelServing/remoteEntry.js
-          grep -Eqi '^content-type: (application|text)/javascript' /tmp/rhaii-remote.headers
-          test -s /tmp/rhaii-remote.js
+          if ! RHAII_SCRIPT_PATHS=$(grep -oE '<script[^>]*[[:space:]]src="/[[:alnum:]_-][[:alnum:]_./-]*\.js"' /tmp/rhaii-index.html \
+            | sed -E 's/.*[[:space:]]src="([^"]+)"/\1/'); then
+            echo "RHAII HTML has no JavaScript entry assets"
+            exit 1
+          fi
+
+          while IFS= read -r script_path; do
+            echo "Validating RHAII JavaScript asset ${script_path}"
+            curl --insecure --fail --silent --show-error \
+              --header "Authorization: Bearer ${SMOKE_TOKEN}" \
+              --dump-header /tmp/rhaii-script.headers \
+              --output /tmp/rhaii-script.js \
+              "https://127.0.0.1:4000${script_path}"
+            grep -Eqi '^content-type: (application|text)/javascript([;[:space:]]|$)' /tmp/rhaii-script.headers
+            test -s /tmp/rhaii-script.js
+          done <<< "$RHAII_SCRIPT_PATHS"
 
   # Phase 4: Operator Integration (Kind cluster)
   operator-integration:

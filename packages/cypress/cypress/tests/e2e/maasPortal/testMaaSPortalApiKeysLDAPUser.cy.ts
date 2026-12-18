@@ -55,6 +55,10 @@ const modelName = `portal-oc-model-${suffix}`;
 const subscriptionName = `portal-oc-sub-${suffix}`;
 const policyName = `portal-oc-policy-${suffix}`;
 const apiKeyName = `portal-oc-key-${suffix}`;
+const ldapUserOwnerReplacements = {
+  OWNER_GROUPS: '[]',
+  OWNER_USERS: JSON.stringify([LDAP_CONTRIBUTOR_USER.USERNAME]),
+};
 const runPortalOnlyE2E =
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === true ||
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === 'true';
@@ -105,8 +109,16 @@ describe('MaaS Portal API keys with an LDAP OpenShift user', () => {
       'Cypress OpenShift MaaS Portal subscription',
       projectName,
       modelName,
+      'resources/maas/MaaSSubscription.yaml',
+      ldapUserOwnerReplacements,
     );
-    createMaaSAuthPolicy(policyName, projectName, modelName);
+    createMaaSAuthPolicy(
+      policyName,
+      projectName,
+      modelName,
+      'resources/maas/MaaSAuthPolicy.yaml',
+      ldapUserOwnerReplacements,
+    );
     checkMaaSSubscriptionState(subscriptionName, modelsAsAServiceNamespace, {
       phase: 'Active',
       models: [modelName],
@@ -144,7 +156,7 @@ describe('MaaS Portal API keys with an LDAP OpenShift user', () => {
 
   it(
     'creates an API key as an LDAP contributor, gets HTTP 200, then revokes it and gets HTTP 403',
-    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain'] },
+    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@MaaSCI'] },
     () => {
       cy.step('Sign in to the gateway MaaS Portal as the LDAP contributor');
       cy.then(() => maasPortalPage.visitWithOpenShiftLogin(portalUrl, LDAP_CONTRIBUTOR_USER));

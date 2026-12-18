@@ -1,0 +1,32 @@
+# Deployment context for the ODH data-connect-hub module render.
+# module_deploy.go renders the namespace-free module root, then
+# filterAndRemapDataConnectHubGatewayRBAC keeps the ODH gateway RBAC pair and
+# places it in opendatahub. The namespace transformer fills the SA subject.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: opendatahub
+resources:
+  - ../../../../manifests/modules/data-connect-hub
+patches:
+  - target:
+      group: rbac.authorization.k8s.io
+      version: v1
+      kind: Role
+      name: odh-dashboard-data-connect-hub-rhoai-gateway-discovery
+    patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: odh-dashboard-data-connect-hub-rhoai-gateway-discovery
+  - target:
+      group: rbac.authorization.k8s.io
+      version: v1
+      kind: RoleBinding
+      name: odh-dashboard-data-connect-hub-rhoai-gateway-discovery
+    patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: odh-dashboard-data-connect-hub-rhoai-gateway-discovery

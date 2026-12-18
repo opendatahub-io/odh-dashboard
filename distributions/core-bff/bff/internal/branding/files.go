@@ -93,6 +93,42 @@ func (s Slot) ExtensionFor(fileName string) (string, bool) {
 	return "", false
 }
 
+// FileTypeRefusal is the settings API's answer to an upload whose file type the slot does not
+// accept, e.g. "logoLight: the file type is not allowed; use .png (tab icons add .ico)". It is
+// built from the slots, so it follows when a file type is added.
+func FileTypeRefusal(slot Slot) string {
+	return slot.FormName + ": the file type is not allowed; use " + fileTypeHint(slots)
+}
+
+// fileTypeHint lists the file types every slot accepts, in the first slot's order, then the ones
+// only the tab icons add: ".svg, .png (tab icons add .ico)".
+func fileTypeHint(all []Slot) string {
+	if len(all) == 0 {
+		return ""
+	}
+	var shared, extra []string
+	for _, ext := range all[0].extensions {
+		if !slices.ContainsFunc(all, func(s Slot) bool { return !slices.Contains(s.extensions, ext) }) {
+			shared = append(shared, ext)
+		}
+	}
+	for _, s := range all {
+		if s.FormName != slotFavicon && s.FormName != slotPortalFavicon {
+			continue
+		}
+		for _, ext := range s.extensions {
+			if !slices.Contains(shared, ext) && !slices.Contains(extra, ext) {
+				extra = append(extra, ext)
+			}
+		}
+	}
+	hint := strings.Join(shared, ", ")
+	if len(extra) > 0 {
+		hint += " (tab icons add " + strings.Join(extra, ", ") + ")"
+	}
+	return hint
+}
+
 // ContentTypeFor maps the extension in name to an HTTP Content-Type for branding payloads.
 func ContentTypeFor(name string) (string, bool) {
 	ct, ok := contentTypes[strings.ToLower(path.Ext(name))]

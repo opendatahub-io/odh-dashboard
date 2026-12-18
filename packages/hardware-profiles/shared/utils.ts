@@ -96,6 +96,10 @@ export const formatResourceValue = (
       const [memoryValue, memoryUnit] = splitValueUnit(valueStr, MEMORY_UNITS_FOR_PARSING);
       return `${memoryValue ?? ''} ${memoryUnit.name}`;
     }
+    case IdentifierResourceType.ACCELERATOR: {
+      const value = Number(v);
+      return Number.isNaN(value) ? v : `${v} ${value === 1 ? 'device' : 'devices'}`;
+    }
     default:
       return v;
   }

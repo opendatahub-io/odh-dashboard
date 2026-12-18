@@ -75,7 +75,7 @@ class EvaluationsPage {
   }
 
   findCreateSuiteButton(options?: Partial<Cypress.Timeoutable>) {
-    return cy.findByTestId('create-suite-button', options);
+    return cy.findByTestId('create-suite-header-button', options);
   }
 
   findBenchmarkSuiteCardByName(suiteName: string, options?: Partial<Cypress.Timeoutable>) {

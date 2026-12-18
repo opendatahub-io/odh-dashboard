@@ -25,6 +25,7 @@ import {
   applyHardwareProfileConfig,
   formatIdentifierDetails,
   formatResource,
+  formatResourceValue,
   getLocalQueueLabel,
   isDRAHardwareProfile,
   getDRAHardwareProfileDetails,
@@ -47,6 +48,36 @@ describe('formatResource', () => {
       'Memory: Default = 4 GiB, Max = unrestricted',
     );
   });
+});
+
+describe('formatResourceValue', () => {
+  it.each([
+    [0, '0 devices'],
+    [1, '1 device'],
+    [2, '2 devices'],
+    ['0', '0 devices'],
+    ['1', '1 device'],
+    ['2', '2 devices'],
+    ['1.0', '1.0 device'],
+    ['invalid', 'invalid'],
+    [NaN, NaN],
+  ])('should format accelerator value %j as %j', (value, expected) => {
+    expect(formatResourceValue(value, IdentifierResourceType.ACCELERATOR)).toBe(expected);
+  });
+
+  it.each([
+    { value: 2, resourceType: IdentifierResourceType.CPU, expected: '2 Cores' },
+    { value: '500m', resourceType: IdentifierResourceType.CPU, expected: '500 Milicores' },
+    { value: '4Gi', resourceType: IdentifierResourceType.MEMORY, expected: '4 GiB' },
+    { value: '1024Mi', resourceType: IdentifierResourceType.MEMORY, expected: '1024 MiB' },
+    { value: 2, resourceType: undefined, expected: 2 },
+    { value: '2', resourceType: undefined, expected: '2' },
+  ])(
+    'should preserve formatting for $value with resource type $resourceType',
+    ({ value, resourceType, expected }) => {
+      expect(formatResourceValue(value, resourceType)).toBe(expected);
+    },
+  );
 });
 
 describe('formatIdentifierDetails', () => {
@@ -97,6 +128,46 @@ describe('formatIdentifierDetails', () => {
       maxCount: 4,
       defaultCount: 1,
       resourceType: IdentifierResourceType.ACCELERATOR,
+    };
+    expect(formatIdentifierDetails(identifier)).toBe(
+      'Default = 1 device, Min = 0 devices, Max = 4 devices',
+    );
+  });
+
+  it('should format accelerator identifier with string counts', () => {
+    const identifier: Identifier = {
+      displayName: 'NVIDIA GPU',
+      identifier: 'nvidia.com/gpu',
+      minCount: '0',
+      maxCount: '4',
+      defaultCount: '2',
+      resourceType: IdentifierResourceType.ACCELERATOR,
+    };
+    expect(formatIdentifierDetails(identifier)).toBe(
+      'Default = 2 devices, Min = 0 devices, Max = 4 devices',
+    );
+  });
+
+  it('should show unrestricted max for an accelerator with no maxCount', () => {
+    const identifier: Identifier = {
+      displayName: 'NVIDIA GPU',
+      identifier: 'nvidia.com/gpu',
+      minCount: 0,
+      defaultCount: 1,
+      resourceType: IdentifierResourceType.ACCELERATOR,
+    };
+    expect(formatIdentifierDetails(identifier)).toBe(
+      'Default = 1 device, Min = 0 devices, Max = unrestricted',
+    );
+  });
+
+  it('should keep bare values for a custom resource with no resource type', () => {
+    const identifier: Identifier = {
+      displayName: 'Storage',
+      identifier: 'example.com/storage',
+      minCount: 0,
+      maxCount: 4,
+      defaultCount: 1,
     };
     expect(formatIdentifierDetails(identifier)).toBe('Default = 1, Min = 0, Max = 4');
   });
