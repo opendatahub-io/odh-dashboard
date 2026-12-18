@@ -294,8 +294,9 @@ func checkSVG(data []byte) svgRule {
 	return tree.check()
 }
 
-// inSVGNamespace is true when space names the SVG namespace or is empty. Unprefixed elements are validated as SVG,
-// so missing xmlns still gets full rules.
+// inSVGNamespace is true when space names the SVG namespace or is empty. The root check uses it to tell a
+// root svg without xmlns from another root, and the tree reads such names as SVG; an element under the
+// root must be in the SVG namespace itself (checkSVGElement).
 func inSVGNamespace(space string) bool { return space == svgNamespace || space == "" }
 
 // svgCDATAHoldsMarkup is true when a CDATA section in raw, the bytes of one character data token, holds < or >.
@@ -376,7 +377,9 @@ func checkSVGElement(t xml.StartElement) svgRule {
 	editor := svgEditorNamespaces[t.Name.Space]
 	switch {
 	case editor:
-	case !inSVGNamespace(t.Name.Space):
+	// An unprefixed element under a root written with a prefix (<s:svg xmlns:s="...">) is in no
+	// namespace, and a browser draws nothing for it.
+	case t.Name.Space != svgNamespace:
 		return svgElementNamespace
 	case !svgElements[t.Name.Local]:
 		return svgElementNotAllowed

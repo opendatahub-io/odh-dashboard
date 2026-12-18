@@ -470,6 +470,9 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"CDATA in an <svg:g> under a prefixed root is refused", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:g><![CDATA[><img src=x onerror=alert(1)>]]></svg:g></svg:svg>`), svgCDATAMarkup},
 		{"an entity reference XML does not define (&lpar;) is refused", svgWith(`<rect style="fill:url&lpar;x&rpar;"/>`), svgNotWellFormed},
 		{"CDATA in an <svg:text> under a prefixed root is refused", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:text>x<![CDATA[><img src=x onerror=alert(1)>]]></svg:text></svg:svg>`), svgCDATAMarkup},
+		{"an unprefixed child of a prefixed root, in no namespace, is refused", []byte(`<s:svg xmlns:s="http://www.w3.org/2000/svg"><rect width="1" height="1"/></s:svg>`), svgElementNamespace},
+		{"an unprefixed rect in an s:g under a prefixed root is refused", []byte(`<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:g><rect width="1" height="1"/></s:g></s:svg>`), svgElementNamespace},
+		{"an unprefixed child of an editor element under a prefixed root is refused", []byte(`<s:svg xmlns:s="http://www.w3.org/2000/svg" xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/"><i:pgf><rect width="1" height="1"/></i:pgf></s:svg>`), svgElementNamespace},
 		{"a comment alone has no root", []byte("<!-- logo -->"), svgNoRoot},
 		// The decoder returns both as whitespace, but XML allows neither outside the root element.
 		{"a CDATA section before the root is refused", []byte(`<![CDATA[ ]]><svg xmlns="http://www.w3.org/2000/svg"/>`), svgTextOutsideRoot},
@@ -499,7 +502,8 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"an attribute in an unbound prefix is refused", svgWith(`<rect ev:event="click"/>`), svgAttributeNamespace},
 		{"an editor namespace as the default is refused, even around an SVG script", svgWith(`<g xmlns="http://www.inkscape.org/namespaces/inkscape"><script xmlns="http://www.w3.org/2000/svg"/></g>`), svgDefaultNamespace},
 		{"an editor namespace as the default on an editor element is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns="http://ns.adobe.com/AdobeIllustrator/10.0/"><script/></i:pgf>`), svgDefaultNamespace},
-		{"an empty default namespace is refused", svgWith(`<g xmlns=""><rect/></g>`), svgDefaultNamespace},
+		{"an empty default namespace puts the element in no namespace and is refused", svgWith(`<g xmlns=""><rect/></g>`), svgElementNamespace},
+		{"an empty default namespace on an editor element is refused", svgWith(`<i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/" xmlns=""/>`), svgDefaultNamespace},
 		{"xmlns:xml bound to another URI is refused", svgWith(`<g xmlns:xml="urn:x"/>`), svgNamespaceDeclaration},
 		{"xmlns:xml bound to the xmlns namespace is refused", svgWith(`<g xmlns:xml="http://www.w3.org/2000/xmlns/"/>`), svgNamespaceDeclaration},
 		{"the xmlns prefix declared with any URI is refused", svgWith(`<g xmlns:xmlns="urn:x"/>`), svgNamespaceDeclaration},
@@ -567,6 +571,9 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"U+3007 as an editor attribute local part", svgWith("<i:pgf xmlns:i=\"http://ns.adobe.com/AdobeIllustrator/10.0/\" i:\u3007=\"1\"/>")},
 		{"U+3007 as a declared prefix", svgWith("<g xmlns:\u3007=\"http://www.inkscape.org/namespaces/inkscape\" \u3007:label=\"Layer 1\"/>")},
 		{"svg: prefixed elements", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:rect width="1" height="1"/></svg:svg>`)},
+		{"an s:rect under an s: prefixed root", []byte(`<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:rect width="1" height="1"/></s:svg>`)},
+		{"an unprefixed rect under a default-namespace root", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>`)},
+		{"an unprefixed rect under a prefixed root that also declares SVG as the default", []byte(`<s:svg xmlns:s="http://www.w3.org/2000/svg" xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></s:svg>`)},
 		{"editor attributes keep backslashes", svgWith(`<g xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" sodipodi:absref="C:\logo.png"/>`)},
 		{"url(#id) in quotes and with spaces", svgWith(`<rect fill="url( '#r' )" stroke='url("#r")'/>`)},
 		{"url(#id) in upper case", svgWith(`<rect fill="URL(#r)"/>`)},
@@ -835,7 +842,7 @@ func svgOracle(data []byte) string {
 			}
 			depth++
 			editor := svgEditorNamespaces[t.Name.Space]
-			if !editor && t.Name.Space != "" && t.Name.Space != svgNamespace {
+			if !editor && t.Name.Space != svgNamespace {
 				return "it has an element in namespace " + t.Name.Space
 			}
 			if !editor && !slices.Contains(strings.Fields(svgElementList), t.Name.Local) {
