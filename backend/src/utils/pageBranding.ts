@@ -82,9 +82,24 @@ const postPage = (address: PodLocalServiceAddress, page: string, signal: AbortSi
     request.end(body);
   });
 
-// Not `instanceof Error`: a socket error can come from another realm (as under Jest).
-const messageOf = (e: unknown): string =>
-  typeof e === 'object' && e !== null && 'message' in e ? String(e.message) : String(e);
+// Not `instanceof Error`: a socket error can come from another realm (as under Jest). A refused
+// localhost address that resolves to both ::1 and 127.0.0.1 rejects with an AggregateError whose
+// message is empty, so the reason then comes from its code, or from the errors it holds.
+const messageOf = (e: unknown): string => {
+  if (typeof e !== 'object' || e === null) {
+    return String(e);
+  }
+  if ('message' in e && e.message) {
+    return String(e.message);
+  }
+  if ('code' in e && e.code) {
+    return String(e.code);
+  }
+  if ('errors' in e && Array.isArray(e.errors) && e.errors.length > 0) {
+    return e.errors.map(messageOf).join('; ');
+  }
+  return String(e);
+};
 
 /**
  * A core-bff without the route answers from its page fallback: 200 text/html, or 500 text/plain
