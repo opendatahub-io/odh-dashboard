@@ -31,8 +31,9 @@ browsers do not act on attributes in these namespaces.
   document must contain a single root `<svg>` in the SVG namespace
   (`xmlns="http://www.w3.org/2000/svg"`). A root without it parses, but an image of it shows nothing.
   Every other element must be in the SVG namespace or an editor namespace: under a root written with
-  a prefix (`<s:svg xmlns:s="http://www.w3.org/2000/svg">`), an unprefixed child such as `<rect>` is in
-  no namespace and is refused, as a browser draws nothing for it; `<s:rect>` is accepted.
+  a prefix and no default `xmlns` (`<s:svg xmlns:s="http://www.w3.org/2000/svg">`), an unprefixed child
+  such as `<rect>` is in no namespace and is refused, as a browser draws nothing for it; `<s:rect>` is
+  accepted.
 - The file must be UTF-8, with no control character from U+0000 to U+001F other than tab, line feed
   and carriage return, and no U+FFFE or U+FFFF (XML 1.0 allows neither; Go's decoder does not check
   them in a comment). A numeric character reference must name a character XML allows: Go's decoder
