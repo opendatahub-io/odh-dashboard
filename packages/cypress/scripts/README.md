@@ -171,7 +171,15 @@ Where it diverges, and why:
   both realms receive `OTHER_USERS_PASSWORD`. Both named users must appear in
   `tenant-a`. Client `maas-consumer-portal` gets `CLIENT_SECRET`,
   `<Portal origin>/oauth2/callback` as its sole redirect URI and the Portal
-  origin as its sole web origin (external-oidc.md:39), not `*`. No other realm fields change.
+  origin as its sole web origin (external-oidc.md:39), not `*`. Apart from
+  the access token lifetime below, no other realm fields change.
+- **Access token lifetime.** The pinned `tenant-a` realm sets
+  `accessTokenLifespan` to 60 seconds. Ensure mode sets it to 600 seconds in
+  both realms, as setup mode's `render_realm` does
+  (`maas-portal-shared-environment.sh:464`). The tenant leaves
+  `spec.oidc.refreshInterval` unset, so the Portal auth proxy keeps its
+  default of 4 minutes, and external-oidc.md:40 says that interval must be
+  shorter than the identity provider's access token lifetime.
 - **No HTTPRoute.** SK provisions HTTPRoute `keycloak-route` on
   `maas-default-gateway` (SK:241-272); ensure mode skips that. The ods-ci gateway
   listener accepts only host `maas.<cluster domain>` (ods-ci
@@ -303,11 +311,8 @@ Where it diverges, and why:
   exits non-zero when the tenant already uses the ensure-mode issuer, before mutating
   the tenant or creating Keycloak resources, and still deletes a namespace it
   generated for that attempted run.
-- Pinned realms retain other settings, including `accessTokenLifespan`
-  of 60 seconds and the public `test-client` with redirect URI `*`. The tenant
-  omits `spec.oidc.refreshInterval`, so the Portal auth proxy keeps its
-  default 4 minutes, while external-oidc.md:40 says the interval must be shorter than
-  the access token lifetime. Unchanged here.
+- The pinned realms keep their public `test-client` with redirect URI and web
+  origin `*`. Ensure mode does not use that client.
 
 ## Shared E2E model
 

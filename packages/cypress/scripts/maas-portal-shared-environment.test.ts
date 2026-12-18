@@ -673,7 +673,12 @@ type RealmClient = {
   redirectUris?: string[];
   webOrigins?: string[];
 };
-type Realm = { realm: string; users: RealmUser[]; clients: RealmClient[] };
+type Realm = {
+  realm: string;
+  accessTokenLifespan?: number;
+  users: RealmUser[];
+  clients: RealmClient[];
+};
 const parseRealm = (text: string): Realm => JSON.parse(text);
 const pinnedRealm = (file: string): Realm =>
   parseRealm(fs.readFileSync(path.join(__dirname, 'realms', 'test-realms', file), 'utf8'));
@@ -1242,6 +1247,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
       // Drop the fields ensure mode replaces, so the rest can be compared with the pinned file.
       const withoutReplacedFields = (realm: Realm) => ({
         ...realm,
+        accessTokenLifespan: undefined,
         users: realm.users.map((user) => ({
           ...user,
           credentials: user.credentials?.map(({ value, ...credential }) =>
@@ -1283,6 +1289,21 @@ describe('MaaS Portal shared environment ensure mode', () => {
           credentials.MAAS_PORTAL_KEYCLOAK_OTHER_USERS_PASSWORD,
         ]),
       );
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('sets the access token lifetime of both realms to 600 seconds', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      expect(cluster.run().status).toBe(0);
+      const { data } = cluster.realmsConfigMap();
+      // The pinned tenant-a realm has 60 seconds, shorter than the 4m refreshInterval default.
+      expect(pinnedRealm('tenant-a-realm.json').accessTokenLifespan).toBe(60);
+      ['tenant-a-realm.json', 'tenant-b-realm.json'].forEach((file) => {
+        expect(parseRealm(data[file]).accessTokenLifespan).toBe(600);
+      });
     } finally {
       cluster.remove();
     }

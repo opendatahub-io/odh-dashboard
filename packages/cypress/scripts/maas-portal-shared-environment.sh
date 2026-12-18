@@ -880,6 +880,11 @@ write_ensure_credential_files() {
 # gets MAAS_PORTAL_KEYCLOAK_CLIENT_SECRET, and the Portal callback as its only
 # redirect URI and the Portal origin as its only web origin
 # (models-as-a-service docs/content/advanced-administration/external-oidc.md:39).
+# The realm's accessTokenLifespan becomes 600 seconds, as setup mode's
+# render_realm sets it (this file, :464): the tenant leaves
+# spec.oidc.refreshInterval at its default of 4m, and external-oidc.md:40 says
+# that interval must be shorter than the identity provider's access token
+# lifetime (the pinned tenant-a realm has 60 seconds).
 # Nothing else changes. jq reads the values from its environment ($ENV).
 render_test_realm() {
   jq -e \
@@ -893,6 +898,7 @@ render_test_realm() {
     if any(.clients[]?; .clientId == $client) | not then
       error("the realm has no client \($client)")
     else . end |
+    .accessTokenLifespan = 600 |
     .users |= map(
       .username as $username |
       .credentials |= map(if .type == "password" then .value = password($username) else . end)
