@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 )
 
 // Stored is branding that survives ParseStored successfully. Fields for names and About carry values
@@ -174,9 +175,9 @@ func (s *Stored) For(ui UI) *Brand {
 	default:
 		return nil
 	}
-	b.LogoLight = s.asset("logo-light", light)
-	b.LogoDark = s.asset("logo-dark", dark)
-	b.Favicon = s.asset("favicon", favicon)
+	b.LogoLight = s.asset(servedLogoLight, light)
+	b.LogoDark = s.asset(servedLogoDark, dark)
+	b.Favicon = s.asset(servedFavicon, favicon)
 	if b.LogoDark == nil {
 		b.LogoDark = b.LogoLight
 	}
@@ -184,6 +185,34 @@ func (s *Stored) For(ui UI) *Brand {
 		b.LogoLight = b.LogoDark
 	}
 	return b
+}
+
+// A brand file is served under one of these names plus the extension of the stored file
+// (/branding/logo-light.png), on either UI, whichever slot the file comes from.
+const (
+	servedLogoLight = "logo-light"
+	servedLogoDark  = "logo-dark"
+	servedFavicon   = "favicon"
+)
+
+// servedFrom lists, for each served name, the slots For can serve under it.
+var servedFrom = map[string][]string{
+	servedLogoLight: {slotLogoLight, slotPortalLogoLight},
+	servedLogoDark:  {slotLogoDark, slotPortalLogoDark},
+	servedFavicon:   {slotFavicon, slotPortalFavicon},
+}
+
+// IsServedName reports whether a brand file can be served under name: a served name plus an
+// extension that one of the slots served under it accepts, matched exactly. A storage key of a
+// portal slot, such as portal-favicon.png, is not a served name.
+func IsServedName(name string) bool {
+	ext := path.Ext(name)
+	for _, form := range servedFrom[strings.TrimSuffix(name, ext)] {
+		if slot, ok := SlotByFormName(form); ok && slices.Contains(slot.extensions, ext) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Stored) has(slot string) bool {

@@ -139,7 +139,7 @@ describe('module federation proxy error handling', () => {
 type ModuleFederationConfigs = ReturnType<typeof getModuleFederationConfigs>;
 
 const CORE_BFF_SERVICE = { name: 'odh-dashboard', namespace: 'opendatahub' };
-const CORE_BFF_SERVICE_HOSTNAME = 'odh-dashboard.opendatahub.svc.cluster.local';
+const CORE_BFF_SERVICE_HOSTNAME = 'odh-dashboard.opendatahub.svc';
 
 /** Matches dashboard-operator core-bff shape with one extra header wired in for tests. */
 const coreBffConfig = (port: number): ModuleFederationConfigs[number] => ({
@@ -202,6 +202,7 @@ describe('module federation proxy targets', () => {
       rewriteHeaders: rewriteNoStoreCacheHeaders,
       upstream: 'https://127.0.0.1:8943',
       connect: { servername: CORE_BFF_SERVICE_HOSTNAME },
+      onError: expect.any(Function),
     });
   });
 
@@ -258,6 +259,7 @@ describe('module federation proxy targets', () => {
     const options = registeredOptions('/core-bff/api');
     expect(options).not.toHaveProperty('upstream');
     expect(options).not.toHaveProperty('connect');
+    expect(options).not.toHaveProperty('onError');
   });
 
   it('should use the local service target for the core-bff API in local development', async () => {
@@ -460,9 +462,28 @@ describe('core-bff API calls over loopback', () => {
     expect(response.headers['cache-control']).toBe(CACHE_CONTROL_NO_STORE);
   });
 
+  it('should answer 503 while the core-bff in this pod refuses connections', async () => {
+    const { upstream: local, app: proxyApp } = await start(
+      await createServerCertificate(trustedCa, CORE_BFF_SERVICE_HOSTNAME),
+    );
+    // As while core-bff restarts: nothing listens on its port, so the connection is refused.
+    await new Promise<void>((resolve) => {
+      local.server.close(() => resolve());
+    });
+
+    const response = await getCoreBff(proxyApp);
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      error: 'Service Unavailable',
+      message: "Module federation service 'coreBff' is currently unavailable",
+      statusCode: 503,
+    });
+  });
+
   it('should refuse a certificate issued for another name', async () => {
     const { upstream: local, app: proxyApp } = await start(
-      await createServerCertificate(trustedCa, 'other-service.opendatahub.svc.cluster.local'),
+      await createServerCertificate(trustedCa, 'other-service.opendatahub.svc'),
     );
 
     const response = await getCoreBff(proxyApp);

@@ -58,7 +58,7 @@ func (app *App) EnableCORS(next http.Handler) http.Handler {
 		return next
 	}
 
-	allowedHeaders := []string{httpcontract.RequestIDHeader, constants.HeaderContentType, constants.HeaderAuthorization, constants.HeaderForwardedToken, constants.HeaderFeatureFlags}
+	allowedHeaders := []string{httpcontract.RequestIDHeader, constants.HeaderContentType, constants.HeaderAuthorization, constants.HeaderForwardedToken, constants.HeaderFeatureFlags, constants.HeaderIfMatch, constants.HeaderIfNoneMatch}
 	for _, h := range app.credentialHeaders() {
 		if !slices.ContainsFunc(allowedHeaders, func(a string) bool { return strings.EqualFold(a, h) }) {
 			allowedHeaders = append(allowedHeaders, h)

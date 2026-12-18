@@ -340,5 +340,6 @@ func (app *App) initBrand() {
 		return
 	}
 	app.brand = newBrandLoader(ui, app.repositories.Brand, app.logger)
+	app.brandWrites = app.repositories.Brand
 	app.brand.start()
 }

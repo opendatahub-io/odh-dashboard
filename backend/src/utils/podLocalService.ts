@@ -21,9 +21,14 @@ export type PodLocalServiceAddress = {
  * Where to send traffic for a service colocated in this pod (for example core-bff).
  *
  * On a cluster, use loopback at the Service port so the request never leaves the pod.
- * That pattern requires the Service port to equal the container port—the arrangement core-bff uses.
+ * That pattern requires the Service port to equal the container port—the arrangement core-bff uses:
+ * the federation entry carries `coreBffPort` (8943, dashboard-operator
+ * `internal/controller/dashboard_federation.go`), the `core-bff` Service port and targetPort are 8943
+ * (`manifests/base/service.yaml`), and so are the core-bff containerPort and `--port`
+ * (`manifests/base/deployment.yaml`).
  * For HTTPS, validation still runs against the CA bundle every TLS proxy gets from `registerProxy`
- * and against the Kubernetes DNS name (`name.namespace.svc.cluster.local`) the server cert covers.
+ * and against the Service DNS name `name.namespace.svc`, which the serving certificate covers and
+ * which does not depend on the cluster domain.
  *
  * During local dev, defer to `getServiceUpstream` like the rest of the proxy stack.
  */
@@ -39,6 +44,6 @@ export const getPodLocalServiceAddress = (
   }
   return {
     upstream: `https://${POD_LOOPBACK_HOST}:${port}`,
-    connect: { servername: `${name}.${namespace}.svc.cluster.local` },
+    connect: { servername: `${name}.${namespace}.svc` },
   };
 };

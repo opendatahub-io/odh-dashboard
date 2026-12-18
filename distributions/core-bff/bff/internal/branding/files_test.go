@@ -2,6 +2,9 @@ package branding
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -77,6 +80,47 @@ func TestSlotsCannotBeChangedFromOutside(t *testing.T) {
 	assert.EqualError(t, err, "the ConfigMap has 1 key(s) that are not brand settings")
 	_, ok := SlotForKey("favicon.ico")
 	assert.True(t, ok, "the tab icon still takes .ico")
+}
+
+func TestIsServedName(t *testing.T) {
+	for _, name := range []string{"logo-light.png", "logo-dark.png", "favicon.png", "favicon.ico"} {
+		assert.True(t, IsServedName(name), name)
+	}
+	for _, name := range []string{
+		"portal-favicon.png", "portal-favicon.ico", "portal-logo-light.png", "portal-logo-dark.png",
+		"logo-light.ico", "logo-dark.ico", "Favicon.ico", "favicon.ICO", "favicon", "logo-light",
+		"acme/favicon.ico", "branding.json", "",
+	} {
+		assert.False(t, IsServedName(name), name)
+	}
+}
+
+// The wrong-file-type text is built from the slots: with today's types, and with SVG added to
+// every slot first, where it must read exactly as docs/branding-settings.md has it.
+func TestFileTypeRefusal(t *testing.T) {
+	logoLight, _ := SlotByFormName("logoLight")
+	assert.Equal(t, "logoLight: the file type is not allowed; use .png (tab icons add .ico)", FileTypeRefusal(logoLight))
+
+	withSVG := Slots()
+	for i := range withSVG {
+		withSVG[i].extensions = append([]string{".svg"}, withSVG[i].extensions...)
+	}
+	assert.Equal(t, ".svg, .png (tab icons add .ico)", fileTypeHint(withSVG))
+
+	assert.Equal(t, ".png", fileTypeHint(Slots()[:2]), "no tab icon: nothing added")
+	assert.Equal(t, "", fileTypeHint(nil))
+}
+
+// The settings API doc and the OpenAPI spec give the wrong-file-type text as the code builds it,
+// so a file type added to a slot fails here until both are updated. Paths are relative to this
+// package.
+func TestFileTypeRefusalIsDocumented(t *testing.T) {
+	want := "<slot>: the file type is not allowed; use " + fileTypeHint(slots)
+	for _, path := range []string{"../../../../../docs/branding-settings.md", "../../openapi/src/core-bff.yaml"} {
+		raw, err := os.ReadFile(filepath.Clean(path))
+		require.NoError(t, err)
+		assert.True(t, strings.Contains(string(raw), want), "%s does not give the text %q", path, want)
+	}
 }
 
 func TestSlotLookups(t *testing.T) {
