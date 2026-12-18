@@ -101,7 +101,6 @@ describe('brandPage', () => {
 
   it.each([
     ['no brand', answer(204)],
-    ['a refused peer', answer(404, 'application/json', '{"error":{"code":"NOT_FOUND"}}')],
     ['a core-bff without the route (its page fallback)', answer(200, 'text/html', '<html></html>')],
     [
       'a core-bff without the route and without index.html',
@@ -116,6 +115,7 @@ describe('brandPage', () => {
 
   it.each([
     [500, 'application/json'],
+    [404, 'application/json'],
     [413, 'application/json'],
     [405, 'application/json'],
     [503, undefined],

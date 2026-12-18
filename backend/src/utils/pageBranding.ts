@@ -97,7 +97,8 @@ const isMissingRoute = ({ status, type }: Answer): boolean =>
  * Sends the page Node rendered, before the CSP nonce is filled in, to the core-bff in this pod and
  * returns it with the brand. With no brand, or a core-bff without the route, the page comes back
  * as it is and nothing is logged. A slow, down or failing core-bff also gives the page back as it
- * is, with one warning that says why.
+ * is, with one warning that says why; so does a 404, which the route gives only to a peer that is
+ * not loopback, a misconfiguration.
  */
 export const brandPage = async (
   address: PodLocalServiceAddress,
@@ -123,7 +124,7 @@ export const brandPage = async (
   if (answer.status === 200 && answer.type === 'text/plain') {
     return answer.body;
   }
-  if (answer.status === 204 || answer.status === 404 || isMissingRoute(answer)) {
+  if (answer.status === 204 || isMissingRoute(answer)) {
     return page;
   }
   log.warn(`${SKIPPED}: core-bff answered ${answer.status}`);
