@@ -394,9 +394,8 @@ func bodyReadRefusal(err error) *brandRefusal {
 // does: a slot with two files, or one key in both data and binaryData, is refused with the rules'
 // "keep one" text. The result goes through the brand rules every read uses
 // (branding.ParseStored), so a save is refused with the text a read would give. The text is
-// written as the rules normalise it, the files under binaryData; keys that are not brand settings
-// drop out. No file type may be stored under data today (the rules refuse it); when one may, a file
-// kept from data must be written back, not dropped.
+// written as the rules normalise it, uploads under binaryData, and a kept file in the map it is
+// stored in (an SVG file may be under data); keys that are not brand settings drop out.
 func (f *brandForm) merge(cm *corev1.ConfigMap) (map[string]string, map[string][]byte, error) {
 	data := map[string]string{branding.KeyProductName: f.texts[branding.KeyProductName]}
 	for _, key := range []string{branding.KeyPortalName, branding.KeyAboutText} {
@@ -405,6 +404,7 @@ func (f *brandForm) merge(cm *corev1.ConfigMap) (map[string]string, map[string][
 		}
 	}
 	binaryData := map[string][]byte{}
+	keptData := map[string]string{}
 	for _, slot := range branding.Slots() {
 		if upload, ok := f.files[slot.FormName]; ok {
 			binaryData[upload.key] = upload.data
@@ -420,6 +420,7 @@ func (f *brandForm) merge(cm *corev1.ConfigMap) (map[string]string, map[string][
 			}
 			if stored, ok := cm.Data[key]; ok {
 				data[key] = stored
+				keptData[key] = stored
 			}
 		}
 	}
@@ -434,6 +435,9 @@ func (f *brandForm) merge(cm *corev1.ConfigMap) (map[string]string, map[string][
 	}
 	if brand.AboutText != "" {
 		data[branding.KeyAboutText] = brand.AboutText
+	}
+	for key, stored := range keptData {
+		data[key] = stored
 	}
 	if len(binaryData) == 0 {
 		binaryData = nil

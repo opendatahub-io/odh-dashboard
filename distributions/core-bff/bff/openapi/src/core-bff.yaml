@@ -2903,7 +2903,7 @@ components:
         does not touch holds two stored files; an upload or a remove for the slot replaces or
         clears them);
         the rule text <slot>: must be under binaryData, not data (a slot the save does not touch
-        holds its file under data; an upload or a remove for the slot clears it);
+        holds a PNG or ICO file under data; an upload or a remove for the slot clears it);
         "the request is not valid multipart/form-data";
         "<slot>: the file type is not allowed; use .svg, .png (tab icons add .ico)" (the list follows
         the accepted types);
