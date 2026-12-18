@@ -1120,17 +1120,17 @@ paths:
               $ref: '#/components/schemas/BrandSettingsSave'
             encoding:
               logoLight:
-                contentType: image/png
+                contentType: image/svg+xml, image/png
               logoDark:
-                contentType: image/png
+                contentType: image/svg+xml, image/png
               favicon:
-                contentType: image/png, image/x-icon
+                contentType: image/svg+xml, image/png, image/x-icon
               portalLogoLight:
-                contentType: image/png
+                contentType: image/svg+xml, image/png
               portalLogoDark:
-                contentType: image/png
+                contentType: image/svg+xml, image/png
               portalFavicon:
-                contentType: image/png, image/x-icon
+                contentType: image/svg+xml, image/png, image/x-icon
       responses:
         '200':
           $ref: '#/components/responses/BrandSettingsResponse'
@@ -3006,8 +3006,12 @@ components:
           schema:
             type: string
             example: nosniff
-      description: The stored bytes of the slot's file.
+      description: The stored bytes of the slot's file. An SVG file is sent with charset=utf-8, which wins over any encoding its XML declaration names.
       content:
+        'image/svg+xml; charset=utf-8':
+          schema:
+            type: string
+            format: binary
         image/png:
           schema:
             type: string
