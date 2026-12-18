@@ -185,6 +185,36 @@ var _ = Describe("GenAIProxyNSEmbeddingsHandler", func() {
 		assert.Equal(t, "RedHatAI/granite-embedding-english-r2", upstreamModel)
 	})
 
+	It("should pin Content-Type to application/json and add nosniff when upstream returns text/html (XSS, RHAI-58068)", func() {
+		t := GinkgoT()
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Add("Set-Cookie", "session=evil; Path=/")
+			w.Header().Set("X-Header-Test", "should-not-be-forwarded")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, `<html><script>alert(1)</script></html>`)
+		}))
+		defer upstream.Close()
+
+		app.kubernetesClientFactory = &proxyCredentialsK8sFactory{client: &proxyCredentialsK8sClient{
+			externalModelsConfig: customEndpointConfig(upstream.URL, "custom-provider", "embedding-model", "", ""),
+		}}
+		app.httpClient = upstream.Client()
+
+		req := embeddingProxyRequest(`{"model":"embedding-model","input":"test"}`, "test-token")
+		rr := httptest.NewRecorder()
+		app.GenAIProxyNSEmbeddingsHandler(rr, req, nil)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
+		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
+		assert.Empty(t, rr.Header().Values("Set-Cookie"))
+		assert.Empty(t, rr.Header().Get("X-Header-Test"))
+		// Body forwarded unchanged
+		assert.Contains(t, rr.Body.String(), "alert(1)")
+	})
+
 	It("should strip the passthrough routing prefix but preserve namespaced model IDs", func() {
 		t := GinkgoT()
 		var upstreamModel string
