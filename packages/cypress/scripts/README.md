@@ -104,7 +104,10 @@ clusters. Do not commit live tokens or credentials.
 points the default `AITenant` at it, instead of switching the tenant for one
 run. It needs a logged-in `oc`, a pre-created namespace watched by a Keycloak
 Operator in `MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE`, and the same Gateway and
-tenant variables as setup mode. It prints the Portal URL.
+tenant variables as setup mode. It prints the Portal URL on stdout, and one
+line on stderr: `[MaaS Portal shared environment] ensure: no change`, or
+`[MaaS Portal shared environment] ensure changed:` followed by the objects it
+created or changed.
 
 ```bash
 MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE=keycloak-operator \
@@ -113,16 +116,17 @@ bash scripts/maas-portal-shared-environment.sh ensure
 
 Each run creates what is missing and adopts what exists. It never deletes
 anything and never restores the tenant's previous OIDC configuration. A second
-run on a ready cluster changes nothing.
+run on a ready cluster changes nothing and reports `ensure: no change`.
 
 - **Guard.** Before any change, the run reads the tenant's issuer. It continues
   only when the issuer is empty or is its own,
   `https://maas-portal-e2e-keycloak.<cluster domain>/realms/tenant-a`. It exits
   non-zero for a `https://maas-e2e-kc-*` issuer (a setup-mode run is active or
-  needs recovery) and for any other issuer. Setup mode, in turn, refuses a
-  tenant that uses the ensure-mode issuer: it exits non-zero before it changes
-  the tenant or creates Keycloak resources, and deletes a namespace it
-  generated for the run.
+  needs recovery) and for any other issuer. Just before it patches the tenant,
+  the run reads the tenant again, repeats the guard on that read and sends the
+  patch with that read's `resourceVersion`. If the tenant changed in between,
+  the run fails with a message that the tenant changed during the run, and
+  does not retry.
 - **Portal URL.** The run reads the Portal URL from the tenant's
   `status.consumerPortal.url` (`https://<Gateway host>/maas-portal/`) and uses
   its origin for the client redirect URI and the MaaS API check. It does not
@@ -132,7 +136,10 @@ run on a ready cluster changes nothing.
 - **Names.** Keycloak `maas-portal-e2e-keycloak`, PostgreSQL
   `maas-portal-e2e-keycloak-postgres`, and the users Secret
   `maas-portal-e2e-users` in the Keycloak namespace. The OIDC client Secret
-  `maas-portal-e2e-oidc` is in the tenant workload namespace.
+  `maas-portal-e2e-oidc` is in the tenant workload namespace. The client ID is
+  `portal-e2e-client`; `MAAS_PORTAL_E2E_OIDC_CLIENT_ID` has no effect here.
+  The run refuses a Keycloak namespace whose name ends in a hyphen and five or
+  more digits, because the dashboard e2e pipeline deletes such namespaces.
 - **Users Secret.** `maas-portal-e2e-users` holds the keys `adminUsername`
   (`grid_admin`), `adminPassword`, `userUsername` (`grid_non_admin`) and
   `userPassword`. The passwords are generated once and kept. Read the
@@ -141,36 +148,67 @@ run on a ready cluster changes nothing.
   PersistentVolumeClaim, `maas-portal-e2e-keycloak-postgres-data`, on the
   cluster's default StorageClass. The Deployment uses the `Recreate` strategy.
   The run fails when the cluster has no default StorageClass. It also fails when
-  the claim exists but its credentials Secret does not, because the database
-  password is then lost; delete the claim by hand to start over.
+  the claim exists but its credentials Secret does not: it does not create a
+  new database password for an existing claim and does not delete the claim.
 - **One run at a time.** Run ensure once at a time per cluster. Secrets with
   generated values are created with `oc create`, so a concurrent run fails
   instead of overwriting them; there is no lock.
 - **Realm.** A missing `tenant-a` realm is imported from
   `realms/tenant-a-realm.json`. An existing realm is adopted: the run corrects
-  the Portal client's redirect URI when it differs, and sets the users'
-  passwords when the users Secret is new. Not decided: changes to
-  `tenant-a-realm.json` do not reach an adopted realm.
+  the Portal client's redirect URI when it differs. It tests each user's
+  password from the users Secret with one token request and resets that
+  password only when Keycloak answers `invalid_grant` with HTTP 400 (Keycloak
+  26.6.0 and later) or 401 (earlier versions); one more token request for that
+  user must then succeed. Any other answer fails the run. Not decided: changes
+  to `tenant-a-realm.json` do not reach an adopted realm.
 - **TLS.** The run never turns off certificate checks. It reads
   `openshift-config-managed/default-ingress-cert` and fails when that ConfigMap
   is empty or unreadable. When the bundle holds a self-signed CA (the operator's
-  generated ingress CA), `curl` trusts the bundle. That CA is also added to the
-  DSCInitialization `spec.trustedCABundle.customCABundle`, keeping the CAs
-  already there, and the run waits up to 10 minutes for the auth proxy's
-  `odh-trusted-ca-bundle` ConfigMap to hold it before pointing the tenant at
-  Keycloak. When the bundle has no self-signed CA (a publicly signed ingress
-  certificate), `curl` uses the system trust store and the DSCInitialization is
-  not changed.
-- **Check.** For up to 10 minutes, the run polls the API server until the
-  tenant's `OIDCReady` and `ConsumerPortalProxyReady` conditions are `True` for
-  the tenant's current generation, `status.consumerPortal.authMode` is `OIDC`,
+  generated ingress CA), `curl` trusts the bundle. When that CA is missing from
+  the DSCInitialization `spec.trustedCABundle.customCABundle`, the run adds it,
+  keeping the CAs already there, and the same patch sets
+  `spec.trustedCABundle.managementState` to `Managed`. When the CA is already
+  there, the run does not change the DSCInitialization, whatever its
+  `managementState`. Either way, the run waits for the auth proxy's
+  `odh-trusted-ca-bundle` ConfigMap to hold the CA before pointing the tenant
+  at Keycloak. On timeout, the error names the DSCInitialization, its
+  `managementState`, whether `customCABundle` holds the CA, and whether the
+  ConfigMap exists and has the `odh-ca-bundle.crt` key. When the bundle has no
+  self-signed CA (a publicly signed ingress certificate), `curl` uses the
+  system trust store and the DSCInitialization is not changed.
+- **Costs.** Adding the CA to `customCABundle` puts the cluster's ingress CA
+  into `odh-trusted-ca-bundle` in every non-reserved namespace, so every
+  component and every other team's tests on that cluster trust it too. After a
+  reinstall the field may not carry the CA, so ensure mode runs after every
+  install and adds the CA only when missing; until it has run, the cluster runs
+  without it.
+- **Waits.** The CA wait and the check below each wait up to 600 seconds;
+  `MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS` sets another limit in whole seconds.
+- **Check.** The run polls the API server until the tenant's `OIDCReady` and
+  `ConsumerPortalProxyReady` conditions are `True` for the tenant's current
+  generation, `status.consumerPortal.authMode` is `OIDC`,
   and the Gateway AuthPolicy (`maas-gateway-auth` for the default Gateway)
   carries the issuer and is `Accepted` and `Enforced` for its current
   generation. It then gets a `grid_non_admin` token and sends one
-  `GET /maas-api/v1/models` request through the Gateway; a status other than
-  200 fails the run. With a private ingress CA, such a failure can
-  come from the open question in RHAI-154680 on whether Gateway token
-  validation trusts that CA.
+  `GET /maas-api/v1/models` request through the Gateway; anything but HTTP 200
+  fails the run. A request that gets no HTTP answer fails with the curl exit
+  code; for a TLS failure the message names the trust the run chose from
+  `default-ingress-cert`, since the Gateway host may serve another certificate,
+  for example through a passthrough Route. Only HTTP 401 or 403 points at the
+  open question in RHAI-154680 on whether Gateway token validation trusts a
+  private ingress CA.
+
+### Known limits
+
+- With the tenant spec unchanged, the checks can pass while the Portal auth
+  proxy still restarts for a changed client Secret: ai-gateway-controller
+  watches Secrets (rhoai-3.7 0291d3a, `pkg/consumerportal/reconciler.go:177`)
+  and restarts the proxy through a credentials hash annotation
+  (`pkg/consumerportal/credentials.go:43-45`).
+- After ensure mode has run on a cluster, setup mode refuses to run there: it
+  exits non-zero when the tenant uses the ensure-mode issuer, before it changes
+  the tenant or creates Keycloak resources, and deletes a namespace it
+  generated for the run.
 
 ## Shared E2E model
 

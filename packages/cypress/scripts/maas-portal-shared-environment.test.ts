@@ -166,7 +166,7 @@ printf '%s\n' "$*" >> "$FAKE_STATE/oc-calls"
 verb=$1
 shift
 case "$verb" in
-  wait|rollout) exit 0 ;;
+  wait|rollout|label) exit 0 ;;
 esac
 objects="$FAKE_STATE/objects"
 ns=_
@@ -289,9 +289,20 @@ store_manifests() {
       echo "AlreadyExists: $normalized $manifest_name" >&2
       exit 1
     fi
+    # Like oc apply, print created, configured or unchanged per object.
+    result=created
+    if [ -f "$target" ]; then
+      if [ "$(jq -r '.manifest // empty' "$target")" = "$1" ]; then result=unchanged; else result=configured; fi
+    fi
     mkdir -p "$objects/$normalized/$manifest_namespace"
-    jq -n --arg k "$manifest_kind" --arg n "$manifest_name" --arg ns "$manifest_namespace" \
-      '{kind: $k, metadata: {name: $n, namespace: $ns}}' > "$target"
+    jq -n --arg k "$manifest_kind" --arg n "$manifest_name" --arg ns "$manifest_namespace" --arg m "$1" \
+      '{kind: $k, metadata: {name: $n, namespace: $ns}, manifest: $m}' > "$target"
+    printf '%s/%s %s\n' "$normalized" "$manifest_name" "$result"
+    # FAKE_SWITCH_DURING_RUN: a switch-mode run sets its issuer while Keycloak starts.
+    if [ "$normalized" = keycloak ] && [ -n "$FAKE_SWITCH_DURING_RUN" ]; then
+      target="$objects/aitenant/ai-tenants/models-as-a-service.json"
+      rewrite --arg i "$FAKE_SWITCH_DURING_RUN" '.spec.oidc = {issuerUrl: $i} | .metadata.resourceVersion = (.metadata.resourceVersion | tonumber + 1 | tostring)'
+    fi
     admin="$objects/secret/$manifest_namespace/$manifest_name-initial-admin.json"
     if [ "$normalized" = keycloak ] && [ ! -f "$admin" ]; then
       mkdir -p "$objects/secret/$manifest_namespace"
@@ -302,7 +313,21 @@ store_manifests() {
 case "$verb" in
   get)
     if [ "$kind" = configmap ] && [ "$name" = odh-trusted-ca-bundle ]; then
-      json=$(cat "$objects"/dsci/_/*.json | jq -c '{data: {"odh-ca-bundle.crt": (.spec.trustedCABundle.customCABundle // "")}}')
+      # Simulated operator: copies a Managed customCABundle into this ConfigMap,
+      # FAKE_LAG_cabundle reads after a DSCI patch. Otherwise the stored copy stays.
+      target="$objects/configmap/$ns/odh-trusted-ca-bundle.json"
+      dsci=$(cat "$objects"/dsci/_/*.json 2>/dev/null || true)
+      if [ "$(lag cabundle)" = 0 ] && [ -n "$dsci" ] &&
+        [ "$(jq -r '.spec.trustedCABundle.managementState // empty' <<<"$dsci")" = Managed ]; then
+        mkdir -p "$objects/configmap/$ns"
+        jq -c '{kind: "ConfigMap", data: {"odh-ca-bundle.crt": (.spec.trustedCABundle.customCABundle // "")}}' <<<"$dsci" > "$target"
+      fi
+      if [ ! -f "$target" ]; then
+        if [ "$ignore" = true ]; then exit 0; fi
+        echo "Error from server (NotFound): configmap $name not found" >&2
+        exit 1
+      fi
+      json=$(cat "$target")
     elif [ -n "$name" ]; then
       if [ "$kind" = aitenant ] || [ "$kind" = authpolicy ]; then reconcile; fi
       target="$objects/$kind/$ns/$name.json"
@@ -324,7 +349,11 @@ case "$verb" in
     esac
     ;;
   create)
-    if [ "$kind" = secret ] && [ "$name" = generic ]; then
+    if [ "$kind" = namespace ]; then
+      mkdir -p "$objects/namespace/_"
+      jq -n --arg n "$name" '{kind: "Namespace", metadata: {name: $n}, status: {phase: "Active"}}' \
+        > "$objects/namespace/_/$name.json"
+    elif [ "$kind" = secret ] && [ "$name" = generic ]; then
       target="$objects/secret/$ns/$extra.json"
       if [ -f "$target" ]; then
         echo "AlreadyExists: secret $extra" >&2
@@ -340,15 +369,33 @@ case "$verb" in
   apply) store_manifests "$(cat)" ;;
   patch)
     target="$objects/$kind/$ns/$name.json"
+    if [ "$kind" = aitenant ]; then
+      # FAKE_TENANT_RACE: another writer sets this issuer just before the patch.
+      if [ -n "$FAKE_TENANT_RACE" ] && [ ! -f "$FAKE_STATE/raced" ]; then
+        touch "$FAKE_STATE/raced"
+        rewrite --arg i "$FAKE_TENANT_RACE" '.spec.oidc = {issuerUrl: $i} | .metadata.resourceVersion = (.metadata.resourceVersion | tonumber + 1 | tostring)'
+      fi
+      wanted=$(jq -r '.metadata.resourceVersion // empty' <<<"$patch")
+      if [ -n "$wanted" ] && [ "$wanted" != "$(jq -r '.metadata.resourceVersion' "$target")" ]; then
+        echo "Error from server (Conflict): Operation cannot be fulfilled on aitenants \"$name\": the object has been modified; please apply your changes to the latest version and try again" >&2
+        exit 1
+      fi
+    fi
     jq --argjson p "$patch" '. * $p' "$target" > "$target.tmp"
     mv "$target.tmp" "$target"
+    if [ "$kind" = dsci ]; then
+      printf '%s\n' "$FAKE_LAG_cabundle" > "$FAKE_STATE/lag-cabundle"
+    fi
     if [ "$kind" = aitenant ]; then
-      rewrite '.metadata.generation += 1'
+      rewrite '.metadata.generation += 1 | .metadata.resourceVersion = (.metadata.resourceVersion | tonumber + 1 | tostring)'
       for part in oidc proxy mode policy observed enforced; do
         printf '%s\n' "$(printenv "FAKE_LAG_$part" || echo 0)" > "$FAKE_STATE/lag-$part"
         rm -f "$FAKE_STATE/served-$part"
       done
     fi
+    ;;
+  delete)
+    rm -f "$objects/$kind/$ns/$name.json"
     ;;
   *)
     echo "fake oc: unsupported verb $verb" >&2
@@ -367,6 +414,7 @@ output=''
 write_out=''
 data=''
 url=''
+form=''
 fail_on_error=false
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -374,12 +422,14 @@ while [ "$#" -gt 0 ]; do
     -o) output=$2; shift ;;
     -w) write_out=$2; shift ;;
     --data-binary) data=$2; shift ;;
-    -H|--cacert|--connect-timeout|--max-time|--data-urlencode) shift ;;
+    -H|--cacert|--connect-timeout|--max-time) shift ;;
+    --data-urlencode) form=$(printf '%s\n%s' "$form" "$2"); shift ;;
     --fail) fail_on_error=true ;;
     https://*) url=$1 ;;
   esac
   shift
 done
+field() { printf '%s\n' "$form" | sed -n "s/^$1=//p" | head -n 1; }
 payload=''
 case "$data" in
   @*) payload=$(cat "$(printf '%s' "$data" | cut -c2-)") ;;
@@ -387,8 +437,30 @@ esac
 status=200
 body='{}'
 case "$method $url" in
-  "POST "*/realms/master/protocol/openid-connect/token) body='{"access_token":"admin-token"}' ;;
-  "POST "*/protocol/openid-connect/token) body='{"access_token":"user-token"}' ;;
+  "POST "*/realms/master/protocol/openid-connect/token)
+    status=$FAKE_ADMIN_TOKEN_STATUS
+    body='{"access_token":"admin-token"}' ;;
+  "POST "*/protocol/openid-connect/token)
+    # Checks the client, its secret and the user's password in the stored realm.
+    user=$(field username)
+    if [ -n "$FAKE_TOKEN_STATUS" ]; then
+      status=$FAKE_TOKEN_STATUS
+      body='{"error":"server_error"}'
+    elif ! jq -e --arg c "$(field client_id)" --arg s "$(field client_secret)" \
+      'any(.clients[]; .clientId == $c and .secret == $s)' "$realm" >/dev/null; then
+      status=401
+      body='{"error":"unauthorized_client","error_description":"Invalid client or Invalid client credentials"}'
+    elif jq -e --arg u "$user" 'any(.users[]?; .username == $u and .enabled == false)' "$realm" >/dev/null; then
+      status=400
+      body='{"error":"invalid_grant","error_description":"Account disabled"}'
+    elif jq -e --arg u "$user" --arg p "$(field password)" \
+      'any(.users[]?; .username == $u and any(.credentials[]?; .type == "password" and .value == $p))' \
+      "$realm" >/dev/null; then
+      body=$(jq -cn --arg u "$user" '{access_token: ("token-for-" + $u)}')
+    else
+      status=$FAKE_INVALID_GRANT_STATUS
+      body='{"error":"invalid_grant","error_description":"Invalid user credentials"}'
+    fi ;;
   "GET "*/admin/realms/tenant-a)
     if [ -f "$realm" ]; then body=$(cat "$realm"); else status=404; fi ;;
   "POST "*/admin/realms)
@@ -407,11 +479,21 @@ case "$method $url" in
     status=204 ;;
   "GET "*/users\?username=*)
     user=$(printf '%s' "$url" | sed 's/.*username=//; s/&.*//')
-    body=$(jq -cn --arg u "$user" '[{id: ("uid-" + $u), username: $u}]') ;;
+    body=$(jq -c --arg u "$user" '[.users[]? | select(.username == $u) | {id: ("uid-" + .username), username}]' "$realm") ;;
   "PUT "*/reset-password)
     printf '%s\n' "$url" >> "$FAKE_STATE/password-resets"
+    user=$(printf '%s' "$url" | sed 's|.*/users/uid-||; s|/reset-password$||')
+    jq --arg u "$user" --arg v "$(jq -r '.value' <<<"$payload")" \
+      '.users |= map(if .username == $u then .credentials = [{type: "password", value: $v}] else . end)' \
+      "$realm" > "$realm.tmp"
+    mv "$realm.tmp" "$realm"
     status=204 ;;
   "GET "*/maas-api/v1/models)
+    if [ "$FAKE_MODELS_CURL_EXIT" != 0 ]; then
+      printf '000'
+      echo "curl: ($FAKE_MODELS_CURL_EXIT) SSL certificate problem: unable to get local issuer certificate" >&2
+      exit "$FAKE_MODELS_CURL_EXIT"
+    fi
     status=$FAKE_MODELS_STATUS
     for part in oidc proxy mode policy observed enforced; do
       if [ ! -f "$FAKE_STATE/served-$part" ]; then status=401; fi
@@ -499,7 +581,14 @@ type ClusterOptions = {
   defaultStorageClass?: boolean;
   modelsStatus?: string;
   consumerPortalUrl?: string | null;
-  lags?: Partial<Record<'oidc' | 'proxy' | 'mode' | 'policy' | 'observed' | 'enforced', number>>;
+  lags?: Partial<
+    Record<'oidc' | 'proxy' | 'mode' | 'policy' | 'observed' | 'enforced' | 'cabundle', number>
+  >;
+  tenantOidc?: Record<string, string>;
+  trustManagement?: string;
+  trustedConfigMapData?: Record<string, string> | null;
+  proxyDeployment?: boolean;
+  opensslWithoutExt?: boolean;
 };
 
 const ensureNamespace = 'keycloak-e2e';
@@ -520,6 +609,17 @@ const createCluster = (options: ClusterOptions) => {
     `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "$FAKE_STATE/sleep-calls"\n`,
     { mode: 0o700 },
   );
+  if (options.opensslWithoutExt) {
+    // An openssl that cannot read extensions, as LibreSSL's x509 has no -ext option.
+    const realOpenssl = spawnSync('bash', ['-c', 'command -v openssl'], {
+      encoding: 'utf8',
+    }).stdout.trim();
+    fs.writeFileSync(
+      path.join(bin, 'openssl'),
+      `#!/usr/bin/env bash\nfor argument in "$@"; do\n  if [ "$argument" = -ext ]; then echo 'unknown option -ext' >&2; exit 1; fi\ndone\nexec '${realOpenssl}' "$@"\n`,
+      { mode: 0o700 },
+    );
+  }
   const objectPath = (kind: string, namespace: string, name: string): string =>
     path.join(state, 'objects', kind, namespace, `${name}.json`);
   const writeObject = (
@@ -536,6 +636,8 @@ const createCluster = (options: ClusterOptions) => {
   };
   const readObject = (kind: string, namespace: string, name: string) =>
     JSON.parse(fs.readFileSync(objectPath(kind, namespace, name), 'utf8'));
+  const removeObject = (kind: string, namespace: string, name: string): void =>
+    fs.rmSync(objectPath(kind, namespace, name));
 
   writeObject('ingress', '_', 'cluster', { spec: { domain: 'apps.example.test' } });
   // A Route host that differs from the AITenant's Portal URL, so a Route lookup shows.
@@ -543,8 +645,12 @@ const createCluster = (options: ClusterOptions) => {
     spec: { host: 'route.apps.example.test' },
   });
   writeObject('aitenant', 'ai-tenants', 'models-as-a-service', {
-    metadata: { generation: 1 },
-    spec: options.issuerUrl ? { oidc: { issuerUrl: options.issuerUrl } } : {},
+    metadata: { generation: 1, resourceVersion: '1' },
+    spec: options.tenantOidc
+      ? { oidc: options.tenantOidc }
+      : options.issuerUrl
+      ? { oidc: { issuerUrl: options.issuerUrl } }
+      : {},
     status: {
       tenantNamespace: 'tenant-workload',
       // True for generation 1 only, so a gate that ignores observedGeneration passes too early.
@@ -578,11 +684,24 @@ const createCluster = (options: ClusterOptions) => {
       applicationsNamespace: 'opendatahub',
       ...(options.customCABundle
         ? {
-            trustedCABundle: { managementState: 'Managed', customCABundle: options.customCABundle },
+            trustedCABundle: {
+              managementState: options.trustManagement ?? 'Managed',
+              customCABundle: options.customCABundle,
+            },
           }
         : {}),
     },
   });
+  // What the operator last wrote to odh-trusted-ca-bundle in the proxy namespace.
+  const trustedData =
+    options.trustedConfigMapData === undefined
+      ? options.customCABundle
+        ? { 'odh-ca-bundle.crt': options.customCABundle }
+        : null
+      : options.trustedConfigMapData;
+  if (trustedData) {
+    writeObject('configmap', 'maas-infra', 'odh-trusted-ca-bundle', { data: trustedData });
+  }
   writeObject('service', 'opendatahub', 'maas-portal', {});
   writeObject('namespace', '_', ensureNamespace, { status: { phase: 'Active' } });
   writeObject('crd', '_', 'keycloaks.k8s.keycloak.org', {
@@ -597,7 +716,9 @@ const createCluster = (options: ClusterOptions) => {
         ? {}
         : { annotations: { 'storageclass.kubernetes.io/is-default-class': 'true' } },
   });
-  writeObject('deployment', 'maas-infra', 'maas-consumer-portal-auth-proxy', {});
+  if (options.proxyDeployment !== false) {
+    writeObject('deployment', 'maas-infra', 'maas-consumer-portal-auth-proxy', {});
+  }
 
   const environment: NodeJS.ProcessEnv = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith('MAAS_PORTAL_E2E_')),
@@ -607,8 +728,9 @@ const createCluster = (options: ClusterOptions) => {
       encoding: 'utf8',
       env: {
         ...environment,
+        // By default odh-trusted-ca-bundle lags two reads behind a DSCI patch.
         ...Object.fromEntries(
-          Object.entries(options.lags ?? {}).map(([part, value]) => [
+          Object.entries({ cabundle: 2, ...options.lags }).map(([part, value]) => [
             `FAKE_LAG_${part}`,
             String(value),
           ]),
@@ -617,17 +739,24 @@ const createCluster = (options: ClusterOptions) => {
         TMPDIR: tmp,
         FAKE_STATE: state,
         FAKE_MODELS_STATUS: options.modelsStatus ?? '200',
+        FAKE_MODELS_CURL_EXIT: '0',
+        FAKE_ADMIN_TOKEN_STATUS: '200',
+        FAKE_TOKEN_STATUS: '',
+        FAKE_INVALID_GRANT_STATUS: '400',
+        FAKE_SWITCH_DURING_RUN: '',
+        FAKE_TENANT_RACE: '',
         MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: ensureNamespace,
         ...extra,
       },
     });
-  const run = () => runMode('ensure');
+  const run = (extra: NodeJS.ProcessEnv = {}) => runMode('ensure', extra);
   const setupStateFile = path.join(directory, 'keycloak-state.json');
-  const runSetup = () =>
+  const runSetup = (extra: NodeJS.ProcessEnv = {}) =>
     runMode('setup', {
       MAAS_PORTAL_E2E_KEYCLOAK_NAME: 'maas-e2e-kc-test',
       MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME: 'maas-e2e-oidc-test',
       MAAS_PORTAL_E2E_STATE_FILE: setupStateFile,
+      ...extra,
     });
   // Return a log's lines and clear it, so each run is checked on its own.
   const takeLog = (name: string): string[] => {
@@ -666,15 +795,124 @@ const createCluster = (options: ClusterOptions) => {
     takeManifests,
     readObject,
     writeObject,
+    removeObject,
     secretValue,
     realmFile: path.join(state, 'keycloak-realm.json'),
     remove: () => fs.rmSync(directory, { recursive: true, force: true }),
   };
 };
 
+// Switch-mode manifests as the script rendered them at 08a87bc5cc, before
+// apply_keycloak_resources was split out, for KEYCLOAK_NAME maas-e2e-kc-test in
+// the pre-created namespace keycloak-e2e.
+const setupManifestsBeforeSplit = [
+  `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: maas-e2e-kc-test-postgres
+  namespace: keycloak-e2e
+  labels:
+    app.kubernetes.io/managed-by: maas-portal-e2e
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: maas-e2e-kc-test-postgres
+  template:
+    metadata:
+      labels:
+        app: maas-e2e-kc-test-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: quay.io/sclorg/postgresql-15-c9s
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRESQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: maas-e2e-kc-test-postgres-credentials
+                  key: username
+            - name: POSTGRESQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: maas-e2e-kc-test-postgres-credentials
+                  key: password
+            - name: POSTGRESQL_DATABASE
+              value: keycloak
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/pgsql/data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: maas-e2e-kc-test-postgres
+  namespace: keycloak-e2e
+spec:
+  selector:
+    app: maas-e2e-kc-test-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+`,
+  `apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: maas-e2e-kc-test
+  namespace: keycloak-e2e
+  labels:
+    app.kubernetes.io/managed-by: maas-portal-e2e
+spec:
+  instances: 1
+  db:
+    vendor: postgres
+    host: maas-e2e-kc-test-postgres
+    usernameSecret:
+      name: maas-e2e-kc-test-postgres-credentials
+      key: username
+    passwordSecret:
+      name: maas-e2e-kc-test-postgres-credentials
+      key: password
+  ingress:
+    enabled: false
+  hostname:
+    hostname: maas-e2e-kc-test.apps.example.test
+    strict: false
+  proxy:
+    headers: xforwarded
+  http:
+    httpEnabled: true
+`,
+  `apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: maas-e2e-kc-test
+  namespace: keycloak-e2e
+  labels:
+    app.kubernetes.io/managed-by: maas-portal-e2e
+spec:
+  host: maas-e2e-kc-test.apps.example.test
+  port:
+    targetPort: 8080
+  to:
+    kind: Service
+    name: maas-e2e-kc-test-service
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+`,
+];
+
 const disablesTlsVerification = (call: string): boolean =>
   call.split(' ').some((argument) => argument === '--insecure' || argument === '-k');
 const changesCluster = (call: string): boolean => /^(create|apply|patch) /.test(call);
+const changeSummary = /^\[MaaS Portal shared environment\] ensure changed: [^\n]+\n$/;
 
 describe('MaaS Portal shared environment ensure mode', () => {
   let certificateDirectory = '';
@@ -696,7 +934,20 @@ describe('MaaS Portal shared environment ensure mode', () => {
     });
     try {
       const first = cluster.run();
-      expect(first.stderr).toBe('');
+      expect(first.stderr).toMatch(changeSummary);
+      [
+        'created Secret keycloak-e2e/maas-portal-e2e-users',
+        'created Secret keycloak-e2e/maas-portal-e2e-keycloak-postgres-credentials',
+        'created PersistentVolumeClaim keycloak-e2e/maas-portal-e2e-keycloak-postgres-data',
+        'deployment/maas-portal-e2e-keycloak-postgres created',
+        'keycloak/maas-portal-e2e-keycloak created',
+        'imported realm tenant-a',
+        'created Secret tenant-workload/maas-portal-e2e-oidc',
+        'added the ingress CA to DSCInitialization default-dsci spec.trustedCABundle.customCABundle',
+        'set spec.oidc of AITenant ai-tenants/models-as-a-service',
+      ].forEach((change) => expect(first.stderr).toContain(change));
+      // odh-trusted-ca-bundle lags behind the DSCI patch, so the CA wait polled.
+      expect(cluster.takeLog('sleep-calls').length).toBeGreaterThan(0);
       expect(first.status).toBe(0);
       expect(first.stdout.trim()).toBe(portalUrl);
 
@@ -746,7 +997,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
       cluster.takeLog('oc-calls');
 
       const second = cluster.run();
-      expect(second.stderr).toBe('');
+      expect(second.stderr).toBe('[MaaS Portal shared environment] ensure: no change\n');
       expect(second.status).toBe(0);
       expect(second.stdout.trim()).toBe(portalUrl);
       expect(cluster.takeLog('oc-calls').filter((call) => /^(create|patch) /.test(call))).toEqual(
@@ -766,28 +1017,35 @@ describe('MaaS Portal shared environment ensure mode', () => {
     }
   });
 
-  test('keeps a trusted CA bundle that already holds the ingress CA', () => {
-    const cluster = createCluster({
-      ingressBundle: certificates.intBundle,
-      customCABundle: `${certificates.corporateCa}${certificates.ingressCa}`,
-    });
-    try {
-      const result = cluster.run();
-      expect(result.stderr).toBe('');
-      expect(result.status).toBe(0);
-      expect(
-        cluster.takeLog('oc-calls').filter((call) => call.startsWith('patch dscinitializations')),
-      ).toEqual([]);
-    } finally {
-      cluster.remove();
-    }
-  });
+  test.each(['Managed', 'Unmanaged'])(
+    'does not patch a DSCI whose customCABundle holds the ingress CA (managementState %s)',
+    (trustManagement) => {
+      const cluster = createCluster({
+        ingressBundle: certificates.intBundle,
+        customCABundle: `${certificates.corporateCa}${certificates.ingressCa}`,
+        trustManagement,
+      });
+      try {
+        const result = cluster.run();
+        expect(result.stderr).toMatch(changeSummary);
+        expect(result.status).toBe(0);
+        expect(
+          cluster.takeLog('oc-calls').filter((call) => call.startsWith('patch dscinitializations')),
+        ).toEqual([]);
+        expect(
+          cluster.readObject('dsci', '_', 'default-dsci').spec.trustedCABundle.managementState,
+        ).toBe(trustManagement);
+      } finally {
+        cluster.remove();
+      }
+    },
+  );
 
   test('uses the system trust store when the ingress certificate is publicly signed', () => {
     const cluster = createCluster({ ingressBundle: certificates.publicBundle });
     try {
       const result = cluster.run();
-      expect(result.stderr).toBe('');
+      expect(result.stderr).toMatch(changeSummary);
       expect(result.status).toBe(0);
       const curlCalls = cluster.takeLog('curl-calls');
       expect(curlCalls.length).toBeGreaterThan(0);
@@ -817,10 +1075,14 @@ describe('MaaS Portal shared environment ensure mode', () => {
               webOrigins: ['https://old.example.test'],
             },
           ],
+          users: [
+            { username: 'grid_admin', credentials: [{ type: 'password', value: 'old-admin' }] },
+            { username: 'grid_non_admin', credentials: [{ type: 'password', value: 'old-user' }] },
+          ],
         }),
       );
       const result = cluster.run();
-      expect(result.stderr).toBe('');
+      expect(result.stderr).toMatch(changeSummary);
       expect(result.status).toBe(0);
       const curlCalls = cluster.takeLog('curl-calls');
       expect(
@@ -891,7 +1153,9 @@ describe('MaaS Portal shared environment ensure mode', () => {
       );
       const result = cluster.run();
       expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain('the database password is lost');
+      expect(result.stderr).toContain(
+        'does not create a new database password for an existing claim and does not delete the claim',
+      );
       const changes = cluster.takeLog('oc-calls').filter(changesCluster);
       expect(
         changes.some((call) => call.includes('maas-portal-e2e-keycloak-postgres-credentials')),
@@ -923,7 +1187,8 @@ describe('MaaS Portal shared environment ensure mode', () => {
       const result = cluster.run();
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain('returned HTTP 401');
-      expect(result.stderr).not.toContain('user-token');
+      expect(result.stderr).toContain('RHAI-154680');
+      expect(result.stderr).not.toContain('token-for-');
       expect(
         cluster.takeLog('curl-calls').filter((call) => call.endsWith('/maas-api/v1/models')),
       ).toHaveLength(1);
@@ -956,7 +1221,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
     const cluster = createCluster({ ingressBundle: certificates.intBundle });
     try {
       const result = cluster.run();
-      expect(result.stderr).toBe('');
+      expect(result.stderr).toMatch(changeSummary);
       expect(result.status).toBe(0);
       expect(result.stdout.trim()).toBe(portalUrl);
       expect(cluster.takeLog('oc-calls').some((call) => call.startsWith('get route '))).toBe(false);
@@ -1002,16 +1267,477 @@ describe('MaaS Portal shared environment ensure mode', () => {
     { part: 'policy' as const, gate: 'the new issuer in the Gateway AuthPolicy' },
     { part: 'observed' as const, gate: 'the AuthPolicy status for its generation' },
     { part: 'enforced' as const, gate: 'the Enforced AuthPolicy' },
-  ])('waits for $gate before the single MaaS API request', ({ part }) => {
-    const cluster = createCluster({ ingressBundle: certificates.intBundle, lags: { [part]: 3 } });
+  ])(
+    'polls until the fake controllers report $gate, then sends one MaaS API request',
+    ({ part }) => {
+      // No CA-bundle lag, so every sleep comes from the gate wait.
+      const cluster = createCluster({
+        ingressBundle: certificates.intBundle,
+        lags: { [part]: 3, cabundle: 0 },
+      });
+      try {
+        const result = cluster.run();
+        expect(result.stderr).toMatch(changeSummary);
+        expect(result.status).toBe(0);
+        expect(cluster.takeLog('sleep-calls').length).toBeGreaterThan(0);
+        expect(
+          cluster.takeLog('curl-calls').filter((call) => call.endsWith('/maas-api/v1/models')),
+        ).toHaveLength(1);
+      } finally {
+        cluster.remove();
+      }
+    },
+  );
+
+  const adoptedRealm = (
+    users: { username: string; password: string; enabled?: boolean }[],
+    clientIds: string[] = ['portal-e2e-client'],
+  ) =>
+    JSON.stringify({
+      realm: 'tenant-a',
+      clients: clientIds.map((clientId) => ({
+        clientId,
+        secret: 'existing-client-secret',
+        redirectUris: ['https://maas.apps.example.test/oauth2/callback'],
+        webOrigins: ['https://maas.apps.example.test'],
+      })),
+      users: users.map(({ username, password, enabled }) => ({
+        username,
+        ...(enabled === false ? { enabled } : {}),
+        credentials: [{ type: 'password', value: password }],
+      })),
+    });
+  const writeUsersSecret = (cluster: ReturnType<typeof createCluster>): void =>
+    cluster.writeObject('secret', ensureNamespace, 'maas-portal-e2e-users', {
+      data: {
+        adminUsername: Buffer.from('grid_admin').toString('base64'),
+        adminPassword: Buffer.from('kept-admin').toString('base64'),
+        userUsername: Buffer.from('grid_non_admin').toString('base64'),
+        userPassword: Buffer.from('kept-user').toString('base64'),
+      },
+    });
+  const writeRealm = (cluster: ReturnType<typeof createCluster>, realm: string): void => {
+    fs.mkdirSync(path.dirname(cluster.realmFile), { recursive: true });
+    fs.writeFileSync(cluster.realmFile, realm);
+  };
+  const tenantPatches = (calls: string[]): string[] =>
+    calls.filter((call) => call.startsWith('patch aitenant'));
+
+  test.each([
+    { caseName: 'HTTP 400 (Keycloak 26.6.0 and later)', invalidGrantStatus: '400' },
+    { caseName: 'HTTP 401 (Keycloak before 26.6.0)', invalidGrantStatus: '401' },
+  ])(
+    'on a rerun, resets only the password Keycloak refuses with invalid_grant and $caseName',
+    ({ invalidGrantStatus }) => {
+      const cluster = createCluster({ ingressBundle: certificates.intBundle });
+      try {
+        writeUsersSecret(cluster);
+        writeRealm(
+          cluster,
+          adoptedRealm([
+            { username: 'grid_admin', password: 'kept-admin' },
+            { username: 'grid_non_admin', password: 'stale-user' },
+          ]),
+        );
+        const result = cluster.run({ FAKE_INVALID_GRANT_STATUS: invalidGrantStatus });
+        expect(result.stderr).toMatch(changeSummary);
+        expect(result.stderr).toContain('reset the password of user grid_non_admin');
+        expect(result.status).toBe(0);
+        expect(cluster.takeLog('password-resets').map((url) => url.split('/users/')[1])).toEqual([
+          'uid-grid_non_admin/reset-password',
+        ]);
+        const realm = JSON.parse(fs.readFileSync(cluster.realmFile, 'utf8'));
+        expect(
+          realm.users.map(
+            ({ credentials }: { credentials: { value: string }[] }) => credentials[0].value,
+          ),
+        ).toEqual(['kept-admin', 'kept-user']);
+      } finally {
+        cluster.remove();
+      }
+    },
+  );
+
+  test.each(['500', '401'])(
+    'fails without a reset when a password grant answers HTTP %s without invalid_grant',
+    (tokenStatus) => {
+      const cluster = createCluster({ ingressBundle: certificates.intBundle });
+      try {
+        writeUsersSecret(cluster);
+        writeRealm(cluster, adoptedRealm([{ username: 'grid_admin', password: 'stale-admin' }]));
+        const result = cluster.run({ FAKE_TOKEN_STATUS: tokenStatus });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(
+          `The token request for user grid_admin in realm tenant-a returned HTTP ${tokenStatus} (error: server_error)`,
+        );
+        expect(cluster.takeLog('password-resets')).toEqual([]);
+        expect(tenantPatches(cluster.takeLog('oc-calls'))).toEqual([]);
+      } finally {
+        cluster.remove();
+      }
+    },
+  );
+
+  test('fails when the grant after a password reset still fails', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      writeUsersSecret(cluster);
+      writeRealm(
+        cluster,
+        adoptedRealm([
+          { username: 'grid_admin', password: 'kept-admin' },
+          { username: 'grid_non_admin', password: 'kept-user', enabled: false },
+        ]),
+      );
+      const result = cluster.run();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        'The token request for user grid_non_admin in realm tenant-a returned HTTP 400 after the password reset (Account disabled)',
+      );
+      expect(cluster.takeLog('password-resets')).toHaveLength(1);
+      expect(
+        cluster
+          .takeLog('curl-calls')
+          .filter((call) => call.includes('--data-urlencode username=grid_non_admin')),
+      ).toHaveLength(2);
+      expect(tenantPatches(cluster.takeLog('oc-calls'))).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('fails when the realm exists without the tenant client', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      writeRealm(cluster, adoptedRealm([], ['test-client']));
+      const result = cluster.run();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        'Realm tenant-a exists without client portal-e2e-client; ensure mode does not add clients to an existing realm',
+      );
+      expect(tenantPatches(cluster.takeLog('oc-calls'))).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('updates a tenant client Secret that holds another secret', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      writeUsersSecret(cluster);
+      writeRealm(
+        cluster,
+        adoptedRealm([
+          { username: 'grid_admin', password: 'kept-admin' },
+          { username: 'grid_non_admin', password: 'kept-user' },
+        ]),
+      );
+      cluster.writeObject('secret', 'tenant-workload', 'maas-portal-e2e-oidc', {
+        data: { clientSecret: Buffer.from('old-client-secret').toString('base64') },
+      });
+      const result = cluster.run();
+      expect(result.stderr).toMatch(changeSummary);
+      expect(result.stderr).toContain(
+        'set clientSecret in Secret tenant-workload/maas-portal-e2e-oidc',
+      );
+      expect(result.status).toBe(0);
+      expect(
+        cluster
+          .takeLog('oc-calls')
+          .filter((call) => call.startsWith('patch secret maas-portal-e2e-oidc')),
+      ).toHaveLength(1);
+      expect(cluster.secretValue('tenant-workload', 'maas-portal-e2e-oidc', 'clientSecret')).toBe(
+        'existing-client-secret',
+      );
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('takes over its own issuer when the tenant names another clientId', () => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      tenantOidc: { issuerUrl: ensureIssuer, clientId: 'other-client' },
+    });
     try {
       const result = cluster.run();
-      expect(result.stderr).toBe('');
+      expect(result.stderr).toContain('set spec.oidc of AITenant ai-tenants/models-as-a-service');
       expect(result.status).toBe(0);
-      expect(cluster.takeLog('sleep-calls').length).toBeGreaterThan(0);
+      expect(
+        cluster.readObject('aitenant', 'ai-tenants', 'models-as-a-service').spec.oidc.clientId,
+      ).toBe('portal-e2e-client');
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('ignores MAAS_PORTAL_E2E_OIDC_CLIENT_ID in ensure mode', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      const result = cluster.run({ MAAS_PORTAL_E2E_OIDC_CLIENT_ID: 'other-client' });
+      expect(result.status).toBe(0);
+      expect(
+        cluster.readObject('aitenant', 'ai-tenants', 'models-as-a-service').spec.oidc.clientId,
+      ).toBe('portal-e2e-client');
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('refuses a switch-mode issuer that appears while Keycloak starts', () => {
+    const raceIssuer = 'https://maas-e2e-kc-0a1b2c3d.apps.example.test/realms/tenant-a';
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      const result = cluster.run({ FAKE_SWITCH_DURING_RUN: raceIssuer });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(`uses a temporary MaaS Portal E2E issuer (${raceIssuer})`);
+      expect(tenantPatches(cluster.takeLog('oc-calls'))).toEqual([]);
+      expect(
+        cluster.readObject('aitenant', 'ai-tenants', 'models-as-a-service').spec.oidc.issuerUrl,
+      ).toBe(raceIssuer);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('fails without retry when the tenant changes between its read and the patch', () => {
+    const raceIssuer = 'https://maas-e2e-kc-4e5f6a7b.apps.example.test/realms/tenant-a';
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      const result = cluster.run({ FAKE_TENANT_RACE: raceIssuer });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        'AITenant ai-tenants/models-as-a-service changed during the run (resourceVersion 1 is no longer current); ensure mode did not patch it',
+      );
+      expect(tenantPatches(cluster.takeLog('oc-calls'))).toHaveLength(1);
+      expect(
+        cluster.readObject('aitenant', 'ai-tenants', 'models-as-a-service').spec.oidc.issuerUrl,
+      ).toBe(raceIssuer);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test.each([
+    {
+      caseName: 'managementState Removed, the CA in customCABundle and no ConfigMap',
+      options: (c: Certificates): Partial<ClusterOptions> => ({
+        customCABundle: `${c.corporateCa}${c.ingressCa}`,
+        trustManagement: 'Removed',
+        trustedConfigMapData: null,
+      }),
+      patched: false,
+      message:
+        'DSCInitialization default-dsci: spec.trustedCABundle.managementState is Removed, and spec.trustedCABundle.customCABundle holds the ingress CA. The ConfigMap does not exist.',
+    },
+    {
+      caseName: 'managementState Unmanaged and a ConfigMap without the key',
+      options: (c: Certificates): Partial<ClusterOptions> => ({
+        customCABundle: `${c.corporateCa}${c.ingressCa}`,
+        trustManagement: 'Unmanaged',
+        trustedConfigMapData: {},
+      }),
+      patched: false,
+      message:
+        'spec.trustedCABundle.managementState is Unmanaged, and spec.trustedCABundle.customCABundle holds the ingress CA. The ConfigMap has no key odh-ca-bundle.crt.',
+    },
+    {
+      caseName: 'a patched DSCI whose ConfigMap is not updated yet',
+      options: (c: Certificates): Partial<ClusterOptions> => ({
+        customCABundle: c.corporateCa,
+        lags: { cabundle: 5 },
+      }),
+      patched: true,
+      message:
+        'spec.trustedCABundle.managementState is Managed, and spec.trustedCABundle.customCABundle holds the ingress CA. The ConfigMap has the key odh-ca-bundle.crt without the ingress CA.',
+    },
+  ])('names the DSCI and ConfigMap state when the CA wait times out: $caseName', (scenario) => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      ...scenario.options(certificates),
+    });
+    try {
+      const result = cluster.run({ MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS: '0' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        'ConfigMap maas-infra/odh-trusted-ca-bundle did not receive the ingress CA within 0s.',
+      );
+      expect(result.stderr).toContain(scenario.message);
+      const calls = cluster.takeLog('oc-calls');
+      expect(calls.filter((call) => call.startsWith('patch dscinitializations'))).toHaveLength(
+        scenario.patched ? 1 : 0,
+      );
+      expect(tenantPatches(calls)).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('names the pending gate when the OIDC gates time out', () => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      customCABundle: certificates.ingressCa,
+      lags: { oidc: 3 },
+    });
+    try {
+      const result = cluster.run({ MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS: '0' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        'The OIDC configuration was not served within 0s: AITenant OIDCReady is not True for generation 2',
+      );
       expect(
         cluster.takeLog('curl-calls').filter((call) => call.endsWith('/maas-api/v1/models')),
-      ).toHaveLength(1);
+      ).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('fails before the tenant patch when no DSCInitialization exists', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      cluster.removeObject('dsci', '_', 'default-dsci');
+      const result = cluster.run({ MAAS_PORTAL_E2E_APPLICATIONS_NAMESPACE: 'opendatahub' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('No DSCInitialization holds the trusted CA bundle');
+      expect(tenantPatches(cluster.takeLog('oc-calls'))).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('fails before the tenant patch when the Portal auth proxy Deployment does not exist', () => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      proxyDeployment: false,
+    });
+    try {
+      const result = cluster.run();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('The shared Portal auth proxy deployment/');
+      expect(result.stderr).toContain('does not exist');
+      expect(tenantPatches(cluster.takeLog('oc-calls'))).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test.each([
+    {
+      caseName: 'the admin token request fails',
+      extra: { FAKE_ADMIN_TOKEN_STATUS: '401' },
+      message: 'Could not obtain the local Keycloak admin token',
+    },
+    {
+      caseName: 'the grid_non_admin token request fails',
+      extra: { FAKE_TOKEN_STATUS: '503' },
+      message: 'The token request for user grid_non_admin in realm tenant-a returned HTTP 503',
+    },
+  ])('reports its own message when $caseName', ({ extra, message }) => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      const result = cluster.run(extra);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(message);
+      expect(
+        cluster.takeLog('curl-calls').filter((call) => call.endsWith('/maas-api/v1/models')),
+      ).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('reports another HTTP error from the MaaS API without pointing at RHAI-154680', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle, modelsStatus: '500' });
+    try {
+      const result = cluster.run();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('returned HTTP 500');
+      expect(result.stderr).not.toContain('RHAI-154680');
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('tells a TLS failure of the MaaS API request apart from an HTTP answer', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      const result = cluster.run({ FAKE_MODELS_CURL_EXIT: '60' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        'failed in the TLS handshake (curl exit 60): the certificate of maas.apps.example.test was not verified with the self-signed CA from ConfigMap openshift-config-managed/default-ingress-cert',
+      );
+      expect(result.stderr).toContain('passthrough Route');
+      expect(result.stderr).not.toContain('RHAI-154680');
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('refuses a Keycloak namespace that the e2e pipeline cleanup would delete', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      const result = cluster.run({ MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: 'keycloak-e2e-12345' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('ends in a hyphen and five or more digits');
+      expect(cluster.takeLog('oc-calls').filter(changesCluster)).toEqual([]);
+      expect(cluster.takeLog('curl-calls')).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('fails when openssl cannot read certificate extensions', () => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      opensslWithoutExt: true,
+    });
+    try {
+      const result = cluster.run();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('cannot read certificate extensions');
+      expect(result.stderr).toContain('unknown option -ext');
+      expect(cluster.takeLog('oc-calls').filter(changesCluster)).toEqual([]);
+      expect(cluster.takeLog('curl-calls')).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('switch mode still renders the manifests it rendered before the ensure-mode split', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      // The admin token fails, so the run stops after the Keycloak manifests.
+      const result = cluster.runSetup({ FAKE_ADMIN_TOKEN_STATUS: '401' });
+      expect(result.status).not.toBe(0);
+      expect(cluster.takeManifests()).toEqual(
+        setupManifestsBeforeSplit.map((body) => ({ verb: 'apply', body })),
+      );
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('switch mode deletes the namespace it created when it refuses the ensure-mode issuer', () => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      issuerUrl: ensureIssuer,
+    });
+    try {
+      const result = cluster.runSetup({
+        MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: '',
+        MAAS_PORTAL_E2E_NAMESPACE: 'maas-e2e-generated',
+      });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(`uses the ensure-mode issuer (${ensureIssuer})`);
+      const calls = cluster.takeLog('oc-calls');
+      expect(calls).toContain('create namespace maas-e2e-generated');
+      expect(calls).toContain('delete namespace maas-e2e-generated --ignore-not-found --wait=true');
+      expect(calls.filter((call) => /^(apply|patch) /.test(call))).toEqual([]);
+      expect(fs.existsSync(cluster.setupStateFile)).toBe(false);
+      expect(cluster.readObject('aitenant', 'ai-tenants', 'models-as-a-service').spec.oidc).toEqual(
+        { issuerUrl: ensureIssuer },
+      );
     } finally {
       cluster.remove();
     }
