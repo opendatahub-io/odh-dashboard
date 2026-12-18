@@ -19,7 +19,7 @@ Consequently, core `managementState: Removed` with `maasPortal.managementState: 
 
 ## Configuration and Availability
 
-When `spec.maasPortal.managementState` is `Managed` on RHOAI and `spec.gateway.domain` is set, the controller deploys `manifests/distributions/maas-portal/`: Deployment, Service, ServiceAccount, ClusterRole, ClusterRoleBinding, NetworkPolicy, and HTTPRoute.
+When `spec.maasPortal.managementState` is `Managed` on RHOAI and `spec.gateway.domain` is set, the controller deploys `manifests/distributions/maas-portal/`: Deployment, Service, ServiceAccount, ClusterRole, ClusterRoleBinding, the Role and RoleBinding `maas-portal-dashboard-brand` (`get` on the brand ConfigMap `dashboard-brand-default` only), NetworkPolicy, and HTTPRoute.
 
 Configure `spec.maasPortal.managementState` independently of the core `spec.managementState`, and set `spec.gateway.domain` for the shared Gateway URL. See the operator's [Dashboard contract](dashboard-operator.md#dashboard-contract) for the shared CR contract.
 

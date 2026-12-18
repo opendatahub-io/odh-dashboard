@@ -8,6 +8,8 @@ resources:
   - rhods-operator-subscription-role-binding.yaml
   - opendatahub-operator-subscription-role.yaml
   - opendatahub-operator-subscription-role-binding.yaml
+  - dashboard-brand-role.yaml
+  - dashboard-brand-role-binding.yaml
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml
@@ -72,6 +74,13 @@ replacements:
           version: v1
           kind: RoleBinding
           name: maas-portal-opendatahub-operator-subscription
+        fieldPaths:
+          - subjects.0.namespace
+      - select:
+          group: rbac.authorization.k8s.io
+          version: v1
+          kind: RoleBinding
+          name: maas-portal-dashboard-brand
         fieldPaths:
           - subjects.0.namespace
       - select:
