@@ -1573,6 +1573,58 @@ describe('MaaS Portal shared environment ensure mode', () => {
     }
   });
 
+  test('a failed run reports what it changed before failing', () => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      customCABundle: certificates.corporateCa,
+      lags: { cabundle: 5 },
+    });
+    try {
+      const result = cluster.run({ MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS: '0' });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toBe('');
+      const summary = result.stderr
+        .split('\n')
+        .filter((line) => line.includes('ensure changed before failing: '));
+      expect(summary).toHaveLength(1);
+      expect(summary[0]).toContain(
+        'added the ingress CA to DSCInitialization default-dsci spec.trustedCABundle.customCABundle',
+      );
+      expect(result.stderr).not.toContain('ensure changed: ');
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('a failed run that changed nothing prints no change summary', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      expect(cluster.run().status).toBe(0);
+      const result = cluster.run({ FAKE_MODELS_STATUS: '500' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('returned HTTP 500');
+      expect(result.stderr).not.toContain('changed before failing');
+      expect(result.stderr).not.toContain('no change');
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('refuses a wait timeout that is not a whole number before any read or write', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      const result = cluster.run({ MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS: '10m' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        "MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS must be a whole number of seconds (got '10m')",
+      );
+      expect(cluster.takeLog('oc-calls')).toEqual([]);
+      expect(cluster.takeLog('curl-calls')).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
   test('names the pending gate when the OIDC gates time out', () => {
     const cluster = createCluster({
       ingressBundle: certificates.intBundle,

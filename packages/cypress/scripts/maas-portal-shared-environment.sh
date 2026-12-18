@@ -681,9 +681,7 @@ ensure_keycloak_namespace() {
   [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] ||
     fail "Invalid Keycloak namespace name: $NAMESPACE"
   # The dashboard e2e pipeline deletes every namespace whose name ends in a
-  # hyphen and five or more digits (ods/jenkins (internal) main 5b6c7ed4,
-  # vars/runDashboardTestStages.groovy:67-72 calls
-  # dashboardHelper.cleanupCypressTestNamespaces(), vars/dashboardHelper.groovy:1313-1337).
+  # hyphen and five or more digits.
   if [[ "$NAMESPACE" =~ -[0-9]{5,}$ ]]; then
     fail "Keycloak namespace $NAMESPACE ends in a hyphen and five or more digits; the dashboard e2e pipeline deletes such namespaces"
   fi
@@ -1203,6 +1201,15 @@ report_changes() {
   echo "[MaaS Portal shared environment] ensure changed: ${summary%; }" >&2
 }
 
+# On a failed run (exit status $1), say on stderr what the run had already
+# created or changed; print nothing when that list is empty.
+report_changes_before_failure() {
+  local summary
+  (($1 != 0 && ${#ENSURE_CHANGES[@]} > 0)) || return 0
+  summary="$(printf '%s; ' "${ENSURE_CHANGES[@]}")"
+  echo "[MaaS Portal shared environment] ensure changed before failing: ${summary%; }" >&2
+}
+
 ensure_environment() {
   local own_issuer
   [[ "$TRUSTED_CA_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] ||
@@ -1214,7 +1221,7 @@ ensure_environment() {
   read_ensure_portal_url
   ensure_keycloak_namespace
   WORK_DIR="$(mktemp -d)"
-  trap 'rm -rf "$WORK_DIR"' EXIT
+  trap 'report_changes_before_failure "$?"; rm -rf "$WORK_DIR"' EXIT
   prepare_ingress_trust
   ensure_users_secret
   ensure_postgres_storage
