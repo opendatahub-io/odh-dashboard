@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/julienschmidt/httprouter"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/helpers"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/httpcontract"
@@ -116,6 +117,13 @@ func (app *App) serveIndexHTML(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "document unavailable", http.StatusInternalServerError)
 		return
+	}
+
+	// The brand is written before the nonce is filled in, as on the Node path (docs/branding.md, "The Page").
+	if branded, err := branding.RenderPage(shell, app.pageBrand()); err != nil {
+		app.LogError(r, err)
+	} else {
+		shell = branded
 	}
 
 	nonce := cspNonceFromRequest(r)
