@@ -756,6 +756,10 @@ class SubscriptionsPage {
     return cy.findByTestId('empty-subscriptions-page');
   }
 
+  findFilterDropdownButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('subscriptions-table-toolbar-dropdown');
+  }
+
   findViewDetailsButton(rowName: string): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.getRow(rowName).findKebabAction('View details');
   }
@@ -1501,6 +1505,10 @@ class AuthPoliciesPage {
   clearAllFilters(): void {
     cy.findByRole('button', { name: 'Clear all filters' }).click();
   }
+
+  findFilterDropdownButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('auth-policies-table-toolbar-dropdown');
+  }
 }
 
 class AuthPolicyTableRow extends TableRow {
@@ -2173,6 +2181,34 @@ class MaaSGovernancePage {
 
   findCreateAuthPolicyButton(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('create-auth-policy-button');
+  }
+
+  findTitleSection(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('maas-governance-title-section');
+  }
+
+  findTabsSection(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('maas-governance-tabs-section');
+  }
+
+  findContentSection(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('maas-governance-content-section');
+  }
+
+  findTabContent(tab: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId(`${tab}-tab-content`);
+  }
+
+  shouldHaveNoExpandableItemClass(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.get('[class*="maas-expandable-item"]').should('not.exist');
+  }
+
+  findCancelSubscriptionButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('cancel-subscription-button');
+  }
+
+  findOverviewModelsViewButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('overview-models-view');
   }
 }
 

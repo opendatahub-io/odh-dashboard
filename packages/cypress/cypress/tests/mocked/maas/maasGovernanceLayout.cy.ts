@@ -10,13 +10,14 @@ import {
   overviewTabPage,
 } from '../../../pages/modelsAsAService';
 import { interceptMaasGovernanceData } from '../../../utils/maasUtils';
+import { mockMaaSWhoAmI, mockMaaSUser } from '../../../__mocks__/maasFixtures';
 
 const setupCommonIntercepts = () => {
   asProductAdminUser();
   cy.interceptOdh('GET /api/config', mockDashboardConfig({ modelAsService: true }));
-  cy.interceptOdh('GET /maas/api/v1/whoami', { data: { sub: 'test-user', isAdmin: false } });
+  cy.interceptOdh('GET /maas/api/v1/whoami', { data: mockMaaSWhoAmI() });
   cy.interceptOdh('GET /maas/api/v1/user', {
-    data: { userId: 'test-user', clusterAdmin: false },
+    data: mockMaaSUser(),
   });
   cy.interceptOdh('GET /maas/api/v1/namespaces', { data: [] });
   cy.interceptOdh(
@@ -44,44 +45,37 @@ describe('MaaS Governance Page Layout', () => {
       .findDescription()
       .should('contain.text', 'Manage subscriptions and authorization policies');
 
-    // First PageSection should contain title/description
-    cy.get('.pf-v6-c-page__main-section').eq(0).should('contain.text', 'MaaS governance');
+    maasGovernancePage.findTitleSection().should('contain.text', 'MaaS governance');
   });
 
   it('should use three separate default PageSections with tabs row without type="tabs"', () => {
     maasGovernancePage.visit('overview');
 
-    // Expect three PageSections: title/description, tabs row, tab contents (wrapped in div)
-    cy.get('.pf-v6-c-page__main-section').should('have.length', 3);
+    maasGovernancePage.findTitleSection().should('exist');
+    maasGovernancePage.findTabsSection().should('exist');
+    maasGovernancePage.findContentSection().should('exist');
 
-    // Second PageSection should contain the Tabs
-    cy.get('.pf-v6-c-page__main-section').eq(1).find('[role="tablist"]').should('exist');
+    maasGovernancePage.findTabsSection().find('[role="tablist"]').should('exist');
+    maasGovernancePage.findTabsSection().should('not.have.class', 'pf-m-secondary');
 
-    // Tabs should not have type="tabs" styling (default variant)
-    // PF with type="tabs" adds pf-m-tabs class handling via PageSection variant, but our page uses default
-    cy.get('.pf-v6-c-page__main-section').eq(1).should('not.have.class', 'pf-m-secondary');
-
-    // Third PageSection should be isFilled and contain a div wrapper for tab contents
-    cy.get('.pf-v6-c-page__main-section').eq(2).should('have.class', 'pf-m-fill');
-    cy.get('.pf-v6-c-page__main-section').eq(2).find('div').should('exist');
+    maasGovernancePage.findContentSection().should('have.class', 'pf-m-fill');
+    maasGovernancePage.findContentSection().find('div').should('exist');
   });
 
   it('should show toolbar visibility on each tab when data exists', () => {
     maasGovernancePage.visit('overview');
-    // Overview tab has view toggle and filter toolbar
     overviewTabPage.findViewToggle().should('be.visible');
     overviewTabPage.findFilterDropdownButton().should('be.visible');
 
     maasGovernancePage.findSubscriptionsTab().click();
     cy.url().should('include', '/maas-governance/subscriptions');
     subscriptionsPage.findTable().should('exist');
-    // Subscriptions toolbar via filter dropdown
-    cy.findByTestId('subscriptions-table-toolbar-dropdown').should('be.visible');
+    subscriptionsPage.findFilterDropdownButton().should('be.visible');
 
     maasGovernancePage.findAuthPoliciesTab().click();
     cy.url().should('include', '/maas-governance/auth-policies');
     authPoliciesPage.findTable().should('exist');
-    cy.findByTestId('auth-policies-table-toolbar-dropdown').should('be.visible');
+    authPoliciesPage.findFilterDropdownButton().should('be.visible');
 
     maasGovernancePage.findOverviewTab().click();
     cy.url().should('include', '/maas-governance/overview');
@@ -112,13 +106,11 @@ describe('MaaS Governance Page Layout', () => {
     cy.url().should('include', 'view=groups');
     overviewTabPage.findGroupsTable().should('exist');
 
-    // Reload should preserve view=groups
     cy.reload();
     cy.url().should('include', 'view=groups');
     overviewTabPage.findGroupsTable().should('exist');
 
-    // Switching to models view removes the param
-    cy.findByTestId('overview-models-view').click();
+    maasGovernancePage.findOverviewModelsViewButton().click();
     cy.url().should('not.include', 'view=groups');
     overviewTabPage.findTable().should('exist');
 
@@ -134,24 +126,19 @@ describe('MaaS Governance Page Layout', () => {
 
     overviewTabPage.findCreateSubscriptionButton().click();
     cy.url().should('include', '/maas-governance/subscriptions/create');
-    // Create page should have encoded returnTo preserving groups view
-    cy.get('body').should('exist');
+    maasGovernancePage.findContentSection().should('exist');
 
-    // Cancel should return to groups view
-    cy.findByTestId('cancel-subscription-button').click();
+    maasGovernancePage.findCancelSubscriptionButton().click();
     cy.url().should('include', '/maas-governance/overview');
     cy.url().should('include', 'view=groups');
   });
 
   it('should preserve filter params within tab when switching away and back', () => {
     maasGovernancePage.visit('overview');
-    // Apply a model filter
     overviewTabPage.filterByTypeahead('model', 'Llama');
     overviewTabPage.findModelRows().should('have.length', 1);
-    cy.url().should('include', 'view=groups').should('not.exist'); // still models view
+    cy.url().should('not.include', 'view=groups');
 
-    // Switch to subscriptions tab and back; filter state is local to OverviewTab and resets on unmount,
-    // but URL-based view param persists. This test verifies tabs themselves remain navigable.
     maasGovernancePage.findSubscriptionsTab().click();
     cy.url().should('include', 'subscriptions');
     maasGovernancePage.findOverviewTab().click();
@@ -160,13 +147,11 @@ describe('MaaS Governance Page Layout', () => {
   });
 
   it('should use only PatternFly CSS with no SCSS and preserve no ExpandedModelContent.module.scss', () => {
-    // This test verifies that the governance pages do not rely on custom SCSS for layout.
-    // The PageSections should use default PF tokens; we check that no element has inline style overriding PF tokens
-    // and that the page renders without SCSS-specific class names.
     maasGovernancePage.visit('overview');
-    cy.get('.pf-v6-c-page__main-section').should('have.length', 3);
-    // Ensure no leftover SCSS class from deleted ExpandedModelContent.module.scss
-    cy.get('body').should('not.contain', 'maas-expandable-item');
+    maasGovernancePage.findTitleSection().should('exist');
+    maasGovernancePage.findTabsSection().should('exist');
+    maasGovernancePage.findContentSection().should('exist');
+    maasGovernancePage.shouldHaveNoExpandableItemClass();
   });
 
   it('should keep toolbar visible after tab switching and maintain navigation state', () => {

@@ -6,6 +6,8 @@ import {
   PageSection,
   Spinner,
   Tab,
+  TabContent,
+  TabContentBody,
   Tabs,
   TabTitleText,
 } from '@patternfly/react-core';
@@ -22,6 +24,20 @@ const SUBSCRIPTIONS_TAB = 'subscriptions';
 const AUTH_POLICIES_TAB = 'auth-policies';
 const VALID_TABS = [OVERVIEW_TAB, SUBSCRIPTIONS_TAB, AUTH_POLICIES_TAB];
 
+const titleSection = (
+  <PageSection data-testid="maas-governance-title-section">
+    <Content>
+      <Content component="h1" data-testid="app-page-title">
+        MaaS governance
+      </Content>
+      <Content component="p" data-testid="app-page-description">
+        Manage subscriptions and authorization policies that control access to models through the
+        Models-as-a-Service (MaaS) gateway.
+      </Content>
+    </Content>
+  </PageSection>
+);
+
 const MaaSGovernancePage: React.FC = () => {
   const { isEmpty, overviewLoaded, overviewError } = useMaaSGovernanceContext();
 
@@ -37,47 +53,34 @@ const MaaSGovernancePage: React.FC = () => {
     [navigate],
   );
 
-  const titleSection = (
-    <PageSection>
-      <Content>
-        <Content component="h1" data-testid="app-page-title">
-          MaaS governance
-        </Content>
-        <Content component="p" data-testid="app-page-description">
-          Manage subscriptions and authorization policies that control access to models through the
-          Models-as-a-Service (MaaS) gateway.
-        </Content>
-      </Content>
-    </PageSection>
-  );
-
   const tabsSection = (
-    <PageSection>
+    <PageSection data-testid="maas-governance-tabs-section">
       <Tabs
         activeKey={activeTab}
         onSelect={onSelectTab}
         aria-label="MaaS governance tabs"
         inset={{ default: 'insetNone' }}
-        mountOnEnter
-        unmountOnExit
       >
         <Tab
           eventKey={OVERVIEW_TAB}
           title={<TabTitleText>Overview</TabTitleText>}
           aria-label="Overview tab"
           data-testid="overview-tab"
+          tabContentId={`${OVERVIEW_TAB}-tab-content`}
         />
         <Tab
           eventKey={SUBSCRIPTIONS_TAB}
           title={<TabTitleText>Subscriptions</TabTitleText>}
           aria-label="Subscriptions tab"
           data-testid="subscriptions-tab"
+          tabContentId={`${SUBSCRIPTIONS_TAB}-tab-content`}
         />
         <Tab
           eventKey={AUTH_POLICIES_TAB}
           title={<TabTitleText>Authorization policies</TabTitleText>}
           aria-label="Authorization policies tab"
           data-testid="auth-policies-tab"
+          tabContentId={`${AUTH_POLICIES_TAB}-tab-content`}
         />
       </Tabs>
     </PageSection>
@@ -132,19 +135,54 @@ const MaaSGovernancePage: React.FC = () => {
     <>
       {titleSection}
       {tabsSection}
-      <PageSection isFilled>
-        <div>
-          {activeTab === OVERVIEW_TAB && <OverviewTab />}
-          {activeTab === SUBSCRIPTIONS_TAB && (
-            <SubscriptionsTab
-              returnTo={`${URL_PREFIX}/maas-governance/${SUBSCRIPTIONS_TAB}`}
-              tokenLimitsLabel="Token rate limit"
-            />
-          )}
-          {activeTab === AUTH_POLICIES_TAB && (
-            <AuthPoliciesTab returnTo={`${URL_PREFIX}/maas-governance/${AUTH_POLICIES_TAB}`} />
-          )}
-        </div>
+      <PageSection isFilled data-testid="maas-governance-content-section">
+        <TabContent
+          id={`${OVERVIEW_TAB}-tab-content`}
+          data-testid={`${OVERVIEW_TAB}-tab-content`}
+          activeKey={activeTab}
+          eventKey={OVERVIEW_TAB}
+          hidden={activeTab !== OVERVIEW_TAB}
+          aria-label="Overview"
+        >
+          <TabContentBody>
+            <div>{activeTab === OVERVIEW_TAB && <OverviewTab />}</div>
+          </TabContentBody>
+        </TabContent>
+        <TabContent
+          id={`${SUBSCRIPTIONS_TAB}-tab-content`}
+          data-testid={`${SUBSCRIPTIONS_TAB}-tab-content`}
+          activeKey={activeTab}
+          eventKey={SUBSCRIPTIONS_TAB}
+          hidden={activeTab !== SUBSCRIPTIONS_TAB}
+          aria-label="Subscriptions"
+        >
+          <TabContentBody>
+            <div>
+              {activeTab === SUBSCRIPTIONS_TAB && (
+                <SubscriptionsTab
+                  returnTo={`${URL_PREFIX}/maas-governance/${SUBSCRIPTIONS_TAB}`}
+                  tokenLimitsLabel="Token rate limit"
+                />
+              )}
+            </div>
+          </TabContentBody>
+        </TabContent>
+        <TabContent
+          id={`${AUTH_POLICIES_TAB}-tab-content`}
+          data-testid={`${AUTH_POLICIES_TAB}-tab-content`}
+          activeKey={activeTab}
+          eventKey={AUTH_POLICIES_TAB}
+          hidden={activeTab !== AUTH_POLICIES_TAB}
+          aria-label="Authorization policies"
+        >
+          <TabContentBody>
+            <div>
+              {activeTab === AUTH_POLICIES_TAB && (
+                <AuthPoliciesTab returnTo={`${URL_PREFIX}/maas-governance/${AUTH_POLICIES_TAB}`} />
+              )}
+            </div>
+          </TabContentBody>
+        </TabContent>
       </PageSection>
     </>
   );

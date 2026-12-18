@@ -126,29 +126,42 @@ describe('MaaSGovernancePage', () => {
   });
 
   it('should render three default PageSections with tabs row without type="tabs" and div-wrapped contents', () => {
-    const { container } = renderPage();
+    renderPage();
 
-    // Title and description are in the first PageSection
     expect(screen.getByTestId('app-page-title')).toBeInTheDocument();
     expect(screen.getByTestId('app-page-description')).toBeInTheDocument();
 
-    // Tabs are rendered; verify Tabs container exists and has no type="tabs" styling
-    // PF Tabs with type="tabs" would add a specific class; default should not have it
-    // Instead we verify the PageSection structure: title, tabs, content are separate sections
-    const sections = container.querySelectorAll('.pf-v6-c-page__main-section');
-    expect(sections.length).toBe(3);
+    expect(screen.getByTestId('maas-governance-title-section')).toBeInTheDocument();
+    expect(screen.getByTestId('maas-governance-tabs-section')).toBeInTheDocument();
+    expect(screen.getByTestId('maas-governance-content-section')).toBeInTheDocument();
 
-    // Tabs row should be in its own PageSection (second section)
-    const tabsSection = sections[1];
+    const tabsSection = screen.getByTestId('maas-governance-tabs-section');
     expect(tabsSection.textContent).toContain('Overview');
     expect(tabsSection.textContent).toContain('Subscriptions');
     expect(tabsSection.textContent).toContain('Authorization policies');
 
-    // Tab contents are wrapped in a div inside the third PageSection to avoid extra spacing
-    const contentSection = sections[2];
-    const wrapperDiv = contentSection.querySelector('div');
-    expect(wrapperDiv).toBeInTheDocument();
-    expect(wrapperDiv?.querySelector('[data-testid="mock-overview-tab"]')).toBeInTheDocument();
+    const contentSection = screen.getByTestId('maas-governance-content-section');
+    expect(contentSection).toHaveTextContent('OverviewTab');
+  });
+
+  it('should link tabs to their content panels via aria-controls', () => {
+    renderPage();
+
+    expect(screen.getByTestId('overview-tab')).toHaveAttribute(
+      'aria-controls',
+      'overview-tab-content',
+    );
+    expect(screen.getByTestId('subscriptions-tab')).toHaveAttribute(
+      'aria-controls',
+      'subscriptions-tab-content',
+    );
+    expect(screen.getByTestId('auth-policies-tab')).toHaveAttribute(
+      'aria-controls',
+      'auth-policies-tab-content',
+    );
+    expect(screen.getByTestId('overview-tab-content')).toBeInTheDocument();
+    expect(screen.getByTestId('subscriptions-tab-content')).toBeInTheDocument();
+    expect(screen.getByTestId('auth-policies-tab-content')).toBeInTheDocument();
   });
 
   it('should show loading state with title and spinner, without tabs, when not loaded', () => {
