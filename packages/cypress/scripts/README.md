@@ -107,7 +107,11 @@ Operator in `MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE`, and the same Gateway and
 tenant variables as setup mode. It prints the Portal URL on stdout, and one
 line on stderr: `[MaaS Portal shared environment] ensure: no change`, or
 `[MaaS Portal shared environment] ensure changed:` followed by the objects it
-created or changed.
+created or changed. A failed run prints
+`[MaaS Portal shared environment] ensure changed before failing:` followed by
+the objects it had created or changed, or nothing when it changed nothing. When
+a command fails part way, that list can miss objects the command had already
+created.
 
 ```bash
 MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE=keycloak-operator \
@@ -167,8 +171,10 @@ run on a ready cluster changes nothing and reports `ensure: no change`.
   generated ingress CA), `curl` trusts the bundle. When that CA is missing from
   the DSCInitialization `spec.trustedCABundle.customCABundle`, the run adds it,
   keeping the CAs already there, and the same patch sets
-  `spec.trustedCABundle.managementState` to `Managed`. When the CA is already
-  there, the run does not change the DSCInitialization, whatever its
+  `spec.trustedCABundle.managementState` to `Managed`. The patch carries the
+  `resourceVersion` of the DSCInitialization the run read; if it changed in
+  between, the run fails without writing it, and a rerun is safe. When the CA
+  is already there, the run does not change the DSCInitialization, whatever its
   `managementState`. Either way, the run waits for the auth proxy's
   `odh-trusted-ca-bundle` ConfigMap to hold the CA before pointing the tenant
   at Keycloak. On timeout, the error names the DSCInitialization, its
@@ -183,7 +189,8 @@ run on a ready cluster changes nothing and reports `ensure: no change`.
   install and adds the CA only when missing; until it has run, the cluster runs
   without it.
 - **Waits.** The CA wait and the check below each wait up to 600 seconds;
-  `MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS` sets another limit in whole seconds.
+  `MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS` sets another limit in whole seconds,
+  written without a leading zero (`0` checks once without waiting).
 - **Check.** The run polls the API server until the tenant's `OIDCReady` and
   `ConsumerPortalProxyReady` conditions are `True` for the tenant's current
   generation, `status.consumerPortal.authMode` is `OIDC`,

@@ -232,12 +232,22 @@ restore_tenant() {
   fi
 }
 
+# Print a random password. Return non-zero when openssl fails or prints nothing.
+random_password() {
+  local password
+  password="$(openssl rand -hex 24)" || return 1
+  [[ -n "$password" ]] || return 1
+  printf '%s' "$password"
+}
+
 create_keycloak() {
-  local db_name
+  local db_name db_password
   db_name="${KEYCLOAK_NAME}-postgres"
+  db_password="$(random_password)" ||
+    fail "openssl rand produced no password for Secret ${NAMESPACE}/${db_name}-credentials"
   oc create secret generic "${db_name}-credentials" -n "$NAMESPACE" \
     --from-literal=username=keycloak \
-    --from-literal=password="$(openssl rand -hex 24)" >/dev/null
+    --from-literal=password="$db_password" >/dev/null
   apply_keycloak_resources
 }
 
@@ -750,12 +760,17 @@ prepare_ingress_trust() {
 # adminPassword, userUsername and userPassword. Its passwords are generated
 # once and kept.
 ensure_users_secret() {
+  local admin_password user_password
   if ! resource_exists secret "$ENSURE_USERS_SECRET_NAME" "$NAMESPACE"; then
+    admin_password="$(random_password)" ||
+      fail "openssl rand produced no password for Secret ${NAMESPACE}/${ENSURE_USERS_SECRET_NAME}"
+    user_password="$(random_password)" ||
+      fail "openssl rand produced no password for Secret ${NAMESPACE}/${ENSURE_USERS_SECRET_NAME}"
     oc create secret generic "$ENSURE_USERS_SECRET_NAME" -n "$NAMESPACE" \
       --from-literal=adminUsername=grid_admin \
-      --from-literal=adminPassword="$(openssl rand -hex 24)" \
+      --from-literal=adminPassword="$admin_password" \
       --from-literal=userUsername=grid_non_admin \
-      --from-literal=userPassword="$(openssl rand -hex 24)" >/dev/null
+      --from-literal=userPassword="$user_password" >/dev/null
     record_change "created Secret ${NAMESPACE}/${ENSURE_USERS_SECRET_NAME}"
   fi
   ADMIN_PASSWORD="$(secret_value "$NAMESPACE" "$ENSURE_USERS_SECRET_NAME" adminPassword)"
@@ -770,15 +785,17 @@ ensure_users_secret() {
 # PG_VERSION is at the mount root (common.sh:270-276). A lost+found directory on
 # a new volume therefore needs no subPath.
 ensure_postgres_storage() {
-  local db_name default_class
+  local db_name default_class db_password
   db_name="${KEYCLOAK_NAME}-postgres"
   if ! resource_exists secret "${db_name}-credentials" "$NAMESPACE"; then
     if resource_exists persistentvolumeclaim "${db_name}-data" "$NAMESPACE"; then
       fail "PersistentVolumeClaim ${NAMESPACE}/${db_name}-data exists but its credentials Secret ${NAMESPACE}/${db_name}-credentials does not; ensure mode does not create a new database password for an existing claim and does not delete the claim"
     fi
+    db_password="$(random_password)" ||
+      fail "openssl rand produced no password for Secret ${NAMESPACE}/${db_name}-credentials"
     oc create secret generic "${db_name}-credentials" -n "$NAMESPACE" \
       --from-literal=username=keycloak \
-      --from-literal=password="$(openssl rand -hex 24)" >/dev/null
+      --from-literal=password="$db_password" >/dev/null
     record_change "created Secret ${NAMESPACE}/${db_name}-credentials"
   fi
   if ! resource_exists persistentvolumeclaim "${db_name}-data" "$NAMESPACE"; then
@@ -984,9 +1001,12 @@ trusted_ca_timeout_message() {
 # (rhoai-3.7 78a4def, test/e2e/scripts/deploy-maas-portal.sh:103-125). The
 # proxy runs in the tenant's infra namespace (render.go:127, :159 and
 # :289-293). The DSCI is patched only when an ingress CA is missing from
-# customCABundle, and that patch also sets managementState to Managed.
+# customCABundle, and that patch also sets managementState to Managed. The
+# patch carries the resourceVersion of the DSCI it read, as
+# ensure_default_tenant_oidc does for the AITenant.
 ensure_trusted_ingress_ca() {
-  local dsci_json dsci_name existing missing proxy_namespace deadline cert configmap_json newline=$'\n'
+  local dsci_json dsci_name existing missing proxy_namespace deadline cert configmap_json
+  local resource_version error newline=$'\n'
   ((${#INGRESS_CA_FILES[@]} > 0)) || return 0
   dsci_json="$(oc get dscinitializations.dscinitialization.opendatahub.io -o json | jq -c '.items[0] // empty')"
   [[ -n "$dsci_json" ]] || fail 'No DSCInitialization holds the trusted CA bundle'
@@ -999,9 +1019,17 @@ ensure_trusted_ingress_ca() {
       [[ -n "$cert" ]] || continue
       existing="${existing:+${existing}${newline}}$(cat "$cert")"
     done <<<"$missing"
-    oc patch dscinitializations.dscinitialization.opendatahub.io "$dsci_name" --type=merge \
-      -p "$(jq -n --arg ca "$existing" \
-        '{spec:{trustedCABundle:{managementState:"Managed",customCABundle:$ca}}}')" >/dev/null
+    resource_version="$(jq -r '.metadata.resourceVersion // empty' <<<"$dsci_json")"
+    [[ -n "$resource_version" ]] ||
+      fail "DSCInitialization ${dsci_name} has no metadata.resourceVersion"
+    if ! error="$(oc patch dscinitializations.dscinitialization.opendatahub.io "$dsci_name" --type=merge \
+      -p "$(jq -n --arg version "$resource_version" --arg ca "$existing" \
+        '{metadata:{resourceVersion:$version},spec:{trustedCABundle:{managementState:"Managed",customCABundle:$ca}}}')" 2>&1 >/dev/null)"; then
+      if [[ "$error" == *'the object has been modified'* ]]; then
+        fail "DSCInitialization ${dsci_name} changed during the run (resourceVersion ${resource_version} is no longer current); ensure mode did not patch it, and a rerun is safe"
+      fi
+      fail "Patching DSCInitialization ${dsci_name} failed: ${error}"
+    fi
     record_change "added the ingress CA to DSCInitialization ${dsci_name} spec.trustedCABundle.customCABundle"
   fi
 
@@ -1212,8 +1240,8 @@ report_changes_before_failure() {
 
 ensure_environment() {
   local own_issuer
-  [[ "$TRUSTED_CA_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] ||
-    fail "MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS must be a whole number of seconds (got '${TRUSTED_CA_TIMEOUT_SECONDS}')"
+  [[ "$TRUSTED_CA_TIMEOUT_SECONDS" =~ ^(0|[1-9][0-9]*)$ ]] ||
+    fail "MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS must be a whole number of seconds without a leading zero (got '${TRUSTED_CA_TIMEOUT_SECONDS}')"
   own_issuer="$(ensure_issuer_url)"
   # Refuse a foreign or switch-mode issuer before reading or changing anything else.
   ensure_fail_if_foreign_issuer "$own_issuer"

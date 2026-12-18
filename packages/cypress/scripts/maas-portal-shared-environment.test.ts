@@ -381,9 +381,21 @@ case "$verb" in
         exit 1
       fi
     fi
+    if [ "$kind" = dsci ]; then
+      # FAKE_DSCI_RACE: another writer changes the DSCI just before the patch.
+      if [ -n "$FAKE_DSCI_RACE" ]; then
+        rewrite '.metadata.resourceVersion = (.metadata.resourceVersion | tonumber + 1 | tostring)'
+      fi
+      wanted=$(jq -r '.metadata.resourceVersion // empty' <<<"$patch")
+      if [ -n "$wanted" ] && [ "$wanted" != "$(jq -r '.metadata.resourceVersion' "$target")" ]; then
+        echo "Error from server (Conflict): Operation cannot be fulfilled on dscinitializations.dscinitialization.opendatahub.io \"$name\": the object has been modified; please apply your changes to the latest version and try again" >&2
+        exit 1
+      fi
+    fi
     jq --argjson p "$patch" '. * $p' "$target" > "$target.tmp"
     mv "$target.tmp" "$target"
     if [ "$kind" = dsci ]; then
+      rewrite '.metadata.resourceVersion = (.metadata.resourceVersion | tonumber + 1 | tostring)'
       printf '%s\n' "$FAKE_LAG_cabundle" > "$FAKE_STATE/lag-cabundle"
     fi
     if [ "$kind" = aitenant ]; then
@@ -416,13 +428,15 @@ data=''
 url=''
 form=''
 fail_on_error=false
+headers=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -X) method=$2; shift ;;
     -o) output=$2; shift ;;
     -w) write_out=$2; shift ;;
     --data-binary) data=$2; shift ;;
-    -H|--cacert|--connect-timeout|--max-time) shift ;;
+    -H) headers=$(printf '%s\n%s' "$headers" "$2"); shift ;;
+    --cacert|--connect-timeout|--max-time) shift ;;
     --data-urlencode) form=$(printf '%s\n%s' "$form" "$2"); shift ;;
     --fail) fail_on_error=true ;;
     https://*) url=$1 ;;
@@ -494,7 +508,11 @@ case "$method $url" in
       echo "curl: ($FAKE_MODELS_CURL_EXIT) SSL certificate problem: unable to get local issuer certificate" >&2
       exit "$FAKE_MODELS_CURL_EXIT"
     fi
-    status=$FAKE_MODELS_STATUS
+    if printf '%s\n' "$headers" | grep -qx 'Authorization: Bearer token-for-grid_non_admin'; then
+      status=$FAKE_MODELS_STATUS
+    else
+      status=401
+    fi
     for part in oidc proxy mode policy observed enforced; do
       if [ ! -f "$FAKE_STATE/served-$part" ]; then status=401; fi
     done
@@ -589,6 +607,7 @@ type ClusterOptions = {
   trustedConfigMapData?: Record<string, string> | null;
   proxyDeployment?: boolean;
   opensslWithoutExt?: boolean;
+  opensslRandFails?: boolean;
 };
 
 const ensureNamespace = 'keycloak-e2e';
@@ -617,6 +636,17 @@ const createCluster = (options: ClusterOptions) => {
     fs.writeFileSync(
       path.join(bin, 'openssl'),
       `#!/usr/bin/env bash\nfor argument in "$@"; do\n  if [ "$argument" = -ext ]; then echo 'unknown option -ext' >&2; exit 1; fi\ndone\nexec '${realOpenssl}' "$@"\n`,
+      { mode: 0o700 },
+    );
+  }
+  if (options.opensslRandFails) {
+    // An openssl whose rand command fails, so no password can be generated.
+    const realOpenssl = spawnSync('bash', ['-c', 'command -v openssl'], {
+      encoding: 'utf8',
+    }).stdout.trim();
+    fs.writeFileSync(
+      path.join(bin, 'openssl'),
+      `#!/usr/bin/env bash\nif [ "$1" = rand ]; then echo 'rand failed' >&2; exit 1; fi\nexec '${realOpenssl}' "$@"\n`,
       { mode: 0o700 },
     );
   }
@@ -680,6 +710,7 @@ const createCluster = (options: ClusterOptions) => {
     },
   });
   writeObject('dsci', '_', 'default-dsci', {
+    metadata: { resourceVersion: '1' },
     spec: {
       applicationsNamespace: 'opendatahub',
       ...(options.customCABundle
@@ -745,6 +776,7 @@ const createCluster = (options: ClusterOptions) => {
         FAKE_INVALID_GRANT_STATUS: '400',
         FAKE_SWITCH_DURING_RUN: '',
         FAKE_TENANT_RACE: '',
+        FAKE_DSCI_RACE: '',
         MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: ensureNamespace,
         ...extra,
       },
@@ -1518,6 +1550,32 @@ describe('MaaS Portal shared environment ensure mode', () => {
     }
   });
 
+  test('fails without retry and writes nothing when the DSCI changes between its read and the patch', () => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      customCABundle: certificates.corporateCa,
+    });
+    try {
+      const result = cluster.run({ FAKE_DSCI_RACE: 'true' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        'DSCInitialization default-dsci changed during the run (resourceVersion 1 is no longer current); ensure mode did not patch it, and a rerun is safe',
+      );
+      expect(result.stderr).not.toContain('added the ingress CA');
+      const dsci = cluster.readObject('dsci', '_', 'default-dsci');
+      expect(dsci.metadata.resourceVersion).toBe('2');
+      expect(dsci.spec.trustedCABundle).toEqual({
+        managementState: 'Managed',
+        customCABundle: certificates.corporateCa,
+      });
+      const calls = cluster.takeLog('oc-calls');
+      expect(calls.filter((call) => call.startsWith('patch dscinitializations'))).toHaveLength(1);
+      expect(tenantPatches(calls)).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
   test.each([
     {
       caseName: 'managementState Removed, the CA in customCABundle and no ConfigMap',
@@ -1610,13 +1668,13 @@ describe('MaaS Portal shared environment ensure mode', () => {
     }
   });
 
-  test('refuses a wait timeout that is not a whole number before any read or write', () => {
+  test.each(['10m', '08'])('refuses the wait timeout %s before any read or write', (value) => {
     const cluster = createCluster({ ingressBundle: certificates.intBundle });
     try {
-      const result = cluster.run({ MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS: '10m' });
+      const result = cluster.run({ MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS: value });
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain(
-        "MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS must be a whole number of seconds (got '10m')",
+        `MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS must be a whole number of seconds without a leading zero (got '${value}')`,
       );
       expect(cluster.takeLog('oc-calls')).toEqual([]);
       expect(cluster.takeLog('curl-calls')).toEqual([]);
@@ -1751,6 +1809,23 @@ describe('MaaS Portal shared environment ensure mode', () => {
       expect(result.stderr).toContain('unknown option -ext');
       expect(cluster.takeLog('oc-calls').filter(changesCluster)).toEqual([]);
       expect(cluster.takeLog('curl-calls')).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test.each(['ensure', 'setup'])('%s mode creates no Secret when openssl rand fails', (mode) => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      opensslRandFails: true,
+    });
+    try {
+      const result = mode === 'ensure' ? cluster.run() : cluster.runSetup();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('openssl rand produced no password for Secret');
+      expect(
+        cluster.takeLog('oc-calls').filter((call) => call.startsWith('create secret')),
+      ).toEqual([]);
     } finally {
       cluster.remove();
     }
