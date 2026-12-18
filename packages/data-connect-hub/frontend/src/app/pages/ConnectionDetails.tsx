@@ -283,14 +283,14 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
                         content: isEditDisabledByVerification
                           ? 'Wait for verification to finish before editing.'
                           : !isEditAccessLoaded
-                          ? 'Checking access...'
-                          : !canUpdateConnection
-                          ? getConnectionAccessTooltip('update')
-                          : !canReadSecrets
-                          ? getConnectionAccessTooltip('get', 'secrets')
-                          : !canUpdateSecrets
-                          ? getConnectionAccessTooltip('update', 'secrets')
-                          : getConnectionAccessTooltip('get', 'data-connection-types'),
+                            ? 'Checking access...'
+                            : !canUpdateConnection
+                              ? getConnectionAccessTooltip('update')
+                              : !canReadSecrets
+                                ? getConnectionAccessTooltip('get', 'secrets')
+                                : !canUpdateSecrets
+                                  ? getConnectionAccessTooltip('update', 'secrets')
+                                  : getConnectionAccessTooltip('get', 'data-connection-types'),
                       }
                     : undefined
                 }

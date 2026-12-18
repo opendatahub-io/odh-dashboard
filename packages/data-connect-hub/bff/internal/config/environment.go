@@ -83,7 +83,7 @@ func (d DeploymentMode) IsFederatedMode() bool {
 // throttles batched authorization reviews; the UI BFF uses a higher, configurable rate.
 const (
 	DefaultClientQPS   float32 = 30
-	DefaultClientBurst         = 60
+	DefaultClientBurst int     = 60
 )
 
 type EnvConfig struct {
