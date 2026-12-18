@@ -12,8 +12,8 @@ Run the RHAII dashboard against a local [Kind](https://kind.sigs.k8s.io/) cluste
 | `tilt` | >= 0.33.0 | Live-reload dev loop |
 | `curl` | — | Used by setup scripts |
 | `go` | — | Builds `cloud-provider-kind` |
-| Node.js | >= 22.18.0 | Model-serving dev server and workspace install |
-| `pnpm` | 11.22.0 | `corepack enable` installs it |
+
+Running the [runtime audit](../docs/runtime-audit.md) locally requires Node.js and pnpm on the host.
 
 ## Podman users
 
@@ -55,7 +55,7 @@ tilt-up
     └── setup-kind
 ```
 
-Tilt then builds the `rhaii-dashboard` image from `distributions/rhaii/Dockerfile`, deploys it, runs the model-serving dev server on port 9109 (the federated remote entry), and port-forwards `localhost:4000` to the pod's port 8443.
+Tilt builds and deploys the RHAII image with statically bundled Model Serving and LLM-d extensions. It forwards `localhost:4000` to the Dashboard pod.
 
 ## Available targets
 
@@ -79,7 +79,7 @@ Run `make help` for the full list. The key targets:
 
 ## Testing a pre-built image
 
-By default Tilt builds the dashboard image from your working tree for live reload. To run a pre-built image instead — for example, the Konflux `odh-stable` image from main, or a `odh-pr-<number>` image from a pull request — pass `RHAII_IMAGE`:
+By default Tilt builds the dashboard image from your working tree and rebuilds it when serving frontend code changes. To run a pre-built image instead — for example, the Konflux `odh-stable` image from main, or a `odh-pr-<number>` image from a pull request — pass `RHAII_IMAGE`:
 
 ```bash
 make tilt-up RHAII_IMAGE=quay.io/opendatahub/odh-rhaii-dashboard:odh-stable
@@ -93,9 +93,7 @@ make load-image RHAII_IMAGE=quay.io/opendatahub/odh-rhaii-dashboard:odh-pr-10797
 
 Notes:
 
-- Without `RHAII_IMAGE`, everything behaves as before: local build with live reload.
 - The next `make tilt-up` needs `RHAII_IMAGE` set again — otherwise Tilt rebuilds locally and the deployment rolls back onto the locally built image.
-- The federated model-serving UI depends on a remote entry URL baked in at build time, so it may not load against a pre-built image; the dashboard itself and its API work normally.
 - Use this to verify what CI produced. Use the default local build for day-to-day development.
 
 ## Apple Silicon (arm64)
@@ -104,7 +102,7 @@ The normal Tilt flow builds the image locally, and the Dockerfile cross-compiles
 
 ## Cleanup
 
-Stop your running `make tilt-up` first (Ctrl-C in its terminal) — `teardown` removes the Kubernetes resources but does not kill an interactive Tilt process or its model-serving dev server.
+Stop your running `make tilt-up` first (Ctrl-C in its terminal) — `teardown` removes the Kubernetes resources but does not kill an interactive Tilt process.
 
 `make tilt-down` only stops Tilt. `cloud-provider-kind` runs as a detached background process and the Kind cluster keeps running. To remove everything:
 
