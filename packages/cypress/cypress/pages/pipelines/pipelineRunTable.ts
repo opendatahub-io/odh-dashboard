@@ -21,6 +21,33 @@ class PipelineRunTableRow extends PipelineRunsRow {
     return cy.findByTestId('pipeline-run-table-row-actions').findByRole('menuitem', { name });
   }
 
+  findKebabActions() {
+    this.find().findKebab().click();
+    return cy
+      .findByTestId('pipeline-run-table-row-actions')
+      .find('[role="menuitem"], [role="separator"]');
+  }
+
+  shouldHaveKebabActionOrder(actions: string[]) {
+    this.findKebabActions().should((items) => {
+      expect(
+        [...items].map((item) =>
+          item.getAttribute('role') === 'separator' ? 'separator' : item.textContent.trim(),
+        ),
+      ).to.deep.equal(actions);
+    });
+    return this;
+  }
+
+  shouldNotHaveKebabAction(name: string) {
+    this.findKebabAction(name).should('not.exist');
+    return this;
+  }
+
+  findStatus() {
+    return this.find().find('[data-label=Status]');
+  }
+
   findModelRegisteredLabel() {
     return this.find().findByTestId('model-registered-label');
   }

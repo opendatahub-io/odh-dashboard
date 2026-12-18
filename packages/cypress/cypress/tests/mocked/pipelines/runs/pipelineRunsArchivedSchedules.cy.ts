@@ -45,6 +45,13 @@ describe('Pipeline runs - Archived runs and Schedules', () => {
 
       // CONVERTED to Jest: PipelineRunTable.spec.tsx
 
+      it('keeps archived row actions unchanged without Retry', () => {
+        const row = archivedRunsTable.getRowByName(mockArchivedRuns[0].display_name);
+        row.shouldHaveKebabActionOrder(['Restore', 'Duplicate', 'separator', 'Delete']);
+        row.findKebab().click();
+        row.shouldNotHaveKebabAction('Retry');
+      });
+
       it('restore a single run', () => {
         const [runToRestore] = mockArchivedRuns;
 

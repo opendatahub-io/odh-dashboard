@@ -14,6 +14,7 @@ import PipelineRunTableRowTitle from '#~/concepts/pipelines/content/tables/pipel
 import useNotification from '#~/utilities/useNotification';
 import usePipelineRunVersionInfo from '#~/concepts/pipelines/content/tables/usePipelineRunVersionInfo';
 import { PipelineVersionLink } from '#~/concepts/pipelines/content/PipelineVersionLink';
+import { isArgoWorkflow } from '#~/concepts/pipelines/content/tables/utils';
 import { PipelineRunType } from '#~/pages/pipelines/global/runs/types';
 import { RestoreRunModal } from '#~/pages/pipelines/global/runs/RestoreRunModal';
 import {
@@ -140,7 +141,32 @@ const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
       ];
     }
 
+    const isPipelineSupported = !isArgoWorkflow(version?.pipeline_spec);
+
     return [
+      ...(isPipelineSupported
+        ? [
+            {
+              title: 'Retry',
+              isDisabled: run.state !== RuntimeStateKF.FAILED || !!run.error,
+              onClick: () => {
+                api
+                  .retryPipelineRun({}, run.run_id)
+                  .then(() => {
+                    notification.success(`${run.display_name} pipeline run retried successfully`);
+                    refreshAllAPI();
+                  })
+                  .catch((e) =>
+                    notification.error(
+                      `Unable to retry ${run.display_name} pipeline run`,
+                      e.message,
+                    ),
+                  );
+              },
+            },
+          ]
+        : []),
+      ...(!version ? [] : [duplicateAction]),
       {
         title: 'Stop',
         isDisabled: run.state !== RuntimeStateKF.RUNNING,
@@ -164,7 +190,6 @@ const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
           }
         },
       },
-      ...(!version ? [] : [duplicateAction]),
       {
         isSeparator: true,
       },
@@ -180,6 +205,8 @@ const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
     runType,
     run.run_id,
     run.state,
+    run.error,
+    run.display_name,
     run.plugins_output,
     run.plugins_input,
     version,
