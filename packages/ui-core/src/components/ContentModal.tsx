@@ -16,6 +16,9 @@ import {
   ActionListGroup,
   ActionListItem,
 } from '@patternfly/react-core';
+import menuToggleStyles from '@patternfly/react-styles/css/components/MenuToggle/menu-toggle';
+import DashboardModalFooter, { DashboardModalFooterProps } from './DashboardModalFooter';
+import { ModalMenuContext } from './ModalMenuContext';
 import './ModalStyles.scss';
 
 export type ButtonAction = {
@@ -29,9 +32,16 @@ export type ButtonAction = {
 
 type ContentModalProps = {
   onClose: () => void;
-  contents: React.ReactNode;
+  contents?: React.ReactNode;
+  children?: React.ReactNode;
   title: string | React.ReactNode;
   buttonActions?: ButtonAction[];
+  footerVariant?: 'actions' | 'submit-cancel' | 'none' | 'custom';
+  submitCancelProps?: Omit<DashboardModalFooterProps, 'error' | 'alertTitle' | 'alertLinks'>;
+  footer?: React.ReactNode;
+  isOpen?: boolean;
+  onEscapePress?: ModalProps['onEscapePress'];
+  elementToFocus?: ModalProps['elementToFocus'];
   description?: React.ReactNode;
   disableFocusTrap?: boolean;
   dataTestId?: string;
@@ -47,22 +57,26 @@ type ContentModalProps = {
   alertLinks?: React.ReactNode;
 };
 
-// all buttons are always 'on'/enabled in this modal
 /**
- * Generic Modal component for better accessibility.
- * This is used to make the modal more accessible for users who use keyboard navigation.
- * and easier to use in general.
- *
- * The buttons are defined via the buttonActions prop
- *
- * originally, the 'cancel' button was meant to be activated upon enter, but that is not standard UX;
- * and the 'escape' button already closes the dialog; which is standard. (this is implemented by patternfly)
+ * Shared accessible modal shell. Render contents (preferred over children) in ModalBody.
+ * The default actions footer preserves buttonActions; submit-cancel composes DashboardModalFooter,
+ * custom wraps the footer slot, and none omits the footer. isOpen defaults to true.
+ * Menus can use ModalMenuContext to portal into the modal's focus trap. Escape delegates to
+ * an open PF menu before closing the modal, unless onEscapePress overrides that behavior.
+ * See docs/modals.md for footer examples and guidance on bespoke modals, wizards and routes.
  */
 const ContentModal: React.FC<ContentModalProps> = ({
   onClose,
   contents,
+  children,
   title,
   buttonActions,
+  footerVariant = 'actions',
+  submitCancelProps,
+  footer,
+  isOpen = true,
+  onEscapePress,
+  elementToFocus,
   description,
   disableFocusTrap,
   dataTestId = 'content-modal',
@@ -78,6 +92,34 @@ const ContentModal: React.FC<ContentModalProps> = ({
 }) => {
   const headingId = useId(); // used for aria-labelledby (a11y)
   const descriptionId = useId(); // used for aria-describedby (a11y)
+  const focusTrapId = useId();
+  const body = contents ?? children;
+  const menuContext = React.useMemo(
+    () => ({ getMenuAppendTo: () => document.getElementById(focusTrapId) ?? document.body }),
+    [focusTrapId],
+  );
+  const handleEscapePress = React.useCallback<NonNullable<ModalProps['onEscapePress']>>(
+    (event) => {
+      if (onEscapePress) {
+        onEscapePress(event);
+        return;
+      }
+      const openMenu = document
+        .getElementById(focusTrapId)
+        ?.querySelector(
+          `.${menuToggleStyles.menuToggle}[aria-expanded="true"], .${menuToggleStyles.menuToggle} [aria-expanded="true"]`,
+        );
+      // Let the menu's own Escape handler close it without also closing the modal.
+      if (!openMenu) {
+        onClose();
+      }
+    },
+    [focusTrapId, onEscapePress, onClose],
+  );
+
+  if (!isOpen) {
+    return null;
+  }
 
   return (
     <Modal
@@ -86,65 +128,81 @@ const ContentModal: React.FC<ContentModalProps> = ({
       isOpen
       variant={variant}
       onClose={onClose}
+      onEscapePress={handleEscapePress}
+      elementToFocus={elementToFocus}
       disableFocusTrap={disableFocusTrap}
+      focusTrapId={focusTrapId}
       aria-labelledby={headingId}
       aria-describedby={description ? descriptionId : undefined}
     >
-      <ModalHeader
-        title={title}
-        labelId={headingId}
-        description={description ? <div id={descriptionId}>{description}</div> : undefined}
-        titleIconVariant={titleIconVariant}
-        data-testid="generic-modal-header"
-      />
-      {contents != null && (
-        <ModalBody
-          className={`${bodyClassName}${noBodyPadding ? ' pf-v6-u-p-0' : ''}`}
-          aria-label={bodyLabel}
-        >
-          {contents}
-        </ModalBody>
-      )}
-      {(error || (buttonActions && buttonActions.length > 0)) && (
-        <ModalFooter>
-          <Stack hasGutter style={{ flex: 'auto' }}>
-            {error && (
-              <StackItem>
-                <Alert
-                  data-testid="error-message-alert"
-                  variant="danger"
-                  isInline
-                  title={alertTitle}
-                  actionLinks={alertLinks}
-                >
-                  {error instanceof Error ? error.message : error}
-                </Alert>
-              </StackItem>
-            )}
-            {buttonActions && buttonActions.length > 0 && (
-              <StackItem>
-                <ActionList>
-                  <ActionListGroup>
-                    {buttonActions.map((action, index) => (
-                      <ActionListItem key={`${action.label}-${index}`}>
-                        <Button
-                          variant={action.variant}
-                          onClick={action.onClick}
-                          data-testid={action.dataTestId}
-                          isLoading={action.isLoading}
-                          isDisabled={action.isDisabled}
-                        >
-                          {action.label}
-                        </Button>
-                      </ActionListItem>
-                    ))}
-                  </ActionListGroup>
-                </ActionList>
-              </StackItem>
-            )}
-          </Stack>
-        </ModalFooter>
-      )}
+      <ModalMenuContext.Provider value={menuContext}>
+        <ModalHeader
+          title={title}
+          labelId={headingId}
+          description={description ? <div id={descriptionId}>{description}</div> : undefined}
+          titleIconVariant={titleIconVariant}
+          data-testid="generic-modal-header"
+        />
+        {body != null && (
+          <ModalBody
+            className={`${bodyClassName}${noBodyPadding ? ' pf-v6-u-p-0' : ''}`}
+            aria-label={bodyLabel}
+          >
+            {body}
+          </ModalBody>
+        )}
+        {footerVariant === 'actions' && (error || (buttonActions && buttonActions.length > 0)) && (
+          <ModalFooter>
+            <Stack hasGutter style={{ flex: 'auto' }}>
+              {error && (
+                <StackItem>
+                  <Alert
+                    data-testid="error-message-alert"
+                    variant="danger"
+                    isInline
+                    title={alertTitle}
+                    actionLinks={alertLinks}
+                  >
+                    {error instanceof Error ? error.message : error}
+                  </Alert>
+                </StackItem>
+              )}
+              {buttonActions && buttonActions.length > 0 && (
+                <StackItem>
+                  <ActionList>
+                    <ActionListGroup>
+                      {buttonActions.map((action, index) => (
+                        <ActionListItem key={`${action.label}-${index}`}>
+                          <Button
+                            variant={action.variant}
+                            onClick={action.onClick}
+                            data-testid={action.dataTestId}
+                            isLoading={action.isLoading}
+                            isDisabled={action.isDisabled}
+                          >
+                            {action.label}
+                          </Button>
+                        </ActionListItem>
+                      ))}
+                    </ActionListGroup>
+                  </ActionList>
+                </StackItem>
+              )}
+            </Stack>
+          </ModalFooter>
+        )}
+        {footerVariant === 'submit-cancel' && submitCancelProps && (
+          <ModalFooter>
+            <DashboardModalFooter
+              {...submitCancelProps}
+              error={error}
+              alertTitle={alertTitle}
+              alertLinks={alertLinks}
+            />
+          </ModalFooter>
+        )}
+        {footerVariant === 'custom' && footer != null && <ModalFooter>{footer}</ModalFooter>}
+      </ModalMenuContext.Provider>
     </Modal>
   );
 };
