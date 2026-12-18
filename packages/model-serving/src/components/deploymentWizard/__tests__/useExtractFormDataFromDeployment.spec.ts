@@ -205,6 +205,40 @@ describe('useExtractFormDataFromDeployment', () => {
     expect(renderResult.result.current.formData).toBeDefined();
   });
 
+  it('should extract availability settings without loading Secrets when access is denied', () => {
+    mockUseDeploymentAuthTokens.mockReturnValue({
+      data: [],
+      loaded: false,
+    } as unknown as ReturnType<typeof useDeploymentAuthTokens>);
+
+    const { result } = testHook(useExtractFormDataFromDeployment)(mockDeployment, {
+      availabilityOnly: true,
+      canListSecrets: false,
+    });
+
+    expect(mockUseDeploymentAuthTokens).toHaveBeenCalledWith(undefined);
+    expect(result.current).toMatchObject({ loaded: true, errors: [], authTokensAvailable: false });
+    expect(result.current.formData?.accessEditorDeployment).toEqual({
+      name: 'test-model',
+      namespace: 'test-ns',
+    });
+  });
+
+  it('should keep availability settings usable when loading Secrets fails', () => {
+    mockUseDeploymentAuthTokens.mockReturnValue({
+      data: [],
+      loaded: false,
+      error: new Error('Forbidden'),
+    } as unknown as ReturnType<typeof useDeploymentAuthTokens>);
+
+    const { result } = testHook(useExtractFormDataFromDeployment)(mockDeployment, {
+      availabilityOnly: true,
+    });
+
+    expect(result.current).toMatchObject({ loaded: true, errors: [], authTokensAvailable: false });
+    expect(result.current.formData).toBeDefined();
+  });
+
   it('should report a failed wizard field extractor without form data, so it cannot be applied', () => {
     mockUseWizardFieldExtractors.mockReturnValue({
       extractedFieldData: { 'other/field': 'value' },

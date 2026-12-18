@@ -50,6 +50,15 @@ const getModelServiceAccountName = (name: string): string => `${name}-sa`;
 const getModelRole = (name: string): string => `${name}-view-role`;
 const getModelRoleBinding = (name: string): string => `${name}-view`;
 
+export const filterSecretsForServiceAccount = (
+  secrets: SecretKind[],
+  serviceAccountName: string,
+): SecretKind[] =>
+  secrets.filter(
+    (secret) =>
+      secret.metadata.annotations?.['kubernetes.io/service-account.name'] === serviceAccountName,
+  );
+
 export const getTokenNames = (
   resourceName: string,
   namespace: string,
@@ -355,10 +364,7 @@ export const useDeploymentAuthTokens = (
     );
 
     // Filter the secrets to only include the ones that match the service account name
-    return projectSecrets.filter(
-      (secret) =>
-        secret.metadata.annotations?.['kubernetes.io/service-account.name'] === serviceAccountName,
-    );
+    return filterSecretsForServiceAccount(projectSecrets, serviceAccountName);
   }, [projectSecrets, deployment?.model.metadata.name, deployment?.model.metadata.namespace]);
 
   return { data: deploymentSecrets, loaded, error, refresh };
