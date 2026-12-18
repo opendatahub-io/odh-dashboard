@@ -16,10 +16,12 @@ import {
   ActionListGroup,
   ActionListItem,
 } from '@patternfly/react-core';
-import menuToggleStyles from '@patternfly/react-styles/css/components/MenuToggle/menu-toggle';
 import DashboardModalFooter, { DashboardModalFooterProps } from './DashboardModalFooter';
 import { ModalMenuContext } from './ModalMenuContext';
 import './ModalStyles.scss';
+
+// PF MenuToggle class, kept as a literal so ui-core pulls in no PF CSS module.
+const MENU_TOGGLE_CLASS = 'pf-v6-c-menu-toggle';
 
 export type ButtonAction = {
   label: string;
@@ -107,7 +109,7 @@ const ContentModal: React.FC<ContentModalProps> = ({
       const openMenu = document
         .getElementById(focusTrapId)
         ?.querySelector(
-          `.${menuToggleStyles.menuToggle}[aria-expanded="true"], .${menuToggleStyles.menuToggle} [aria-expanded="true"]`,
+          `.${MENU_TOGGLE_CLASS}[aria-expanded="true"], .${MENU_TOGGLE_CLASS} [aria-expanded="true"]`,
         );
       // Let the menu's own Escape handler close it without also closing the modal.
       if (!openMenu) {
