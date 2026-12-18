@@ -63,7 +63,6 @@ export type DashboardConfig = K8sResourceCommon & {
       mySubscriptions: boolean;
       inferencePriorityField: boolean;
       mlflow: boolean;
-      workbenchesV2: boolean;
       mcpCatalog: boolean;
       mcpRegistry: boolean;
       skillRegistry: boolean;
@@ -344,7 +343,6 @@ export type KubeStatus = {
 export type KubeDecorator = KubeStatus & {
   config: k8s.KubeConfig;
   coreV1Api: k8s.CoreV1Api;
-  batchV1beta1Api: k8s.BatchV1beta1Api;
   batchV1Api: k8s.BatchV1Api;
   customObjectsApi: k8s.CustomObjectsApi;
   rbac: k8s.RbacAuthorizationV1Api;

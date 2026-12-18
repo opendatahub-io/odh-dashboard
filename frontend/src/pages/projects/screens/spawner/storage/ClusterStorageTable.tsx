@@ -134,7 +134,7 @@ export const ClusterStorageTable: React.FC<ClusterStorageTableProps> = ({
                     },
                   },
                   {
-                    title: 'Detach',
+                    title: row.storageType === StorageType.NEW_PVC ? 'Remove' : 'Detach',
                     onClick: () => {
                       setIsDetachModalOpen(true);
                       setSelectedId(row.id);
@@ -172,6 +172,7 @@ export const ClusterStorageTable: React.FC<ClusterStorageTableProps> = ({
             setIsDetachModalOpen(false);
           }}
           storageName={selectedStorage.name}
+          isNewStorage={selectedStorage.storageType === StorageType.NEW_PVC}
           onClose={() => {
             setIsDetachModalOpen(false);
             setSelectedId(undefined);

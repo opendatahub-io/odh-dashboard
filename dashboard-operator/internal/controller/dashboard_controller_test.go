@@ -638,7 +638,7 @@ func TestReconcile(t *testing.T) {
 				"automl":        v1alpha1.ModulePhaseNotDeployed,
 				"autorag":       v1alpha1.ModulePhaseNotDeployed,
 				"agentOps":      v1alpha1.ModulePhaseNotDeployed,
-				"notebooks":     v1alpha1.ModulePhaseNotDeployed,
+				"notebooks":     v1alpha1.ModulePhaseDisabled,
 			},
 		},
 		{

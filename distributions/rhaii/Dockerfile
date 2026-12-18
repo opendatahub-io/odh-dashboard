@@ -29,7 +29,8 @@ COPY --chown=default:root packages/plugin-core/ ./packages/plugin-core/
 COPY --chown=default:root packages/app-config/ ./packages/app-config/
 COPY --chown=default:root packages/tsconfig/ ./packages/tsconfig/
 
-# Copy feature packages used by the RHAII distribution.
+# Copy the serving workspaces for the frozen install. LLM-d still declares
+# KServe as a workspace dependency.
 COPY --chown=default:root packages/model-serving/ ./packages/model-serving/
 COPY --chown=default:root packages/kserve/ ./packages/kserve/
 COPY --chown=default:root packages/llmd-serving/ ./packages/llmd-serving/
@@ -60,23 +61,9 @@ RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --prefer-offline
 
 # Build the RHAII frontend
 WORKDIR /usr/src/workspace/distributions/rhaii
-# Production images serve the federated Model Serving remote from the same
-# origin. This matches the main dashboard's module-federation URL convention.
-# Tilt overrides it with its local development server on port 9109.
-ARG MODEL_SERVING_REMOTE_ENTRY="/_mf/modelServing/remoteEntry.js"
-ENV MODEL_SERVING_REMOTE_ENTRY=${MODEL_SERVING_REMOTE_ENTRY}
 ARG RHAII_TILT_FIXTURES=false
 ENV RHAII_TILT_FIXTURES=${RHAII_TILT_FIXTURES}
 RUN pnpm run build
-
-# Build the Model Serving module as a federated remote. The final stage places
-# these assets at the conventional /_mf/modelServing path in the RHAII BFF's
-# static root, so the browser can load the remote from the same origin without
-# a separate UI deployment or CORS policy.
-WORKDIR /usr/src/workspace/packages/model-serving/frontend
-ENV DEPLOYMENT_MODE=federated
-ENV PUBLIC_PATH=/_mf/modelServing/
-RUN node /usr/src/workspace/distributions/rhaii/scripts/model-serving-profile.js build:prod
 
 # ── Stage 2: BFF Builder ─────────────────────────────────────────────────────
 FROM ${GOLANG_BASE_IMAGE} AS bff-builder
@@ -110,7 +97,6 @@ WORKDIR /
 COPY --from=bff-builder /tmp/bff ./bff
 COPY --from=bff-builder /usr/src/app/openapi/ ./openapi/
 COPY --from=ui-builder /usr/src/workspace/distributions/rhaii/public ./static/
-COPY --from=ui-builder /usr/src/workspace/packages/model-serving/frontend/dist ./static/_mf/modelServing/
 USER 65532:65532
 
 EXPOSE 8443

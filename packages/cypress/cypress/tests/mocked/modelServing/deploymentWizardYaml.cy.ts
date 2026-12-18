@@ -2,7 +2,11 @@ import type { Interception } from 'cypress/types/net-stubbing';
 import YAML from 'js-yaml';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
-import { mockSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
+import { mock200Status } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
+import {
+  mockCustomSecretK8sResource,
+  mockSecretK8sResource,
+} from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { mockGlobalScopedHardwareProfiles } from '@odh-dashboard/hardware-profiles/__mocks__/mockHardwareProfile';
@@ -24,8 +28,12 @@ import {
   modelServingWizard,
   modelServingWizardEdit,
 } from '../../../pages/modelServing';
+import type { DeploymentWizardYaml } from '../../../pages/modelServing/DeploymentWizardYaml';
 import { hardwareProfileSection } from '../../../pages/components/HardwareProfileSection';
-import { initMockGatewayIntercepts } from '../../../utils/modelServingUtils';
+import {
+  initMockGatewayIntercepts,
+  initMockModelAuthIntercepts,
+} from '../../../utils/modelServingUtils';
 import {
   HardwareProfileModel,
   InferenceServiceModel,
@@ -204,8 +212,12 @@ describe('Deployment wizard YAML view', () => {
    * `expectedText` must appear in the rewritten YAML; waiting for it confirms the app has applied
    * the edit before the test switches views (the editor is fed by an uploaded file, asynchronously).
    */
-  const editYaml = (mutate: (yaml: string) => string, expectedText: string) => {
-    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+  const editYaml = (
+    mutate: (yaml: string) => string,
+    expectedText: string,
+    yamlView: DeploymentWizardYaml = modelServingWizard.yaml,
+  ) => {
+    const editor = yamlView.findYAMLCodeEditor();
     editor.getValue().then((current) => {
       const updated = mutate(current);
       // Guards against a no-op edit silently passing the test
@@ -247,18 +259,35 @@ describe('Deployment wizard YAML view', () => {
   const editYamlResource = (
     update: (resource: WizardYamlResource) => WizardYamlResource,
     expectedText: string,
+    yamlView: DeploymentWizardYaml = modelServingWizard.yaml,
   ) =>
     editYaml(
       (current) => YAML.dump(update(YAML.load(current) as WizardYamlResource), { lineWidth: -1 }),
       expectedText,
+      yamlView,
     );
 
   /** Asserts on the editor YAML as a parsed resource. */
-  const expectYamlResource = (assert: (resource: WizardYamlResource) => void) =>
-    modelServingWizard.yaml
+  const expectYamlResource = (
+    assert: (resource: WizardYamlResource) => void,
+    yamlView: DeploymentWizardYaml = modelServingWizard.yaml,
+  ) =>
+    yamlView
       .findYAMLCodeEditor()
       .getValue()
       .then((current) => assert(YAML.load(current) as WizardYamlResource));
+
+  /** A deployment without the annotation has token authentication on */
+  const removeEnableAuthAnnotation = () => {
+    const editor = modelServingWizard.yaml.findYAMLCodeEditor();
+    editor.shouldContainTextInModel('security.opendatahub.io/enable-auth');
+    editor.getValue().then((current) => {
+      const resource = YAML.load(current) as WizardYamlResource;
+      delete resource.metadata.annotations?.['security.opendatahub.io/enable-auth'];
+      editor.setValue(YAML.dump(resource, { lineWidth: -1 }));
+    });
+    editor.shouldNotContainTextInModel('security.opendatahub.io/enable-auth');
+  };
 
   const setDisplayName = (name: string) =>
     editYaml(
@@ -637,7 +666,7 @@ describe('Deployment wizard YAML view', () => {
         }),
       ]),
     );
-    cy.intercept('PUT', '**/llminferenceservices/test-llm-inference-service*', (req) => {
+    cy.intercept('PUT', '**/llminferenceservices/**', (req) => {
       req.reply({ statusCode: 200, body: req.body });
     }).as('updateLLMInferenceService');
 
@@ -965,6 +994,75 @@ spec: {}
     });
   });
 
+  it('blocks switching to the form when YAML changes immutable deployment identity fields', () => {
+    cy.interceptK8sList(
+      LLMInferenceServiceModel,
+      mockK8sResourceList([
+        mockLLMInferenceServiceK8sResource({
+          name: 'test-llm-inference-service',
+          displayName: 'Test LLM Inference Service',
+          secretName: 'test-s3-secret',
+        }),
+      ]),
+    );
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+    editYamlResource(
+      (resource) => ({
+        ...resource,
+        metadata: { ...resource.metadata, name: 'test-llm-inference-service-1' },
+      }),
+      'name: test-llm-inference-service-1',
+      modelServingWizardEdit.yaml,
+    );
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('Form').click();
+    modelServingWizardEdit.yaml.findYamlErrorsModal().should('exist');
+    modelServingWizardEdit.yaml
+      .findYamlErrorsModal()
+      .should(
+        'contain.text',
+        'YAML cannot change metadata.name when editing an existing deployment.',
+      );
+  });
+
+  it('blocks submit when YAML changes immutable deployment identity fields', () => {
+    cy.interceptK8sList(
+      LLMInferenceServiceModel,
+      mockK8sResourceList([
+        mockLLMInferenceServiceK8sResource({
+          name: 'test-llm-inference-service',
+          displayName: 'Test LLM Inference Service',
+          secretName: 'test-s3-secret',
+        }),
+      ]),
+    );
+    cy.intercept('PUT', '**/llminferenceservices/**', (req) => {
+      req.reply({ statusCode: 200, body: req.body });
+    }).as('updateLLMInferenceService');
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+    modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+    editYamlResource(
+      (resource) => ({
+        ...resource,
+        metadata: { ...resource.metadata, name: 'test-llm-inference-service-1' },
+      }),
+      'name: test-llm-inference-service-1',
+      modelServingWizardEdit.yaml,
+    );
+
+    modelServingWizardEdit.findDeployButton().should('be.enabled').click();
+    modelServingWizardEdit
+      .findErrorMessageAlert()
+      .should(
+        'contain.text',
+        'YAML cannot change metadata.name when editing an existing deployment.',
+      );
+  });
+
   it('disables the Form toggle in YAML edit mode when the GA feature flag is off', () => {
     // Re-mock config without the GA flag
     cy.interceptOdh(
@@ -1138,6 +1236,209 @@ spec: {}
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizard.findTokenAuthenticationCheckbox().should('be.checked');
     modelServingWizard.findSaveAiAssetCheckbox().should('be.checked');
+  });
+
+  it('keeps token secrets renamed and added in the form through a YAML edit', () => {
+    enableTokenAuthenticationField();
+    // The service account, role and role binding already exist, so only the secrets are created
+    initMockModelAuthIntercepts({ modelName: MODEL_NAME });
+    cy.interceptK8s('POST', { model: SecretModel, ns: 'test-project' }, (req) => {
+      req.reply({ statusCode: 200, body: req.body });
+    }).as('createTokenSecret');
+    setupWizardWithFormData();
+    modelServingWizard.findNextButton().should('be.enabled').click();
+
+    // llm-d starts with one default secret: rename it and add a second one
+    modelServingWizard.findTokenAuthenticationCheckbox().should('be.checked');
+    modelServingWizard.findSecretNameByIndex(0).clear().type('renamed-secret');
+    modelServingWizard.findAddSecretButton().click();
+    modelServingWizard.findSecretNameByIndex(1).clear().type('added-secret');
+
+    // A YAML edit to an unrelated field re-initializes the form
+    modelServingWizard.yaml.findYAMLViewerToggle('YAML').click();
+    editYamlResource((resource) => withSpec(resource, { replicas: 2 }), 'replicas: 2');
+    modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
+
+    modelServingWizard.findTokenAuthenticationCheckbox().should('be.checked');
+    modelServingWizard.findAllSecretNameInputs().should('have.length', 2);
+    modelServingWizard.findSecretNameByIndex(0).should('have.value', 'renamed-secret');
+    modelServingWizard.findSecretNameByIndex(1).should('have.value', 'added-secret');
+
+    // The secrets are still edited one at a time
+    modelServingWizard.findSecretNameByIndex(1).clear().type('edited-after-yaml');
+    modelServingWizard.findSecretNameByIndex(0).should('have.value', 'renamed-secret');
+
+    modelServingWizard.findNextButton().should('be.enabled').click();
+    modelServingWizard
+      .findReviewTokenSecretsValue()
+      .should('contain.text', 'renamed-secret')
+      .and('contain.text', 'edited-after-yaml');
+    modelServingWizard.findSubmitButton().click();
+
+    // Dry run, then the real request, for each secret
+    cy.wait([
+      '@createTokenSecret',
+      '@createTokenSecret',
+      '@createTokenSecret',
+      '@createTokenSecret',
+    ]);
+    cy.get<Interception[]>('@createTokenSecret.all').then((interceptions) => {
+      const created = interceptions
+        .filter(({ request }) => !request.url.includes('dryRun'))
+        .map(({ request }) => request.body.metadata);
+      expect(created.map(({ name }) => name)).to.have.members([
+        `renamed-secret-${MODEL_NAME}-sa`,
+        `edited-after-yaml-${MODEL_NAME}-sa`,
+      ]);
+      expect(
+        created.map(({ annotations }) => annotations['openshift.io/display-name']),
+      ).to.have.members(['renamed-secret', 'edited-after-yaml']);
+    });
+  });
+
+  describe('editing a deployment with token secrets', () => {
+    const deploymentName = 'test-llm-inference-service';
+    const tokenSecretName = (displayName: string) => `${displayName}-${deploymentName}-sa`;
+    const mockTokenSecret = (displayName: string) =>
+      mockCustomSecretK8sResource({
+        name: tokenSecretName(displayName),
+        namespace: 'test-project',
+        uid: `${displayName}-uid`,
+        annotations: {
+          'openshift.io/display-name': displayName,
+          'kubernetes.io/service-account.name': `${deploymentName}-sa`,
+        },
+        type: 'kubernetes.io/service-account-token',
+        data: { token: 'test-token' },
+      });
+    /** Aliased `@replace<Alias>Secret` and `@delete<Alias>Secret` */
+    const interceptSavedTokenSecret = (displayName: string, alias: string) => {
+      const secret = { model: SecretModel, ns: 'test-project', name: tokenSecretName(displayName) };
+      cy.interceptK8s('PUT', secret, (req) => {
+        req.reply({ statusCode: 200, body: req.body });
+      }).as(`replace${alias}Secret`);
+      cy.interceptK8s('DELETE', secret, mock200Status({})).as(`delete${alias}Secret`);
+    };
+
+    beforeEach(() => {
+      enableTokenAuthenticationField();
+      cy.interceptK8sList(
+        { model: LLMInferenceServiceModel, ns: 'test-project' },
+        mockK8sResourceList([
+          mockLLMInferenceServiceK8sResource({
+            name: deploymentName,
+            secretName: 'test-s3-secret',
+          }),
+        ]),
+      );
+      // The deployment's connection and its two token secrets
+      cy.interceptK8sList(
+        { model: SecretModel, ns: 'test-project' },
+        mockK8sResourceList([
+          mockSecretK8sResource({ name: 'test-s3-secret', displayName: 'test-s3-secret' }),
+          mockTokenSecret('kept-secret'),
+          mockTokenSecret('removed-secret'),
+        ]),
+      );
+      initMockModelAuthIntercepts({ modelName: deploymentName });
+      cy.interceptK8s(
+        'PUT',
+        { model: LLMInferenceServiceModel, ns: 'test-project', name: deploymentName },
+        (req) => {
+          req.reply({ statusCode: 200, body: req.body });
+        },
+      ).as('updateLLMInferenceService');
+      cy.interceptK8s('POST', { model: SecretModel, ns: 'test-project' }, (req) => {
+        req.reply({ statusCode: 200, body: req.body });
+      }).as('createTokenSecret');
+      interceptSavedTokenSecret('kept-secret', 'Kept');
+      interceptSavedTokenSecret('removed-secret', 'Removed');
+
+      modelServingGlobal.visit('test-project');
+      modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+
+      // The form starts from the deployment's secrets
+      modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'kept-secret');
+      modelServingWizardEdit.findSecretNameByIndex(1).should('have.value', 'removed-secret');
+    });
+
+    it('keeps token secrets removed and added in the form through a YAML edit', () => {
+      modelServingWizardEdit.findRemoveSecretByIndex(1).click();
+      modelServingWizardEdit.findAddSecretButton().click();
+      modelServingWizardEdit.findSecretNameByIndex(1).clear().type('added-secret');
+
+      // A YAML edit to an unrelated field re-initializes the form
+      modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+      editYamlResource((resource) => withSpec(resource, { replicas: 2 }), 'replicas: 2');
+      modelServingWizardEdit.yaml.findYAMLViewerToggle('Form').click();
+
+      modelServingWizardEdit.findAllSecretNameInputs().should('have.length', 2);
+      modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'kept-secret');
+      modelServingWizardEdit.findSecretNameByIndex(1).should('have.value', 'added-secret');
+
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findSubmitButton().click();
+
+      // The kept secret is still the deployment's secret, so it's replaced and not created again.
+      // Each request is made twice: a dry run and the real one.
+      cy.wait(['@replaceKeptSecret', '@replaceKeptSecret']);
+      cy.wait(['@createTokenSecret', '@createTokenSecret']);
+      cy.wait(['@deleteRemovedSecret', '@deleteRemovedSecret']);
+      cy.get('@replaceKeptSecret.all').should('have.length', 2);
+      cy.get('@replaceRemovedSecret.all').should('have.length', 0);
+      cy.get<Interception[]>('@createTokenSecret.all').then((interceptions) => {
+        expect(interceptions).to.have.length(2);
+        interceptions.forEach(({ request }) => {
+          expect(request.body.metadata.name).to.equal(tokenSecretName('added-secret'));
+        });
+      });
+      cy.get('@deleteRemovedSecret.all').should('have.length', 2);
+      cy.get('@deleteKeptSecret.all').should('have.length', 0);
+    });
+  });
+
+  describe('editing a deployment without token authentication that the YAML turns on', () => {
+    const deploymentName = 'test-llm-inference-service';
+
+    beforeEach(() => {
+      enableTokenAuthenticationField();
+      cy.interceptK8sList(
+        { model: LLMInferenceServiceModel, ns: 'test-project' },
+        mockK8sResourceList([
+          mockLLMInferenceServiceK8sResource({
+            name: deploymentName,
+            secretName: 'test-s3-secret',
+            additionalAnnotations: { 'security.opendatahub.io/enable-auth': 'false' },
+          }),
+        ]),
+      );
+      // The deployment's connection: it has no token secrets
+      cy.interceptK8sList(
+        { model: SecretModel, ns: 'test-project' },
+        mockK8sResourceList([
+          mockSecretK8sResource({ name: 'test-s3-secret', displayName: 'test-s3-secret' }),
+        ]),
+      );
+
+      modelServingGlobal.visit('test-project');
+      modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findTokenAuthenticationCheckbox().should('not.be.checked');
+
+      modelServingWizardEdit.yaml.findYAMLViewerToggle('YAML').click();
+      removeEnableAuthAnnotation();
+    });
+
+    it('starts the form with a default secret', () => {
+      modelServingWizardEdit.yaml.findYAMLViewerToggle('Form').click();
+
+      modelServingWizardEdit.findTokenAuthenticationCheckbox().should('be.checked');
+      modelServingWizardEdit.findAllSecretNameInputs().should('have.length', 1);
+      modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'default-name');
+    });
   });
 
   it('keeps the selected deployment method through a YAML edit', () => {

@@ -63,6 +63,16 @@ func (s *brandSnapshot) status() models.BrandingStatus {
 	}
 }
 
+// statusFor is the state for a caller that has read version from the store (the settings API):
+// Loading while this core-bff's last read saw another version, so it never says Live for a version
+// it does not serve, such as after a read that ran into its deadline or after stop.
+func (s *brandSnapshot) statusFor(version string) models.BrandingStatus {
+	if s.seen != version {
+		return models.BrandingStatus{State: models.BrandingStateLoading}
+	}
+	return s.status()
+}
+
 // brandLoader maintains up-to-date branding for one UI: each tick it queries resourceVersion and
 // loads the full ConfigMap only when that value changes. Read I/O occurs without the lock; the lock
 // serializes snapshot updates alone.
@@ -199,6 +209,34 @@ func (l *brandLoader) catchUp(ctx context.Context) {
 	}
 }
 
+// readUnlessCurrent reads the brand now unless this core-bff's last read already saw version and
+// worked, so a caller that has just read the stored ConfigMap (the settings API) reports this
+// core-bff's state for that version. The read runs in the caller's goroutine and ends with the
+// caller's request, with stop, or readTimeout after the call, whichever comes first. That one
+// budget covers waiting for a read already running as well as the read, as catchUpTimeout does in
+// catchUpRead, so callers that queue behind a read that hangs do not each wait a readTimeout in turn.
+// As with a catch-up read, running into that deadline is not a read failure; an error from the API
+// server is.
+func (l *brandLoader) readUnlessCurrent(ctx context.Context, version string) {
+	if cur := l.current(); cur.loaded && !cur.failing && cur.seen == version {
+		return
+	}
+	// Same order as catchUp: stop cancels under mu before it waits, so a read counted here after
+	// the check is one stop waits for.
+	l.mu.Lock()
+	if l.ctx.Err() != nil {
+		l.mu.Unlock()
+		return
+	}
+	l.wg.Add(1)
+	l.mu.Unlock()
+	defer l.wg.Done()
+	ctx, cancel := context.WithTimeout(ctx, l.readTimeout)
+	defer cancel()
+	defer context.AfterFunc(l.ctx, cancel)()
+	l.read(ctx, true)
+}
+
 // catchUpRead runs the catch-up read, then records its end and releases the requests waiting for it.
 func (l *brandLoader) catchUpRead(done chan struct{}) {
 	ctx, cancel := context.WithTimeout(l.ctx, catchUpTimeout)
@@ -302,5 +340,6 @@ func (app *App) initBrand() {
 		return
 	}
 	app.brand = newBrandLoader(ui, app.repositories.Brand, app.logger)
+	app.brandWrites = app.repositories.Brand
 	app.brand.start()
 }
