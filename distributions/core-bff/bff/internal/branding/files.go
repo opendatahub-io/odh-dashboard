@@ -96,7 +96,7 @@ func (s Slot) ExtensionFor(fileName string) (string, bool) {
 }
 
 // FileTypeRefusal is the settings API's answer to an upload whose file type the slot does not
-// accept, e.g. "logoLight: the file type is not allowed; use .png (tab icons add .ico)". It is
+// accept, e.g. "logoLight: the file type is not allowed; use .svg, .png (tab icons add .ico)". It is
 // built from the slots, so it follows when a file type is added.
 func FileTypeRefusal(slot Slot) string {
 	return slot.FormName + ": the file type is not allowed; use " + fileTypeHint(slots)

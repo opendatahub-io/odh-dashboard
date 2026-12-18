@@ -101,13 +101,10 @@ What each UI shows:
 ## Text Settings
 
 Text keys, under `data` only. Characters are counted as Unicode code points, not bytes. "Control
-characters" means Go's `unicode.IsControl` (it includes C1) and these invisible or direction-changing
-characters: U+202A to U+202E and U+2066 to U+2069 (bidi embeddings, overrides and isolates), U+200B,
-U+2060, U+FEFF, and the line and paragraph separators U+2028 and U+2029. The zero-width non-joiner and joiner (U+200C,
-U+200D), the soft hyphen (U+00AD) and the direction marks (U+200E, U+200F, U+061C) are allowed, so names
-in Persian, Indic and right-to-left scripts and emoji sequences keep working.
+characters" means Go's `unicode.IsControl` (it includes C1) and the format characters and separators
+named in the bullet after the table.
 
-- The invisible and direction-changing characters are checked before trimming, so one at the start or
+- Those format characters and separators are checked before trimming, so one at the start or
   the end of a name or the About text is refused too. A name that holds one is refused with
   `must not contain <, > or control characters`, even when it holds nothing else; such a `portalName` is
   refused, not ignored.
