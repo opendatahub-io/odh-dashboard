@@ -41,7 +41,7 @@ options:
   no_parent_owners: true
 ```
 
-Use the `filters:` form, not top-level `approvers:`. Prow treats a file with any top-level `approvers`/`reviewers`/`labels` as a simple config and **silently ignores** its `filters:`, which would drop the `dependency-approvers` grant. `distributions/<name>/OWNERS` and `dashboard-operator/OWNERS` use the same template.
+Use the `filters:` form, not top-level `approvers:`. Prow treats a file with any top-level `approvers`/`reviewers`/`labels` as a simple config and **silently ignores** its `filters:`, which would drop the `dependency-approvers` and `platform-approvers` grants. `distributions/<name>/OWNERS` and `dashboard-operator/OWNERS` use the same template.
 
 `options.no_parent_owners: true` is required. Without it, Prow inherits the root `OWNERS` catch-all, which makes `general-approvers` valid approvers for every package and defeats per-package ownership. It also stops inheritance of root labels and reviewers, so copy any labels the package needs (including `area/components`) into this file.
 
@@ -50,6 +50,8 @@ Aliases are defined once in the repository-root `OWNERS_ALIASES` and can be refe
 Root `OWNERS` filters are only for paths that no scoped `OWNERS` file covers (for example `frontend/src/...` areas). Several scopes set `options.no_parent_owners: true` — `packages/<name>/`, `manifests/` (including `manifests/modules/<module>/`), `distributions/`, and `dashboard-operator/`. Those scopes disable root ownership for every path beneath them, so a root filter there would be ignored and the two lists would drift. Add ownership to the scoped `OWNERS` file instead.
 
 Manifest modules follow the same pattern: create `manifests/modules/<module>/OWNERS` with the owning team's approvers/reviewers, the module's `area/*` label(s), `area/manifests`, and `options.no_parent_owners: true`. `manifests/OWNERS` covers the remaining manifests directories with `area/manifests` and `platform-reviewers`. `distributions/` also has its own `OWNERS` with `no_parent_owners: true`.
+
+**Platform-owned packages** (those whose `'.*'` filter already lists `platform-approvers` as the primary team, e.g. `analytics`, `app-config`, `plugin-core`) should omit `platform-approvers` from the manifest filter — the `'.*'` catch-all already grants it and repeating it is a no-op. Keep only `dependency-approvers` there, and omit the infra filter entirely since `platform-approvers` already covers everything via `'.*'`.
 
 Do not add `OWNERS` files under `packages/*/upstream/`: synced upstream copies interfere with package ownership and should be excluded from the subtree sync instead.
 
@@ -64,6 +66,8 @@ CVE fixes and dependency bumps often touch `package.json` or `go.mod`/`go.sum` i
 | Everything else (code, workflows, manifests, `upstream/` trees) | the owning team only |
 
 A multi-package CVE PR that only changes manifests and lockfiles therefore needs a single `/approve` from a dependency approver. If it also contains code changes (for example an API migration), the owning teams still approve those files; Prow lists exactly which `OWNERS` files are outstanding.
+
+`Dockerfile*` is deliberately excluded from `dependency-approvers`. Base-image and Go-toolchain bumps are rare upstream (MintMaker pins digests downstream), and Dockerfiles carry arbitrary build steps. Build infra changes are covered by `platform-approvers` instead — see [Platform approvers](#platform-approvers).
 
 When adding a new package, distribution or Go module, copy the template above so its manifests stay approvable by `dependency-approvers`. A missing filter is not a security risk; the package team's approval is simply required again. Keep the regex anchored (`^...$`) so it never reaches code or `upstream/` trees.
 
