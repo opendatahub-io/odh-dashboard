@@ -18,12 +18,9 @@ import {
   ExternalModelEditClickedProperties,
 } from '~/app/types/event-tracking';
 import PhaseLabel from '~/app/shared/Phase/PhaseLabel';
+import MaaSAccessPending from '~/app/shared/MaaSAccessPending';
 import { convertStringToProviderType } from '~/app/pages/external-providers/utils';
-import {
-  editExternalModelPath,
-  GovernancePairingWarning,
-  MissingMaaSModelRefWarning,
-} from './const';
+import { editExternalModelPath } from './const';
 import {
   getExternalModelResource,
   isAwaitingGovernancePairing,
@@ -227,11 +224,8 @@ const ExternalModelTableRow: React.FC<ExternalModelTableRowProps> = ({
     </Td>
   );
 
-  const secondaryStatus = isMissingMaaSModelRef(externalModel) ? (
-    <MissingMaaSModelRefWarning />
-  ) : isAwaitingGovernancePairing(externalModel) ? (
-    <GovernancePairingWarning />
-  ) : undefined;
+  const isMaaSAccessPending =
+    externalModel.maaSModelRef?.phase !== 'Ready' || isAwaitingGovernancePairing(externalModel);
 
   const phaseCell = (
     <Td dataLabel={columns[3].label}>
@@ -242,7 +236,6 @@ const ExternalModelTableRow: React.FC<ExternalModelTableRowProps> = ({
             resourceType={PhaseResourceType.EXTERNAL_MODEL}
             resourceName={externalModel.displayName ?? externalModel.name}
             statusMessage={externalModel.statusMessage}
-            secondaryStatus={secondaryStatus}
             status={externalModel.status}
             conditionType={externalModel.conditionType}
             lastTransitionTime={externalModel.lastTransitionTime}
@@ -298,10 +291,26 @@ const ExternalModelTableRow: React.FC<ExternalModelTableRowProps> = ({
           {nameCell}
           {externalProviderCell}
           {phaseCell}
+          <Td dataLabel={columns[4].label} data-testid="model-user-access">
+            <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+              <FlexItem>Subscribed users (MaaS)</FlexItem>
+              {isMaaSAccessPending && (
+                <MaaSAccessPending
+                  isMissingModelRef={isMissingMaaSModelRef(externalModel)}
+                  onOpen={() => {
+                    trackEvent(MaaSEvents.EXTERNAL_MODELS_INFO_POPOVER_VIEWED, {
+                      infoTarget: ExternalModelsInfoPopoverTarget.SECONDARY_STATUS,
+                      location: ExternalModelsInfoPopoverLocation.TABLE_CELL,
+                    } satisfies ExternalModelsInfoPopoverViewedProperties);
+                  }}
+                />
+              )}
+            </Flex>
+          </Td>
           {actionsCell}
         </ResourceTr>
         <Tr isExpanded={isExpanded}>
-          <Td colSpan={columns.length + 1}>
+          <Td colSpan={columns.length}>
             <ExternalModelsExpandedTableRow
               externalModel={externalModel}
               setProviderURLModalRef={setProviderURLModalRef}

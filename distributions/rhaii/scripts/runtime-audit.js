@@ -1,7 +1,5 @@
 const path = require('path');
 
-const MODEL_SERVING_REMOTE_ENTRY = '/_mf/modelServing/remoteEntry.js';
-
 // Keep the complete graph: defaults hide orphaned/concatenated modules and reasons.
 const STATS_OPTIONS = {
   all: false,
@@ -61,7 +59,7 @@ const assertComplete = (value) => {
 };
 
 /** Audit only modules assigned to emitted chunks, including nested concatenated modules. */
-const auditRuntime = (stats, { repoRoot, context, metadata = {}, verifiedExternals = [] }) => {
+const auditRuntime = (stats, { repoRoot, context, metadata = {} }) => {
   const root = slash(path.resolve(repoRoot));
   const buildContext = slash(path.resolve(context));
   const display = (value) => slash(value).split(`${root}/`).join('');
@@ -80,9 +78,16 @@ const auditRuntime = (stats, { repoRoot, context, metadata = {}, verifiedExterna
     if (!Array.isArray(compilation.modules) || !Array.isArray(compilation.chunks)) {
       throw new Error('Production stats must include modules and chunks');
     }
+    const isRemoteEntry = (filename) => /(?:^|\/)remoteEntry(?:\.[^/]+)?\.js$/.test(filename);
+    if (compilation.assets?.some((asset) => isRemoteEntry(asset.name))) {
+      throw new Error('Static RHAII production build emitted a remote entry');
+    }
     for (const chunk of compilation.chunks) {
       if (chunk.id == null || !Array.isArray(chunk.files) || typeof chunk.initial !== 'boolean') {
         throw new Error('Production stats must include chunk IDs and files');
+      }
+      if (chunk.files.some(isRemoteEntry)) {
+        throw new Error('Static RHAII production build emitted a remote entry');
       }
       chunks.set(`${scope}:${chunk.id}`, {
         id: `${scope}:${chunk.id}`,
@@ -198,7 +203,7 @@ const auditRuntime = (stats, { repoRoot, context, metadata = {}, verifiedExterna
     const forbiddenReference =
       !record.resource &&
       /(?:^|[\s"'(])@odh-dashboard\/(internal|kserve)(?:[/@\s"']|$)/.test(referenceText);
-    const external = record.external && !verifiedExternals.includes(record.id);
+    const { external } = record;
     if (forbiddenOwner(record.owner) || forbiddenReference || external) {
       const importerPath = (paths.get(record.id) ?? []).map((id) => modules.get(id).name);
       violations.push({
@@ -251,51 +256,6 @@ const auditRuntime = (stats, { repoRoot, context, metadata = {}, verifiedExterna
   };
 };
 
-/** Include the two production builds shipped together in the RHAII image. */
-const auditProductionBuilds = (hostStats, remoteStats, options) => {
-  if (!remoteStats?.assets?.some((asset) => asset.name === 'remoteEntry.js')) {
-    throw new Error('Model Serving production statistics must include remoteEntry.js');
-  }
-  // Only this exact binding is backed by the remote compilation below. Unknown
-  // URLs, remotes, and externals in the remote itself continue to fail closed.
-  const externalIdentifiers = [`external script "modelServing@${MODEL_SERVING_REMOTE_ENTRY}"`];
-  const inputs = [
-    { name: 'host', stats: hostStats, context: 'distributions/rhaii' },
-    { name: 'model-serving', stats: remoteStats, context: 'packages/model-serving/frontend' },
-  ];
-  const builds = inputs.map(({ name, stats, context }, index) => {
-    const report = auditRuntime(stats, {
-      ...options,
-      context: path.join(options.repoRoot, context),
-      verifiedExternals: index === 0 ? externalIdentifiers.map((id) => `main:${id}`) : [],
-    });
-    return {
-      name,
-      scope: `main.${index}`,
-      buildConfig: `${context}/config/rspack.prod.js`,
-      buildHash: report.buildHash,
-      rspackVersion: report.rspackVersion,
-      summary: report.summary,
-      statsPath: `${name}/stats.json`,
-      assetsPath: `${name}/assets/`,
-    };
-  });
-  return auditRuntime(
-    {
-      errors: [],
-      modules: [],
-      chunks: [],
-      children: [hostStats, remoteStats],
-    },
-    {
-      ...options,
-      context: options.repoRoot,
-      verifiedExternals: externalIdentifiers.map((id) => `main.0:${id}`),
-      metadata: { ...options.metadata, builds, modelServingRemote: MODEL_SERVING_REMOTE_ENTRY },
-    },
-  );
-};
-
 const renderReport = (report) => {
   const lines = [
     '# RHAII Production Runtime Audit',
@@ -306,21 +266,7 @@ const renderReport = (report) => {
       report.workingTreeDirty ?? 'unknown'
     }.`,
   ];
-  if (report.builds) {
-    lines.push(
-      '',
-      '| Production build | Build hash | Rspack | Runtime modules | Violations |',
-      '| --- | --- | --- | ---: | ---: |',
-    );
-    for (const build of report.builds) {
-      lines.push(
-        `| ${build.name} | ${build.buildHash} | ${build.rspackVersion} | ${build.summary.runtimeModules} | ${build.summary.violations} |`,
-      );
-    }
-    lines.push('', `Audited same-origin Model Serving remote: \`${report.modelServingRemote}\`.`);
-  } else {
-    lines.push(`Build hash: ${report.buildHash}; Rspack: ${report.rspackVersion}.`);
-  }
+  lines.push(`Build hash: ${report.buildHash}; Rspack: ${report.rspackVersion}.`);
   lines.push(
     '',
     `${report.summary.runtimeModules} runtime modules; ${report.summary.initialChunks} initial chunks; ${report.summary.lazyChunks} lazy chunks; ${report.summary.violations} violations.`,
@@ -394,7 +340,5 @@ const renderReport = (report) => {
 module.exports = {
   STATS_OPTIONS,
   auditRuntime,
-  auditProductionBuilds,
   renderReport,
-  MODEL_SERVING_REMOTE_ENTRY,
 };

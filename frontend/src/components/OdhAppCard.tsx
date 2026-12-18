@@ -32,6 +32,7 @@ import { isInternalRouteIntegrationsApp } from '#~/utilities/utils';
 import { deleteIntegrationApp } from '#~/services/integrationAppService';
 import { useUser } from '#~/redux/selectors';
 import { fireLinkTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUtils';
+import useIsMlflowCRAvailable from '#~/concepts/mlflow/hooks/useIsMlflowCRAvailable';
 import { mlflowExperimentsPath } from '#~/routes/pipelines/mlflow';
 import { useQuickStartCardSelected } from './useQuickStartCardSelected';
 import SupportedAppTitle from './SupportedAppTitle';
@@ -63,13 +64,13 @@ const OdhAppCard: React.FC<OdhAppCardProps> = ({ odhApp }) => {
     odhApp.metadata.name,
   );
   const workbenchEnabled = useIsAreaAvailable(SupportedArea.WORKBENCHES).status;
-  const mlflowEnabled = useIsAreaAvailable(SupportedArea.MLFLOW).status;
+  const { available: mlflowAvailable } = useIsMlflowCRAvailable();
   const disabled = !odhApp.spec.isEnabled;
   const { dashboardConfig } = useAppContext();
   const dispatch = useAppDispatch();
   const { isAdmin } = useUser();
 
-  if (odhApp.metadata.name === 'mlflow' && !mlflowEnabled) {
+  if (odhApp.metadata.name === 'mlflow' && !mlflowAvailable) {
     return null;
   }
 

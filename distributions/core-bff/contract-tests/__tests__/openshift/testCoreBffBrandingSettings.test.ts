@@ -31,6 +31,66 @@ type BrandSettings = {
 const settingsPath = '/api/v1/branding/settings';
 const filePath = (slot: string) => `${settingsPath}/files/${slot}`;
 
+type FormPart = { name: string; value: string | Buffer; fileName?: string };
+
+// multipart builds a multipart/form-data body by hand, so the test controls every part.
+const multipart = (parts: FormPart[]): { body: Buffer; contentType: string } => {
+  const boundary = 'contract-test-boundary';
+  const chunks: Buffer[] = [];
+  for (const part of parts) {
+    const disposition = part.fileName
+      ? `form-data; name="${part.name}"; filename="${part.fileName}"`
+      : `form-data; name="${part.name}"`;
+    const type = part.fileName ? 'Content-Type: application/octet-stream\r\n' : '';
+    chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: ${disposition}\r\n${type}\r\n`));
+    chunks.push(Buffer.isBuffer(part.value) ? part.value : Buffer.from(part.value));
+    chunks.push(Buffer.from('\r\n'));
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return { body: Buffer.concat(chunks), contentType: `multipart/form-data; boundary=${boundary}` };
+};
+
+const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x07]);
+
+// noVersion is the precondition for the empty version a missing ConfigMap reads as.
+const noVersion = { 'If-None-Match': '*' };
+
+const save = (
+  client: ContractApiClient,
+  path: string,
+  ifMatch: string,
+  parts: FormPart[],
+  preconditions: Record<string, string> = {},
+) => {
+  const { body, contentType } = multipart(parts);
+  const headers: Record<string, string> = { 'Content-Type': contentType, ...preconditions };
+  if (ifMatch) {
+    headers['If-Match'] = ifMatch;
+  }
+  return client.put(path, body, { headers });
+};
+
+const reset = (
+  client: ContractApiClient,
+  path: string,
+  ifMatch: string,
+  preconditions: Record<string, string> = {},
+) => {
+  const headers: Record<string, string> = { ...preconditions };
+  if (ifMatch) {
+    headers['If-Match'] = ifMatch;
+  }
+  return client.delete(path, { headers });
+};
+
+const errorMessage = (data: unknown): string =>
+  (data as { error: { message: string } }).error.message;
+
+const noPrecondition =
+  'send If-Match with the resourceVersion you loaded, or If-None-Match: * when it was empty; reload the branding settings and try again';
+const changed =
+  'the branding settings were changed since they were loaded; reload them and try again';
+
 // This run starts core-bff with --branding-ui=dashboard, so the settings API exists.
 describe('Core BFF Branding settings - dashboard', () => {
   it('should return the stored settings to an admin', async () => {
@@ -107,6 +167,115 @@ describe('Core BFF Branding settings - dashboard', () => {
   });
 });
 
+// Saves and resets that this mock core-bff refuses before it writes, so the stored brand above
+// stays as it is.
+describe('Core BFF Branding settings - refused writes', () => {
+  let version = '';
+
+  beforeAll(async () => {
+    const { response } = expectSuccess(await apiClient.get(settingsPath));
+    version = (response.data as BrandSettings).resourceVersion;
+  });
+
+  it('should refuse a save or reset without one precondition or with one that does not hold', async () => {
+    const cases: [string, Record<string, string>, string][] = [
+      ['', {}, noPrecondition],
+      [version, noVersion, noPrecondition],
+      ['', { 'If-None-Match': version }, noPrecondition],
+      ['', noVersion, changed],
+      ['0', {}, changed],
+      [`"${version}"`, {}, changed],
+    ];
+    for (const [ifMatch, preconditions, message] of cases) {
+      for (const result of [
+        await save(
+          apiClient,
+          settingsPath,
+          ifMatch,
+          [{ name: 'productName', value: 'Other' }],
+          preconditions,
+        ),
+        await reset(apiClient, settingsPath, ifMatch, preconditions),
+      ]) {
+        const error = expectError(result, 409);
+        expect(error).toMatchContract(apiSchema, {
+          ref: '#/components/responses/BrandSettingsConflict/content/application~1json/schema',
+          status: 409,
+        });
+        expect(errorMessage(error.data)).toBe(message);
+      }
+    }
+  });
+
+  it('should refuse a form that is not valid', async () => {
+    const error = expectError(
+      await apiClient.put(settingsPath, '{"productName":"Other"}', {
+        headers: { 'If-Match': version },
+      }),
+      400,
+    );
+    expect(error).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsInvalid/content/application~1json/schema',
+      status: 400,
+    });
+    expect(errorMessage(error.data)).toBe('the request is not valid multipart/form-data');
+
+    const unknown = expectError(
+      await save(apiClient, settingsPath, version, [
+        { name: 'productName', value: 'Other' },
+        { name: 'CANARY', value: 'CANARY' },
+      ]),
+      400,
+    );
+    expect(errorMessage(unknown.data)).toBe('the form has a field that is not a branding setting');
+    expect(JSON.stringify(unknown.data)).not.toContain('CANARY');
+  });
+
+  it('should refuse a request over 1 MiB', async () => {
+    const error = expectError(
+      await save(apiClient, settingsPath, version, [
+        { name: 'productName', value: 'Other' },
+        { name: 'logoLight', value: Buffer.alloc(1 << 20), fileName: 'CANARY.png' },
+      ]),
+      413,
+    );
+    expect(error).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsTooLarge/content/application~1json/schema',
+      status: 413,
+    });
+    expect(errorMessage(error.data)).toBe('the request is larger than 1 MiB');
+  });
+
+  it('should refuse a user who is not an admin, and a request without a token', async () => {
+    for (const result of [
+      await save(restrictedClient, settingsPath, version, [
+        { name: 'productName', value: 'Other' },
+      ]),
+      await reset(restrictedClient, settingsPath, version),
+    ]) {
+      const error = expectError(result, 403);
+      expect(error).toMatchContract(apiSchema, {
+        ref: '#/components/responses/BrandSettingsForbidden/content/application~1json/schema',
+        status: 403,
+      });
+      expect(errorMessage(error.data)).toBe('insufficient permissions for this operation');
+    }
+    for (const result of [
+      await save(unauthenticatedClient, settingsPath, version, [
+        { name: 'productName', value: 'Other' },
+      ]),
+      await reset(unauthenticatedClient, settingsPath, version),
+    ]) {
+      expectError(result, 401);
+    }
+  });
+
+  it('should leave the stored brand as it was', async () => {
+    const { response } = expectSuccess(await apiClient.get(settingsPath));
+    expect((response.data as BrandSettings).resourceVersion).toBe(version);
+  });
+});
+
 // A Go fixture serves the stores this mock core-bff cannot have: no brand ConfigMap at the root, a
 // store whose reads fail under /failing, and the dashboard's brand on xKS under /xks.
 describe('Core BFF Branding settings - stores the mock cannot have', () => {
@@ -166,9 +335,174 @@ describe('Core BFF Branding settings - stores the mock cannot have', () => {
     }
   });
 
+  it('should refuse a save or reset with If-Match when the ConfigMap is missing', async () => {
+    for (const result of [
+      await save(fixtureClient, settingsPath, '7', [{ name: 'productName', value: 'Other' }]),
+      await reset(fixtureClient, settingsPath, '7'),
+    ]) {
+      const error = expectError(result, 409);
+      expect(error).toMatchContract(apiSchema, {
+        ref: '#/components/responses/BrandSettingsConflict/content/application~1json/schema',
+        status: 409,
+      });
+      expect(errorMessage(error.data)).toBe(changed);
+    }
+  });
+
+  it('should reset a missing ConfigMap with If-None-Match: * without creating it', async () => {
+    const done = expectSuccess(await reset(fixtureClient, settingsPath, '', noVersion));
+    expect(done.response.status).toBe(204);
+    const { response } = expectSuccess(await fixtureClient.get(settingsPath));
+    expect((response.data as BrandSettings).resourceVersion).toBe('');
+  });
+
+  it('should create a missing ConfigMap on a save with If-None-Match: *', async () => {
+    const created = expectSuccess(
+      await save(
+        fixtureClient,
+        `/missing${settingsPath}`,
+        '',
+        [{ name: 'productName', value: 'First AI' }],
+        noVersion,
+      ),
+    );
+    expect(created).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsResponse/content/application~1json/schema',
+      status: 200,
+    });
+    const saved = created.response.data as BrandSettings;
+    expect(saved.productName).toBe('First AI');
+    expect(saved.resourceVersion).toBe('2');
+
+    const again = expectError(
+      await save(
+        fixtureClient,
+        `/missing${settingsPath}`,
+        '',
+        [{ name: 'productName', value: 'Second' }],
+        noVersion,
+      ),
+      409,
+    );
+    expect(again).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsConflict/content/application~1json/schema',
+      status: 409,
+    });
+    expect(errorMessage(again.data)).toBe(changed);
+  });
+
+  it('should refuse a save to a missing ConfigMap the caller may not update, creating nothing', async () => {
+    const error = expectError(
+      await save(
+        fixtureClient,
+        `/denied${settingsPath}`,
+        '',
+        [{ name: 'productName', value: 'First AI' }],
+        noVersion,
+      ),
+      403,
+    );
+    expect(error).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsForbidden/content/application~1json/schema',
+      status: 403,
+    });
+    expect(errorMessage(error.data)).toBe(
+      'your account is not allowed to change the brand settings',
+    );
+    const { response } = expectSuccess(await fixtureClient.get(`/denied${settingsPath}`));
+    expect((response.data as BrandSettings).resourceVersion).toBe('');
+  });
+
+  it('should save, save again with the returned version, refuse the old one, and reset', async () => {
+    const first = expectSuccess(
+      await save(fixtureClient, `/store${settingsPath}`, '7', [
+        { name: 'productName', value: '  Other AI  ' },
+        { name: 'logoDark', value: png, fileName: 'dark.png' },
+        { name: 'remove', value: 'favicon' },
+      ]),
+    );
+    expect(first).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsResponse/content/application~1json/schema',
+      status: 200,
+    });
+    const saved = first.response.data as BrandSettings;
+    expect(saved.productName).toBe('Other AI');
+    expect(saved.portalName).toBe('');
+    expect(Object.keys(saved.files).toSorted()).toEqual(['logoDark', 'logoLight']);
+    expect(saved.resourceVersion).toBe('8');
+    expect(saved.changedAt).not.toBe('');
+    expect(saved.status).toEqual({ state: 'Live', message: '' });
+
+    const second = expectSuccess(
+      await save(fixtureClient, `/store${settingsPath}`, saved.resourceVersion, [
+        { name: 'productName', value: 'Second' },
+      ]),
+    );
+    expect((second.response.data as BrandSettings).resourceVersion).toBe('9');
+
+    const stale = expectError(
+      await save(fixtureClient, `/store${settingsPath}`, saved.resourceVersion, [
+        { name: 'productName', value: 'Third' },
+      ]),
+      409,
+    );
+    expect(errorMessage(stale.data)).toBe(changed);
+
+    const rules = expectError(await save(fixtureClient, `/store${settingsPath}`, '9', []), 400);
+    expect(rules).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsInvalid/content/application~1json/schema',
+      status: 400,
+    });
+    expect(errorMessage(rules.data)).toBe('productName: must not be empty');
+
+    const done = expectSuccess(await reset(fixtureClient, `/store${settingsPath}`, '9'));
+    expect(done.response.status).toBe(204);
+    const again = expectSuccess(await reset(fixtureClient, `/store${settingsPath}`, '10'));
+    expect(again.response.status).toBe(204);
+
+    const { response } = expectSuccess(await fixtureClient.get(`/store${settingsPath}`));
+    expect(response.data).toMatchObject({
+      productName: '',
+      files: {},
+      resourceVersion: '10',
+      status: { state: 'None', message: '' },
+    });
+  });
+
+  it("should answer 403 when the API server refuses the caller's write", async () => {
+    for (const result of [
+      await save(fixtureClient, `/forbidden${settingsPath}`, '7', [
+        { name: 'productName', value: 'Other' },
+      ]),
+      await reset(fixtureClient, `/forbidden${settingsPath}`, '7'),
+    ]) {
+      const error = expectError(result, 403);
+      expect(error).toMatchContract(apiSchema, {
+        ref: '#/components/responses/BrandSettingsForbidden/content/application~1json/schema',
+        status: 403,
+      });
+      expect(errorMessage(error.data)).toBe(
+        'your account is not allowed to change the brand settings',
+      );
+      expect(JSON.stringify(error.data)).not.toContain('CANARY');
+    }
+  });
+
   it('should not offer the settings API off OpenShift, even for the dashboard brand', async () => {
     for (const path of [settingsPath, filePath('logoLight')]) {
       const error = expectError(await fixtureClient.get(`/xks${path}`), 404);
+      expect(error).toMatchContract(apiSchema, {
+        ref: '#/components/responses/BFFNotFound/content/application~1json/schema',
+        status: 404,
+      });
+    }
+    for (const result of [
+      await save(fixtureClient, `/xks${settingsPath}`, '7', [
+        { name: 'productName', value: 'Other' },
+      ]),
+      await reset(fixtureClient, `/xks${settingsPath}`, '7'),
+    ]) {
+      const error = expectError(result, 404);
       expect(error).toMatchContract(apiSchema, {
         ref: '#/components/responses/BFFNotFound/content/application~1json/schema',
         status: 404,

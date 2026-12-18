@@ -9,6 +9,8 @@ const (
 	HeaderContentEncoding             = "Content-Encoding"
 	HeaderAccept                      = "Accept"
 	HeaderAcceptEncoding              = "Accept-Encoding"
+	HeaderIfMatch                     = "If-Match"
+	HeaderIfNoneMatch                 = "If-None-Match"
 	HeaderOrigin                      = "Origin"
 	HeaderHost                        = "Host"
 	HeaderLocation                    = "Location"

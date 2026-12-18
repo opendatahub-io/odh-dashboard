@@ -12,7 +12,7 @@ import { enabledPage } from '../../../pages/enabled';
 import { jupyterCard } from '../../../pages/components/JupyterCard';
 import { mlflowCard } from '../../../pages/components/MLflowCard';
 import { Card } from '../../../pages/components/Card';
-import { interceptMlflowStatus } from '../../../utils/mlflowUtils';
+import { interceptMlflowStatus, interceptMlflowStatusError } from '../../../utils/mlflowUtils';
 
 describe('Enabled Page', () => {
   beforeEach(() => {
@@ -70,7 +70,7 @@ describe('Enabled Page', () => {
   });
 
   describe('MLflow card', () => {
-    it('should show mlflow card with Red Hat managed badge when mlflow component is present', () => {
+    it('should show mlflow card with Red Hat managed badge when an MLflow instance is available', () => {
       interceptMlflowStatus();
       enabledPage.visit();
       mlflowCard.find().should('be.visible');
@@ -78,7 +78,24 @@ describe('Enabled Page', () => {
       mlflowCard.findPartnerBadge().should('have.text', 'Red Hat managed');
     });
 
+    it('should not show mlflow card when no MLflow instance is configured', () => {
+      interceptMlflowStatus(false);
+      enabledPage.visit();
+      cy.wait('@mlflowStatus');
+      jupyterCard.find().should('be.visible');
+      mlflowCard.find().should('not.exist');
+    });
+
+    it('should not show mlflow card when the status request fails', () => {
+      interceptMlflowStatusError();
+      enabledPage.visit();
+      cy.wait('@mlflowStatusError');
+      jupyterCard.find().should('be.visible');
+      mlflowCard.find().should('not.exist');
+    });
+
     it('should not show mlflow card when mlflow component is not installed', () => {
+      interceptMlflowStatus();
       const dscStatus = mockDscStatus({});
       dscStatus.components = {
         ...dscStatus.components,
@@ -86,6 +103,7 @@ describe('Enabled Page', () => {
       };
       cy.interceptOdh('GET /api/dsc/status', dscStatus);
       enabledPage.visit();
+      jupyterCard.find().should('be.visible');
       mlflowCard.find().should('not.exist');
     });
 

@@ -476,11 +476,15 @@ func TestReconcileDeletion_CleansMaaSPortalResources(t *testing.T) {
 		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "maas-portal-rhods-operator-subscription", Namespace: "redhat-ods-operator", Labels: portalLabels}},
 		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: "maas-portal-opendatahub-operator-subscription", Namespace: "opendatahub-operator", Labels: portalLabels}},
 		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "maas-portal-opendatahub-operator-subscription", Namespace: "opendatahub-operator", Labels: portalLabels}},
+		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: maasPortalBrandRBACName, Namespace: maasPortalTestNamespace, Labels: portalLabels}},
+		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: maasPortalBrandRBACName, Namespace: maasPortalTestNamespace, Labels: portalLabels}},
 		&gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Name: maasPortalDeploymentName, Namespace: maasPortalTestNamespace, Labels: portalLabels}},
 	}
 	unrelated := []client.Object{
 		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-role", Labels: portalLabels}},
 		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-binding", Labels: portalLabels}},
+		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-role", Namespace: maasPortalTestNamespace, Labels: portalLabels}},
+		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-portal-binding", Namespace: maasPortalTestNamespace, Labels: portalLabels}},
 	}
 	cli := fake.NewClientBuilder().WithScheme(s).WithObjects(objects...).WithObjects(operatorNamespaces...).WithObjects(unrelated...).Build()
 	r := &DashboardReconciler{Client: cli, Scheme: s, ApplicationsNamespace: maasPortalTestNamespace, Platform: cluster.SelfManagedRhoai}
