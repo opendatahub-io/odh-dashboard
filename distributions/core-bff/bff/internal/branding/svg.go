@@ -51,6 +51,7 @@ const (
 	svgProcessingInstruction svgRule = "a processing instruction other than the XML declaration at the start"
 	svgXMLDeclarationForm    svgRule = "an XML declaration not in the accepted form"
 	svgCommentMarkup         svgRule = "a comment holding < or >"
+	svgCDATAMarkup           svgRule = "a CDATA section holding < or >"
 	svgNoRoot                svgRule = "no root element"
 	svgRootNotSVG            svgRule = "a root element other than svg"
 	svgRootNamespace         svgRule = "a root svg not in the SVG namespace"
@@ -248,8 +249,16 @@ func checkSVG(data []byte) svgRule {
 		case xml.CharData:
 			// Outside the root XML allows only literal whitespace. The decoder also returns a CDATA section or a
 			// character reference as character data, so the bytes of the token are checked, not its text.
-			if depth == 0 && len(bytes.Trim(data[offset:d.InputOffset()], " \t\r\n")) > 0 {
+			raw := data[offset:d.InputOffset()]
+			if depth == 0 && len(bytes.Trim(raw, " \t\r\n")) > 0 {
 				return svgTextOutsideRoot
+			}
+			// An HTML parser reads a CDATA section as text only in content it parses as SVG. Under an element
+			// inside <desc> or <title>, or under a prefixed root such as <svg:svg>, it parses HTML, where the
+			// section ends at the first > (or at </title>), so its content could read as markup there. A
+			// section with no < or > reads the same in both.
+			if svgCDATAHoldsMarkup(raw) {
+				return svgCDATAMarkup
 			}
 		case xml.StartElement:
 			if depth == 0 {
@@ -288,6 +297,22 @@ func checkSVG(data []byte) svgRule {
 // inSVGNamespace is true when space names the SVG namespace or is empty. Unprefixed elements are validated as SVG,
 // so missing xmlns still gets full rules.
 func inSVGNamespace(space string) bool { return space == svgNamespace || space == "" }
+
+// svgCDATAHoldsMarkup is true when a CDATA section in raw, the bytes of one character data token, holds < or >.
+// Every section in raw is checked, not only the first.
+func svgCDATAHoldsMarkup(raw []byte) bool {
+	for {
+		_, rest, ok := bytes.Cut(raw, []byte("<![CDATA["))
+		if !ok {
+			return false
+		}
+		body, after, _ := bytes.Cut(rest, []byte("]]>"))
+		if bytes.ContainsAny(body, "<>") {
+			return true
+		}
+		raw = after
+	}
+}
 
 // svgXMLChar reports whether r is in the XML 1.0 Char production.
 func svgXMLChar(r rune) bool {

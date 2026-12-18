@@ -364,6 +364,7 @@ var svgHostileFiles = map[string]svgRule{
 	"multibyte-before-cdata-end.svg":   svgXMLDeclarationForm,
 	"declaration-extra-attribute.svg":  svgXMLDeclarationForm,
 	"comment-ends-early-in-html.svg":   svgCommentMarkup,
+	"cdata-ends-early-in-html.svg":     svgCDATAMarkup,
 	"comment-with-u-fffe.svg":          svgNotXMLCharacter,
 	"comment-with-u-ffff.svg":          svgNotXMLCharacter,
 	"second-root.svg":                  svgSecondRoot,
@@ -452,6 +453,23 @@ func TestSVGRefusesGeneratedFiles(t *testing.T) {
 		{"a comment holding > is refused", svgWith("<!-- a > b -->"), svgCommentMarkup},
 		{"a comment holding < is refused", svgWith("<!-- a < b -->"), svgCommentMarkup},
 		{"a comment that HTML ends at <!---> is refused", svgWith("<!--->-->"), svgCommentMarkup},
+		{"a CDATA section holding > is refused", svgWith("<text><![CDATA[a > b]]></text>"), svgCDATAMarkup},
+		{"a CDATA section holding < is refused", svgWith("<text><![CDATA[<script>]]></text>"), svgCDATAMarkup},
+		{"CDATA in an element inside <desc>, which HTML ends at >, is refused", svgWith(`<desc><g><![CDATA[><img src=x onerror=alert(1)>]]></g></desc>`), svgCDATAMarkup},
+		{"CDATA with an <svg onload> in an element inside <desc> is refused", svgWith(`<desc><g><![CDATA[><svg onload=alert(1)>]]></g></desc>`), svgCDATAMarkup},
+		{"CDATA in a <title> inside <desc>, which HTML ends at </title>, is refused", svgWith(`<desc><title><![CDATA[</title><img src=x onerror=alert(1)>]]></title></desc>`), svgCDATAMarkup},
+		{"CDATA in an element inside <title> is refused", svgWith(`<title><g><![CDATA[><img src=x onerror=alert(1)>]]></g></title>`), svgCDATAMarkup},
+		{"CDATA in a <text> inside <desc> is refused", svgWith(`<desc><text><![CDATA[><img src=x onerror=alert(1)>]]></text></desc>`), svgCDATAMarkup},
+		{"CDATA in an editor element inside <desc> is refused", svgWith(`<desc><i:pgf xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/"><![CDATA[><img src=x onerror=alert(1)>]]></i:pgf></desc>`), svgCDATAMarkup},
+		{"CDATA in a <desc> nested in an <svg> inside <desc> is refused", svgWith(`<desc><svg><desc><g><![CDATA[><img src=x onerror=alert(1)>]]></g></desc></svg></desc>`), svgCDATAMarkup},
+		{"CDATA after an empty element in <desc>, which HTML leaves open, is refused", svgWith(`<desc><g/><![CDATA[><img src=x onerror=alert(1)>]]></desc>`), svgCDATAMarkup},
+		{"CDATA between text in an element inside <desc> is refused", svgWith(`<desc><g>x<![CDATA[><img src=x onerror=alert(1)>]]>y</g></desc>`), svgCDATAMarkup},
+		{"a second CDATA section holding markup is refused", svgWith(`<desc><g><![CDATA[ok]]><![CDATA[><img src=x onerror=alert(1)>]]></g></desc>`), svgCDATAMarkup},
+		{"CDATA under a prefixed root, which HTML parses as HTML, is refused", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><![CDATA[><img src=x onerror=alert(1)>]]></svg:svg>`), svgCDATAMarkup},
+		{"CDATA in a <title> under a prefixed root is refused", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><title xmlns="http://www.w3.org/2000/svg"><![CDATA[</title><img src=x onerror=alert(1)>]]></title></svg:svg>`), svgCDATAMarkup},
+		{"CDATA in an <svg:g> under a prefixed root is refused", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:g><![CDATA[><img src=x onerror=alert(1)>]]></svg:g></svg:svg>`), svgCDATAMarkup},
+		{"an entity reference XML does not define (&lpar;) is refused", svgWith(`<rect style="fill:url&lpar;x&rpar;"/>`), svgNotWellFormed},
+		{"CDATA in an <svg:text> under a prefixed root is refused", []byte(`<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:text>x<![CDATA[><img src=x onerror=alert(1)>]]></svg:text></svg:svg>`), svgCDATAMarkup},
 		{"a comment alone has no root", []byte("<!-- logo -->"), svgNoRoot},
 		// The decoder returns both as whitespace, but XML allows neither outside the root element.
 		{"a CDATA section before the root is refused", []byte(`<![CDATA[ ]]><svg xmlns="http://www.w3.org/2000/svg"/>`), svgTextOutsideRoot},
@@ -556,7 +574,9 @@ func TestSVGAcceptsWhatTheRulesAllow(t *testing.T) {
 		{"CSS functions on the list in any case", svgWith(`<rect transform="Rotate(5) translateX(1)" style="fill:RGB(1 2 3);filter:drop-shadow(0 0 1px oklch(0.5 0.1 20))"/>`)},
 		{"CSS function names in a label attribute", svgWith(`<rect class="image-set(" aria-label="attr(x)"/>`)},
 		{"data-, xml:space, xml:lang and xlink:title", svgWith(`<g data-name="Layer 1" xml:space="preserve" xml:lang="en" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:title="Logo"/>`)},
-		{"text that looks like markup", svgWith(`<text>&lt;script&gt;alert(1)&lt;/script&gt; <![CDATA[<script>]]></text>`)},
+		{"text that looks like markup, written with character references", svgWith(`<text>&lt;script&gt;alert(1)&lt;/script&gt;</text>`)},
+		{"markup written with character references in an element inside <desc>", svgWith(`<desc><g>&lt;img src=x onerror=alert(1)&gt;</g></desc>`)},
+		{"a CDATA section without < or > in an element inside <desc>", svgWith(`<desc><g><![CDATA[a & b]]></g></desc>`)},
 		{"a gradient referenced from a pattern", svgWith(`<linearGradient id="g"/><pattern id="p"><rect fill="url(#g)"/></pattern><rect fill="url(#p)"/>`)},
 		{"a pattern used by an element inside a group with a fill", svgWith(`<pattern id="p"><rect/></pattern><g fill="url(#p)"><rect/></g>`)},
 		{"a <use> pointing into a pattern", svgWith(`<pattern id="p"><rect id="in"/></pattern><use href="#in"/>`)},
@@ -735,7 +755,7 @@ func FuzzSVG(f *testing.F) {
 
 // svgOracle checks an accepted file for the things that must never pass, without the checker's functions (it shares only the editor namespace list):
 // control characters, U+FFFE and U+FFFF, a spaced or non-UTF-8 XML declaration, declarations, other processing instructions,
-// comments holding < or >, a root outside the SVG namespace, a reserved or empty namespace declaration, an xlink prefix in any letter case bound to another namespace, a name part that is not an NCName, elements outside the lists, event handlers,
+// comments and CDATA sections holding < or >, a root outside the SVG namespace, a reserved or empty namespace declaration, an xlink prefix in any letter case bound to another namespace, a name part that is not an NCName, elements outside the lists, event handlers,
 // links that leave the file, url( that is not url(#id), backslashes and more than 32 <use> elements.
 func svgOracle(data []byte) string {
 	if !strings.HasPrefix(strings.TrimLeft(string(data), " \t\r\n"), "<") {
@@ -758,6 +778,17 @@ func svgOracle(data []byte) string {
 		if strings.Contains(lower, "encoding") && !strings.Contains(lower, `encoding="utf-8"`) && !strings.Contains(lower, `encoding='utf-8'`) {
 			return "it declares an encoding other than UTF-8"
 		}
+	}
+	for rest := string(data); ; {
+		_, section, ok := strings.Cut(rest, "<![CDATA[")
+		if !ok {
+			break
+		}
+		body, after, _ := strings.Cut(section, "]]>")
+		if strings.ContainsAny(body, "<>") {
+			return "it has a CDATA section holding < or >"
+		}
+		rest = after
 	}
 	d := xml.NewDecoder(bytes.NewReader(data))
 	depth, roots, nUses := 0, 0, 0

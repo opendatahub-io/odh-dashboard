@@ -42,6 +42,10 @@ browsers do not act on attributes in these namespaces.
   the file declares, so a browser that opens the file reads it as UTF-8, as the checker did.
 - A comment that holds `<` or `>` is refused: an HTML parser can end a comment early (at `<!-->`, for
   one), so its content could read as markup there.
+- A CDATA section that holds `<` or `>` is refused. Under an element inside `<desc>` or `<title>`, and
+  under a root written with a prefix (`<svg:svg>`), an HTML parser reads the content as HTML and ends a
+  CDATA section at its first `>` (in a `<title>` there, the text runs to `</title>`), so its content
+  could read as markup there.
 - Allowed markup is limited to elements, attributes, and CSS functions enumerated in the
   [allow-list](#allow-list); anything beyond that set is rejected. Backslash characters are forbidden
   inside attribute values. Failure messages do not reproduce the user's submitted SVG.
@@ -78,7 +82,7 @@ browsers do not act on attributes in these namespaces.
   than literal whitespace (a CDATA section or a character reference included) or a second element
   outside the root `<svg>`, and an XML declaration that is not the
   first thing in the file; and, from the bullets above, a control character, U+FFFE or U+FFFF, an XML declaration in
-  another form, a comment holding `<` or `>`, a root outside the SVG namespace and a default `xmlns`
+  another form, a comment or a CDATA section holding `<` or `>`, a root outside the SVG namespace and a default `xmlns`
   other than the SVG namespace, a namespace declaration XML does not allow, and an `xlink` prefix
   bound to a namespace other than XLink.
 - All remaining SVG validation failures report: `the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)`.
