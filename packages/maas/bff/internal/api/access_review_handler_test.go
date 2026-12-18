@@ -156,16 +156,18 @@ var _ = Describe("AccessReviewHandler", Ordered, func() {
 
 			// Identity with no explicit groups — repository should add system:authenticated and thus be allowed
 			identity := &kubernetes.RequestIdentity{UserID: "auth-user@example.com", Groups: []string{}}
-			actual, rs, err := setupApiTest[Envelope[AccessReviewResult, None]](
-				http.MethodPost,
-				"/api/v1/access-review",
-				AccessReviewRequest{Group: "maas.opendatahub.io", Resource: "maassubscriptions", Verb: "update", Namespace: "maas-system", Name: "any-sub"},
-				k8Factory,
-				identity,
-			)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(rs.StatusCode).To(Equal(http.StatusOK))
-			Expect(actual.Data.Allowed).To(BeTrue(), "SAR should include system:authenticated group")
+			Eventually(func(g Gomega) {
+				actual, rs, err := setupApiTest[Envelope[AccessReviewResult, None]](
+					http.MethodPost,
+					"/api/v1/access-review",
+					AccessReviewRequest{Group: "maas.opendatahub.io", Resource: "maassubscriptions", Verb: "update", Namespace: "maas-system", Name: "any-sub"},
+					k8Factory,
+					identity,
+				)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(rs.StatusCode).To(Equal(http.StatusOK))
+				g.Expect(actual.Data.Allowed).To(BeTrue(), "SAR should include system:authenticated group")
+			}).WithTimeout(5 * time.Second).WithPolling(200 * time.Millisecond).Should(Succeed())
 
 			// Verb not granted should be denied
 			actual2, rs2, err := setupApiTest[Envelope[AccessReviewResult, None]](
