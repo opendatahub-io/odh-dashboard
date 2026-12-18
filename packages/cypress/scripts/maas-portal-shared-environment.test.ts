@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
+import YAML from 'yaml';
 
 const script = path.join(__dirname, 'maas-portal-shared-environment.sh');
 
@@ -162,11 +163,28 @@ wait_for_portal 'https://keycloak.example.test'`,
 // A fake `oc` that keeps cluster objects as JSON files under $FAKE_STATE/objects.
 const fakeOc = String.raw`#!/usr/bin/env bash
 set -euo pipefail
+# Call the real jq directly, so the jq log holds only the calls of the script under test.
+jq() { "$FAKE_REAL_JQ" "$@"; }
 printf '%s\n' "$*" >> "$FAKE_STATE/oc-calls"
 verb=$1
 shift
 case "$verb" in
-  wait|rollout|label) exit 0 ;;
+  wait)
+    # During Keycloak wait, when realm JSON is missing, pull tenant-a out of
+    # ConfigMap keycloak-test-realms (same shape as --import-realm would).
+    case " $* " in
+      *" keycloak/"*)
+        realms=$(find "$FAKE_STATE/objects/configmap" -name keycloak-test-realms.json 2>/dev/null | head -n 1)
+        if [ -n "$realms" ] && [ ! -f "$FAKE_STATE/keycloak-realm.json" ]; then
+          jq -r '.manifest' "$realms" |
+            awk '/^  tenant-a-realm.json: [|]$/ { on = 1; next } on && /^  [^ ]/ { on = 0 } on { sub(/^    /, ""); print }' \
+            > "$FAKE_STATE/keycloak-realm.json"
+        fi
+        ;;
+    esac
+    exit 0
+    ;;
+  rollout|label) exit 0 ;;
 esac
 objects="$FAKE_STATE/objects"
 ns=_
@@ -190,6 +208,13 @@ while [ "$#" -gt 0 ]; do
       value=$(printf '%s' "$literal" | cut -d= -f2-)
       data=$(jq -c --arg k "$key" --arg v "$value" '. + {($k): ($v | @base64)}' <<<"$data")
       ;;
+    --from-file=*)
+      entry=$(printf '%s' "$1" | sed 's/^--from-file=//')
+      key=$(printf '%s' "$entry" | cut -d= -f1)
+      file=$(printf '%s' "$entry" | cut -d= -f2-)
+      data=$(jq -c --arg k "$key" --rawfile v "$file" '. + {($k): ($v | @base64)}' <<<"$data")
+      ;;
+    --patch-file=*) patch=$(cat "$(printf '%s' "$1" | sed 's/^--patch-file=//')") ;;
     -*) ;;
     *)
       if [ -z "$kind" ]; then kind=$1
@@ -203,7 +228,7 @@ done
 normalize() {
   case "$1" in
     secret|secrets) echo secret ;;
-    configmap|configmaps) echo configmap ;;
+    configmap|configmaps|ConfigMap) echo configmap ;;
     deployment|deployments|Deployment) echo deployment ;;
     service|services|Service) echo service ;;
     route|routes|Route) echo route ;;
@@ -223,8 +248,8 @@ case "$kind" in
     kind=$(normalize "$(printf '%s' "$kind" | cut -d/ -f1)")
     ;;
 esac
-# Simulated controllers. After a tenant patch, FAKE_LAG_<part> holds back one
-# part of the status for that many AITenant or AuthPolicy reads.
+# Fake controller lag: an AITenant patch sets FAKE_LAG_<part>, and for the next N
+# get calls on AITenant or AuthPolicy one status field stays unstaged.
 lag() {
   file="$FAKE_STATE/lag-$1"
   value=0
@@ -274,6 +299,14 @@ reconcile() {
 }
 store_manifests() {
   printf '=== %s\n%s\n' "$verb" "$1" >> "$FAKE_STATE/manifests"
+  # Copy metadata.annotations from the incoming manifest into stored JSON.
+  annotations=$(printf '%s\n' "$1" | awk '
+    /^metadata:/ { meta = 1; next }
+    /^[^ ]/ { meta = 0; notes = 0 }
+    meta && /^  annotations:/ { notes = 1; next }
+    meta && /^  [^ ]/ { notes = 0 }
+    notes && /^    [^ ]/ { line = $0; sub(/^    /, "", line); key = line; sub(/: .*$/, "", key); value = line; sub(/^[^ ]*: /, "", value); print key "\t" value }
+  ' | jq -Rn '[inputs | split("\t") | {(.[0]): .[1]}] | add // {}')
   printf '%s\n' "$1" | awk '
     /^---/ { if (kind != "") print kind, name, namespace; kind = ""; name = ""; namespace = ""; meta = 0; next }
     /^kind:/ { kind = $2 }
@@ -289,16 +322,17 @@ store_manifests() {
       echo "AlreadyExists: $normalized $manifest_name" >&2
       exit 1
     fi
-    # Like oc apply, print created, configured or unchanged per object.
+    # Print created / configured / unchanged per object like oc apply.
     result=created
     if [ -f "$target" ]; then
       if [ "$(jq -r '.manifest // empty' "$target")" = "$1" ]; then result=unchanged; else result=configured; fi
     fi
     mkdir -p "$objects/$normalized/$manifest_namespace"
     jq -n --arg k "$manifest_kind" --arg n "$manifest_name" --arg ns "$manifest_namespace" --arg m "$1" \
-      '{kind: $k, metadata: {name: $n, namespace: $ns}, manifest: $m}' > "$target"
+      --argjson a "$annotations" \
+      '{kind: $k, metadata: {name: $n, namespace: $ns, annotations: $a}, manifest: $m}' > "$target"
     printf '%s/%s %s\n' "$normalized" "$manifest_name" "$result"
-    # FAKE_SWITCH_DURING_RUN: a switch-mode run sets its issuer while Keycloak starts.
+    # With FAKE_SWITCH_DURING_RUN, Keycloak create in switch-mode injects the competing issuer.
     if [ "$normalized" = keycloak ] && [ -n "$FAKE_SWITCH_DURING_RUN" ]; then
       target="$objects/aitenant/ai-tenants/models-as-a-service.json"
       rewrite --arg i "$FAKE_SWITCH_DURING_RUN" '.spec.oidc = {issuerUrl: $i} | .metadata.resourceVersion = (.metadata.resourceVersion | tonumber + 1 | tostring)'
@@ -313,8 +347,8 @@ store_manifests() {
 case "$verb" in
   get)
     if [ "$kind" = configmap ] && [ "$name" = odh-trusted-ca-bundle ]; then
-      # Simulated operator: copies a Managed customCABundle into this ConfigMap,
-      # FAKE_LAG_cabundle reads after a DSCI patch. Otherwise the stored copy stays.
+      # Like the operator: Managed DSCI fills this ConfigMap from customCABundle;
+      # FAKE_LAG_cabundle defers that for N reads post-patch; else return what is stored.
       target="$objects/configmap/$ns/odh-trusted-ca-bundle.json"
       dsci=$(cat "$objects"/dsci/_/*.json 2>/dev/null || true)
       if [ "$(lag cabundle)" = 0 ] && [ -n "$dsci" ] &&
@@ -370,7 +404,7 @@ case "$verb" in
   patch)
     target="$objects/$kind/$ns/$name.json"
     if [ "$kind" = aitenant ]; then
-      # FAKE_TENANT_RACE: another writer sets this issuer just before the patch.
+      # FAKE_TENANT_RACE: a concurrent update assigns the issuer right before this patch.
       if [ -n "$FAKE_TENANT_RACE" ] && [ ! -f "$FAKE_STATE/raced" ]; then
         touch "$FAKE_STATE/raced"
         rewrite --arg i "$FAKE_TENANT_RACE" '.spec.oidc = {issuerUrl: $i} | .metadata.resourceVersion = (.metadata.resourceVersion | tonumber + 1 | tostring)'
@@ -382,7 +416,7 @@ case "$verb" in
       fi
     fi
     if [ "$kind" = dsci ]; then
-      # FAKE_DSCI_RACE: another writer changes the DSCI just before the patch.
+      # FAKE_DSCI_RACE: bump DSCI resourceVersion concurrently, immediately ahead of patch.
       if [ -n "$FAKE_DSCI_RACE" ]; then
         rewrite '.metadata.resourceVersion = (.metadata.resourceVersion | tonumber + 1 | tostring)'
       fi
@@ -419,6 +453,7 @@ esac
 // A fake `curl` that answers the Keycloak admin API, the token endpoints and the MaaS API.
 const fakeCurl = String.raw`#!/usr/bin/env bash
 set -euo pipefail
+jq() { "$FAKE_REAL_JQ" "$@"; }
 printf '%s\n' "$*" >> "$FAKE_STATE/curl-calls"
 realm="$FAKE_STATE/keycloak-realm.json"
 method=GET
@@ -435,9 +470,26 @@ while [ "$#" -gt 0 ]; do
     -o) output=$2; shift ;;
     -w) write_out=$2; shift ;;
     --data-binary) data=$2; shift ;;
-    -H) headers=$(printf '%s\n%s' "$headers" "$2"); shift ;;
+    -H)
+      # -H @file reads header content from the given path.
+      case "$2" in
+        @*) header=$(cat "$(printf '%s' "$2" | cut -c2-)") ;;
+        *) header=$2 ;;
+      esac
+      headers=$(printf '%s\n%s' "$headers" "$header")
+      shift
+      ;;
     --cacert|--connect-timeout|--max-time) shift ;;
-    --data-urlencode) form=$(printf '%s\n%s' "$form" "$2"); shift ;;
+    --data-urlencode)
+      # key=value, or key@path if the argument contains no equals.
+      case "$2" in
+        *=*) entry=$2 ;;
+        *@*) entry="$(printf '%s' "$2" | cut -d@ -f1)=$(cat "$(printf '%s' "$2" | cut -d@ -f2-)")" ;;
+        *) entry=$2 ;;
+      esac
+      form=$(printf '%s\n%s' "$form" "$entry")
+      shift
+      ;;
     --fail) fail_on_error=true ;;
     https://*) url=$1 ;;
   esac
@@ -455,7 +507,7 @@ case "$method $url" in
     status=$FAKE_ADMIN_TOKEN_STATUS
     body='{"access_token":"admin-token"}' ;;
   "POST "*/protocol/openid-connect/token)
-    # Checks the client, its secret and the user's password in the stored realm.
+    # Password grant: validate client, secret, and user against realm JSON on disk.
     user=$(field username)
     if [ -n "$FAKE_TOKEN_STATUS" ]; then
       status=$FAKE_TOKEN_STATUS
@@ -475,33 +527,9 @@ case "$method $url" in
       status=$FAKE_INVALID_GRANT_STATUS
       body='{"error":"invalid_grant","error_description":"Invalid user credentials"}'
     fi ;;
-  "GET "*/admin/realms/tenant-a)
-    if [ -f "$realm" ]; then body=$(cat "$realm"); else status=404; fi ;;
   "POST "*/admin/realms)
     printf '%s\n' "$payload" > "$realm"
     status=201 ;;
-  "GET "*/clients\?clientId=*)
-    client=$(printf '%s' "$url" | sed 's/.*clientId=//')
-    body=$(jq -c --arg c "$client" '[.clients[] | select(.clientId == $c) | .id = ("uuid-" + .clientId)]' "$realm") ;;
-  "GET "*/client-secret)
-    client=$(printf '%s' "$url" | sed 's|.*/clients/uuid-||; s|/client-secret$||')
-    body=$(jq -c --arg c "$client" '{type: "secret", value: (.clients[] | select(.clientId == $c) | .secret)}' "$realm") ;;
-  "PUT "*/clients/uuid-*)
-    client=$(printf '%s' "$url" | sed 's|.*/clients/uuid-||')
-    jq --arg c "$client" --argjson rep "$payload" '.clients |= map(if .clientId == $c then $rep else . end)' "$realm" > "$realm.tmp"
-    mv "$realm.tmp" "$realm"
-    status=204 ;;
-  "GET "*/users\?username=*)
-    user=$(printf '%s' "$url" | sed 's/.*username=//; s/&.*//')
-    body=$(jq -c --arg u "$user" '[.users[]? | select(.username == $u) | {id: ("uid-" + .username), username}]' "$realm") ;;
-  "PUT "*/reset-password)
-    printf '%s\n' "$url" >> "$FAKE_STATE/password-resets"
-    user=$(printf '%s' "$url" | sed 's|.*/users/uid-||; s|/reset-password$||')
-    jq --arg u "$user" --arg v "$(jq -r '.value' <<<"$payload")" \
-      '.users |= map(if .username == $u then .credentials = [{type: "password", value: $v}] else . end)' \
-      "$realm" > "$realm.tmp"
-    mv "$realm.tmp" "$realm"
-    status=204 ;;
   "GET "*/maas-api/v1/models)
     if [ "$FAKE_MODELS_CURL_EXIT" != 0 ]; then
       printf '000'
@@ -610,9 +638,45 @@ type ClusterOptions = {
   opensslRandFails?: boolean;
 };
 
-const ensureNamespace = 'keycloak-e2e';
-const ensureIssuer = 'https://maas-portal-e2e-keycloak.apps.example.test/realms/tenant-a';
+// Ensure mode's default namespace, and the pre-created namespace of the switch-mode tests.
+const ensureNamespace = 'keycloak-system';
+const setupNamespace = 'keycloak-e2e';
+const ensureIssuer = 'https://keycloak.apps.example.test/realms/tenant-a';
 const portalUrl = 'https://maas.apps.example.test/maas-portal/';
+const portalOrigin = 'https://maas.apps.example.test';
+const tenantClientSecretName = 'maas-portal-e2e-oidc';
+
+// Credential fixtures with characters that exercise URL, JSON, and YAML escaping.
+const credentials = {
+  MAAS_PORTAL_KEYCLOAK_CLIENT_SECRET: 'client-secret-7f3a=&+"/',
+  MAAS_PORTAL_ADMIN_USER_USERNAME: 'grid_admin',
+  MAAS_PORTAL_ADMIN_USER_PASSWORD: "admin pass-9c1e: '#x",
+  MAAS_PORTAL_USER_USERNAME: 'grid_non_admin',
+  MAAS_PORTAL_USER_PASSWORD: 'user-pass-4b2d&a=b%20\\c',
+  MAAS_PORTAL_KEYCLOAK_OTHER_USERS_PASSWORD: 'other-pass-6e8f|"y"',
+};
+const credentialValues = [
+  credentials.MAAS_PORTAL_KEYCLOAK_CLIENT_SECRET,
+  credentials.MAAS_PORTAL_ADMIN_USER_PASSWORD,
+  credentials.MAAS_PORTAL_USER_PASSWORD,
+  credentials.MAAS_PORTAL_KEYCLOAK_OTHER_USERS_PASSWORD,
+];
+const realJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).stdout.trim();
+
+type RealmUser = {
+  username: string;
+  credentials?: { type: string; value?: string }[];
+};
+type RealmClient = {
+  clientId: string;
+  secret?: string;
+  redirectUris?: string[];
+  webOrigins?: string[];
+};
+type Realm = { realm: string; users: RealmUser[]; clients: RealmClient[] };
+const parseRealm = (text: string): Realm => JSON.parse(text);
+const pinnedRealm = (file: string): Realm =>
+  parseRealm(fs.readFileSync(path.join(__dirname, 'realms', 'test-realms', file), 'utf8'));
 
 const createCluster = (options: ClusterOptions) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'maas-portal-ensure-'));
@@ -623,6 +687,12 @@ const createCluster = (options: ClusterOptions) => {
   fs.mkdirSync(tmp);
   fs.writeFileSync(path.join(bin, 'oc'), fakeOc, { mode: 0o700 });
   fs.writeFileSync(path.join(bin, 'curl'), fakeCurl, { mode: 0o700 });
+  // Log every jq argument on its own line, then hand off to the real jq binary.
+  fs.writeFileSync(
+    path.join(bin, 'jq'),
+    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "$FAKE_STATE/jq-calls"\nexec "$FAKE_REAL_JQ" "$@"\n`,
+    { mode: 0o700 },
+  );
   fs.writeFileSync(
     path.join(bin, 'sleep'),
     `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "$FAKE_STATE/sleep-calls"\n`,
@@ -735,6 +805,7 @@ const createCluster = (options: ClusterOptions) => {
   }
   writeObject('service', 'opendatahub', 'maas-portal', {});
   writeObject('namespace', '_', ensureNamespace, { status: { phase: 'Active' } });
+  writeObject('namespace', '_', setupNamespace, { status: { phase: 'Active' } });
   writeObject('crd', '_', 'keycloaks.k8s.keycloak.org', {
     spec: { versions: [{ name: 'v2beta1', served: true }] },
   });
@@ -752,7 +823,7 @@ const createCluster = (options: ClusterOptions) => {
   }
 
   const environment: NodeJS.ProcessEnv = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith('MAAS_PORTAL_E2E_')),
+    Object.entries(process.env).filter(([key]) => !key.startsWith('MAAS_PORTAL_')),
   );
   const runMode = (mode: string, extra: NodeJS.ProcessEnv = {}) =>
     spawnSync('bash', [script, mode], {
@@ -777,14 +848,17 @@ const createCluster = (options: ClusterOptions) => {
         FAKE_SWITCH_DURING_RUN: '',
         FAKE_TENANT_RACE: '',
         FAKE_DSCI_RACE: '',
-        MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: ensureNamespace,
+        FAKE_REAL_JQ: realJq,
+        ...credentials,
         ...extra,
       },
     });
+  // run() invokes ensure against the built-in namespace unless the test overrides it.
   const run = (extra: NodeJS.ProcessEnv = {}) => runMode('ensure', extra);
   const setupStateFile = path.join(directory, 'keycloak-state.json');
   const runSetup = (extra: NodeJS.ProcessEnv = {}) =>
     runMode('setup', {
+      MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: setupNamespace,
       MAAS_PORTAL_E2E_KEYCLOAK_NAME: 'maas-e2e-kc-test',
       MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME: 'maas-e2e-oidc-test',
       MAAS_PORTAL_E2E_STATE_FILE: setupStateFile,
@@ -818,17 +892,32 @@ const createCluster = (options: ClusterOptions) => {
   };
   const secretValue = (namespace: string, name: string, key: string): string =>
     Buffer.from(readObject('secret', namespace, name).data[key], 'base64').toString('utf8');
+  // The keycloak-test-realms ConfigMap that ensure mode applied, parsed from its manifest.
+  const realmsConfigMap = (
+    namespace = ensureNamespace,
+  ): {
+    metadata: { name: string; namespace: string; labels: Record<string, string> };
+    data: Record<string, string>;
+  } => YAML.parse(readObject('configmap', namespace, 'keycloak-test-realms').manifest);
+  // Gather every call log from a run to scan for leaked credential substrings.
+  const takeAllLogs = (): string[] => [
+    ...takeLog('oc-calls'),
+    ...takeLog('curl-calls'),
+    ...takeLog('jq-calls'),
+  ];
 
   return {
     run,
     runSetup,
     setupStateFile,
     takeLog,
+    takeAllLogs,
     takeManifests,
     readObject,
     writeObject,
     removeObject,
     secretValue,
+    realmsConfigMap,
     realmFile: path.join(state, 'keycloak-realm.json'),
     remove: () => fs.rmSync(directory, { recursive: true, force: true }),
   };
@@ -941,10 +1030,79 @@ spec:
 `,
 ];
 
+// Expected ensure-mode Keycloak CR: setup-keycloak.sh:176-197 in models-as-a-service,
+// postgres db stanza, ownership annotation, plus podTemplate from apply-test-realms.sh:81-115.
+const ensureKeycloak = {
+  apiVersion: 'k8s.keycloak.org/v2alpha1',
+  kind: 'Keycloak',
+  metadata: {
+    name: 'maas-keycloak',
+    namespace: ensureNamespace,
+    labels: { app: 'keycloak', purpose: 'maas-oidc' },
+    annotations: { 'opendatahub.io/maas-portal-e2e': 'ensure' },
+  },
+  spec: {
+    instances: 1,
+    db: {
+      vendor: 'postgres',
+      host: 'maas-keycloak-postgres',
+      usernameSecret: { name: 'maas-keycloak-postgres-credentials', key: 'username' },
+      passwordSecret: { name: 'maas-keycloak-postgres-credentials', key: 'password' },
+    },
+    hostname: { hostname: 'keycloak.apps.example.test', strict: false },
+    proxy: { headers: 'xforwarded' },
+    http: { httpEnabled: true },
+    unsupported: {
+      podTemplate: {
+        spec: {
+          containers: [
+            {
+              name: 'keycloak',
+              args: ['--verbose', 'start', '--import-realm'],
+              volumeMounts: [{ name: 'test-realms', mountPath: '/opt/keycloak/data/import' }],
+            },
+          ],
+          volumes: [{ name: 'test-realms', configMap: { name: 'keycloak-test-realms' } }],
+        },
+      },
+    },
+  },
+};
+
 const disablesTlsVerification = (call: string): boolean =>
   call.split(' ').some((argument) => argument === '--insecure' || argument === '-k');
-const changesCluster = (call: string): boolean => /^(create|apply|patch) /.test(call);
+const changesCluster = (call: string): boolean =>
+  /^(create|apply|patch|rollout restart) /.test(call);
 const changeSummary = /^\[MaaS Portal shared environment\] ensure changed: [^\n]+\n$/;
+const tenantPatches = (calls: string[]): string[] =>
+  calls.filter((call) => call.startsWith('patch aitenant'));
+const restarts = (calls: string[]): string[] =>
+  calls.filter((call) => call.startsWith('rollout restart'));
+const statefulSetWaits = (calls: string[]): string[] =>
+  calls.filter((call) => call.startsWith('rollout status statefulset'));
+const tokenRequests = (calls: string[]): string[] =>
+  calls.filter((call) => call.includes('/realms/tenant-a/protocol/openid-connect/token '));
+const modelsRequests = (calls: string[]): string[] =>
+  calls.filter((call) => call.endsWith('/maas-api/v1/models'));
+const expectNoCredentialValue = (texts: string[]): void => {
+  const leaks = credentialValues.filter((value) => texts.some((text) => text.includes(value)));
+  expect(leaks).toEqual([]);
+};
+// A tenant-a realm that already exists; the realm import must leave it as it is.
+const existingRealm = (adminPassword: string, userPassword: string): string =>
+  JSON.stringify({
+    realm: 'tenant-a',
+    clients: [
+      {
+        clientId: 'maas-consumer-portal',
+        secret: credentials.MAAS_PORTAL_KEYCLOAK_CLIENT_SECRET,
+      },
+    ],
+    users: [
+      { username: 'grid_admin', credentials: [{ type: 'password', value: adminPassword }] },
+      { username: 'grid_non_admin', credentials: [{ type: 'password', value: userPassword }] },
+    ],
+  });
 
 describe('MaaS Portal shared environment ensure mode', () => {
   let certificateDirectory = '';
@@ -968,32 +1126,21 @@ describe('MaaS Portal shared environment ensure mode', () => {
       const first = cluster.run();
       expect(first.stderr).toMatch(changeSummary);
       [
-        'created Secret keycloak-e2e/maas-portal-e2e-users',
-        'created Secret keycloak-e2e/maas-portal-e2e-keycloak-postgres-credentials',
-        'created PersistentVolumeClaim keycloak-e2e/maas-portal-e2e-keycloak-postgres-data',
-        'deployment/maas-portal-e2e-keycloak-postgres created',
-        'keycloak/maas-portal-e2e-keycloak created',
-        'imported realm tenant-a',
-        'created Secret tenant-workload/maas-portal-e2e-oidc',
+        'created Secret keycloak-system/maas-keycloak-postgres-credentials',
+        'created PersistentVolumeClaim keycloak-system/maas-keycloak-postgres-data',
+        'deployment/maas-keycloak-postgres created',
+        'configmap/keycloak-test-realms created',
+        'keycloak/maas-keycloak created',
+        `created Secret tenant-workload/${tenantClientSecretName}`,
         'added the ingress CA to DSCInitialization default-dsci spec.trustedCABundle.customCABundle',
         'set spec.oidc of AITenant ai-tenants/models-as-a-service',
       ].forEach((change) => expect(first.stderr).toContain(change));
+      // The created CR rolls the pod itself, so there is no explicit restart.
+      expect(first.stderr).not.toContain('restarted StatefulSet');
       // odh-trusted-ca-bundle lags behind the DSCI patch, so the CA wait polled.
       expect(cluster.takeLog('sleep-calls').length).toBeGreaterThan(0);
       expect(first.status).toBe(0);
       expect(first.stdout.trim()).toBe(portalUrl);
-
-      expect(
-        Object.keys(
-          cluster.readObject('secret', ensureNamespace, 'maas-portal-e2e-users').data,
-        ).toSorted(),
-      ).toEqual(['adminPassword', 'adminUsername', 'userPassword', 'userUsername']);
-      expect(cluster.secretValue(ensureNamespace, 'maas-portal-e2e-users', 'adminUsername')).toBe(
-        'grid_admin',
-      );
-      expect(cluster.secretValue(ensureNamespace, 'maas-portal-e2e-users', 'userUsername')).toBe(
-        'grid_non_admin',
-      );
 
       const firstManifests = cluster.takeManifests();
       const claim = firstManifests.find(({ body }) => body.includes('kind: PersistentVolumeClaim'));
@@ -1002,8 +1149,25 @@ describe('MaaS Portal shared environment ensure mode', () => {
       expect(claim?.body).not.toContain('storageClassName');
       const database = firstManifests.find(({ body }) => body.includes('kind: Deployment'));
       expect(database?.body).toContain('type: Recreate');
-      expect(database?.body).toContain('claimName: maas-portal-e2e-keycloak-postgres-data');
+      expect(database?.body).toContain('claimName: maas-keycloak-postgres-data');
       expect(database?.body).not.toContain('emptyDir');
+      const keycloak = firstManifests.find(({ body }) => body.includes('kind: Keycloak'));
+      expect(keycloak?.verb).toBe('apply');
+      // Exactly the expected object: no ingress field, no other change.
+      expect(YAML.parse(keycloak?.body ?? '')).toEqual(ensureKeycloak);
+      expect(firstManifests.filter(({ body }) => /^kind: (Route|HTTPRoute)$/m.test(body))).toEqual(
+        [],
+      );
+      const configMap = cluster.realmsConfigMap();
+      expect(configMap.metadata).toEqual({
+        name: 'keycloak-test-realms',
+        namespace: ensureNamespace,
+        labels: { app: 'keycloak', purpose: 'test-realms' },
+      });
+      expect(Object.keys(configMap.data).toSorted()).toEqual([
+        'tenant-a-realm.json',
+        'tenant-b-realm.json',
+      ]);
 
       const trustedCa = cluster.readObject('dsci', '_', 'default-dsci').spec.trustedCABundle;
       expect(trustedCa.managementState).toBe('Managed');
@@ -1012,42 +1176,303 @@ describe('MaaS Portal shared environment ensure mode', () => {
       expect(trustedCa.customCABundle).not.toContain(certificates.intLeaf.trim());
 
       const { oidc } = cluster.readObject('aitenant', 'ai-tenants', 'models-as-a-service').spec;
-      expect(oidc.issuerUrl).toBe(ensureIssuer);
-      expect(oidc.clientSecretRef).toEqual({ name: 'maas-portal-e2e-oidc', key: 'clientSecret' });
-      const realm = JSON.parse(fs.readFileSync(cluster.realmFile, 'utf8'));
-      const portalClient = realm.clients.find(
-        ({ clientId }: { clientId: string }) => clientId === 'portal-e2e-client',
-      );
-      expect(cluster.secretValue('tenant-workload', 'maas-portal-e2e-oidc', 'clientSecret')).toBe(
-        portalClient.secret,
+      expect(oidc).toEqual({
+        issuerUrl: ensureIssuer,
+        clientId: 'maas-consumer-portal',
+        audience: 'maas-api',
+        accessTokenPurposeClaim: 'token_use',
+        accessTokenPurpose: 'access',
+        clientSecretRef: { name: tenantClientSecretName, key: 'clientSecret' },
+      });
+      expect(cluster.secretValue('tenant-workload', tenantClientSecretName, 'clientSecret')).toBe(
+        credentials.MAAS_PORTAL_KEYCLOAK_CLIENT_SECRET,
       );
 
+      const firstOcCalls = cluster.takeLog('oc-calls');
+      // No API-version lookup: the CR uses v2alpha1 as setup-keycloak.sh does.
+      expect(firstOcCalls).not.toContain('get crd keycloaks.k8s.keycloak.org -o json');
+      expect(restarts(firstOcCalls)).toEqual([]);
+      expect(statefulSetWaits(firstOcCalls)).toEqual([
+        'rollout status statefulset maas-keycloak -n keycloak-system --timeout=300s',
+      ]);
       const firstCurlCalls = cluster.takeLog('curl-calls');
       expect(firstCurlCalls.every((call) => call.includes('--cacert'))).toBe(true);
       expect(firstCurlCalls.some(disablesTlsVerification)).toBe(false);
-      expect(firstCurlCalls.filter((call) => call.endsWith('/maas-api/v1/models'))).toHaveLength(1);
-      cluster.takeLog('oc-calls');
+      // No Keycloak admin API: the realm comes from the ConfigMap import.
+      expect(firstCurlCalls.some((call) => call.includes('/admin/'))).toBe(false);
+      expect(firstCurlCalls.some((call) => call.includes('/realms/master/'))).toBe(false);
+      // Both named users before the tenant patch, the regular user again for the API check.
+      expect(tokenRequests(firstCurlCalls)).toHaveLength(3);
+      expect(modelsRequests(firstCurlCalls)).toHaveLength(1);
 
       const second = cluster.run();
       expect(second.stderr).toBe('[MaaS Portal shared environment] ensure: no change\n');
       expect(second.status).toBe(0);
       expect(second.stdout.trim()).toBe(portalUrl);
-      expect(cluster.takeLog('oc-calls').filter((call) => /^(create|patch) /.test(call))).toEqual(
-        [],
-      );
+      const secondOcCalls = cluster.takeLog('oc-calls');
+      expect(secondOcCalls.filter((call) => /^(create|patch) /.test(call))).toEqual([]);
+      expect(restarts(secondOcCalls)).toEqual([]);
+      expect(statefulSetWaits(secondOcCalls)).toEqual([]);
       const secondManifests = cluster.takeManifests();
       expect(secondManifests.every(({ verb }) => verb === 'apply')).toBe(true);
       expect(secondManifests).toEqual(firstManifests.filter(({ verb }) => verb === 'apply'));
       const secondCurlCalls = cluster.takeLog('curl-calls');
-      expect(
-        secondCurlCalls.some((call) => call.includes('-X POST') && call.endsWith('/admin/realms')),
-      ).toBe(false);
+      expect(secondCurlCalls.some((call) => call.includes('/admin/'))).toBe(false);
       expect(secondCurlCalls.some(disablesTlsVerification)).toBe(false);
-      expect(cluster.takeLog('password-resets')).toEqual([]);
     } finally {
       cluster.remove();
     }
   });
+
+  test('renders both realms with the test credentials and changes nothing else', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      const result = cluster.run();
+      expect(result.status).toBe(0);
+      const { data } = cluster.realmsConfigMap();
+      const expectedPassword = (realm: string, username: string): string => {
+        if (realm === 'tenant-a' && username === 'grid_admin') {
+          return credentials.MAAS_PORTAL_ADMIN_USER_PASSWORD;
+        }
+        if (realm === 'tenant-a' && username === 'grid_non_admin') {
+          return credentials.MAAS_PORTAL_USER_PASSWORD;
+        }
+        return credentials.MAAS_PORTAL_KEYCLOAK_OTHER_USERS_PASSWORD;
+      };
+      // Drop the fields ensure mode replaces, so the rest can be compared with the pinned file.
+      const withoutReplacedFields = (realm: Realm) => ({
+        ...realm,
+        users: realm.users.map((user) => ({
+          ...user,
+          credentials: user.credentials?.map(({ value, ...credential }) =>
+            credential.type === 'password' ? credential : { value, ...credential },
+          ),
+        })),
+        clients: realm.clients.map(({ secret, redirectUris, webOrigins, ...client }) =>
+          client.clientId === 'maas-consumer-portal'
+            ? client
+            : { secret, redirectUris, webOrigins, ...client },
+        ),
+      });
+      ['tenant-a-realm.json', 'tenant-b-realm.json'].forEach((file) => {
+        const rendered = parseRealm(data[file]);
+        const pinned = pinnedRealm(file);
+        expect(withoutReplacedFields(rendered)).toEqual(withoutReplacedFields(pinned));
+        rendered.users.forEach(({ username, credentials: userCredentials }) =>
+          userCredentials
+            ?.filter(({ type }) => type === 'password')
+            .forEach(({ value }) => expect(value).toBe(expectedPassword(rendered.realm, username))),
+        );
+        expect(
+          rendered.clients.find(({ clientId }) => clientId === 'maas-consumer-portal'),
+        ).toMatchObject({
+          secret: credentials.MAAS_PORTAL_KEYCLOAK_CLIENT_SECRET,
+          redirectUris: [`${portalOrigin}/oauth2/callback`],
+          webOrigins: [portalOrigin],
+        });
+      });
+      // All three password groups are present.
+      const tenantA = parseRealm(data['tenant-a-realm.json']);
+      const values = tenantA.users.flatMap(
+        ({ credentials: userCredentials }) => userCredentials?.map(({ value }) => value) ?? [],
+      );
+      expect(new Set(values)).toEqual(
+        new Set([
+          credentials.MAAS_PORTAL_ADMIN_USER_PASSWORD,
+          credentials.MAAS_PORTAL_USER_PASSWORD,
+          credentials.MAAS_PORTAL_KEYCLOAK_OTHER_USERS_PASSWORD,
+        ]),
+      );
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('restarts Keycloak once when only the realm ConfigMap changes', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      expect(cluster.run().status).toBe(0);
+      cluster.takeAllLogs();
+      const changedPassword = { MAAS_PORTAL_KEYCLOAK_OTHER_USERS_PASSWORD: 'other-pass-changed' };
+      const changed = cluster.run(changedPassword);
+      expect(changed.status).toBe(0);
+      expect(changed.stderr).toContain('configmap/keycloak-test-realms configured');
+      expect(changed.stderr).toContain('restarted StatefulSet keycloak-system/maas-keycloak');
+      expect(changed.stderr).not.toContain('keycloak/maas-keycloak configured');
+      const calls = cluster.takeLog('oc-calls');
+      expect(restarts(calls)).toEqual([
+        'rollout restart statefulset maas-keycloak -n keycloak-system',
+      ]);
+      expect(statefulSetWaits(calls)).toHaveLength(1);
+      // The restart comes before the wait for the rollout.
+      expect(calls.findIndex((call) => call.startsWith('rollout restart'))).toBeLessThan(
+        calls.findIndex((call) => call.startsWith('rollout status statefulset')),
+      );
+
+      const again = cluster.run(changedPassword);
+      expect(again.stderr).toBe('[MaaS Portal shared environment] ensure: no change\n');
+      expect(restarts(cluster.takeLog('oc-calls'))).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('does not restart Keycloak when its CR changes in the same run', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      cluster.writeObject('keycloak', ensureNamespace, 'maas-keycloak', {
+        metadata: { annotations: { 'opendatahub.io/maas-portal-e2e': 'ensure' } },
+        manifest: 'an older manifest',
+      });
+      const result = cluster.run();
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain('configmap/keycloak-test-realms created');
+      expect(result.stderr).toContain('keycloak/maas-keycloak configured');
+      const calls = cluster.takeLog('oc-calls');
+      expect(restarts(calls)).toEqual([]);
+      expect(statefulSetWaits(calls)).toHaveLength(1);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test.each([
+    { caseName: 'no annotations', metadata: {} },
+    {
+      caseName: 'another owner annotation value',
+      metadata: { annotations: { 'opendatahub.io/maas-portal-e2e': 'manual' } },
+    },
+  ])('refuses an existing maas-keycloak with $caseName before any change', ({ metadata }) => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      cluster.writeObject('keycloak', ensureNamespace, 'maas-keycloak', { metadata });
+      const result = cluster.run();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        'Keycloak keycloak-system/maas-keycloak exists without the annotation opendatahub.io/maas-portal-e2e: ensure',
+      );
+      expect(cluster.takeLog('oc-calls').filter(changesCluster)).toEqual([]);
+      expect(cluster.takeManifests()).toEqual([]);
+      expect(cluster.takeLog('curl-calls')).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test.each(Object.keys(credentials))(
+    'fails before any cluster read when %s is empty',
+    (variable) => {
+      const cluster = createCluster({ ingressBundle: certificates.intBundle });
+      try {
+        const result = cluster.run({ [variable]: '' });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(`${variable} is required in ensure mode`);
+        expect(cluster.takeLog('oc-calls')).toEqual([]);
+        expect(cluster.takeLog('curl-calls')).toEqual([]);
+        expectNoCredentialValue([result.stdout, result.stderr]);
+      } finally {
+        cluster.remove();
+      }
+    },
+  );
+
+  test('fails before any change when a named user is not in realm tenant-a', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      // charlie_sec_lead is a tenant-b user.
+      const result = cluster.run({ MAAS_PORTAL_USER_USERNAME: 'charlie_sec_lead' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        'MAAS_PORTAL_ADMIN_USER_USERNAME and MAAS_PORTAL_USER_USERNAME must name users of realm tenant-a',
+      );
+      expect(result.stderr).not.toContain('charlie_sec_lead');
+      expect(cluster.takeLog('oc-calls').filter(changesCluster)).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('keeps every credential value off command lines and out of the output', () => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      customCABundle: certificates.corporateCa,
+    });
+    try {
+      cluster.writeObject('secret', 'tenant-workload', tenantClientSecretName, {
+        data: { clientSecret: Buffer.from('old-client-secret').toString('base64') },
+      });
+      const runs = [
+        cluster.run(),
+        cluster.run(),
+        cluster.run({ MAAS_PORTAL_KEYCLOAK_OTHER_USERS_PASSWORD: 'other-pass-changed' }),
+        cluster.run({ MAAS_PORTAL_USER_PASSWORD: 'user-pass-not-in-the-realm' }),
+      ];
+      expect(runs.map(({ status }) => status)).toEqual([0, 0, 0, 1]);
+      const logs = cluster.takeAllLogs();
+      expect(logs.some((call) => call.startsWith('patch secret'))).toBe(true);
+      expect(logs.some((call) => call.includes('/protocol/openid-connect/token'))).toBe(true);
+      expectNoCredentialValue([...logs, ...runs.flatMap(({ stdout, stderr }) => [stdout, stderr])]);
+      expect(logs.join('\n')).not.toContain('user-pass-not-in-the-realm');
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test.each(['400', '401'])(
+    'fails with the realm-deletion advice when Keycloak answers invalid_grant with HTTP %s',
+    (invalidGrantStatus) => {
+      const cluster = createCluster({ ingressBundle: certificates.intBundle });
+      try {
+        fs.mkdirSync(path.dirname(cluster.realmFile), { recursive: true });
+        fs.writeFileSync(
+          cluster.realmFile,
+          existingRealm('an-older-admin-password', credentials.MAAS_PORTAL_USER_PASSWORD),
+        );
+        const result = cluster.run({ FAKE_INVALID_GRANT_STATUS: invalidGrantStatus });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(
+          "Keycloak refused the admin user's password in realm tenant-a (invalid_grant): the realm's passwords differ from the test configuration",
+        );
+        expect(result.stderr).toContain(
+          'The realm import only creates realms; Keycloak skips a realm that already exists',
+        );
+        expect(result.stderr).toContain('Delete realm tenant-a by hand');
+        expect(result.stderr).toContain(
+          'Deleting the Keycloak alone keeps the realm in PostgreSQL',
+        );
+        // The existing realm was not replaced, and the tenant was not touched.
+        expect(
+          parseRealm(fs.readFileSync(cluster.realmFile, 'utf8')).users[0].credentials?.[0].value,
+        ).toBe('an-older-admin-password');
+        const calls = cluster.takeLog('oc-calls');
+        expect(tenantPatches(calls)).toEqual([]);
+        expect(calls.some((call) => call.startsWith('create secret generic maas-portal-e2e'))).toBe(
+          false,
+        );
+      } finally {
+        cluster.remove();
+      }
+    },
+  );
+
+  test.each(['500', '401'])(
+    'fails with the HTTP status when a password grant answers HTTP %s without invalid_grant',
+    (tokenStatus) => {
+      const cluster = createCluster({ ingressBundle: certificates.intBundle });
+      try {
+        const result = cluster.run({ FAKE_TOKEN_STATUS: tokenStatus });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(
+          `The token request for the admin user in realm tenant-a returned HTTP ${tokenStatus} (error: server_error)`,
+        );
+        const calls = cluster.takeLog('oc-calls');
+        expect(tenantPatches(calls)).toEqual([]);
+        expect(modelsRequests(cluster.takeLog('curl-calls'))).toEqual([]);
+      } finally {
+        cluster.remove();
+      }
+    },
+  );
 
   test.each(['Managed', 'Unmanaged'])(
     'does not patch a DSCI whose customCABundle holds the ingress CA (managementState %s)',
@@ -1091,52 +1516,17 @@ describe('MaaS Portal shared environment ensure mode', () => {
     }
   });
 
-  test('adopts an existing realm and sets the passwords from a new users Secret', () => {
+  test('uses the namespace from MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE when it is set', () => {
     const cluster = createCluster({ ingressBundle: certificates.intBundle });
     try {
-      fs.mkdirSync(path.dirname(cluster.realmFile), { recursive: true });
-      fs.writeFileSync(
-        cluster.realmFile,
-        JSON.stringify({
-          realm: 'tenant-a',
-          clients: [
-            {
-              clientId: 'portal-e2e-client',
-              secret: 'existing-client-secret',
-              redirectUris: ['https://old.example.test/oauth2/callback'],
-              webOrigins: ['https://old.example.test'],
-            },
-          ],
-          users: [
-            { username: 'grid_admin', credentials: [{ type: 'password', value: 'old-admin' }] },
-            { username: 'grid_non_admin', credentials: [{ type: 'password', value: 'old-user' }] },
-          ],
-        }),
-      );
-      const result = cluster.run();
-      expect(result.stderr).toMatch(changeSummary);
+      cluster.writeObject('namespace', '_', 'keycloak-other', { status: { phase: 'Active' } });
+      const result = cluster.run({ MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: 'keycloak-other' });
       expect(result.status).toBe(0);
-      const curlCalls = cluster.takeLog('curl-calls');
-      expect(
-        curlCalls.some((call) => call.includes('-X POST') && call.endsWith('/admin/realms')),
-      ).toBe(false);
-      expect(
-        curlCalls.filter(
-          (call) => call.includes('-X PUT') && call.includes('/clients/uuid-portal-e2e-client'),
-        ),
-      ).toHaveLength(1);
-      const realm = JSON.parse(fs.readFileSync(cluster.realmFile, 'utf8'));
-      expect(realm.clients[0].redirectUris).toEqual([
-        'https://maas.apps.example.test/oauth2/callback',
-      ]);
-      expect(realm.clients[0].webOrigins).toEqual(['https://maas.apps.example.test']);
-      expect(cluster.takeLog('password-resets').map((url) => url.split('/users/')[1])).toEqual([
-        'uid-grid_admin/reset-password',
-        'uid-grid_non_admin/reset-password',
-      ]);
-      expect(cluster.secretValue('tenant-workload', 'maas-portal-e2e-oidc', 'clientSecret')).toBe(
-        'existing-client-secret',
+      expect(result.stderr).toContain('configmap/keycloak-test-realms created');
+      expect(cluster.readObject('keycloak', 'keycloak-other', 'maas-keycloak').manifest).toContain(
+        'namespace: keycloak-other',
       );
+      expect(cluster.realmsConfigMap('keycloak-other').metadata.namespace).toBe('keycloak-other');
     } finally {
       cluster.remove();
     }
@@ -1180,7 +1570,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
       cluster.writeObject(
         'persistentvolumeclaim',
         ensureNamespace,
-        'maas-portal-e2e-keycloak-postgres-data',
+        'maas-keycloak-postgres-data',
         {},
       );
       const result = cluster.run();
@@ -1189,9 +1579,9 @@ describe('MaaS Portal shared environment ensure mode', () => {
         'does not create a new database password for an existing claim and does not delete the claim',
       );
       const changes = cluster.takeLog('oc-calls').filter(changesCluster);
-      expect(
-        changes.some((call) => call.includes('maas-portal-e2e-keycloak-postgres-credentials')),
-      ).toBe(false);
+      expect(changes.some((call) => call.includes('maas-keycloak-postgres-credentials'))).toBe(
+        false,
+      );
       expect(changes.some((call) => call.startsWith('apply '))).toBe(false);
     } finally {
       cluster.remove();
@@ -1221,9 +1611,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
       expect(result.stderr).toContain('returned HTTP 401');
       expect(result.stderr).toContain('RHAI-154680');
       expect(result.stderr).not.toContain('token-for-');
-      expect(
-        cluster.takeLog('curl-calls').filter((call) => call.endsWith('/maas-api/v1/models')),
-      ).toHaveLength(1);
+      expect(modelsRequests(cluster.takeLog('curl-calls'))).toHaveLength(1);
     } finally {
       cluster.remove();
     }
@@ -1264,11 +1652,12 @@ describe('MaaS Portal shared environment ensure mode', () => {
           call.endsWith(' https://maas.apps.example.test/maas-api/v1/models'),
         ),
       ).toHaveLength(1);
-      const realm = JSON.parse(fs.readFileSync(cluster.realmFile, 'utf8'));
-      const portalClient = realm.clients.find(
-        ({ clientId }: { clientId: string }) => clientId === 'portal-e2e-client',
-      );
-      expect(portalClient.redirectUris).toEqual(['https://maas.apps.example.test/oauth2/callback']);
+      const portalClient = parseRealm(
+        cluster.realmsConfigMap().data['tenant-a-realm.json'],
+      ).clients.find(({ clientId }) => clientId === 'maas-consumer-portal');
+      expect(portalClient?.redirectUris).toEqual([
+        'https://maas.apps.example.test/oauth2/callback',
+      ]);
     } finally {
       cluster.remove();
     }
@@ -1312,174 +1701,32 @@ describe('MaaS Portal shared environment ensure mode', () => {
         expect(result.stderr).toMatch(changeSummary);
         expect(result.status).toBe(0);
         expect(cluster.takeLog('sleep-calls').length).toBeGreaterThan(0);
-        expect(
-          cluster.takeLog('curl-calls').filter((call) => call.endsWith('/maas-api/v1/models')),
-        ).toHaveLength(1);
+        expect(modelsRequests(cluster.takeLog('curl-calls'))).toHaveLength(1);
       } finally {
         cluster.remove();
       }
     },
   );
-
-  const adoptedRealm = (
-    users: { username: string; password: string; enabled?: boolean }[],
-    clientIds: string[] = ['portal-e2e-client'],
-  ) =>
-    JSON.stringify({
-      realm: 'tenant-a',
-      clients: clientIds.map((clientId) => ({
-        clientId,
-        secret: 'existing-client-secret',
-        redirectUris: ['https://maas.apps.example.test/oauth2/callback'],
-        webOrigins: ['https://maas.apps.example.test'],
-      })),
-      users: users.map(({ username, password, enabled }) => ({
-        username,
-        ...(enabled === false ? { enabled } : {}),
-        credentials: [{ type: 'password', value: password }],
-      })),
-    });
-  const writeUsersSecret = (cluster: ReturnType<typeof createCluster>): void =>
-    cluster.writeObject('secret', ensureNamespace, 'maas-portal-e2e-users', {
-      data: {
-        adminUsername: Buffer.from('grid_admin').toString('base64'),
-        adminPassword: Buffer.from('kept-admin').toString('base64'),
-        userUsername: Buffer.from('grid_non_admin').toString('base64'),
-        userPassword: Buffer.from('kept-user').toString('base64'),
-      },
-    });
-  const writeRealm = (cluster: ReturnType<typeof createCluster>, realm: string): void => {
-    fs.mkdirSync(path.dirname(cluster.realmFile), { recursive: true });
-    fs.writeFileSync(cluster.realmFile, realm);
-  };
-  const tenantPatches = (calls: string[]): string[] =>
-    calls.filter((call) => call.startsWith('patch aitenant'));
-
-  test.each([
-    { caseName: 'HTTP 400 (Keycloak 26.6.0 and later)', invalidGrantStatus: '400' },
-    { caseName: 'HTTP 401 (Keycloak before 26.6.0)', invalidGrantStatus: '401' },
-  ])(
-    'on a rerun, resets only the password Keycloak refuses with invalid_grant and $caseName',
-    ({ invalidGrantStatus }) => {
-      const cluster = createCluster({ ingressBundle: certificates.intBundle });
-      try {
-        writeUsersSecret(cluster);
-        writeRealm(
-          cluster,
-          adoptedRealm([
-            { username: 'grid_admin', password: 'kept-admin' },
-            { username: 'grid_non_admin', password: 'stale-user' },
-          ]),
-        );
-        const result = cluster.run({ FAKE_INVALID_GRANT_STATUS: invalidGrantStatus });
-        expect(result.stderr).toMatch(changeSummary);
-        expect(result.stderr).toContain('reset the password of user grid_non_admin');
-        expect(result.status).toBe(0);
-        expect(cluster.takeLog('password-resets').map((url) => url.split('/users/')[1])).toEqual([
-          'uid-grid_non_admin/reset-password',
-        ]);
-        const realm = JSON.parse(fs.readFileSync(cluster.realmFile, 'utf8'));
-        expect(
-          realm.users.map(
-            ({ credentials }: { credentials: { value: string }[] }) => credentials[0].value,
-          ),
-        ).toEqual(['kept-admin', 'kept-user']);
-      } finally {
-        cluster.remove();
-      }
-    },
-  );
-
-  test.each(['500', '401'])(
-    'fails without a reset when a password grant answers HTTP %s without invalid_grant',
-    (tokenStatus) => {
-      const cluster = createCluster({ ingressBundle: certificates.intBundle });
-      try {
-        writeUsersSecret(cluster);
-        writeRealm(cluster, adoptedRealm([{ username: 'grid_admin', password: 'stale-admin' }]));
-        const result = cluster.run({ FAKE_TOKEN_STATUS: tokenStatus });
-        expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain(
-          `The token request for user grid_admin in realm tenant-a returned HTTP ${tokenStatus} (error: server_error)`,
-        );
-        expect(cluster.takeLog('password-resets')).toEqual([]);
-        expect(tenantPatches(cluster.takeLog('oc-calls'))).toEqual([]);
-      } finally {
-        cluster.remove();
-      }
-    },
-  );
-
-  test('fails when the grant after a password reset still fails', () => {
-    const cluster = createCluster({ ingressBundle: certificates.intBundle });
-    try {
-      writeUsersSecret(cluster);
-      writeRealm(
-        cluster,
-        adoptedRealm([
-          { username: 'grid_admin', password: 'kept-admin' },
-          { username: 'grid_non_admin', password: 'kept-user', enabled: false },
-        ]),
-      );
-      const result = cluster.run();
-      expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain(
-        'The token request for user grid_non_admin in realm tenant-a returned HTTP 400 after the password reset (Account disabled)',
-      );
-      expect(cluster.takeLog('password-resets')).toHaveLength(1);
-      expect(
-        cluster
-          .takeLog('curl-calls')
-          .filter((call) => call.includes('--data-urlencode username=grid_non_admin')),
-      ).toHaveLength(2);
-      expect(tenantPatches(cluster.takeLog('oc-calls'))).toEqual([]);
-    } finally {
-      cluster.remove();
-    }
-  });
-
-  test('fails when the realm exists without the tenant client', () => {
-    const cluster = createCluster({ ingressBundle: certificates.intBundle });
-    try {
-      writeRealm(cluster, adoptedRealm([], ['test-client']));
-      const result = cluster.run();
-      expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain(
-        'Realm tenant-a exists without client portal-e2e-client; ensure mode does not add clients to an existing realm',
-      );
-      expect(tenantPatches(cluster.takeLog('oc-calls'))).toEqual([]);
-    } finally {
-      cluster.remove();
-    }
-  });
 
   test('updates a tenant client Secret that holds another secret', () => {
     const cluster = createCluster({ ingressBundle: certificates.intBundle });
     try {
-      writeUsersSecret(cluster);
-      writeRealm(
-        cluster,
-        adoptedRealm([
-          { username: 'grid_admin', password: 'kept-admin' },
-          { username: 'grid_non_admin', password: 'kept-user' },
-        ]),
-      );
-      cluster.writeObject('secret', 'tenant-workload', 'maas-portal-e2e-oidc', {
+      cluster.writeObject('secret', 'tenant-workload', tenantClientSecretName, {
         data: { clientSecret: Buffer.from('old-client-secret').toString('base64') },
       });
       const result = cluster.run();
       expect(result.stderr).toMatch(changeSummary);
       expect(result.stderr).toContain(
-        'set clientSecret in Secret tenant-workload/maas-portal-e2e-oidc',
+        `set clientSecret in Secret tenant-workload/${tenantClientSecretName}`,
       );
       expect(result.status).toBe(0);
-      expect(
-        cluster
-          .takeLog('oc-calls')
-          .filter((call) => call.startsWith('patch secret maas-portal-e2e-oidc')),
-      ).toHaveLength(1);
-      expect(cluster.secretValue('tenant-workload', 'maas-portal-e2e-oidc', 'clientSecret')).toBe(
-        'existing-client-secret',
+      const patches = cluster
+        .takeLog('oc-calls')
+        .filter((call) => call.startsWith(`patch secret ${tenantClientSecretName}`));
+      expect(patches).toHaveLength(1);
+      expect(patches[0]).toContain('--patch-file=');
+      expect(cluster.secretValue('tenant-workload', tenantClientSecretName, 'clientSecret')).toBe(
+        credentials.MAAS_PORTAL_KEYCLOAK_CLIENT_SECRET,
       );
     } finally {
       cluster.remove();
@@ -1497,7 +1744,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
       expect(result.status).toBe(0);
       expect(
         cluster.readObject('aitenant', 'ai-tenants', 'models-as-a-service').spec.oidc.clientId,
-      ).toBe('portal-e2e-client');
+      ).toBe('maas-consumer-portal');
     } finally {
       cluster.remove();
     }
@@ -1510,7 +1757,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
       expect(result.status).toBe(0);
       expect(
         cluster.readObject('aitenant', 'ai-tenants', 'models-as-a-service').spec.oidc.clientId,
-      ).toBe('portal-e2e-client');
+      ).toBe('maas-consumer-portal');
     } finally {
       cluster.remove();
     }
@@ -1695,9 +1942,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
       expect(result.stderr).toContain(
         'The OIDC configuration was not served within 0s: AITenant OIDCReady is not True for generation 2',
       );
-      expect(
-        cluster.takeLog('curl-calls').filter((call) => call.endsWith('/maas-api/v1/models')),
-      ).toEqual([]);
+      expect(modelsRequests(cluster.takeLog('curl-calls'))).toEqual([]);
     } finally {
       cluster.remove();
     }
@@ -1727,31 +1972,6 @@ describe('MaaS Portal shared environment ensure mode', () => {
       expect(result.stderr).toContain('The shared Portal auth proxy deployment/');
       expect(result.stderr).toContain('does not exist');
       expect(tenantPatches(cluster.takeLog('oc-calls'))).toEqual([]);
-    } finally {
-      cluster.remove();
-    }
-  });
-
-  test.each([
-    {
-      caseName: 'the admin token request fails',
-      extra: { FAKE_ADMIN_TOKEN_STATUS: '401' },
-      message: 'Could not obtain the local Keycloak admin token',
-    },
-    {
-      caseName: 'the grid_non_admin token request fails',
-      extra: { FAKE_TOKEN_STATUS: '503' },
-      message: 'The token request for user grid_non_admin in realm tenant-a returned HTTP 503',
-    },
-  ])('reports its own message when $caseName', ({ extra, message }) => {
-    const cluster = createCluster({ ingressBundle: certificates.intBundle });
-    try {
-      const result = cluster.run(extra);
-      expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain(message);
-      expect(
-        cluster.takeLog('curl-calls').filter((call) => call.endsWith('/maas-api/v1/models')),
-      ).toEqual([]);
     } finally {
       cluster.remove();
     }
@@ -1872,7 +2092,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
 
   test('keeps the ensure-mode Keycloak name outside the switch-mode prefix', () => {
     const name = /^ENSURE_KEYCLOAK_NAME=(\S+)$/m.exec(fs.readFileSync(script, 'utf8'))?.[1];
-    expect(name).toBe('maas-portal-e2e-keycloak');
+    expect(name).toBe('maas-keycloak');
     expect(ensureIssuer.startsWith('https://maas-e2e-kc-')).toBe(false);
   });
 });

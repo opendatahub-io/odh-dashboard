@@ -60,6 +60,17 @@ ENABLE_MAAS_PORTAL_E2E: false
 # Optional pre-created namespace watched by the Keycloak Operator. When set,
 # the test cleans up its generated resources and leaves this namespace intact.
 # MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: keycloak-operator
+# Ensure mode (scripts/maas-portal-keycloak-ensure.ts) defaults to keycloak-system.
+# Test credentials for the long-lived MaaS Portal Keycloak (ensure mode). Test values only.
+# MAAS_PORTAL_KEYCLOAK:
+#   CLIENT_SECRET: portal-client-secret
+#   ADMIN_USER:
+#     USERNAME: grid_admin
+#     PASSWORD: grid-admin-passwd
+#   USER:
+#     USERNAME: grid_non_admin
+#     PASSWORD: grid-non-admin-passwd
+#   OTHER_USERS_PASSWORD: other-users-passwd
 # Optional groups for MaaSSubscription and MaaSAuthPolicy fixtures in other MaaS specs.
 # MAAS_OWNER_GROUPS:
 #   - rhods-admins
