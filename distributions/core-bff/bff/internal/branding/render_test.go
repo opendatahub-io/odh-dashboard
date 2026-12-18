@@ -178,6 +178,26 @@ func TestRenderPageIconLink(t *testing.T) {
 			`<head><title>Acme</title><script id="branding-json" type="application/json">{"appName":"Acme","favicon":"/branding/favicon.png?v=abc"}</script>` + icon + `</head>`,
 		},
 		{
+			"an unquoted rel=icon link right before the head ends is replaced, and the next tag stays",
+			`<head><title>x</title><link rel=icon><meta name="next" content="kept"></head>`,
+			`<head><title>Acme</title><script id="branding-json" type="application/json">{"appName":"Acme","favicon":"/branding/favicon.png?v=abc"}</script>` + icon + `<meta name="next" content="kept"></head>`,
+		},
+		{
+			"a quoted shortcut icon link is replaced",
+			`<head><title>x</title><link rel="shortcut icon" href="/a.ico"></head>`,
+			`<head><title>Acme</title><script id="branding-json" type="application/json">{"appName":"Acme","favicon":"/branding/favicon.png?v=abc"}</script>` + icon + `</head>`,
+		},
+		{
+			"an unquoted shortcut icon link is replaced, and the next tag stays",
+			`<head><title>x</title><link rel=shortcut icon><meta name="next" content="kept"></head>`,
+			`<head><title>Acme</title><script id="branding-json" type="application/json">{"appName":"Acme","favicon":"/branding/favicon.png?v=abc"}</script>` + icon + `<meta name="next" content="kept"></head>`,
+		},
+		{
+			"a self-closing icon link is replaced",
+			`<head><title>x</title><link rel="icon" href="/a.svg"/></head>`,
+			`<head><title>Acme</title><script id="branding-json" type="application/json">{"appName":"Acme","favicon":"/branding/favicon.png?v=abc"}</script>` + icon + `</head>`,
+		},
+		{
 			"an apple-touch-icon link is not a tab icon and stays",
 			`<head><title>x</title><link rel="apple-touch-icon" href="/t.png"></head>`,
 			`<head><title>Acme</title><script id="branding-json" type="application/json">{"appName":"Acme","favicon":"/branding/favicon.png?v=abc"}</script>` + icon + `<link rel="apple-touch-icon" href="/t.png"></head>`,
