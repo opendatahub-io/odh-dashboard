@@ -157,6 +157,21 @@ describe('brandPage', () => {
     );
   });
 
+  // A localhost address can resolve to both ::1 and 127.0.0.1; when both refuse, Node rejects with
+  // an AggregateError whose message is empty, so the reason comes from its code.
+  it('names the reason when core-bff is down at a localhost address', async () => {
+    coreBff = await startCoreBff(answer(200, 'text/plain', BRANDED));
+    const upstream = `http://localhost:${coreBff.port}`;
+    await stop(coreBff);
+    const log = createLog();
+
+    const html = await brandPage({ upstream }, PAGE, log);
+
+    expect(html).toBe(PAGE);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/unbranded: .*ECONNREFUSED/));
+  });
+
   it('does not send a page over 4 Mi characters', async () => {
     const page = 'x'.repeat(MAX_PAGE_BRANDING_CHARS + 1);
     const { html, log, received } = await send(answer(200, 'text/plain', BRANDED), page);
