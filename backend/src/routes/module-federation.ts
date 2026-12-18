@@ -2,6 +2,7 @@ import { FastifyReply, FastifyRequest } from 'fastify';
 import { getModuleFederationConfigs, type ModuleFederationConfig } from '@odh-dashboard/app-config';
 import { registerProxy } from '../utils/proxy';
 import { CORE_BFF_FEDERATION_NAME, getPodLocalServiceAddress } from '../utils/podLocalService';
+import { BRANDING_ASSET_TIMEOUT_MS, BRANDING_PATH, CORE_BFF_API_PATH } from '../utils/pageBranding';
 import {
   rewriteNoStoreCacheHeaders,
   rewriteStaticProxyCacheHeaders,
@@ -112,6 +113,21 @@ export default async (fastify: KubeFastifyInstance): Promise<void> => {
               }
             : {}),
         });
+
+        // The brand files the page links to, from the core-bff in this pod, with their own headers.
+        // Only with a core-bff API proxy: that proxy is what turns branding on in Node.
+        if (name === CORE_BFF_FEDERATION_NAME && proxy.path === CORE_BFF_API_PATH) {
+          registerProxy(fastify, {
+            prefix: BRANDING_PATH,
+            rewritePrefix: BRANDING_PATH,
+            tls: proxy.tls,
+            service,
+            local: proxy.localService,
+            ...getPodLocalServiceAddress({ tls: proxy.tls, service, local: proxy.localService }),
+            httpMethods: ['GET', 'HEAD'],
+            timeout: BRANDING_ASSET_TIMEOUT_MS,
+          });
+        }
       });
     });
   } else {
