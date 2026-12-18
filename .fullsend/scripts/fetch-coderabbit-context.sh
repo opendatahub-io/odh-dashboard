@@ -196,11 +196,28 @@ all_files_ignored() {
   ' "${raw}" >/dev/null 2>&1 || grep -qiE "${ignored}" "${err}"
 }
 
+# A failed run worth one more try: the CLI exited non-zero, or exited zero
+# but reported an error or a failed outcome, within the timeout, with no
+# finding in its stream, and not because every file is path-filtered.
+retryable_failure() {
+  local raw="$1" err="$2" exit_code="$3"
+  [[ "${exit_code}" -ne 124 ]] || return 1
+  if [[ "${exit_code}" -eq 0 ]] && ! jq -s -e '
+       any(.[]?; type == "object" and (.type == "error" or (.type == "complete" and .outcome == "failed")))
+     ' "${raw}" >/dev/null 2>&1; then
+    return 1
+  fi
+  ! jq -s -e 'any(.[]?; type == "object" and .type == "finding")' "${raw}" >/dev/null 2>&1 || return 1
+  ! all_files_ignored "${raw}" "${err}"
+}
+
 run_producer() {
   local raw err exit_code api_key coderabbit_bin repo_slug base_ref head_sha
   raw="$(mktemp)"
   err="$(mktemp)"
-  trap 'rm -f "${raw}" "${err}"' RETURN
+  # ":-": bash keeps a RETURN trap after the function returns, and these
+  # locals are gone by then.
+  trap 'rm -f "${raw:-}" "${err:-}"' RETURN
 
   api_key="${FULLSEND_ADAPTER_TOKEN:-${CODERABBIT_API_KEY:-}}"
   coderabbit_bin="${FULLSEND_ADAPTER_BIN:-${CODERABBIT_BIN:-}}"
@@ -229,25 +246,84 @@ run_producer() {
     return 0
   fi
 
+  # Re-review of the head the previous review already covered: its CodeRabbit
+  # findings are reused (coderabbit-memory.sh), so the CLI is not run again
+  # to sample the same code differently.
+  if [[ "${FULLSEND_ADAPTER_PRIOR_SHA:-}" == "${head_sha}" ]]; then
+    jq -n '{id: "coderabbit", dimension: "coderabbit", kind: "cli-adapter", output: "findings",
+            status: "ok", review: {outcome: "reused-prior-review"}, findings: []}' > "${_OUT}"
+    echo "CodeRabbit: head ${head_sha} was reviewed before; reusing that review's findings"
+    return 0
+  fi
+
+  # A re-review covers only the commits pushed since the previous review, the
+  # way CodeRabbit's own PR review does. pre-review.sh passes the head that
+  # review covered only when it is an ancestor of this head and its CodeRabbit
+  # findings are carried (coderabbit-memory.sh). The server reviews the source
+  # against its merge base with --base, so a base commit on the branch scopes
+  # the review to the commits after it. Otherwise the whole PR is reviewed.
+  local scope_base="${FULLSEND_ADAPTER_SCOPE_BASE:-}" review_base="${base_ref}"
+  if [[ "${scope_base}" =~ ^[0-9a-f]{40}$ && "${scope_base}" != "${head_sha}" ]]; then
+    review_base="${scope_base}"
+    echo "CodeRabbit: reviewing the commits after ${scope_base}"
+  else
+    scope_base=""
+  fi
+
   # Remote review: CodeRabbit's backend reads the branch at head_sha itself.
   # Fork code is never fetched onto this runner, so it cannot reach the API key
   # through a fork-controlled .coderabbit.yaml / .coderabbit.config.ts (CWE-829).
   # --deep uses the GitHub PR review capability policy (CLI 0.8+). Residual gap:
   # this run is not PR-attached, so PR description/discussion context is absent.
-  set +e
-  timeout 20m "${coderabbit_bin}" review --agent --deep \
-    --remote "${repo_slug}" \
-    --base "${base_ref}" \
-    --source-branch "${head_sha}" \
-    --api-key "${api_key}" > "${raw}" 2>"${err}"
-  exit_code=$?
-  set -e
+  #
+  # A failed run is retried. Under a burst of reviews (Renovate opens many PRs
+  # at once) the CLI fails within seconds with "An unexpected error occurred."
+  # A failed run writes no checkpoint, so the next review of the PR asked
+  # CodeRabbit about the whole branch again and reported old code as new.
+  # Only a quick failure with no findings is retried: not a timeout (124),
+  # not a path-filter skip, and never a run that reported findings.
+  # The failures cluster when ten or more reviews ran in the hour before, and
+  # every review shares one key whose limits CodeRabbit counts per hour on a
+  # rolling window, so the waits are minutes, not seconds: 2, 5 and 10.
+  # A run that failed after two minutes or more is not retried, and the whole
+  # loop stays inside 30 minutes: no retry starts unless five minutes are left
+  # after its wait, and the last attempt gets only what remains. One run alone
+  # keeps its 20-minute limit. The CODERABBIT_RETRY_* names are for the self-test;
+  # pre-review.sh does not pass them to this script.
+  local attempt=1 delays delay started limit remaining
+  local budget="${CODERABBIT_RETRY_BUDGET-1800}" quick="${CODERABBIT_RETRY_QUICK-120}"
+  read -r -a delays <<<"${CODERABBIT_RETRY_DELAYS-120 300 600}"
+  local loop_start="${SECONDS}"
+  while :; do
+    limit=1200
+    remaining=$(( budget - (SECONDS - loop_start) ))
+    (( attempt == 1 || remaining >= limit )) || limit="${remaining}"
+    started="${SECONDS}"
+    set +e
+    timeout "${limit}s" "${coderabbit_bin}" review --agent --deep \
+      --remote "${repo_slug}" \
+      --base "${review_base}" \
+      --source-branch "${head_sha}" \
+      --api-key "${api_key}" > "${raw}" 2>"${err}"
+    exit_code=$?
+    set -e
 
-  summarize_stream "${raw}"
-  if [[ "${exit_code}" -ne 0 ]]; then
-    echo "CodeRabbit CLI exited ${exit_code}; last stderr lines:" >&2
-    tail -n 20 "${err}" >&2 || true
-  fi
+    summarize_stream "${raw}"
+    if [[ "${exit_code}" -ne 0 ]]; then
+      echo "CodeRabbit CLI exited ${exit_code}; last stderr lines:" >&2
+      tail -n 20 "${err}" >&2 || true
+    fi
+    delay="${delays[$((attempt - 1))]:-}"
+    if [[ -z "${delay}" || ! "${delay}" =~ ^[0-9]+$ ]] \
+       || (( SECONDS - started >= quick )) \
+       || (( budget - (SECONDS - loop_start) - delay < 300 )) \
+       || ! retryable_failure "${raw}" "${err}" "${exit_code}"; then
+      break
+    fi
+    echo "CodeRabbit: attempt ${attempt} failed; retrying in ${delay}s"
+    sleep "${delay}"
+    attempt=$((attempt + 1))
+  done
 
   if all_files_ignored "${raw}" "${err}"; then
     write_envelope "skipped" "all-files-ignored"
@@ -262,13 +338,24 @@ run_producer() {
     write_envelope "error" "review-incomplete"
   else
     normalize_stream "${raw}"
+    # coderabbit-memory.sh carries the earlier findings only for a scoped run.
+    if [[ -n "${scope_base}" ]]; then
+      jq --arg base "${scope_base}" '.review.scope_base = $base' "${_OUT}" > "${_OUT}.tmp" \
+        && mv "${_OUT}.tmp" "${_OUT}"
+    fi
+  fi
+  if [[ "${attempt}" -gt 1 ]]; then
+    jq --argjson n "${attempt}" '.review = ((.review // {}) + {attempts: $n})' "${_OUT}" > "${_OUT}.tmp" \
+      && mv "${_OUT}.tmp" "${_OUT}"
   fi
 }
 
 run_self_test() {
+  # No waiting between retries here; the retry cases below set their own.
+  local CODERABBIT_RETRY_DELAYS="0 0 0"
   local temp_dir
   temp_dir="$(mktemp -d)"
-  trap 'rm -rf "${temp_dir}"' RETURN
+  trap 'rm -rf "${temp_dir:-}"' RETURN
   _RUN_DIR="${temp_dir}"
   _OUT="${_RUN_DIR}/coderabbit.json"
   printf '%s\n' \
@@ -408,6 +495,40 @@ run_self_test() {
   tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -qx -- '--agent'
   tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -qx -- '--deep'
   tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -qx -- '--remote'
+  # A first review compares against the base branch.
+  tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -A1 -x -- '--base' | tail -n 1 | grep -qx main
+  jq -e '.review | has("scope_base") | not' "${_OUT}" >/dev/null
+  # A re-review compares against the head the previous review covered.
+  FULLSEND_ADAPTER_TOKEN='test-token' \
+  FULLSEND_ADAPTER_BIN="${temp_dir}/recording-coderabbit" \
+  FULLSEND_ADAPTER_REPO='opendatahub-io/odh-dashboard' \
+  FULLSEND_ADAPTER_BASE_REF='main' \
+  FULLSEND_ADAPTER_HEAD_SHA="$(printf '0%.0s' {1..40})" \
+  FULLSEND_ADAPTER_SCOPE_BASE="$(printf 'b%.0s' {1..40})" \
+    run_producer >/dev/null
+  tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -A1 -x -- '--base' | tail -n 1 \
+    | grep -qx "$(printf 'b%.0s' {1..40})"
+  jq -e --arg b "$(printf 'b%.0s' {1..40})" '.status == "ok" and .review.scope_base == $b' "${_OUT}" >/dev/null
+  # Anything but a full SHA is ignored.
+  FULLSEND_ADAPTER_TOKEN='test-token' \
+  FULLSEND_ADAPTER_BIN="${temp_dir}/recording-coderabbit" \
+  FULLSEND_ADAPTER_REPO='opendatahub-io/odh-dashboard' \
+  FULLSEND_ADAPTER_BASE_REF='main' \
+  FULLSEND_ADAPTER_HEAD_SHA="$(printf '0%.0s' {1..40})" \
+  FULLSEND_ADAPTER_SCOPE_BASE='main; echo' \
+    run_producer >/dev/null
+  tr '\0' '\n' < "${temp_dir}/recording-coderabbit.argv" | grep -A1 -x -- '--base' | tail -n 1 | grep -qx main
+  # The head the previous review covered is not reviewed again.
+  rm -f "${temp_dir}/recording-coderabbit.argv"
+  FULLSEND_ADAPTER_TOKEN='test-token' \
+  FULLSEND_ADAPTER_BIN="${temp_dir}/recording-coderabbit" \
+  FULLSEND_ADAPTER_REPO='opendatahub-io/odh-dashboard' \
+  FULLSEND_ADAPTER_BASE_REF='main' \
+  FULLSEND_ADAPTER_HEAD_SHA="$(printf '0%.0s' {1..40})" \
+  FULLSEND_ADAPTER_PRIOR_SHA="$(printf '0%.0s' {1..40})" \
+    run_producer >/dev/null
+  jq -e '.status == "ok" and .review.outcome == "reused-prior-review"' "${_OUT}" >/dev/null
+  [[ ! -e "${temp_dir}/recording-coderabbit.argv" ]]
 
   # A PR whose files are all path-filtered is a skip, whether the CLI names the
   # cause in its error event, on stderr only, or on stderr with no stream at
@@ -443,6 +564,87 @@ run_self_test() {
 {"unexpected":true}|Error: All files are ignored|error|invalid-cli-output
 not json|Error: All files are ignored|error|invalid-cli-output
 CASES
+
+  # A quick failure is retried, and a retry that completes is used as it is.
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'n=$(( $(cat "${0}.count" 2>/dev/null || echo 0) + 1 )); echo "${n}" > "${0}.count"' \
+    'if [[ "${n}" -le "${FAKE_FAIL_TIMES}" ]]; then' \
+    '  case "${FAKE_FAIL_MODE:-error}" in' \
+    '    error) printf "%s\n" "{\"type\":\"review_context\"}" "{\"type\":\"error\",\"message\":\"An unexpected error occurred.\"}"' \
+    '           echo "Error: An unexpected error occurred." >&2; exit 1 ;;' \
+    '    zero-error) printf "%s\n" "{\"type\":\"error\",\"message\":\"An unexpected error occurred.\"}"; exit 0 ;;' \
+    '    zero-failed) printf "%s\n" "{\"type\":\"complete\",\"status\":\"review_completed\",\"outcome\":\"failed\"}"; exit 0 ;;' \
+    '    timeout) printf "%s\n" "{\"type\":\"review_context\"}"; exit 124 ;;' \
+    '    finding) printf "%s\n" "{\"type\":\"finding\",\"severity\":\"major\",\"fileName\":\"a.ts\",\"comment\":\"x\"}" "{\"type\":\"error\",\"message\":\"stream broke\"}"; exit 1 ;;' \
+    '    ignored) printf "%s\n" "{\"type\":\"error\",\"message\":\"Review failed: All files are ignored\"}"; exit 1 ;;' \
+    '  esac' \
+    'fi' \
+    'printf "%s\n" "{\"type\":\"complete\",\"status\":\"review_completed\",\"outcome\":\"completed\"}"' \
+    > "${temp_dir}/flaky-coderabbit"
+  chmod +x "${temp_dir}/flaky-coderabbit"
+  local fails want_status want_attempts
+  while read -r fails want_status want_attempts; do
+    rm -f "${temp_dir}/flaky-coderabbit.count"
+    FAKE_FAIL_TIMES="${fails}" \
+    FULLSEND_ADAPTER_TOKEN='test-token' \
+    FULLSEND_ADAPTER_BIN="${temp_dir}/flaky-coderabbit" \
+    FULLSEND_ADAPTER_REPO='opendatahub-io/odh-dashboard' \
+    FULLSEND_ADAPTER_BASE_REF='main' \
+    FULLSEND_ADAPTER_HEAD_SHA="$(printf '0%.0s' {1..40})" \
+      run_producer >/dev/null 2>&1
+    jq -e --arg status "${want_status}" '.status == $status' "${_OUT}" >/dev/null
+    [[ "$(cat "${temp_dir}/flaky-coderabbit.count")" == "${want_attempts}" ]]
+  done <<'RETRIES'
+0 ok 1
+1 ok 2
+2 ok 3
+3 ok 4
+4 error 4
+RETRIES
+  rm -f "${temp_dir}/flaky-coderabbit.count"
+  FAKE_FAIL_TIMES=1 \
+  FULLSEND_ADAPTER_TOKEN='test-token' \
+  FULLSEND_ADAPTER_BIN="${temp_dir}/flaky-coderabbit" \
+  FULLSEND_ADAPTER_REPO='opendatahub-io/odh-dashboard' \
+  FULLSEND_ADAPTER_BASE_REF='main' \
+  FULLSEND_ADAPTER_HEAD_SHA="$(printf '0%.0s' {1..40})" \
+    run_producer >/dev/null 2>&1
+  jq -e '.status == "ok" and .review.attempts == 2 and .review.outcome == "completed"' "${_OUT}" >/dev/null
+  # With no retries configured, a failure stays one attempt.
+  rm -f "${temp_dir}/flaky-coderabbit.count"
+  FAKE_FAIL_TIMES=1 CODERABBIT_RETRY_DELAYS="" \
+  FULLSEND_ADAPTER_TOKEN='test-token' \
+  FULLSEND_ADAPTER_BIN="${temp_dir}/flaky-coderabbit" \
+  FULLSEND_ADAPTER_REPO='opendatahub-io/odh-dashboard' \
+  FULLSEND_ADAPTER_BASE_REF='main' \
+  FULLSEND_ADAPTER_HEAD_SHA="$(printf '0%.0s' {1..40})" \
+    run_producer >/dev/null 2>&1
+  jq -e '.status == "error"' "${_OUT}" >/dev/null
+  [[ "$(cat "${temp_dir}/flaky-coderabbit.count")" == 1 ]]
+  # Which failures are retried: the stub fails once in the given way, then
+  # completes. A retried one takes two runs; the rest stay at one.
+  local mode quick_s budget_s want_runs
+  while read -r mode quick_s budget_s want_runs; do
+    rm -f "${temp_dir}/flaky-coderabbit.count"
+    FAKE_FAIL_TIMES=1 FAKE_FAIL_MODE="${mode}" \
+    CODERABBIT_RETRY_QUICK="${quick_s}" CODERABBIT_RETRY_BUDGET="${budget_s}" \
+    FULLSEND_ADAPTER_TOKEN='test-token' \
+    FULLSEND_ADAPTER_BIN="${temp_dir}/flaky-coderabbit" \
+    FULLSEND_ADAPTER_REPO='opendatahub-io/odh-dashboard' \
+    FULLSEND_ADAPTER_BASE_REF='main' \
+    FULLSEND_ADAPTER_HEAD_SHA="$(printf '0%.0s' {1..40})" \
+      run_producer >/dev/null 2>&1
+    [[ "$(cat "${temp_dir}/flaky-coderabbit.count")" == "${want_runs}" ]] \
+      || { echo "FAIL retry of ${mode} (quick ${quick_s}, budget ${budget_s}): want ${want_runs} runs" >&2; return 1; }
+  done <<'EXCLUSIONS'
+zero-error 120 1800 2
+zero-failed 120 1800 2
+timeout 120 1800 1
+finding 120 1800 1
+ignored 120 1800 1
+error 0 1800 1
+error 120 299 1
+EXCLUSIONS
   echo "PASS CodeRabbit context normalization"
 }
 

@@ -15,10 +15,37 @@
     "schema_version": { "type": "string", "const": "3" },
     "change_summary": { "type": "string", "minLength": 1, "maxLength": 500 },
     "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "dispositions": {
+      "type": "array",
+      "maxItems": 500,
+      "description": "The agent's answers to open prior finding ids, read by the findings ledger. A human dismissal is recorded by the stock pre-script, never here.",
+      "items": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^f_[A-Za-z0-9]+$" },
+          "status": { "type": "string", "enum": ["open", "resolved_by_change", "reclassified"] }
+        },
+        "additionalProperties": false
+      }
+    },
     "reason": { "type": "string", "enum": ["tool-failure", "missing-context", "ambiguous-findings", "token-limit", "time-budget"] },
     "risk": { "$ref": "#/$defs/rated" },
     "confidence": { "$ref": "#/$defs/confidence_rated" },
     "product_ask": { "$ref": "#/$defs/product_ask" },
+    "decision": {
+      "type": "object",
+      "description": "Host-computed disposition audit: the first-match reason compute_action returned and every applicable blocker in the same order. Does not change the verdict.",
+      "additionalProperties": false,
+      "required": ["reason", "blockers"],
+      "properties": {
+        "reason": { "type": "string", "enum": ["approach-rejected", "blocking-findings", "check-fail", "human-judgment-findings", "risk-blocks-approve", "low-confidence", "needs-human", "carry-failed", "no-blocking-findings", "agent-failure"] },
+        "blockers": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["approach-rejected", "blocking-findings", "check-fail", "human-judgment-findings", "risk-blocks-approve", "low-confidence", "needs-human", "carry-failed", "no-blocking-findings", "agent-failure"] }
+        }
+      }
+    },
     "checks": {
       "type": "array",
       "description": "Flattened readiness rows. A check:* producer that declares several checks in dimensions.json contributes one row per declared check id; a producer without a declared set contributes one row whose id is the producer id. The one-row-per-check and ordering guarantees hold for the reconciled output, not for this input array: normalize_stock_result copies only the rows a producer returned, so a partial result can arrive with fewer rows, and transform_review_result backfills the declared ids and sorts them by dispatch order, then registry declaration order.",
@@ -72,7 +99,7 @@
         "level": {
           "type": "string",
           "enum": ["low", "medium", "high", "critical"],
-          "description": "Blast radius if this head ships wrong: low is narrow/internal; medium is feature-local or sensitive-adjacent; high is wide (multi-package or shared-contract) blast radius; critical is trust-boundary/data-loss impact or a monorepo-foundation change. Not finding severity."
+          "description": "Reach of a wrong behavior if this head ships wrong: low is internal code with no consumer; medium is the feature's own runtime surface; high is consumers outside the changed files, multiple independent surfaces, or a shared contract; critical is trust-boundary/data-loss impact or a monorepo-foundation change. Not finding severity, not diff size, and not test coverage."
         },
         "why": { "type": "string", "minLength": 1 }
       }
@@ -85,7 +112,7 @@
         "level": {
           "type": "string",
           "enum": ["low", "medium", "high"],
-          "description": "How sure this change fulfills its stated intent (min of intent and verified evidence; completeness is a ceiling only): high means intent matches and evidence is proportionate; medium is thin/partial or capped; low cannot support approve."
+          "description": "How sure this change fulfills its stated intent (min of intent and verified evidence; the agent's inspection is the ceiling and the host may re-cap for an incomplete review): high means intent matches and evidence is proportionate; medium is thin/partial or capped; low cannot support approve."
         },
         "why": { "type": "string", "minLength": 1 }
       }
@@ -111,7 +138,8 @@
         "description": { "type": "string", "minLength": 1 },
         "remediation": { "type": "string", "minLength": 1 },
         "why": { "type": "string", "minLength": 1 },
-        "actionable": { "type": "boolean" }
+        "actionable": { "type": "boolean" },
+        "carried": { "type": "boolean", "description": "An open finding from an earlier review that this review neither restated nor resolved (carry_open_prior_findings)." }
       },
       "additionalProperties": false
     },
@@ -129,6 +157,7 @@
         "remediation": { "type": "string", "minLength": 1 },
         "why": { "type": "string", "minLength": 1 },
         "actionable": { "type": "boolean" },
+        "id": { "type": "string", "pattern": "^f_[A-Za-z0-9]+$", "description": "An open earlier finding a Justifications claim took out of this review's verdict. The ledger keeps it open." },
         "removal_reason": { "type": "string", "minLength": 1 },
         "challenger_action": { "type": "string", "enum": ["removed", "merged", "justified"] }
       },

@@ -1,7 +1,14 @@
 name: Dependabot Auto-merge
 
+# Triggered by pull_request, not pull_request_target: GitHub blocks
+# pull_request_target by default in public repositories. Runs triggered by
+# Dependabot start read-only, but the permissions block below raises them
+# (GitHub documents the permissions key as the way to grant access to
+# Dependabot-triggered runs). Only Dependabot PRs are handled, and no PR code
+# is checked out or executed.
+
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize]
 
 permissions:

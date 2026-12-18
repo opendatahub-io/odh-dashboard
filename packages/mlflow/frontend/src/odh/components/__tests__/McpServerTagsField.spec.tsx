@@ -14,6 +14,26 @@ const Wrapper: React.FC<{ initialTags?: MCPTagEntry[] }> = ({
 };
 
 describe('McpServerTagsField', () => {
+  it('should use label terminology for the section and accessible controls', () => {
+    render(<Wrapper />);
+
+    expect(screen.getByText('Labels')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add label' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove label' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Label key 1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Label value 1')).toBeInTheDocument();
+    expect(screen.queryByText('Tags')).not.toBeInTheDocument();
+  });
+
+  it('should show label terminology in the remove tooltip', async () => {
+    const user = userEvent.setup();
+    render(<Wrapper />);
+
+    await user.hover(screen.getByTestId('mcp-register-tag-remove-0'));
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Remove label');
+  });
+
   it('should render a plain table so the modal background shows through', () => {
     render(<Wrapper />);
 

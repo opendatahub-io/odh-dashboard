@@ -138,6 +138,7 @@ export type InitialWizardFormData = {
   // wizard
   wizardStartIndex?: number;
   isEditing?: boolean;
+  accessEditorDeployment?: { name: string; namespace: string };
   viewMode?: 'form' | 'yaml-preview' | 'yaml-edit';
   // fields
   project?: ProjectKind | null;

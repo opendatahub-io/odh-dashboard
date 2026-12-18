@@ -111,7 +111,7 @@ const createCoreApi = (dashboardNamespace: string): HostApiCoreServices => ({
       userTrackingEnabled: false,
       pvcSize: 0,
       cullerTimeout: 0,
-      modelServingPlatformEnabled: { kServe: true, LLMd: true },
+      modelServingPlatformEnabled: { kServe: false, LLMd: true },
     }),
   updateClusterSettings: () =>
     Promise.reject(new Error('Cluster settings are not configurable in the RHAII host.')),
@@ -133,6 +133,8 @@ const hostApi: HostApiServices = {
   useTemplates: () => [[], true, undefined],
   setProjectServingPlatform: (name) => Promise.resolve(name),
   useWatchConnectionTypes: () => [[], true, undefined, () => Promise.resolve([])],
+  // Keep "Existing connection" hidden until the wizard clears the selection on project changes.
+  // Otherwise, the saved name can point to a missing or different Secret in the new project.
   useServingConnections: () => [[], true, undefined, () => Promise.resolve([])],
   getDashboardConfigTemplateOrder: () => Promise.resolve([]),
   getDashboardConfigTemplateDisablement: () => Promise.resolve([]),
@@ -150,7 +152,7 @@ type HostApiProviderProps = {
   children: React.ReactNode;
 };
 
-/** Minimal xKS host services needed by the federated model-serving UI. */
+/** xKS host services used by the model-serving UI. */
 // Tracking is intentionally disabled in RHAII until its Segment delivery integration is implemented.
 // Consumers still need a mounted provider.
 const HostApiProvider: React.FC<HostApiProviderProps> = ({ children }) => {

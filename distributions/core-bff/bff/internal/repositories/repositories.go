@@ -21,11 +21,11 @@ type Repositories struct {
 	ConnectionType             *ConnectionTypeRepository
 	AllowedUsers               *AllowedUsersRepository
 	ServingRuntime             *ServingRuntimeRepository
-	NIM                        *NIMRepository
 	NamespaceMutation          *NamespaceMutationRepository
 	Prometheus                 *PrometheusRepository
 	OperatorSubscriptionStatus *OperatorSubscriptionStatusRepository
 	GatewayDiscovery           *GatewayDiscoveryRepository
+	Brand                      *BrandRepository
 }
 
 // RepositoriesConfig holds the dependencies needed to construct all repositories.
@@ -89,10 +89,10 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 		ConnectionType:             connectionType,
 		AllowedUsers:               NewAllowedUsersRepository(cfg.SADynClient),
 		ServingRuntime:             servingRuntime,
-		NIM:                        NewNIMRepository(cfg.SADynClient, cfg.SAClientset),
 		NamespaceMutation:          namespaceMutation,
 		Prometheus:                 NewPrometheusRepository(cfg.Prometheus),
 		OperatorSubscriptionStatus: NewOperatorSubscriptionStatusRepository(cfg.SADynClient, cfg.OperatorNamespace),
 		GatewayDiscovery:           &GatewayDiscoveryRepository{clients: clients},
+		Brand:                      NewBrandRepository(cfg.SAClientset, cfg.CallerClients, cfg.Namespace),
 	}
 }
