@@ -21,6 +21,7 @@ ENSURE_KEYCLOAK_NAME=maas-portal-e2e-keycloak
 ENSURE_CLIENT_SECRET_NAME=maas-portal-e2e-oidc
 ENSURE_USERS_SECRET_NAME=maas-portal-e2e-users
 ENSURE_POSTGRES_STORAGE=1Gi
+ENSURE_REALM=tenant-a
 # MaaS re-evaluates OIDCReady=False on a five-minute cadence; a refreshed DSCI
 # customCABundle typically lands within the same window (see models-as-a-service
 # docs/content/advanced-administration/external-oidc.md:208 and :219).
@@ -29,7 +30,7 @@ if [[ "$MODE" == ensure ]]; then
   NAMESPACE="${MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE:?MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE is required in ensure mode}"
   KEYCLOAK_NAME="$ENSURE_KEYCLOAK_NAME"
   CLIENT_SECRET_NAME="$ENSURE_CLIENT_SECRET_NAME"
-  REALM=tenant-a
+  REALM="$ENSURE_REALM"
 else
   if [[ -n "$PRECREATED_NAMESPACE" ]]; then
     NAMESPACE="$PRECREATED_NAMESPACE"
@@ -61,6 +62,8 @@ ADMIN_PASSWORD=''
 USER_PASSWORD=''
 KEYCLOAK_ADMIN_TOKEN=''
 OIDC_CLIENT_SECRET=''
+ENSURE_PORTAL_URL=''
+ENSURE_PORTAL_ORIGIN=''
 
 require_command() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -81,6 +84,15 @@ fail() {
 
 cluster_domain() {
   oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}'
+}
+
+# The issuer of the long-lived Keycloak that ensure mode keeps. Ensure mode
+# accepts only this issuer, and switch mode refuses it.
+ensure_issuer_url() {
+  local domain
+  domain="$(cluster_domain)"
+  [[ -n "$domain" ]] || fail 'Could not read the cluster ingress domain'
+  printf 'https://%s.%s/realms/%s\n' "$ENSURE_KEYCLOAK_NAME" "$domain" "$ENSURE_REALM"
 }
 
 applications_namespace() {
@@ -113,13 +125,17 @@ tenant_workload_namespace() {
 }
 
 save_state() {
-  local original_oidc original_issuer workload_namespace tenant_json namespace_created_json
+  local original_oidc original_issuer workload_namespace tenant_json namespace_created_json ensure_issuer
   tenant_json="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json)"
   original_oidc="$(jq -c '.spec.oidc // empty' <<<"$tenant_json")"
   original_issuer="$(jq -r '.spec.oidc.issuerUrl // empty' <<<"$tenant_json")"
   # Keep this generated Keycloak prefix aligned with keycloakNamePrefix in maas-portal-e2e.ts.
   if [[ "$original_issuer" == https://maas-e2e-kc-* ]]; then
     fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} already uses a temporary MaaS Portal E2E issuer (${original_issuer}); another run may be active or need recovery"
+  fi
+  ensure_issuer="$(ensure_issuer_url)"
+  if [[ "$original_issuer" == "$ensure_issuer" ]]; then
+    fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} uses the ensure-mode issuer (${original_issuer}); switch mode does not replace it"
   fi
   workload_namespace="$(jq -r '.status.tenantNamespace // empty' <<<"$tenant_json")"
   [[ -n "$workload_namespace" ]] || fail 'The default MaaS AITenant has no tenant namespace'
@@ -585,7 +601,10 @@ cleanup() {
 check_shared_prerequisites() {
   oc wait --for=condition=Programmed "gateway/${GATEWAY_NAME}" \
     -n "$GATEWAY_NAMESPACE" --timeout=5m >/dev/null
-  [[ -n "$(gateway_route_host)" ]] || fail "Route ${GATEWAY_NAMESPACE}/${GATEWAY_ROUTE_NAME} has no hostname"
+  # Ensure mode reads the Portal URL from the AITenant instead of a Route.
+  if [[ "$MODE" != ensure ]]; then
+    [[ -n "$(gateway_route_host)" ]] || fail "Route ${GATEWAY_NAMESPACE}/${GATEWAY_ROUTE_NAME} has no hostname"
+  fi
   oc wait --for=condition=Ready "aitenant/${TENANT_NAME}" \
     -n "$TENANT_NAMESPACE" --timeout=5m >/dev/null
   APPLICATIONS_NAMESPACE="$(applications_namespace)"
@@ -764,7 +783,7 @@ ensure_realm() {
   [[ -n "$KEYCLOAK_ADMIN_TOKEN" && "$KEYCLOAK_ADMIN_TOKEN" != null ]] ||
     fail 'Could not obtain the local Keycloak admin token'
   admin_url="${KEYCLOAK_BASE_URL}/admin/realms/${REALM}"
-  portal="$(portal_origin)"
+  portal="$ENSURE_PORTAL_ORIGIN"
 
   code="$(keycloak_request GET "$admin_url" "${WORK_DIR}/realm.json")"
   if [[ "$code" == 404 ]]; then
@@ -905,7 +924,7 @@ ensure_token_check() {
     --data-urlencode username=grid_non_admin \
     --data-urlencode "password=${USER_PASSWORD}" | jq -r '.access_token // empty')"
   [[ -n "$token" ]] || fail "Could not obtain a grid_non_admin access token from realm $REALM"
-  models_url="$(portal_origin)/maas-api/v1/models"
+  models_url="${ENSURE_PORTAL_ORIGIN}/maas-api/v1/models"
   code="$(curl --silent --show-error ${CURL_TLS_ARGS[@]+"${CURL_TLS_ARGS[@]}"} \
     --connect-timeout 10 --max-time 60 -o /dev/null -w '%{http_code}' \
     -H "Authorization: Bearer ${token}" "$models_url")" || code="${code:-none}"
@@ -913,14 +932,103 @@ ensure_token_check() {
     fail "GET ${models_url} with a grid_non_admin token returned HTTP ${code}. With a private ingress CA, see the open question in RHAI-154680 on whether Gateway token validation trusts that CA; this script does not work around it."
 }
 
+# AITenant status.consumerPortal.url is the public Portal URL including the
+# /maas-portal/ path, for example https://maas.apps.example.com/maas-portal/
+# (models-as-a-service rhoai-3.7 78a4def,
+# maas-controller/api/maas/v1alpha1/aitenant_types.go:178-206).
+# ai-gateway-controller writes it as https://<Gateway hostname>/maas-portal/
+# (rhoai-3.7 0291d3a, pkg/consumerportal/portalstatus.go:32-38). Ensure mode
+# takes the Portal URL and the Gateway origin from it, not from a Route.
+read_ensure_portal_url() {
+  local url
+  url="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json |
+    jq -r '.status.consumerPortal.url // empty')"
+  [[ "$url" =~ ^(https://[^/]+)/maas-portal/$ ]] ||
+    fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} status.consumerPortal.url is not https://<host>/maas-portal/ (got '${url}')"
+  ENSURE_PORTAL_URL="$url"
+  ENSURE_PORTAL_ORIGIN="${BASH_REMATCH[1]}"
+}
+
+# Name of the Gateway AuthPolicy that carries the tenant's JWT rule:
+# maas-gateway-auth for the default Gateway, <gateway>-maas-auth otherwise
+# (models-as-a-service rhoai-3.7 78a4def,
+# maas-controller/pkg/controller/maas/maasauthpolicy_controller.go:1633-1641).
+gateway_auth_policy_name() {
+  if [[ "$GATEWAY_NAME" == maas-default-gateway && "$GATEWAY_NAMESPACE" == openshift-ingress ]]; then
+    printf '%s\n' maas-gateway-auth
+  else
+    printf '%s\n' "${GATEWAY_NAME}-maas-auth"
+  fi
+}
+
+# Print what still keeps the patched OIDC configuration from being served,
+# or nothing when every gate holds. Sources (models-as-a-service rhoai-3.7
+# 78a4def, ai-gateway-controller rhoai-3.7 0291d3a):
+# - OIDCReady carries the observedGeneration of the spec the issuer probe ran
+#   for (maas-controller/pkg/controller/maas/aitenant_oidc.go:162-168).
+# - ConsumerPortalProxyReady carries the generation it was assessed from and is
+#   written only while that generation is live (pkg/consumerportal/proxyhealth.go:399-404
+#   and :426-433); it is True only once the rollout of the current proxy
+#   template is complete (proxyhealth.go:185-195).
+# - status.consumerPortal.authMode is OIDC when the proxy signs in with
+#   spec.oidc (aitenant_types.go:200-205) and is written only for the live
+#   generation (portalstatus.go:40-46 and :104-110).
+# - The Gateway AuthPolicy holds the tenant issuer in its oidc-identities JWT rule
+#   (maasauthpolicy_controller.go:992-997, :1308 and :1546-1555), and it is
+#   enforced when status.observedGeneration equals metadata.generation and
+#   Accepted and Enforced are True, the check maas-controller itself makes
+#   (maasauthpolicy_controller.go:1643-1680 and :2412-2452).
+oidc_gate_pending() {
+  local issuer="$1" policy_name="$2" tenant_json="$3" policy_json="$4"
+  jq -rn --arg issuer "$issuer" --arg policyName "$policy_name" \
+    --argjson tenant "$tenant_json" --argjson policy "$policy_json" '
+    def fresh($object; $type):
+      ([$object.status.conditions[]? | select(.type == $type)] | first) as $condition |
+      $condition != null and $condition.status == "True" and
+        $condition.observedGeneration == $object.metadata.generation;
+    def true_condition($object; $type):
+      any($object.status.conditions[]?; .type == $type and .status == "True");
+    if (fresh($tenant; "OIDCReady") | not) then
+      "AITenant OIDCReady is not True for generation \($tenant.metadata.generation)"
+    elif (fresh($tenant; "ConsumerPortalProxyReady") | not) then
+      "AITenant ConsumerPortalProxyReady is not True for generation \($tenant.metadata.generation)"
+    elif $tenant.status.consumerPortal.authMode != "OIDC" then
+      "AITenant status.consumerPortal.authMode is \($tenant.status.consumerPortal.authMode // "unset"), not OIDC"
+    elif $policy == null then
+      "AuthPolicy \($policyName) was not found"
+    elif $policy.spec.defaults.rules.authentication["oidc-identities"].jwt.issuerUrl != $issuer then
+      "AuthPolicy \($policyName) does not carry the issuer \($issuer) yet"
+    elif $policy.status.observedGeneration != $policy.metadata.generation then
+      "AuthPolicy \($policyName) status is for generation \($policy.status.observedGeneration // "none"), not \($policy.metadata.generation)"
+    elif (true_condition($policy; "Accepted") and true_condition($policy; "Enforced")) | not then
+      "AuthPolicy \($policyName) is not both Accepted and Enforced"
+    else empty end'
+}
+
+# Poll the API server (no request to the Gateway) until every gate holds.
+wait_for_oidc_enforced() {
+  local issuer="$1" policy_name tenant_json policy_json pending deadline
+  policy_name="$(gateway_auth_policy_name)"
+  deadline=$((SECONDS + TRUSTED_CA_TIMEOUT_SECONDS))
+  while :; do
+    tenant_json="$(oc get aitenant "$TENANT_NAME" -n "$TENANT_NAMESPACE" -o json)"
+    policy_json="$(oc get authpolicies.kuadrant.io "$policy_name" -n "$GATEWAY_NAMESPACE" \
+      --ignore-not-found -o json)"
+    pending="$(oidc_gate_pending "$issuer" "$policy_name" "$tenant_json" "${policy_json:-null}")"
+    [[ -z "$pending" ]] && return 0
+    ((SECONDS < deadline)) ||
+      fail "The OIDC configuration was not served within ${TRUSTED_CA_TIMEOUT_SECONDS}s: ${pending}"
+    sleep 5
+  done
+}
+
 ensure_environment() {
-  local domain own_issuer
-  domain="$(cluster_domain)"
-  [[ -n "$domain" ]] || fail 'Could not read the cluster ingress domain'
-  own_issuer="https://${KEYCLOAK_NAME}.${domain}/realms/${REALM}"
+  local own_issuer
+  own_issuer="$(ensure_issuer_url)"
   # Refuse a foreign or switch-mode issuer before reading or changing anything else.
   ensure_fail_if_foreign_issuer "$own_issuer"
   check_shared_prerequisites
+  read_ensure_portal_url
   ensure_keycloak_namespace
   WORK_DIR="$(mktemp -d)"
   trap 'rm -rf "$WORK_DIR"' EXIT
@@ -933,14 +1041,9 @@ ensure_environment() {
   # The proxy must trust the issuer before the tenant points at it.
   ensure_trusted_ingress_ca
   ensure_default_tenant_oidc "$own_issuer"
-  oc wait --for=condition=OIDCReady=True "aitenant/${TENANT_NAME}" \
-    -n "$TENANT_NAMESPACE" --timeout="${TRUSTED_CA_TIMEOUT_SECONDS}s" >/dev/null ||
-    fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} did not report OIDCReady=True"
-  oc wait --for=condition=ConsumerPortalProxyReady=True "aitenant/${TENANT_NAME}" \
-    -n "$TENANT_NAMESPACE" --timeout="${TRUSTED_CA_TIMEOUT_SECONDS}s" >/dev/null ||
-    fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} did not report ConsumerPortalProxyReady=True"
+  wait_for_oidc_enforced "$own_issuer"
   ensure_token_check
-  printf '%s\n' "$(portal_origin)/maas-portal/"
+  printf '%s\n' "$ENSURE_PORTAL_URL"
 }
 
 if [[ "$MODE" == cleanup ]]; then

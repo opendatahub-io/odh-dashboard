@@ -212,10 +212,66 @@ normalize() {
     storageclass|storageclasses) echo storageclass ;;
     dscinitializations.dscinitialization.opendatahub.io) echo dsci ;;
     ingresses.config.openshift.io) echo ingress ;;
+    authpolicy|authpolicies|authpolicies.kuadrant.io) echo authpolicy ;;
     *) echo "$1" ;;
   esac
 }
 kind=$(normalize "$kind")
+case "$kind" in
+  */*)
+    name=$(printf '%s' "$kind" | cut -d/ -f2)
+    kind=$(normalize "$(printf '%s' "$kind" | cut -d/ -f1)")
+    ;;
+esac
+# Simulated controllers. After a tenant patch, FAKE_LAG_<part> holds back one
+# part of the status for that many AITenant or AuthPolicy reads.
+lag() {
+  file="$FAKE_STATE/lag-$1"
+  value=0
+  if [ -f "$file" ]; then value=$(cat "$file"); fi
+  if [ "$value" -gt 0 ]; then echo $((value - 1)) > "$file"; fi
+  echo "$value"
+}
+rewrite() {
+  jq "$@" "$target" > "$target.tmp"
+  mv "$target.tmp" "$target"
+}
+reconcile() {
+  target="$objects/aitenant/ai-tenants/models-as-a-service.json"
+  issuer=$(jq -r '.spec.oidc.issuerUrl // empty' "$target")
+  [ -n "$issuer" ] || return 0
+  generation=$(jq '.metadata.generation' "$target")
+  upsert='.status.conditions = ([.status.conditions[]? | select(.type != $t)] + [{type: $t, status: "True", observedGeneration: $g}])'
+  if [ "$(lag oidc)" = 0 ]; then
+    rewrite --arg t OIDCReady --argjson g "$generation" "$upsert"
+    touch "$FAKE_STATE/served-oidc"
+  fi
+  if [ "$(lag proxy)" = 0 ]; then
+    rewrite --arg t ConsumerPortalProxyReady --argjson g "$generation" "$upsert"
+    touch "$FAKE_STATE/served-proxy"
+  fi
+  if [ "$(lag mode)" = 0 ]; then
+    rewrite '.status.consumerPortal.authMode = "OIDC"'
+    touch "$FAKE_STATE/served-mode"
+  fi
+  target="$objects/authpolicy/openshift-ingress/maas-gateway-auth.json"
+  if [ "$(lag policy)" = 0 ]; then
+    if [ "$(jq -r '.spec.defaults.rules.authentication["oidc-identities"].jwt.issuerUrl // empty' "$target")" != "$issuer" ]; then
+      rewrite --arg i "$issuer" '.spec.defaults.rules.authentication["oidc-identities"].jwt.issuerUrl = $i
+        | .metadata.generation += 1
+        | .status.conditions = [{type: "Accepted", status: "True"}, {type: "Enforced", status: "False"}]'
+    fi
+    touch "$FAKE_STATE/served-policy"
+    if [ "$(lag observed)" = 0 ]; then
+      rewrite '.status.observedGeneration = .metadata.generation'
+      touch "$FAKE_STATE/served-observed"
+    fi
+    if [ "$(lag enforced)" = 0 ]; then
+      rewrite '.status.conditions = [{type: "Accepted", status: "True"}, {type: "Enforced", status: "True"}]'
+      touch "$FAKE_STATE/served-enforced"
+    fi
+  fi
+}
 store_manifests() {
   printf '=== %s\n%s\n' "$verb" "$1" >> "$FAKE_STATE/manifests"
   printf '%s\n' "$1" | awk '
@@ -248,6 +304,7 @@ case "$verb" in
     if [ "$kind" = configmap ] && [ "$name" = odh-trusted-ca-bundle ]; then
       json=$(cat "$objects"/dsci/_/*.json | jq -c '{data: {"odh-ca-bundle.crt": (.spec.trustedCABundle.customCABundle // "")}}')
     elif [ -n "$name" ]; then
+      if [ "$kind" = aitenant ] || [ "$kind" = authpolicy ]; then reconcile; fi
       target="$objects/$kind/$ns/$name.json"
       if [ ! -f "$target" ]; then
         if [ "$ignore" = true ]; then exit 0; fi
@@ -285,6 +342,13 @@ case "$verb" in
     target="$objects/$kind/$ns/$name.json"
     jq --argjson p "$patch" '. * $p' "$target" > "$target.tmp"
     mv "$target.tmp" "$target"
+    if [ "$kind" = aitenant ]; then
+      rewrite '.metadata.generation += 1'
+      for part in oidc proxy mode policy observed enforced; do
+        printf '%s\n' "$(printenv "FAKE_LAG_$part" || echo 0)" > "$FAKE_STATE/lag-$part"
+        rm -f "$FAKE_STATE/served-$part"
+      done
+    fi
     ;;
   *)
     echo "fake oc: unsupported verb $verb" >&2
@@ -349,6 +413,9 @@ case "$method $url" in
     status=204 ;;
   "GET "*/maas-api/v1/models)
     status=$FAKE_MODELS_STATUS
+    for part in oidc proxy mode policy observed enforced; do
+      if [ ! -f "$FAKE_STATE/served-$part" ]; then status=401; fi
+    done
     body='{"data":[]}' ;;
   *)
     echo "fake curl: unexpected $method $url" >&2
@@ -431,6 +498,8 @@ type ClusterOptions = {
   issuerUrl?: string;
   defaultStorageClass?: boolean;
   modelsStatus?: string;
+  consumerPortalUrl?: string | null;
+  lags?: Partial<Record<'oidc' | 'proxy' | 'mode' | 'policy' | 'observed' | 'enforced', number>>;
 };
 
 const ensureNamespace = 'keycloak-e2e';
@@ -446,6 +515,11 @@ const createCluster = (options: ClusterOptions) => {
   fs.mkdirSync(tmp);
   fs.writeFileSync(path.join(bin, 'oc'), fakeOc, { mode: 0o700 });
   fs.writeFileSync(path.join(bin, 'curl'), fakeCurl, { mode: 0o700 });
+  fs.writeFileSync(
+    path.join(bin, 'sleep'),
+    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "$FAKE_STATE/sleep-calls"\n`,
+    { mode: 0o700 },
+  );
   const objectPath = (kind: string, namespace: string, name: string): string =>
     path.join(state, 'objects', kind, namespace, `${name}.json`);
   const writeObject = (
@@ -464,12 +538,40 @@ const createCluster = (options: ClusterOptions) => {
     JSON.parse(fs.readFileSync(objectPath(kind, namespace, name), 'utf8'));
 
   writeObject('ingress', '_', 'cluster', { spec: { domain: 'apps.example.test' } });
+  // A Route host that differs from the AITenant's Portal URL, so a Route lookup shows.
   writeObject('route', 'openshift-ingress', 'maas-gateway-route', {
-    spec: { host: 'maas.apps.example.test' },
+    spec: { host: 'route.apps.example.test' },
   });
   writeObject('aitenant', 'ai-tenants', 'models-as-a-service', {
+    metadata: { generation: 1 },
     spec: options.issuerUrl ? { oidc: { issuerUrl: options.issuerUrl } } : {},
-    status: { tenantNamespace: 'tenant-workload' },
+    status: {
+      tenantNamespace: 'tenant-workload',
+      // True for generation 1 only, so a gate that ignores observedGeneration passes too early.
+      conditions: [
+        { type: 'OIDCReady', status: 'True', observedGeneration: 1 },
+        { type: 'ConsumerPortalProxyReady', status: 'True', observedGeneration: 1 },
+      ],
+      ...(options.consumerPortalUrl === null
+        ? {}
+        : {
+            consumerPortal: {
+              url: options.consumerPortalUrl ?? portalUrl,
+              authMode: 'OpenShift',
+            },
+          }),
+    },
+  });
+  writeObject('authpolicy', 'openshift-ingress', 'maas-gateway-auth', {
+    metadata: { generation: 1 },
+    spec: { defaults: { rules: { authentication: {} } } },
+    status: {
+      observedGeneration: 1,
+      conditions: [
+        { type: 'Accepted', status: 'True' },
+        { type: 'Enforced', status: 'True' },
+      ],
+    },
   });
   writeObject('dsci', '_', 'default-dsci', {
     spec: {
@@ -500,17 +602,32 @@ const createCluster = (options: ClusterOptions) => {
   const environment: NodeJS.ProcessEnv = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith('MAAS_PORTAL_E2E_')),
   );
-  const run = () =>
-    spawnSync('bash', [script, 'ensure'], {
+  const runMode = (mode: string, extra: NodeJS.ProcessEnv = {}) =>
+    spawnSync('bash', [script, mode], {
       encoding: 'utf8',
       env: {
         ...environment,
+        ...Object.fromEntries(
+          Object.entries(options.lags ?? {}).map(([part, value]) => [
+            `FAKE_LAG_${part}`,
+            String(value),
+          ]),
+        ),
         PATH: `${bin}:${process.env.PATH ?? ''}`,
         TMPDIR: tmp,
         FAKE_STATE: state,
         FAKE_MODELS_STATUS: options.modelsStatus ?? '200',
         MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: ensureNamespace,
+        ...extra,
       },
+    });
+  const run = () => runMode('ensure');
+  const setupStateFile = path.join(directory, 'keycloak-state.json');
+  const runSetup = () =>
+    runMode('setup', {
+      MAAS_PORTAL_E2E_KEYCLOAK_NAME: 'maas-e2e-kc-test',
+      MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME: 'maas-e2e-oidc-test',
+      MAAS_PORTAL_E2E_STATE_FILE: setupStateFile,
     });
   // Return a log's lines and clear it, so each run is checked on its own.
   const takeLog = (name: string): string[] => {
@@ -543,6 +660,8 @@ const createCluster = (options: ClusterOptions) => {
 
   return {
     run,
+    runSetup,
+    setupStateFile,
     takeLog,
     takeManifests,
     readObject,
@@ -805,6 +924,91 @@ describe('MaaS Portal shared environment ensure mode', () => {
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain('returned HTTP 401');
       expect(result.stderr).not.toContain('user-token');
+      expect(
+        cluster.takeLog('curl-calls').filter((call) => call.endsWith('/maas-api/v1/models')),
+      ).toHaveLength(1);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('switch mode refuses a tenant that uses the ensure-mode issuer', () => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      issuerUrl: ensureIssuer,
+    });
+    try {
+      const result = cluster.runSetup();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(`uses the ensure-mode issuer (${ensureIssuer})`);
+      expect(cluster.takeLog('oc-calls').filter(changesCluster)).toEqual([]);
+      expect(cluster.takeLog('curl-calls')).toEqual([]);
+      expect(fs.existsSync(cluster.setupStateFile)).toBe(false);
+      expect(cluster.readObject('aitenant', 'ai-tenants', 'models-as-a-service').spec.oidc).toEqual(
+        { issuerUrl: ensureIssuer },
+      );
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('takes the Portal URL and Gateway origin from the AITenant status, not a Route', () => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle });
+    try {
+      const result = cluster.run();
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe(portalUrl);
+      expect(cluster.takeLog('oc-calls').some((call) => call.startsWith('get route '))).toBe(false);
+      const curlCalls = cluster.takeLog('curl-calls');
+      expect(curlCalls.some((call) => call.includes('route.apps.example.test'))).toBe(false);
+      expect(
+        curlCalls.filter((call) =>
+          call.endsWith(' https://maas.apps.example.test/maas-api/v1/models'),
+        ),
+      ).toHaveLength(1);
+      const realm = JSON.parse(fs.readFileSync(cluster.realmFile, 'utf8'));
+      const portalClient = realm.clients.find(
+        ({ clientId }: { clientId: string }) => clientId === 'portal-e2e-client',
+      );
+      expect(portalClient.redirectUris).toEqual(['https://maas.apps.example.test/oauth2/callback']);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test.each([
+    { caseName: 'is missing', consumerPortalUrl: null },
+    { caseName: 'has no /maas-portal/ path', consumerPortalUrl: 'https://maas.apps.example.test/' },
+  ])('fails before any change when the AITenant Portal URL $caseName', ({ consumerPortalUrl }) => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle, consumerPortalUrl });
+    try {
+      const result = cluster.run();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        'status.consumerPortal.url is not https://<host>/maas-portal/',
+      );
+      expect(cluster.takeLog('oc-calls').filter(changesCluster)).toEqual([]);
+      expect(cluster.takeLog('curl-calls')).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test.each([
+    { part: 'oidc' as const, gate: 'OIDCReady for the patched generation' },
+    { part: 'proxy' as const, gate: 'ConsumerPortalProxyReady for the patched generation' },
+    { part: 'mode' as const, gate: 'the OIDC sign-in mode' },
+    { part: 'policy' as const, gate: 'the new issuer in the Gateway AuthPolicy' },
+    { part: 'observed' as const, gate: 'the AuthPolicy status for its generation' },
+    { part: 'enforced' as const, gate: 'the Enforced AuthPolicy' },
+  ])('waits for $gate before the single MaaS API request', ({ part }) => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle, lags: { [part]: 3 } });
+    try {
+      const result = cluster.run();
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(cluster.takeLog('sleep-calls').length).toBeGreaterThan(0);
       expect(
         cluster.takeLog('curl-calls').filter((call) => call.endsWith('/maas-api/v1/models')),
       ).toHaveLength(1);

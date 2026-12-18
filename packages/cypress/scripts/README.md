@@ -103,8 +103,8 @@ clusters. Do not commit live tokens or credentials.
 `maas-portal-shared-environment.sh ensure` keeps one Keycloak per cluster and
 points the default `AITenant` at it, instead of switching the tenant for one
 run. It needs a logged-in `oc`, a pre-created namespace watched by a Keycloak
-Operator in `MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE`, and the same Gateway, tenant
-and Route variables as setup mode. It prints the Portal URL.
+Operator in `MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE`, and the same Gateway and
+tenant variables as setup mode. It prints the Portal URL.
 
 ```bash
 MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE=keycloak-operator \
@@ -119,7 +119,16 @@ run on a ready cluster changes nothing.
   only when the issuer is empty or is its own,
   `https://maas-portal-e2e-keycloak.<cluster domain>/realms/tenant-a`. It exits
   non-zero for a `https://maas-e2e-kc-*` issuer (a setup-mode run is active or
-  needs recovery) and for any other issuer.
+  needs recovery) and for any other issuer. Setup mode, in turn, refuses a
+  tenant that uses the ensure-mode issuer: it exits non-zero before it changes
+  the tenant or creates Keycloak resources, and deletes a namespace it
+  generated for the run.
+- **Portal URL.** The run reads the Portal URL from the tenant's
+  `status.consumerPortal.url` (`https://<Gateway host>/maas-portal/`) and uses
+  its origin for the client redirect URI and the MaaS API check. It does not
+  read the `maas-gateway-route` Route, so `MAAS_PORTAL_E2E_GATEWAY_ROUTE_NAME`
+  has no effect here. It fails before any change when that status field is
+  missing.
 - **Names.** Keycloak `maas-portal-e2e-keycloak`, PostgreSQL
   `maas-portal-e2e-keycloak-postgres`, and the users Secret
   `maas-portal-e2e-users` in the Keycloak namespace. The OIDC client Secret
@@ -152,10 +161,14 @@ run on a ready cluster changes nothing.
   Keycloak. When the bundle has no self-signed CA (a publicly signed ingress
   certificate), `curl` uses the system trust store and the DSCInitialization is
   not changed.
-- **Check.** The run waits for the tenant's `OIDCReady` and
-  `ConsumerPortalProxyReady` conditions. It then gets a `grid_non_admin` token
-  and sends one `GET /maas-api/v1/models` request through the Gateway; a status
-  other than 200 fails the run. With a private ingress CA, such a failure can
+- **Check.** For up to 10 minutes, the run polls the API server until the
+  tenant's `OIDCReady` and `ConsumerPortalProxyReady` conditions are `True` for
+  the tenant's current generation, `status.consumerPortal.authMode` is `OIDC`,
+  and the Gateway AuthPolicy (`maas-gateway-auth` for the default Gateway)
+  carries the issuer and is `Accepted` and `Enforced` for its current
+  generation. It then gets a `grid_non_admin` token and sends one
+  `GET /maas-api/v1/models` request through the Gateway; a status other than
+  200 fails the run. With a private ingress CA, such a failure can
   come from the open question in RHAI-154680 on whether Gateway token
   validation trusts that CA.
 
