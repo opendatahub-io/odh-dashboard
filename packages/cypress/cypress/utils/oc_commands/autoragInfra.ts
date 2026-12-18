@@ -535,13 +535,17 @@ const applyAutoragPgvectorResources = (
     const cleanupCommand = `rm -f -- ${shellQuote(tempFileName)}`;
     const ocCommand =
       `trap ${shellQuote(cleanupCommand)} 0 1 2 15; ` +
-      `oc apply -n ${shellQuote(namespace)} -f ${shellQuote(tempFileName)} >/dev/null 2>&1`;
+      `oc apply -n ${shellQuote(namespace)} -f ${shellQuote(tempFileName)}`;
     return cy
       .exec(ocCommand, { failOnNonZeroExit: false, log: false, timeout: 60000 })
       .then((result) =>
-        cy
-          .task('deleteSecureTempFile', tempFileName, { log: false })
-          .then((): CommandLineResult => ({ exitCode: result.exitCode, stdout: '', stderr: '' })),
+        cy.task('deleteSecureTempFile', tempFileName, { log: false }).then(
+          (): CommandLineResult => ({
+            exitCode: result.exitCode,
+            stdout: result.stdout,
+            stderr: result.stderr,
+          }),
+        ),
       );
   });
 
