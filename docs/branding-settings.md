@@ -63,6 +63,10 @@ Refusals (`<slot>` and `<field>` are the API names). Error body: `{"error":{"cod
 | 413    | the request is over 1 MiB, with or without a stated length                                                                                                                                                                                                                                                                                                                                                                                 | `the request is larger than 1 MiB`                                                                                                                                                                                                                                                                                                          |
 | 500    | core-bff's service account may not read the ConfigMap, or may not create it when a save finds it missing (Forbidden or Unauthorized); or the caller's access review for a missing ConfigMap gives no answer (the review call fails, or core-bff cannot get the caller's clients; 502, 503 or 504 when the call cannot reach the API server or runs out of time, 401 for a caller identity that cannot be resolved), and nothing is created | `the server encountered a problem and could not process your request`                                                                                                                                                                                                                                                                       |
 
+Both `409` rows answer `409 CONFLICT`, not `428` or `412`: core-bff's
+[error contract](../distributions/core-bff/docs/error-contract.md) has `409` for a local conflict and defines
+neither of the other two; [The Branding Page](#the-branding-page) below gives one handling for every `409`.
+
 ## The Branding Page
 
 `/settings/branding`, nav item "Branding" under Settings with id `settings-branding`.

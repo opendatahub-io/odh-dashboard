@@ -41,6 +41,9 @@ binaryData:
 
 - Place the ConfigMap in the dashboard namespace. Substitute real file base64 for every `<base64 ...>` placeholder; keeping placeholders leads to
   `illegal base64 data at input byte 0`.
+- A brand ConfigMap labelled `platform.opendatahub.io/part-of: dashboard` or `platform.opendatahub.io/part-of: maas-portal` is
+  deleted together with that UI: when the operator removes the dashboard or the MaaS portal, it deletes the ConfigMaps with that label
+  in the dashboard namespace.
 - The ConfigMap exists only after the first save through the settings API or your own apply. `oc replace` needs it; if absent you see
   `configmaps "dashboard-brand-default" not found`. `oc apply --server-side` creates or updates it.
 - Applying the ConfigMap through `oc` or GitOps requires sufficient permissions—yours or the pipeline's—on that object. The
