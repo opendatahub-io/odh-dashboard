@@ -22,6 +22,8 @@ spec:
     value: '{{source_url}}'
   - name: revision
     value: '{{revision}}'
+  - name: enable-early-gate-testing
+    value: "false"
   - name: output-image
     value: quay.io/opendatahub/odh-dashboard-operator-e2e:odh-pr
   - name: dockerfile
