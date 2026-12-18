@@ -177,13 +177,15 @@ the Content-Security-Policy uses to allow the page's own scripts):
 - The portal: its core-bff serves its own `index.html` and writes the brand into it on every request.
 - The dashboard: the Node backend renders the index template, then POSTs the page to the core-bff in its
   own pod at `/page-branding`, with a 1 s timeout (`PAGE_BRANDING_TIMEOUT_MS`).
-  - 200: serve the returned page. 204: serve the page unchanged, no log. 404: treat like 204, no log.
+  - 200 `text/plain`: serve the returned page. 204: serve the page unchanged, no log. 404: treat like 204, no log.
+  - A core-bff without the route answers from its page fallback: 200 `text/html`, or 500 `text/plain`
+    when it has no `index.html`. Node treats both like 204, no log.
   - Any other status, an error or a timeout: serve the page unbranded and log one warning `Page branding skipped, serving the page unbranded: <reason>`.
-  - Node skips pages larger than 4 Mi characters. core-bff answers 413 above 4 MiB, which Node treats as
-    any other status.
+  - Node skips pages larger than 4 Mi characters, with the warning. core-bff answers 413 above 4 MiB,
+    which Node treats as any other status.
   - The page keeps the `no-store` cache headers Node already sets on it.
-  - Branding is on in Node only when the module federation config has a proxy for `/core-bff/api`;
-    otherwise there is no `/page-branding` call and no `/branding` route.
+  - Branding is on in Node only when the core-bff entry (`coreBff`) of the module federation config has
+    a proxy for `/core-bff/api`; otherwise there is no `/page-branding` call and no `/branding` route.
 - Both paths write the brand with the same render function in core-bff. The Core BFF promotion
   (RHAISTRAT-4447, planned for 3.8) removes Fastify. Once core-bff serves the
   dashboard's `index.html` itself, the dashboard takes the portal's path, and `/page-branding` and Node's
