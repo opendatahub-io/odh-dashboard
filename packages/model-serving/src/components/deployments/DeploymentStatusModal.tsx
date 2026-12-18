@@ -516,6 +516,8 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
           </StackItem>
           <StackItem
             role="tabpanel"
+            // Match PatternFly's TabContent so text-only panels still get one Tab stop.
+            tabIndex={0}
             id={contentPanelId}
             aria-labelledby={`pf-tab-${contentPanelTab}-${contentTabIdSuffix}`}
             hidden={eventsVisible}

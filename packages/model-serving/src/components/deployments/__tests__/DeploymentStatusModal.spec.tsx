@@ -175,6 +175,7 @@ describe('DeploymentStatusModal', () => {
     const progressTab = screen.getByRole('tab', { name: 'progress' });
     const progressPanel = screen.getByRole('tabpanel', { name: 'progress' });
     expect(progressPanel).toHaveAttribute('id', progressTab.getAttribute('aria-controls'));
+    expect(progressPanel).toHaveAttribute('tabindex', '0');
     expect(within(progressPanel).getByTestId('deployment-failure-message')).toBeVisible();
 
     const logsTab = screen.getByRole('tab', { name: 'Logs' });
