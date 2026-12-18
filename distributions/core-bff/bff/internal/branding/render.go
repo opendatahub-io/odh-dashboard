@@ -14,7 +14,7 @@ var (
 	titleElement = regexp.MustCompile(`(?is)<title\b[^>]*>.*?</title\s*>`)
 	headEnd      = regexp.MustCompile(`(?i)</head\s*>`)
 	// iconLink matches a link whose rel is icon or shortcut icon, not apple-touch-icon.
-	iconLink = regexp.MustCompile(`(?i)<link\b[^>]*\brel\s*=\s*["']?(?:shortcut\s+)?icon(?:["'\s/>])[^>]*>`)
+	iconLink = regexp.MustCompile(`(?i)<link\b[^>]*\brel\s*=\s*["']?(?:shortcut\s+)?icon(?:["'\s/][^>]*)?>`)
 )
 
 // RenderPage writes b into page, an HTML page a UI serves: the title is the brand's name, the tab icon
