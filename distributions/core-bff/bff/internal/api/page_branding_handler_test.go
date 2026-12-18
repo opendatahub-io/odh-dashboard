@@ -16,20 +16,21 @@ import (
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/repofile"
 )
 
 // The pages are the repository's own templates, filled in the way the build and Node fill them: the
 // build writes the title and adds the tab icon link, Node writes the federation JSON. Paths are
-// relative to this package, as in components_sa_rbac_test.go.
+// from the repository root.
 const (
-	dashboardPageTemplate = "../../../../../frontend/src/index.html"
-	portalPageTemplate    = "../../../../../distributions/maas-portal/src/index.html"
+	dashboardPageTemplate = "frontend/src/index.html"
+	portalPageTemplate    = "distributions/maas-portal/src/index.html"
 	builtFaviconLink      = `<link rel="icon" href="/favicon.svg">`
 )
 
 func filledPage(t *testing.T, template, title string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(template)
+	raw, err := os.ReadFile(repofile.Path(t, template))
 	require.NoError(t, err)
 	page := string(raw)
 	for _, placeholder := range []string{"<%= htmlRspackPlugin.options.title %>", "</head>", constants.CSPNoncePlaceholder} {
