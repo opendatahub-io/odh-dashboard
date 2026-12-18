@@ -10,20 +10,22 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/repofile"
 )
 
 // The pages are the repository's own templates, filled in the way the build and Node fill them: the
 // build writes the title and adds the tab icon link before </head>, Node writes the federation JSON.
-// Paths are relative to this package, as in files_test.go.
+// Paths are from the repository root.
 const (
-	dashboardTemplate = "../../../../../frontend/src/index.html"
-	portalTemplate    = "../../../../../distributions/maas-portal/src/index.html"
+	dashboardTemplate = "frontend/src/index.html"
+	portalTemplate    = "distributions/maas-portal/src/index.html"
 	builtIconLink     = `<link rel="icon" href="/favicon.svg">`
 )
 
 func builtPage(t *testing.T, template, title string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(template)
+	raw, err := os.ReadFile(repofile.Path(t, template))
 	require.NoError(t, err)
 	page := string(raw)
 	for _, placeholder := range []string{"<%= htmlRspackPlugin.options.title %>", "</head>", "__CSP_NONCE__"} {
