@@ -407,19 +407,18 @@ var svgXMLNotFirst = &unicode.RangeTable{R16: []unicode.Range16{
 
 // checkSVGElement validates the element and every attribute regardless of position—metadata and editor subtrees included.
 func checkSVGElement(t xml.StartElement) svgRule {
-	// Go's decoder permits duplicate attributes though XML forbids them; parsers might honor a different duplicate than the checker.
+	// Every element and attribute name, and so every declared prefix (the local part of an xmlns: name), must be
+	// an NCName. Go's decoder permits duplicate attributes though XML forbids them; parsers might honor a
+	// different duplicate than the checker.
+	if !svgNCName(t.Name.Local) {
+		return svgQualifiedName
+	}
 	seen := make(map[xml.Name]bool, len(t.Attr))
 	for _, a := range t.Attr {
 		if seen[a.Name] {
 			return svgDuplicateAttribute
 		}
 		seen[a.Name] = true
-	}
-	// Every element and attribute name, and so every declared prefix (the local part of an xmlns: name).
-	if !svgNCName(t.Name.Local) {
-		return svgQualifiedName
-	}
-	for _, a := range t.Attr {
 		if !svgNCName(a.Name.Local) {
 			return svgQualifiedName
 		}
