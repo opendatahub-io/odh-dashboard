@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import ResourceActionsColumn from '../ResourceActionsColumn';
 
 describe('ResourceActionsColumn', () => {
-  it('should use the tooltip inverse text color for the deletion timestamp', async () => {
+  it('should render the deletion timestamp without overriding the tooltip text color', async () => {
     const deletionTimestamp = '2026-12-15T18:00:00.000Z';
     render(
       <ResourceActionsColumn
@@ -27,7 +27,10 @@ describe('ResourceActionsColumn', () => {
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip).toHaveTextContent('This resource is marked for deletion:');
     const timestamp = within(tooltip).getByTestId('deletion-timestamp');
-    expect(timestamp).toHaveClass('pf-v6-u-text-color-inverse');
+    // No class: neither a PF Timestamp (regular text color) nor a className color override,
+    // so the timestamp inherits the tooltip's inverse text color.
+    expect(timestamp).not.toHaveAttribute('class');
+    expect(timestamp).toHaveAttribute('datetime', deletionTimestamp);
     expect(timestamp).toHaveTextContent(new Date(deletionTimestamp).toLocaleString());
   });
 
