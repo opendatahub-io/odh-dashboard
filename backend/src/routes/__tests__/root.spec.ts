@@ -124,7 +124,10 @@ const renderDashboardPage = (data: { mfRemotesJson?: string }): string => {
 type Received = { method?: string; url?: string; body: string };
 
 /** Stand-in for the core-bff in this pod on 127.0.0.1. It brands the way core-bff does. */
-const startCoreBff = async (status: number) => {
+const startCoreBff = async (
+  status: number,
+  branded = '<title>Acme &amp; Co</title><script id="branding-json" type="application/json">{"appName":"Acme \\u0026 Co"}</script>',
+) => {
   const received: Received[] = [];
   const server = http.createServer((request, response) => {
     let body = '';
@@ -140,12 +143,7 @@ const startCoreBff = async (status: number) => {
         return;
       }
       response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
-      response.end(
-        body.replace(
-          /<title>[^<]*<\/title>/,
-          '<title>Acme &amp; Co</title><script id="branding-json" type="application/json">{"appName":"Acme \\u0026 Co"}</script>',
-        ),
-      );
+      response.end(body.replace(/<title>[^<]*<\/title>/, branded));
     });
   });
   await new Promise<void>((resolve) => {
@@ -229,6 +227,28 @@ describe('SPA shell branding on the real dashboard page', () => {
     expect(body).not.toContain(CSP_NONCE_PLACEHOLDER);
     expect(headers['cache-control']).toBe(CACHE_CONTROL_NO_STORE);
     expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('leaves brand text that core-bff wrote with the nonce placeholder encoded as it is', async () => {
+    // Brand strings from core-bff can encode the placeholder's first underscore as &#95; in HTML or
+    // \u005f in JSON; nonce replacement must leave those escapes alone and not rewrite them.
+    const titleText = `Acme ${CSP_NONCE_PLACEHOLDER.replace('_', '&#95;')} AI`;
+    const dataText = `{"appName":"Acme ${CSP_NONCE_PLACEHOLDER.replace('_', '\\u005f')} AI"}`;
+    coreBff = await startCoreBff(
+      200,
+      `<title>${titleText}</title><script id="branding-json" type="application/json">${dataText}</script>`,
+    );
+    const { body, nonce } = await serve(coreBffConfigs(coreBff.port));
+
+    expect(body).toContain(`<title>${titleText}</title>`);
+    expect(body).toContain(
+      `<script id="branding-json" type="application/json">${dataText}</script>`,
+    );
+    expect(JSON.parse(dataText)).toEqual({ appName: `Acme ${CSP_NONCE_PLACEHOLDER} AI` });
+    const scriptNonces = [...body.matchAll(/<script\b[^>]*\bnonce="([^"]*)"/g)].map((m) => m[1]);
+    expect(scriptNonces.length).toBeGreaterThan(0);
+    expect(scriptNonces).toEqual(scriptNonces.map(() => nonce));
+    expect(body).not.toContain(CSP_NONCE_PLACEHOLDER);
   });
 
   it('serves the page byte for byte, with no-store and no log, when there is no brand', async () => {

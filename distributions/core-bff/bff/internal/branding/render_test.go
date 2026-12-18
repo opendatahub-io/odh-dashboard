@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/repofile"
 )
 
@@ -74,7 +75,8 @@ func title(t *testing.T, page string) string {
 	text, _, found := strings.Cut(rest, "</title>")
 	require.True(t, found)
 	require.NotContains(t, text, "<")
-	require.Equal(t, html.EscapeString(html.UnescapeString(text)), text, "quotes and ampersands in the title are escaped")
+	require.Equal(t, html.EscapeString(html.UnescapeString(text)), strings.ReplaceAll(text, "&#95;", "_"),
+		"quotes and ampersands in the title are escaped")
 	return html.UnescapeString(text)
 }
 
@@ -160,6 +162,39 @@ func TestRenderPageEscaping(t *testing.T) {
 				assert.Equal(t, 1, strings.Count(out, "<link rel=\"icon\""))
 			})
 		}
+	}
+}
+
+func TestNoncePlaceholderIsTheServers(t *testing.T) {
+	assert.Equal(t, constants.CSPNoncePlaceholder, noncePlaceholder)
+}
+
+func TestRenderPageNoncePlaceholderInBrandText(t *testing.T) {
+	// Back-to-back __CSP_NONCE__ substrings verify encoding does not preserve a recognizable placeholder.
+	b := brandFor(t, UIDashboard, map[string]string{
+		KeyProductName: "Acme __CSP_NONCE__ AI",
+		KeyAboutText:   "About __CSP_NONCE__CSP_NONCE__ and __CSP_NONCE__",
+	}, nil)
+	for _, page := range []struct {
+		name string
+		page func(*testing.T) []byte
+	}{{"dashboard", dashboardPage}, {"portal", portalPage}} {
+		t.Run("the "+page.name+" page keeps the brand text through the nonce fill-in", func(t *testing.T) {
+			in := page.page(t)
+			out := render(t, in, b)
+
+			templateNonces := strings.Count(string(in), `nonce="__CSP_NONCE__"`)
+			assert.Equal(t, templateNonces, strings.Count(out, "__CSP_NONCE__"),
+				"only the page's own nonce attributes carry the placeholder")
+			assert.Equal(t, templateNonces, strings.Count(out, `nonce="__CSP_NONCE__"`))
+			assert.Equal(t, b.Name, title(t, out))
+			assert.Equal(t, b.PageData(), pageData(t, out))
+
+			filled := strings.ReplaceAll(out, "__CSP_NONCE__", "abc123")
+			assert.Equal(t, b.Name, title(t, filled))
+			assert.Equal(t, b.PageData(), pageData(t, filled))
+			assert.Equal(t, templateNonces, strings.Count(filled, `nonce="abc123"`))
+		})
 	}
 }
 

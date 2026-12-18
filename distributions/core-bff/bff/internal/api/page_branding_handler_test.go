@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -225,6 +227,34 @@ func TestPortalPageCarriesTheBrand(t *testing.T) {
 			assert.Equal(t, constants.CacheControlNoStore, resp.Header.Get(constants.HeaderCacheControl))
 		})
 	}
+	t.Run("a brand text holding the nonce placeholder is not filled in with the nonce", func(t *testing.T) {
+		cm := portalCM("9")
+		cm.Data[branding.KeyPortalName] = "Acme " + constants.CSPNoncePlaceholder + " Portal"
+		cm.Data[branding.KeyAboutText] = "About " + constants.CSPNoncePlaceholder
+		app := newBrandApp(t, branding.UIPortal, storedSource(cm), cm, staticDir(t))
+		b := app.brand.current().brand
+		resp, body := serve(t, app, "/")
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		nonce := cspNonce(t, resp.Header.Get(constants.HeaderContentSecurityPolicy))
+
+		_, rest, _ := strings.Cut(body, "<title>")
+		titleText, _, found := strings.Cut(rest, "</title>")
+		require.True(t, found)
+		assert.Equal(t, "Acme "+constants.CSPNoncePlaceholder+" Portal", html.UnescapeString(titleText))
+
+		_, rest, _ = strings.Cut(body, `<script id="`+branding.PageElementID+`" type="application/json">`)
+		dataText, _, found := strings.Cut(rest, "</script>")
+		require.True(t, found)
+		var data branding.PageBranding
+		require.NoError(t, json.Unmarshal([]byte(dataText), &data))
+		assert.Equal(t, b.PageData(), data)
+		assert.Equal(t, "Acme "+constants.CSPNoncePlaceholder+" Portal", data.AppName)
+
+		assert.NotContains(t, body, nonce+" Portal")
+		assert.Equal(t, strings.Count(string(page), "<script nonce="), strings.Count(body, `<script nonce="`+nonce+`"`),
+			"every script tag of the page carries the header's nonce")
+		assert.Equal(t, strings.Count(string(page), "nonce="), strings.Count(body, `nonce="`+nonce+`"`))
+	})
 	for _, tc := range []struct {
 		name string
 		app  func(t *testing.T) *App

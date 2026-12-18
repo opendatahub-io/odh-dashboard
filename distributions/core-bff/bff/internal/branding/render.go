@@ -10,6 +10,10 @@ import (
 // PageElementID is the id of the script element that carries the brand data in the page.
 const PageElementID = "branding-json"
 
+// noncePlaceholder mirrors constants.CSPNoncePlaceholder; only stdlib is imported here, and a test
+// asserts both strings stay aligned.
+const noncePlaceholder = "__CSP_NONCE__"
+
 var (
 	titleElement = regexp.MustCompile(`(?is)<title\b[^>]*>.*?</title\s*>`)
 	headEnd      = regexp.MustCompile(`(?i)</head\s*>`)
@@ -31,7 +35,13 @@ func RenderPage(page []byte, b *Brand) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	title := []byte("<title>" + html.EscapeString(b.Name) + "</title>")
+	// Later stages swap script placeholder nonces for real CSP values once branding finishes; without
+	// neutralizing placeholders inside brand text, those strings would be damaged. For each match, the leading
+	// underscore becomes &#95; in the title and a JSON \u005f escape in data—clients still see the
+	// original character after decode.
+	name := withoutNoncePlaceholder([]byte(html.EscapeString(b.Name)), "&#95;")
+	data = withoutNoncePlaceholder(data, "\\u005f")
+	title := []byte("<title>" + string(name) + "</title>")
 	block := []byte(`<script id="` + PageElementID + `" type="application/json">` + string(data) + `</script>`)
 
 	var out []byte
@@ -56,6 +66,18 @@ func RenderPage(page []byte, b *Brand) ([]byte, error) {
 		out = splice(out, links[i][0], links[i][1], nil)
 	}
 	return splice(out, links[0][0], links[0][1], icon), nil
+}
+
+// withoutNoncePlaceholder rewrites the leading underscore of each CSP nonce placeholder in text using
+// underscore as the replacement encoding. The loop repeats until no placeholders remain, since one pass
+// might not catch back-to-back occurrences.
+func withoutNoncePlaceholder(text []byte, underscore string) []byte {
+	placeholder := []byte(noncePlaceholder)
+	encoded := append([]byte(underscore), placeholder[1:]...)
+	for bytes.Contains(text, placeholder) {
+		text = bytes.ReplaceAll(text, placeholder, encoded)
+	}
+	return text
 }
 
 // splice returns page with page[from:to] replaced by insert, in a new slice.
