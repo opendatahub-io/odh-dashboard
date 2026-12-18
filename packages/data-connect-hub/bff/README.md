@@ -245,8 +245,9 @@ See the [OpenAPI contract](../api/openapi/data-connect-hub.yaml) for response fi
 Configure `BFF_DATA_REGISTRY_SERVICE_NAME`, `BFF_DATA_REGISTRY_SERVICE_NAMESPACE`,
 `BFF_DATA_REGISTRY_SERVICE_PORT` (default `9143`), and `BFF_DATA_REGISTRY_TLS_ENABLED` (default
 `true`). An empty service name leaves the target disabled unless a development URL is supplied.
-The module deployment points to `odh-dashboard-data-registry-ui` in its own namespace; both
-modules' NetworkPolicies permit the DCH-to-DR call on TCP `9143`.
+The operator supplies service coordinates through optional keys in `data-connect-hub-params`
+while the Data Registry module is deployed or degraded, and rolls the DCH deployment when
+those coordinates change. Both modules' NetworkPolicies permit the DCH-to-DR call on TCP `9143`.
 
 `BFF_DATA_REGISTRY_AUTH_TOKEN_HEADER` defaults to `x-forwarded-access-token`, and
 `BFF_DATA_REGISTRY_AUTH_TOKEN_PREFIX` defaults to empty. The client uses the existing trusted CA
@@ -255,6 +256,17 @@ advisory availability check and the lookup. The availability check does not gate
 
 For local development, set `DEV_MODE=true` and `BFF_DATA_REGISTRY_DEV_URL` to the DR BFF URL
 including `/api/v1`. HTTP is accepted only for loopback IP literals in development mode.
+Run the DR BFF on a separate port to avoid the main dashboard backend on `4000`, then start
+DCH with the override in `packages/data-connect-hub/.env.local` or on the command line:
+
+```bash
+BFF_DATA_REGISTRY_DEV_URL=http://127.0.0.1:4005/api/v1 make dev-start-federated
+```
+
+No service name is required when a development URL is supplied. An IPv6 loopback override
+such as `http://[::1]:4005/api/v1` is also supported. The BFF Makefile forwards the service name,
+development URL, and token header/prefix overrides to the process.
+
 Use `MOCK_BFF_CLIENTS=true` with a configured DR target for offline development: connection
 `550e8400-e29b-41d4-a716-446655440001` returns a table and a volume; other valid IDs return an
 empty array. Invalid request parameters still fail validation.
@@ -263,3 +275,4 @@ Only a successful lookup can return an empty array. Unconfigured or unavailable 
 deadline expiry returns `504`, and invalid responses return `502`. Registry `400`, `401`, `403`,
 and `404` responses retain their status with sanitized DCH error bodies. No raw upstream response
 body is included in errors or lookup diagnostics. Redirects are rejected for this target.
+If the caller cancels the request, the upstream lookup is cancelled and no response is written.

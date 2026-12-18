@@ -214,14 +214,16 @@ func TestConnectionAssetsRejectsUntrustedTLS(t *testing.T) {
 }
 
 func TestConnectionAssetsDeadlineAndCancellation(t *testing.T) {
-	for _, cancelRequest := range []bool{false, true} {
-		t.Run(map[bool]string{false: "deadline", true: "cancellation"}[cancelRequest], func(t *testing.T) {
+	for _, scenario := range []string{"lookup deadline", "already cancelled", "cancelled during lookup", "parent deadline"} {
+		t.Run(scenario, func(t *testing.T) {
+			started := make(chan struct{})
 			cancelled := make(chan struct{}, 1)
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/healthcheck") {
 					w.WriteHeader(404)
 					return
 				}
+				close(started)
 				<-r.Context().Done()
 				cancelled <- struct{}{}
 			}))
@@ -230,16 +232,32 @@ func TestConnectionAssetsDeadlineAndCancellation(t *testing.T) {
 			app.config.BFFDataRegistryTimeoutSeconds = 1
 			response, request := requestWithIdentity(t, http.MethodGet, "/api/v1/connections/"+assetsConnectionID+"/assets?namespace=test-project")
 			ctx, cancel := context.WithCancel(request.Context())
+			if scenario == "parent deadline" {
+				cancel()
+				ctx, cancel = context.WithTimeout(request.Context(), 100*time.Millisecond)
+			}
 			defer cancel()
-			if cancelRequest {
+			if scenario == "already cancelled" {
 				cancel()
 			}
+			if scenario == "cancelled during lookup" {
+				go func() {
+					select {
+					case <-started:
+						cancel()
+					case <-ctx.Done():
+					}
+				}()
+			}
 			app.GetConnectionAssetsHandler(response, request.WithContext(ctx), httprouter.Params{{Key: "id", Value: assetsConnectionID}})
-			if cancelRequest {
-				assert.Equal(t, http.StatusServiceUnavailable, response.Code)
-			} else {
+			if scenario == "lookup deadline" {
 				require.Equal(t, http.StatusGatewayTimeout, response.Code, response.Body.String())
 				assert.Contains(t, response.Body.String(), "REGISTRY_TIMEOUT")
+			} else {
+				assert.Empty(t, response.Body.String(), "cancelled callers must not receive a response payload")
+				assert.Empty(t, response.Header())
+			}
+			if scenario != "already cancelled" {
 				select {
 				case <-cancelled:
 				case <-time.After(5 * time.Second):

@@ -21,6 +21,9 @@ const ConnectionAssetsPath = ApiPathPrefix + "/connections/:id/assets"
 type ConnectionAssetsEnvelope Envelope[models.ConnectionAssets, None]
 
 func (app *App) GetConnectionAssetsHandler(w http.ResponseWriter, r *http.Request, params httprouter.Params) {
+	if r.Context().Err() != nil {
+		return
+	}
 	namespace := r.URL.Query().Get(string(constants.NamespaceHeaderParameterKey))
 	if err := validateNamespace(namespace); err != nil {
 		app.badRequestResponse(w, r, err)
@@ -51,10 +54,17 @@ func (app *App) GetConnectionAssetsHandler(w http.ResponseWriter, r *http.Reques
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(app.config.BFFDataRegistryTimeoutSeconds)*time.Second)
 	defer cancel()
-	bffclient.AttachBFFClient(app.bffClientFactory, bffclient.BFFTargetDataRegistry)(app.getConnectionAssets)(w, r.WithContext(ctx), params)
+	parentContext := r.Context()
+	handler := func(w http.ResponseWriter, lookupRequest *http.Request, params httprouter.Params) {
+		app.getConnectionAssets(w, lookupRequest, params, parentContext)
+	}
+	bffclient.AttachBFFClient(app.bffClientFactory, bffclient.BFFTargetDataRegistry)(handler)(w, r.WithContext(ctx), params)
 }
 
-func (app *App) getConnectionAssets(w http.ResponseWriter, r *http.Request, params httprouter.Params) {
+func (app *App) getConnectionAssets(w http.ResponseWriter, r *http.Request, params httprouter.Params, parentContext context.Context) {
+	if parentContext.Err() != nil {
+		return
+	}
 	client := bffclient.GetClient(r.Context(), bffclient.BFFTargetDataRegistry)
 	if client == nil {
 		app.registryLookupError(w, r, http.StatusServiceUnavailable, "REGISTRY_UNAVAILABLE", "Data Registry is unavailable")
@@ -64,6 +74,11 @@ func (app *App) getConnectionAssets(w http.ResponseWriter, r *http.Request, para
 	path := "/" + url.PathEscape(namespace) + "/connections/dch/" + url.PathEscape(strings.ToLower(params.ByName("id"))) + "/assets"
 	var assets models.ConnectionAssets
 	err := client.Call(r.Context(), http.MethodGet, path, nil, &assets)
+	// Stop writing if the caller has gone away, while retaining timeout errors
+	// when only the supplementary lookup's deadline expires.
+	if parentContext.Err() != nil {
+		return
+	}
 	if err != nil {
 		status, code, message := http.StatusBadGateway, "REGISTRY_LOOKUP_FAILED", "Data Registry lookup failed"
 		var upstream *bffclient.BFFClientError
