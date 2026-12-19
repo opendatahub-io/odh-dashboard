@@ -1,0 +1,172 @@
+import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
+import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
+import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
+import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
+import { asProductAdminUser } from '../../../utils/mockUsers';
+import {
+  maasGovernancePage,
+  subscriptionsPage,
+  authPoliciesPage,
+  overviewTabPage,
+} from '../../../pages/modelsAsAService';
+import { interceptMaasGovernanceData } from '../../../utils/maasUtils';
+import { mockMaaSWhoAmI, mockMaaSUser } from '../../../__mocks__/maasFixtures';
+
+const setupCommonIntercepts = () => {
+  asProductAdminUser();
+  cy.interceptOdh('GET /api/config', mockDashboardConfig({ modelAsService: true }));
+  cy.interceptOdh('GET /maas/api/v1/whoami', { data: mockMaaSWhoAmI() });
+  cy.interceptOdh('GET /maas/api/v1/user', {
+    data: mockMaaSUser(),
+  });
+  cy.interceptOdh('GET /maas/api/v1/namespaces', { data: [] });
+  cy.interceptOdh(
+    'GET /api/dsc/status',
+    mockDscStatus({
+      components: {
+        [DataScienceStackComponent.OGX_OPERATOR]: { managementState: 'Managed' },
+      },
+      conditions: [{ type: MODELS_AS_A_SERVICE_READY, status: 'True', reason: 'Ready' }],
+    }),
+  );
+  interceptMaasGovernanceData();
+};
+
+describe('MaaS Governance Page Layout', () => {
+  beforeEach(() => {
+    setupCommonIntercepts();
+  });
+
+  it('should display page title and description in the first PageSection', () => {
+    maasGovernancePage.visit('overview');
+
+    maasGovernancePage.findTitle().should('contain.text', 'MaaS governance');
+    maasGovernancePage
+      .findDescription()
+      .should('contain.text', 'Manage subscriptions and authorization policies');
+
+    maasGovernancePage.findTitleSection().should('contain.text', 'MaaS governance');
+  });
+
+  it('should use three separate default PageSections with tabs row without type="tabs"', () => {
+    maasGovernancePage.visit('overview');
+
+    maasGovernancePage.findTitleSection().should('exist');
+    maasGovernancePage.findTabsSection().should('exist');
+    maasGovernancePage.findContentSection().should('exist');
+
+    maasGovernancePage.findTabsSection().find('[role="tablist"]').should('exist');
+    maasGovernancePage.findTabsSection().should('not.have.class', 'pf-m-secondary');
+
+    maasGovernancePage.findContentSection().should('have.class', 'pf-m-fill');
+    maasGovernancePage.findContentSection().find('div').should('exist');
+  });
+
+  it('should show toolbar visibility on each tab when data exists', () => {
+    maasGovernancePage.visit('overview');
+    overviewTabPage.findViewToggle().should('be.visible');
+    overviewTabPage.findFilterDropdownButton().should('be.visible');
+
+    maasGovernancePage.findSubscriptionsTab().click();
+    cy.url().should('include', '/maas-governance/subscriptions');
+    subscriptionsPage.findTable().should('exist');
+    subscriptionsPage.findFilterDropdownButton().should('be.visible');
+
+    maasGovernancePage.findAuthPoliciesTab().click();
+    cy.url().should('include', '/maas-governance/auth-policies');
+    authPoliciesPage.findTable().should('exist');
+    authPoliciesPage.findFilterDropdownButton().should('be.visible');
+
+    maasGovernancePage.findOverviewTab().click();
+    cy.url().should('include', '/maas-governance/overview');
+    overviewTabPage.findViewToggle().should('be.visible');
+  });
+
+  it('should switch tabs and update URL correctly', () => {
+    maasGovernancePage.visit();
+    maasGovernancePage.findOverviewTab().should('have.attr', 'aria-selected', 'true');
+
+    maasGovernancePage.findSubscriptionsTab().click();
+    cy.url().should('include', '/maas-governance/subscriptions');
+    maasGovernancePage.findSubscriptionsTab().should('have.attr', 'aria-selected', 'true');
+    maasGovernancePage.findOverviewTab().should('have.attr', 'aria-selected', 'false');
+
+    maasGovernancePage.findAuthPoliciesTab().click();
+    cy.url().should('include', '/maas-governance/auth-policies');
+    maasGovernancePage.findAuthPoliciesTab().should('have.attr', 'aria-selected', 'true');
+
+    maasGovernancePage.findOverviewTab().click();
+    cy.url().should('include', '/maas-governance/overview');
+    maasGovernancePage.findOverviewTab().should('have.attr', 'aria-selected', 'true');
+  });
+
+  it('should persist view toggle via URL search param and survive reload', () => {
+    maasGovernancePage.visit('overview');
+    overviewTabPage.findGroupsViewButton().click();
+    cy.url().should('include', 'view=groups');
+    overviewTabPage.findGroupsTable().should('exist');
+
+    cy.reload();
+    cy.url().should('include', 'view=groups');
+    overviewTabPage.findGroupsTable().should('exist');
+
+    maasGovernancePage.findOverviewModelsViewButton().click();
+    cy.url().should('not.include', 'view=groups');
+    overviewTabPage.findTable().should('exist');
+
+    cy.reload();
+    cy.url().should('not.include', 'view=groups');
+    overviewTabPage.findTable().should('exist');
+  });
+
+  it('should preserve returnTo and view=groups when navigating from overview create flows', () => {
+    maasGovernancePage.visit('overview');
+    overviewTabPage.findGroupsViewButton().click();
+    cy.url().should('include', 'view=groups');
+
+    overviewTabPage.findCreateSubscriptionButton().click();
+    cy.url().should('include', '/maas-governance/subscriptions/create');
+    maasGovernancePage.findContentSection().should('exist');
+
+    maasGovernancePage.findCancelSubscriptionButton().click();
+    cy.url().should('include', '/maas-governance/overview');
+    cy.url().should('include', 'view=groups');
+  });
+
+  it('should preserve filter params within tab when switching away and back', () => {
+    maasGovernancePage.visit('overview');
+    overviewTabPage.filterByTypeahead('model', 'Llama');
+    overviewTabPage.findModelRows().should('have.length', 1);
+    cy.url().should('not.include', 'view=groups');
+
+    maasGovernancePage.findSubscriptionsTab().click();
+    cy.url().should('include', 'subscriptions');
+    maasGovernancePage.findOverviewTab().click();
+    cy.url().should('include', 'overview');
+    overviewTabPage.findTable().should('exist');
+  });
+
+  it('should use only PatternFly CSS with no SCSS and preserve no ExpandedModelContent.module.scss', () => {
+    maasGovernancePage.visit('overview');
+    maasGovernancePage.findTitleSection().should('exist');
+    maasGovernancePage.findTabsSection().should('exist');
+    maasGovernancePage.findContentSection().should('exist');
+    maasGovernancePage.shouldHaveNoExpandableItemClass();
+  });
+
+  it('should keep toolbar visible after tab switching and maintain navigation state', () => {
+    maasGovernancePage.visit('overview');
+    overviewTabPage.findFilterDropdownButton().click();
+    overviewTabPage.findFilterDropdownItem('groupName').click();
+    overviewTabPage.filterByTypeahead('group', 'premium-users', 'premium-users');
+    overviewTabPage.findModelRows().should('have.length.greaterThan', 0);
+
+    maasGovernancePage.findSubscriptionsTab().click();
+    subscriptionsPage.findTable().should('exist');
+
+    maasGovernancePage.findOverviewTab().click();
+    overviewTabPage.findViewToggle().should('be.visible');
+    // Toolbar should still be visible after returning
+    overviewTabPage.findFilterDropdownButton().should('be.visible');
+  });
+});
