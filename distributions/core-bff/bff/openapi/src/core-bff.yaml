@@ -1120,17 +1120,17 @@ paths:
               $ref: '#/components/schemas/BrandSettingsSave'
             encoding:
               logoLight:
-                contentType: image/png
+                contentType: image/svg+xml, image/png
               logoDark:
-                contentType: image/png
+                contentType: image/svg+xml, image/png
               favicon:
-                contentType: image/png, image/x-icon
+                contentType: image/svg+xml, image/png, image/x-icon
               portalLogoLight:
-                contentType: image/png
+                contentType: image/svg+xml, image/png
               portalLogoDark:
-                contentType: image/png
+                contentType: image/svg+xml, image/png
               portalFavicon:
-                contentType: image/png, image/x-icon
+                contentType: image/svg+xml, image/png, image/x-icon
       responses:
         '200':
           $ref: '#/components/responses/BrandSettingsResponse'
@@ -2845,8 +2845,12 @@ components:
           schema:
             type: string
             example: nosniff
-      description: The bytes of the brand file.
+      description: The bytes of the brand file. An SVG file is sent with charset=utf-8, which wins over any encoding its XML declaration names.
       content:
+        'image/svg+xml; charset=utf-8':
+          schema:
+            type: string
+            format: binary
         image/png:
           schema:
             type: string
@@ -2899,9 +2903,9 @@ components:
         does not touch holds two stored files; an upload or a remove for the slot replaces or
         clears them);
         the rule text <slot>: must be under binaryData, not data (a slot the save does not touch
-        holds its file under data; an upload or a remove for the slot clears it);
+        holds a PNG or ICO file under data; an upload or a remove for the slot clears it);
         "the request is not valid multipart/form-data";
-        "<slot>: the file type is not allowed; use .png (tab icons add .ico)" (the list follows
+        "<slot>: the file type is not allowed; use .svg, .png (tab icons add .ico)" (the list follows
         the accepted types);
         "<field>: the field is sent more than once; send it once";
         "the form has a field that is not a branding setting";
@@ -3002,8 +3006,12 @@ components:
           schema:
             type: string
             example: nosniff
-      description: The stored bytes of the slot's file.
+      description: The stored bytes of the slot's file. An SVG file is sent with charset=utf-8, which wins over any encoding its XML declaration names.
       content:
+        'image/svg+xml; charset=utf-8':
+          schema:
+            type: string
+            format: binary
         image/png:
           schema:
             type: string

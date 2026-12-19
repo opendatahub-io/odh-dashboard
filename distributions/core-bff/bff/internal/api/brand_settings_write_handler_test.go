@@ -366,6 +366,27 @@ func TestBrandSettingsSaveWithAFileStoredUnderData(t *testing.T) {
 	}
 }
 
+// An SVG file stored under data stays there when a save does not touch its slot, as a file kept
+// under binaryData stays there.
+func TestBrandSettingsSaveKeepsAnSVGStoredUnderData(t *testing.T) {
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>`
+	stored := brandCM("7")
+	delete(stored.BinaryData, "logo-light.png")
+	stored.Data["logo-light.svg"] = svg
+	app, src, _ := writeApp(t, stored)
+
+	rr := save(t, app, "7", text("productName", "Other AI"), file("logoDark", "dark.png", testPNG(7)))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var out models.BrandSettings
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+	assert.Equal(t, "logo-light.svg", out.Files["logoLight"].Key)
+
+	saved, err := src.Get(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{branding.KeyProductName: "Other AI", "logo-light.svg": svg}, saved.Data)
+	assert.Equal(t, map[string][]byte{"logo-dark.png": testPNG(7), "favicon.ico": testICO(3)}, saved.BinaryData)
+}
+
 // A body that is not multipart/form-data, or breaks off, is refused as not valid.
 func TestBrandSettingsSaveNotMultipart(t *testing.T) {
 	body, contentType := saveForm(t, text("productName", "A"))

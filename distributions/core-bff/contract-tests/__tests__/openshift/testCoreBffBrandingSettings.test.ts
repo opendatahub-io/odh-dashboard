@@ -469,6 +469,38 @@ describe('Core BFF Branding settings - stores the mock cannot have', () => {
     });
   });
 
+  it('should save an SVG file and serve it with charset=utf-8', async () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>';
+    const { response } = expectSuccess(await fixtureClient.get(`/store${settingsPath}`));
+    const loaded = response.data as BrandSettings;
+    const result = expectSuccess(
+      await save(fixtureClient, `/store${settingsPath}`, loaded.resourceVersion, [
+        { name: 'productName', value: 'Other AI' },
+        { name: 'logoLight', value: svg, fileName: 'light.svg' },
+      ]),
+    );
+    expect(result).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsResponse/content/application~1json/schema',
+      status: 200,
+    });
+    const saved = result.response.data as BrandSettings;
+    expect(saved.files.logoLight).toMatchObject({
+      key: 'logo-light.svg',
+      contentType: 'image/svg+xml; charset=utf-8',
+      size: Buffer.byteLength(svg),
+    });
+
+    const file = expectSuccess(await fixtureClient.get(`/store${filePath('logoLight')}`));
+    expect(file.response.headers['content-type']).toBe('image/svg+xml; charset=utf-8');
+    expect(file.response.headers['content-length']).toBe(String(Buffer.byteLength(svg)));
+
+    const done = expectSuccess(
+      await reset(fixtureClient, `/store${settingsPath}`, saved.resourceVersion),
+    );
+    expect(done.response.status).toBe(204);
+  });
+
   it("should answer 403 when the API server refuses the caller's write", async () => {
     for (const result of [
       await save(fixtureClient, `/forbidden${settingsPath}`, '7', [

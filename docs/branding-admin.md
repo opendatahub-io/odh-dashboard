@@ -9,9 +9,17 @@ Use this guide to configure, validate, update, and roll back branding on the RHO
 1. Save your changes. The on-page status indicates the brand (Live, Loading, Invalid or None). Reload to see branding on the current view; open or refresh other routes for them to adopt it as well.
 1. Choose reset and confirm to return to defaults. That removes product and portal names, About text, and every logo and icon.
 
+## SVG Logos from Design Tools
+
+An SVG logo or tab icon must pass the checker described in [Branding: SVG Files](branding-svg-allow-list.md); a refused file has to be exported again.
+
+- A `<style>` block is always refused. Every Adobe Illustrator SVG tested (Illustrator 21.1 to 30.8) carried its styling in one and was refused for it. Saving such a file again in Inkscape keeps the block.
+- In Illustrator, File > Export > Export As has a Styling setting under SVG Options ([Illustrator export file format options](https://helpx.adobe.com/illustrator/desktop/save-and-export/export-files-to-different-formats/export-file-format-options-in-illustrator.html)). Styling: Internal CSS writes a `<style>` block, which is refused. Styling: Presentation Attributes writes the styling as attributes instead. An export with Presentation Attributes has not been tested, so it can still be refused: a logo with a clipping mask, for one, can be refused for `a <use> inside a clip path, mask or pattern`.
+- Testing showed logos exported from the Figma desktop app with its default SVG export options passing.
+
 ## Set a Brand with oc or GitOps
 
-When only the MaaS portal is installed, the Branding UI is not available—set branding through `oc` or GitOps instead. You must define the complete ConfigMap. String fields go under `data`; file bodies belong in `binaryData`, encoded in base64.
+When only the MaaS portal is installed, the Branding UI is not available—set branding through `oc` or GitOps instead. You must define the complete ConfigMap. String fields go under `data`; PNG and ICO files must be in `binaryData`, encoded in base64, and a PNG or ICO file under `data` refuses the brand with `<slot>: must be under binaryData, not data`. An SVG file may be in `binaryData` or, as plain UTF-8 text, in `data`. Logos may be SVG or PNG; tab icons may be SVG, PNG or ICO.
 
 ```yaml
 apiVersion: v1
@@ -33,6 +41,9 @@ binaryData:
 
 - Place the ConfigMap in the dashboard namespace. Substitute real file base64 for every `<base64 ...>` placeholder; keeping placeholders leads to
   `illegal base64 data at input byte 0`.
+- A brand ConfigMap labelled `platform.opendatahub.io/part-of: dashboard` or `platform.opendatahub.io/part-of: maas-portal` is
+  deleted together with that UI: when the operator removes the dashboard or the MaaS portal, it deletes the ConfigMaps with that label
+  in the dashboard namespace.
 - The ConfigMap exists only after the first save through the settings API or your own apply. `oc replace` needs it; if absent you see
   `configmaps "dashboard-brand-default" not found`. `oc apply --server-side` creates or updates it.
 - Applying the ConfigMap through `oc` or GitOps requires sufficient permissions—yours or the pipeline's—on that object. The

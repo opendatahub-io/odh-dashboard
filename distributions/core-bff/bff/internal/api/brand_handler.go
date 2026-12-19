@@ -75,7 +75,7 @@ func (app *App) BrandFileHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(asset.Data) // #nosec G705 -- checked PNG/ICO bytes sent with a fixed image type, nosniff and a sandbox CSP
+		_, _ = w.Write(asset.Data) // #nosec G705 -- checked PNG, ICO or SVG bytes sent with a fixed image type, nosniff and a sandbox CSP
 	}
 }
 

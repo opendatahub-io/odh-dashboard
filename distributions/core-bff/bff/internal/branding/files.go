@@ -31,14 +31,13 @@ const (
 )
 
 // slots holds the six file slots in contract order; validation walks them in the same sequence.
-// SVG support is absent for now—without a validator, .svg keys are treated as unrecognized.
 var slots = []Slot{
-	{FormName: slotLogoLight, Base: "logo-light", extensions: []string{".png"}},
-	{FormName: slotLogoDark, Base: "logo-dark", extensions: []string{".png"}},
-	{FormName: slotFavicon, Base: "favicon", extensions: []string{".png", ".ico"}},
-	{FormName: slotPortalLogoLight, Base: "portal-logo-light", extensions: []string{".png"}},
-	{FormName: slotPortalLogoDark, Base: "portal-logo-dark", extensions: []string{".png"}},
-	{FormName: slotPortalFavicon, Base: "portal-favicon", extensions: []string{".png", ".ico"}},
+	{FormName: slotLogoLight, Base: "logo-light", extensions: []string{".svg", ".png"}},
+	{FormName: slotLogoDark, Base: "logo-dark", extensions: []string{".svg", ".png"}},
+	{FormName: slotFavicon, Base: "favicon", extensions: []string{".svg", ".png", ".ico"}},
+	{FormName: slotPortalLogoLight, Base: "portal-logo-light", extensions: []string{".svg", ".png"}},
+	{FormName: slotPortalLogoDark, Base: "portal-logo-dark", extensions: []string{".svg", ".png"}},
+	{FormName: slotPortalFavicon, Base: "portal-favicon", extensions: []string{".svg", ".png", ".ico"}},
 }
 
 // Slots hands back a clone of all six slots, preserving order. The returned slice is independent of the built-in list.
@@ -48,14 +47,17 @@ func Slots() []Slot { return slices.Clone(slots) }
 func (s Slot) Extensions() []string { return slices.Clone(s.extensions) }
 
 var contentTypes = map[string]string{
+	// A charset in the header wins over the file's XML declaration, so a browser that opens the file
+	// reads it as UTF-8, as the SVG checker did.
+	".svg": "image/svg+xml; charset=utf-8",
 	".png": "image/png",
 	".ico": "image/x-icon",
 }
 
 // textFileTypes are the file types that may also be stored as text under data. PNG and ICO are binary and
-// belong under binaryData: data holds UTF-8 text, so their bytes can be changed there. None is allowed yet;
-// a text type such as SVG is allowed by adding it here.
-var textFileTypes = map[string]bool{}
+// belong under binaryData: data holds UTF-8 text, so their bytes can be changed there. SVG is UTF-8 text,
+// and oc create configmap --from-file puts such a file under data.
+var textFileTypes = map[string]bool{".svg": true}
 
 // SlotByFormName looks up the slot whose settings API name equals name.
 func SlotByFormName(name string) (Slot, bool) {
@@ -94,7 +96,7 @@ func (s Slot) ExtensionFor(fileName string) (string, bool) {
 }
 
 // FileTypeRefusal is the settings API's answer to an upload whose file type the slot does not
-// accept, e.g. "logoLight: the file type is not allowed; use .png (tab icons add .ico)". It is
+// accept, e.g. "logoLight: the file type is not allowed; use .svg, .png (tab icons add .ico)". It is
 // built from the slots, so it follows when a file type is added.
 func FileTypeRefusal(slot Slot) string {
 	return slot.FormName + ": the file type is not allowed; use " + fileTypeHint(slots)
@@ -149,6 +151,10 @@ func fileProblem(ext string, data []byte) string {
 	// Each allowed extension in slots must have a case arm below; a type without one is refused by
 	// default, and TestEveryAllowedTypeAcceptsAValidFile breaks when you add an extension to a slot without one.
 	switch ext {
+	case ".svg":
+		if rule := checkSVG(data); rule != "" {
+			return rule.text()
+		}
 	case ".png":
 		if !bytes.HasPrefix(data, pngSignature) {
 			return "the file is not a PNG image"
