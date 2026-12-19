@@ -157,34 +157,13 @@ func (app *App) GenAIProxyNSEmbeddingsHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Copy upstream response headers, excluding hop-by-hop headers (RFC 7230 §6.1),
-	// framing headers invalidated by buffering, and any headers nominated by the
-	// upstream Connection header.
-	hopByHop := map[string]bool{
-		"connection":          true,
-		"keep-alive":          true,
-		"proxy-authenticate":  true,
-		"proxy-authorization": true,
-		"te":                  true,
-		"trailer":             true,
-		"transfer-encoding":   true,
-		"upgrade":             true,
-		"content-length":      true,
-	}
-	// Also exclude headers nominated by ALL upstream Connection header values
-	for _, connValue := range resp.Header.Values("Connection") {
-		for _, h := range strings.Split(connValue, ",") {
-			hopByHop[strings.ToLower(strings.TrimSpace(h))] = true
-		}
-	}
-	for key, values := range resp.Header {
-		if hopByHop[strings.ToLower(key)] {
-			continue
-		}
-		for _, v := range values {
-			w.Header().Add(key, v)
-		}
-	}
+	// Forward only safe upstream response headers: the upstream Content-Type is
+	// untrusted — a compromised or misconfigured model endpoint could return
+	// text/html containing script, which the browser would execute in the
+	// dashboard's origin (XSS, CWE-79, RHAI-58068). Pin the Content-Type and add
+	// nosniff; drop all other upstream headers (including Set-Cookie).
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(respBody)
 }

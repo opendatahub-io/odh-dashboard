@@ -166,27 +166,20 @@ func (app *App) GenAIProxyNSChatCompletionsHandler(w http.ResponseWriter, r *htt
 	}
 	defer resp.Body.Close()
 
-	// Copy upstream response headers, excluding hop-by-hop headers (RFC 7230 §6.1)
-	// and framing headers invalidated by buffering.
-	hopByHop := map[string]bool{
-		"connection":          true,
-		"keep-alive":          true,
-		"proxy-authenticate":  true,
-		"proxy-authorization": true,
-		"te":                  true,
-		"trailer":             true,
-		"transfer-encoding":   true,
-		"upgrade":             true,
-		"content-length":      true,
+	// Forward only safe upstream response headers. Rather than copying all
+	// headers (denylist), use an allowlist: the upstream Content-Type is
+	// untrusted — a compromised or misconfigured model endpoint could return
+	// text/html containing script, which the browser would execute in the
+	// dashboard's origin (stored/reflected XSS, CWE-79, RHAI-58068). The BFF
+	// instead always pins the Content-Type itself and adds nosniff so the
+	// browser cannot sniff a different type. Set-Cookie is likewise untrusted
+	// and dropped.
+	if isStreaming {
+		w.Header().Set("Content-Type", "text/event-stream")
+	} else {
+		w.Header().Set("Content-Type", "application/json")
 	}
-	for key, values := range resp.Header {
-		if hopByHop[strings.ToLower(key)] {
-			continue
-		}
-		for _, v := range values {
-			w.Header().Add(key, v)
-		}
-	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if isStreaming {
 		w.WriteHeader(resp.StatusCode)
 		flusher, canFlush := w.(http.Flusher)

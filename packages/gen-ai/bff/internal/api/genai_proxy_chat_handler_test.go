@@ -295,6 +295,70 @@ var _ = Describe("GenAIProxyNSChatCompletionsHandler", func() {
 		assert.Contains(t, rr.Header().Get("Content-Type"), "application/json")
 		assert.Contains(t, rr.Body.String(), "chatcmpl-123")
 	})
+
+	It("should pin Content-Type to application/json and add nosniff when upstream returns text/html (XSS, RHAI-58068)", func() {
+		t := GinkgoT()
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Add("Set-Cookie", "session=evil; Path=/")
+			w.Header().Set("X-Header-Test", "should-not-be-forwarded")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, `<html><script>alert(1)</script></html>`)
+		}))
+		defer upstream.Close()
+
+		app.httpClient = &http.Client{Transport: &redirectTransport{target: upstream.URL}}
+
+		body := `{"model":"llama-32-3b-instruct","messages":[{"role":"user","content":"hi"}]}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/genai-proxy/ns/mock-test-namespace-1/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		identity := &integrations.RequestIdentity{Token: "test-token"}
+		ctx := context.WithValue(req.Context(), constants.RequestIdentityKey, identity)
+		ctx = context.WithValue(ctx, constants.NamespaceQueryParameterKey, "mock-test-namespace-1")
+		req = req.WithContext(ctx)
+
+		params := httprouter.Params{{Key: "namespace", Value: "mock-test-namespace-1"}}
+		rr := httptest.NewRecorder()
+		app.GenAIProxyNSChatCompletionsHandler(rr, req, params)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
+		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
+		assert.Empty(t, rr.Header().Values("Set-Cookie"))
+		assert.Empty(t, rr.Header().Get("X-Header-Test"))
+	})
+
+	It("should pin Content-Type to text/event-stream for streaming even when upstream sends text/html", func() {
+		t := GinkgoT()
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, "data: {\"object\":\"chat.completion.chunk\"}\n\n")
+		}))
+		defer upstream.Close()
+
+		app.httpClient = &http.Client{Transport: &redirectTransport{target: upstream.URL}}
+
+		body := `{"model":"llama-32-3b-instruct","messages":[{"role":"user","content":"hi"}],"stream":true}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/genai-proxy/ns/mock-test-namespace-1/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		identity := &integrations.RequestIdentity{Token: "test-token"}
+		ctx := context.WithValue(req.Context(), constants.RequestIdentityKey, identity)
+		ctx = context.WithValue(ctx, constants.NamespaceQueryParameterKey, "mock-test-namespace-1")
+		req = req.WithContext(ctx)
+
+		params := httprouter.Params{{Key: "namespace", Value: "mock-test-namespace-1"}}
+		rr := httptest.NewRecorder()
+		app.GenAIProxyNSChatCompletionsHandler(rr, req, params)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, "text/event-stream", rr.Header().Get("Content-Type"))
+		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
+	})
 })
 
 // countingResponseRecorder wraps httptest.ResponseRecorder and counts the number
