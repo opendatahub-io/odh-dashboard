@@ -98,7 +98,8 @@ describe('Verify a model can be deployed from model catalog', () => {
           cy.wrap(text.trim()).as('modelSourceImageLocation');
         });
 
-      modelCatalog.clickDeployModelButtonWithRetry();
+      cy.step('Open model deployment wizard');
+      modelCatalog.clickDeployModelButton();
 
       cy.step('Model deployment select project in preconfigure step');
       modelServingWizard.findModelDeploymentProjectSelector().should('exist');
