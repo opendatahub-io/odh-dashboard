@@ -22,6 +22,7 @@ import {
   type ModelDeployedCapabilityProperties,
 } from './modelCapabilitiesTracking';
 import { MODEL_CAPABILITIES_FIELD_ID } from '../../components/deploymentWizard/fields/modelCapabilities/ModelCapabilitiesField';
+import { useDeploymentWizardTracking } from '../../components/deploymentWizard/DeploymentWizardTrackingContext';
 import type { WizardFormState } from '../../components/deploymentWizard/useDeploymentWizardReducer';
 import type { InitialWizardFormData } from '../types/form-data';
 import type { ExternalDataMap } from '../../components/deploymentWizard/ExternalDataLoader';
@@ -87,6 +88,7 @@ export const useModelDeployedTracking = (
   const location = useLocation();
   const trackEvent = useTrackEvent();
   const { getTrackingProperties } = useWizardTrackingProperties(formState, platformId);
+  const { yamlUsage } = useDeploymentWizardTracking();
 
   const isKueueFeatureEnabled = useIsAreaAvailable(SupportedArea.KUEUE).status;
   const kueueQueueName = resources?.model?.metadata?.labels?.[KUEUE_QUEUE_LABEL];
@@ -105,6 +107,7 @@ export const useModelDeployedTracking = (
         additionalProperties: {
           ...getBaseModelDeployedTrackingProperties(formState),
           ...platformTrackingProperties,
+          ...yamlUsage.getProperties(),
           ...(isKueueFeatureEnabled
             ? {
                 hasKueueEnabled: Boolean(kueueQueueName),
@@ -136,6 +139,7 @@ export const useModelDeployedTracking = (
       isKueueFeatureEnabled,
       resources?.model?.kind,
       kueueQueueName,
+      yamlUsage,
     ],
   );
 

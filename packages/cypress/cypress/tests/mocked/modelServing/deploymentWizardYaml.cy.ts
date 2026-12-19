@@ -20,6 +20,7 @@ import { MODELS_AS_A_SERVICE_READY, isGeneratedSecretName } from '@odh-dashboard
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
+import { captureTracking } from '../../../utils/analytics';
 import { asProductAdminUser } from '../../../utils/mockUsers';
 import { ModelLocationSelectOption, ModelTypeLabel } from '../../../utils/modelServingConstants';
 import { shouldUseBundledMonaco } from '../../../utils/monacoUtils';
@@ -319,6 +320,21 @@ describe('Deployment wizard YAML view', () => {
   const removeConnectionAnnotation = (yaml: string) =>
     yaml.replace(/^\s*.*opendatahub\.io\/connections.*\n/m, '');
 
+  type YamlUsage = {
+    yamlOpened: boolean;
+    yamlEdited: boolean;
+    yamlReverted: boolean;
+    finalViewMode: 'form' | 'yaml';
+  };
+
+  /** Leaves the wizard and checks what its cancel event says the user did with YAML. */
+  const cancelAndExpectYamlUsage = (yamlUsage: YamlUsage) => {
+    captureTracking();
+    modelServingWizard.findCancelButton().click();
+    modelServingWizard.findDiscardButton().click();
+    modelServingWizard.tracking.expectModelDeployedEvent({ outcome: 'cancel', ...yamlUsage });
+  };
+
   beforeEach(() => {
     asProductAdminUser();
     initIntercepts();
@@ -340,6 +356,14 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.yaml
       .findYAMLCodeEditor()
       .containsText(`openshift.io/display-name: ${MODEL_NAME}-2`);
+
+    // The form generating the YAML is not the user editing it
+    cancelAndExpectYamlUsage({
+      yamlOpened: true,
+      yamlEdited: false,
+      yamlReverted: false,
+      finalViewMode: 'yaml',
+    });
   });
 
   it('applies valid YAML edits to the form when switching back to Form', () => {
@@ -351,6 +375,14 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.yaml.findYAMLViewerToggle('Form').click();
     modelServingWizard.findNextButton().should('be.enabled').click();
     modelServingWizard.findGatewaySelect().should('contain.text', 'other-gateway | other-ns');
+
+    // The edit is still known after applying it remounted the form
+    cancelAndExpectYamlUsage({
+      yamlOpened: true,
+      yamlEdited: true,
+      yamlReverted: false,
+      finalViewMode: 'form',
+    });
   });
 
   it('applies a YAML edit made from the review step and stays on the review step', () => {
@@ -872,6 +904,13 @@ describe('Deployment wizard YAML view', () => {
     modelServingWizard.findModelDeploymentNameInput().should('have.value', MODEL_NAME);
     modelServingWizard.findNextButton().click();
     modelServingWizard.findGatewaySelect().should('not.contain.text', 'other-gateway');
+
+    cancelAndExpectYamlUsage({
+      yamlOpened: true,
+      yamlEdited: true,
+      yamlReverted: true,
+      finalViewMode: 'form',
+    });
   });
 
   it('creates and references the form-generated hidden connection when submitting YAML', () => {
@@ -986,11 +1025,20 @@ spec: {}
 
     setDisplayName('submitted-from-yaml');
 
+    captureTracking();
     modelServingWizard.findDeployButton().click();
     cy.wait('@createLLMInferenceService').then((interception) => {
       expect(interception.request.body.metadata.annotations['openshift.io/display-name']).to.equal(
         'submitted-from-yaml',
       );
+    });
+    modelServingWizard.tracking.expectModelDeployedEvent({
+      outcome: 'submit',
+      success: true,
+      yamlOpened: true,
+      yamlEdited: true,
+      yamlReverted: false,
+      finalViewMode: 'yaml',
     });
   });
 

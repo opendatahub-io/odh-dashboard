@@ -24,6 +24,7 @@ import {
 } from './configureDeploymentWizardMonacoYaml';
 import { ensureMonacoYamlEnvironment } from './ensureMonacoYamlEnvironment';
 import { useKindSchema } from './useKindSchema';
+import { useDeploymentWizardTracking } from '../DeploymentWizardTrackingContext';
 import { ModelDeploymentWizardViewMode } from '../ModelDeploymentWizard';
 
 // Configure this remote's Monaco loader + yaml worker before PF CodeEditor mounts.
@@ -49,6 +50,7 @@ export const DeploymentWizardYAMLView: React.FC<DeploymentWizardYAMLViewProps> =
   isAutoFallback,
 }) => {
   const { theme } = useThemeContext();
+  const { yamlUsage } = useDeploymentWizardTracking();
 
   const [isEnterYAMLEditModalOpen, setIsEnterYAMLEditModalOpen] = React.useState(false);
   const monacoYamlRef = React.useRef<ReturnType<typeof configureDeploymentWizardMonacoYaml> | null>(
@@ -204,6 +206,7 @@ export const DeploymentWizardYAMLView: React.FC<DeploymentWizardYAMLViewProps> =
           }
           code={code?.yaml}
           onCodeChange={(value) => {
+            yamlUsage.mark('yamlEdited');
             setCode({ yaml: value });
             setLastUpdatedSource('yaml-edit');
           }}

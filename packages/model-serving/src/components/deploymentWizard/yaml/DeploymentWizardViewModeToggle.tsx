@@ -11,6 +11,7 @@ import {
 } from '@patternfly/react-core';
 import { useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
 import ContentModal from '@odh-dashboard/ui-core/components/ContentModal';
+import { useDeploymentWizardTracking } from '../DeploymentWizardTrackingContext';
 import { ModelDeploymentWizardViewMode } from '../ModelDeploymentWizard';
 
 type DeploymentWizardViewModeToggleProps = {
@@ -38,6 +39,7 @@ export const DeploymentWizardViewModeToggle: React.FC<DeploymentWizardViewModeTo
 }) => {
   const [isBidirectionalYamlWizardGaEnabled] = useFeatureFlag('bidirectionalYamlWizardGa');
   const [isYamlErrorsModalOpen, setIsYamlErrorsModalOpen] = React.useState(false);
+  const { yamlUsage } = useDeploymentWizardTracking();
 
   const isFormDisabled =
     isDisabled ||
@@ -92,6 +94,7 @@ export const DeploymentWizardViewModeToggle: React.FC<DeploymentWizardViewModeTo
             isDisabled={isDisabled || isSwitchToYamlLoading}
             onChange={() => {
               if (viewMode === 'form') {
+                yamlUsage.mark('yamlOpened');
                 switchToYaml();
               }
             }}
@@ -136,6 +139,7 @@ export const DeploymentWizardViewModeToggle: React.FC<DeploymentWizardViewModeTo
               variant: 'secondary',
               dataTestId: 'use-saved-form-inputs',
               onClick: () => {
+                yamlUsage.mark('yamlReverted');
                 setIsYamlErrorsModalOpen(false);
                 switchToForm(false);
               },
