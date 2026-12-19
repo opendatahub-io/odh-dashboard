@@ -100,6 +100,7 @@ Define these in a `.env.local` file in the `packages/maas/` directory.
 
 - **Description**: Internal `maas-api` Service base URL used only for `/v1/tenants` gateway discovery (not for passthrough). Overrides namespace-based auto-detection.
 - **Default**: _(none)_ — when unset, the BFF lists the cluster `DataScienceCluster` and maps `status.release.name` to the infra namespace (`Open Data Hub` → `odh-ai-gateway-infra`; `OpenShift AI Self-Managed` / `OpenShift AI Cloud Service` → `redhat-ai-gateway-infra`). Falls back to `redhat-ai-gateway-infra` unless `MAAS_API_NAMESPACE` is set.
+- **DevMode note**: with `DEV_MODE=true` and a kubeconfig available, a Service-style URL (or the namespace-based default) is reached through a DevMode port-forward over the Kubernetes API (eval-hub pattern), so discovery also works with the BFF running outside the cluster. A non-Service URL (e.g. a route such as `https://maas.<domain>/maas-api`, which serves `/v1/tenants` under its prefix) is used as-is — the cheaper override, at the cost of skipping the Service lookup.
 - **Example**: `MAAS_API_INTERNAL_URL=https://maas-api.odh-ai-gateway-infra.svc.cluster.local:8443`
 
 ### `MAAS_API_NAMESPACE`

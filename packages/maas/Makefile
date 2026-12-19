@@ -165,6 +165,23 @@ dev-start-mock-federated:
 # Port is configurable via E2E_BFF_PORT environment variable for parallel runner support
 
 E2E_BFF_PORT ?= 8081
+# BFF output is teed here (uploaded with the Cypress results by CI) so the
+# "source=discovery" line can be verified even when the runner hides the
+# process output (e.g. concurrently --hide).
+E2E_BFF_LOG ?= ../cypress/results/maas-bff-e2e.log
+
+# When true, dev-bff-e2e-cluster leaves MAAS_API_URL unset so the Go BFF performs
+# real /v1/tenants discovery (using the local oc session token) instead of the
+# Makefile hard-coding the gateway URL. The BFF runs on the runner, outside the
+# cluster, so DEV_MODE=true makes discovery reach the internal maas-api Service
+# through a port-forward over the Kubernetes API (eval-hub pattern) — the
+# runner's environment proxy cannot resolve *.svc.cluster.local. The workflow
+# still exports MAAS_API_URL for branches without this Makefile support; this
+# branch unsets it explicitly so an exported or leaked value cannot silently
+# skip discovery. If discovery fails the BFF starts degraded (like the product)
+# and keeps retrying in the background; the workflow's verify step reports the
+# result by grepping the teed log for "source=discovery" (RHAI-50079).
+MAAS_BFF_DISCOVERY ?= false
 
 .PHONY: dev-bff-e2e-mock
 dev-bff-e2e-mock: ## Run BFF for e2e tests (mock mode, no cluster required)
@@ -172,8 +189,18 @@ dev-bff-e2e-mock: ## Run BFF for e2e tests (mock mode, no cluster required)
 
 .PHONY: dev-bff-e2e-cluster
 dev-bff-e2e-cluster: ## Run BFF for e2e tests (federated mode, connected to cluster)
+# MAAS_API_URL is explicitly unset (not just left alone) so a value exported by
+# the workflow or leaked in from the environment or a local .env file cannot
+# silently skip discovery.
+ifeq ($(MAAS_BFF_DISCOVERY),true)
+	@mkdir -p $(dir $(abspath $(E2E_BFF_LOG))) && \
+	set -o pipefail; \
+	unset MAAS_API_URL; \
+	cd bff && E2E_USE_PROXY_FROM_ENV=true make run PORT=$(E2E_BFF_PORT) LOG_LEVEL=info MOCK_K8S_CLIENT=false MOCK_HTTP_CLIENT=false DEV_MODE=true DEPLOYMENT_MODE=federated AUTH_METHOD=user_token AUTH_TOKEN_HEADER=Authorization AUTH_TOKEN_PREFIX="Bearer " INSECURE_SKIP_VERIFY=true 2>&1 | tee "$(abspath $(E2E_BFF_LOG))"
+else
 	@$(resolve_maas_api_url) \
 	cd bff && E2E_USE_PROXY_FROM_ENV=true make run PORT=$(E2E_BFF_PORT) LOG_LEVEL=info MOCK_K8S_CLIENT=false MOCK_HTTP_CLIENT=false DEV_MODE=true DEPLOYMENT_MODE=federated AUTH_METHOD=user_token AUTH_TOKEN_HEADER=Authorization AUTH_TOKEN_PREFIX="Bearer " INSECURE_SKIP_VERIFY=true MAAS_API_URL="$$MAAS_URL"
+endif
 
 ############ Build ############
 
