@@ -138,6 +138,70 @@ describe('DeploymentStatusModal', () => {
       'Waiting for serving controllers to delete.',
     );
     expect(screen.queryByText('Deployment ready')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-failure-message')).not.toBeInTheDocument();
+  });
+
+  it('should show the failure message alongside controller conditions', () => {
+    const deployment = createMockDeployment(
+      [{ type: 'PredictorReady', label: 'Predictor ready', status: 'Unknown' }],
+      {
+        state: ModelDeploymentState.FAILED_TO_LOAD,
+        message:
+          'Container predictor failed: CrashLoopBackOff: Back-off restarting failed container.',
+      },
+    );
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    expect(screen.getByTestId('deployment-failure-message')).toBeVisible();
+    expect(screen.getByTestId('deployment-failure-message')).toHaveTextContent(
+      'Container predictor failed: CrashLoopBackOff: Back-off restarting failed container.',
+    );
+    expect(screen.getByTestId('deployment-condition-PredictorReady')).toBeInTheDocument();
+    expect(screen.getByTestId('deployment-status-progress-disclaimer')).toBeInTheDocument();
+  });
+
+  it('should associate the Progress and Logs tabs with the rendered panel', () => {
+    const deployment: Deployment = {
+      ...createMockDeployment([], {
+        state: ModelDeploymentState.FAILED_TO_LOAD,
+        message: 'Container predictor failed: CrashLoopBackOff.',
+      }),
+      podDiscovery: { pods: [], loaded: false },
+    };
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    const progressTab = screen.getByRole('tab', { name: 'progress' });
+    const progressPanel = screen.getByRole('tabpanel', { name: 'progress' });
+    expect(progressPanel).toHaveAttribute('id', progressTab.getAttribute('aria-controls'));
+    expect(progressPanel).toHaveAttribute('tabindex', '0');
+    expect(within(progressPanel).getByTestId('deployment-failure-message')).toBeVisible();
+
+    const logsTab = screen.getByRole('tab', { name: 'Logs' });
+    fireEvent.click(logsTab);
+    expect(screen.getByRole('tabpanel', { name: 'Logs' })).toHaveAttribute(
+      'id',
+      logsTab.getAttribute('aria-controls'),
+    );
+  });
+
+  it('should not show a stale failure message when the deployment is serving', () => {
+    const deployment = createMockDeployment(
+      [{ type: 'PredictorReady', label: 'Predictor ready', status: 'True' }],
+      {
+        state: ModelDeploymentState.LOADED,
+        message: 'Container predictor failed: CrashLoopBackOff.',
+      },
+    );
+
+    render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
+
+    expect(screen.queryByTestId('deployment-failure-message')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Container predictor failed: CrashLoopBackOff.'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('deployment-condition-PredictorReady')).toBeInTheDocument();
   });
 
   it('should render the modal with deployment name and status', () => {
@@ -243,6 +307,7 @@ describe('DeploymentStatusModal', () => {
     render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
 
     expect(screen.getByText('ReplicaSet has timed out progressing.')).toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-failure-message')).not.toBeInTheDocument();
   });
 
   it('should bold the queue name in a queued Create pod message', () => {

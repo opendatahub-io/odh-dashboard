@@ -53,6 +53,7 @@ export {
 } from './utils/servingRuntimeUtils';
 
 export {
+  CONTAINER_FAILURE_REASONS,
   getInferenceServiceModelState,
   getInferenceServiceLastFailureReason,
   getInferenceServiceStatusMessage,

@@ -1,16 +1,155 @@
 import { mockInferenceServiceK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockInferenceServiceK8sResource';
+import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import type { InferenceServiceKind } from '@odh-dashboard/model-serving/shared';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { getKServeDeploymentConditions, getKServeDeploymentStatus } from '../deploymentStatus';
 
 describe('getKServeDeploymentStatus', () => {
-  it('should show deletion even while the controller still reports a loaded model', () => {
+  const crashingPod = () =>
+    mockPodK8sResource({
+      labels: { 'serving.kserve.io/inferenceservice': 'test-inference-service' },
+      containerStatuses: [
+        {
+          name: 'kserve-container',
+          ready: false,
+          state: {
+            waiting: {
+              reason: 'CrashLoopBackOff',
+              message: 'Back-off restarting failed container',
+            },
+          },
+        },
+      ],
+    });
+
+  it.each(['CrashLoopBackOff', 'CreateContainerConfigError'])(
+    'should report %s from a matching pod when the model is not serving',
+    (reason) => {
+      const isvc = mockInferenceServiceK8sResource({
+        activeModelState: 'Pending',
+        targetModelState: 'Loading',
+      });
+      const pod = mockPodK8sResource({
+        labels: { 'serving.kserve.io/inferenceservice': isvc.metadata.name },
+        containerStatuses: [
+          {
+            name: 'kserve-container',
+            ready: false,
+            state: { waiting: { reason, message: 'Runtime container could not start' } },
+          },
+        ],
+      });
+
+      const status = getKServeDeploymentStatus(isvc, [pod]);
+
+      expect(status.state).toBe(ModelDeploymentState.FAILED_TO_LOAD);
+      expect(status.message).toBe(
+        `Container kserve-container is in ${reason}: Runtime container could not start`,
+      );
+    },
+  );
+
+  it.each([
+    [ModelDeploymentState.LOADED, 'Loaded'],
+    [ModelDeploymentState.LOADING, 'Redeploying'],
+    [ModelDeploymentState.PENDING, 'Redeploying'],
+  ])(
+    'should preserve %s and its message when an active model is Loaded',
+    (targetState, message) => {
+      const isvc = mockInferenceServiceK8sResource({ targetModelState: targetState });
+
+      const status = getKServeDeploymentStatus(isvc, [crashingPod()]);
+
+      expect(status.state).toBe(targetState);
+      expect(status.message).toBe(message);
+    },
+  );
+
+  it.each(['ContainerCreating', 'PodInitializing'])(
+    'should keep normal startup in Loading for %s',
+    (reason) => {
+      const isvc = mockInferenceServiceK8sResource({
+        activeModelState: 'Pending',
+        targetModelState: 'Loading',
+      });
+      const pod = mockPodK8sResource({
+        labels: { 'serving.kserve.io/inferenceservice': isvc.metadata.name },
+        containerStatuses: [
+          { name: 'kserve-container', ready: false, state: { waiting: { reason } } },
+        ],
+      });
+
+      const status = getKServeDeploymentStatus(isvc, [pod]);
+
+      expect(status.state).toBe(ModelDeploymentState.LOADING);
+      expect(status.message).toBe('Loading');
+    },
+  );
+
+  it('should retain scheduling failure priority over a container failure', () => {
+    const isvc = mockInferenceServiceK8sResource({});
+    const pod = crashingPod();
+    pod.status = {
+      ...pod.status,
+      phase: 'Pending',
+      conditions: [
+        {
+          type: 'PodScheduled',
+          status: 'False',
+          reason: 'Unschedulable',
+          message: 'Insufficient nvidia.com/gpu',
+        },
+      ],
+    };
+
+    const status = getKServeDeploymentStatus(isvc, [pod]);
+
+    expect(status.state).toBe(ModelDeploymentState.FAILED_TO_LOAD);
+    expect(status.message).toBe('Insufficient nvidia.com/gpu');
+  });
+
+  it('should show deletion even with a crashing pod and a controller reporting a loaded model', () => {
     const isvc = mockInferenceServiceK8sResource({ deleted: true });
-    const status = getKServeDeploymentStatus(isvc, []);
+    const status = getKServeDeploymentStatus(isvc, [crashingPod()]);
 
     expect(status.state).toBe(ModelDeploymentState.DELETING);
     expect(status.message).toContain('finish deleting');
+  });
+
+  it('should retain stopping priority over Kueue admission while a crashing pod remains', () => {
+    const isvc = mockInferenceServiceK8sResource({
+      additionalAnnotations: { 'serving.kserve.io/stop': 'true' },
+    });
+    const status = getKServeDeploymentStatus(isvc, [crashingPod()], {
+      status: KueueWorkloadStatus.Queued,
+      queueName: 'test-queue',
+    });
+
+    expect(status.stoppedStates).toEqual({
+      isRunning: false,
+      isStopped: false,
+      isStarting: false,
+      isStopping: true,
+    });
+  });
+
+  it('should retain Kueue admission gating when a container fails before serving', () => {
+    const isvc = mockInferenceServiceK8sResource({
+      activeModelState: 'Pending',
+      targetModelState: 'Loading',
+    });
+    const status = getKServeDeploymentStatus(isvc, [crashingPod()], {
+      status: KueueWorkloadStatus.Queued,
+      queueName: 'test-queue',
+    });
+
+    expect(status.state).toBe(ModelDeploymentState.FAILED_TO_LOAD);
+    expect(status.stoppedStates?.isStarting).toBe(true);
+    expect(status.stoppedStates?.isRunning).toBe(false);
+    expect(status.conditions?.find((condition) => condition.type === 'CreatePod')).toEqual(
+      expect.objectContaining({ status: 'Unknown', inProgress: true }),
+    );
   });
 });
 
