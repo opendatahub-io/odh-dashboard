@@ -53,6 +53,8 @@ const ViewSubscriptionPage: React.FC = () => {
       title={
         loaded ? displaySubscriptionName : <Skeleton width="250px" screenreaderText="Loading" />
       }
+      subtitle="Subscription"
+      isHeaderSticky
       breadcrumb={breadcrumb}
       empty={loaded && !subscription}
       loaded={loaded}
