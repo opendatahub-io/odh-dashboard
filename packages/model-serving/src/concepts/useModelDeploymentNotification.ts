@@ -2,12 +2,21 @@ import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   useNotification,
+  ProjectsContext,
   NotificationResponseStatus,
   NotificationWatcherContext,
 } from '@odh-dashboard/ui-core';
+import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
+import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
+import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
-import { useResolvedDeploymentExtension } from '../concepts/extensionUtils';
+import {
+  ALERT_STATUSES,
+  notifyKueueDeploymentStatus,
+  resetKueueDeploymentAlerts,
+} from '../hooks/useKueueDeploymentAlerts';
+import { deploymentsLegacyPath } from '../components/global/deploymentsPaths';
 import {
   Deployment,
   isModelServingPlatformFetchDeploymentStatus,
@@ -15,18 +24,25 @@ import {
 } from '../../extension-points';
 
 type ModelDeploymentNotification = {
-  watchDeployment: () => void;
+  watchDeployment: (savedDeployment?: Deployment) => void;
+  loaded: boolean;
 };
 
 export const useModelDeploymentNotification = (
-  deployment: Deployment,
+  deployment?: Deployment,
+  namespace = deployment?.model.metadata.namespace,
 ): ModelDeploymentNotification => {
-  const { namespace } = deployment.model.metadata;
+  const { projects } = React.useContext(ProjectsContext);
+  const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(
+    projects.find((project) => project.metadata.name === namespace),
+  );
+  // Registered poll callbacks must read the latest configuration after project loading.
+  const kueueAlertsEnabled = React.useRef(false);
+  kueueAlertsEnabled.current = isKueueFeatureEnabled && isProjectKueueEnabled;
 
-  const [fetchDeploymentExtension, fetchDeploymentExtensionLoaded] =
-    useResolvedDeploymentExtension<ModelServingPlatformFetchDeploymentStatus>(
+  const [fetchDeploymentExtensions, fetchDeploymentExtensionLoaded] =
+    useResolvedExtensions<ModelServingPlatformFetchDeploymentStatus>(
       isModelServingPlatformFetchDeploymentStatus,
-      deployment,
     );
 
   const navigate = useNavigate();
@@ -35,7 +51,13 @@ export const useModelDeploymentNotification = (
   // Holds initial deployment state when the notification is registered, and updates when the deployment state changes
   const lastSeenState = React.useRef<ModelDeploymentState | null>(null);
 
-  const watchDeployment = React.useCallback(() => {
+  const registerDeployment = (savedDeployment?: Deployment): void => {
+    const target = savedDeployment ?? deployment;
+    if (!target) return;
+    const fetchDeploymentExtension = fetchDeploymentExtensions.find(
+      (extension) => extension.properties.platform === target.modelServingPlatformId,
+    );
+    let previousKueueStatus: KueueWorkloadStatus | undefined;
     registerNotification({
       callbackDelay: FAST_POLL_INTERVAL,
       callback: async () => {
@@ -49,14 +71,38 @@ export const useModelDeploymentNotification = (
           }
 
           const fetchedDeployment = await fetchDeploymentExtension.properties.fetch(
-            deployment.model.metadata.name,
-            deployment.model.metadata.namespace,
+            target.model.metadata.name,
+            target.model.metadata.namespace,
           );
-          const deploymentStatus = fetchedDeployment?.status;
-
-          const currentStatus = deploymentStatus;
+          if (fetchedDeployment?.model.metadata.uid !== target.model.metadata.uid) {
+            return { status: NotificationResponseStatus.STOP };
+          }
+          const currentStatus = fetchedDeployment?.status;
           if (!currentStatus) {
             return { status: NotificationResponseStatus.STOP };
+          }
+
+          // Kueue can reject or preempt the workload while the deployment itself remains Pending.
+          const { kueueStatus } = currentStatus;
+          if (
+            kueueAlertsEnabled.current &&
+            kueueStatus &&
+            previousKueueStatus &&
+            ALERT_STATUSES.has(previousKueueStatus) &&
+            !ALERT_STATUSES.has(kueueStatus.status)
+          ) {
+            resetKueueDeploymentAlerts(target.model);
+          }
+          previousKueueStatus = kueueStatus?.status;
+          if (kueueAlertsEnabled.current && kueueStatus && ALERT_STATUSES.has(kueueStatus.status)) {
+            notifyKueueDeploymentStatus(target.model, kueueStatus, notification, navigate);
+            lastSeenState.current = currentStatus.state;
+            return {
+              status:
+                kueueStatus.status === KueueWorkloadStatus.Failed
+                  ? NotificationResponseStatus.STOP
+                  : NotificationResponseStatus.REPOLL,
+            };
           }
 
           const deploymentState = currentStatus.state;
@@ -93,7 +139,7 @@ export const useModelDeploymentNotification = (
               [
                 {
                   title: 'View deployment',
-                  onClick: () => navigate(`/ai-hub/models/deployments/${namespace}`),
+                  onClick: () => navigate(deploymentsLegacyPath(target.model.metadata.namespace)),
                 },
               ],
             );
@@ -141,16 +187,16 @@ export const useModelDeploymentNotification = (
         }
       },
     });
-  }, [
+  };
+
+  const watchDeployment = React.useCallback(registerDeployment, [
     registerNotification,
+    deployment,
     navigate,
-    namespace,
-    deployment.model.metadata.name,
-    deployment.model.metadata.namespace,
     notification,
-    fetchDeploymentExtension,
+    fetchDeploymentExtensions,
     fetchDeploymentExtensionLoaded,
   ]);
 
-  return { watchDeployment };
+  return { watchDeployment, loaded: fetchDeploymentExtensionLoaded };
 };

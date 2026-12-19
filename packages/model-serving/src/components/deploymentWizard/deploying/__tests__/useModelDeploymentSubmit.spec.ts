@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import type { SecretKind } from '@odh-dashboard/k8s-core';
+import { useModelDeploymentNotification } from '../../../../concepts/useModelDeploymentNotification';
 import { mockDeploymentWizardState } from '../../../../__tests__/mockUtils';
 import { useDeployMethod } from '../useDeployMethod';
 import { useWizardFieldApply } from '../../useWizardFieldApply';
@@ -12,6 +13,7 @@ import {
 } from '../../../../concepts/connectionUtils';
 
 jest.mock('@odh-dashboard/plugin-core');
+jest.mock('../../../../concepts/useModelDeploymentNotification');
 jest.mock('../useDeployMethod');
 jest.mock('../../useWizardFieldApply');
 jest.mock('../useWizardFieldPreDeploy');
@@ -20,6 +22,9 @@ jest.mock('../../../../concepts/connectionUtils');
 jest.mock('../../../../shared/tracking/useModelDeployedTracking', () => ({
   useModelDeployedTracking: () => ({ fireModelDeployedTracking: jest.fn() }),
 }));
+
+const watchDeployment = jest.fn();
+const exitWizard = jest.fn();
 
 type DeployExtension = NonNullable<ReturnType<typeof useDeployMethod>['deployMethod']>;
 type DeployFn = DeployExtension['properties']['deploy'];
@@ -39,6 +44,10 @@ const mockDeploy = jest.fn(
 );
 
 const configureReadiness = (pending?: string) => {
+  jest.mocked(useModelDeploymentNotification).mockReturnValue({
+    watchDeployment,
+    loaded: pending !== 'notification',
+  });
   jest.mocked(useDeployMethod).mockReturnValue({
     deployMethodLoaded: pending !== 'method',
     deployMethodErrors: [],
@@ -93,7 +102,7 @@ const renderSubmit = (
       resources,
       { isAllValid: true } as Parameters<typeof useModelDeploymentSubmit>[3],
       {},
-      jest.fn(),
+      exitWizard,
       'yaml-edit',
     ),
   );
@@ -102,6 +111,29 @@ describe('useModelDeploymentSubmit', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     configureReadiness();
+  });
+
+  it('should watch the saved deployment before leaving the wizard', async () => {
+    const deployed = { modelServingPlatformId: 'llmd-serving', ...createModelResource() };
+    mockDeploy.mockResolvedValue(deployed);
+    const { result } = renderSubmit();
+    await act(async () => result.current.onSave());
+    expect(result.current.submitError).toBeNull();
+    expect(watchDeployment).toHaveBeenCalledTimes(1);
+    expect(watchDeployment).toHaveBeenCalledWith(deployed);
+    expect(exitWizard).toHaveBeenCalledTimes(1);
+    expect(watchDeployment.mock.invocationCallOrder[0]).toBeLessThan(
+      exitWizard.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('should not register a watcher when deployment fails', async () => {
+    mockDeploy.mockRejectedValueOnce(new Error('Deploy failed'));
+    const { result } = renderSubmit();
+    await act(async () => result.current.onSave());
+    expect(result.current.submitError?.message).toBe('Deploy failed');
+    expect(watchDeployment).not.toHaveBeenCalled();
+    expect(exitWizard).not.toHaveBeenCalled();
   });
 
   it('should be ready when the method and all extensions are resolved', () => {
@@ -197,7 +229,7 @@ describe('useModelDeploymentSubmit', () => {
     });
   });
 
-  it.each(['method', 'apply', 'preDeploy', 'postDeploy'])(
+  it.each(['method', 'apply', 'preDeploy', 'postDeploy', 'notification'])(
     'should become ready only after %s finishes loading',
     (pending) => {
       configureReadiness(pending);

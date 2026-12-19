@@ -22,6 +22,7 @@ import { type Deployment } from '../../../extension-points';
  *                     and wait for it to load before allowing navigation.
  * @param initialData - Optional initial data to prefill data in the wizard.
  * @param returnRouteValue - Optional return route value to use instead of the current location pathname.
+ * @param options - Navigation options; replace replaces the current browser-history entry.
  * @returns A memoized navigation function that takes a project name and navigates
  *          to the deployment wizard with the appropriate state data.
  *
@@ -61,6 +62,7 @@ export const useNavigateToDeploymentWizard = (
   returnRouteValue?: string,
   cancelReturnRouteValue?: string,
   navSource?: DeployWizardNavSource,
+  options?: { replace?: boolean },
 ): ((projectName?: string, initialDataOnNavigate?: InitialWizardFormData | null) => void) => {
   const navigate: NavigateFunction = useNavigate();
   const trackEvent = useTrackEvent();
@@ -119,6 +121,7 @@ export const useNavigateToDeploymentWizard = (
       );
 
       navigate(getDeploymentWizardRoute(), {
+        replace: options?.replace ?? false,
         state: {
           initialData: mergedInitialData,
           existingDeployment: deployment,
@@ -136,6 +139,7 @@ export const useNavigateToDeploymentWizard = (
     },
     [
       navigate,
+      options?.replace,
       formData,
       initialData,
       deployment,

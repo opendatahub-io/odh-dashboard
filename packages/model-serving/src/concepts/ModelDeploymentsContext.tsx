@@ -1,6 +1,8 @@
 import React from 'react';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
+import ModelDeploymentNotificationAction from '../components/deployments/ModelDeploymentNotificationAction';
+import { useKueueDeploymentAlerts } from '../hooks/useKueueDeploymentAlerts';
 import {
   Deployment,
   isModelServingPlatformWatchDeployments,
@@ -47,6 +49,7 @@ const PlatformDeploymentWatcher: React.FC<PlatformDeploymentWatcherProps> = ({
 
   // Scope the call to the single project
   const [deployments, loaded, errors] = useWatchDeployments(project, labelSelectors, filterFn);
+  useKueueDeploymentAlerts(deployments, loaded && !errors?.length, [project]);
 
   React.useEffect(() => {
     onStateChange(platformId, { deployments, loaded, errors });
@@ -119,16 +122,12 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
 
     const allLoaded =
       deploymentWatchersLoaded &&
-      (projects.length === 0 ||
-        availablePlatforms.every((platformId) => {
-          const platformKeys = Object.keys(platformDeployments).filter((key) =>
-            key.startsWith(`${platformId}-project-`),
-          );
-          return (
-            platformKeys.length > 0 &&
-            platformKeys.every((key) => platformDeployments[key].loaded === true)
-          );
-        }));
+      availablePlatforms.every((platformId) =>
+        projects.every((project) => {
+          const key = `${platformId}-project-${project.metadata.name}`;
+          return Object.hasOwn(platformDeployments, key) && platformDeployments[key].loaded;
+        }),
+      );
 
     return {
       deployments: allLoaded ? allDeployments : undefined,
@@ -139,6 +138,15 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
     };
   }, [projects, platformDeployments, deploymentWatchersLoaded, availablePlatforms]);
 
+  const notificationDeployments = React.useMemo(
+    () =>
+      contextValue.deployments ??
+      Object.values(platformDeployments).flatMap((state) =>
+        state.loaded ? state.deployments ?? [] : [],
+      ),
+    [contextValue.deployments, platformDeployments],
+  );
+
   return (
     <ModelDeploymentsContext.Provider value={contextValue}>
       {deploymentWatchers.map((watcher) => {
@@ -148,10 +156,10 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
           return null;
         }
 
-        return projects.map((project, index) => (
+        return projects.map((project) => (
           <PlatformDeploymentWatcher
             key={`${platformId}-${project.metadata.name}`}
-            platformId={`${platformId}-project-${index}`}
+            platformId={`${platformId}-project-${project.metadata.name}`}
             watcher={watcher}
             project={project}
             labelSelectors={labelSelectors}
@@ -161,6 +169,11 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
           />
         ));
       })}
+      <ModelDeploymentNotificationAction
+        deployments={notificationDeployments}
+        loaded={contextValue.loaded}
+        hasErrors={Boolean(contextValue.errors?.length)}
+      />
       {children}
     </ModelDeploymentsContext.Provider>
   );

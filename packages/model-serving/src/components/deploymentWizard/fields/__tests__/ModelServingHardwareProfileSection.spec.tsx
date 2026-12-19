@@ -1,0 +1,100 @@
+import React from 'react';
+import { act, render, waitFor } from '@testing-library/react';
+import { SchedulingType, type LocalQueueKind } from '@odh-dashboard/k8s-core';
+import { listLocalQueues } from '@odh-dashboard/k8s-core/api/localQueues';
+import {
+  useKueueConfiguration,
+  KueueFilteringState,
+} from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
+import {
+  HardwareProfileFormSection,
+  type UseHardwareProfileConfigResult,
+} from '@odh-dashboard/hardware-profiles/shared';
+import { mockHardwareProfile } from '@odh-dashboard/hardware-profiles/__mocks__/mockHardwareProfile';
+import { ModelServingHardwareProfileSection } from '../ModelServingHardwareProfileSection';
+
+jest.mock('@odh-dashboard/hardware-profiles/shared', () => ({
+  HardwareProfileFormSection: jest.fn(() => null),
+  MODEL_SERVING_VISIBILITY: ['model-serving'],
+}));
+jest.mock('@odh-dashboard/hardware-profiles/shared/kueueUtils', () => ({
+  ...jest.requireActual('@odh-dashboard/hardware-profiles/shared/kueueUtils'),
+  useKueueConfiguration: jest.fn(),
+}));
+jest.mock('@odh-dashboard/k8s-core/api/localQueues', () => ({ listLocalQueues: jest.fn() }));
+
+const enabled = {
+  isKueueFeatureEnabled: true,
+  isProjectKueueEnabled: true,
+  isKueueDisabled: false,
+  kueueFilteringState: KueueFilteringState.ONLY_KUEUE_PROFILES,
+};
+const section = (queue: string) => {
+  const config: UseHardwareProfileConfigResult = {
+    formData: {
+      selectedProfile: mockHardwareProfile({
+        schedulingType: SchedulingType.QUEUE,
+        localQueueName: queue,
+      }),
+      useExistingSettings: false,
+    },
+    existingBinding: {},
+    excludeDRAProfiles: false,
+    isFormDataValid: true,
+    setFormData: jest.fn(),
+    resetFormData: jest.fn(),
+    profilesLoaded: true,
+  };
+  return <ModelServingHardwareProfileSection project="project" hardwareProfileConfig={config} />;
+};
+
+const expectQueueMissing = (isLocalQueueMissing: boolean) =>
+  expect(HardwareProfileFormSection).toHaveBeenLastCalledWith(
+    expect.objectContaining({ isLocalQueueMissing }),
+    expect.anything(),
+  );
+
+describe('ModelServingHardwareProfileSection', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(useKueueConfiguration).mockReturnValue(enabled);
+  });
+
+  it('should pass isLocalQueueMissing to HardwareProfileFormSection', async () => {
+    const queue: LocalQueueKind = {
+      apiVersion: 'kueue.x-k8s.io/v1beta2',
+      kind: 'LocalQueue',
+      metadata: { name: 'existing', namespace: 'project' },
+      spec: { clusterQueue: 'cluster-queue' },
+    };
+    jest.mocked(listLocalQueues).mockResolvedValue([queue]);
+    const { rerender } = render(section('missing'));
+    await waitFor(() => expectQueueMissing(true));
+    await act(async () => rerender(section('existing')));
+    expectQueueMissing(false);
+  });
+
+  it('should clear the missing-queue warning while a new lookup loads or fails', async () => {
+    jest.mocked(listLocalQueues).mockResolvedValueOnce([]);
+    const { rerender } = render(section('missing'));
+    await waitFor(() => expectQueueMissing(true));
+    let rejectLookup!: (error: Error) => void;
+    jest.mocked(listLocalQueues).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectLookup = reject;
+      }),
+    );
+    rerender(section('another-queue'));
+    expectQueueMissing(false);
+    await act(async () => rejectLookup(new Error('Queue lookup failed')));
+    expectQueueMissing(false);
+  });
+
+  it('should skip validation when Kueue is disabled', () => {
+    jest
+      .mocked(useKueueConfiguration)
+      .mockReturnValue({ ...enabled, isProjectKueueEnabled: false });
+    render(section('missing'));
+    expect(listLocalQueues).not.toHaveBeenCalled();
+  });
+});

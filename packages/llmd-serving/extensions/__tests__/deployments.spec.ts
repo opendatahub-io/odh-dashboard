@@ -20,6 +20,14 @@ describe('LLM-d deployment extension entry point', () => {
         'model-serving.deployments-table/start-stop-action',
       ]),
     );
+    expect(
+      deployments.find(
+        (extension) => extension.type === 'model-serving.platform/fetch-deployment-status',
+      ),
+    ).toMatchObject({
+      properties: { platform: 'llmd-serving', fetch: expect.any(Function) },
+      flags: { required: ['llmd-serving'] },
+    });
     const gateway = deployments.filter(
       (extension) =>
         'fieldId' in extension.properties &&

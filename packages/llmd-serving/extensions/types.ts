@@ -2,6 +2,7 @@ import type {
   DeployedModelServingDetails,
   ModelServingEventsDiscovery,
   ModelServingPlatformWatchDeploymentsExtension,
+  ModelServingPlatformFetchDeploymentStatus,
   ModelServingDeleteModal,
   ModelServingStartStopAction,
 } from '@odh-dashboard/model-serving/extension-points';
@@ -80,6 +81,7 @@ export type LLMDServingExtension =
   | AreaExtension
   | ModelServingEventsDiscovery
   | ModelServingPlatformWatchDeploymentsExtension<LLMdDeployment>
+  | ModelServingPlatformFetchDeploymentStatus<LLMdDeployment>
   | DeployedModelServingDetails<LLMdDeployment, FetchStateObject<LLMInferenceServiceConfigKind[]>>
   | ModelServingDeploymentFormDataExtension<LLMdDeployment>
   | ModelServingAvailabilityEditor<LLMdDeployment>
