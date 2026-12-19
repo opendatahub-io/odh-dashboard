@@ -10,7 +10,7 @@ import {
   StackItem,
 } from '@patternfly/react-core';
 
-type DashboardModalFooterProps = {
+export type DashboardModalFooterProps = {
   submitLabel: string;
   submitButtonVariant?: ButtonProps['variant'];
   onSubmit: () => void;
