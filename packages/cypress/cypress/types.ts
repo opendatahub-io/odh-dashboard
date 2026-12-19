@@ -373,6 +373,14 @@ export type TestConfig = {
   HF_API_KEY?: string;
   MAAS_GENERATION_MODEL_ID?: string;
   MAAS_EMBEDDING_MODEL_ID?: string;
+  AUTORAG_MILVUS_URI?: string;
+  AUTORAG_MILVUS_TOKEN?: string;
+  AUTORAG_MILVUS_CA_CERT?: string;
+  AUTORAG_NEO4J_URI?: string;
+  AUTORAG_NEO4J_USERNAME?: string;
+  AUTORAG_NEO4J_PASSWORD?: string;
+  AUTORAG_NEO4J_DATABASE?: string;
+  AUTORAG_NEO4J_CA_CERT?: string;
   SHARED_E2E_MODEL_FIXTURE?: string;
   SHARED_E2E_MODEL?: SharedE2EModel;
   // BYOIDC cluster authentication settings
@@ -1350,8 +1358,11 @@ export type AutoragTestData = {
   runDescription: string;
   documentFile: string;
   evaluationFile: string;
+  evaluationQuestion: string;
+  evaluationAnswer: string;
   awsBucket: 'BUCKET_2' | 'BUCKET_3';
   maxRagPatterns: number;
+  preset?: string;
   optimizationMetric?: string;
 };
 

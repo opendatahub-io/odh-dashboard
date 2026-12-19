@@ -1,11 +1,8 @@
-import { applyOpenShiftYaml } from './baseCommands';
 import { getFeastS3Config, getS3CaBundle } from './feastS3';
+import { runAutoragCleanupOcCommand } from './autoragCleanup';
 import { maskSensitiveInfo } from '../maskSensitiveInfo';
 import type { AWSS3Buckets } from '../../types';
 import { AWS_BUCKETS } from '../s3Buckets';
-
-/** Shell-escape a value by wrapping in single quotes (handles embedded quotes). */
-const shQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
 
 const S3_CA_MOUNT_DIR = '/tmp/s3-ca';
 const S3_CA_FILE = 'ca.pem';
@@ -84,11 +81,58 @@ export const runAwsCliInCluster = ({
     stringData: secretStringData,
   });
 
-  const deleteCredentials = () =>
-    cy.exec(`oc delete secret ${shQuote(secretName)} -n ${shQuote(namespace)} --ignore-not-found`, {
-      failOnNonZeroExit: false,
-      log: false,
-    });
+  const applySecretManifest = (): Cypress.Chainable<Cypress.Exec | undefined> =>
+    cy.task('createSecureTempFile', secretManifest, { log: false }).then((tempFileName) => {
+      if (typeof tempFileName !== 'string') {
+        return cy.wrap(undefined);
+      }
+      return runAutoragCleanupOcCommand(['apply', '-f', tempFileName], 60_000).then((result) =>
+        cy.task('deleteSecureTempFile', tempFileName, { log: false }).then(() => result),
+      );
+    }) as unknown as Cypress.Chainable<Cypress.Exec | undefined>;
+
+  const deleteCredentials = (): Cypress.Chainable<Cypress.Exec> =>
+    runAutoragCleanupOcCommand(
+      ['delete', 'secret', secretName, '-n', namespace, '--ignore-not-found'],
+      30_000,
+    );
+
+  const finishCommand = (
+    commandResult: Cypress.Exec,
+    commandLabel: string,
+  ): Cypress.Chainable<Cypress.Exec> =>
+    deleteCredentials().then((credentialDeleteResult) => {
+      const failures: string[] = [];
+      if (commandResult.exitCode !== 0) {
+        failures.push(`${commandLabel}: ${maskSensitiveInfo(commandResult.stderr)}`);
+      }
+      if (credentialDeleteResult.exitCode !== 0) {
+        failures.push(
+          `Failed to delete credentials Secret ${secretName}: ${maskSensitiveInfo(
+            credentialDeleteResult.stderr,
+          )}`,
+        );
+      }
+
+      if (failures.length === 0) {
+        return cy.wrap(commandResult, { log: false });
+      }
+
+      const result: Cypress.Exec = {
+        exitCode:
+          commandResult.exitCode !== 0
+            ? commandResult.exitCode
+            : credentialDeleteResult.exitCode || 1,
+        stdout: commandResult.stdout,
+        stderr: failures.join('\n'),
+      };
+      const message = failures.join(' ');
+      if (failOnNonZeroExit) {
+        throw new Error(message);
+      }
+      cy.log(`WARNING: ${message}`);
+      return cy.wrap(result, { log: false });
+    }) as unknown as Cypress.Chainable<Cypress.Exec>;
 
   const container: Record<string, unknown> = {
     name: podName,
@@ -129,35 +173,37 @@ export const runAwsCliInCluster = ({
     },
   });
 
-  return applyOpenShiftYaml(secretManifest).then(() => {
-    // failOnNonZeroExit must be false so Cypress still runs Secret cleanup after a
-    // non-zero oc run. Re-throw after deletion when the caller asked to fail.
-    return cy
-      .exec(
-        `oc run ${shQuote(podName)} -n ${shQuote(namespace)} ` +
-          `--image=${shQuote(awsCliImage)} ` +
-          `--restart=Never --rm --attach --tty=false ` +
-          `--overrides=${shQuote(podOverrides)}`,
-        { failOnNonZeroExit: false, log: false, timeout },
-      )
-      .then((result) =>
-        deleteCredentials().then(() => {
-          if (result.exitCode === 0) {
-            return cy.wrap(result, { log: false });
-          }
-          const maskedStderr = maskSensitiveInfo(result.stderr);
-          if (failOnNonZeroExit) {
-            throw new Error(
-              `AWS CLI pod ${podName} exited with code ${result.exitCode}: ${maskedStderr}`,
-            );
-          }
-          cy.log(
-            `WARNING: AWS CLI pod ${podName} exited with code ${result.exitCode}; ` +
-              `S3 objects may have been left behind: ${maskedStderr}`,
-          );
-          return cy.wrap(result, { log: false });
-        }),
-      );
+  return applySecretManifest().then((applyResult) => {
+    // Keep credential cleanup in the chain even when apply fails: a partially-created Secret
+    // must not survive, and the caller must retain a failed result for a later cleanup attempt.
+    if (!applyResult || applyResult.exitCode !== 0) {
+      const result: Cypress.Exec = applyResult ?? {
+        exitCode: 1,
+        stdout: '',
+        stderr: 'Unable to create the temporary credentials Secret manifest.',
+      };
+      return finishCommand(result, `AWS CLI credentials Secret ${secretName} could not be applied`);
+    }
+
+    // The Node task converts child-process failures and timeouts into results so credential
+    // cleanup and the remaining AutoRAG teardown stay on the Cypress command queue.
+    return runAutoragCleanupOcCommand(
+      [
+        'run',
+        podName,
+        '-n',
+        namespace,
+        `--image=${awsCliImage}`,
+        '--restart=Never',
+        '--rm',
+        '--attach',
+        '--tty=false',
+        `--overrides=${podOverrides}`,
+      ],
+      timeout,
+    ).then((result) =>
+      finishCommand(result, `AWS CLI pod ${podName} exited with code ${result.exitCode}`),
+    );
   });
 };
 

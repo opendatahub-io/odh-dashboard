@@ -21,7 +21,7 @@ export const deleteAutoXS3TestFiles = (
   namespace: string,
   bucketKey: 'BUCKET_2' | 'BUCKET_3',
   prefix: string,
-): void => {
+): Cypress.Chainable<Cypress.Exec> => {
   if (!/^[a-zA-Z0-9\-_*]+$/.test(prefix)) {
     throw new Error(
       `Invalid S3 prefix pattern: ${prefix}. Only alphanumeric, hyphens, asterisks, and underscores allowed.`,
@@ -31,7 +31,7 @@ export const deleteAutoXS3TestFiles = (
   const bucketConfig = getAwsPipelines()[bucketKey];
   const podName = `s3-cleanup-${Date.now()}`;
 
-  runAwsCliInCluster({
+  return runAwsCliInCluster({
     namespace,
     podName,
     region: bucketConfig.REGION,

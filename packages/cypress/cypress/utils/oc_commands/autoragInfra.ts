@@ -1,4 +1,5 @@
 import { applyOpenShiftYaml, pollUntilSuccess } from './baseCommands';
+import { runAutoragCleanupOcCommand } from './autoragCleanup';
 import type { CommandLineResult } from '../../types';
 import { maskSensitiveInfo } from '../maskSensitiveInfo';
 
@@ -379,6 +380,49 @@ export const getVectorDatabaseConnection = (namespace: string): AutoragVectorDat
   };
 };
 
+/**
+ * Remove run-scoped PGVector collection tables while retaining the
+ * project-scoped PostgreSQL deployment. AutoRAG collection names are
+ * generated as `vs_<run-id>` and the database is created exclusively for
+ * this E2E environment.
+ */
+export const resetAutoragPgvectorCollections = (namespace: string): Cypress.Chainable<void> => {
+  const adminUser = 'postgres';
+  const resetCommand = `psql -v ON_ERROR_STOP=1 -U ${shellQuote(adminUser)} -d ${shellQuote(
+    PGVECTOR_DATABASE,
+  )} -c ${shellQuote(
+    `DO $$
+DECLARE
+  table_name text;
+BEGIN
+  FOR table_name IN
+    SELECT tablename
+    FROM pg_tables
+    WHERE schemaname = 'public' AND left(tablename, 3) = 'vs_'
+  LOOP
+    EXECUTE format('DROP TABLE IF EXISTS %I.%I CASCADE', 'public', table_name);
+  END LOOP;
+END
+$$;`,
+  )}`;
+
+  return runAutoragCleanupOcCommand(
+    ['exec', `deploy/${PGVECTOR_DEPLOYMENT}`, '-n', namespace, '--', 'sh', '-c', resetCommand],
+    120_000,
+  )
+    .then((result) => {
+      if (result.exitCode !== 0) {
+        cy.log(
+          `AutoRAG PGVector collection cleanup was incomplete in ${namespace}: ${commandOutput(
+            result,
+          )}`,
+        );
+      }
+      return cy.wrap(undefined as void);
+    })
+    .then(() => undefined as void);
+};
+
 export const verifyAutoragVectorDatabaseConnectionSecret = (
   secretName: string,
   projectName: string,
@@ -464,19 +508,21 @@ const deleteAutoragPgvectorNetworkCheck = (
     return cy.wrap<Cypress.Exec>({ exitCode: 0, stdout: '', stderr: '' });
   }
 
-  return cy.exec(
-    `oc delete jobs -l ${shellQuote(pgvectorNetworkCheckSelector(owner))} -n ${shellQuote(
+  return runAutoragCleanupOcCommand(
+    [
+      'delete',
+      'jobs',
+      '-l',
+      pgvectorNetworkCheckSelector(owner),
+      '-n',
       namespace,
-    )} --ignore-not-found --wait=true`,
-    { failOnNonZeroExit: false, log: false },
+      '--ignore-not-found',
+      '--wait=true',
+    ],
+    120_000,
   );
 };
 
-/**
- * Apply the PGVector fixture without exposing its generated Secret through command output.
- * The manifest includes the database password, so both the Cypress command log and shell output
- * are suppressed. Only the exit code is returned to the caller.
- */
 const applyAutoragPgvectorResources = (
   rendered: string,
   namespace: string,
@@ -489,13 +535,17 @@ const applyAutoragPgvectorResources = (
     const cleanupCommand = `rm -f -- ${shellQuote(tempFileName)}`;
     const ocCommand =
       `trap ${shellQuote(cleanupCommand)} 0 1 2 15; ` +
-      `oc apply -n ${shellQuote(namespace)} -f ${shellQuote(tempFileName)} >/dev/null 2>&1`;
+      `oc apply -n ${shellQuote(namespace)} -f ${shellQuote(tempFileName)}`;
     return cy
       .exec(ocCommand, { failOnNonZeroExit: false, log: false, timeout: 60000 })
       .then((result) =>
-        cy
-          .task('deleteSecureTempFile', tempFileName, { log: false })
-          .then((): CommandLineResult => ({ exitCode: result.exitCode, stdout: '', stderr: '' })),
+        cy.task('deleteSecureTempFile', tempFileName, { log: false }).then(
+          (): CommandLineResult => ({
+            exitCode: result.exitCode,
+            stdout: result.stdout,
+            stderr: result.stderr,
+          }),
+        ),
       );
   });
 
@@ -788,26 +838,20 @@ export const cleanupAutoragSecret = (
   secretName: string,
 ): Cypress.Chainable<Cypress.Exec> => {
   cy.log(`Cleaning up AutoRAG secret ${secretName}`);
-  return cy
-    .exec(
-      `oc delete secret ${shellQuote(secretName)} -n ${shellQuote(
-        namespace,
-      )} --ignore-not-found --wait=true`,
-      {
-        failOnNonZeroExit: false,
-      },
-    )
-    .then((result) => {
-      if (result.exitCode !== 0) {
-        Cypress.log({
-          name: 'AutoRAG secret cleanup',
-          message: `Cleanup was incomplete for ${secretName} in ${namespace}: ${commandOutput(
-            result,
-          )}`,
-        });
-      }
-      return result;
-    });
+  return runAutoragCleanupOcCommand(
+    ['delete', 'secret', secretName, '-n', namespace, '--ignore-not-found', '--wait=true'],
+    30_000,
+  ).then((result) => {
+    if (result.exitCode !== 0) {
+      Cypress.log({
+        name: 'AutoRAG secret cleanup',
+        message: `Cleanup was incomplete for ${secretName} in ${namespace}: ${commandOutput(
+          result,
+        )}`,
+      });
+    }
+    return result;
+  });
 };
 
 /**
@@ -821,10 +865,10 @@ export const resetAutoragConnections = (
   namespace: string,
   maasSecretName: string,
   vectorDbSecretName: string,
-): void => {
-  cleanupAutoragSecret(namespace, maasSecretName);
-  cleanupAutoragSecret(namespace, vectorDbSecretName);
-};
+): Cypress.Chainable<void> =>
+  cleanupAutoragSecret(namespace, maasSecretName)
+    .then(() => cleanupAutoragSecret(namespace, vectorDbSecretName))
+    .then(() => undefined) as unknown as Cypress.Chainable<void>;
 
 /**
  * Clean up only resources generated in the unique AutoRAG project.
@@ -834,43 +878,59 @@ export const cleanupAutoragInfrastructure = (
   maasSecretName: string,
   vectorDbSecretName: string,
   ownership: { maasSecretCreated: boolean; vectorDbSecretCreated: boolean },
-): void => {
-  cy.log(`Cleaning up temporary AutoRAG PGVector resources in ${namespace}`);
+): Cypress.Chainable<void> => {
+  cy.log(`Cleaning up AutoRAG test resources in ${namespace}`);
   const owner = pgvectorOwners.get(namespace);
-  cleanupAutoragPgvectorNetworkCheckBestEffort(namespace, owner).then((jobResult) => {
-    const resourceResult = owner
-      ? cy.exec(
-          `oc delete all,configmap,secret,networkpolicy -l ${shellQuote(
-            pgvectorResourceSelector(owner),
-          )} -n ${shellQuote(namespace)} --ignore-not-found --wait=true`,
-          { failOnNonZeroExit: false, log: false },
-        )
-      : cy.wrap<Cypress.Exec>({ exitCode: 0, stdout: '', stderr: '' });
+  return cleanupAutoragPgvectorNetworkCheckBestEffort(namespace, owner)
+    .then((jobResult) => {
+      const resourceResult = owner
+        ? runAutoragCleanupOcCommand(
+            [
+              'delete',
+              'all,configmap,secret,networkpolicy',
+              '-l',
+              pgvectorResourceSelector(owner),
+              '-n',
+              namespace,
+              '--ignore-not-found',
+              '--wait=true',
+            ],
+            120_000,
+          )
+        : cy.wrap<Cypress.Exec>({ exitCode: 0, stdout: '', stderr: '' });
 
-    resourceResult.then((result) => {
-      if (result.exitCode !== 0) {
-        cy.log(
-          `AutoRAG PGVector resource cleanup was incomplete in ${namespace}: ${commandOutput(
-            result,
-          )}`,
-        );
-      }
+      return resourceResult.then((result) => {
+        if (result.exitCode !== 0) {
+          cy.log(
+            `AutoRAG PGVector resource cleanup was incomplete in ${namespace}: ${commandOutput(
+              result,
+            )}`,
+          );
+        }
 
-      if (owner && jobResult.exitCode === 0 && result.exitCode === 0) {
-        pgvectorOwners.delete(namespace);
-        pgvectorPasswords.delete(namespace);
-      } else if (owner) {
-        cy.log(
-          `Retaining AutoRAG PGVector ownership state for possible cleanup retry in ${namespace}.`,
-        );
-      }
+        if (owner && jobResult.exitCode === 0 && result.exitCode === 0) {
+          pgvectorOwners.delete(namespace);
+          pgvectorPasswords.delete(namespace);
+        } else if (owner) {
+          cy.log(
+            `Retaining AutoRAG PGVector ownership state for possible cleanup retry in ${namespace}.`,
+          );
+        }
 
-      if (ownership.maasSecretCreated) {
-        cleanupAutoragSecret(namespace, maasSecretName);
-      }
-      if (ownership.vectorDbSecretCreated) {
-        cleanupAutoragSecret(namespace, vectorDbSecretName);
-      }
-    });
-  });
+        const ownedSecrets = [
+          ownership.maasSecretCreated ? maasSecretName : undefined,
+          ownership.vectorDbSecretCreated ? vectorDbSecretName : undefined,
+        ].filter((secretName): secretName is string => Boolean(secretName));
+        return ownedSecrets
+          .reduce<Cypress.Chainable<void>>(
+            (chain, secretName) =>
+              chain.then(() =>
+                cleanupAutoragSecret(namespace, secretName).then(() => undefined),
+              ) as unknown as Cypress.Chainable<void>,
+            cy.wrap(undefined as void),
+          )
+          .then(() => undefined);
+      });
+    })
+    .then(() => undefined) as unknown as Cypress.Chainable<void>;
 };
