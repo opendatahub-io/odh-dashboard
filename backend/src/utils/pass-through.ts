@@ -84,12 +84,26 @@ export const passThroughText = (
   request: OauthFastifyRequest,
   data: PassThroughData,
 ): Promise<string> => {
-  return (
-    proxyCall(fastify, request, data)
-      // TODO: is there bad text states that we want to error out on?
-      .then(([rawData]) => rawData) // noop intentionally until above inquiry is figured out
-      .catch(passThroughCatch(fastify))
-  );
+  return proxyCall(fastify, request, data)
+    .then(([rawData, { code }]) => {
+      if (code === undefined || code < 400) {
+        return rawData;
+      }
+
+      let response: unknown;
+      try {
+        response = JSON.parse(rawData);
+      } catch {
+        // The upstream error body may be empty or non-JSON.
+      }
+      throw {
+        code,
+        response: isK8sStatus(response)
+          ? response
+          : toK8sFailureStatus(code, 'Kubernetes request failed'),
+      };
+    })
+    .catch(passThroughCatch(fastify));
 };
 
 export const passThroughResource = <

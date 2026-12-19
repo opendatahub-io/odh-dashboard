@@ -370,7 +370,30 @@ describe('useWatchFeatureStoreDeployment', () => {
     expect(getPodContainerLogTextMock).toHaveBeenCalledTimes(15);
   });
 
-  it('should propagate hard log errors from init containers', async () => {
+  it('should retain init logs when another Pod disappears before logs are fetched', async () => {
+    getFeatureStoreMock.mockResolvedValue(makeFS('Installing'));
+    getPodsForFeatureStoreMock.mockResolvedValue([
+      makePod('live-pod', ['main'], ['init-1']),
+      makePod('deleted-pod', ['main']),
+    ]);
+    getPodContainerLogTextMock.mockImplementation(async (_ns, pod, container) => {
+      if (pod === 'deleted-pod') {
+        throw new Error('Pod not found');
+      }
+      return container === 'init-1' ? 'init log' : 'main log';
+    });
+
+    const { result } = renderHook(() => useWatchFeatureStoreDeployment('ns', 'test'));
+
+    await waitFor(() => expect(result.current.podLogs.error?.message).toContain('Pod not found'));
+    expect(result.current.podLogs.error?.message).toContain('deleted-pod/main');
+    expect(result.current.podLogs.data).toEqual({
+      'live-pod/init:init-1': 'init log',
+      'live-pod/main': 'main log',
+    });
+  });
+
+  it('should retain regular logs when the init log request fails', async () => {
     const pod = makePod('pod-1', ['main'], ['init-1']);
     getFeatureStoreMock.mockResolvedValue(makeFS('Installing'));
     getPodsForFeatureStoreMock.mockResolvedValue([pod]);
@@ -387,6 +410,7 @@ describe('useWatchFeatureStoreDeployment', () => {
       expect(result.current.podLogs.error).toBeDefined();
     });
 
-    expect(result.current.podLogs.error?.message).toBe('forbidden: init RBAC denied');
+    expect(result.current.podLogs.error?.message).toContain('forbidden: init RBAC denied');
+    expect(result.current.podLogs.data).toEqual({ 'pod-1/main': 'main log' });
   });
 });
