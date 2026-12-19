@@ -283,6 +283,24 @@ Where it diverges, and why:
   reinstall the field may no longer include the CA, so ensure mode runs after every
   install and add the CA only when absent; until then the cluster operates
   without it.
+- **Authorino.** With a private ingress CA, the Gateway's Authorino fetches the
+  Keycloak issuer's OIDC configuration itself and trusts only CA files in its
+  container. Before any change, the run requires an Authorino resource
+  (`kuadrant-system/authorino` with Red Hat Connectivity Link) whose
+  `spec.volumes` mounts ConfigMap `odh-trusted-ca-bundle` in a directory Go
+  reads CA certificates from: one listed in the Authorino Deployment's
+  `SSL_CERT_DIR`, or `/etc/ssl/certs` or `/etc/pki/tls/certs` when it is unset.
+  Otherwise it fails and changes nothing, because the Gateway would answer
+  HTTP 401. ods-ci sets this up during the RHOAI install when
+  `INSTALL_KEYCLOAK_OPERATOR` is true (RHAI-155099); on another cluster with a
+  private ingress CA, set it up the same way first. With a publicly signed
+  ingress certificate the run does not look at Authorino.
+- **Authorino restart.** When the run adds the CA to the DSCInitialization, it
+  waits until `odh-trusted-ca-bundle` in Authorino's namespace holds the CA and
+  then restarts the Authorino Deployment, because Go loads trusted roots once
+  per process (odh-gitops `charts/rhai-on-openshift-chart/README.md`).
+  Authorino serves every AuthPolicy on the cluster, so the restart briefly
+  affects all of them. A run that adds no CA does not restart it.
 - **Waits.** The CA wait and the check below each cap at 600 seconds;
   `MAAS_PORTAL_E2E_WAIT_TIMEOUT_SECONDS` supplies an alternate ceiling in whole seconds,
   formatted without a leading zero (`0` means a single check, no polling).
@@ -297,8 +315,8 @@ Where it diverges, and why:
   no HTTP response report the curl exit code; TLS failures explain which trust anchor
   the run selected from `default-ingress-cert`, because the Gateway
   host might present a different certificate, e.g. via a passthrough Route.
-  Only HTTP 401 or 403 relates to the open question in RHAI-154680 on whether
-  Gateway token validation trusts a private ingress CA.
+  With a private ingress CA, HTTP 401 or 403 usually means that Authorino does
+  not trust that CA (RHAI-155099); the script does not work around it.
 
 ### Known limits
 

@@ -66,6 +66,9 @@ else
   CLIENT_ID="${MAAS_PORTAL_E2E_OIDC_CLIENT_ID:-portal-e2e-client}"
 fi
 AUTH_PROXY_NAME="maas-consumer-portal-auth-proxy"
+# Set by check_authorino_trusts_ingress_ca on a cluster with a private ingress CA.
+AUTHORINO_NAMESPACE=''
+AUTHORINO_NAME=''
 if [[ "$MODE" == ensure ]]; then
   # Resources created in ensure mode are left in place; no rollback state file.
   STATE_FILE=''
@@ -815,6 +818,38 @@ prepare_ingress_trust() {
   fi
 }
 
+authorino_trust_fail() {
+  fail "$1. On a cluster with a private ingress CA, Authorino then cannot verify the Keycloak issuer and the MaaS Gateway answers HTTP 401. Configure Authorino to trust the ingress CA as ods-ci does (RHAI-155099). Nothing was changed."
+}
+
+# Authorino validates the Gateway's tokens and fetches the issuer's OIDC
+# configuration itself, trusting only CA files in its container. Go reads CA
+# files from the directories in SSL_CERT_DIR, or from /etc/ssl/certs and
+# /etc/pki/tls/certs when it is unset (crypto/x509 root_unix.go and
+# root_linux.go). So with a private ingress CA, an Authorino resource must mount
+# odh-trusted-ca-bundle in one of those directories, as ods-ci sets it up
+# (RHAI-155099). Read only; it runs before any change.
+check_authorino_trusts_ingress_ca() {
+  local authorino_json cert_dirs
+  ((${#INGRESS_CA_FILES[@]} > 0)) || return 0
+  authorino_json="$(oc get authorinos.operator.authorino.kuadrant.io -A -o json 2>/dev/null |
+    jq -c '[.items[]?] | (map(select(.metadata.name == "authorino")) + .) | first // empty')" ||
+    authorino_json=''
+  [[ -n "$authorino_json" ]] || authorino_trust_fail 'No Authorino resource was found'
+  AUTHORINO_NAMESPACE="$(jq -r '.metadata.namespace' <<<"$authorino_json")"
+  AUTHORINO_NAME="$(jq -r '.metadata.name' <<<"$authorino_json")"
+  cert_dirs="$(oc get deployment "$AUTHORINO_NAME" -n "$AUTHORINO_NAMESPACE" --ignore-not-found -o json |
+    jq -r '[.spec.template.spec.containers[]?.env[]? | select(.name == "SSL_CERT_DIR") | .value] | first // empty')"
+  cert_dirs="${cert_dirs:-/etc/ssl/certs:/etc/pki/tls/certs}"
+  jq -e --arg dirs "$cert_dirs" '
+    ($dirs | split(":") | map(rtrimstr("/")) | map(select(. != ""))) as $dirs |
+    any(.spec.volumes.items[]?;
+      any(.configMaps[]?; . == "odh-trusted-ca-bundle") and
+      ((.mountPath | rtrimstr("/")) as $path | $dirs | index($path) != null))
+  ' <<<"$authorino_json" >/dev/null ||
+    authorino_trust_fail "Authorino ${AUTHORINO_NAMESPACE}/${AUTHORINO_NAME} does not mount ConfigMap odh-trusted-ca-bundle in a directory it reads CA certificates from (${cert_dirs})"
+}
+
 # The sclorg image keeps PGDATA in the userdata subdirectory of the mount
 # (postgresql-container 1a57f08e04, 15/root/usr/share/container-scripts/postgresql/common.sh:267
 # with HOME=/var/lib/pgsql from 15/Dockerfile.c9s:15) and moves files only when
@@ -1131,8 +1166,26 @@ trusted_ca_timeout_message() {
 # customCABundle, and that patch also sets managementState to Managed. The
 # patch carries the resourceVersion of the DSCI it read, as
 # ensure_default_tenant_oidc does for the AITenant.
+# Wait until ConfigMap $2/odh-trusted-ca-bundle holds every ingress CA; $1 is
+# the DSCInitialization, named in the timeout message.
+wait_for_trusted_ca_bundle() {
+  local dsci_name="$1" namespace="$2" deadline configmap_json
+  deadline=$((SECONDS + TRUSTED_CA_TIMEOUT_SECONDS))
+  while :; do
+    configmap_json="$(oc get configmap odh-trusted-ca-bundle -n "$namespace" --ignore-not-found -o json)" ||
+      fail "Could not read ConfigMap ${namespace}/odh-trusted-ca-bundle"
+    jq -r '.data["odh-ca-bundle.crt"] // empty' <<<"${configmap_json:-null}" >"${WORK_DIR}/trusted-ca-bundle.crt"
+    if [[ -z "$(missing_ingress_cas "${WORK_DIR}/trusted-ca-bundle.crt")" ]]; then
+      return 0
+    fi
+    ((SECONDS < deadline)) ||
+      fail "$(trusted_ca_timeout_message "$dsci_name" "$namespace" "$configmap_json")"
+    sleep 5
+  done
+}
+
 ensure_trusted_ingress_ca() {
-  local dsci_json dsci_name existing missing proxy_namespace deadline cert configmap_json
+  local dsci_json dsci_name existing missing proxy_namespace cert ca_added=false
   local resource_version error newline=$'\n'
   ((${#INGRESS_CA_FILES[@]} > 0)) || return 0
   dsci_json="$(oc get dscinitializations.dscinitialization.opendatahub.io -o json | jq -c '.items[0] // empty')"
@@ -1158,6 +1211,7 @@ ensure_trusted_ingress_ca() {
       fail "Patching DSCInitialization ${dsci_name} failed: ${error}"
     fi
     record_change "added the ingress CA to DSCInitialization ${dsci_name} spec.trustedCABundle.customCABundle"
+    ca_added=true
   fi
 
   proxy_namespace="$(oc get deployments -A -o json | jq -r \
@@ -1165,18 +1219,17 @@ ensure_trusted_ingress_ca() {
     '[.items[] | select(.metadata.name == $name) | .metadata.namespace] | first // empty')"
   [[ -n "$proxy_namespace" ]] ||
     fail "The shared Portal auth proxy deployment/$AUTH_PROXY_NAME does not exist"
-  deadline=$((SECONDS + TRUSTED_CA_TIMEOUT_SECONDS))
-  while :; do
-    configmap_json="$(oc get configmap odh-trusted-ca-bundle -n "$proxy_namespace" --ignore-not-found -o json)" ||
-      fail "Could not read ConfigMap ${proxy_namespace}/odh-trusted-ca-bundle"
-    jq -r '.data["odh-ca-bundle.crt"] // empty' <<<"${configmap_json:-null}" >"${WORK_DIR}/trusted-ca-bundle.crt"
-    if [[ -z "$(missing_ingress_cas "${WORK_DIR}/trusted-ca-bundle.crt")" ]]; then
-      return 0
-    fi
-    ((SECONDS < deadline)) ||
-      fail "$(trusted_ca_timeout_message "$dsci_name" "$proxy_namespace" "$configmap_json")"
-    sleep 5
-  done
+  wait_for_trusted_ca_bundle "$dsci_name" "$proxy_namespace"
+
+  # Go loads trusted roots once per process, so Authorino reads a new CA only
+  # after a restart (odh-gitops 96bffd15b7bb,
+  # charts/rhai-on-openshift-chart/README.md:916). Only a run that added the CA
+  # restarts it.
+  [[ "$ca_added" == true ]] || return 0
+  wait_for_trusted_ca_bundle "$dsci_name" "$AUTHORINO_NAMESPACE"
+  oc rollout restart "deployment/${AUTHORINO_NAME}" -n "$AUTHORINO_NAMESPACE" >/dev/null
+  record_change "restarted deployment/${AUTHORINO_NAMESPACE}/${AUTHORINO_NAME} to load the ingress CA"
+  oc rollout status "deployment/${AUTHORINO_NAME}" -n "$AUTHORINO_NAMESPACE" --timeout=300s >/dev/null
 }
 
 # Read the AITenant once, repeat the issuer guard on that object (a switch-mode
@@ -1247,7 +1300,7 @@ ensure_token_check() {
   case "$code" in
     200) ;;
     401 | 403)
-      fail "GET ${models_url} with a token of the regular user returned HTTP ${code}. With a private ingress CA, see the open question in RHAI-154680 on whether Gateway token validation trusts that CA; this script does not work around it."
+      fail "GET ${models_url} with a token of the regular user returned HTTP ${code}. With a private ingress CA, the usual cause is that Authorino does not trust that CA and cannot read the Keycloak issuer's OIDC configuration; configure its trust as ods-ci does (RHAI-155099). This script does not work around it."
       ;;
     *)
       fail "GET ${models_url} with a token of the regular user returned HTTP ${code}"
@@ -1385,6 +1438,7 @@ ensure_environment() {
   WORK_DIR="$(mktemp -d)"
   trap 'report_changes_before_failure "$?"; rm -rf "$WORK_DIR"' EXIT
   prepare_ingress_trust
+  check_authorino_trusts_ingress_ca
   write_ensure_credential_files
   write_test_realms_configmap "${WORK_DIR}/test-realms-configmap.yaml"
   ensure_postgres_storage

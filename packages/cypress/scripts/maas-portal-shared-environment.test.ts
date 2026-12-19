@@ -238,6 +238,7 @@ normalize() {
     dscinitializations.dscinitialization.opendatahub.io) echo dsci ;;
     ingresses.config.openshift.io) echo ingress ;;
     authpolicy|authpolicies|authpolicies.kuadrant.io) echo authpolicy ;;
+    authorino|authorinos|authorinos.operator.authorino.kuadrant.io) echo authorino ;;
     *) echo "$1" ;;
   esac
 }
@@ -636,6 +637,20 @@ type ClusterOptions = {
   proxyDeployment?: boolean;
   opensslWithoutExt?: boolean;
   opensslRandFails?: boolean;
+  // null: no Authorino resource. Otherwise its spec.volumes and its Deployment's SSL_CERT_DIR
+  // (null: unset); the defaults are what ods-ci RHAI-155099 sets up.
+  authorino?: { volumes?: Record<string, unknown>; sslCertDir?: string | null } | null;
+};
+
+const authorinoTrustedCaVolumes = {
+  defaultMode: 420,
+  items: [
+    {
+      name: 'trusted-ca-bundle',
+      mountPath: '/etc/authorino-trusted-ca',
+      configMaps: ['odh-trusted-ca-bundle', 'openshift-service-ca.crt'],
+    },
+  ],
 };
 
 // Ensure mode's default namespace, and the pre-created namespace of the switch-mode tests.
@@ -825,6 +840,31 @@ const createCluster = (options: ClusterOptions) => {
   });
   if (options.proxyDeployment !== false) {
     writeObject('deployment', 'maas-infra', 'maas-consumer-portal-auth-proxy', {});
+  }
+  if (options.authorino !== null) {
+    writeObject('authorino', 'kuadrant-system', 'authorino', {
+      spec: { volumes: options.authorino?.volumes ?? authorinoTrustedCaVolumes },
+    });
+    const sslCertDir =
+      options.authorino?.sslCertDir === undefined
+        ? '/etc/authorino-trusted-ca:/etc/ssl/certs'
+        : options.authorino.sslCertDir;
+    writeObject('deployment', 'kuadrant-system', 'authorino', {
+      spec: {
+        template: {
+          spec: {
+            containers: [
+              {
+                name: 'authorino',
+                ...(sslCertDir === null
+                  ? {}
+                  : { env: [{ name: 'SSL_CERT_DIR', value: sslCertDir }] }),
+              },
+            ],
+          },
+        },
+      },
+    });
   }
 
   const environment: NodeJS.ProcessEnv = Object.fromEntries(
@@ -1082,7 +1122,13 @@ const changeSummary = /^\[MaaS Portal shared environment\] ensure changed: [^\n]
 const tenantPatches = (calls: string[]): string[] =>
   calls.filter((call) => call.startsWith('patch aitenant'));
 const restarts = (calls: string[]): string[] =>
-  calls.filter((call) => call.startsWith('rollout restart'));
+  calls.filter((call) => call.startsWith('rollout restart statefulset'));
+const authorinoRollouts = (calls: string[]): string[] =>
+  calls.filter((call) => /^rollout (restart|status) deployment\/authorino /.test(call));
+const authorinoRestartCalls = [
+  'rollout restart deployment/authorino -n kuadrant-system',
+  'rollout status deployment/authorino -n kuadrant-system --timeout=300s',
+];
 const statefulSetWaits = (calls: string[]): string[] =>
   calls.filter((call) => call.startsWith('rollout status statefulset'));
 const tokenRequests = (calls: string[]): string[] =>
@@ -1197,6 +1243,8 @@ describe('MaaS Portal shared environment ensure mode', () => {
       // No API-version lookup: the CR uses v2alpha1 as setup-keycloak.sh does.
       expect(firstOcCalls).not.toContain('get crd keycloaks.k8s.keycloak.org -o json');
       expect(restarts(firstOcCalls)).toEqual([]);
+      // The first run adds the ingress CA to the DSCI, so Authorino restarts once.
+      expect(authorinoRollouts(firstOcCalls)).toEqual(authorinoRestartCalls);
       expect(statefulSetWaits(firstOcCalls)).toEqual([
         'rollout status statefulset maas-keycloak -n keycloak-system --timeout=300s',
       ]);
@@ -1217,6 +1265,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
       const secondOcCalls = cluster.takeLog('oc-calls');
       expect(secondOcCalls.filter((call) => /^(create|patch) /.test(call))).toEqual([]);
       expect(restarts(secondOcCalls)).toEqual([]);
+      expect(authorinoRollouts(secondOcCalls)).toEqual([]);
       expect(statefulSetWaits(secondOcCalls)).toEqual([]);
       const secondManifests = cluster.takeManifests();
       expect(secondManifests.every(({ verb }) => verb === 'apply')).toBe(true);
@@ -1507,9 +1556,9 @@ describe('MaaS Portal shared environment ensure mode', () => {
         const result = cluster.run();
         expect(result.stderr).toMatch(changeSummary);
         expect(result.status).toBe(0);
-        expect(
-          cluster.takeLog('oc-calls').filter((call) => call.startsWith('patch dscinitializations')),
-        ).toEqual([]);
+        const calls = cluster.takeLog('oc-calls');
+        expect(calls.filter((call) => call.startsWith('patch dscinitializations'))).toEqual([]);
+        expect(authorinoRollouts(calls)).toEqual([]);
         expect(
           cluster.readObject('dsci', '_', 'default-dsci').spec.trustedCABundle.managementState,
         ).toBe(trustManagement);
@@ -1520,7 +1569,8 @@ describe('MaaS Portal shared environment ensure mode', () => {
   );
 
   test('uses the system trust store when the ingress certificate is publicly signed', () => {
-    const cluster = createCluster({ ingressBundle: certificates.publicBundle });
+    // No Authorino resource: with a public ingress certificate ensure mode does not need one.
+    const cluster = createCluster({ ingressBundle: certificates.publicBundle, authorino: null });
     try {
       const result = cluster.run();
       expect(result.stderr).toMatch(changeSummary);
@@ -1529,9 +1579,9 @@ describe('MaaS Portal shared environment ensure mode', () => {
       expect(curlCalls.length).toBeGreaterThan(0);
       expect(curlCalls.some((call) => call.includes('--cacert'))).toBe(false);
       expect(curlCalls.some(disablesTlsVerification)).toBe(false);
-      expect(
-        cluster.takeLog('oc-calls').filter((call) => call.startsWith('patch dscinitializations')),
-      ).toEqual([]);
+      const calls = cluster.takeLog('oc-calls');
+      expect(calls.filter((call) => call.startsWith('patch dscinitializations'))).toEqual([]);
+      expect(calls.some((call) => call.includes('authorino'))).toBe(false);
     } finally {
       cluster.remove();
     }
@@ -1624,13 +1674,89 @@ describe('MaaS Portal shared environment ensure mode', () => {
     }
   });
 
+  test.each([
+    {
+      caseName: 'no Authorino resource',
+      authorino: null,
+      message: 'No Authorino resource was found.',
+    },
+    {
+      caseName: 'an Authorino without the odh-trusted-ca-bundle volume',
+      authorino: { volumes: {} },
+      message:
+        'Authorino kuadrant-system/authorino does not mount ConfigMap odh-trusted-ca-bundle in a directory it reads CA certificates from (/etc/authorino-trusted-ca:/etc/ssl/certs).',
+    },
+    {
+      caseName: 'an Authorino whose bundle directory is not in SSL_CERT_DIR',
+      authorino: { sslCertDir: '/etc/ssl/certs' },
+      message:
+        'Authorino kuadrant-system/authorino does not mount ConfigMap odh-trusted-ca-bundle in a directory it reads CA certificates from (/etc/ssl/certs).',
+    },
+    {
+      caseName:
+        'an Authorino with SSL_CERT_DIR unset and the bundle outside the default directories',
+      authorino: { sslCertDir: null },
+      message:
+        'Authorino kuadrant-system/authorino does not mount ConfigMap odh-trusted-ca-bundle in a directory it reads CA certificates from (/etc/ssl/certs:/etc/pki/tls/certs).',
+    },
+  ])('refuses a private ingress CA with $caseName before any change', ({ authorino, message }) => {
+    const cluster = createCluster({ ingressBundle: certificates.intBundle, authorino });
+    try {
+      const result = cluster.run();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(message);
+      expect(result.stderr).toContain('the MaaS Gateway answers HTTP 401');
+      expect(result.stderr).toContain('RHAI-155099');
+      expect(result.stderr).toContain('Nothing was changed.');
+      expect(result.stderr).not.toContain('ensure changed before failing');
+      expect(cluster.takeLog('oc-calls').filter(changesCluster)).toEqual([]);
+      expect(cluster.takeManifests()).toEqual([]);
+      expect(cluster.takeLog('curl-calls')).toEqual([]);
+    } finally {
+      cluster.remove();
+    }
+  });
+
+  test('accepts the bundle mounted at /etc/ssl/certs when SSL_CERT_DIR is unset', () => {
+    const cluster = createCluster({
+      ingressBundle: certificates.intBundle,
+      authorino: {
+        volumes: {
+          items: [
+            { name: 'ca', mountPath: '/etc/ssl/certs/', configMaps: ['odh-trusted-ca-bundle'] },
+          ],
+        },
+        sslCertDir: null,
+      },
+    });
+    try {
+      const result = cluster.run();
+      expect(result.stderr).toMatch(changeSummary);
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain(
+        'restarted deployment/kuadrant-system/authorino to load the ingress CA',
+      );
+      const calls = cluster.takeLog('oc-calls');
+      expect(authorinoRollouts(calls)).toEqual(authorinoRestartCalls);
+      // The restart comes after the CA reached odh-trusted-ca-bundle in Authorino's namespace.
+      expect(
+        calls.findIndex((call) =>
+          call.startsWith('get configmap odh-trusted-ca-bundle -n kuadrant-system'),
+        ),
+      ).toBeLessThan(calls.indexOf(authorinoRestartCalls[0]));
+    } finally {
+      cluster.remove();
+    }
+  });
+
   test('reports a non-200 MaaS API answer after one request', () => {
     const cluster = createCluster({ ingressBundle: certificates.intBundle, modelsStatus: '401' });
     try {
       const result = cluster.run();
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain('returned HTTP 401');
-      expect(result.stderr).toContain('RHAI-154680');
+      expect(result.stderr).toContain('Authorino does not trust that CA');
+      expect(result.stderr).toContain('RHAI-155099');
       expect(result.stderr).not.toContain('token-for-');
       expect(modelsRequests(cluster.takeLog('curl-calls'))).toHaveLength(1);
     } finally {
@@ -1998,13 +2124,13 @@ describe('MaaS Portal shared environment ensure mode', () => {
     }
   });
 
-  test('reports another HTTP error from the MaaS API without pointing at RHAI-154680', () => {
+  test('reports another HTTP error from the MaaS API without pointing at RHAI-155099', () => {
     const cluster = createCluster({ ingressBundle: certificates.intBundle, modelsStatus: '500' });
     try {
       const result = cluster.run();
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain('returned HTTP 500');
-      expect(result.stderr).not.toContain('RHAI-154680');
+      expect(result.stderr).not.toContain('RHAI-155099');
     } finally {
       cluster.remove();
     }
@@ -2019,7 +2145,7 @@ describe('MaaS Portal shared environment ensure mode', () => {
         'failed in the TLS handshake (curl exit 60): the certificate of maas.apps.example.test was not verified with the self-signed CA from ConfigMap openshift-config-managed/default-ingress-cert',
       );
       expect(result.stderr).toContain('passthrough Route');
-      expect(result.stderr).not.toContain('RHAI-154680');
+      expect(result.stderr).not.toContain('RHAI-155099');
     } finally {
       cluster.remove();
     }
