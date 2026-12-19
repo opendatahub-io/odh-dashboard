@@ -5,7 +5,7 @@ import { MaaSSubscription } from '~/app/types/subscriptions';
 import { useDeleteSubscription } from '~/app/hooks/useDeleteSubscription';
 
 type DeleteSubscriptionModalProps = {
-  subscription: MaaSSubscription;
+  subscription: Pick<MaaSSubscription, 'name' | 'displayName'>;
   onClose: (deleted?: boolean) => void;
 };
 
@@ -26,7 +26,12 @@ const DeleteSubscriptionModal: React.FC<DeleteSubscriptionModalProps> = ({
       }}
       deleting={isDeleting}
       onDelete={async () => {
-        await deleteSubscriptionCallback(subscription.name);
+        try {
+          await deleteSubscriptionCallback(subscription.name);
+        } catch {
+          // Error is handled by the hook and displayed in the modal
+          return;
+        }
         onClose(true);
       }}
       submitButtonLabel="Delete"

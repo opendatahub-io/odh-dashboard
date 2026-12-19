@@ -79,6 +79,7 @@ type Repositories struct {
 	Secrets           SecretsRepositoryInterface
 	UsageDashboards   UsageDashboardsRepositoryInterface
 	Yaml              YamlRepositoryInterface
+	AccessReview      AccessReviewRepositoryInterface
 }
 
 func NewRepositories(
@@ -92,6 +93,7 @@ func NewRepositories(
 	externalProviders ExternalProvidersRepositoryInterface,
 	secrets SecretsRepositoryInterface,
 	yamlRepo YamlRepositoryInterface,
+	accessReview ...AccessReviewRepositoryInterface,
 ) (*Repositories, error) {
 	apiKeysRepo, err := NewAPIKeysRepository(logger, config.MaasApiUrl)
 	if err != nil {
@@ -103,6 +105,12 @@ func NewRepositories(
 		return nil, err
 	}
 
+	var ar AccessReviewRepositoryInterface
+	if len(accessReview) > 0 && accessReview[0] != nil {
+		ar = accessReview[0]
+	} else {
+		ar = NewAccessReviewRepository(logger, k8sFactory, config)
+	}
 	return &Repositories{
 		HealthCheck:       NewHealthCheckRepository(),
 		User:              NewUserRepository(),
@@ -117,5 +125,6 @@ func NewRepositories(
 		Secrets:           secrets,
 		UsageDashboards:   NewUsageDashboardsRepository(logger, config.PersesNamespace, config.MockK8Client),
 		Yaml:              yamlRepo,
+		AccessReview:      ar,
 	}, nil
 }

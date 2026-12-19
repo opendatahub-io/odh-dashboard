@@ -25,6 +25,7 @@ const groupRow = (modelDisplayName?: string): GroupOverviewItem => ({
   subscriptions: [
     {
       name: 'team-sub',
+      namespace: 'maas-models',
       modelRefs: [
         {
           name: 'granite-3-8b-instruct',

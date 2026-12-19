@@ -3,7 +3,7 @@
 ## Overview
 
 - MaaS (Model as a Service) manages LLM endpoint access and API keys for external providers: operators configure providers and quotas; users list endpoints and create API tokens.
-- The MaaS governance **Overview** tab has a **Models** / **Groups** toggle. **Models** shows each registered model with its subscriptions and authorization policies; **Groups** aggregates those same subscriptions and policies by OpenShift group, showing per-group counts that expand to the group's resources and each model's token limits. The selected view is kept in the `view=groups` query parameter so links to a subscription or policy and the breadcrumb back return to the Groups view.
+- The MaaS governance **Overview** tab has a **Models** / **Groups** toggle. **Models** shows each registered model with its subscriptions and authorization policies; **Groups** aggregates those same subscriptions and policies by OpenShift group, showing per-group counts that expand to the group's resources and each model's token limits. The selected view is kept in the `view=groups` query parameter so links to a subscription or policy and the breadcrumb back return to the Groups view. Each subscription and authorization policy entry has **View details**, **Edit**, and **Delete** actions (Edit/Delete are permission-gated in federated mode and rely on BFF/operator enforcement in standalone/kubeflow; disabled while the resource is being deleted).
 - Ships a Go BFF and React frontend (Mod Arch pattern).
 
 ## Design Intent

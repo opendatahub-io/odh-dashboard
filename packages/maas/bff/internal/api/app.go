@@ -175,6 +175,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	var externalProvidersRepo repositories.ExternalProvidersRepositoryInterface
 	var secretsRepo repositories.SecretsRepositoryInterface
 	var yamlRepo repositories.YamlRepositoryInterface
+	var accessReviewRepo repositories.AccessReviewRepositoryInterface
 
 	if cfg.MockK8Client {
 		subscriptionsRepo = repositories.NewMockSubscriptionsRepository(logger)
@@ -184,6 +185,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		externalProvidersRepo = repositories.NewMockExternalProvidersRepository(logger)
 		secretsRepo = repositories.NewMockSecretsRepository(logger)
 		yamlRepo = repositories.NewMockYamlRepository(logger)
+		accessReviewRepo = repositories.NewMockAccessReviewRepository(logger)
 	} else {
 		subscriptionsRepo = repositories.NewSubscriptionsRepository(logger, k8sFactory, cfg.MaaSSubscriptionNamespace)
 		policiesRepo = repositories.NewPoliciesRepository(logger, k8sFactory, cfg.MaaSSubscriptionNamespace)
@@ -192,9 +194,10 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		externalProvidersRepo = repositories.NewExternalProvidersRepository(logger, k8sFactory)
 		secretsRepo = repositories.NewSecretsRepository(logger, k8sFactory)
 		yamlRepo = repositories.NewYamlRepository(logger, k8sFactory, cfg.MaaSSubscriptionNamespace)
+		accessReviewRepo = repositories.NewAccessReviewRepository(logger, k8sFactory, cfg)
 	}
 
-	repos, err := repositories.NewRepositories(logger, k8sFactory, cfg, subscriptionsRepo, policiesRepo, modelRefsRepo, externalModelsRepo, externalProvidersRepo, secretsRepo, yamlRepo)
+	repos, err := repositories.NewRepositories(logger, k8sFactory, cfg, subscriptionsRepo, policiesRepo, modelRefsRepo, externalModelsRepo, externalProvidersRepo, secretsRepo, yamlRepo, accessReviewRepo)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create repositories: %w", err)
 	}
@@ -300,6 +303,7 @@ func (app *App) Routes() http.Handler {
 	apiRouter.GET(constants.ApiPathPrefix+"/models", handlerWithMaasApi(app, ListModelsHandler))
 	apiRouter.GET(constants.MaaSGatewayURLPath, handlerWithApp(app, GetMaaSGatewayURLHandler))
 	apiRouter.GET(constants.IsMaasAdminPath, handlerWithApp(app, IsMaasAdminHandler))
+	apiRouter.POST(constants.AccessReviewPath, handlerWithApp(app, AccessReviewHandler))
 	apiRouter.GET(constants.WhoAmIPath, handlerWithMaasApi(app, GetWhoAmIHandler))
 	apiRouter.GET(constants.UsageDashboardsPath, handlerWithMaasApi(app, GetUsageDashboardsHandler))
 

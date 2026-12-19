@@ -105,6 +105,75 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/access-review:
+    post:
+      summary: Check Resource Access
+      operationId: checkAccessReview
+      description: >
+        Performs an access review for the caller against the requested resource attributes.
+        Used by the overview to gate Edit/Delete actions in non-federated deployments where
+        the host has no SSAR service and the BFF must enforce RBAC. In `user_token` deployments
+        the BFF performs a `SelfSubjectAccessReview` using the caller token from the configured
+        auth header (`x-forwarded-access-token` without a prefix by default; configure
+        `Authorization: Bearer <token>` via `AUTH_TOKEN_HEADER` and `AUTH_TOKEN_PREFIX` when
+        required). In `internal` deployments the BFF performs a `SubjectAccessReview` for the
+        identity injected from `kubeflow-userid` and `kubeflow-groups` headers. Returns
+        `allowed: true` only when the Kubernetes API authorizes the verb on the named resource;
+        otherwise `allowed: false`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resource, verb]
+              properties:
+                group:
+                  type: string
+                  description: API group of the resource. Use empty string for core API group (e.g. pods, services).
+                  example: maas.opendatahub.io
+                resource:
+                  type: string
+                  example: maassubscriptions
+                verb:
+                  type: string
+                  example: update
+                namespace:
+                  type: string
+                  example: maas-system
+                name:
+                  type: string
+                  example: premium-team-sub
+      responses:
+        '200':
+          description: Access check result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      allowed:
+                        type: boolean
+                    required: [allowed]
+              example:
+                data:
+                  allowed: true
+        '400':
+          description: Bad Request (missing authentication identity — token for `user_token` mode or `kubeflow-userid` for `internal` mode — or missing `resource`/`verb`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+
   /api/v1/whoami:
     get:
       summary: Get MaaS Caller Identity
