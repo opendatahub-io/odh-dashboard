@@ -11,6 +11,7 @@ import {
   ModelServerTemplateSelectField,
   type ModelServerOption,
   type ModelServerSelectFieldData,
+  resolveAutomaticSelection,
 } from '@odh-dashboard/model-serving/shared/wizard-fields';
 import { RUNTIME_VERSION_ANNOTATION } from '@odh-dashboard/model-serving/concepts/versions';
 import { useDashboardNamespace } from '@odh-dashboard/plugin-core/host-api';
@@ -62,14 +63,14 @@ const readProperty = (data: unknown, key: string): unknown =>
   isRecord(data) ? data[key] : undefined;
 
 const resolveAcceleratorConfigDependencies = (
-  formData: WizardFormData['state'],
+  formData: Partial<WizardFormData['state']>,
   initialData?: InitialWizardFormData,
 ): AcceleratorConfigDependencies => {
   const rawTopologyData = formData['llmd-serving/topology-type'];
   const configRef = readProperty(initialData?.[ACCELERATOR_CONFIG_FIELD_ID], 'configRef');
   return {
     topologyFieldData: isTopologyTypeFieldData(rawTopologyData) ? rawTopologyData : undefined,
-    hardwareProfile: formData.hardwareProfileConfig.formData.selectedProfile,
+    hardwareProfile: formData.hardwareProfileConfig?.formData.selectedProfile,
     project: formData.project,
     configRef: typeof configRef === 'string' ? configRef : undefined,
   };
@@ -131,13 +132,10 @@ export const useAcceleratorConfigData = (
 // --- Field value ---
 
 export type AcceleratorConfigFieldData = {
+  suggestion?: LLMInferenceServiceConfigKind;
   selectedConfig?: LLMInferenceServiceConfigKind | typeof ACCELERATOR_CONFIG_DEFAULT;
   configRef?: string;
-  /**
-   * Whether the user chose "Automatic selection" (vs. picking a config manually). This only drives
-   * the shared component's radio state — `selectedConfig` still holds the resolved config either
-   * way, so the deploy pipeline is identical for automatic and manual selections.
-   */
+  /** The user's requested mode in stored intent; whether Automatic is checked in the resolved value. */
   autoSelect?: boolean;
 };
 
@@ -243,34 +241,26 @@ export const AcceleratorConfigFieldComponent: AcceleratorConfigFieldType['compon
     [visibleConfigs, hardwareProfile, projectName],
   );
 
-  // Resolve configRef from the edit extractor into a real selectedConfig once configs load.
   const configRef = value?.configRef;
   const existingSelection = value?.selectedConfig;
-  React.useEffect(() => {
-    if (!configRef || existingSelection || !isLoaded) {
-      return;
-    }
-    const resolved = configs.find((c) => c.metadata.name === configRef);
-    onChange(resolved ? { selectedConfig: resolved } : { configRef: undefined });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [configRef, isLoaded, existingSelection, configs]);
+  const suggestionOption = value?.suggestion
+    ? toModelServerOption(value.suggestion, hardwareProfile, projectName)
+    : undefined;
 
-  // Bridge our persisted { selectedConfig } → the component's ModelServerSelectFieldData.
-  const suggestion = React.useMemo(
-    () => suggestConfig(visibleConfigs, hardwareProfile),
-    [visibleConfigs, hardwareProfile],
-  );
-  const suggestionOption = React.useMemo(
-    () => (suggestion ? toModelServerOption(suggestion, hardwareProfile, projectName) : undefined),
-    [suggestion, hardwareProfile, projectName],
-  );
-
+  // Render the resolved mode, not the stored preference: Automatic may temporarily
+  // fall back to Manual when the current inputs have no matching configuration.
   const autoSelect = value?.autoSelect ?? false;
-  // A failed list request does not make an unresolved saved reference a built-in image choice.
-  const hasUnresolvedReferenceOnError =
-    !!externalData?.loadError && !!configRef && !existingSelection;
+  // A saved reference is unresolved, not a choice to use the built-in image.
+  const hasUnresolvedReference = !!configRef && !existingSelection;
+  // A settled Edit lookup without a saved config uses the same alert as a failed list request.
+  // A new deployment returning from YAML can still pick a replacement for a not-yet-created copy.
+  const loadError =
+    externalData?.loadError ??
+    (isEditing && isLoaded && hasUnresolvedReference
+      ? new Error('Saved accelerator configuration could not be resolved')
+      : undefined);
   let selection: ModelServerOption | undefined;
-  if (hasUnresolvedReferenceOnError) {
+  if (hasUnresolvedReference) {
     selection = undefined;
   } else if (existingSelection && existingSelection !== ACCELERATOR_CONFIG_DEFAULT) {
     selection = toModelServerOption(existingSelection, hardwareProfile, projectName);
@@ -280,8 +270,6 @@ export const AcceleratorConfigFieldComponent: AcceleratorConfigFieldType['compon
 
   const modelServerData: ModelServerSelectFieldData = {
     selection,
-    // Persisted so the "Automatic selection" radio stays checked and renders its read-only summary;
-    // otherwise clicking Automatic would immediately snap back to Manual on the next render.
     autoSelect,
     suggestion: suggestionOption,
   };
@@ -289,16 +277,19 @@ export const AcceleratorConfigFieldComponent: AcceleratorConfigFieldType['compon
   return (
     <ModelServerTemplateSelectField
       label="Accelerator configuration"
-      isLoading={!isLoaded || (!!configRef && !existingSelection)}
-      loadError={externalData?.loadError}
-      // needs-ux: wording
+      isLoading={!isLoaded}
+      loadError={loadError}
       helperText="Optionally override the container image with an accelerator-specific configuration."
       isEditing={isEditing}
       modelServerState={{
         data: modelServerData,
         options,
         setData: (data: ModelServerSelectFieldData) => {
-          const picked = data.autoSelect ? data.suggestion : data.selection;
+          if (data.autoSelect) {
+            onChange({ autoSelect: true });
+            return;
+          }
+          const picked = data.selection;
           if (!picked || picked.name === ACCELERATOR_CONFIG_DEFAULT) {
             onChange({ selectedConfig: ACCELERATOR_CONFIG_DEFAULT, autoSelect: data.autoSelect });
             return;
@@ -359,28 +350,41 @@ export const AcceleratorConfigFieldWizardField: AcceleratorConfigFieldType = {
   type: 'addition',
   isActive,
   reducerFunctions: {
-    resolveDependencies: resolveAcceleratorConfigDependencies,
+    resolveEffectiveDependencies: resolveAcceleratorConfigDependencies,
     setFieldData: (value: AcceleratorConfigFieldData) => value,
-    getInitialFieldData: (
-      existingFieldData?: AcceleratorConfigFieldData,
-      externalData?: AcceleratorConfigExternalData,
-      dependencies?: AcceleratorConfigDependencies,
-    ): AcceleratorConfigFieldData => {
-      if (existingFieldData) {
+    // Resolver fields bypass cached initialization; all selection policy lives below.
+    getInitialFieldData: (existingFieldData) => existingFieldData ?? {},
+    resolveEffectiveValue: ({ storedIntent, existingFieldData, dependencies, externalData }) => {
+      const configs = externalData?.loaded ? externalData.data.configs : [];
+      // A saved config reference is not permission to choose a different automatic config.
+      if (!storedIntent && existingFieldData) {
+        const { configRef, selectedConfig } = existingFieldData;
+        if (!selectedConfig && configRef && externalData?.loaded) {
+          const saved = configs.find((config) => config.metadata.name === configRef);
+          // Failing to read the saved config does not mean the user chose the built-in image.
+          // Keep the reference unresolved so validation blocks Save rather than removing the
+          // override (RHAI-137491).
+          return saved ? { ...existingFieldData, selectedConfig: saved } : existingFieldData;
+        }
         return existingFieldData;
       }
-      // Filter candidates with the same configSupportsTopology logic the dropdown uses, so the
-      // initial automatic choice can never select a config the dropdown hides.
-      const topologyType = dependencies?.topologyFieldData?.topologyType;
-      const visibleConfigs = (externalData?.configs ?? []).filter((config) =>
-        configSupportsTopology(config, topologyType),
+      // Apply the same topology filter as the Manual dropdown so Automatic cannot pick a
+      // configuration that the dropdown hides.
+      const visibleConfigs = configs.filter((config) =>
+        configSupportsTopology(config, dependencies.topologyFieldData?.topologyType),
       );
-      const suggestion = suggestConfig(visibleConfigs, dependencies?.hardwareProfile);
-      // A compatible config suggestion starts the field on Automatic. No suggestion → Manual with
-      // the built-in image default.
-      return suggestion
-        ? { selectedConfig: suggestion, autoSelect: true }
-        : { selectedConfig: ACCELERATOR_CONFIG_DEFAULT, autoSelect: false };
+      const suggestion = suggestConfig(visibleConfigs, dependencies.hardwareProfile);
+      const intent =
+        storedIntent?.autoSelect === false
+          ? { mode: 'manual' as const, selection: storedIntent.selectedConfig }
+          : undefined;
+      // Wait for the candidate request to settle before using the built-in image as a fallback.
+      const fallback =
+        externalData?.loaded || externalData?.loadError ? ACCELERATOR_CONFIG_DEFAULT : undefined;
+      const effective = resolveAutomaticSelection<
+        NonNullable<AcceleratorConfigFieldData['selectedConfig']>
+      >(intent, suggestion, fallback);
+      return { autoSelect: effective.autoSelect, selectedConfig: effective.selection, suggestion };
     },
     validationSchema: z.object({
       selectedConfig: z.union([
@@ -393,6 +397,7 @@ export const AcceleratorConfigFieldWizardField: AcceleratorConfigFieldType = {
       autoSelect: z.boolean().optional(),
     }),
   },
+  externalDataScope: ({ project, configRef }) => ({ project: project?.projectName, configRef }),
   externalDataHook: useAcceleratorConfigData,
   component: AcceleratorConfigFieldComponent,
   getReviewSections,

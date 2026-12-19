@@ -153,3 +153,5 @@ export {
   type HuggingFaceApiKeyFieldData,
   type HuggingFaceApiKeyFieldHook,
 } from '../components/deploymentWizard/fields/HuggingFaceApiKeyField';
+
+export { resolveAutomaticSelection } from './utils/resolveAutomaticSelection';

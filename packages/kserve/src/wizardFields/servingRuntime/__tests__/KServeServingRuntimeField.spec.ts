@@ -100,6 +100,37 @@ describe('resolveInitialModelServerFieldData', () => {
     namespace: 'opendatahub',
   });
 
+  it('refollows the model framework without changing stored Automatic intent', () => {
+    const onnx = templateWithAccelerator('onnx', 'nvidia.com/gpu');
+    const guardrails = templateWithAccelerator('guardrails', 'nvidia.com/gpu');
+    const runtime = getServingRuntimeFromTemplate(guardrails);
+    if (!runtime) {
+      throw new Error('Expected a ServingRuntime in the template mock');
+    }
+    runtime.spec.supportedModelFormats = [{ name: 'guardrails' }];
+    const resolve = KServeServingRuntimeFieldWizardField.reducerFunctions.resolveEffectiveValue;
+    const context = {
+      storedIntent: { data: { autoSelect: true } },
+      externalData: { loaded: true, data: { templates: [onnx, guardrails], extraOptions: [] } },
+    };
+    expect(
+      resolve?.({
+        ...context,
+        dependencies: { modelFormat: { name: 'guardrails' }, hardwareProfile: gpuProfile },
+      })?.data?.selection?.template,
+    ).toBe(guardrails);
+    expect(
+      resolve?.({
+        ...context,
+        dependencies: { modelFormat: { name: 'onnx', version: '1' }, hardwareProfile: gpuProfile },
+      })?.data?.selection?.template,
+    ).toBe(onnx);
+    expect(resolve?.({ ...context, dependencies: {} })?.data).toMatchObject({
+      autoSelect: false,
+      selection: undefined,
+    });
+  });
+
   it('should attach the matched template when editing without a template object', () => {
     const result = resolveInitialModelServerFieldData(
       {
