@@ -462,8 +462,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/tsconfig
       '@redocly/cli':
-        specifier: 2.39.0
-        version: 2.39.0
+        specifier: 2.86.0
+        version: 2.86.0
 
   distributions/core-bff/frontend:
     dependencies:
@@ -9282,8 +9282,8 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@redocly/cli@2.39.0':
-    resolution: {integrity: sha512-xA0Z9YMEhlzbpn/BVErlE2UzuKfahp9llBwEnVtAYuhWdF8UCIm+cgYX8f/gHQIJ/TKwB93awAewTOgEsbZFZw==}
+  '@redocly/cli@2.86.0':
+    resolution: {integrity: sha512-Nqe9BVBCpPgA+QS6DlSHEhKeuspq0nwgsR5PqWcqOYCBOJW07oM0q+ds33mH4Y+JqKa/ieYyBrjcgLKIYMuDWA==}
     engines: {node: '>=22.12.0 || >=20.19.0 <21.0.0', npm: '>=10'}
     hasBin: true
 
@@ -21514,7 +21514,7 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@redocly/cli@2.39.0': {}
+  '@redocly/cli@2.86.0': {}
 
   '@rsbuild/plugin-check-syntax@1.6.1':
     dependencies:
