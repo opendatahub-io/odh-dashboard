@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import DeploymentWizardForm from './DeploymentWizardForm';
+import { DeploymentWizardTrackingProvider } from './DeploymentWizardTrackingContext';
 import { useRefreshWizardPage } from './useRefreshWizardPage';
 import { useYamlViewSession } from './yaml/useYamlViewSession';
 import { InitialWizardFormData } from '../../shared/types/form-data';
@@ -50,27 +51,29 @@ const ModelDeploymentWizard: React.FC<ModelDeploymentWizardProps> = ({
   const lastStepIndex = React.useRef<number>();
 
   return (
-    <DeploymentWizardForm
-      key={formRevision.revision}
-      {...pageProps}
-      existingDeployment={existingDeployment}
-      initialData={formRevision.initialData}
-      latestResourcesFromYamlOrEdit={latestResourcesFromYamlOrEdit}
-      yamlSession={yamlSession}
-      onReinitFromYaml={(formDataFromYaml, model) => {
-        setLatestResourcesFromYamlOrEdit((prev) => ({ ...prev, model }));
-        setFormRevision((prev) => ({
-          revision: prev.revision + 1,
-          // Navigation-only data (validated configurations, source metadata) isn't in the YAML
-          initialData: { ...initialFormDataFromNav, ...formDataFromYaml },
-        }));
-      }}
-      onRefresh={onRefresh}
-      lastStepIndex={lastStepIndex.current}
-      onStepIndexChange={(index) => {
-        lastStepIndex.current = index;
-      }}
-    />
+    <DeploymentWizardTrackingProvider yamlSession={yamlSession}>
+      <DeploymentWizardForm
+        key={formRevision.revision}
+        {...pageProps}
+        existingDeployment={existingDeployment}
+        initialData={formRevision.initialData}
+        latestResourcesFromYamlOrEdit={latestResourcesFromYamlOrEdit}
+        yamlSession={yamlSession}
+        onReinitFromYaml={(formDataFromYaml, model) => {
+          setLatestResourcesFromYamlOrEdit((prev) => ({ ...prev, model }));
+          setFormRevision((prev) => ({
+            revision: prev.revision + 1,
+            // Navigation-only data (validated configurations, source metadata) isn't in the YAML
+            initialData: { ...initialFormDataFromNav, ...formDataFromYaml },
+          }));
+        }}
+        onRefresh={onRefresh}
+        lastStepIndex={lastStepIndex.current}
+        onStepIndexChange={(index) => {
+          lastStepIndex.current = index;
+        }}
+      />
+    </DeploymentWizardTrackingProvider>
   );
 };
 

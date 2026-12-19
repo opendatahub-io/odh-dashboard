@@ -4,6 +4,7 @@ import { Modal } from './components/Modal';
 import { TableRow } from './components/table';
 import { K8sNameDescriptionField } from './components/subComponents/K8sNameDescriptionField';
 import { NIMWizardFields } from './modelServing/NIMWizardFields';
+import { DeploymentWizardTracking } from './modelServing/DeploymentWizardTracking';
 import { DeploymentWizardYaml } from './modelServing/DeploymentWizardYaml';
 import { Contextual } from './components/Contextual';
 import { Wizard } from './components/Wizard';
@@ -1006,6 +1007,8 @@ class ModelServingWizard extends Wizard {
   nim = new NIMWizardFields();
 
   yaml = new DeploymentWizardYaml();
+
+  tracking = new DeploymentWizardTracking();
 
   constructor(private edit = false) {
     super('Deploy a model', edit ? 'Update deployment' : 'Deploy model');

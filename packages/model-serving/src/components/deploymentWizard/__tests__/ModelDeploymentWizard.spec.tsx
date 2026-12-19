@@ -2,6 +2,7 @@ import React from 'react';
 import { act, render } from '@testing-library/react';
 import type { Deployment } from '../../../../extension-points';
 import type { InitialWizardFormData } from '../../../shared/types/form-data';
+import { useDeploymentWizardTracking } from '../DeploymentWizardTrackingContext';
 import ModelDeploymentWizard from '../ModelDeploymentWizard';
 
 type MockDeploymentWizardFormProps = {
@@ -30,12 +31,27 @@ const mockUseRefreshWizardPage = jest.fn();
 const mockUseYamlViewSession = jest.fn();
 
 let latestFormProps: MockDeploymentWizardFormProps | undefined;
+let latestTracking: ReturnType<typeof useDeploymentWizardTracking> | undefined;
+let formMountCount = 0;
+
+/** Sees the tracking the real form would. Named `Mock...` so the mock factory may render it. */
+const MockTrackingProbe: React.FC = () => {
+  latestTracking = useDeploymentWizardTracking();
+  React.useEffect(() => {
+    formMountCount += 1;
+  }, []);
+  return null;
+};
 
 jest.mock('../DeploymentWizardForm', () => ({
   __esModule: true,
   default: (props: MockDeploymentWizardFormProps) => {
     latestFormProps = props;
-    return <div data-testid="mock-deployment-wizard-form" />;
+    return (
+      <div data-testid="mock-deployment-wizard-form">
+        <MockTrackingProbe />
+      </div>
+    );
   },
 }));
 
@@ -82,6 +98,8 @@ describe('ModelDeploymentWizard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     latestFormProps = undefined;
+    latestTracking = undefined;
+    formMountCount = 0;
     mockUseRefreshWizardPage.mockReturnValue(jest.fn());
     mockUseYamlViewSession.mockReturnValue({
       viewMode: 'yaml-edit',
@@ -148,6 +166,31 @@ describe('ModelDeploymentWizard', () => {
     expect(latestFormProps?.latestResourcesFromYamlOrEdit).toEqual({
       ...existingDeployment,
       model: yamlModel,
+    });
+  });
+
+  it('should keep what the session tracked when the form remounts after a YAML reinit', () => {
+    render(
+      <ModelDeploymentWizard
+        title="Edit"
+        primaryButtonText="Update deployment"
+        initialFormDataFromNav={navData}
+        existingDeployment={existingDeployment}
+      />,
+    );
+    latestTracking?.yamlUsage.mark('yamlEdited');
+
+    act(() => {
+      latestFormProps?.onReinitFromYaml(yamlDerivedFormData, yamlModel);
+    });
+
+    expect(formMountCount).toBe(2);
+    // The view mode comes from the YAML session, which is in `yaml-edit` here
+    expect(latestTracking?.yamlUsage.getProperties()).toEqual({
+      yamlOpened: false,
+      yamlEdited: true,
+      yamlReverted: false,
+      finalViewMode: 'yaml',
     });
   });
 });

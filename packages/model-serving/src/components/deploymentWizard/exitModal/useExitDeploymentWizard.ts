@@ -4,6 +4,7 @@ import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { fireModelDeployed } from '../../../shared/tracking/deploymentTracking';
 import type { UseModelDeploymentWizardState } from '../useDeploymentWizard';
+import { useDeploymentWizardTracking } from '../DeploymentWizardTrackingContext';
 
 type UseExitWizardOptions = {
   returnRoute?: string;
@@ -28,6 +29,7 @@ export const useExitDeploymentWizard = ({
 }: UseExitWizardOptions): UseExitWizardReturn => {
   const navigate = useNavigate();
   const trackEvent = useTrackEvent();
+  const { yamlUsage } = useDeploymentWizardTracking();
 
   const [isExitModalOpen, setIsExitModalOpen] = React.useState(false);
 
@@ -54,12 +56,13 @@ export const useExitDeploymentWizard = ({
       {
         outcome: TrackingOutcome.cancel,
         ...(deploymentMethod && { deploymentMethod }),
+        ...yamlUsage.getProperties(),
       },
       isEdit,
     );
     setIsExitModalOpen(false);
     exitWizardOnCancel();
-  }, [trackEvent, exitWizardOnCancel, isEdit, deploymentMethod]);
+  }, [trackEvent, exitWizardOnCancel, isEdit, deploymentMethod, yamlUsage]);
 
   return {
     isExitModalOpen,

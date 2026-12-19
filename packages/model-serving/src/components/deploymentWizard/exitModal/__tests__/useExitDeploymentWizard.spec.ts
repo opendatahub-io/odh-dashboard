@@ -1,7 +1,12 @@
+import React from 'react';
 import { act } from '@testing-library/react';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
 import { fireModelDeployed } from '../../../../shared/tracking/deploymentTracking';
 import type { UseModelDeploymentWizardState } from '../../useDeploymentWizard';
+import {
+  DeploymentWizardTrackingProvider,
+  useDeploymentWizardTracking,
+} from '../../DeploymentWizardTrackingContext';
 import { useExitDeploymentWizard } from '../useExitDeploymentWizard';
 
 const mockNavigate = jest.fn();
@@ -60,6 +65,39 @@ describe('useExitDeploymentWizard tracking', () => {
     expect(fireModelDeployed).toHaveBeenLastCalledWith(
       mockTrackEvent,
       { outcome: 'cancel' },
+      undefined,
+    );
+  });
+
+  it('should include what the user did with YAML and the view they cancelled from', () => {
+    const hook = renderHook(
+      (props: Parameters<typeof useExitDeploymentWizard>[0]) => ({
+        exit: useExitDeploymentWizard(props),
+        tracking: useDeploymentWizardTracking(),
+      }),
+      {
+        initialProps: { formData: createFormData('llm-inference-service-llmd') },
+        wrapper: ({ children }: React.PropsWithChildren) =>
+          React.createElement(
+            DeploymentWizardTrackingProvider,
+            { yamlSession: { viewMode: 'yaml-edit', isYAMLViewerEnabled: true } },
+            children,
+          ),
+      },
+    );
+    hook.result.current.tracking.yamlUsage.mark('yamlOpened');
+    hook.result.current.tracking.yamlUsage.mark('yamlEdited');
+    act(() => hook.result.current.exit.handleExitConfirm());
+    expect(fireModelDeployed).toHaveBeenLastCalledWith(
+      mockTrackEvent,
+      {
+        outcome: 'cancel',
+        deploymentMethod: 'llm-inference-service-llmd',
+        yamlOpened: true,
+        yamlEdited: true,
+        yamlReverted: false,
+        finalViewMode: 'yaml',
+      },
       undefined,
     );
   });
