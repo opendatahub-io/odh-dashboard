@@ -219,10 +219,7 @@ const extensions: RouteExtension[] = [
     type: 'app.route',
     properties: {
       path: '/executions/*',
-      component: createRedirectComponent({
-        from: '/executions/*',
-        to: '/develop-train/pipelines/executions/*',
-      }),
+      component: () => import('#~/pages/pipelines/GlobalPipelineExecutionsRoutes'),
     },
   },
   {

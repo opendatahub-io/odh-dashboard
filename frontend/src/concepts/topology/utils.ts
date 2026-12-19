@@ -1,6 +1,7 @@
 import { DEFAULT_TASK_NODE_TYPE, RunStatus } from '@patternfly/react-topology';
 import { PipelineTask } from '#~/concepts/pipelines/topology';
 import { ExecutionStateKF } from '#~/concepts/pipelines/kfTypes';
+import { translateStatusForNode } from '#~/concepts/pipelines/topology/parseUtils';
 import { EXECUTION_TASK_NODE_TYPE, NODE_HEIGHT, NODE_WIDTH } from './const';
 import { PipelineNodeModelExpanded } from './types';
 
@@ -104,9 +105,27 @@ export const createArtifactNode = (
   data: {
     pipelineTask,
     artifactType,
-    runStatus: pipelineTask.metadata ? RunStatus.Succeeded : undefined,
+    runStatus: artifactNodeStatus(pipelineTask),
   },
 });
+
+/**
+ * An artifact record (MLMD metadata or a REST resource) is green when the producer
+ * succeeded, was cached, or is still running. A failed or cancelled producer keeps
+ * that color even after the artifact is written. With no record yet, the node
+ * follows the producer task so a running or failed step is not left gray.
+ */
+const artifactNodeStatus = (pipelineTask: PipelineTask): RunStatus | undefined => {
+  const producerStatus = translateStatusForNode(pipelineTask.status?.state);
+  const recorded = Boolean(pipelineTask.metadata || pipelineTask.resource);
+  if (!recorded) {
+    return producerStatus;
+  }
+  if (producerStatus === RunStatus.Failed || producerStatus === RunStatus.Cancelled) {
+    return producerStatus;
+  }
+  return RunStatus.Succeeded;
+};
 
 export const createGroupNode = (
   id: string,

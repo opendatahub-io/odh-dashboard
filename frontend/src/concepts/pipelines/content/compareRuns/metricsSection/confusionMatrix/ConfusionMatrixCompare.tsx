@@ -1,12 +1,10 @@
 import * as React from 'react';
 import { Bullseye, Divider, Flex, FlexItem, Spinner } from '@patternfly/react-core';
 import { PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
-import { RunArtifact } from '#~/concepts/pipelines/apiHooks/mlmd/types';
-
-import { FullArtifactPath } from '#~/concepts/pipelines/content/compareRuns/metricsSection/types';
+import { CompareRunArtifacts } from '#~/concepts/pipelines/content/compareRuns/metricsSection/types';
 import {
-  getFullArtifactPaths,
-  getFullArtifactPathLabel,
+  flattenCompareArtifacts,
+  getCompareArtifactLabel,
 } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
 import { CompareRunsEmptyState } from '#~/concepts/pipelines/content/compareRuns/CompareRunsEmptyState';
 import { PipelineRunArtifactSelect } from '#~/concepts/pipelines/content/compareRuns/metricsSection/PipelineRunArtifactSelect';
@@ -14,11 +12,12 @@ import { ConfusionMatrixConfig } from '#~/concepts/pipelines/content/artifacts/c
 import { buildConfusionMatrixConfig } from '#~/concepts/pipelines/content/artifacts/charts/confusionMatrix/utils';
 import ConfusionMatrix from '#~/concepts/pipelines/content/artifacts/charts/confusionMatrix/ConfusionMatrix';
 import { CompareRunsNoMetrics } from '#~/concepts/pipelines/content/compareRuns/CompareRunsNoMetrics';
+import { confusionMatrixValue } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/classificationMetadata';
 import { isConfusionMatrix } from './utils';
 import { ConfusionMatrixConfigAndTitle } from './types';
 
 type ConfusionMatrixCompareProps = {
-  runArtifacts?: RunArtifact[];
+  runArtifacts?: CompareRunArtifacts[];
   isLoaded: boolean;
   isEmpty: boolean;
 };
@@ -32,43 +31,33 @@ const ConfusionMatrixCompare: React.FC<ConfusionMatrixCompareProps> = ({
     ConfusionMatrixConfigAndTitle | undefined
   >(undefined);
 
-  const fullArtifactPaths: FullArtifactPath[] = React.useMemo(() => {
-    if (!runArtifacts) {
-      return [];
-    }
-
-    return getFullArtifactPaths(runArtifacts);
-  }, [runArtifacts]);
+  const compareArtifacts = React.useMemo(
+    () => (runArtifacts ? flattenCompareArtifacts(runArtifacts) : []),
+    [runArtifacts],
+  );
 
   const { configMap, runMap } = React.useMemo(
     () =>
-      fullArtifactPaths.reduce<{
+      compareArtifacts.reduce<{
         runMap: Record<string, PipelineRunKF>;
         configMap: Record<string, { title: string; config: ConfusionMatrixConfig }[]>;
       }>(
-        (acc, fullPath) => {
-          const customProperties = fullPath.linkedArtifact.artifact.getCustomPropertiesMap();
-          const data = customProperties.get('confusionMatrix')?.getStructValue()?.toJavaScript();
+        (acc, compareArtifact) => {
+          const confusionMatrixData = confusionMatrixValue(
+            compareArtifact.artifact.metadata?.confusionMatrix,
+          );
+          if (isConfusionMatrix(confusionMatrixData)) {
+            const runId = compareArtifact.run.run_id;
+            const metric = {
+              title: getCompareArtifactLabel(compareArtifact),
+              config: buildConfusionMatrixConfig(confusionMatrixData),
+            };
 
-          if (data) {
-            const confusionMatrixData = data.struct;
-            if (isConfusionMatrix(confusionMatrixData)) {
-              const runId = fullPath.run.run_id;
-              const title = getFullArtifactPathLabel(fullPath);
-              const metric = {
-                title,
-                config: buildConfusionMatrixConfig(confusionMatrixData),
-              };
-
-              // Add run to runMapBuilder
-              acc.runMap[runId] = fullPath.run;
-
-              // Add or append the metric to the configMapBuilder
-              if (runId in acc.configMap) {
-                acc.configMap[runId].push(metric);
-              } else {
-                acc.configMap[runId] = [metric];
-              }
+            acc.runMap[runId] = compareArtifact.run;
+            if (runId in acc.configMap) {
+              acc.configMap[runId].push(metric);
+            } else {
+              acc.configMap[runId] = [metric];
             }
           }
 
@@ -76,7 +65,7 @@ const ConfusionMatrixCompare: React.FC<ConfusionMatrixCompareProps> = ({
         },
         { runMap: {}, configMap: {} },
       ),
-    [fullArtifactPaths],
+    [compareArtifacts],
   );
 
   if (!isLoaded) {

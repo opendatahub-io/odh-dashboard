@@ -7,6 +7,7 @@ import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/ar
 import { ProjectObjectType } from '#~/concepts/design/utils';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import PipelineCoreApplicationPage from '#~/pages/pipelines/global/PipelineCoreApplicationPage';
+import ExecutionRedirectNotice from '#~/pages/pipelines/global/runs/ExecutionRedirectNotice';
 
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector', MLFLOW: 'mlflow' },
@@ -75,6 +76,7 @@ type RenderPageOptions = {
   pipelineLoadError?: Error;
   accessDomain?: string;
   overrideTimeout?: boolean;
+  headerNotice?: boolean;
 };
 
 const mockPipelinesAPI = ({
@@ -104,6 +106,7 @@ const renderPage = ({
   pipelineLoadError,
   accessDomain,
   overrideTimeout,
+  headerNotice,
 }: RenderPageOptions = {}) => {
   // The page reads the gate, the deprecation alert reads MLflow.
   mockUseIsAreaAvailable.mockImplementation(
@@ -115,13 +118,16 @@ const renderPage = ({
   mockPipelinesAPI({ pipelinesServer, pipelineLoadError });
 
   return render(
-    <MemoryRouter>
+    <MemoryRouter
+      initialEntries={[headerNotice ? '/pipelines?executionRedirect=detail' : '/pipelines']}
+    >
       <PipelineCoreApplicationPage
         title="Pipelines"
         getRedirectPath={getInvalidRedirectPath}
         accessDomain={accessDomain}
         overrideTimeout={overrideTimeout}
         objectType={objectType}
+        headerNotice={headerNotice ? <ExecutionRedirectNotice /> : undefined}
       >
         <div data-testid="page-children" />
       </PipelineCoreApplicationPage>
@@ -178,6 +184,19 @@ describe('PipelineCoreApplicationPage', () => {
     // Pinned to this gate so each state runs on both sides of the header change.
     const renderState = (options: Omit<RenderPageOptions, 'upsEnabled'> = {}) =>
       renderPage({ ...options, upsEnabled });
+
+    it.each([
+      { label: 'loading', pipelinesServer: { initializing: true } },
+      { label: 'no server', pipelinesServer: { installed: false } },
+      { label: 'forbidden', pipelineLoadError: buildK8sError(403, 'Forbidden') },
+      { label: 'server error', pipelineLoadError: buildK8sError(500, 'Internal server error') },
+    ])('keeps the execution redirect notice visible in the header during $label', (options) => {
+      renderState({ ...options, headerNotice: true });
+      expect(within(getPageHeader()).getByTestId('execution-redirect-notice')).toHaveTextContent(
+        'This legacy execution link cannot select the corresponding task automatically.',
+      );
+      expect(screen.queryByTestId('page-children')).not.toBeInTheDocument();
+    });
 
     it('renders the loading state and not the children while the server is initializing', () => {
       renderState({ pipelinesServer: { initializing: true } });

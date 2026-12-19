@@ -2,7 +2,6 @@
 import * as React from 'react';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Execution, Value } from '#~/third_party/mlmd';
 import { buildMockRunKF } from '#~/__mocks__/mockRunKF';
 import { PluginStateKF, RuntimeStateKF } from '#~/concepts/pipelines/kfTypes';
 import { PipelineRunType } from '#~/pages/pipelines/global/runs/types';
@@ -12,7 +11,8 @@ import {
   getMlflowMocks,
   setupMlflowMocks,
 } from '#~/concepts/pipelines/content/tables/__tests__/pipelineRunTableTestUtils';
-import { useGetExecutionsByRuns } from '#~/concepts/pipelines/apiHooks/mlmd/useGetExecutionsByRuns';
+import { useNestedMlflowRuns } from '#~/concepts/pipelines/apiHooks/useNestedMlflowRuns';
+import { useMetricColumns } from '#~/concepts/pipelines/content/tables/pipelineRun/useMetricColumns';
 
 jest.mock('#~/concepts/mlflow/hooks/useIsMlflowPipelinesAvailable');
 jest.mock('#~/concepts/mlflow/hooks/useMlflowExperiments');
@@ -66,13 +66,23 @@ jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   },
 }));
 jest.mock('#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/useFetchRunArtifact', () => ({
-  useFetchRunArtifact: jest.fn(() => [[], true, undefined]),
+  useFetchRunArtifact: jest.fn(() => ({
+    data: [],
+    loaded: true,
+    error: undefined,
+    refresh: jest.fn(),
+  })),
 }));
 jest.mock('#~/concepts/pipelines/apiHooks/mlmd/useMlmdContextsByType', () => ({
   useMlmdContextsByType: jest.fn(() => [[], true, undefined]),
 }));
-jest.mock('#~/concepts/pipelines/apiHooks/mlmd/useGetExecutionsByRuns', () => ({
-  useGetExecutionsByRuns: jest.fn(() => [[], false, undefined, jest.fn()]),
+jest.mock('#~/concepts/pipelines/apiHooks/useNestedMlflowRuns', () => ({
+  useNestedMlflowRuns: jest.fn(() => ({
+    data: {},
+    loaded: false,
+    error: undefined,
+    refresh: jest.fn(),
+  })),
 }));
 jest.mock('#~/concepts/analyticsTracking/segmentIOUtils', () => ({
   fireFormTrackingEvent: jest.fn(),
@@ -88,16 +98,7 @@ jest.mock('#~/utilities/useNotification', () => ({
 }));
 
 const { useIsMlflowPipelinesAvailable } = getMlflowMocks();
-const mockUseGetExecutionsByRuns = jest.mocked(useGetExecutionsByRuns);
-
-const createMockExecution = (taskName: string, mlflowRunId: string): Execution => {
-  const exec = new Execution();
-  const nameVal = new Value();
-  exec.getCustomPropertiesMap().set('task_name', nameVal.setStringValue(taskName));
-  const runIdVal = new Value();
-  exec.getCustomPropertiesMap().set('plugins.mlflow.run_id', runIdVal.setStringValue(mlflowRunId));
-  return exec;
-};
+const mockUseNestedMlflowRuns = jest.mocked(useNestedMlflowRuns);
 
 const buildMlflowRun = (index: number) =>
   buildMockRunKF({
@@ -262,10 +263,17 @@ describe('PipelineRunTable', () => {
         error: undefined,
       });
 
-      const executionMaps = mlflowRuns.map((run) => ({
-        [run.run_id]: [createMockExecution(`task-${run.run_id}-0`, `nested-${run.run_id}-0`)],
-      }));
-      mockUseGetExecutionsByRuns.mockReturnValue([executionMaps, true, undefined, jest.fn()]);
+      mockUseNestedMlflowRuns.mockReturnValue({
+        data: Object.fromEntries(
+          mlflowRuns.map((run) => [
+            run.run_id,
+            [{ taskName: `task-${run.run_id}`, mlflowRunId: `nested-${run.run_id}-0` }],
+          ]),
+        ),
+        loaded: true,
+        error: undefined,
+        refresh: jest.fn(),
+      });
 
       renderTable({ runs: mlflowRuns, totalSize: mlflowRuns.length });
 
@@ -275,6 +283,36 @@ describe('PipelineRunTable', () => {
       }
 
       expect(screen.getByTestId('compare-runs-button')).toHaveAttribute('aria-disabled', 'true');
+    });
+  });
+
+  describe('metric load warning', () => {
+    it('should name a run whose metrics failed to load and retry', async () => {
+      const refresh = jest.fn();
+      const failedRun = buildMockRunKF({ run_id: 'run-b', display_name: 'Run B' });
+      const mockedColumns = jest.mocked(useMetricColumns);
+      const original = mockedColumns.getMockImplementation();
+      mockedColumns.mockImplementation(() => ({
+        runs: [{ ...failedRun, metrics: [] }],
+        metricsColumnNames: [],
+        runArtifactsLoaded: true,
+        runArtifactsError: undefined,
+        failedRunIds: ['run-b'],
+        partialRunIds: [],
+        refreshRunArtifacts: refresh,
+      }));
+
+      renderTable({ runs: [failedRun], totalSize: 1 });
+
+      expect(screen.getByTestId('compare-run-artifacts-alert')).toHaveTextContent(
+        'Metrics could not be loaded for Run B.',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(refresh).toHaveBeenCalledTimes(1);
+
+      if (original) {
+        mockedColumns.mockImplementation(original);
+      }
     });
   });
 });

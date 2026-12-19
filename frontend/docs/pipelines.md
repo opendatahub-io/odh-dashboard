@@ -2,7 +2,8 @@
 
 ## Overview
 
-- Manage Kubeflow Pipelines (KFP) v2 workflows in a Data Science Project: import definitions, create and schedule runs, inspect DAGs and outputs, compare metrics, and browse MLMD artifacts and executions.
+- Manage Kubeflow Pipelines (KFP) v2 workflows in a Data Science Project: import definitions, create and schedule runs, inspect DAGs and tasks, compare metrics, and browse artifacts.
+- Pipeline run graphs and task input/output details use KFP v2beta1 task and artifact-task records. The global Artifacts pages use the v2beta1 Artifact resource.
 - Namespace-scoped; requires a ready pipeline server (`DSPipelineKind` CR) before operations are available.
 
 ## Keyboard interaction with pipeline graphs
@@ -20,7 +21,6 @@
 | Pipeline runs | `/develop-train/pipelines/runs` | same as above |
 | Experiments | `/develop-train/experiments` | same as above |
 | Artifacts | `/develop-train/pipelines/artifacts` | same as above |
-| Executions | `/develop-train/pipelines/executions` | same as above |
 | Project detail — Pipelines tab | `/projects/:namespace` (Pipelines tab) | same as above |
 
 - Global routes live under `develop-train`; each embeds `/:namespace`, resolved by `GlobalPipelineCoreLoader`.
@@ -34,8 +34,8 @@
   - That provider owns pipeline state for the namespace; child routes do not construct their own API clients.
 - Dominant pattern: **discover infra, then bind typed clients**.
   - Provider watches the `DSPipelineKind` CR until the server route is ready, then builds a typed KFP REST surface against `/api/service/pipelines/:namespace/:dspaName`.
-- MLMD (artifacts, executions) is a **parallel path**: gRPC-web to `/api/service/mlmd/:namespace/:dspaName`, not the same transport as KFP REST.
-- Secondary contexts (`MlmdListContext`, selection/compare contexts) cache MLMD lists or UI selection state—not to replace the main provider.
+- Run graphs and task details read run-scoped KFP v2beta1 tasks and artifact-task links. The global Artifacts list and detail pages use the v2beta1 Artifact resource. Other MLMD consumers remain during migration.
+- Selection and compare contexts cache UI selection state—not to replace the main provider.
 - Dashboard backends for both paths are pass-through proxies; they forward the user token and do not implement pipeline business logic.
 
 ## Key Concepts
@@ -47,9 +47,10 @@
 | **PipelineRun** | Single execution of a version; status and outputs; may produce **Artifacts**. |
 | **RecurringRun** | Scheduled (cron/periodic) configuration that creates runs; labeled “schedule” in the UI. |
 | **Experiment** | KFP grouping for runs; every run belongs to one experiment (default when unspecified). |
-| **Artifact** | Typed pipeline output; metadata in **MLMD** (ML Metadata). |
-| **Execution** | MLMD record for a component step; linked to artifacts via MLMD events. |
-| **DSPipeline CR** | `DSPipelineKind` in the project namespace; provisions KFP API + MLMD. Must be ready before the UI can operate. |
+| **Artifact** | Typed pipeline output. Run graphs, task details, and the global Artifacts pages read KFP v2beta1 task, artifact-task, and Artifact records. |
+| **Task** | Component step in a run; select its node in the run graph to inspect status, inputs/outputs, and logs. Task listing is run-scoped. |
+| **Execution** | Legacy MLMD record for a component step. Old global Executions bookmarks redirect to Runs; a numeric execution ID cannot automatically identify a Task. |
+| **DSPipeline CR** | `DSPipelineKind` in the project namespace; provisions the pipeline server API. Must be ready before the UI can operate. |
 | **MLMD** | gRPC MetadataStore (proxied at `/api/service/mlmd/…`); accessed via `MetadataStoreServicePromiseClient`. |
 | **Pipeline server** | The in-project KFP instance represented by the DSPipeline CR; configured via “Configure pipeline server”. |
 | **Model Customization** | LAB/iLab fine-tune flow under `global/modelCustomization/`; submits a pipeline run using the same infrastructure. |
@@ -58,8 +59,8 @@
 
 | Dependency | Type | Details |
 |-----------|------|---------|
-| Backend proxy `/api/service/pipelines/:ns/:dspa/*` | Backend route | KFP REST (pipelines, versions, runs, experiments, recurring runs); bearer token |
-| Backend proxy `/api/service/mlmd/:ns/:dspa` | Backend route | gRPC-web to MLMD for artifacts and executions |
+| Backend proxy `/api/service/pipelines/:ns/:dspa/*` | Backend route | KFP REST (pipelines, versions, runs, experiments, recurring runs, global Artifacts); bearer token |
+| Backend proxy `/api/service/mlmd/:ns/:dspa` | Backend route | gRPC-web to MLMD for remaining consumers such as topology and compare-runs |
 | `DSPipelineKind` CR | Kubernetes | Readiness and timeouts drive empty/starting/error UI |
 | `concepts/projects/ProjectsContext` | Frontend | Namespace resolution and preferred-project redirect |
 | `packages/automl` / `packages/autorag` | Package | Same KFP/MLMD stack; runs and artifacts surface in Pipelines |
@@ -77,4 +78,5 @@
 - **MLMD in dev:** With `DEV_MODE`, [grpc-web-devtools](https://github.com/SafetyCulture/grpc-web-devtools) helps inspect gRPC-web; otherwise network tab is opaque.
 - **DSPipeline spec:** Context checks `spec.dspVersion === 'v2'` for `hasCompatibleVersion`; older spec can warn even if reachable.
 - **Bookmarking:** With the `unifiedProjectSelector` dev flag on, a namespace-less `/develop-train/pipelines/...` resolves to the active project, the one selected in the masthead, so a bookmark without `/:namespace` can open a different project than the one selected when it was saved; a masthead project switch lands on the section base route.
+- **Old execution URLs:** `/develop-train/pipelines/executions/...` and `/executions/...` redirect to Runs with a dismissible explanation. Global execution search/filter is no longer available; task discovery is run-scoped.
 - **Model Customization (strict loader):** with the `unifiedProjectSelector` flag on, `/ai-hub/model-customization/fine-tune/:namespace` mounts the same loader with `strict`. A masthead project switch there asks for confirmation first: confirming navigates to the fine-tune route of the selected project and the form remounts with a fresh state for that project, while cancelling leaves the page untouched.
