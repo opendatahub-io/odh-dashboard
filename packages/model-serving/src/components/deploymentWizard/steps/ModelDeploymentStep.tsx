@@ -1,7 +1,5 @@
 import React from 'react';
 import { Form, FormSection, Spinner } from '@patternfly/react-core';
-import { isHardwareProfileWithAcceleratorPrefix } from '@odh-dashboard/hardware-profiles/shared';
-import type { HardwareProfileKind } from '@odh-dashboard/k8s-core';
 import K8sNameDescriptionField from '@odh-dashboard/ui-core/components/K8sNameDescriptionField';
 import { UseModelDeploymentWizardState } from '../useDeploymentWizard';
 import ProjectSection from '../fields/ProjectSection';
@@ -11,10 +9,6 @@ import { NumReplicasField } from '../fields/NumReplicasField';
 import { GenericFieldRenderer } from '../fields/GenericFieldRenderer';
 import { ExternalDataMap } from '../ExternalDataLoader';
 import { isNonSingleNodeTopologyActive } from '../topologyUtils';
-import {
-  getHardwareProfileSupportedPredicate,
-  getModelServerRecommendedAccelerators,
-} from '../hardwareProfileCompatibilityUtils';
 
 const EXPLICIT_TOPOLOGY_FIELD_IDS = [
   'llmd-serving/topology-type',
@@ -37,27 +31,6 @@ export const ModelDeploymentStepContent: React.FC<ModelDeploymentStepProps> = ({
   hideProjectSection,
 }) => {
   const hideHwp = isNonSingleNodeTopologyActive(wizardState.state);
-  const preferredAccelerator = wizardState.computedOverrides.hardwareProfile?.preferredAccelerator;
-
-  const isHardwareProfileWithPreferredAccelerator = React.useMemo(
-    (): ((profile: HardwareProfileKind) => boolean) | undefined =>
-      preferredAccelerator
-        ? (profile) => isHardwareProfileWithAcceleratorPrefix(profile, preferredAccelerator)
-        : undefined,
-    [preferredAccelerator],
-  );
-
-  const selectedModelServer = wizardState.state.modelServer?.data?.selection;
-  // Only the Compatible badge follows the runtime. Preference stays NIM-only so hardware profile
-  // and runtime auto-selection can't feed each other.
-  const isHardwareProfileSupported = React.useMemo(
-    () =>
-      getHardwareProfileSupportedPredicate(
-        isHardwareProfileWithPreferredAccelerator,
-        getModelServerRecommendedAccelerators(selectedModelServer),
-      ),
-    [isHardwareProfileWithPreferredAccelerator, selectedModelServer],
-  );
 
   const modelDeploymentExtensionFields = React.useMemo(
     () =>
@@ -116,8 +89,10 @@ export const ModelDeploymentStepContent: React.FC<ModelDeploymentStepProps> = ({
             project={projectName}
             hardwareProfileConfig={wizardState.state.hardwareProfileConfig}
             isEditing={wizardState.initialData?.isEditing}
-            isHardwareProfileSupported={isHardwareProfileSupported}
-            isHardwareProfilePreferred={isHardwareProfileWithPreferredAccelerator}
+            preferredAccelerator={
+              wizardState.computedOverrides.hardwareProfile?.preferredAccelerator
+            }
+            modelServerSelection={wizardState.state.modelServer?.data?.selection}
           />
         )}
         {wizardState.state.modelFormatState.isVisible && (
