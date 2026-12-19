@@ -203,6 +203,13 @@ A static map compiled into the controller binary defining each BFF module's prop
 | modelRegistry | model-registry-ui | 8043 | `RELATED_IMAGE_ODH_MOD_ARCH_MODEL_REGISTRY_IMAGE` | `modelregistry` | -- |
 | notebooks | notebooks-ui | 9043 | `RELATED_IMAGE_ODH_MOD_ARCH_NOTEBOOKS_IMAGE` | -- | -- |
 
+Optional inter-BFF dependencies do not enable or require the target module. The operator
+writes service coordinates into the consumer's generated params ConfigMap while the target
+is deployed or degraded and clears them when it is disabled. DCH consumes these optional
+coordinates for Data Registry. A pod-template annotation,
+`dashboard.opendatahub.io/inter-bff-config-hash`, triggers a rollout when dependency
+coordinates change so running consumers pick up the updated environment values.
+
 ### Module Enablement (Three-Pass Algorithm)
 
 Module enablement uses a three-pass algorithm implemented in `resolveModuleStatuses()`:

@@ -3,13 +3,76 @@ package bffclient
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestHTTPBFFClient_Call_ResponseBodyLimit(t *testing.T) {
+	tests := []struct {
+		name       string
+		statusCode int
+		bodySize   int
+		noResponse bool
+		wantCode   string
+	}{
+		{name: "success below limit", statusCode: http.StatusOK, bodySize: maxBFFResponseBytes - 1},
+		{name: "success at limit", statusCode: http.StatusOK, bodySize: maxBFFResponseBytes},
+		{name: "success above limit", statusCode: http.StatusOK, bodySize: maxBFFResponseBytes + 1, wantCode: ErrCodeInvalidResponse},
+		{name: "success above limit without response pointer", statusCode: http.StatusOK, bodySize: maxBFFResponseBytes + 2, noResponse: true, wantCode: ErrCodeInvalidResponse},
+		{name: "error at limit", statusCode: http.StatusBadRequest, bodySize: maxBFFResponseBytes, wantCode: ErrCodeBadRequest},
+		{name: "error above limit", statusCode: http.StatusBadRequest, bodySize: maxBFFResponseBytes + 2, wantCode: ErrCodeInvalidResponse},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			const payload = `{"status":"ok"}`
+			body := strings.NewReader(payload + strings.Repeat(" ", tt.bodySize-len(payload)))
+			client := NewHTTPBFFClient("http://registry.test", BFFTargetDataRegistry, "", false, nil)
+			client.httpClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: tt.statusCode,
+					Body:       io.NopCloser(body),
+					Header:     make(http.Header),
+				}, nil
+			})
+
+			var result map[string]string
+			var response interface{} = &result
+			if tt.noResponse {
+				response = nil
+			}
+			err := client.Call(context.Background(), http.MethodGet, "/assets", nil, response)
+
+			if tt.wantCode == "" {
+				require.NoError(t, err)
+				assert.Equal(t, "ok", result["status"])
+			} else {
+				var bffErr *BFFClientError
+				require.ErrorAs(t, err, &bffErr)
+				assert.Equal(t, tt.wantCode, bffErr.Code)
+				assert.Equal(t, BFFTargetDataRegistry, bffErr.Target)
+				assert.Nil(t, result)
+				if tt.wantCode == ErrCodeInvalidResponse {
+					assert.Equal(t, http.StatusBadGateway, bffErr.StatusCode)
+					assert.Contains(t, bffErr.Message, "response body exceeds maximum size")
+				}
+			}
+			assert.Equal(t, max(0, tt.bodySize-(maxBFFResponseBytes+1)), body.Len())
+		})
+	}
+}
 
 func TestHTTPBFFClient_Call_Success(t *testing.T) {
 	expected := map[string]string{"status": "ok"}

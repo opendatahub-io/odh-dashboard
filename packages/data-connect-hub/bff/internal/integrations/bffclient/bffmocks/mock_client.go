@@ -2,7 +2,6 @@ package bffmocks
 
 import (
 	"context"
-	"crypto/x509"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -17,7 +16,7 @@ type MockBFFClient struct {
 	available bool
 
 	// CallHandler allows customizing the mock response for specific calls
-	// If nil, default mock responses are used
+	// If nil, Call returns a NOT_FOUND error.
 	CallHandler func(ctx context.Context, method, path string, body interface{}, response interface{}) error
 }
 
@@ -32,12 +31,11 @@ func NewMockBFFClient(target bffclient.BFFTarget) *MockBFFClient {
 
 // Call returns mock responses based on the configured CallHandler.
 // Set CallHandler to customize responses for your target BFF's endpoints.
-// Without a CallHandler, returns a NOT_FOUND error for all calls.
+// Without a CallHandler, returns a NOT_FOUND error.
 func (m *MockBFFClient) Call(ctx context.Context, method, path string, body interface{}, response interface{}) error {
 	if m.CallHandler != nil {
 		return m.CallHandler(ctx, method, path, body, response)
 	}
-
 	return bffclient.NewNotFoundError(m.target, fmt.Sprintf("mock not implemented for %s %s on target %s — set CallHandler to customize", method, path, m.target))
 }
 
@@ -70,10 +68,7 @@ type MockClientFactory struct {
 }
 
 // NewMockClientFactory creates a new mock client factory
-func NewMockClientFactory(logger *slog.Logger) bffclient.BFFClientFactory {
-	config := bffclient.NewDefaultBFFClientConfig()
-	config.MockBFFClients = true
-
+func NewMockClientFactory(config *bffclient.BFFClientConfig, logger *slog.Logger) bffclient.BFFClientFactory {
 	return &MockClientFactory{
 		config:  config,
 		clients: make(map[bffclient.BFFTarget]*MockBFFClient),
@@ -120,8 +115,12 @@ func (f *MockClientFactory) GetConfig(target bffclient.BFFTarget) *bffclient.BFF
 	return f.config.GetServiceConfig(target)
 }
 
-// IsTargetConfigured always returns true for mock factory (all targets available)
-func (f *MockClientFactory) IsTargetConfigured(_ bffclient.BFFTarget) bool {
+// IsTargetConfigured honors the new Data Registry target configuration while
+// retaining the existing mock behavior for other targets.
+func (f *MockClientFactory) IsTargetConfigured(target bffclient.BFFTarget) bool {
+	if target == bffclient.BFFTargetDataRegistry {
+		return f.config.GetServiceConfig(target) != nil
+	}
 	return true
 }
 
@@ -130,13 +129,4 @@ func (f *MockClientFactory) GetMockClient(target bffclient.BFFTarget) *MockBFFCl
 	f.clientsMu.RLock()
 	defer f.clientsMu.RUnlock()
 	return f.clients[target]
-}
-
-// NewMockClientFactoryWithConfig creates a new mock client factory with custom config
-func NewMockClientFactoryWithConfig(config *bffclient.BFFClientConfig, _ *x509.CertPool, _ bool, logger *slog.Logger) bffclient.BFFClientFactory {
-	return &MockClientFactory{
-		config:  config,
-		clients: make(map[bffclient.BFFTarget]*MockBFFClient),
-		logger:  logger,
-	}
 }

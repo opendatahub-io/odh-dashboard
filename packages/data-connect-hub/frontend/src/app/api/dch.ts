@@ -6,6 +6,8 @@ import {
   ConnectionNameAvailability,
   CreateConnectionRequest,
   ConnectionCredentials,
+  ConnectionAssetSummary,
+  ConnectionAssets,
   TestCredentialsRequest,
   UpdateConnectionRequest,
 } from '~/app/types';
@@ -237,6 +239,56 @@ export const getConnection =
     }
     if (isModArchResponse<unknown>(parsed) && isConnection(parsed.data)) {
       return parsed.data;
+    }
+    throw new Error('Invalid response format');
+  };
+
+const isConnectionAssetSummary = (value: unknown): value is ConnectionAssetSummary =>
+  isRecord(value) &&
+  typeof value.uuid === 'string' &&
+  typeof value.name === 'string' &&
+  typeof value.display_name === 'string' &&
+  (value.description === undefined ||
+    value.description === null ||
+    typeof value.description === 'string') &&
+  typeof value.owner === 'string' &&
+  (value.asset_type === 'table' || value.asset_type === 'volume') &&
+  typeof value.format === 'string' &&
+  typeof value.collection === 'string';
+
+export const getConnectionAssets =
+  (hostPath: string) =>
+  async (opts: APIOptions, namespace: string, connectionId: string): Promise<ConnectionAssets> => {
+    const searchParams = new URLSearchParams({ namespace });
+    const response = await fetch(
+      `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections/${encodeURIComponent(
+        connectionId,
+      )}/assets?${searchParams.toString()}`,
+      {
+        method: 'GET',
+        headers: opts.headers,
+        signal: opts.signal,
+      },
+    );
+    const body = await response.text();
+
+    if (!response.ok) {
+      throw new ConnectionApiError(getResponseErrorMessage(body, response.status), response.status);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      throw new Error('Invalid response format');
+    }
+    if (
+      isModArchResponse<unknown>(parsed) &&
+      isRecord(parsed.data) &&
+      Array.isArray(parsed.data.assets) &&
+      parsed.data.assets.every(isConnectionAssetSummary)
+    ) {
+      return { assets: parsed.data.assets };
     }
     throw new Error('Invalid response format');
   };

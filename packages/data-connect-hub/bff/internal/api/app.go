@@ -155,6 +155,9 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	bffConfig := bffclient.NewDefaultBFFClientConfig()
 	bffConfig.MockBFFClients = cfg.MockBFFClients
 	bffConfig.InsecureSkipVerify = cfg.InsecureSkipVerify
+	if err := configureDataRegistryBFF(cfg, bffConfig); err != nil {
+		return nil, err
+	}
 
 	// Apply target-specific configuration overrides from CLI flags/env vars here.
 	// Example: to configure a target BFF, add fields to EnvConfig and apply them:
@@ -167,7 +170,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 
 	if cfg.MockBFFClients {
 		logger.Info("Using mock BFF client factory")
-		bffFactory = bffmocks.NewMockClientFactory(logger)
+		bffFactory = bffmocks.NewMockClientFactory(bffConfig, logger)
 	} else {
 		logger.Info("Using real BFF client factory")
 		bffFactory = bffclient.NewRealClientFactory(bffConfig, rootCAs, cfg.InsecureSkipVerify, logger)
@@ -228,6 +231,7 @@ func (app *App) Routes() http.Handler {
 	apiRouter.PATCH(ConnectionPath, app.UpdateConnectionHandler)
 	apiRouter.DELETE(ConnectionPath, app.DeleteConnectionHandler)
 	apiRouter.GET(ConnectionCredentialsPath, app.GetConnectionCredentialsHandler)
+	apiRouter.GET(ConnectionAssetsPath, app.GetConnectionAssetsHandler)
 
 	// Inter-BFF Communication routes — wire your target BFF endpoints here.
 	// Example:
