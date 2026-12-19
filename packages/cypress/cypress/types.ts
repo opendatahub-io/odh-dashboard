@@ -345,6 +345,14 @@ export type SharedE2EModel = {
   };
 };
 
+// Test credentials for the long-lived MaaS Portal Keycloak (ensure mode).
+export type MaaSPortalKeycloakConfig = {
+  CLIENT_SECRET: string;
+  ADMIN_USER: { USERNAME: string; PASSWORD: string };
+  USER: { USERNAME: string; PASSWORD: string };
+  OTHER_USERS_PASSWORD: string;
+};
+
 export type TestConfig = {
   ODH_DASHBOARD_URL: string;
   ODH_DASHBOARD_CANONICAL_URL?: string;
@@ -380,6 +388,8 @@ export type TestConfig = {
   CLUSTER_OIDC_ISSUER?: string;
   // Explicit opt-in for the MaaS Portal OIDC E2E, which temporarily changes the default tenant issuer.
   ENABLE_MAAS_PORTAL_E2E?: boolean | string;
+  MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE?: string;
+  MAAS_PORTAL_KEYCLOAK?: MaaSPortalKeycloakConfig;
   FILEMAPPING?: FileMapping;
 };
 
