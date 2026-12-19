@@ -126,7 +126,7 @@ expected is missing, check open Renovate PRs before treating it as a failure.
 | `renovate/<tier>` | Renovate update tier (see [Renovate](#renovate)); patch and stable-minor tiers are auto-merge eligible |
 | `lgtm` + `approved` | Auto-merge eligible; Tide merges when CI is green |
 | `dependabot-needs-human` | Auto-merge PR (either bot) stuck on failing CI |
-| `ok-to-skip-audit` | Accepts a PR-gate finding. After merge, an hourly [`audit-bypass-notice.yml`](../.github/workflows/audit-bypass-notice.yml) sweep comments with the accepted `pnpm audit` findings. The notice is not immediate: it can lag by an hour or longer when a scheduled run is delayed or dropped. Dispatch the workflow manually to reconcile sooner, when a usable report exists. Go findings are not included. |
+| `ok-to-skip-audit` | Accepts a PR-gate finding. At merge, [`audit-bypass-notice.yml`](../.github/workflows/audit-bypass-notice.yml) comments with the accepted `pnpm audit` findings. Go findings are not included. |
 
 Use `ok-to-skip-audit` only for an explicitly accepted risk (for example, no fix exists yet) and
 explain why in the PR description. For a Go finding, list the accepted vulnerability IDs there too,
@@ -195,10 +195,12 @@ one approver per package. Members of the
 
 - **Manifest/lockfile-only PR** (most Dependabot, Renovate and manual CVE bumps): ask one
   dependency approver for `/approve`.
-- **PR that also changes code, `Dockerfile*` or workflows** (API migrations, Go toolchain or base
-  image bumps): the dependency approver covers the manifests and the owning teams approve the
-  rest. To unblock the security fix faster, split the code change into its own PR when it can land
-  first.
+- **PR that also changes `Dockerfile*`** (base-image or toolchain bumps): `platform-approvers`
+  can approve the Dockerfiles; a dependency approver covers the manifests. No package-team
+  approval needed. See [Platform approvers](adding-owners-and-reviewers.md#platform-approvers).
+- **PR that also changes code or workflows** (API migrations, build-system changes): the dependency
+  approver covers the manifests and the owning teams approve the rest. To unblock the security fix
+  faster, split the code change into its own PR when it can land first.
 - `upstream/` trees are not covered; fix them upstream (see above).
 
 ## Fixing CVEs on Release Branches
