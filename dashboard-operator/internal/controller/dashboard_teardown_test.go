@@ -60,7 +60,7 @@ func TestTeardownManagedResourcesIgnoresUnavailableHTTPRouteAPI(t *testing.T) {
 	cli := fake.NewClientBuilder().WithScheme(teardownTestScheme(t)).WithObjects(configMap).
 		WithInterceptorFuncs(interceptor.Funcs{
 			List: func(ctx context.Context, delegate client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-				if routes, ok := list.(*unstructured.UnstructuredList); ok && routes.GroupVersionKind() == gatewayv1.SchemeGroupVersion.WithKind("HTTPRouteList") {
+				if routes, ok := list.(*unstructured.UnstructuredList); ok && routes.GroupVersionKind() == schema.GroupVersion(gatewayv1.GroupVersion).WithKind("HTTPRouteList") {
 					return &meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: gatewayv1.GroupVersion.Group, Kind: "HTTPRoute"}}
 				}
 				return delegate.List(ctx, list, opts...)
