@@ -71,6 +71,8 @@ func main() {
 		"Name of the ConfigMap (in the pod's namespace) holding the Data Registry API URL")
 	flag.StringVar(&cfg.DataRegistryConfigMapKey, "data-registry-configmap-key", getEnvAsString("DATA_REGISTRY_CONFIGMAP_KEY", config.DefaultDataRegistryConfigMapKey),
 		"Key within the Data Registry ConfigMap holding the API URL")
+	flag.StringVar(&cfg.DataRegistryNamespace, "data-registry-namespace", getEnvAsString("DATA_REGISTRY_NAMESPACE", getEnvAsString("POD_NAMESPACE", "")),
+		"Namespace containing the Data Registry global-project selection ConfigMap")
 
 	// Deprecated flags - kept for backward compatibility
 	flag.BoolVar(&cfg.StandaloneMode, "standalone-mode", false, "DEPRECATED: Use -deployment-mode=standalone instead")

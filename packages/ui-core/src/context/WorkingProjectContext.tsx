@@ -34,6 +34,7 @@ export type WorkingProjectChangeRequest = {
  * as resetting state, selecting the project, navigation, or tracking inside `onConfirm`.
  */
 export type WorkingProjectChangeHandler = (project: ProjectIdentity) => WorkingProjectChangeRequest;
+export type WorkingProjectVisibilityFilter = (projectName: string) => boolean;
 
 type RegisteredWorkingProjectChangeHandler = {
   owner: symbol;
@@ -126,6 +127,8 @@ export type WorkingProjectContextType = {
   /** Optional host-owned discovery; no API or persistence behavior lives in ui-core. */
   discoverProject?: (name: string, signal: AbortSignal) => Promise<ProjectIdentity>;
   rememberProject?: (name: string, signal: AbortSignal) => Promise<void>;
+  /** Registers a temporary, feature-owned filter for normal project navigation. */
+  registerProjectVisibilityFilter?: (filter: WorkingProjectVisibilityFilter) => () => void;
   registerProjectNavigation?: (navigate: WorkingProjectNavigation) => () => void;
   /** Mark a route that writes its URL project into the preference. */
   registerProjectRouteSync?: (route?: RouteProjectInput) => () => void;
@@ -198,15 +201,73 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
   registerProjectNavigationBlocker,
   status: sourceStatus = WorkingProjectStatusValue.Listed,
 }) => {
+  const [visibilityFilters, setVisibilityFilters] = React.useState<
+    Map<symbol, WorkingProjectVisibilityFilter>
+  >(() => new Map());
+  const visibilityFiltersRef = React.useRef(visibilityFilters);
+  React.useLayoutEffect(() => {
+    visibilityFiltersRef.current = visibilityFilters;
+  }, [visibilityFilters]);
+  const registerVisibilityFilter = React.useCallback((filter: WorkingProjectVisibilityFilter) => {
+    const owner = Symbol('working-project-visibility-filter');
+    setVisibilityFilters((current) => new Map(current).set(owner, filter));
+    return () => {
+      setVisibilityFilters((current) => {
+        if (!current.has(owner)) {
+          return current;
+        }
+        const next = new Map(current);
+        next.delete(owner);
+        return next;
+      });
+    };
+  }, []);
+  const isProjectVisible = React.useCallback(
+    (projectName: string) =>
+      Array.from(visibilityFiltersRef.current.values()).every((filter) => filter(projectName)),
+    [],
+  );
   // A list supplied while loading or after an error may be stale. With listing unavailable,
   // only identities explicitly supplied by the host have been validated.
-  const knownProjects =
+  const sourceProjects =
     sourceStatus === WorkingProjectStatusValue.Loading ||
     sourceStatus === WorkingProjectStatusValue.ProjectSourceError
       ? noProjects
       : projects;
+  const projectVisibilityFilters = Array.from(visibilityFilters.values());
+  const knownProjects = visibilityFilters.size
+    ? sourceProjects.filter(({ name }) => projectVisibilityFilters.every((filter) => filter(name)))
+    : sourceProjects;
   const status = getWorkingProjectStatus(sourceStatus, knownProjects, activeProject);
   const knownActiveProject = knownProjects.find(({ name }) => name === activeProject?.name) ?? null;
+  const filteredDiscoverProject = React.useMemo(
+    () =>
+      discoverProject
+        ? async (name: string, signal: AbortSignal): Promise<ProjectIdentity> => {
+            if (!isProjectVisible(name)) {
+              throw new Error('No access to that project, or it is not available.');
+            }
+            const project = await discoverProject(name, signal);
+            if (!isProjectVisible(project.name)) {
+              throw new Error('No access to that project, or it is not available.');
+            }
+            return project;
+          }
+        : undefined,
+    [discoverProject, isProjectVisible],
+  );
+  const filteredRememberProject = React.useMemo(
+    () =>
+      rememberProject
+        ? async (name: string, signal: AbortSignal): Promise<void> => {
+            if (!isProjectVisible(name)) {
+              throw new Error('That project is not available in the project selector.');
+            }
+            return rememberProject(name, signal);
+          }
+        : undefined,
+    [isProjectVisible, rememberProject],
+  );
   const changeHandler = React.useRef<RegisteredWorkingProjectChangeHandler>();
   const [hasProjectChangeHandler, setHasProjectChangeHandler] = React.useState(false);
   const [pendingProjectChange, setPendingProjectChange] =
@@ -278,6 +339,13 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
     if (!pending) {
       return undefined;
     }
+    if (!isProjectVisible(pending.project.name)) {
+      pendingProjectChangeRef.current = undefined;
+      setPendingProjectChange(undefined);
+      setIsConfirmingProjectChange(false);
+      setProjectChangeError(undefined);
+      return undefined;
+    }
     setIsConfirmingProjectChange(true);
     setProjectChangeError(undefined);
     try {
@@ -304,7 +372,7 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
       }
     }
     return undefined;
-  }, []);
+  }, [isProjectVisible]);
   const cancelProjectChange = React.useCallback(() => {
     if (isConfirmingProjectChange) {
       return;
@@ -327,8 +395,9 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
       projectChangeError,
       confirmProjectChange,
       cancelProjectChange,
-      discoverProject,
-      rememberProject,
+      discoverProject: filteredDiscoverProject,
+      rememberProject: filteredRememberProject,
+      registerProjectVisibilityFilter: registerVisibilityFilter,
       ...(registerProjectNavigation && { registerProjectNavigation }),
       ...(registerProjectRouteSync && { registerProjectRouteSync }),
       ...(cancelProjectNavigation && { cancelProjectNavigation }),
@@ -347,8 +416,9 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
       projectChangeError,
       confirmProjectChange,
       cancelProjectChange,
-      discoverProject,
-      rememberProject,
+      filteredDiscoverProject,
+      filteredRememberProject,
+      registerVisibilityFilter,
       registerProjectNavigation,
       registerProjectRouteSync,
       cancelProjectNavigation,

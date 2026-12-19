@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/opendatahub-io/data-registry/bff/internal/config"
 	"github.com/opendatahub-io/data-registry/bff/internal/constants"
@@ -22,6 +23,7 @@ func NewKubernetesClientFactory(cfg config.EnvConfig, logger *slog.Logger) (Kube
 
 type KubernetesClientFactory interface {
 	GetClient(ctx context.Context) (KubernetesClientInterface, error)
+	GetServiceAccountClient(ctx context.Context) (KubernetesClientInterface, error)
 	ExtractRequestIdentity(httpHeader http.Header) (*RequestIdentity, error)
 	ValidateRequestIdentity(identity *RequestIdentity) error
 }
@@ -35,15 +37,32 @@ type TokenClientFactory struct {
 	// NewTokenKubernetesClientFn is the function used to create token-based Kubernetes clients.
 	// This can be overridden by downstream code to provide custom client creation logic.
 	NewTokenKubernetesClientFn func(token string, logger *slog.Logger) (KubernetesClientInterface, error)
+	// NewServiceAccountKubernetesClientFn creates a client using this BFF's in-cluster identity.
+	// It is used only for trusted control-plane reads.
+	NewServiceAccountKubernetesClientFn func(logger *slog.Logger) (KubernetesClientInterface, error)
+	serviceAccountClientOnce            sync.Once
+	serviceAccountClient                KubernetesClientInterface
+	serviceAccountClientErr             error
 }
 
 func NewTokenClientFactory(logger *slog.Logger, cfg config.EnvConfig) KubernetesClientFactory {
 	return &TokenClientFactory{
-		Logger:                     logger,
-		Header:                     cfg.AuthTokenHeader,
-		Prefix:                     cfg.AuthTokenPrefix,
-		NewTokenKubernetesClientFn: NewTokenKubernetesClient,
+		Logger:                              logger,
+		Header:                              cfg.AuthTokenHeader,
+		Prefix:                              cfg.AuthTokenPrefix,
+		NewTokenKubernetesClientFn:          NewTokenKubernetesClient,
+		NewServiceAccountKubernetesClientFn: NewServiceAccountKubernetesClient,
 	}
+}
+
+func (f *TokenClientFactory) GetServiceAccountClient(_ context.Context) (KubernetesClientInterface, error) {
+	if f.NewServiceAccountKubernetesClientFn == nil {
+		return nil, fmt.Errorf("service-account Kubernetes client is unavailable")
+	}
+	f.serviceAccountClientOnce.Do(func() {
+		f.serviceAccountClient, f.serviceAccountClientErr = f.NewServiceAccountKubernetesClientFn(f.Logger)
+	})
+	return f.serviceAccountClient, f.serviceAccountClientErr
 }
 
 func (f *TokenClientFactory) ExtractRequestIdentity(httpHeader http.Header) (*RequestIdentity, error) {

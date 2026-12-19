@@ -99,6 +99,32 @@ func NewTokenKubernetesClient(token string, logger *slog.Logger) (KubernetesClie
 	}, nil
 }
 
+// NewServiceAccountKubernetesClient creates the deliberately separate in-cluster client used
+// for trusted control-plane reads. Request handlers must continue to use GetClient for
+// caller-authorized Project and ConfigMap operations.
+func NewServiceAccountKubernetesClient(logger *slog.Logger) (KubernetesClientInterface, error) {
+	cfg, err := rest.InClusterConfig()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get in-cluster service-account configuration: %w", err)
+	}
+	clientset, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create service-account Kubernetes client: %w", err)
+	}
+	dynamicClient, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create service-account dynamic client: %w", err)
+	}
+	return &TokenKubernetesClient{
+		SharedClientLogic: SharedClientLogic{
+			Client:        clientset,
+			DynamicClient: dynamicClient,
+			Logger:        logger,
+		},
+		restConfig: cfg,
+	}, nil
+}
+
 // RESTConfig returns the rest.Config used to create this client.
 // This allows downstream code to access the underlying configuration
 // for creating additional clients (e.g., dynamic clients).

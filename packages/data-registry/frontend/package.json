@@ -84,6 +84,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
+    "@openshift/dynamic-plugin-sdk": "^5.0.1",
     "@odh-dashboard/analytics": "workspace:*",
     "@patternfly/patternfly": "~6.7.0",
     "@patternfly/react-core": "~6.7.0",

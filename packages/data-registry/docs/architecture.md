@@ -9,6 +9,10 @@ ODH Dashboard
             ├─ /api/v1/user, /api/v1/namespaces, /api/v1/connections/:namespace,
             │  and /api/v1/registry-access
             │    └─ BFF-owned identity, project, Data Connection, and registry-access lookups
+            ├─ /api/v1/global-project/setting
+            │    └─ Caller-authorized selection ConfigMap reads/writes; caller-token Project validation on save
+            ├─ /api/v1/global-project/discovery
+            │    └─ Caller identity verification and service-account selection ConfigMap read
             └─ remaining /api/v1/* routes
                  └─ catch-all proxy to the upstream Data Registry API
                       └─ registry metadata and referenced storage locations
@@ -20,9 +24,15 @@ loaded by the `dataRegistry` extension and mounted at
 
 The Go BFF provides the authenticated dashboard boundary. It serves local
 static assets, owns the user, project, Data Connection, and registry-access endpoints, and
-forwards the remaining Data Registry API routes through a catch-all proxy. The
-upstream API is the system of record for registry metadata; the dashboard
-package does not copy or store the underlying data.
+provides global-project Settings and discovery endpoints. Settings operations use the caller token
+so Kubernetes RBAC authorizes reads, updates, and project validation on save. The dropdown uses the
+host Dashboard ProjectsContext. Discovery authenticates the
+caller with the existing identity flow, then reads the saved desired selection with the BFF's
+service-account client and returns only its state and project namespace. Catalog requests continue
+to use the caller token, so the upstream Data Registry still authorizes each asset read. The BFF
+forwards the remaining Data Registry API routes through a catch-all proxy. The upstream API is the
+system of record for registry metadata; the dashboard package does not copy or store the underlying
+data.
 
 ## Registry Model
 
