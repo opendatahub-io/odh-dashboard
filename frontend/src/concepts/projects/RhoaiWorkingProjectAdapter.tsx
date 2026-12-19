@@ -160,6 +160,9 @@ const RhoaiWorkingProjectAdapter: React.FC<Props> = ({ children }) => {
           route?.kind === RouteProjectKindValue.Invalid ||
           (route?.kind === RouteProjectKindValue.Project && route.name !== identity.name);
         if (routeSelectionChanged) {
+          const isCurrentRoute =
+            (Array.from(routeSyncs.current.values()).at(-1) ?? initialProjectDetailsRoute) ===
+            route;
           const routeOwner = Array.from(routeSyncs.current.entries()).find(
             ([, routeInput]) => routeInput === route,
           )?.[0];
@@ -168,7 +171,7 @@ const RhoaiWorkingProjectAdapter: React.FC<Props> = ({ children }) => {
             setRouteSyncVersion((version) => version + 1);
           }
           updatePreferredProject(source);
-          if (route.kind === RouteProjectKindValue.Invalid && route.recover) {
+          if (isCurrentRoute && route.kind === RouteProjectKindValue.Invalid && route.recover) {
             route.recover(source.metadata.name);
           }
           return;
@@ -219,6 +222,7 @@ const RhoaiWorkingProjectAdapter: React.FC<Props> = ({ children }) => {
       updatePreferredProject,
       cancelProjectNavigation,
       route,
+      initialProjectDetailsRoute,
     ],
   );
 

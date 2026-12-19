@@ -2,7 +2,7 @@ import * as React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
-import { RouteProjectKindValue } from '@odh-dashboard/foundation';
+import { RouteProjectKindValue, type RouteProjectInput } from '@odh-dashboard/foundation';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import {
@@ -38,6 +38,17 @@ const RouteRegistrationConsumer: React.FC<{
 }> = ({ route }) => {
   const { registerProjectRouteSync } = useWorkingProject();
   React.useLayoutEffect(() => registerProjectRouteSync?.(route), [registerProjectRouteSync, route]);
+  return null;
+};
+
+const RouteSelectionConsumer: React.FC<{ route: RouteProjectInput }> = ({ route }) => {
+  const { registerProjectRouteSync, selectProject } = useWorkingProject();
+  React.useLayoutEffect(() => registerProjectRouteSync?.(route), [registerProjectRouteSync, route]);
+  React.useLayoutEffect(() => {
+    if (route?.kind === RouteProjectKindValue.Project) {
+      selectProject({ name: route.name });
+    }
+  }, [route, selectProject]);
   return null;
 };
 
@@ -214,6 +225,40 @@ describe('RHOAI working project adapter', () => {
 
     expect(recoverActiveRoute).not.toHaveBeenCalled();
     expect(recoverOtherRoute).toHaveBeenCalledWith('available-project');
+  });
+
+  it('should not recover a replaced invalid route when the new route selects its project', () => {
+    const recoverInvalidRoute = jest.fn();
+    const update = jest.fn();
+    const source = [project('a'), project('b')];
+    const tree = (route: RouteProjectInput) => (
+      <MemoryRouter initialEntries={['/']}>
+        <ProjectsContext.Provider
+          value={{
+            projects: source,
+            modelServingProjects: source,
+            nonActiveProjects: [],
+            preferredProject: null,
+            updatePreferredProject: update,
+            loaded: true,
+            loadError: undefined,
+            waitForProject: () => Promise.resolve(),
+          }}
+        >
+          <RhoaiWorkingProjectAdapter>
+            <RouteSelectionConsumer route={route} />
+          </RhoaiWorkingProjectAdapter>
+        </ProjectsContext.Provider>
+      </MemoryRouter>
+    );
+
+    const { rerender } = render(
+      tree({ kind: RouteProjectKindValue.Invalid, recover: recoverInvalidRoute }),
+    );
+    rerender(tree({ kind: RouteProjectKindValue.Project, name: 'b' }));
+
+    expect(recoverInvalidRoute).not.toHaveBeenCalled();
+    expect(update).toHaveBeenLastCalledWith(source[1]);
   });
 
   it.each([
