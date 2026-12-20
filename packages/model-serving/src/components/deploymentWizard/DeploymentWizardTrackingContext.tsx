@@ -5,29 +5,23 @@ import {
   type YamlUsageTracking,
 } from './yaml/useYamlUsageTrackingState';
 
-/**
- * Tracking state for one deployment wizard session, one part per area of the wizard. Add a new
- * part here rather than another provider.
- */
+/** Tracking for one visit to the wizard. Add a part here rather than another provider. */
 type DeploymentWizardTracking = {
   yamlUsage: YamlUsageTracking;
 };
 
-// Outside a wizard session nothing is recorded
 const DeploymentWizardTrackingContext = React.createContext<DeploymentWizardTracking>({
   yamlUsage: NO_YAML_USAGE_TRACKING,
 });
 
-type DeploymentWizardTrackingProviderProps = React.PropsWithChildren<{
-  yamlSession: Parameters<typeof useYamlUsageTrackingState>[0];
-}>;
-
-/** Mount it above anything that remounts mid-session, or what the session recorded is lost. */
-export const DeploymentWizardTrackingProvider: React.FC<DeploymentWizardTrackingProviderProps> = ({
-  yamlSession,
+/**
+ * Mount above anything that remounts during the visit (Refresh, the form remount after a YAML
+ * edit), or what was recorded is lost.
+ */
+export const DeploymentWizardTrackingProvider: React.FC<React.PropsWithChildren> = ({
   children,
 }) => {
-  const yamlUsage = useYamlUsageTrackingState(yamlSession);
+  const yamlUsage = useYamlUsageTrackingState();
 
   const value = React.useMemo(() => ({ yamlUsage }), [yamlUsage]);
 

@@ -1,4 +1,3 @@
-import React from 'react';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
 import {
   DeploymentWizardTrackingProvider,
@@ -6,20 +5,16 @@ import {
 } from '../DeploymentWizardTrackingContext';
 
 describe('DeploymentWizardTrackingProvider', () => {
-  it('should track YAML usage for the YAML session it is given', () => {
+  it('should track YAML usage for the YAML session it is told', () => {
     const hook = renderHook(() => useDeploymentWizardTracking(), {
-      wrapper: ({ children }: React.PropsWithChildren) => (
-        <DeploymentWizardTrackingProvider
-          yamlSession={{ viewMode: 'yaml-edit', isYAMLViewerEnabled: true }}
-        >
-          {children}
-        </DeploymentWizardTrackingProvider>
-      ),
+      wrapper: DeploymentWizardTrackingProvider,
     });
+    const { yamlUsage } = hook.result.current;
 
-    hook.result.current.yamlUsage.mark('yamlOpened');
+    yamlUsage.mark({ viewMode: 'yaml-edit', isYAMLViewerEnabled: true });
+    yamlUsage.mark('yamlOpened');
 
-    expect(hook.result.current.yamlUsage.getProperties()).toEqual({
+    expect(yamlUsage.getProperties()).toEqual({
       yamlOpened: true,
       yamlEdited: false,
       yamlReverted: false,
@@ -28,10 +23,11 @@ describe('DeploymentWizardTrackingProvider', () => {
   });
 
   it('should drop marks and report nothing without a provider', () => {
-    const hook = renderHook(() => useDeploymentWizardTracking());
+    const { yamlUsage } = renderHook(() => useDeploymentWizardTracking()).result.current;
 
-    hook.result.current.yamlUsage.mark('yamlOpened');
+    yamlUsage.mark({ viewMode: 'yaml-edit', isYAMLViewerEnabled: true });
+    yamlUsage.mark('yamlOpened');
 
-    expect(hook.result.current.yamlUsage.getProperties()).toBeUndefined();
+    expect(yamlUsage.getProperties()).toBeUndefined();
   });
 });

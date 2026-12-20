@@ -327,7 +327,6 @@ describe('Deployment wizard YAML view', () => {
     finalViewMode: 'form' | 'yaml';
   };
 
-  /** Leaves the wizard and checks what its cancel event says the user did with YAML. */
   const cancelAndExpectYamlUsage = (yamlUsage: YamlUsage) => {
     captureTracking();
     modelServingWizard.findCancelButton().click();

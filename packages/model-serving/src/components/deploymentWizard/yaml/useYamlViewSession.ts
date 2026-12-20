@@ -1,5 +1,6 @@
 import React from 'react';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useDeploymentWizardTracking } from '../DeploymentWizardTrackingContext';
 import { ModelDeploymentWizardViewMode } from '../ModelDeploymentWizard';
 
 type YamlViewSessionResult = {
@@ -25,6 +26,9 @@ export const useYamlViewSession = (
   const [lastUpdatedSource, setLastUpdatedSource] = React.useState<ModelDeploymentWizardViewMode>(
     isAutoFallback ? 'yaml-edit' : 'form',
   );
+
+  // The page holds tracking so it outlives this session; safe during render (read on user action).
+  useDeploymentWizardTracking().yamlUsage.mark({ viewMode, isYAMLViewerEnabled });
 
   return {
     isYAMLViewerEnabled,

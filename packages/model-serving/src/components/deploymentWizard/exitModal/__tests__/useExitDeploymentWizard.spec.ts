@@ -1,4 +1,3 @@
-import React from 'react';
 import { act } from '@testing-library/react';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
 import { fireModelDeployed } from '../../../../shared/tracking/deploymentTracking';
@@ -77,16 +76,13 @@ describe('useExitDeploymentWizard tracking', () => {
       }),
       {
         initialProps: { formData: createFormData('llm-inference-service-llmd') },
-        wrapper: ({ children }: React.PropsWithChildren) =>
-          React.createElement(
-            DeploymentWizardTrackingProvider,
-            { yamlSession: { viewMode: 'yaml-edit', isYAMLViewerEnabled: true } },
-            children,
-          ),
+        wrapper: DeploymentWizardTrackingProvider,
       },
     );
-    hook.result.current.tracking.yamlUsage.mark('yamlOpened');
-    hook.result.current.tracking.yamlUsage.mark('yamlEdited');
+    const { yamlUsage } = hook.result.current.tracking;
+    yamlUsage.mark({ viewMode: 'yaml-edit', isYAMLViewerEnabled: true });
+    yamlUsage.mark('yamlOpened');
+    yamlUsage.mark('yamlEdited');
     act(() => hook.result.current.exit.handleExitConfirm());
     expect(fireModelDeployed).toHaveBeenLastCalledWith(
       mockTrackEvent,

@@ -12,6 +12,7 @@ import {
   Spinner,
 } from '@patternfly/react-core';
 import { ExclamationCircleIcon } from '@patternfly/react-icons';
+import { DeploymentWizardTrackingProvider } from './DeploymentWizardTrackingContext';
 import ModelDeploymentWizard from './ModelDeploymentWizard';
 import { ModelDeploymentsProvider } from '../../concepts/ModelDeploymentsContext';
 import { useAvailableClusterPlatforms } from '../../concepts/useAvailableClusterPlatforms';
@@ -90,21 +91,23 @@ export const ModelDeploymentWizardPage: React.FC = () => {
 
   return (
     <ModelDeploymentsProvider projects={currentProject ? [currentProject] : []}>
-      <ModelDeploymentWizard
-        key={refreshKey}
-        project={currentProject}
-        title={existingDeployment ? 'Edit model deployment' : 'Deploy a model'}
-        primaryButtonText={existingDeployment ? 'Update deployment' : 'Deploy model'}
-        description={
-          existingDeployment
-            ? 'Update your model deployment configuration.'
-            : 'Configure deployment options for this model version.'
-        }
-        initialFormDataFromNav={existingData}
-        existingDeployment={existingDeployment}
-        returnRoute={returnRoute}
-        cancelReturnRoute={cancelReturnRoute}
-      />
+      <DeploymentWizardTrackingProvider>
+        <ModelDeploymentWizard
+          key={refreshKey}
+          project={currentProject}
+          title={existingDeployment ? 'Edit model deployment' : 'Deploy a model'}
+          primaryButtonText={existingDeployment ? 'Update deployment' : 'Deploy model'}
+          description={
+            existingDeployment
+              ? 'Update your model deployment configuration.'
+              : 'Configure deployment options for this model version.'
+          }
+          initialFormDataFromNav={existingData}
+          existingDeployment={existingDeployment}
+          returnRoute={returnRoute}
+          cancelReturnRoute={cancelReturnRoute}
+        />
+      </DeploymentWizardTrackingProvider>
     </ModelDeploymentsProvider>
   );
 };
