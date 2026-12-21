@@ -142,7 +142,7 @@ spec:
             - name: CLUSTER_ID
               valueFrom:
                 configMapKeyRef:
-                  name: segment-key-config
+                  name: odh-segment-key-config
                   key: clusterID
                   optional: true
           securityContext:

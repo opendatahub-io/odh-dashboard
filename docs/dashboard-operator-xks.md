@@ -58,7 +58,7 @@ Telemetry is off by default. To opt in, create a Secret named `segment-key` with
 the dedicated RHAII Segment source's browser write key under `segmentKey`. In a
 Secret manifest, use `stringData.segmentKey` for the raw key or
 `data.segmentKey` for its base64 encoding. Set `data.segmentKeyEnabled: "true"`
-on the `segment-key-config` ConfigMap. Place both resources in the dashboard
+on the `odh-segment-key-config` ConfigMap. Place both resources in the dashboard
 workload namespace. For operator-managed deployments, this is
 `APPLICATIONS_NAMESPACE` when set and the operator namespace otherwise. The
 dashboard mounts the key read-only and Core BFF reads it at startup.
@@ -77,7 +77,7 @@ For optional per-cluster grouping, run the following command as the installer:
 kubectl get namespace kube-system -o jsonpath='{.metadata.uid}'
 ```
 
-Set the returned UID in `data.clusterID` on the same `segment-key-config`
+Set the returned UID in `data.clusterID` on the same `odh-segment-key-config`
 ConfigMap. The deployment injects it into Core BFF as `CLUSTER_ID`. Replace the
 BFF pods after adding or changing the UID, then reload open dashboard tabs.
 The dashboard service account needs no additional permissions. Telemetry omits

@@ -52,7 +52,7 @@ describe('Core BFF bootstrap - XKS Platform', () => {
     const status = expectSuccess(await restrictedClient.get('/api/status'));
     const { kube } = status.response.data as { kube: { namespace: string } };
     const configMapsPath = `/api/k8s/api/v1/namespaces/${kube.namespace}/configmaps`;
-    const configMapName = 'segment-key-config';
+    const configMapName = 'odh-segment-key-config';
     expectSuccess(
       await apiClient.post(configMapsPath, {
         apiVersion: 'v1',

@@ -161,10 +161,8 @@ func (r *ClusterSettingsRepository) buildPlan(
 		plan.writes = append(plan.writes, clusterSettingsWrite{resource: "configmaps", verb: "update", name: cullerConfigName})
 	}
 
-	// With tracking disabled in the dashboard config, GET neither reads nor
-	// shows the setting and the form cannot change it, so the plan neither reads
-	// nor writes the segment-key ConfigMap: a save then needs no access to it.
-	plan.trackingManaged = currentConfig != nil && !currentConfig.Spec.DashboardConfig.DisableTracking
+	// Use the same platform-specific tracking gate as GET.
+	plan.trackingManaged = r.managesTracking(currentConfig)
 	if !plan.trackingManaged && settings.UserTrackingEnabled {
 		// GET shows tracking off here, and an opt-in cannot be stored: refuse it
 		// before any write instead of reporting success for a setting left off.

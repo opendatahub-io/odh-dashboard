@@ -25,7 +25,7 @@ import (
 func TestGetSegmentKey(t *testing.T) {
 	const namespace = "dashboard-workload"
 	const key = "example-browser-write-key"
-	const configMap = "segment-key-config"
+	const configMap = "odh-segment-key-config"
 
 	sa := fake.NewSimpleClientset()
 	var logs bytes.Buffer

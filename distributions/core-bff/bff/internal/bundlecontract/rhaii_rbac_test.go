@@ -143,7 +143,7 @@ func TestRHAIIBundle_InjectsOptionalClusterID(t *testing.T) {
 	require.NotNil(t, ids[0].ValueFrom)
 	ref := ids[0].ValueFrom.ConfigMapKeyRef
 	require.NotNil(t, ref)
-	assert.Equal(t, "segment-key-config", ref.Name)
+	assert.Equal(t, "odh-segment-key-config", ref.Name)
 	assert.Equal(t, "clusterID", ref.Key)
 	require.NotNil(t, ref.Optional)
 	assert.True(t, *ref.Optional)
