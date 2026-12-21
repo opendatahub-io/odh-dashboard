@@ -16,6 +16,14 @@ export type ProjectSectionType = {
   initialProjectName?: string;
   projectName?: string;
   setProjectName: (projectName?: string) => void;
+  fieldId?: string;
+  projectNameTestId?: string;
+  projectInfoTestId?: string;
+  selectorPlaceholder?: string;
+  isRequired?: boolean;
+  labelHelp?: React.ReactElement;
+  showHelperText?: boolean;
+  displayInitialProjectAsContent?: boolean;
 };
 
 export const PROJECT_HELPER_TEXT =
@@ -61,6 +69,14 @@ const ProjectSection: React.FC<ProjectSectionType> = ({
   initialProjectName,
   projectName,
   setProjectName,
+  fieldId = 'project-selector',
+  projectNameTestId = 'project-name',
+  projectInfoTestId = 'project-info-icon',
+  selectorPlaceholder = 'Select target project',
+  isRequired = false,
+  labelHelp,
+  showHelperText = false,
+  displayInitialProjectAsContent = false,
 }) => {
   const { activeProject } = useWorkingProject();
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
@@ -69,11 +85,11 @@ const ProjectSection: React.FC<ProjectSectionType> = ({
 
   if (!initialProjectName && !isUnifiedProjectSelectorEnabled) {
     return (
-      <FormGroup label="Project" isRequired>
+      <FormGroup label="Project" fieldId={fieldId} isRequired={isRequired} labelHelp={labelHelp}>
         <ProjectSelector
           namespace={projectName ?? ''}
           onSelection={(newProjectName: string) => setProjectName(newProjectName)}
-          placeholder="Select target project"
+          placeholder={selectorPlaceholder}
           isFullWidth
         />
       </FormGroup>
@@ -81,23 +97,23 @@ const ProjectSection: React.FC<ProjectSectionType> = ({
   }
 
   return (
-    <FormGroup label={<>Project</>}>
-      {isUnifiedProjectSelectorEnabled ? (
-        <Content component="p" data-testid="project-name">
+    <FormGroup label={<>Project</>} fieldId={fieldId} isRequired={isRequired} labelHelp={labelHelp}>
+      {isUnifiedProjectSelectorEnabled || displayInitialProjectAsContent ? (
+        <Content component="p" data-testid={projectNameTestId}>
           {projectName}
         </Content>
       ) : (
         <TextInput
-          id="project-name"
+          id={projectNameTestId}
           value={projectName ?? ''}
           isDisabled
-          data-testid="project-name"
+          data-testid={projectNameTestId}
         />
       )}
-      {isUnifiedProjectSelectorEnabled && (
+      {(isUnifiedProjectSelectorEnabled || showHelperText) && (
         <HelperText>
           <HelperTextItem>
-            <Icon status="info" data-testid="project-info-icon">
+            <Icon status="info" data-testid={projectInfoTestId}>
               <InfoCircleIcon />
             </Icon>{' '}
             {getProjectHelperText(projectName, activeProject?.name)}

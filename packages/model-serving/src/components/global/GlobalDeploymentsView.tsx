@@ -12,7 +12,6 @@ import ModelServingProjectSelection from './ModelServingProjectSelection';
 import NoProjectsPage from './NoProjectsPage';
 import GlobalModelsLoading from './GlobalModelsLoading';
 import { deploymentsInternalPath, deploymentsLegacyPath } from './deploymentsPaths';
-import { getWorkingProjectLoadError } from './utils';
 import { ModelDeploymentsContext } from '../../concepts/ModelDeploymentsContext';
 import { useModelServingDeployMethods } from '../../concepts/useModelServingDeployMethods';
 import EmptyModelServingPlatform from '../projectDetails/EmptyModelServingPlatform';
@@ -58,7 +57,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   const {
     activeProject,
     projects: workingProjects,
-    status: workingProjectStatus,
+    sourceError: workingProjectSourceError,
   } = useWorkingProject();
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
@@ -77,10 +76,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   } = React.useContext(ModelDeploymentsContext);
   const hasDeployments = deployments && deployments.length > 0;
   const isLoading = !deploymentsLoaded || !projectsLoaded;
-  const projectsLoadError = getWorkingProjectLoadError(
-    isUnifiedProjectSelectorEnabled,
-    workingProjectStatus,
-  );
+  const projectsLoadError = isUnifiedProjectSelectorEnabled ? workingProjectSourceError : undefined;
   const hasDeploymentErrors = Boolean(deploymentsErrors?.length);
   const isEmpty = shouldShowGlobalDeploymentsEmptyState({
     isUnifiedProjectSelectorEnabled,

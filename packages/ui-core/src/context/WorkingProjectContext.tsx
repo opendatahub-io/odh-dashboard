@@ -1,8 +1,12 @@
 import * as React from 'react';
+import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import type { RouteProjectInput, WorkingProjectIdentity } from '@odh-dashboard/foundation';
 
 /** The existing ui-core contract shares the platform-neutral identity with the resolution policy. */
-export type ProjectIdentity = WorkingProjectIdentity;
+export type ProjectIdentity = WorkingProjectIdentity & {
+  /** Host-provided full resource for consumers that need Kubernetes project data. */
+  project?: ProjectKind;
+};
 
 /** A mounted surface owns the destination URL for an externally synchronized selection. */
 export type WorkingProjectNavigationTransaction = {
@@ -93,6 +97,28 @@ const PROJECT_SELECTION_STATUSES = new Set<WorkingProjectStatus>([
 export const requiresWorkingProjectSelection = (status: WorkingProjectStatus): boolean =>
   PROJECT_SELECTION_STATUSES.has(status);
 
+export const isInvalidWorkingProjectRoute = (
+  status: WorkingProjectStatus,
+  routeProjectName: string | undefined,
+  projects: readonly ProjectIdentity[],
+): boolean =>
+  Boolean(routeProjectName) &&
+  (status === WorkingProjectStatusValue.Listed ||
+    status === WorkingProjectStatusValue.RouteInvalid) &&
+  !projects.some((project) => project.name === routeProjectName);
+
+export const isWorkingProjectRouteSelectionPending = (
+  enabled: boolean,
+  routeProjectName: string | undefined,
+  activeProjectName: string | undefined,
+  status: WorkingProjectStatus,
+): boolean =>
+  enabled &&
+  Boolean(routeProjectName) &&
+  activeProjectName !== routeProjectName &&
+  (status === WorkingProjectStatusValue.Loading ||
+    status === WorkingProjectStatusValue.NoProjectSelected);
+
 export const WorkingProjectStatusLabelValue: Record<WorkingProjectStatus, string> = {
   /** Displayed when no provider is mounted or the project source is unavailable. */
   [WorkingProjectStatusValue.ProviderAbsent]: 'Projects unavailable',
@@ -119,6 +145,8 @@ export const WorkingProjectSelectorLabelValue = {
 
 export type WorkingProjectContextType = {
   status: WorkingProjectStatus;
+  /** Error reported by the host project source, when available. */
+  sourceError?: Error;
   projects: readonly ProjectIdentity[];
   activeProject: ProjectIdentity | null;
   /**
@@ -161,6 +189,7 @@ export type WorkingProjectProviderProps = {
   projects: readonly ProjectIdentity[];
   activeProject: ProjectIdentity | null;
   onProjectChange: WorkingProjectContextType['selectProject'];
+  sourceError?: Error;
   discoverProject?: WorkingProjectContextType['discoverProject'];
   rememberProject?: WorkingProjectContextType['rememberProject'];
   registerProjectNavigation?: (navigate: WorkingProjectNavigation) => () => void;
@@ -173,6 +202,7 @@ export type WorkingProjectProviderProps = {
 
 export const WorkingProjectContext = React.createContext<WorkingProjectContextType>({
   status: WorkingProjectStatusValue.ProviderAbsent,
+  sourceError: undefined,
   projects: [],
   activeProject: null,
   selectProject: () => undefined,
@@ -204,6 +234,7 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
   projects,
   activeProject,
   onProjectChange,
+  sourceError,
   discoverProject,
   rememberProject,
   registerProjectNavigation,
@@ -331,6 +362,7 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
   const value = React.useMemo(
     () => ({
       status,
+      sourceError,
       projects: knownProjects,
       activeProject: knownActiveProject,
       selectProject,
@@ -351,6 +383,7 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
     }),
     [
       status,
+      sourceError,
       knownProjects,
       knownActiveProject,
       selectProject,

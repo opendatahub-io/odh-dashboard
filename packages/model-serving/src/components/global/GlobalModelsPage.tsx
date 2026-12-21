@@ -1,5 +1,10 @@
 import React from 'react';
-import { ApplicationsPage, ProjectsContext } from '@odh-dashboard/ui-core';
+import {
+  ApplicationsPage,
+  isInvalidWorkingProjectRoute,
+  isWorkingProjectRouteSelectionPending,
+  ProjectsContext,
+} from '@odh-dashboard/ui-core';
 import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
 import {
   useWorkingProject,
@@ -13,12 +18,6 @@ import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { Bullseye, Spinner, PageSection, Content } from '@patternfly/react-core';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import GlobalDeploymentsView from './GlobalDeploymentsView';
-import {
-  getProjectsByName,
-  getSelectedWorkingProject,
-  isInvalidWorkingProjectRoute,
-  isWorkingProjectRouteSelectionPending,
-} from './utils';
 import {
   DEPLOYMENTS_LEGACY_EXTERNAL_TAB_SEGMENT,
   deploymentsExternalPath,
@@ -104,19 +103,6 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
   const { namespace } = useParams();
   const navigate = useNavigate();
 
-  const routeProjects = React.useMemo(
-    () =>
-      isUnifiedProjectSelectorEnabled
-        ? workingProjects
-        : projects.map(({ metadata }) => ({ name: metadata.name })),
-    [isUnifiedProjectSelectorEnabled, projects, workingProjects],
-  );
-
-  const projectsByName = React.useMemo(
-    () => getProjectsByName(projects, routeProjects),
-    [projects, routeProjects],
-  );
-
   const isRouteProjectSelectionPending = isWorkingProjectRouteSelectionPending(
     isUnifiedProjectSelectorEnabled,
     namespace,
@@ -127,24 +113,29 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
     isUnifiedProjectSelectorEnabled &&
     workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError;
 
-  const isInvalidProjectRoute = isInvalidWorkingProjectRoute(
-    isUnifiedProjectSelectorEnabled,
-    namespace,
-    workingProjects.map((project) => project.name),
-    workingProjectStatus,
-  );
+  const isInvalidProjectRoute =
+    isUnifiedProjectSelectorEnabled &&
+    isInvalidWorkingProjectRoute(workingProjectStatus, namespace, workingProjects);
 
   const projectsToShow = React.useMemo(() => {
     if (isRouteProjectSelectionPending) {
       return [];
     }
     if (isUnifiedProjectSelectorEnabled) {
-      return getSelectedWorkingProject(
-        namespace,
-        activeProject?.name,
-        routeProjects,
-        projectsByName,
+      const selectedProjectName = namespace ?? activeProject?.name;
+      const isKnownWorkingProject = workingProjects.some(
+        (project) => project.name === selectedProjectName,
       );
+
+      if (!isKnownWorkingProject) {
+        return [];
+      }
+
+      const selectedProject = workingProjects.find(
+        ({ name }) => name === selectedProjectName,
+      )?.project;
+
+      return selectedProject ? [selectedProject] : [];
     }
     if (preferredProject) {
       return [preferredProject];
@@ -158,10 +149,9 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
     isRouteProjectSelectionPending,
     activeProject,
     namespace,
-    projectsByName,
     preferredProject,
     projects,
-    routeProjects,
+    workingProjects,
   ]);
 
   React.useEffect(() => {

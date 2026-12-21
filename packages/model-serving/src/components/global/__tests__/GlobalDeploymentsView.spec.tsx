@@ -55,11 +55,6 @@ jest.mock('../../projectDetails/EmptyModelServingPlatform', () => ({
 jest.mock('../../../concepts/useModelServingDeployMethods', () => ({
   useModelServingDeployMethods: () => ({ hasDeployMethods: true, deployMethods: [] }),
 }));
-jest.mock('../utils', () => ({
-  ...jest.requireActual('../utils'),
-  getWorkingProjectLoadError: () => undefined,
-}));
-
 const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 

@@ -331,6 +331,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   const identities = React.useMemo(
     () =>
       projects.map((project) => ({
+        project,
         name: project.metadata.name,
         displayName: getDisplayNameFromK8sResource(project),
       })),
@@ -444,6 +445,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       {unifiedProjectSelectorEnabled ? (
         <WorkingProjectProvider
           status={status}
+          sourceError={loadError}
           projects={identities}
           activeProject={preferredProject ? { name: preferredProject.metadata.name } : null}
           onProjectChange={changeWorkingProject}

@@ -8,6 +8,7 @@ import {
 import { readStoredWorkingProjectName } from '@odh-dashboard/ui-core/context/workingProjectStorage';
 
 export const toWorkingProjectIdentity = (project: ProjectKind): ProjectIdentity => ({
+  project,
   name: project.metadata.name,
   ...(project.metadata.annotations?.['openshift.io/display-name'] && {
     displayName: project.metadata.annotations['openshift.io/display-name'],
