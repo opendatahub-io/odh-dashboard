@@ -2,10 +2,19 @@ import { asEnumMember } from '@odh-dashboard/foundation';
 import type { PodKind } from '@odh-dashboard/k8s-core';
 import { ModelDeploymentState, type InferenceServiceKind, type ModelStatus } from '../types';
 
+export const CONTAINER_FAILURE_REASONS = new Set<string>([
+  'CrashLoopBackOff',
+  'ImagePullBackOff',
+  'ErrImagePull',
+  'CreateContainerConfigError',
+  'CreateContainerError',
+  'InvalidImageName',
+]);
+
 /**
  * Get the model state of an InferenceService.
  * It prioritizes the targetModelState, then activeModelState, and defaults to UNKNOWN.
- * If the pod associated with the InferenceService failed to schedule, it returns FAILED_TO_LOAD.
+ * Pod scheduling failures and container failures in a non-serving model return FAILED_TO_LOAD.
  *
  * @param is The InferenceService custom resource.
  * @param podStatus Optional status of the pod associated with the model.
@@ -15,7 +24,11 @@ export const getInferenceServiceModelState = (
   is: InferenceServiceKind,
   podStatus?: ModelStatus | null,
 ): ModelDeploymentState => {
-  if (podStatus?.failedToSchedule) {
+  if (
+    podStatus?.failedToSchedule ||
+    (podStatus?.containerFailed &&
+      is.status?.modelStatus?.states?.activeModelState !== ModelDeploymentState.LOADED)
+  ) {
     return ModelDeploymentState.FAILED_TO_LOAD;
   }
   return (
@@ -56,6 +69,10 @@ export const getInferenceServiceStatusMessage = (
   const activeModelState = is.status?.modelStatus?.states?.activeModelState;
   const targetModelState = is.status?.modelStatus?.states?.targetModelState;
 
+  if (podStatus?.containerFailed && activeModelState !== ModelDeploymentState.LOADED) {
+    return podStatus.failureMessage || 'Container failed';
+  }
+
   const stateMessage = (targetModelState || activeModelState) ?? 'Unknown';
 
   if (
@@ -78,10 +95,11 @@ export const getInferenceServiceStatusMessage = (
 };
 
 /**
- * Check the status of a model's pod, specifically if it failed to schedule.
+ * Check a model pod for scheduling and init or regular container failures.
+ * Scheduling failures take priority over container failures.
  *
  * @param model The Pod custom resource.
- * @returns An object indicating if the pod failed to schedule and a failure message if applicable.
+ * @returns Pod failure flags and an actionable failure message, if applicable.
  */
 export const checkModelPodStatus = (model?: PodKind): ModelStatus => {
   const conditions = model?.status?.conditions ?? [];
@@ -90,9 +108,41 @@ export const checkModelPodStatus = (model?: PodKind): ModelStatus => {
   );
 
   const failedToSchedule = model?.status?.phase === 'Pending' && !!unschedulableCondition;
+  if (failedToSchedule) {
+    return {
+      failedToSchedule: true,
+      failureMessage: unschedulableCondition.message || null,
+    };
+  }
 
-  return {
-    failedToSchedule,
-    failureMessage: failedToSchedule ? unschedulableCondition.message || null : null,
-  };
+  const containerStatuses = [
+    ...(model?.status?.initContainerStatuses ?? []),
+    ...(model?.status?.containerStatuses ?? []),
+  ];
+  for (const container of containerStatuses) {
+    const waiting = container.state?.waiting;
+    if (
+      typeof waiting !== 'object' ||
+      !waiting.reason ||
+      !CONTAINER_FAILURE_REASONS.has(waiting.reason)
+    ) {
+      continue;
+    }
+
+    let failureMessage = `Container ${container.name} is in ${waiting.reason}`;
+    const terminated = container.lastState?.terminated;
+    if (waiting.reason === 'CrashLoopBackOff' && typeof terminated === 'object') {
+      const lastExit = [terminated.reason, `code ${terminated.exitCode}`]
+        .filter(Boolean)
+        .join(', ');
+      failureMessage += ` (last exit: ${lastExit})`;
+    }
+    if (waiting.message) {
+      failureMessage += `: ${waiting.message}`;
+    }
+
+    return { failedToSchedule: false, containerFailed: true, failureMessage };
+  }
+
+  return { failedToSchedule: false, failureMessage: null };
 };

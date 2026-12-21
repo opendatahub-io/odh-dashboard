@@ -53,9 +53,7 @@ const DeployedModelsGallery: React.FC<DeployedModelsGalleryProps> = ({
     let canceled = false;
 
     const updateServiceState = (inferenceService: InferenceServiceKind, status?: ModelStatus) => {
-      const state = status?.failedToSchedule
-        ? ModelDeploymentState.FAILED_TO_LOAD
-        : getInferenceServiceModelState(inferenceService);
+      const state = getInferenceServiceModelState(inferenceService, status);
 
       setInferenceServiceStates((prev) => {
         const states = { ...prev };

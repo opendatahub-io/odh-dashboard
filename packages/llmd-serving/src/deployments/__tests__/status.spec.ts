@@ -1,9 +1,11 @@
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
+import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
 import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
 import type { LLMInferenceServiceKind } from '../../types';
 import {
   getLLMdDeploymentConditions,
+  getLLMdDeploymentStatus,
   getLLMInferenceServiceModelState,
   getLLMInferenceServiceStatusMessage,
 } from '../status';
@@ -176,6 +178,145 @@ describe('LLM inference service lifecycle state', () => {
       expect(getLLMInferenceServiceModelState(service)).toBe(ModelDeploymentState.PENDING);
     },
   );
+});
+
+describe('getLLMdDeploymentStatus', () => {
+  const failureMessage = 'Back-off restarting failed container main';
+  const mockCrashingPod = () =>
+    mockPodK8sResource({
+      containerStatuses: [
+        {
+          name: 'main',
+          ready: false,
+          state: { waiting: { reason: 'CrashLoopBackOff', message: failureMessage } },
+        },
+      ],
+    });
+
+  it.each(['False', 'Unknown', undefined])(
+    'should expose a crashing pod and its message when Ready is %s',
+    (status) => {
+      const service = mockLLMInferenceServiceK8sResource({
+        conditions: status
+          ? [{ type: 'Ready', status, reason: 'Progressing', message: 'Deploying the model.' }]
+          : [],
+      });
+
+      const result = getLLMdDeploymentStatus(service, [mockCrashingPod()]);
+
+      expect(result.state).toBe(ModelDeploymentState.FAILED_TO_LOAD);
+      expect(result.message).toBe(`Container main is in CrashLoopBackOff: ${failureMessage}`);
+    },
+  );
+
+  it('should expose an init container image pull failure through the pod status', () => {
+    const message = 'Failed to pull image for model initialization';
+    const service = mockLLMInferenceServiceK8sResource({ isReady: false });
+    const pod = mockPodK8sResource({
+      initContainerStatuses: [
+        {
+          name: 'model-init',
+          ready: false,
+          state: { waiting: { reason: 'ImagePullBackOff', message } },
+        },
+      ],
+    });
+
+    const result = getLLMdDeploymentStatus(service, [pod]);
+
+    expect(result.state).toBe(ModelDeploymentState.FAILED_TO_LOAD);
+    expect(result.message).toBe(`Container model-init is in ImagePullBackOff: ${message}`);
+  });
+
+  it('should preserve the serving state and message despite a crashing pod', () => {
+    const message = 'The model is serving requests.';
+    const service = mockLLMInferenceServiceK8sResource({
+      conditions: [{ type: 'Ready', status: 'True', message }],
+    });
+
+    const result = getLLMdDeploymentStatus(service, [mockCrashingPod()]);
+
+    expect(result.state).toBe(ModelDeploymentState.LOADED);
+    expect(result.message).toBe(message);
+  });
+
+  it('should prioritize deletion over a crashing pod', () => {
+    const service = mockLLMInferenceServiceK8sResource({ deleted: true, isReady: false });
+
+    const result = getLLMdDeploymentStatus(service, [mockCrashingPod()]);
+
+    expect(result.state).toBe(ModelDeploymentState.DELETING);
+    expect(result.message).toBe(
+      'Waiting for Kubernetes and serving controllers to finish deleting this deployment.',
+    );
+  });
+
+  it('should preserve scheduling failures even when the service reports ready', () => {
+    const service = mockLLMInferenceServiceK8sResource({ isReady: true });
+    const pod = mockPodK8sResource({ isPending: true });
+
+    const result = getLLMdDeploymentStatus(service, [pod]);
+
+    expect(result.state).toBe(ModelDeploymentState.FAILED_TO_LOAD);
+    expect(result.message).toContain('Insufficient');
+  });
+
+  it('should preserve the stopping toggle and condition while a failed pod is removed', () => {
+    const service = mockLLMInferenceServiceK8sResource({
+      isStopped: true,
+      conditions: [{ type: 'Ready', status: 'False', reason: 'Stopped' }],
+    });
+
+    const result = getLLMdDeploymentStatus(service, [mockCrashingPod()], {
+      status: KueueWorkloadStatus.Queued,
+    });
+
+    expect(result.state).toBe(ModelDeploymentState.FAILED_TO_LOAD);
+    expect(result.message).toBe(`Container main is in CrashLoopBackOff: ${failureMessage}`);
+    expect(result.stoppedStates).toEqual({
+      isRunning: false,
+      isStopped: false,
+      isStarting: false,
+      isStopping: true,
+    });
+    expect(result.conditions).toContainEqual(
+      expect.objectContaining({ type: 'Stopped', status: 'True' }),
+    );
+  });
+
+  it('should retain Kueue admission priority in the toggle and conditions for a failed pod', () => {
+    const service = mockLLMInferenceServiceK8sResource({ isReady: false });
+    const kueueStatus = { status: KueueWorkloadStatus.Queued, queueName: 'test-queue' };
+
+    const result = getLLMdDeploymentStatus(service, [mockCrashingPod()], kueueStatus);
+
+    expect(result.state).toBe(ModelDeploymentState.FAILED_TO_LOAD);
+    expect(result.message).toBe(`Container main is in CrashLoopBackOff: ${failureMessage}`);
+    expect(result.kueueStatus).toEqual(kueueStatus);
+    expect(result.stoppedStates).toEqual({
+      isRunning: false,
+      isStopped: false,
+      isStarting: true,
+      isStopping: false,
+    });
+    expect(result.conditions).toContainEqual(
+      expect.objectContaining({ type: 'CreatePod', status: 'Unknown', inProgress: true }),
+    );
+  });
+
+  it('should retain stopped state when no deployment pods remain', () => {
+    const service = mockLLMInferenceServiceK8sResource({ isStopped: true, isReady: false });
+
+    const result = getLLMdDeploymentStatus(service, [], { status: KueueWorkloadStatus.Queued });
+
+    expect(result.state).toBe(ModelDeploymentState.PENDING);
+    expect(result.stoppedStates).toEqual({
+      isRunning: false,
+      isStopped: true,
+      isStarting: false,
+      isStopping: false,
+    });
+  });
 });
 
 describe('getLLMdDeploymentConditions', () => {

@@ -38,6 +38,7 @@ export enum ModelDeploymentState {
 
 export type ModelStatus = {
   failedToSchedule: boolean;
+  containerFailed?: boolean;
   failureMessage?: string | null;
 };
 

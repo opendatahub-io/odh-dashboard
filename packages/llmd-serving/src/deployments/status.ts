@@ -293,6 +293,9 @@ export const getLLMInferenceServiceModelState = (
   if (modelPodStatus?.failedToSchedule) {
     return ModelDeploymentState.FAILED_TO_LOAD;
   }
+  if (modelPodStatus?.containerFailed && readyCondition?.status !== 'True') {
+    return ModelDeploymentState.FAILED_TO_LOAD;
+  }
   if (getFailedCondition(is)) {
     return ModelDeploymentState.FAILED_TO_LOAD;
   }
@@ -315,6 +318,10 @@ export const getLLMInferenceServiceStatusMessage = (
   }
   if (modelPodStatus?.failedToSchedule) {
     return modelPodStatus.failureMessage || 'Insufficient resources';
+  }
+  const readyCondition = is.status?.conditions?.find((condition) => condition.type === 'Ready');
+  if (modelPodStatus?.containerFailed && readyCondition?.status !== 'True') {
+    return modelPodStatus.failureMessage || 'Deployment failed';
   }
   const failure = getFailedCondition(is);
   if (failure) {

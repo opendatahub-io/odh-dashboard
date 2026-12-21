@@ -8,6 +8,7 @@ import {
   mock404Error,
 } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
+import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { mockSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { mockServingRuntimeK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockServingRuntimeK8sResource';
 import {
@@ -37,7 +38,7 @@ import {
   modelServingGlobal,
   modelServingSection,
 } from '@odh-dashboard/cypress/cypress/pages/modelServing';
-import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
+import { PodModel, SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import {
   HardwareProfileModel,
   InferenceServiceModel,
@@ -382,6 +383,54 @@ describe('Model Serving Global', () => {
     deleteModal.findSubmitButton().click();
 
     cy.wait('@deleteModel');
+  });
+
+  it('should show Failed and pod diagnostics for a KServe container in CrashLoopBackOff', () => {
+    const failureMessage =
+      'Back-off restarting failed container kserve-container in pod crashloop-kserve-pod';
+    initIntercepts({
+      inferenceServices: [
+        mockInferenceServiceK8sResource({
+          name: 'crashloop-kserve-model',
+          displayName: 'CrashLoop KServe Model',
+          isReady: false,
+          activeModelState: 'Pending',
+          targetModelState: 'Loading',
+        }),
+      ],
+    });
+    cy.interceptK8sList(
+      { model: PodModel, ns: 'test-project' },
+      mockK8sResourceList([
+        mockPodK8sResource({
+          name: 'crashloop-kserve-pod',
+          isRunning: false,
+          labels: { 'serving.kserve.io/inferenceservice': 'crashloop-kserve-model' },
+          containerStatuses: [
+            {
+              name: 'kserve-container',
+              ready: false,
+              state: {
+                waiting: { reason: 'CrashLoopBackOff', message: failureMessage },
+              },
+            },
+          ],
+        }),
+      ]),
+    );
+
+    modelServingGlobal.visit('test-project');
+
+    modelServingGlobal
+      .getDeploymentRow('CrashLoop KServe Model')
+      .findStatusLabel('Failed')
+      .should('be.visible');
+    modelServingGlobal
+      .openDeploymentStatusModal('CrashLoop KServe Model')
+      .should('be.visible')
+      .and('contain.text', 'CrashLoopBackOff')
+      .and('contain.text', failureMessage);
+    cy.testA11y();
   });
 
   it('Navigate to kserve model metrics page only if enabled', () => {
