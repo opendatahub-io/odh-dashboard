@@ -11,7 +11,7 @@ bug: fix the code, or fix the doc in the same PR.
 
 ## How It Fits Together
 
-- The brand is one ConfigMap, created empty by the dashboard-operator. See
+- The brand is one ConfigMap; core-bff creates it on the first save through the settings API. See
   [Where the Brand Lives](#where-the-brand-lives).
 - core-bff is the Go backend in the dashboard pod (a sidecar) and in the portal pod. One Go package in it
   decides what a valid brand is ([Brand Rules](#brand-rules)). core-bff reads the ConfigMap about every 5
@@ -35,22 +35,20 @@ bug: fix the code, or fix the doc in the same PR.
 - It is stored only there: no field on the Dashboard CR or the DataScienceCluster, no mounted ConfigMap,
   no environment variable, no rolling restart and no validating webhook.
 - An empty or missing ConfigMap means the default look of the installed distribution.
-- The dashboard-operator creates the ConfigMap empty when it is missing, and never changes its data,
-  labels or annotations.
-  - It sets no owner reference, so the ConfigMap survives operator restarts, upgrades and removal of the
+- Nothing creates the ConfigMap at install; core-bff creates it on the first save through the
+  settings API. A save that finds it missing first asks the API server, with an access review as the admin,
+  whether the admin may `update` it; only then does core-bff's service account create it empty, and
+  the brand is written with the admin's own token. The rules are in
+  [Settings API](branding-settings.md#settings-api).
+- Deleting the ConfigMap resets to the default brand; the next save through the settings API creates
+  it again.
+- The settings API is served only by a core-bff with `--branding-ui=dashboard`. With only the MaaS
+  portal installed there is no Branding page and nothing creates the ConfigMap: admins create it with
+  `oc` ([Branding for Admins](branding-admin.md#set-a-brand-with-oc-or-gitops)).
+  - The ConfigMap has no owner reference, so it survives restarts, upgrades and removal of the
     dashboard. That is on purpose: the brand is the provider's identity, not the configuration of one
     install ([Relation to ADR 0005](#relation-to-adr-0005)).
-  - It reads the ConfigMap with the uncached API reader (straight from the API server, not from the
-    operator's cache) and creates it with only its name and namespace. AlreadyExists counts as success.
-  - It ensures the ConfigMap from the ODH and RHOAI reconcile paths while the dashboard is Managed, and on
-    RHOAI also while only the MaaS portal is Managed. It does not when nothing is Managed.
-  - On an error it logs `Failed to ensure the default brand ConfigMap` and requeues after one minute; the
-    rest of the reconcile still runs.
-  - After a delete it creates the ConfigMap again at once. It watches only that ConfigMap (a dedicated
-    cache with a field selector on its name in the applications namespace), passes delete events only,
-    and enqueues the cluster's one Dashboard resource.
-  - The ConfigMap is not in the server-side-applied manifest set and has no part-of label. The
-    operator's own ClusterRole already covers what it needs.
+  - The ConfigMap is not in the server-side-applied manifest set and has no part-of label.
 
 ### Relation to ADR 0005
 
@@ -76,6 +74,9 @@ The checks run in this order:
 1. Two files for one slot are refused: `<slot>: there are two files, "<key>" and "<key>"; keep one`.
    The two keys are named in the order of the slot's allowed types in [File Slots](#file-slots). A key
    present in both `data` and `binaryData` counts as two files.
+1. A PNG or ICO file under `data` is refused: `<slot>: must be under binaryData, not data`. PNG and ICO
+   are binary, and `data` holds UTF-8 text, so their bytes can be changed there. An SVG file may be
+   under `data` or `binaryData`.
 1. `productName` (required in any non-empty brand; missing or blank, it is refused with `productName: must not be empty`).
 1. `portalName` when not blank, then `aboutText`.
 1. Each file, in slot order.
@@ -100,7 +101,14 @@ What each UI shows:
 ## Text Settings
 
 Text keys, under `data` only. Characters are counted as Unicode code points, not bytes. "Control
-characters" means Go's `unicode.IsControl` (it includes C1).
+characters" means Go's `unicode.IsControl` (it includes C1) and the format characters and separators
+named in the bullet after the table.
+
+- Those format characters and separators are checked before trimming, so one at the start or
+  the end of a name or the About text is refused too. A name that holds one is refused with
+  `must not contain <, > or control characters`, even when it holds nothing else; such a `portalName` is
+  refused, not ignored.
+- In the About text LF is the only line break: U+2028 and U+2029 are refused.
 
 | Key           | Required               | Rule                                                                                                                                                   |
 | ------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -110,13 +118,21 @@ characters" means Go's `unicode.IsControl` (it includes C1).
 
 - Refusal texts, each prefixed with the field (`productName: must not be empty`): `must not be empty`,
   `must be at most 64 characters`, `must not contain <, > or control characters`, `must be at most 1,000 characters`, `must not contain control characters other than newline and tab`, `must be valid UTF-8 text`.
+- Names and the About text also refuse every format character (Unicode category Cf) except six: soft
+  hyphen U+00AD, Arabic letter mark U+061C, ZWNJ U+200C, ZWJ U+200D, and the direction marks U+200E
+  and U+200F; they also refuse the line and paragraph separators U+2028 and U+2029, with the control
+  character refusal text. This refuses the England, Scotland and Wales flag emoji (tag sequences)
+  and the Arabic, Syriac and Kaithi number and abbreviation signs; other flags and emoji with U+FE0F
+  are accepted.
 - The About text is plain text. The UIs show it with its line breaks, never as HTML: `<b>` in it is shown
   literally.
 
 ## File Slots
 
-Six slots, one file each, under `binaryData` (or `data`). The key is the slot's base name plus the
-extension.
+Six slots, one file each. PNG and ICO files are under `binaryData` (one under `data` is refused, see
+[Brand Rules](#brand-rules)); an SVG file may be under `binaryData` or `data`
+(`oc create configmap --from-file` puts UTF-8 files under `data`). The key is the slot's base name plus
+the extension.
 
 | Slot (API and form name) | Key base            | Allowed types          |
 | ------------------------ | ------------------- | ---------------------- |
@@ -129,7 +145,7 @@ extension.
 
 - Each file is 1 to 131072 bytes (128 KiB). PNG must start with the PNG signature. ICO is allowed only in
   the two tab-icon slots and must start with the ICO header. SVG must pass [SVG Files](#svg-files).
-- Content types by extension: `.svg` `image/svg+xml`, `.png` `image/png`, `.ico` `image/x-icon`.
+- Content types by extension: `.svg` `image/svg+xml; charset=utf-8`, `.png` `image/png`, `.ico` `image/x-icon`.
 - Refusal texts, each reported as `<slot>: <text>; upload another file or remove it`: `the file must be 1 to 131072 bytes (128 KiB)`, `the file is not a PNG image`, `the file is not an ICO icon`, and the SVG
   texts in [Branding: SVG Files](branding-svg-allow-list.md#rules).
 
@@ -137,7 +153,8 @@ extension.
 
 An SVG file must pass the checker in [Branding: SVG Files](branding-svg-allow-list.md): a strict XML
 parse, an allow-list of elements, attributes and CSS functions, and six structure rules, each with its
-refusal text.
+refusal text. It may be under `binaryData` or `data`, and it is served as
+`image/svg+xml; charset=utf-8`.
 
 ## The Page
 
@@ -236,7 +253,9 @@ All branding routes are core-bff routes.
 - Catch-up read: a request for a `?v=` this pod has not read yet triggers one read, shared by all waiting
   requests, with a 1 s timeout and at least 1 s from the end of one such read to the start of the next. A
   request whose own context ends stops waiting. The catch-up deadline is not counted as a read failure.
-  When the read fails or is skipped, the pod answers with the file it serves and `no-store`, or 404 when
+  Only a name a brand file is served under (`logo-light`, `logo-dark` or `favicon` plus an extension its
+  slots accept) starts one; any other name, a storage key such as `portal-favicon.png` included, is
+  answered without a read. When the read fails or is skipped, the pod answers with the file it serves and `no-store`, or 404 when
   it has none, so old bytes are never cached under the new URL.
 
 ## Settings API
@@ -290,8 +309,9 @@ are in [Settings API](branding-settings.md#settings-api).
 
 - Dashboard admins (members of the admin groups): `update` and `patch` on the ConfigMap
   `dashboard-brand-default` by name, granted by one rule in opendatahub-operator's data science admin
-  group role. No `create`, `delete`, `list` or `watch`: `resourceNames` cannot restrict `create`, and the
-  dashboard-operator creates this ConfigMap.
+  group role. No `create`, `delete`, `list` or `watch`: `resourceNames` cannot restrict `create`, so
+  core-bff's service account creates the ConfigMap, empty, when a save finds it missing and the
+  admin's access review for `update` on it allows the save.
 - That rule covers saving from the Branding page only. It does not let an admin read the ConfigMap, so
   `oc get`, `oc patch` and client-side `oc apply` are refused for a user who has only that rule.
   Managing the brand with `oc` or GitOps needs that user's or tool's own permissions on the ConfigMap.
@@ -300,10 +320,16 @@ are in [Settings API](branding-settings.md#settings-api).
   `dashboard-brand-default`, verbs `get`. The RoleBinding binds it to the `maas-portal` service account;
   the kustomization sets the namespace like the other portal objects. Both are removed with the rest of
   the portal's labelled RBAC when the portal is removed.
-- The dashboard service account already reads ConfigMaps in its namespace; no change.
+- The dashboard service account already reads and creates ConfigMaps in its namespace; no change.
 - The settings API is behind the dashboard-admin check: a SelfSubjectAccessReview for `patch` on
   `auths/auth` in `services.platform.opendatahub.io`. The write itself is then decided by the API server
-  with the caller's token; there is no service-account fallback.
+  with the caller's token; there is no service-account fallback. core-bff's code has the service
+  account write no brand content (its Role would allow it); it only creates a missing ConfigMap empty,
+  after a SelfSubjectAccessReview with the caller's token allows `update` on `dashboard-brand-default`.
+  The review and the caller's update are separate calls. When the update fails after the create (a
+  403 because the caller's access changed in between, or the update failing or running out of time),
+  the empty ConfigMap stays unless another write or a delete came first; readers treat it as the
+  default look.
 
 ## The Flag
 

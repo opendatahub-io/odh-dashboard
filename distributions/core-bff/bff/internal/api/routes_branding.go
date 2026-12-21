@@ -38,6 +38,8 @@ func (app *App) registerBrandSettingsRoutes(r *httprouter.Router) {
 		return app.requirePlatform(config.PlatformOpenShift, app.secureAdminRoute(h))
 	}
 	r.GET(BrandSettingsPath, admin(app.GetBrandSettingsHandler))
+	r.PUT(BrandSettingsPath, admin(app.PutBrandSettingsHandler))
+	r.DELETE(BrandSettingsPath, admin(app.DeleteBrandSettingsHandler))
 	r.GET(BrandSettingsFilePath, admin(app.GetBrandSettingsFileHandler))
 }
 

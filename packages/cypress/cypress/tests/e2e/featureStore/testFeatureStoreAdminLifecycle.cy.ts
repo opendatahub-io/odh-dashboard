@@ -1,6 +1,9 @@
 import * as yaml from 'js-yaml';
 import { LDAP_ADMIN_USER } from '../../../utils/e2eUsers';
-import { addUserToProject, deleteOpenShiftProject } from '../../../utils/oc_commands/project';
+import {
+  addUserToProject,
+  deleteOpenShiftProjectBestEffort,
+} from '../../../utils/oc_commands/project';
 import { createCleanProject } from '../../../utils/projectChecker';
 import { retryableBefore, wasSetupPerformed } from '../../../utils/retryableHooks';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
@@ -43,7 +46,7 @@ describe('Feature Store Admin Lifecycle (Create → Verify Ready → Delete)', (
     ensureAdminOcSession();
 
     cy.step(`Delete namespace: ${projectName}`);
-    deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true });
+    deleteOpenShiftProjectBestEffort(projectName);
   });
 
   it(

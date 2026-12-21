@@ -1940,13 +1940,18 @@ def apply_host_todos(result):
 CARRY_FAILED_NOTE = "Open findings from earlier reviews (they could not be added to this review)"
 
 
+def carry_failed(result):
+    """True when earlier open findings could not be added to this review."""
+    return CARRY_FAILED_NOTE in ((result.get("inspected") or {}).get("could_not_verify") or [])
+
+
 def compute_action(result):
     existing = result.get("action")
     if existing == "failure":
         return "failure", "agent-failure"
     # Host gate, whatever the policy: without the open earlier findings
     # (fail_closed_without_carry) the verdict cannot approve.
-    carry_failed = CARRY_FAILED_NOTE in ((result.get("inspected") or {}).get("could_not_verify") or [])
+    carry_blocked = carry_failed(result)
     findings = result.get("findings") or []
     if any((f.get("category") or "") == "approach-rejected" for f in findings):
         return "reject", "approach-rejected"
@@ -1963,9 +1968,36 @@ def compute_action(result):
         return "comment", "low-confidence"
     if needs_human(result):
         return "comment", "needs-human"
-    if carry_failed:
+    if carry_blocked:
         return "comment", "carry-failed"
     return "approve", "no-blocking-findings"
+
+def decision_blockers(result):
+    """Every applicable blocker, in compute_action order, not just the first.
+
+    compute_action returns the first match; the result keeps the full list so a
+    later analysis can tell a risk refusal from a confidence refusal even when a
+    finding also blocked the head. The verdict itself is unchanged."""
+    if result.get("action") == "failure":
+        return ["agent-failure"]
+    blockers = []
+    if any((f.get("category") or "") == "approach-rejected" for f in (result.get("findings") or [])):
+        blockers.append("approach-rejected")
+    if blocking_count(result):
+        blockers.append("blocking-findings")
+    if failed_checks(result):
+        blockers.append("check-fail")
+    if human_judgment_needed(result):
+        blockers.append("human-judgment-findings")
+    if rated_level(result, "risk", "low") in POLICY["_risk_refuse"]:
+        blockers.append("risk-blocks-approve")
+    if rated_level(result, "confidence", "high") in POLICY["_confidence_refuse"]:
+        blockers.append("low-confidence")
+    if needs_human(result):
+        blockers.append("needs-human")
+    if carry_failed(result):
+        blockers.append("carry-failed")
+    return blockers or ["no-blocking-findings"]
 
 def compute_product_ask_overall(result):
     """Overwrite top-level product_ask.status from per-issue statuses when issues[] is present."""
@@ -3427,6 +3459,16 @@ def render_body(result, previous_md, action):
             details_body.append(f"- `{clean(item.get('label'))}` — {clean(item.get('action'))}: {reason}")
         details_body.append("")
 
+    decision = result.get("decision") if isinstance(result.get("decision"), dict) else None
+    if decision:
+        reason = clean(decision.get("reason") or "approve")
+        blockers = decision.get("blockers") or []
+        if blockers == ["no-blocking-findings"]:
+            listed = "none"
+        else:
+            listed = ", ".join(f"`{clean(b)}`" for b in blockers) or "none"
+        details_body += ["### Disposition", "", f"Reason `{reason}`; blockers: {listed}.", ""]
+
     if details_body:
         ran = sum(1 for _, _, icon, _ in rows if icon == "✅")
         unavailable = sum(1 for _, _, icon, _ in rows if icon == "⚪")
@@ -3459,7 +3501,8 @@ result = augment_inspected(result)
 result = compute_product_ask_overall(result)
 result = apply_product_ask(result)
 result = cap_confidence(result)
-action, _reason = compute_action(result)
+action, reason = compute_action(result)
+result["decision"] = {"reason": reason, "blockers": decision_blockers(result)}
 body = render_body(result, previous_md, action)
 out = dict(result)
 out["action"] = action
@@ -6655,11 +6698,18 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
 
   # Carry, fail closed: when open prior findings cannot be added, the review
   # cannot approve, and says what it could not verify.
-  jq -n '{action: "approve", findings: [], confidence: {level: "high", why: "Clean."}, risk: {level: "low", why: "Small."}}' > "${tmp}/carry-fail.json"
+  jq -n --arg sha "${sha}" '{action: "approve", pr_number: 117, repo: "o/r", head_sha: $sha,
+    change_summary: "Carry forward failed.", findings: [],
+    confidence: {level: "high", why: "Clean."}, risk: {level: "low", why: "Small."},
+    producers: {dispatched: [], adapters: [], skipped: [], raised: {},
+      challenger: {status: "skipped", reason: "no findings to adjudicate"}}}' > "${tmp}/carry-fail.json"
   fail_closed_without_carry "${tmp}/carry-fail.json" > "${tmp}/carry-fail-closed.json"
   transform_review_result "${tmp}/carry-fail-closed.json" > "${tmp}/carry-fail-out.json"
-  if ! jq -e '.action != "approve" and (.inspected.could_not_verify | any(.[]; contains("earlier reviews")))' "${tmp}/carry-fail-out.json" >/dev/null; then
-    echo "FAIL carry: a review whose open prior findings could not be added still approves" >&2
+  if ! jq -e '.action != "approve"
+            and (.inspected.could_not_verify | any(.[]; contains("earlier reviews")))
+            and .decision.reason == "low-confidence"
+            and .decision.blockers == ["low-confidence", "carry-failed"]' "${tmp}/carry-fail-out.json" >/dev/null; then
+    echo "FAIL carry: a review whose open prior findings could not be added still approves, or its decision telemetry is wrong" >&2
     jq -c '{action, confidence, inspected}' "${tmp}/carry-fail-out.json" >&2
     fail=1
   else
@@ -6672,8 +6722,14 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   if jq -e '.action == "approve"' "${tmp}/carry-fail-lowok.json" >/dev/null; then
     echo "FAIL carry: a policy accepting low confidence let a review without its open prior findings approve" >&2
     fail=1
+  elif ! jq -e '.decision.reason == "carry-failed" and .decision.blockers == ["carry-failed"]' "${tmp}/carry-fail-lowok.json" >/dev/null; then
+    echo "FAIL carry: the carry-failed gate was not recorded as the decision reason and blocker" >&2
+    fail=1
+  elif ! sticky_input_valid "${tmp}/carry-fail-lowok.json"; then
+    echo "FAIL carry: the transformed carry-failed result is not schema-valid" >&2
+    fail=1
   else
-    echo "PASS a review without its open prior findings cannot approve, whatever the policy"
+    echo "PASS a review without its open prior findings cannot approve, whatever the policy, and the gate is recorded"
   fi
 
   # A ledger that is there but cannot be read is no first review: carry
@@ -7372,6 +7428,39 @@ Draft202012Validator(json.load(open(sys.argv[1], encoding='utf-8'))).validate(js
   norm_expect "an issue-level unjustified mismatch adds a TODO item" \
     '.product_ask.status == "mismatch-unjustified"
      and ([.todo[]? | select(.category == "judgement") | .text] | any(startswith("Decide whether the PR can go ahead")))'
+
+  # Decision telemetry: every applicable blocker is recorded, not only the
+  # first one compute_action returns.
+  norm_setup decision-both
+  printf '%s' '{"risk":{"level":"high","why":"The change reaches every consumer."},"confidence":{"level":"high","why":"The diff matches the stated intent."},"change_summary":"The diff changes a shared helper."}' > "${case_dir}/output/odh/rating.json"
+  jq '.findings = [{severity: "medium", category: "logic-error", file: "a.ts", line: 3, description: "The guard looks loose.", why: "The guard can pass an empty id to a shared helper.", actionable: true, dimension: "correctness"}]' \
+    "${case_dir}/output/agent-result.json" > "${case_dir}/r.json" && mv "${case_dir}/r.json" "${case_dir}/output/agent-result.json"
+  norm_run
+  norm_expect "a medium finding plus a risk refusal records both blockers" \
+    '.action == "comment"
+     and .decision.reason == "human-judgment-findings"
+     and .decision.blockers == ["human-judgment-findings", "risk-blocks-approve"]' \
+    '### Disposition' 'human-judgment-findings`, `risk-blocks-approve'
+  if ! sticky_input_valid "${out}"; then
+    echo "FAIL decision-both: transformed result is not schema-valid" >&2
+    fail=1
+  else
+    echo "PASS decision-both: transformed result is schema-valid"
+  fi
+
+  norm_setup decision-risk
+  printf '%s' '{"risk":{"level":"critical","why":"The change reaches the trust boundary."},"confidence":{"level":"high","why":"The diff matches the stated intent."},"change_summary":"The diff changes a shared helper."}' > "${case_dir}/output/odh/rating.json"
+  norm_run
+  norm_expect "a clean head with a risk refusal records only the risk blocker" \
+    '.action == "comment" and .decision.reason == "risk-blocks-approve"
+     and .decision.blockers == ["risk-blocks-approve"]' \
+    'risk-blocks-approve'
+
+  norm_setup decision-approve
+  norm_run
+  norm_expect "a clean head records the approve reason and no blocker" \
+    '.action == "approve" and .decision.reason == "no-blocking-findings"
+     and .decision.blockers == ["no-blocking-findings"]'
 
   if [[ "${fail}" -ne 0 ]]; then
     exit 1

@@ -17,21 +17,17 @@ const availableAreaStatus: IsAreaAvailableStatus = {
 
 const getAreasStatus = ({
   modelServingEnabled,
-  kserveEnabled,
   llmdEnabled,
 }: {
   modelServingEnabled: boolean;
-  kserveEnabled: boolean;
   llmdEnabled: boolean;
 }): Record<string, IsAreaAvailableStatus> => ({
   [SupportedArea.MODEL_SERVING]: { ...availableAreaStatus, status: modelServingEnabled },
-  [SupportedArea.K_SERVE]: { ...availableAreaStatus, status: kserveEnabled },
   [SupportedArea.LLMD_SERVING]: { ...availableAreaStatus, status: llmdEnabled },
 });
 
 const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
   const [modelServingEnabled] = useFeatureFlag(SupportedArea.MODEL_SERVING);
-  const [kserveEnabled] = useFeatureFlag(SupportedArea.K_SERVE);
   const [llmdEnabled] = useFeatureFlag(SupportedArea.LLMD_SERVING);
 
   const areaContextValue = useMemo(
@@ -40,11 +36,10 @@ const RhaiiAreaProvider: FC<PropsWithChildren> = ({ children }) => {
       dsciStatus: null,
       areasStatus: getAreasStatus({
         modelServingEnabled: modelServingEnabled === true,
-        kserveEnabled: kserveEnabled === true,
         llmdEnabled: llmdEnabled === true,
       }),
     }),
-    [llmdEnabled, modelServingEnabled, kserveEnabled],
+    [llmdEnabled, modelServingEnabled],
   );
 
   return <AreaContext.Provider value={areaContextValue}>{children}</AreaContext.Provider>;

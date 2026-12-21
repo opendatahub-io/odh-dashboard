@@ -20,10 +20,8 @@
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {
-    "@module-federation/runtime": "^0.24.1",
     "@odh-dashboard/analytics": "workspace:*",
     "@odh-dashboard/base-distribution": "workspace:*",
-    "@odh-dashboard/kserve": "workspace:*",
     "@odh-dashboard/k8s-core": "workspace:*",
     "@odh-dashboard/llmd-serving": "workspace:*",
     "@odh-dashboard/model-serving": "workspace:*",
@@ -46,8 +44,6 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@module-federation/enhanced": "^0.24.1",
-    "@odh-dashboard/app-config": "workspace:*",
     "@odh-dashboard/eslint-config": "workspace:*",
     "@odh-dashboard/jest-config": "workspace:*",
     "@odh-dashboard/tsconfig": "workspace:*",

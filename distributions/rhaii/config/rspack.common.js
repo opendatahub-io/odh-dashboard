@@ -1,6 +1,5 @@
 const path = require('path');
 const { rspack } = require('@rspack/core');
-const { OdhFederationPlugin } = require('@odh-dashboard/app-config/rspack');
 const { merge } = require('rspack-merge');
 const createRspackCommon = require('../../base/config/rspack.common.js');
 const GenerateDistributionExtensionsPlugin = require('../../base/config/generateDistributionExtensionsPlugin.js');
@@ -38,22 +37,9 @@ module.exports = (overrides = {}) =>
         ],
       },
       plugins: [
-        new OdhFederationPlugin({
-          name: 'host',
-          isHost: true,
-          remotes: process.env.MODEL_SERVING_REMOTE_ENTRY
-            ? {
-                modelServing: `modelServing@${process.env.MODEL_SERVING_REMOTE_ENTRY}`,
-              }
-            : undefined,
-          dts: false,
-        }),
         new rspack.DefinePlugin({
           'process.env.ODH_PRODUCT_NAME': JSON.stringify('RHAII'),
           'process.env.BACKEND_PORT': JSON.stringify('4000'),
-          'process.env.MODEL_SERVING_REMOTE_ENTRY': JSON.stringify(
-            process.env.MODEL_SERVING_REMOTE_ENTRY || '',
-          ),
           'process.env.RHAII_TILT_FIXTURES': JSON.stringify(
             process.env.RHAII_TILT_FIXTURES || 'false',
           ),

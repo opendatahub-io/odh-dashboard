@@ -4,7 +4,7 @@
 #   make tilt-up     # creates kind cluster, installs KServe, and starts the full stack
 #   make tilt-down   # stops Tilt
 #
-# Prerequisites: docker/podman, kind, kubectl, tilt (>=0.33.0), curl, go, node (>=22), pnpm
+# Prerequisites: docker/podman, kind, kubectl, tilt (>=0.33.0), curl, go
 #
 # Podman users: export DOCKER_BUILDKIT=0 before running tilt-up.
 # See README.md for full setup instructions.
@@ -24,19 +24,12 @@ tilt_root = os.path.dirname(os.path.abspath(__file__))
 dist_root = os.path.join(tilt_root, "..")
 repo_root = os.path.join(tilt_root, "../../..")
 
-# ── Federated model serving ──────────────────────────────────────────────────
-
-build_args = {
-    "MODEL_SERVING_REMOTE_ENTRY": "http://localhost:9109/remoteEntry.js",
-    "RHAII_TILT_FIXTURES": "true",
-}
-
 # ── RHAII Dashboard ───────────────────────────────────────────────────────────
 
 # RHAII_IMAGE=<image-reference> skips the local image build and deploys that
 # image instead. Pair with `make tilt-up RHAII_IMAGE=<image-reference>`, which
 # pulls, retags, and loads the image into Kind first. Without it, Tilt builds
-# from the working tree for live reload.
+# from the working tree when watched sources change.
 if os.environ.get("RHAII_IMAGE"):
     print("RHAII_IMAGE is set: skipping local image build; deploying the pre-built image loaded by `make load-image`")
 else:
@@ -44,7 +37,7 @@ else:
         "rhaii-dashboard",
         context=repo_root,
         dockerfile=os.path.join(dist_root, "Dockerfile"),
-        build_args=build_args,
+        build_args={"RHAII_TILT_FIXTURES": "true"},
         ignore=[
             "distributions/rhaii/node_modules",
             "distributions/rhaii/public",
@@ -64,35 +57,10 @@ k8s_yaml(kustomize(os.path.join(tilt_root, "manifests")))
 k8s_resource(
     "rhaii-dashboard",
     port_forwards=[port_forward(4000, 8080, name="RHAII Dashboard")],  # local 4000 -> BFF port 8080
-    resource_deps=["model-serving-remote"],
     labels=["rhaii"],
 )
 
 # ── Model Serving (KServe backend) ───────────────────────────────────────────
-
-node_bin = os.environ.get("NVM_BIN", "")
-remote_env = {}
-if node_bin:
-    remote_env["PATH"] = node_bin + ":" + os.environ.get("PATH", "")
-def shell_quote(value):
-    return "'" + value.replace("'", "'\"'\"'") + "'"
-
-quoted_repo_root = shell_quote(repo_root)
-model_serving_frontend = os.path.join(repo_root, "packages/model-serving/frontend")
-quoted_model_serving_frontend = shell_quote(model_serving_frontend)
-local_resource(
-    "workspace-install",
-    cmd="pnpm --dir " + quoted_repo_root + " install --ignore-scripts",
-    labels=["model-serving"],
-)
-local_resource(
-    "model-serving-remote",
-    serve_cmd="cd " + quoted_model_serving_frontend + " && AUTH_METHOD=internal DEPLOYMENT_MODE=federated STYLE_THEME=patternfly PORT=9109 PROXY_PORT=4000 _DEV_SERVER_ALLOWED_ORIGIN=http://localhost:4000 node " + shell_quote(os.path.join(repo_root, "distributions/rhaii/scripts/model-serving-profile.js")) + " start:dev",
-    serve_env=remote_env,
-    resource_deps=["workspace-install"],
-    readiness_probe=probe(http_get=http_get_action(port=9109, path="/remoteEntry.js")),
-    labels=["model-serving"],
-)
 
 # Track readiness of the externally-installed KServe controllers.
 local_resource(
