@@ -18,11 +18,10 @@ module.exports = (overrides = {}) => {
       throw new Error('Local Segment requires a Tilt build, a loopback URL, and a synthetic key.');
     }
     const url = new URL(segmentURL);
-    if (
-      !['localhost', '127.0.0.1'].includes(url.hostname) ||
-      !['http:', 'https:'].includes(url.protocol) ||
-      url.href !== `${url.origin}/`
-    ) {
+    const isLoopbackHost = ['localhost', '127.0.0.1'].includes(url.hostname);
+    const isHttpProtocol = ['http:', 'https:'].includes(url.protocol);
+    const isOriginOnly = url.href === `${url.origin}/`;
+    if (!isLoopbackHost || !isHttpProtocol || !isOriginOnly) {
       throw new Error('RHAII_TILT_SEGMENT_URL must be a loopback HTTP or HTTPS origin.');
     }
   }
