@@ -51,7 +51,7 @@ func cullerEnabledSettings() *models.ClusterSettings {
 	return &models.ClusterSettings{PVCSize: defaultPVCSize, CullerTimeout: 3600}
 }
 
-func TestClusterSettings_XKSTrackingOptInIsInstallerManaged(t *testing.T) {
+func TestClusterSettings_XKSTrackingChangesRequireCallerPermission(t *testing.T) {
 	const configMapName = "odh-segment-key-config"
 	ctx := context.Background()
 	for _, flag := range []string{"true", "false"} {
@@ -78,8 +78,10 @@ func TestClusterSettings_XKSTrackingOptInIsInstallerManaged(t *testing.T) {
 			changed := *settings
 			changed.UserTrackingEnabled = !settings.UserTrackingEnabled
 			_, err = repo.PlanUpdate(ctx, credNS, "odh-dashboard-config", &changed, dashConfig)
-			require.ErrorContains(t, err, "user tracking on xKS is installer-managed")
-			assert.Empty(t, *reviews)
+			require.True(t, k8serrors.IsForbidden(err), "%v", err)
+			assert.Contains(t, *reviews, authv1.ResourceAttributes{
+				Namespace: credNS, Resource: "configmaps", Verb: "update", Name: configMapName,
+			})
 			assert.Empty(t, writes(client))
 
 			plan, err := repo.PlanUpdate(ctx, credNS, "odh-dashboard-config", settings, dashConfig)
@@ -95,6 +97,18 @@ func TestClusterSettings_XKSTrackingOptInIsInstallerManaged(t *testing.T) {
 			cm, err := client.typed.CoreV1().ConfigMaps(credNS).Get(ctx, configMapName, metav1.GetOptions{})
 			require.NoError(t, err)
 			assert.Equal(t, segmentKey.Data, cm.Data)
+
+			allowAllBut(client, nil)
+			plan, err = repo.PlanUpdate(ctx, credNS, "odh-dashboard-config", &changed, dashConfig)
+			require.NoError(t, err)
+			require.NoError(t, repo.VerifyPlanStillHolds(ctx, credNS, plan))
+			require.NoError(t, repo.UpdateConfigMaps(ctx, credNS, plan))
+			optIn, err = repo.ReadTrackingOptIn(ctx, credNS)
+			require.NoError(t, err)
+			assert.Equal(t, changed.UserTrackingEnabled, optIn)
+			cm, err = client.typed.CoreV1().ConfigMaps(credNS).Get(ctx, configMapName, metav1.GetOptions{})
+			require.NoError(t, err)
+			assert.Equal(t, "test-cluster", cm.Data["clusterID"])
 		})
 	}
 }

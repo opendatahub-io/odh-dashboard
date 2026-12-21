@@ -57,7 +57,7 @@ spec:
                         fieldPath: metadata.namespace
         - name: segment-key
           secret:
-            secretName: segment-key
+            secretName: odh-segment-key
             optional: true
             items:
               - key: segmentKey

@@ -12,6 +12,12 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
+type clusterSettingsResponse struct {
+	*models.ClusterSettings
+	// The pointer overrides the embedded bool so JSON can omit an unavailable flag and still encode false.
+	UserTrackingEnabled *bool `json:"userTrackingEnabled,omitempty"`
+}
+
 // GetClusterSettingsHandler returns cluster settings derived from DashboardConfig and ConfigMaps.
 func (app *App) GetClusterSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
@@ -40,7 +46,11 @@ func (app *App) GetClusterSettingsHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := app.WriteJSON(w, http.StatusOK, settings, nil); err != nil {
+	response := clusterSettingsResponse{ClusterSettings: settings}
+	if !settings.UserTrackingOmitted {
+		response.UserTrackingEnabled = &settings.UserTrackingEnabled
+	}
+	if err := app.WriteJSON(w, http.StatusOK, response, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
 }

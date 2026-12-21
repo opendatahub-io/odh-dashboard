@@ -874,6 +874,7 @@ paths:
         - ClusterSettings
       operationId: getClusterSettings
       summary: Get cluster settings (admin)
+      description: On xKS, userTrackingEnabled is omitted when the tracking flag cannot be read.
       responses:
         '200':
           description: Cluster settings
@@ -908,10 +909,11 @@ paths:
         and save again. Such a change is detected before the configuration patch where possible;
         a change in the short window after that check can leave the configuration patch applied
         while a later ConfigMap write reports the conflict. Tracking uses the odh-segment-key-config ConfigMap on both platforms.
-        On xKS, the installer configures tracking. Omit userTrackingEnabled or send the current value
-        returned by GET. An explicit change returns 200 with success false before any writes.
-        On OpenShift, enabling tracking requires that ConfigMap to exist and disableTracking to be
-        false in OdhDashboardConfig.
+        On xKS, omit userTrackingEnabled to save other settings without reading the tracking flag.
+        A supplied value updates the flag when it differs and the caller can update the ConfigMap.
+        If the flag cannot be read, the request returns 200 with success false before any writes.
+        Enabling tracking requires that ConfigMap to exist. On OpenShift it also requires
+        disableTracking to be false in OdhDashboardConfig.
         If the notebook-controller rollout fails after the settings were stored, the response is 200 with success
         false (or 403/401 under the caller policy when the rollout is denied) and a retry does not restart the controller (the stored settings already match);
         restart it once it can be patched. A notebook-controller Deployment that does not exist is

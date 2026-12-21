@@ -54,7 +54,7 @@ a release selection mechanism.
 
 ### Dashboard telemetry
 
-Telemetry is off by default. To opt in, create a Secret named `segment-key` with
+Telemetry is off by default. To opt in, create a Secret named `odh-segment-key` with
 the dedicated RHAII Segment source's browser write key under `segmentKey`. In a
 Secret manifest, use `stringData.segmentKey` for the raw key or
 `data.segmentKey` for its base64 encoding. Set `data.segmentKeyEnabled: "true"`
@@ -85,6 +85,8 @@ the cluster ID when the value is blank or absent.
 
 The flag takes effect on the next request to `GET /api/segment-key`. To turn off
 delivery, set the flag to `"false"` or remove it, then reload open dashboard tabs.
+Dashboard admins with `update` permission on `odh-segment-key-config` can also
+set the flag by supplying `userTrackingEnabled` to `PUT /api/cluster-settings`.
 Changing the flag alone requires no BFF rollout. After adding, rotating, or
 removing the key, replace the BFF pods and reload open tabs.
 

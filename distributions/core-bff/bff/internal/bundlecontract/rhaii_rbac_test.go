@@ -118,7 +118,7 @@ func TestRHAIIBundle_MountsOptionalSegmentKey(t *testing.T) {
 		}
 	}
 	require.NotNil(t, secret)
-	assert.Equal(t, "segment-key", secret.SecretName)
+	assert.Equal(t, "odh-segment-key", secret.SecretName)
 	require.NotNil(t, secret.Optional)
 	assert.True(t, *secret.Optional)
 	require.Len(t, secret.Items, 1)

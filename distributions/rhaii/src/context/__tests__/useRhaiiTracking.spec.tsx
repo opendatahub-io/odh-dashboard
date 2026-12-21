@@ -347,7 +347,53 @@ describe('useRhaiiTracking', () => {
     expect(segmentRequest?.[1]?.signal?.aborted).toBe(true);
   });
 
-  it('should skip Identify and Page after unmounting while the SDK loads', async () => {
+  it('should send the wizard entry once after identity setup when the SDK loads slowly', async () => {
+    let resolveLoad: () => void = () => undefined;
+    const loaded = new Promise<void>((resolve) => {
+      resolveLoad = resolve;
+    });
+    mockBootstrap({ namespace: 'opendatahub', userID: 'ab'.repeat(32) }, getKey);
+    const sdk = installSegment(loaded);
+    const { result, rerender } = renderHook(useTracking, { wrapper: RhaiiAppProvider });
+
+    await waitFor(() => expect(mockInitSegment).toHaveBeenCalledTimes(1));
+    const event = 'Model Serving Deploy Wizard Started';
+    const trackDuringStartup = result.current.track;
+    let context = deploymentsPage;
+    act(() => {
+      result.current.track(event, {}, { pageContextPolicy: () => context });
+      context = dashboardPage;
+      result.current.navigate(DEPLOYMENTS_PATH);
+    });
+    expect(sdk.track).not.toHaveBeenCalled();
+
+    await act(async () => resolveLoad());
+    rerender();
+    expect(sdk.identify).toHaveBeenCalledTimes(1);
+    expect(sdk.page).toHaveBeenCalledTimes(1);
+    expect(sdk.track).toHaveBeenCalledTimes(1);
+    expect(sdk.track).toHaveBeenCalledWith(
+      event,
+      {},
+      { app: { version: '' }, page: deploymentsPage },
+    );
+    expect(sdk.track.mock.invocationCallOrder[0]).toBeGreaterThan(
+      sdk.identify.mock.invocationCallOrder[0],
+    );
+
+    trackDuringStartup('Model Deployed', {});
+    expect(sdk.track).toHaveBeenCalledTimes(2);
+    expect(sdk.track).toHaveBeenLastCalledWith(
+      'Model Deployed',
+      {},
+      {
+        app: { version: '' },
+        page: deploymentsPage,
+      },
+    );
+  });
+
+  it('should discard pending telemetry after unmounting while the SDK loads', async () => {
     let resolveLoad: () => void = () => undefined;
     const loaded = new Promise<void>((resolve) => {
       resolveLoad = resolve;
@@ -355,14 +401,16 @@ describe('useRhaiiTracking', () => {
     const userID = 'ab'.repeat(32);
     mockBootstrap({ namespace: 'opendatahub', userID }, getKey);
     const sdk = installSegment(loaded);
-    const { unmount } = renderHook(useTracking, { wrapper: RhaiiAppProvider });
+    const { result, unmount } = renderHook(useTracking, { wrapper: RhaiiAppProvider });
 
     await waitFor(() => expect(mockInitSegment).toHaveBeenCalledTimes(1));
+    result.current.track('Model Serving Deploy Wizard Started', {});
     unmount();
     await act(async () => resolveLoad());
 
     expect(sdk.identify).not.toHaveBeenCalled();
     expect(sdk.page).not.toHaveBeenCalled();
+    expect(sdk.track).not.toHaveBeenCalled();
   });
 
   it('should keep deployment tracking usable when SDK setup fails', async () => {

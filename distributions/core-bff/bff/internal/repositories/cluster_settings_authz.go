@@ -64,9 +64,8 @@ const accessReviewTimeout = 10 * time.Second
 // the handler surfaces as 403. Under the service-account policy the service
 // account performs the writes, so no access review is made.
 //
-// The reads the plan depends on (whether a ConfigMap exists) use the clients the
-// credential policy selects, so a caller who may not read one gets that read's
-// own 403.
+// Plan reads follow the credential policy except for the xKS tracking flag,
+// which is read as the service account.
 func (r *ClusterSettingsRepository) PlanUpdate(
 	ctx context.Context,
 	namespace, dashboardConfigName string, settings *models.ClusterSettings, currentConfig *models.DashboardConfig,
@@ -161,7 +160,7 @@ func (r *ClusterSettingsRepository) buildPlan(
 		plan.writes = append(plan.writes, clusterSettingsWrite{resource: "configmaps", verb: "update", name: cullerConfigName})
 	}
 
-	// An xKS save that omits the installer-managed tracking flag can skip its ConfigMap.
+	// An xKS save that omits the tracking field can skip its ConfigMap.
 	skipTracking := r.platform.IsXKS() && settings.UserTrackingOmitted
 	plan.trackingManaged = r.managesTracking(currentConfig) && !skipTracking
 	if !plan.trackingManaged && settings.UserTrackingEnabled {
@@ -170,9 +169,9 @@ func (r *ClusterSettingsRepository) buildPlan(
 		return nil, fmt.Errorf("user tracking cannot be enabled: tracking is disabled in the dashboard config")
 	}
 	if plan.trackingManaged {
-		segmentKey, err := getConfigMap(ctx, cs, namespace, segmentKeyConfigName)
+		segmentKey, err := r.readTrackingConfigMapForUpdate(ctx, cs, namespace)
 		switch {
-		case err != nil && r.clients.policy != CredentialPolicyCaller && !settings.UserTrackingEnabled:
+		case err != nil && !r.platform.IsXKS() && r.clients.policy != CredentialPolicyCaller && !settings.UserTrackingEnabled:
 			// Under the service-account policy GET shows an unreadable
 			// segment-key ConfigMap as tracking off. Saving that value leaves
 			// the ConfigMap alone, so it cannot fail on a read GET tolerated.
@@ -182,9 +181,6 @@ func (r *ClusterSettingsRepository) buildPlan(
 			return nil, err
 		}
 		plan.segmentKey = segmentKey
-		if plan.trackingManaged && r.platform.IsXKS() && trackingEnabledOf(segmentKey) != settings.UserTrackingEnabled {
-			return nil, fmt.Errorf("user tracking on xKS is installer-managed through the %s ConfigMap", segmentKeyConfigName)
-		}
 		if plan.trackingManaged && segmentKey == nil && settings.UserTrackingEnabled {
 			// Tracking can only be stored in a provisioned segment-key ConfigMap;
 			// reporting success would claim a setting that was not stored.

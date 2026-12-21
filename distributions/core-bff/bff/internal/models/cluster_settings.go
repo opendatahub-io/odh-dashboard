@@ -17,7 +17,7 @@ type ClusterSettings struct {
 	IsDistributedInferencingDefault *bool                       `json:"isDistributedInferencingDefault,omitempty"`
 	DefaultDeploymentStrategy       string                      `json:"defaultDeploymentStrategy,omitempty"`
 
-	// UserTrackingOmitted indicates that a PUT body did not supply a tracking value.
+	// UserTrackingOmitted marks an unavailable GET value or an omitted PUT value.
 	UserTrackingOmitted bool `json:"-"`
 }
 

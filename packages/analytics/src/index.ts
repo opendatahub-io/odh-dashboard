@@ -9,6 +9,7 @@ export {
   fireTrackingEvent,
   firePageEvent,
   fireIdentifyEvent,
+  resolveTrackPageContext,
   computeAnonymousUserId,
   isSegmentReady,
   subscribeToSegmentReady,

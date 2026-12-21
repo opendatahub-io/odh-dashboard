@@ -4,6 +4,7 @@ import {
   fireIdentifyEvent,
   initSegment,
   redHatSegmentEndpoints,
+  resolveTrackPageContext,
   type SegmentConnectionOptions,
 } from '@odh-dashboard/analytics';
 import type {
@@ -33,6 +34,7 @@ const dashboardPage = pageContext('/', 'Dashboard');
 const modelsPage = pageContext(MODELS_PATH, 'Models');
 const deploymentsPage = pageContext(DEPLOYMENTS_PATH, 'Model deployments');
 const deploymentPageContext: PageContextPolicy = () => deploymentsPage;
+const MAX_PENDING_TRACK_EVENTS = 32;
 
 const getPageContext = (pathname: string): TrackingPageContext => {
   if (pathname === DEPLOYMENTS_PATH || pathname.startsWith(`${DEPLOYMENTS_PATH}/`)) {
@@ -113,23 +115,50 @@ export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: 
     () => ({ clusterID, devMode: false, version: '' }),
     [clusterID],
   );
+  const [segmentConfig] = React.useState(getSegmentBuildConfig);
+  const [segmentKey, setSegmentKey] = React.useState(segmentConfig.initialKey);
+  const startup = React.useMemo<{
+    session: typeof session;
+    status: 'disabled' | 'loading' | 'ready';
+    pending: (() => void)[];
+  }>(
+    () => ({ session, status: segmentKey ? 'loading' : 'disabled', pending: [] }),
+    [segmentKey, session],
+  );
+  // Track callbacks can outlive a render. Page tracking mounts when React sees the setup complete.
+  const [initializedStartup, setInitializedStartup] = React.useState<typeof startup>();
+  const ready = initializedStartup === startup;
   const tracking = React.useMemo<typeof disabledTracking>(() => {
     const segmentTracking = createSegmentTracking(() => ({
       ...telemetryMetadata,
       pageContext: page,
     }));
     return {
+      trackPageEvent: ready ? segmentTracking.trackPageEvent : noop,
       trackEvent: (event, properties, options) => {
-        segmentTracking.trackEvent(event, properties, {
-          pageContextPolicy: options?.pageContextPolicy ?? deploymentPageContext,
-        });
+        const { status, pending } = startup;
+        const policy = options?.pageContextPolicy ?? deploymentPageContext;
+        if (status === 'ready') {
+          segmentTracking.trackEvent(event, properties, { pageContextPolicy: policy });
+          return;
+        }
+        if (status !== 'loading' || pending.length >= MAX_PENDING_TRACK_EVENTS) {
+          return;
+        }
+        try {
+          const context = { ...resolveTrackPageContext(policy) };
+          const eventProperties = { ...properties };
+          pending.push(() =>
+            segmentTracking.trackEvent(event, eventProperties, {
+              pageContextPolicy: () => context,
+            }),
+          );
+        } catch {
+          // An invalid telemetry payload must never interrupt navigation.
+        }
       },
-      trackPageEvent: segmentTracking.trackPageEvent,
     };
-  }, [page, telemetryMetadata]);
-  const [segmentConfig] = React.useState(getSegmentBuildConfig);
-  const [segmentKey, setSegmentKey] = React.useState(segmentConfig.initialKey);
-  const [initializedSession, setInitializedSession] = React.useState<typeof session>();
+  }, [page, ready, startup, telemetryMetadata]);
 
   React.useEffect(() => {
     if (!segmentConfig.fetchKey) {
@@ -154,6 +183,11 @@ export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: 
 
     const controller = new AbortController();
     const { signal } = controller;
+    startup.status = 'loading';
+    const stopTracking = () => {
+      startup.status = 'disabled';
+      startup.pending.length = 0;
+    };
     const initializeTracking = async () => {
       await initSegment({
         segmentKey,
@@ -162,18 +196,23 @@ export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: 
         ...segmentConfig.endpoints,
       });
       signal.throwIfAborted();
-      await identifySegmentSession(
-        { userID: session.userID, isAdmin: session.isAdmin },
-        telemetryMetadata,
-        signal,
-      );
+      const { userID, isAdmin } = startup.session;
+      await identifySegmentSession({ userID, isAdmin }, telemetryMetadata, signal);
       signal.throwIfAborted();
-      setInitializedSession(session);
+      startup.status = 'ready';
+      startup.pending.splice(0).forEach((send) => send());
+      setInitializedStartup(startup);
     };
-    void initializeTracking().catch(noop);
-    return () => controller.abort();
-  }, [segmentConfig.endpoints, segmentKey, session, telemetryMetadata]);
+    void initializeTracking().catch(() => {
+      if (!signal.aborted) {
+        stopTracking();
+      }
+    });
+    return () => {
+      controller.abort();
+      stopTracking();
+    };
+  }, [segmentConfig.endpoints, segmentKey, startup, telemetryMetadata]);
 
-  const ready = initializedSession === session;
-  return { tracking: ready ? tracking : disabledTracking, ready };
+  return { tracking: segmentKey ? tracking : disabledTracking, ready };
 };

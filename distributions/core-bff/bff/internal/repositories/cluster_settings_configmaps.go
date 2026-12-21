@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +47,26 @@ func readUserTrackingEnabled(ctx context.Context, saClientset kubernetes.Interfa
 		return false, fmt.Errorf("failed to get segment key config: %w", err)
 	}
 	return trackingEnabledOf(cm), nil
+}
+
+func (r *ClusterSettingsRepository) readTrackingConfigMapAsServiceAccount(ctx context.Context, namespace string) (*corev1.ConfigMap, error) {
+	cs, err := r.clients.serviceAccountTyped()
+	if err != nil {
+		return nil, err
+	}
+	return getConfigMap(ctx, cs, namespace, segmentKeyConfigName)
+}
+
+func (r *ClusterSettingsRepository) readTrackingConfigMapForUpdate(ctx context.Context, cs kubernetes.Interface, namespace string) (*corev1.ConfigMap, error) {
+	if !r.platform.IsXKS() {
+		return getConfigMap(ctx, cs, namespace, segmentKeyConfigName)
+	}
+	cm, err := r.readTrackingConfigMapAsServiceAccount(ctx, namespace)
+	if err != nil {
+		slog.Warn("failed to verify xKS tracking flag", slog.Any("error", err))
+		return nil, errors.New("unable to verify the xKS tracking flag. Omit userTrackingEnabled to save other settings")
+	}
+	return cm, nil
 }
 
 // cullingFlagOn reports whether a culler ConfigMap turns culling on
@@ -125,11 +147,12 @@ func (r *ClusterSettingsRepository) createCullerConfigMap(ctx context.Context, c
 // conflict, so the request does not report success for a setting it did not
 // store.
 func (r *ClusterSettingsRepository) applySegmentKeyConfig(ctx context.Context, cs kubernetes.Interface, namespace string, plan *ClusterSettingsPlan) error {
-	if !plan.trackingManaged {
-		return nil
-	}
 	if !plan.updateSegmentKey {
-		return requireUnchanged(ctx, cs, namespace, segmentKeyConfigName, plan.segmentKey)
+		// On xKS the service-account read is validated before the first write.
+		if plan.trackingManaged && !r.platform.IsXKS() {
+			return requireUnchanged(ctx, cs, namespace, segmentKeyConfigName, plan.segmentKey)
+		}
+		return nil
 	}
 	cm := plan.segmentKey.DeepCopy()
 	if cm.Data == nil {
@@ -143,6 +166,14 @@ func (r *ClusterSettingsRepository) applySegmentKeyConfig(ctx context.Context, c
 	return err
 }
 
+func (r *ClusterSettingsRepository) verifyTrackingConfigMap(ctx context.Context, cs kubernetes.Interface, namespace string, plan *ClusterSettingsPlan) error {
+	current, err := r.readTrackingConfigMapForUpdate(ctx, cs, namespace)
+	if err != nil {
+		return err
+	}
+	return checkConfigMapVersion(segmentKeyConfigName, plan.segmentKey, current)
+}
+
 // requireUnchanged checks that a ConfigMap the plan left alone is as the plan
 // read it: still absent when planned is nil, otherwise at the same
 // resourceVersion. One created or changed since the plan holds a value this
@@ -153,6 +184,10 @@ func requireUnchanged(ctx context.Context, cs kubernetes.Interface, namespace, n
 	if err != nil {
 		return err
 	}
+	return checkConfigMapVersion(name, planned, current)
+}
+
+func checkConfigMapVersion(name string, planned, current *corev1.ConfigMap) error {
 	switch {
 	case planned == nil && current != nil:
 		return planConflict(name, "was created")
