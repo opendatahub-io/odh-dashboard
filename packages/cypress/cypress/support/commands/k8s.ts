@@ -27,6 +27,7 @@ type K8sOptions = { model: K8sModelCommon } & QueryOptions & Pick<RouteMatcherOp
 declare global {
   namespace Cypress {
     interface Chainable {
+      wsSendWhenOpen: (url: string, data: string | object) => Cypress.Chainable<null>;
       wsSend: (
         matcher: string | { pathname: string; searchParams?: URLSearchParams },
         data: string | object,

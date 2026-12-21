@@ -1,5 +1,4 @@
-import type WebSocket from 'ws';
-import { WebSocketServer } from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 
 /* eslint-disable @typescript-eslint/no-namespace */
 declare global {
@@ -17,6 +16,7 @@ declare global {
 }
 
 export const addCommands = (): void => {
+  Cypress.Commands.add('wsSendWhenOpen', (url, data) => cy.task('wsSendWhenOpen', { url, data }));
   Cypress.Commands.add('wsSend', (matcher, data) => {
     cy.task('wsSend', { matcher, data });
   });
@@ -54,6 +54,33 @@ export const setup = (on: Cypress.PluginEvents, config: Cypress.PluginConfigOpti
   }
 
   on('task', {
+    wsSendWhenOpen: async ({ url, data }: { url: string; data: string | object }) => {
+      const { pathname, searchParams } = new URL(url, 'http://localhost');
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const sockets = (openSockets.get(pathname) ?? []).filter(
+          ({ ws, searchParams: actual }) =>
+            ws.readyState === WebSocket.OPEN &&
+            Array.from(searchParams).every(([key, value]) => actual.get(key) === value),
+        );
+        if (sockets.length > 0) {
+          const payload = typeof data === 'string' ? data : JSON.stringify(data);
+          await Promise.all(
+            sockets.map(
+              ({ ws }) =>
+                new Promise<void>((resolve, reject) => {
+                  ws.send(payload, (error) => (error ? reject(error) : resolve()));
+                }),
+            ),
+          );
+          return null;
+        }
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      }
+      throw new Error(`No open mock WebSocket matched ${url}`);
+    },
     wsSend: ({
       matcher,
       data,
