@@ -55,6 +55,13 @@ spec:
                     - path: namespace
                       fieldRef:
                         fieldPath: metadata.namespace
+        - name: segment-key
+          secret:
+            secretName: segment-key
+            optional: true
+            items:
+              - key: segmentKey
+                path: segmentKey
       containers:
         - name: rhaii-dashboard
           image: rhaii-dashboard-image
@@ -101,6 +108,9 @@ spec:
             - name: dashboard-sa-token
               mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               readOnly: true
+            - name: segment-key
+              mountPath: /etc/rhaii/segment
+              readOnly: true
           args:
             # TLS terminates at kube-rbac-proxy, which reaches this in-pod
             # listener over loopback.
@@ -127,12 +137,8 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
-            - name: SEGMENT_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: segment-key
-                  key: segmentKey
-                  optional: true
+            - name: SEGMENT_KEY_FILE
+              value: /etc/rhaii/segment/segmentKey
             - name: CLUSTER_ID
               valueFrom:
                 configMapKeyRef:

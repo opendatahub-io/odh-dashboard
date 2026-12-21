@@ -188,7 +188,6 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 	fs.StringVar(&cfg.EnabledAppsCM, "enabled-apps-cm",
 		getEnvAsString("ENABLED_APPS_CM", ""),
 		"Name of the ConfigMap that tracks enabled applications")
-	cfg.SegmentKey = getEnvAsString("SEGMENT_KEY", "")
 	fs.StringVar(&cfg.MFRemotesConfig, "mf-remotes-config",
 		getEnvAsString("MF_REMOTES_CONFIG", ""),
 		"Path to module federation remotes config file")
@@ -285,7 +284,24 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 		return sc, err
 	}
 
+	cfg.SegmentKey = loadSegmentKey(errOut)
 	return sc, nil
+}
+
+func loadSegmentKey(errOut io.Writer) string {
+	path := getEnvAsString("SEGMENT_KEY_FILE", "")
+	if path == "" {
+		return getEnvAsString("SEGMENT_KEY", "")
+	}
+
+	key, err := os.ReadFile(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintln(errOut, "Segment tracking is disabled because SEGMENT_KEY_FILE could not be read.")
+		}
+		return ""
+	}
+	return strings.TrimSpace(string(key))
 }
 
 func lookupEnv(name string) (string, bool) {

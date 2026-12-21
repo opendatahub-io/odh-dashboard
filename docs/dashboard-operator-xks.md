@@ -60,7 +60,8 @@ Secret manifest, use `stringData.segmentKey` for the raw key or
 `data.segmentKey` for its base64 encoding. Set `data.segmentKeyEnabled: "true"`
 on the `segment-key-config` ConfigMap. Place both resources in the dashboard
 workload namespace. For operator-managed deployments, this is
-`APPLICATIONS_NAMESPACE` when set and the operator namespace otherwise.
+`APPLICATIONS_NAMESPACE` when set and the operator namespace otherwise. The
+dashboard mounts the key read-only and Core BFF reads it at startup.
 
 When enabled, the dashboard sends page views and model-serving events. It sends
 Identify with the hashed user ID from Core BFF when one is available.

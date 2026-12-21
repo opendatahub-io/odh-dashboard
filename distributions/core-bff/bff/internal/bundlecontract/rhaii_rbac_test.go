@@ -84,27 +84,46 @@ func TestRHAIIBundle_DeploymentKeepsTheContractPreconditions(t *testing.T) {
 	assert.Empty(t, profileViolations(b.deployment(t)))
 }
 
-func TestRHAIIBundle_InjectsOptionalSegmentKey(t *testing.T) {
+func TestRHAIIBundle_MountsOptionalSegmentKey(t *testing.T) {
 	b := loadBundle(t)
 	pod := b.deployment(t).Spec.Template.Spec
-	var keys []corev1.EnvVar
+	var keyFiles []corev1.EnvVar
+	var keyMounts []corev1.VolumeMount
 	for _, container := range append(pod.InitContainers, pod.Containers...) {
 		for _, env := range container.Env {
-			if env.Name == "SEGMENT_KEY" {
+			assert.NotEqual(t, "SEGMENT_KEY", env.Name)
+			if env.Name == "SEGMENT_KEY_FILE" {
 				require.Equal(t, dashboardName, container.Name)
-				keys = append(keys, env)
+				keyFiles = append(keyFiles, env)
+			}
+		}
+		for _, mount := range container.VolumeMounts {
+			if mount.Name == "segment-key" {
+				require.Equal(t, dashboardName, container.Name)
+				keyMounts = append(keyMounts, mount)
 			}
 		}
 	}
-	require.Len(t, keys, 1)
-	assert.Empty(t, keys[0].Value)
-	require.NotNil(t, keys[0].ValueFrom)
-	ref := keys[0].ValueFrom.SecretKeyRef
-	require.NotNil(t, ref)
-	assert.Equal(t, "segment-key", ref.Name)
-	assert.Equal(t, "segmentKey", ref.Key)
-	require.NotNil(t, ref.Optional)
-	assert.True(t, *ref.Optional)
+	require.Len(t, keyFiles, 1)
+	assert.Nil(t, keyFiles[0].ValueFrom)
+	require.Len(t, keyMounts, 1)
+	assert.True(t, keyMounts[0].ReadOnly)
+	assert.Empty(t, keyMounts[0].SubPath)
+	assert.Empty(t, keyMounts[0].SubPathExpr)
+
+	var secret *corev1.SecretVolumeSource
+	for _, volume := range pod.Volumes {
+		if volume.Name == keyMounts[0].Name {
+			secret = volume.Secret
+		}
+	}
+	require.NotNil(t, secret)
+	assert.Equal(t, "segment-key", secret.SecretName)
+	require.NotNil(t, secret.Optional)
+	assert.True(t, *secret.Optional)
+	require.Len(t, secret.Items, 1)
+	assert.Equal(t, "segmentKey", secret.Items[0].Key)
+	assert.Equal(t, path.Join(keyMounts[0].MountPath, secret.Items[0].Path), keyFiles[0].Value)
 }
 
 func TestRHAIIBundle_InjectsOptionalClusterID(t *testing.T) {
