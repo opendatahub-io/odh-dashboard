@@ -44,6 +44,10 @@ const mockConnection = (id: string, name: string): DchConnection => ({
 const mockConnectionsResponse = (connections: DchConnection[]): Response =>
   ({ ok: true, status: 200, text: async () => JSON.stringify({ data: connections }) }) as Response;
 
+const openMenu = async () => {
+  await userEvent.setup().click(await screen.findByTestId('connection-selector-toggle'));
+};
+
 describe('EmbeddableConnectionSelector', () => {
   let connections: DchConnection[];
   let fetchMock: jest.MockedFunction<typeof fetch>;
@@ -85,6 +89,7 @@ describe('EmbeddableConnectionSelector', () => {
       />,
     );
 
+    await openMenu();
     expect(await screen.findByTestId('connection-selector-item-warehouse')).toHaveTextContent(
       'Warehouse',
     );
@@ -108,6 +113,7 @@ describe('EmbeddableConnectionSelector', () => {
   it('should filter names locally without case sensitivity and clear the search', async () => {
     const user = userEvent.setup();
     render(<EmbeddableConnectionSelectorRemote namespace="test-project" />);
+    await openMenu();
     await screen.findByTestId('connection-selector-item-warehouse');
     const requests = fetchMock.mock.calls.length;
 
@@ -138,18 +144,25 @@ describe('EmbeddableConnectionSelector', () => {
         onSelect={onSelect}
       />,
     );
+    await openMenu();
     const item = within(await screen.findByTestId('connection-selector-item-images')).getByRole(
       'option',
     );
     expect(item).toHaveAttribute('aria-selected', 'true');
     await user.click(item);
     expect(onSelect).toHaveBeenCalledWith(connections[1], 'test-project');
+    expect(screen.getByTestId('connection-selector-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.getByTestId('connection-selector-toggle')).toHaveFocus();
   });
 
   it('should support keyboard selection', async () => {
     const user = userEvent.setup();
     const onSelect = jest.fn();
     render(<EmbeddableConnectionSelectorRemote namespace="test-project" onSelect={onSelect} />);
+    await openMenu();
     const item = within(await screen.findByTestId('connection-selector-item-warehouse')).getByRole(
       'option',
     );
@@ -161,6 +174,7 @@ describe('EmbeddableConnectionSelector', () => {
   it('should show an empty state', async () => {
     connections = [];
     render(<EmbeddableConnectionSelectorRemote namespace="test-project" />);
+    await openMenu();
     expect(await screen.findByText('No connections available')).toBeInTheDocument();
   });
 
@@ -171,6 +185,7 @@ describe('EmbeddableConnectionSelector', () => {
         : ({ ok: false, status: 503, text: async () => 'Service unavailable' } as Response),
     );
     render(<EmbeddableConnectionSelectorRemote namespace="test-project" />);
+    await openMenu();
     expect(await screen.findByText('Unable to load connections')).toBeInTheDocument();
     expect(screen.getByText('Service unavailable')).toBeInTheDocument();
     expect(screen.getByTestId('connection-selector-search')).toBeInTheDocument();
@@ -183,6 +198,7 @@ describe('EmbeddableConnectionSelector', () => {
         : new Promise<Response>(() => undefined),
     );
     render(<EmbeddableConnectionSelectorRemote namespace="test-project" />);
+    await openMenu();
     expect(await screen.findByTestId('connection-selector-search')).toBeInTheDocument();
     expect(screen.getByLabelText('Loading connections')).toBeInTheDocument();
   });
@@ -190,6 +206,7 @@ describe('EmbeddableConnectionSelector', () => {
   it('should reset search and remove the previous connections when the namespace changes', async () => {
     const user = userEvent.setup();
     const { rerender } = render(<EmbeddableConnectionSelectorRemote namespace="first-project" />);
+    await openMenu();
     await screen.findByTestId('connection-selector-item-warehouse');
     await user.type(
       within(screen.getByTestId('connection-selector-search')).getByRole('textbox'),
@@ -198,6 +215,7 @@ describe('EmbeddableConnectionSelector', () => {
     connections = [mockConnection('new', 'New project connection')];
 
     rerender(<EmbeddableConnectionSelectorRemote namespace="second-project" />);
+    await openMenu();
     expect(screen.queryByTestId('connection-selector-item-warehouse')).not.toBeInTheDocument();
     expect(await screen.findByTestId('connection-selector-item-new')).toBeInTheDocument();
     expect(
@@ -209,13 +227,66 @@ describe('EmbeddableConnectionSelector', () => {
     );
   });
 
-  it('should not load a remote or fetch when closed', () => {
-    const { container } = render(
-      <EmbeddableConnectionSelector namespace="test-project" isOpen={false} />,
+  it('should start collapsed and open only after the user clicks the toggle', async () => {
+    render(<EmbeddableConnectionSelector namespace="test-project" />);
+    const toggle = await screen.findByTestId('connection-selector-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('connection-selector-search')).not.toBeInTheDocument();
+    await openMenu();
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByTestId('connection-selector-search')).toBeInTheDocument();
+  });
+
+  it('should focus search on opening and navigate from search to options', async () => {
+    const user = userEvent.setup();
+    const onSelect = jest.fn();
+    render(<EmbeddableConnectionSelectorRemote namespace="test-project" onSelect={onSelect} />);
+    const toggle = await screen.findByTestId('connection-selector-toggle');
+    toggle.focus();
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByRole('textbox', { name: 'Search connections' })).toHaveFocus();
+    await screen.findByTestId('connection-selector-item-warehouse');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onSelect).toHaveBeenCalledWith(connections[0], 'test-project');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it.each(['Escape', 'Tab'])(
+    'should close on %s and clear search before reopening',
+    async (key) => {
+      const user = userEvent.setup();
+      render(<EmbeddableConnectionSelectorRemote namespace="test-project" />);
+      await openMenu();
+      await user.type(screen.getByRole('textbox', { name: 'Search connections' }), 'ware');
+      await user.keyboard(`{${key}}`);
+
+      expect(screen.getByTestId('connection-selector-toggle')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+      await openMenu();
+      expect(screen.getByRole('textbox', { name: 'Search connections' })).toHaveValue('');
+      expect(screen.getByTestId('connection-selector-item-images')).toBeInTheDocument();
+    },
+  );
+
+  it('should close when clicking outside or clicking the toggle again', async () => {
+    const user = userEvent.setup();
+    render(<EmbeddableConnectionSelectorRemote namespace="test-project" />);
+    await openMenu();
+    await user.click(document.body);
+    expect(screen.getByTestId('connection-selector-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'false',
     );
-    expect(container).toBeEmptyDOMElement();
-    expect(mockLoadRemote).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
+
+    await openMenu();
+    await user.click(screen.getByTestId('connection-selector-toggle'));
+    expect(screen.getByTestId('connection-selector-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
   });
 
   it('should prompt for a project without fetching when the namespace is empty', () => {
@@ -307,8 +378,10 @@ describe('EmbeddableConnectionSelector', () => {
       return mockConnectionsResponse([mockConnection('new', 'New connection')]);
     });
     const { rerender } = render(<EmbeddableConnectionSelectorRemote namespace="first-project" />);
+    await openMenu();
     await screen.findByTestId('connection-selector-search');
     rerender(<EmbeddableConnectionSelectorRemote namespace="second-project" />);
+    await openMenu();
     await screen.findByTestId('connection-selector-item-new');
     await act(async () => resolveConnections(mockConnectionsResponse(connections)));
     await waitFor(() => {

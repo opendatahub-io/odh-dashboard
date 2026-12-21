@@ -21,7 +21,6 @@ const ConnectionSelectorUnavailableFallback: React.FC = () => (
 );
 
 type RemoteConnectionSelectorErrorBoundaryProps = {
-  isOpen: boolean;
   resetSession: number;
   unavailableFallback?: React.ReactNode;
   onAvailabilityChange?: EmbeddableConnectionSelectorProps['onAvailabilityChange'];
@@ -53,9 +52,6 @@ class RemoteConnectionSelectorErrorBoundary extends React.Component<
   }
 
   render() {
-    if (this.state.hasError && !this.props.isOpen) {
-      return null;
-    }
     if (this.state.hasError) {
       return this.props.unavailableFallback ?? <ConnectionSelectorUnavailableFallback />;
     }
@@ -89,7 +85,6 @@ const registerDataConnectHubRemote = (): void => {
  * availability-aware public facade is exposed by the DCH remote.
  */
 const EmbeddableConnectionSelector: React.FC<EmbeddableConnectionSelectorProps> = ({
-  isOpen = true,
   namespace,
   unavailableFallback,
   onAvailabilityChange,
@@ -109,13 +104,6 @@ const EmbeddableConnectionSelector: React.FC<EmbeddableConnectionSelectorProps> 
   }, [onAvailabilityChange]);
 
   React.useEffect(() => {
-    if (!isOpen) {
-      setIsRemoteLoading(true);
-      setIsRemoteUnavailable(false);
-      setIsFeatureUnavailable(false);
-      return undefined;
-    }
-
     let cancelled = false;
     onAvailabilityChangeRef.current?.({ status: 'checking' });
     setIsRemoteLoading(true);
@@ -168,36 +156,26 @@ const EmbeddableConnectionSelector: React.FC<EmbeddableConnectionSelectorProps> 
     return () => {
       cancelled = true;
     };
-  }, [areaAvailability.status, isOpen]);
+  }, [areaAvailability.status]);
 
-  if (!isOpen && !remoteComponent) {
-    return null;
-  }
-
-  if (isOpen && isRemoteLoading && !remoteComponent) {
+  if (isRemoteLoading && !remoteComponent) {
     return (
       <Spinner aria-label="Loading connection selector" data-testid="connection-selector-loading" />
     );
   }
 
-  if (isOpen && (isFeatureUnavailable || isRemoteUnavailable || !remoteComponent)) {
+  if (isFeatureUnavailable || isRemoteUnavailable || !remoteComponent) {
     return unavailableFallback ?? <ConnectionSelectorUnavailableFallback />;
-  }
-
-  if (!remoteComponent) {
-    return null;
   }
 
   const Selector = remoteComponent;
   return (
     <RemoteConnectionSelectorErrorBoundary
-      isOpen={isOpen}
       resetSession={remoteRenderSession}
       unavailableFallback={unavailableFallback}
       onAvailabilityChange={onAvailabilityChange}
     >
       <Selector
-        isOpen={isOpen}
         namespace={namespace}
         unavailableFallback={unavailableFallback}
         onAvailabilityChange={onAvailabilityChange}

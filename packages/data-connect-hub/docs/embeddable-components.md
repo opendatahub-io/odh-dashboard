@@ -15,7 +15,7 @@ Data Connect Hub (DCH) exposes components that other dashboard features can embe
 - Import shared props and connection types from `@odh-dashboard/data-connect-hub/types`.
 - The public loaders register and load the DCH Module Federation remote, check feature, permission, and backend availability, and support a consumer-provided fallback.
 - Run components inside the dashboard host to use its feature flags and access-review services. Enable `dataConnectHub` and make the DCH BFF reachable through the host.
-- The consumer owns visibility and selection state. Use the component callbacks to connect DCH actions to the surrounding workflow.
+- The connection selector manages its own menu visibility; the user opens it through its toggle. The consumer owns selection state and controls when the connection wizard is open. Use the component callbacks to connect DCH actions to the surrounding workflow.
 
 The individual guides cover examples, required permissions, props, callbacks, and error states.
 

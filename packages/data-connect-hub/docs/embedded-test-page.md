@@ -13,7 +13,7 @@ The page runs inside the dashboard host so the embedded components use its featu
 
 ## Trying The Components
 
-- Search and select an existing connection in the selector. The selected connection name is displayed below the menu.
+- Click the connection selector's toggle, then search and select an existing connection. The menu closes after selection, and the selected connection name appears in the toggle and below it.
 - Use **Create connection** to open the embedded wizard. Closing it keeps the wizard loader mounted so its notifications remain visible.
 - Successfully creating a connection selects it and refreshes the selector's list.
 - Use **Refresh connections** to fetch changes made elsewhere.

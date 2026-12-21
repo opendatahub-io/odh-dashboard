@@ -13,8 +13,6 @@ export type ConnectionSelectorAvailability =
 export type EmbeddableConnectionSelectorProps = {
   /** Namespace from which connections are listed. */
   namespace: string;
-  /** Whether the menu is rendered. Defaults to true. */
-  isOpen?: boolean;
   /** Connection ID whose menu item is marked as selected. */
   selectedConnectionId?: string;
   /** Reports the selected connection and its namespace to the host. */

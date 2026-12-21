@@ -80,9 +80,8 @@ const ConnectionSelectorSession: React.FC<EmbeddableConnectionSelectorProps> = (
 };
 
 /** Public federated entry point, independent of the DCH application providers. */
-const EmbeddableConnectionSelectorRemote: React.FC<EmbeddableConnectionSelectorProps> = ({
-  isOpen = true,
-  ...props
-}) => (isOpen ? <ConnectionSelectorSession key={props.namespace} {...props} /> : null);
+const EmbeddableConnectionSelectorRemote: React.FC<EmbeddableConnectionSelectorProps> = (props) => (
+  <ConnectionSelectorSession key={props.namespace} {...props} />
+);
 
 export default EmbeddableConnectionSelectorRemote;

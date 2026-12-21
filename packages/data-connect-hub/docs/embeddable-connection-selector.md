@@ -35,11 +35,11 @@ const ConnectionPicker: React.FC<{ namespace: string }> = ({ namespace }) => {
 export default ConnectionPicker;
 ```
 
-The menu is visible by default. The consumer owns the selected connection and updates `selectedConnectionId` to display its selection. Selecting an item calls `onSelect(connection, namespace)` and leaves the menu open.
+The selector renders a PatternFly `MenuToggle` and starts collapsed. The user opens it to search and choose a connection. Selecting an item calls `onSelect(connection, namespace)`, closes the menu, and returns focus to the toggle. The consumer owns the selected connection and updates `selectedConnectionId` to display its selection in the toggle.
 
 When the consumer changes projects, clear its selected connection or store selections by namespace. The selector clears its own search and fetched connections, but does not change consumer-owned selection state. Keying `ConnectionPicker` by namespace also resets the selection state in this example.
 
-The component renders the menu directly. A consumer that needs a toggle or popover supplies that container and controls visibility with `isOpen`.
+The component owns its toggle, menu, and open state. Consumers do not provide a container or control visibility. Escape, Tab, clicking outside, clicking the toggle again, or selecting a connection closes the menu. Closing clears the search; opening focuses the search input.
 
 ## Component Contract
 
@@ -48,11 +48,10 @@ Import `EmbeddableConnectionSelectorProps`, `ConnectionSelectorAvailability`, an
 | Prop                   | Type                                                     | Default             | Description                                                                                                                 |
 | ---------------------- | -------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `namespace`            | `string`                                                 | Required            | Namespace from which to list connections. An empty string displays a project-selection prompt without fetching connections. |
-| `isOpen`               | `boolean`                                                | `true`              | Controls visibility. When false, the selector does not fetch connections or perform availability checks.                    |
 | `selectedConnectionId` | `string`                                                 | `undefined`         | Marks the matching connection ID as selected. Selection is controlled by the consumer.                                      |
 | `onSelect`             | `(connection: DchConnection, namespace: string) => void` | `undefined`         | Receives the selected connection and its namespace. The selector does not await the callback or handle callback errors.     |
 | `unavailableFallback`  | `ReactNode`                                              | Inline danger alert | Replaces the selector when feature, remote, permission, or backend availability checks fail.                                |
-| `onAvailabilityChange` | `(availability: ConnectionSelectorAvailability) => void` | `undefined`         | Receives availability updates while the selector is open.                                                                   |
+| `onAvailabilityChange` | `(availability: ConnectionSelectorAvailability) => void` | `undefined`         | Receives availability updates while the selector is mounted.                                                                |
 
 ## Availability and Fallbacks
 
@@ -62,7 +61,7 @@ For a non-empty namespace, the public loader and federated component:
 2. Register the `dataConnectHub` remote and load `dataConnectHub/EmbeddableConnectionSelector` through `/_mf/dataConnectHub/remoteEntry.js`.
 3. Check `get` permission on `data-connections` in the supplied namespace.
 4. Call `GET /data-connect-hub/healthcheck/backend` and require a `204` response.
-5. Render the menu and fetch connections.
+5. Render the selector toggle and fetch connections. The menu opens when the user activates the toggle.
 
 Availability checks display a spinner. A failed check renders `unavailableFallback`, or the default inline alert if no fallback is supplied.
 
@@ -86,7 +85,7 @@ type ConnectionSelectorAvailability =
 - Filtering and clearing the search operate on the fetched list without additional BFF requests.
 - Search stays visible while connections load or the connections request reports an error.
 - An empty list displays **No connections available**. A search with no matches displays **No connections found**.
-- Connections are fetched when the menu mounts, without polling. Changing namespaces or closing and reopening the selector starts a fresh session and fetches again.
+- Connections are fetched when the selector mounts, without polling. Closing and reopening the menu retains the list. Changing namespaces or remounting the selector starts a fresh session and fetches again.
 - Namespace changes reset the search and remove the previous namespace's connections immediately. Pending requests are cancelled so their results cannot populate the new menu.
 
 ## Troubleshooting
@@ -99,4 +98,4 @@ type ConnectionSelectorAvailability =
 | `reason: 'backend'`                      | Verify the backend-health endpoint and upstream DCH service.                                                     |
 | **Unable to load connections**           | Inspect the connections request and its inline error. Availability checks can succeed before this request fails. |
 | A clicked item is not marked as selected | Update the consumer's `selectedConnectionId` from `onSelect`.                                                    |
-| A newly created connection is missing    | Close and reopen the selector to fetch the list again.                                                           |
+| A newly created connection is missing    | Use **Refresh connections** on the local test page, or remount the selector to fetch the list again.             |
