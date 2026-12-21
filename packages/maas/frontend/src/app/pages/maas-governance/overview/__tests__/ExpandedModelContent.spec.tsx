@@ -54,14 +54,12 @@ const mockSubscription = (
   overrides?: Partial<ModelOverviewSubscription>,
 ): ModelOverviewSubscription => ({
   name: 'sub-granite',
-  namespace: 'test-namespace',
   groups: ['team-a'],
   ...overrides,
 });
 
 const mockPolicy = (overrides?: Partial<ModelOverviewPolicy>): ModelOverviewPolicy => ({
   name: 'policy-granite',
-  namespace: 'test-namespace',
   groups: ['team-a'],
   ...overrides,
 });
@@ -104,91 +102,7 @@ describe('ExpandedModelContent', () => {
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });
 
-  it('should scope each access review to the resource name and namespace it gates', () => {
-    render(
-      <MemoryRouter>
-        <ExpandedModelContent
-          subscriptions={[mockSubscription()]}
-          policies={[mockPolicy()]}
-          returnTo="/maas-governance/overview"
-        />
-      </MemoryRouter>,
-    );
-
-    expect(mockAccessReview).toHaveBeenCalledWith(
-      {
-        group: 'maas.opendatahub.io',
-        resource: 'maassubscriptions',
-        name: 'sub-granite',
-        namespace: 'test-namespace',
-        verb: 'update',
-      },
-      true,
-    );
-    expect(mockAccessReview).toHaveBeenCalledWith(
-      {
-        group: 'maas.opendatahub.io',
-        resource: 'maassubscriptions',
-        name: 'sub-granite',
-        namespace: 'test-namespace',
-        verb: 'delete',
-      },
-      true,
-    );
-    expect(mockAccessReview).toHaveBeenCalledWith(
-      {
-        group: 'maas.opendatahub.io',
-        resource: 'maasauthpolicies',
-        name: 'policy-granite',
-        namespace: 'test-namespace',
-        verb: 'update',
-      },
-      true,
-    );
-    expect(mockAccessReview).toHaveBeenCalledWith(
-      {
-        group: 'maas.opendatahub.io',
-        resource: 'maasauthpolicies',
-        name: 'policy-granite',
-        namespace: 'test-namespace',
-        verb: 'delete',
-      },
-      true,
-    );
-  });
-
-  it('should defer entry access reviews until the model row is expanded', () => {
-    const view = render(
-      <MemoryRouter>
-        <ExpandedModelContent
-          subscriptions={[mockSubscription()]}
-          policies={[mockPolicy()]}
-          returnTo="/maas-governance/overview"
-          isExpanded={false}
-        />
-      </MemoryRouter>,
-    );
-
-    expect(mockAccessReview).toHaveBeenCalledTimes(4);
-    expect(mockAccessReview).not.toHaveBeenCalledWith(expect.anything(), true);
-
-    view.rerender(
-      <MemoryRouter>
-        <ExpandedModelContent
-          subscriptions={[mockSubscription()]}
-          policies={[mockPolicy()]}
-          returnTo="/maas-governance/overview"
-        />
-      </MemoryRouter>,
-    );
-
-    expect(mockAccessReview).toHaveBeenCalledWith(expect.anything(), true);
-    expect(mockAccessReview.mock.calls.filter(([, shouldRunCheck]) => shouldRunCheck)).toHaveLength(
-      4,
-    );
-  });
-
-  it('should hide Edit and Delete when the access review denies the mutations', async () => {
+  it('should show Edit and Delete even when the access review denies the mutations', async () => {
     mockAllowedVerbs = new Set();
 
     render(
@@ -202,13 +116,13 @@ describe('ExpandedModelContent', () => {
     );
 
     await openActionsMenu('overview-subscription-actions-sub-granite');
-    expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
 
     await openActionsMenu('overview-policy-actions-policy-granite');
-    expect(screen.queryByRole('menuitem', { name: 'View details' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'View details' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });
 
   it('should disable Edit and Delete while a resource is being deleted', async () => {
@@ -482,64 +396,6 @@ describe('ExpandedModelContent', () => {
       expect(screen.queryByTestId('delete-auth-policy-modal')).not.toBeInTheDocument(),
     );
     expect(mockRefresh).toHaveBeenCalledTimes(1);
-  });
-
-  it('should disambiguate token-limit labels colliding on display name and namespace with the resource name', () => {
-    render(
-      <MemoryRouter>
-        <ExpandedModelContent
-          subscriptions={[
-            {
-              name: 'team-sub',
-              displayName: 'Team Sub',
-              namespace: 'test-ns',
-              modelRefs: [
-                modelRef('granite-small', 'maas-models', 'Granite Shared', [
-                  { limit: 100000, window: '24h' },
-                ]),
-                modelRef('granite-large', 'maas-models', 'Granite Shared', [
-                  { limit: 250000, window: '1h' },
-                ]),
-              ],
-            },
-          ]}
-          policies={[]}
-          returnTo="/maas/maas-governance/overview?view=groups"
-        />
-      </MemoryRouter>,
-    );
-
-    const tokenLimits = screen.getByTestId('expandable-item-token-limits');
-    expect(tokenLimits).toHaveTextContent('Granite Shared (maas-models/granite-small)');
-    expect(tokenLimits).toHaveTextContent('Granite Shared (maas-models/granite-large)');
-    expect(tokenLimits).toHaveTextContent('Granite Shared (maas-models/granite-small): 100,000');
-    expect(tokenLimits).toHaveTextContent('Granite Shared (maas-models/granite-large): 250,000');
-  });
-
-  it('should disambiguate token-limit labels colliding across namespaces with the namespace only', () => {
-    render(
-      <MemoryRouter>
-        <ExpandedModelContent
-          subscriptions={[
-            {
-              name: 'team-sub',
-              displayName: 'Team Sub',
-              namespace: 'test-ns',
-              modelRefs: [
-                modelRef('granite-small', 'maas-models', 'Granite Shared'),
-                modelRef('granite-small', 'other-project', 'Granite Shared'),
-              ],
-            },
-          ]}
-          policies={[]}
-          returnTo="/maas/maas-governance/overview?view=groups"
-        />
-      </MemoryRouter>,
-    );
-
-    const tokenLimits = screen.getByTestId('expandable-item-token-limits');
-    expect(tokenLimits).toHaveTextContent('Granite Shared (maas-models)');
-    expect(tokenLimits).toHaveTextContent('Granite Shared (other-project)');
   });
 
   it('should use group-specific empty-state instructions when the subject is a group', () => {

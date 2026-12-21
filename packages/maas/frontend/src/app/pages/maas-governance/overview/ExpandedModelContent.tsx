@@ -31,7 +31,6 @@ import { ActionsColumn } from '@patternfly/react-table';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
-import { useMaaSGovernanceAccessReview } from '~/app/hooks/useMaaSGovernanceAccessReview';
 import {
   ModelOverviewSubscription,
   ModelOverviewPolicy,
@@ -105,11 +104,7 @@ const isEffectivelyExpanded = (
 type EntryActionsProps = {
   testId: string;
   actionToggleId: string;
-  resource: 'maassubscriptions' | 'maasauthpolicies';
-  name: string;
-  namespace: string;
   isDisabled?: boolean;
-  shouldRunCheck: boolean;
   onViewDetails: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -118,42 +113,16 @@ type EntryActionsProps = {
 const EntryActions: React.FC<EntryActionsProps> = ({
   testId,
   actionToggleId,
-  resource,
-  name,
-  namespace,
   isDisabled,
-  shouldRunCheck,
   onViewDetails,
   onEdit,
   onDelete,
 }) => {
-  const [updateAllowed] = useMaaSGovernanceAccessReview(
-    {
-      group: 'maas.opendatahub.io',
-      resource,
-      name,
-      namespace,
-      verb: 'update',
-    },
-    shouldRunCheck,
-  );
-  const [deleteAllowed] = useMaaSGovernanceAccessReview(
-    {
-      group: 'maas.opendatahub.io',
-      resource,
-      name,
-      namespace,
-      verb: 'delete',
-    },
-    shouldRunCheck,
-  );
-
   const items = [
     { title: 'View details', onClick: onViewDetails },
-    ...(updateAllowed ? [{ title: 'Edit', onClick: onEdit, isDisabled }] : []),
-    ...(deleteAllowed
-      ? [{ isSeparator: true }, { title: 'Delete', onClick: onDelete, isDisabled }]
-      : []),
+    { title: 'Edit', onClick: onEdit, isDisabled },
+    { isSeparator: true },
+    { title: 'Delete', onClick: onDelete, isDisabled },
   ];
 
   return (
@@ -287,7 +256,6 @@ type SubscriptionsSectionProps = {
   highlightedGroup: string | null;
   setHighlightedGroup: (group: string | null) => void;
   returnTo: string;
-  shouldRunCheck: boolean;
   onGroupSelect: (group: string) => void;
   subject: ExpandedSubject;
   setDeleteSubscription: (subscription: ModelOverviewSubscription) => void;
@@ -374,7 +342,6 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
   highlightedGroup,
   setHighlightedGroup,
   returnTo,
-  shouldRunCheck,
   onGroupSelect,
   subject,
   setDeleteSubscription,
@@ -481,11 +448,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                           <EntryActions
                             testId={`overview-subscription-actions-${sub.name}`}
                             actionToggleId={actionToggleId}
-                            resource="maassubscriptions"
-                            name={sub.name}
-                            namespace={sub.namespace}
                             isDisabled={!!sub.deletionTimestamp}
-                            shouldRunCheck={shouldRunCheck}
                             onViewDetails={() => {
                               trackEvent(MaaSEvents.MAAS_RESOURCE_DETAILS_VIEWED, {
                                 resourceType: EventTrackingResourceType.SUBSCRIPTION,
@@ -611,7 +574,6 @@ type PoliciesSectionProps = {
   highlightedGroup: string | null;
   setHighlightedGroup: (group: string | null) => void;
   returnTo: string;
-  shouldRunCheck: boolean;
   onGroupSelect: (group: string) => void;
   subject: ExpandedSubject;
   setDeletePolicy: (policy: ModelOverviewPolicy) => void;
@@ -626,7 +588,6 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
   highlightedGroup,
   setHighlightedGroup,
   returnTo,
-  shouldRunCheck,
   onGroupSelect,
   subject,
   setDeletePolicy,
@@ -728,11 +689,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                           <EntryActions
                             testId={`overview-policy-actions-${policy.name}`}
                             actionToggleId={actionToggleId}
-                            resource="maasauthpolicies"
-                            name={policy.name}
-                            namespace={policy.namespace}
                             isDisabled={!!policy.deletionTimestamp}
-                            shouldRunCheck={shouldRunCheck}
                             onViewDetails={() => {
                               trackEvent(MaaSEvents.MAAS_RESOURCE_DETAILS_VIEWED, {
                                 resourceType: EventTrackingResourceType.AUTHPOLICY,
@@ -822,6 +779,7 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
   subscriptions,
   policies,
   returnTo,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- keep prop for API compatibility; gating removed
   isExpanded = true,
   subject = 'model',
 }) => {
@@ -919,7 +877,6 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
             highlightedGroup={highlightedGroup}
             setHighlightedGroup={setHighlightedGroup}
             returnTo={returnTo}
-            shouldRunCheck={isExpanded}
             onGroupSelect={onGroupSelect}
             subject={subject}
             setDeleteSubscription={openDeleteSubscription}
@@ -950,7 +907,6 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
                 highlightedGroup={highlightedGroup}
                 setHighlightedGroup={setHighlightedGroup}
                 returnTo={returnTo}
-                shouldRunCheck={isExpanded}
                 onGroupSelect={onGroupSelect}
                 subject={subject}
                 setDeletePolicy={openDeletePolicy}
