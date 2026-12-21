@@ -3,12 +3,11 @@ import { Modal } from './components/Modal';
 import { appChrome } from './appChrome';
 
 class ModelTrainingGlobal {
-  visit(projectName?: string, wait = true, featureFlags?: string[]) {
+  visit(projectName?: string, wait = true) {
     const url = projectName
       ? `/develop-train/training-jobs/${projectName}`
       : '/develop-train/training-jobs';
-    const query = featureFlags?.length ? `?devFeatureFlags=${featureFlags.join(',')}` : '';
-    cy.visitWithLogin(`${url}${query}`);
+    cy.visitWithLogin(url);
     if (wait) {
       this.wait();
     }
@@ -46,24 +45,8 @@ class ModelTrainingGlobal {
     return cy.findByTestId('app-page-title');
   }
 
-  findProjectSelector() {
-    return cy.findByTestId('project-selector-dropdown');
-  }
-
-  findProjectSelectorToggle() {
-    return cy.findByTestId('project-selector-toggle');
-  }
-
   selectProject(projectName: string) {
-    this.findProjectSelectorToggle().click();
-    this.findProjectMenuItem(projectName).click();
-  }
-
-  findProjectMenuItem(projectName: string) {
-    return cy
-      .findByTestId('project-selector-menuList')
-      .should('be.visible')
-      .findByRole('menuitem', { name: projectName });
+    this.selectWorkingProject(projectName);
   }
 
   findEmptyState() {
@@ -100,8 +83,18 @@ class ModelTrainingGlobal {
 
   selectWorkingProject(name: string) {
     this.findWorkingProjectSelector().click();
-    this.findWorkingProjectOption(name).click();
-    this.findWorkingProjectSubmitButton().click();
+    appChrome.findProjectSelectorDialog().then(($dialog) => {
+      const projectHref = `/projects/${encodeURIComponent(name)}`;
+      if ($dialog.find(`a[href="${projectHref}"]`).length > 0) {
+        appChrome.findProjectSelectorDialog().findByTestId('modal-cancel-button').click();
+        return;
+      }
+
+      this.findWorkingProjectOption(name).click();
+      this.findWorkingProjectSubmitButton().click();
+    });
+    appChrome.findProjectSelectorDialog().should('not.exist');
+    cy.location('pathname').should('eq', `/develop-train/training-jobs/${name}`);
   }
 }
 

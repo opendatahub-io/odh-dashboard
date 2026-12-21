@@ -1,4 +1,5 @@
-/* eslint-disable camelcase */
+import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
+import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import {
   initIntercepts,
   mockAllProjectsRayJobs,
@@ -6,10 +7,12 @@ import {
   mockRayJobs,
   mockTrainJobs,
   otherProjectName,
+  projectDisplayName,
   projectName,
 } from './modelTrainingTestUtils';
 import { asClusterAdminUser, asProjectEditUser } from '../../../utils/mockUsers';
 import { modelTrainingGlobal } from '../../../pages/modelTraining';
+import { ProjectModel } from '../../../utils/models';
 
 const switchToOtherProjectWithMastheadSelector = () => {
   initIntercepts({ allProjects: true });
@@ -93,13 +96,52 @@ describe('Model Training unified project selector', () => {
     switchToOtherProjectWithMastheadSelector();
   });
 
-  it('should keep a non-admin on the selected project', () => {
-    asProjectEditUser({ projects: [projectName] });
-    initIntercepts({ allProjects: true });
-
+  it('keeps the training jobs visible when selecting the already active project', () => {
+    initIntercepts();
     modelTrainingGlobal.visit(projectName, false);
+    modelTrainingGlobal.findWorkingProjectSelector().should('contain.text', projectDisplayName);
 
-    modelTrainingGlobal.findProjectSelectorToggle().should('not.exist');
+    modelTrainingGlobal.selectProject(projectName);
+
+    modelTrainingGlobal
+      .findTrainingJobTable()
+      .should('contain.text', mockTrainJobs[0].metadata.name);
+  });
+
+  it('uses the project in the URL instead of the saved working project', () => {
+    initIntercepts();
+
+    cy.visit(`/develop-train/training-jobs/${projectName}`, {
+      onBeforeLoad: (win) => {
+        win.localStorage.setItem('mod-arch.namespace.lastUsed', JSON.stringify(otherProjectName));
+      },
+    });
+
     cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
+    modelTrainingGlobal.findWorkingProjectSelector().should('contain.text', projectDisplayName);
+    modelTrainingGlobal
+      .findTrainingJobTable()
+      .should('contain.text', mockTrainJobs[0].metadata.name);
+  });
+
+  it('shows a project not found message when a regular user cannot access the URL project', () => {
+    asProjectEditUser({ projects: [projectName] });
+    initIntercepts();
+    cy.interceptK8sList(
+      ProjectModel,
+      mockK8sResourceList([
+        mockProjectK8sResource({ k8sName: projectName, displayName: projectDisplayName }),
+      ]),
+    );
+
+    modelTrainingGlobal.visit(otherProjectName, false);
+
+    cy.location('pathname').should('eq', `/develop-train/training-jobs/${otherProjectName}`);
+    modelTrainingGlobal
+      .findEmptyState()
+      .should('be.visible')
+      .and('contain.text', 'Project not found')
+      .and('contain.text', `Project ${otherProjectName} was not found.`);
+    modelTrainingGlobal.findTrainingJobTable().should('not.exist');
   });
 });
