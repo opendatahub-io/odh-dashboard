@@ -2,19 +2,16 @@ package helper
 
 import (
 	"context"
-	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas/tenantdiscovery"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -118,6 +115,39 @@ func ResolveMaasApiInternalURL(cfg config.EnvConfig) (string, error) {
 	return fmt.Sprintf("https://%s.%s.svc.cluster.local:%d", maasAPIServiceName, namespace, maasAPIServicePort), nil
 }
 
+// NewTenantDiscoveryClient creates the tenant discovery client used to proxy
+// caller-token tenant-list requests. It resolves the maas-api namespace using
+// the same rules as MaaS API URL discovery.
+func NewTenantDiscoveryClient(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (tenantdiscovery.APIClient, error) {
+	if cfg.MaasApiInternalUrl == "" && cfg.MaasApiNamespace == "" && cfg.MaasApiUrl != "" {
+		return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(cfg.MaasApiUrl, rootCAs, cfg.InsecureSkipVerify)
+	}
+
+	if cfg.MaasApiInternalUrl == "" && cfg.MaasApiNamespace == "" {
+		restCfg, err := clientRest.InClusterConfig()
+		if err != nil {
+			return nil, fmt.Errorf("load in-cluster config for maas-api namespace resolution: %w", err)
+		}
+
+		dynClient, dynErr := dynamic.NewForConfig(restCfg)
+		if dynErr != nil {
+			logger.Warn("Failed to create dynamic client for DSC product type; falling back to RHOAI infra namespace",
+				"error", dynErr,
+				"namespace", infraNamespaceRHOAI)
+			cfg.MaasApiNamespace = ResolveMaasApiNamespace(ctx, cfg, logger, nil)
+		} else {
+			cfg.MaasApiNamespace = ResolveMaasApiNamespace(ctx, cfg, logger, dynClient)
+		}
+	}
+
+	internalURL, err := ResolveMaasApiInternalURL(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.InsecureSkipVerify)
+}
+
 // DiscoverMaasApiURL calls GET /v1/tenants on the internal maas-api Service and returns
 // the external gateway URL with /maas-api suffix for passthrough calls.
 func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (string, error) {
@@ -153,50 +183,16 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		return "", err
 	}
 
-	tenantsURL, err := url.JoinPath(internalURL, "v1", "tenants")
+	tenantClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.InsecureSkipVerify)
 	if err != nil {
-		return "", fmt.Errorf("build tenants discovery URL: %w", err)
+		return "", err
 	}
-
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			RootCAs:            rootCAs,
-			InsecureSkipVerify: cfg.InsecureSkipVerify,
-			MinVersion:         tls.VersionTLS12,
-		},
-	}
-	client := &http.Client{
-		Timeout:   10 * time.Second,
-		Transport: transport,
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tenantsURL, nil)
-	if err != nil {
-		return "", fmt.Errorf("create tenants discovery request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+bearerToken)
-	req.Header.Set("Accept", "application/json")
 
 	logger.Info("Discovering MaaS API URL via /v1/tenants", "internalURL", internalURL)
 
-	resp, err := client.Do(req)
+	tenantsResp, err := tenantClient.GetTenants(ctx, bearerToken)
 	if err != nil {
-		return "", fmt.Errorf("call maas-api GET /v1/tenants at %s: %w", tenantsURL, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return "", fmt.Errorf("read maas-api /v1/tenants response: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("maas-api GET /v1/tenants returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-
-	var tenantsResp models.TenantsResponse
-	if err := json.Unmarshal(body, &tenantsResp); err != nil {
-		return "", fmt.Errorf("parse maas-api /v1/tenants response: %w", err)
+		return "", err
 	}
 
 	tenant, maasApiURL, err := MaasApiURLFromTenantsResponse(tenantsResp)

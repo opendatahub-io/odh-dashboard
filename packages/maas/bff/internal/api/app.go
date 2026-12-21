@@ -20,6 +20,7 @@ import (
 	k8s "github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes"
 	k8mocks "github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes/k8mocks"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas/tenantdiscovery"
 
 	helper "github.com/opendatahub-io/maas-library/bff/internal/helpers"
 
@@ -71,6 +72,8 @@ type App struct {
 	rootCAs *x509.CertPool
 	// maasApiURL holds the discovered or configured MaaS API base URL (may be empty while retrying).
 	maasApiURL *helper.MaasApiURLHolder
+	// tenantDiscoveryClient proxies caller-token tenant-list requests without caching.
+	tenantDiscoveryClient tenantdiscovery.APIClient
 	// discoveryCancel stops the background maas-api discovery retry loop.
 	discoveryCancel context.CancelFunc
 }
@@ -86,6 +89,8 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	maasApiURL := helper.NewMaasApiURLHolder("")
 	var discoveryCancel context.CancelFunc
 	startDiscoveryRetry := false
+	var tenantDiscoveryClient tenantdiscovery.APIClient
+	var tenantDiscoveryErr error
 
 	// Initialize CA pool if bundle paths are provided
 	if len(cfg.BundlePaths) > 0 {
@@ -147,6 +152,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		logger.Info("MaaS Fake API Server is running", "url", maasFakeServer.URL)
 		cfg.MaasApiUrl = maasFakeServer.URL
 		maasApiURL.Set(cfg.MaasApiUrl)
+		tenantDiscoveryClient, tenantDiscoveryErr = tenantdiscovery.NewMaasTenantDiscoveryAPIClient(maasFakeServer.URL, rootCAs, cfg.InsecureSkipVerify)
 	} else if cfg.MaasApiUrl != "" {
 		maasApiURL.Set(cfg.MaasApiUrl)
 	} else {
@@ -161,6 +167,19 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 			cfg.MaasApiUrl = discoveredURL
 			maasApiURL.Set(discoveredURL)
 		}
+	}
+
+	if !cfg.MockHTTPClient {
+		tenantDiscoveryCtx, tenantDiscoveryCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
+		tenantDiscoveryClient, tenantDiscoveryErr = helper.NewTenantDiscoveryClient(tenantDiscoveryCtx, cfg, logger, rootCAs)
+		tenantDiscoveryCancel()
+		if tenantDiscoveryErr != nil {
+			logger.Warn("Failed to initialize tenant discovery client; /api/v1/tenants will return unavailable",
+				"error", tenantDiscoveryErr)
+			tenantDiscoveryClient = nil
+		}
+	} else if tenantDiscoveryErr != nil {
+		return nil, fmt.Errorf("failed to create tenant discovery client: %w", tenantDiscoveryErr)
 	}
 
 	if err != nil {
@@ -208,6 +227,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		maasFakeServer:          maasFakeServer,
 		rootCAs:                 rootCAs,
 		maasApiURL:              maasApiURL,
+		tenantDiscoveryClient:   tenantDiscoveryClient,
 	}
 
 	if startDiscoveryRetry {
@@ -299,6 +319,7 @@ func (app *App) Routes() http.Handler {
 	attachYamlHandlers(apiRouter, app)
 	apiRouter.GET(constants.ApiPathPrefix+"/models", handlerWithMaasApi(app, ListModelsHandler))
 	apiRouter.GET(constants.MaaSGatewayURLPath, handlerWithApp(app, GetMaaSGatewayURLHandler))
+	apiRouter.GET(constants.TenantsPath, handlerWithApp(app, GetTenantsHandler))
 	apiRouter.GET(constants.IsMaasAdminPath, handlerWithApp(app, IsMaasAdminHandler))
 	apiRouter.GET(constants.WhoAmIPath, handlerWithMaasApi(app, GetWhoAmIHandler))
 	apiRouter.GET(constants.UsageDashboardsPath, handlerWithMaasApi(app, GetUsageDashboardsHandler))

@@ -265,11 +265,11 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	t.Run("success", func(t *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/v1/tenants" {
-				t.Errorf("path = %q, want /v1/tenants", r.URL.Path)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+			if request.URL.Path != "/v1/tenants" {
+				t.Errorf("path = %q, want /v1/tenants", request.URL.Path)
 			}
-			if got := r.Header.Get("Authorization"); got != "Bearer "+token {
+			if got := request.Header.Get("Authorization"); got != "Bearer "+token {
 				t.Errorf("Authorization = %q", got)
 			}
 			_ = json.NewEncoder(w).Encode(models.TenantsResponse{
@@ -297,7 +297,7 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 	})
 
 	t.Run("non-200 status", func(t *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		}))
 		defer server.Close()
@@ -312,4 +312,40 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 			t.Fatalf("error %q should mention status 503", err)
 		}
 	})
+}
+
+func TestNewTenantDiscoveryClientUsesConfiguredMaasApiURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/maas-api/v1/tenants" {
+			t.Errorf("path = %q, want /maas-api/v1/tenants", request.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(models.TenantsResponse{
+			Tenants: []models.TenantInfo{{
+				Name: "models-as-a-service",
+				Gateway: models.GatewayMetadata{
+					Name:        maasDefaultGatewayName,
+					ExternalURL: "https://maas.example.test",
+				},
+			}},
+		})
+	}))
+	defer server.Close()
+
+	client, err := NewTenantDiscoveryClient(
+		context.Background(),
+		config.EnvConfig{MaasApiUrl: server.URL + "/maas-api"},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("NewTenantDiscoveryClient: %v", err)
+	}
+
+	response, err := client.GetTenants(context.Background(), "caller-token")
+	if err != nil {
+		t.Fatalf("GetTenants: %v", err)
+	}
+	if len(response.Tenants) != 1 || response.Tenants[0].Name != "models-as-a-service" {
+		t.Fatalf("unexpected response: %+v", response)
+	}
 }
