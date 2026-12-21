@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/julienschmidt/httprouter"
@@ -303,6 +304,7 @@ var _ = Describe("GenAIProxyNSChatCompletionsHandler", func() {
 			w.Header().Set("Content-Type", "text/html")
 			w.Header().Add("Set-Cookie", "session=evil; Path=/")
 			w.Header().Set("X-Header-Test", "should-not-be-forwarded")
+			w.Header().Set("Retry-After", "<script>alert(1)</script>") // hostile value must be dropped
 			w.WriteHeader(http.StatusOK)
 			fmt.Fprint(w, `<html><script>alert(1)</script></html>`)
 		}))
@@ -328,6 +330,10 @@ var _ = Describe("GenAIProxyNSChatCompletionsHandler", func() {
 		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
 		assert.Empty(t, rr.Header().Values("Set-Cookie"))
 		assert.Empty(t, rr.Header().Get("X-Header-Test"))
+		// Hostile Retry-After must not be forwarded
+		assert.Empty(t, rr.Header().Get("Retry-After"))
+		// Body forwarded byte-for-byte unchanged
+		assert.Equal(t, `<html><script>alert(1)</script></html>`, rr.Body.String())
 	})
 
 	It("should pin Content-Type to text/event-stream for streaming even when upstream sends text/html", func() {
@@ -335,6 +341,8 @@ var _ = Describe("GenAIProxyNSChatCompletionsHandler", func() {
 
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html")
+			w.Header().Add("Set-Cookie", "session=evil; Path=/")
+			w.Header().Set("X-Header-Test", "should-not-be-forwarded")
 			w.WriteHeader(http.StatusOK)
 			fmt.Fprint(w, "data: {\"object\":\"chat.completion.chunk\"}\n\n")
 		}))
@@ -358,6 +366,84 @@ var _ = Describe("GenAIProxyNSChatCompletionsHandler", func() {
 		assert.Equal(t, http.StatusOK, rr.Code)
 		assert.Equal(t, "text/event-stream", rr.Header().Get("Content-Type"))
 		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
+		// Header drops apply to streaming responses too
+		assert.Empty(t, rr.Header().Values("Set-Cookie"))
+		assert.Empty(t, rr.Header().Get("X-Header-Test"))
+		// Body forwarded byte-for-byte unchanged
+		assert.Equal(t, "data: {\"object\":\"chat.completion.chunk\"}\n\n", rr.Body.String())
+	})
+
+	It("should label upstream error bodies as application/json even for stream:true requests, and forward valid Retry-After", func() {
+		t := GinkgoT()
+
+		// OpenAI-compatible upstreams return a JSON error envelope for failures
+		// even when stream:true was requested; mislabeling it as SSE breaks
+		// content-type-based structured error decoding.
+		errBody := `{"error":{"message":"Rate limit reached","type":"rate_limit_error"}}`
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html") // hostile type, deliberately
+			w.Header().Set("Retry-After", "30")
+			w.WriteHeader(http.StatusTooManyRequests)
+			fmt.Fprint(w, errBody)
+		}))
+		defer upstream.Close()
+
+		app.httpClient = &http.Client{Transport: &redirectTransport{target: upstream.URL}}
+
+		body := `{"model":"llama-32-3b-instruct","messages":[{"role":"user","content":"hi"}],"stream":true}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/genai-proxy/ns/mock-test-namespace-1/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		identity := &integrations.RequestIdentity{Token: "test-token"}
+		ctx := context.WithValue(req.Context(), constants.RequestIdentityKey, identity)
+		ctx = context.WithValue(ctx, constants.NamespaceQueryParameterKey, "mock-test-namespace-1")
+		req = req.WithContext(ctx)
+
+		params := httprouter.Params{{Key: "namespace", Value: "mock-test-namespace-1"}}
+		rr := httptest.NewRecorder()
+		app.GenAIProxyNSChatCompletionsHandler(rr, req, params)
+
+		assert.Equal(t, http.StatusTooManyRequests, rr.Code)
+		assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
+		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
+		// Valid Retry-After is safe protocol metadata and must survive the allowlist
+		assert.Equal(t, "30", rr.Header().Get("Retry-After"))
+		// Error body forwarded byte-for-byte unchanged
+		assert.Equal(t, errBody, rr.Body.String())
+	})
+
+	It("should forward valid Retry-After on non-streaming 503 responses", func() {
+		t := GinkgoT()
+
+		errBody := `{"error":{"message":"model overloaded"}}`
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "Fri, 18 Dec 2026 12:00:00 GMT") // HTTP-date form
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, errBody)
+		}))
+		defer upstream.Close()
+
+		app.httpClient = &http.Client{Transport: &redirectTransport{target: upstream.URL}}
+
+		body := `{"model":"llama-32-3b-instruct","messages":[{"role":"user","content":"hi"}]}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/genai-proxy/ns/mock-test-namespace-1/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		identity := &integrations.RequestIdentity{Token: "test-token"}
+		ctx := context.WithValue(req.Context(), constants.RequestIdentityKey, identity)
+		ctx = context.WithValue(ctx, constants.NamespaceQueryParameterKey, "mock-test-namespace-1")
+		req = req.WithContext(ctx)
+
+		params := httprouter.Params{{Key: "namespace", Value: "mock-test-namespace-1"}}
+		rr := httptest.NewRecorder()
+		app.GenAIProxyNSChatCompletionsHandler(rr, req, params)
+
+		assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
+		assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
+		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
+		assert.Equal(t, "Fri, 18 Dec 2026 12:00:00 GMT", rr.Header().Get("Retry-After"))
+		assert.Equal(t, errBody, rr.Body.String())
 	})
 })
 
@@ -385,4 +471,27 @@ func (t *redirectTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	clone.URL.Scheme = "http"
 	clone.URL.Host = strings.TrimPrefix(t.target, "http://")
 	return http.DefaultTransport.RoundTrip(clone)
+}
+
+func TestIsValidRetryAfter(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		valid bool
+	}{
+		{"integer seconds", "30", true},
+		{"zero", "0", true},
+		{"whitespace-padded integer", " 42 ", true},
+		{"HTTP-date", "Fri, 18 Dec 2026 12:00:00 GMT", true},
+		{"negative seconds", "-5", false},
+		{"non-numeric", "soon", false},
+		{"script injection", "<script>alert(1)</script>", false},
+		{"empty", "", false},
+		{"mixed garbage", "30; url=javascript:alert(1)", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.valid, isValidRetryAfter(tt.value))
+		})
+	}
 }

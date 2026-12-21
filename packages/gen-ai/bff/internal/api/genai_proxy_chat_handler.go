@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -174,12 +175,23 @@ func (app *App) GenAIProxyNSChatCompletionsHandler(w http.ResponseWriter, r *htt
 	// instead always pins the Content-Type itself and adds nosniff so the
 	// browser cannot sniff a different type. Set-Cookie is likewise untrusted
 	// and dropped.
-	if isStreaming {
+	//
+	// For streaming requests, pin text/event-stream only on success: OpenAI-
+	// compatible upstreams return application/json error envelopes for failures
+	// (400/401/429/…) even when stream:true was requested, and mislabeling
+	// those bodies breaks content-type-based structured error decoding.
+	if isStreaming && resp.StatusCode/100 == 2 {
 		w.Header().Set("Content-Type", "text/event-stream")
 	} else {
 		w.Header().Set("Content-Type", "application/json")
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// Retry-After is safe protocol metadata (never interpreted as content), so
+	// forward it for upstream 429/503 — but only when well-formed, so a hostile
+	// upstream cannot smuggle arbitrary values through the allowlist.
+	if ra := resp.Header.Get("Retry-After"); ra != "" && isValidRetryAfter(ra) {
+		w.Header().Set("Retry-After", ra)
+	}
 	if isStreaming {
 		w.WriteHeader(resp.StatusCode)
 		flusher, canFlush := w.(http.Flusher)
@@ -324,4 +336,14 @@ func isProxyInfraError(err error) bool {
 		return true
 	}
 	return strings.Contains(err.Error(), "failed to get Kubernetes client")
+}
+
+// isValidRetryAfter reports whether a Retry-After value is well-formed per
+// RFC 7231 §7.1.3: either non-negative integer seconds or an HTTP-date.
+func isValidRetryAfter(v string) bool {
+	if secs, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+		return secs >= 0
+	}
+	_, err := http.ParseTime(v)
+	return err == nil
 }
