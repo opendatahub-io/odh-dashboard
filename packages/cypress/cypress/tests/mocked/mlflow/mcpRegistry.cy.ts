@@ -64,8 +64,8 @@ describe('MCP Registry tab wrapper', () => {
     const serverName = 'example%2Fmcp-server';
     mcpRegistry.visitServer(serverName);
 
-    mcpRegistry.shouldHaveServerPath(serverName);
     mcpRegistry.shouldHaveWorkspace(PROJECT_A);
+    mcpRegistry.shouldHaveServerPath(serverName);
   });
 
   it('should show unavailable empty state when the MLflow remote fails to load', () => {
