@@ -395,6 +395,47 @@ describe('useWatchFeatureStoreDeployment', () => {
     expect(result.current.podLogs.data).toEqual({ 'pod-1/main': 'main output' });
   });
 
+  it('should retain failed container logs and remove no-longer-requested logs on a partial refresh', async () => {
+    getFeatureStoreMock.mockResolvedValue(makeFS('Ready'));
+    getPodsForFeatureStoreMock.mockResolvedValue([makePod('pod-1', ['old', 'main', 'sidecar'])]);
+    getPodContainerLogTextMock.mockImplementation(
+      async (_ns, _pod, container) => `${container} old`,
+    );
+    const { result } = renderHook(() => useWatchFeatureStoreDeployment('ns', 'test'));
+    await waitFor(() =>
+      expect(result.current.podLogs.data).toEqual({
+        'pod-1/old': 'old old',
+        'pod-1/main': 'main old',
+        'pod-1/sidecar': 'sidecar old',
+      }),
+    );
+
+    getPodsForFeatureStoreMock.mockResolvedValue([makePod('pod-1', ['main', 'sidecar'])]);
+    getPodContainerLogTextMock.mockImplementation(async (_ns, _pod, container) => {
+      if (container === 'sidecar') {
+        throw new Error('Pod logs unavailable');
+      }
+      return 'main fresh';
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(result.current.podLogs.isPartialFailure).toBe(true));
+    expect(result.current.podLogs.data).toEqual({
+      'pod-1/main': 'main fresh',
+      'pod-1/sidecar': 'sidecar old',
+    });
+    expect(result.current.podLogs.staleKeys).toEqual(['pod-1/sidecar']);
+
+    getPodContainerLogTextMock.mockResolvedValue('fresh');
+    await act(async () => {
+      await result.current.podLogs.refresh();
+    });
+    expect(result.current.podLogs.data['pod-1/sidecar']).toBe('fresh');
+    expect(result.current.podLogs.staleKeys).toBeUndefined();
+    expect(result.current.podLogs.error).toBeUndefined();
+  });
+
   it('should retain init logs when another Pod disappears before logs are fetched', async () => {
     getFeatureStoreMock.mockResolvedValue(makeFS('Installing'));
     getPodsForFeatureStoreMock.mockResolvedValue([

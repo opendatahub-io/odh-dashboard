@@ -67,7 +67,7 @@ const TaskLogs: React.FC<LogsTabProps & { namespace: string }> = ({
   const [isPaused, setIsPaused] = React.useState(false);
   const containerName = selectedContainer?.name ?? '';
   const [open, setOpen] = React.useState(false);
-  const [logs, logsLoaded, logsError] = useFetchLogs(
+  const [logs, logsLoaded, logsError, retryLogs] = useFetchLogs(
     podName,
     containerName,
     !isPaused,
@@ -222,7 +222,21 @@ const TaskLogs: React.FC<LogsTabProps & { namespace: string }> = ({
   return (
     <Stack hasGutter>
       <StackItem>
-        {!podStatus?.podInitializing && (
+        {podStatus?.podInitializing && !podError ? (
+          <Alert
+            component="h2"
+            isInline
+            variant="info"
+            title="Waiting for the container to start"
+            actionLinks={
+              <Button variant="link" isInline onClick={retryLogs}>
+                Retry logs
+              </Button>
+            }
+          >
+            {logsError?.message}
+          </Alert>
+        ) : (
           <LogsTabStatus
             podError={podError}
             podName={podName}
@@ -234,6 +248,7 @@ const TaskLogs: React.FC<LogsTabProps & { namespace: string }> = ({
             isLogsAvailable={podContainers.length !== 1 && !!logs}
             onDownload={onDownload}
             onDownloadAll={onDownloadAll}
+            onRetryLogs={!podError && logsError ? retryLogs : undefined}
             rawLogsLink={rawLogsLink}
           />
         )}

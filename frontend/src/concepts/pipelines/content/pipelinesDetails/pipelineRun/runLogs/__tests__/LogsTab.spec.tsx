@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { getPodContainerLogText } from '#~/api';
@@ -42,13 +42,17 @@ const task = {
   status: { podName: 'task-pod', startTime: '' },
 } as const;
 
-beforeEach(() => {
+const makeTaskPod = () => {
   const pod = mockPodK8sResource({ name: 'task-pod' });
   pod.spec.containers = [
     { name: 'main', image: 'test', env: [] },
     { name: 'sidecar', image: 'test', env: [] },
   ];
-  jest.mocked(usePod).mockReturnValue([pod, true, undefined, jest.fn()]);
+  return pod;
+};
+
+beforeEach(() => {
+  jest.mocked(usePod).mockReturnValue([makeTaskPod(), true, undefined, jest.fn()]);
   jest.mocked(useFetchLogs).mockReturnValue(['main output', true, undefined, jest.fn()]);
 });
 
@@ -85,13 +89,48 @@ it('should allow switching back after a container log request fails', async () =
   render(<LogsTab isCached={false} task={task} />);
   const select = async (container: string) => {
     await user.click(screen.getByTestId('logs-step-select'));
-    await user.click(screen.getByRole('menuitem', { name: container }));
+    await user.click(
+      within(screen.getByTestId(`dropdown-item ${container}`)).getByRole('menuitem'),
+    );
   };
   await select('sidecar');
   expect(screen.queryByText('main output')).not.toBeInTheDocument();
   expect(screen.queryByTestId('download-steps-toggle')).not.toBeInTheDocument();
   await select('main');
   expect(screen.getByText('main output')).toBeVisible();
+});
+
+it('should explain a waiting container and allow a retry even when polling is paused', async () => {
+  const user = userEvent.setup();
+  const pod = makeTaskPod();
+  pod.status = {
+    ...pod.status,
+    phase: 'Running',
+    containerStatuses: [
+      { name: 'sidecar', ready: false, state: { waiting: { reason: 'PodInitializing' } } },
+    ],
+  };
+  jest.mocked(usePod).mockReturnValue([pod, true, undefined, jest.fn()]);
+  const refresh = jest.fn().mockResolvedValue(undefined);
+  jest
+    .mocked(useFetchLogs)
+    .mockImplementation((_pod, container) =>
+      container === 'sidecar'
+        ? ['', true, new Error('waiting to start: PodInitializing'), refresh]
+        : ['main output', true, undefined, refresh],
+    );
+  render(<LogsTab isCached={false} task={task} />);
+  await user.click(screen.getByTestId('logs-pause-refresh-button'));
+  await user.click(screen.getByTestId('logs-step-select'));
+  await user.click(within(screen.getByTestId('dropdown-item sidecar')).getByRole('menuitem'));
+
+  expect(
+    screen.getByRole('heading', { name: /waiting for the container to start/i }),
+  ).toBeVisible();
+  expect(screen.getByTestId('logs-step-select')).toBeEnabled();
+  expect(screen.queryByTestId('download-steps-toggle')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Retry logs' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
 });
 
 it.each([false, true])(

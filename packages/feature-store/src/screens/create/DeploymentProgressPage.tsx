@@ -310,7 +310,14 @@ const DeploymentProgressPage: React.FC = () => {
                 <Stack hasGutter>
                   {logEntries.map(([key, logText]) => (
                     <StackItem key={key}>
-                      <ExpandableSection toggleText={key} isIndented>
+                      <ExpandableSection
+                        toggleText={
+                          podLogs.isPartialFailure && podLogs.staleKeys?.includes(key)
+                            ? `${key} (last available)`
+                            : key
+                        }
+                        isIndented
+                      >
                         <CodeBlock>
                           <CodeBlockCode>{logText}</CodeBlockCode>
                         </CodeBlock>

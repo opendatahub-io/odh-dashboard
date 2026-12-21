@@ -17,6 +17,7 @@ type LogsTabStatusProps = {
   loaded: boolean;
   onDownload: () => void;
   onDownloadAll: () => void;
+  onRetryLogs?: () => void;
   rawLogsLink: string;
 };
 
@@ -31,6 +32,7 @@ const LogsTabStatus: React.FC<LogsTabStatusProps> = ({
   isFailedPod,
   onDownload,
   onDownloadAll,
+  onRetryLogs,
   rawLogsLink,
 }) => {
   if (isCached) {
@@ -67,7 +69,19 @@ const LogsTabStatus: React.FC<LogsTabStatusProps> = ({
       errorAlertMessage = error.message;
     }
     return (
-      <Alert component="h2" isInline variant="danger" title={errorAlertTitle}>
+      <Alert
+        component="h2"
+        isInline
+        variant="danger"
+        title={errorAlertTitle}
+        actionLinks={
+          onRetryLogs && (
+            <Button variant="link" isInline onClick={onRetryLogs}>
+              Retry logs
+            </Button>
+          )
+        }
+      >
         <p>{errorAlertMessage}</p>
       </Alert>
     );
