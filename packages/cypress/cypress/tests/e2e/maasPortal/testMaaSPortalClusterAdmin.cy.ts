@@ -57,7 +57,7 @@ describe('MaaS Portal API keys with htpasswd cluster-admin authentication', () =
     ensureAdminOcSession();
     isMaaSPortalManaged().then((managed) => {
       if (!managed) {
-        cy.log('MaaS Portal is not Managed in DSC, skipping the test.');
+        cy.step('MaaS Portal is not Managed in DSC, skipping the test.');
         skipTest = true;
       }
     });
@@ -122,7 +122,7 @@ describe('MaaS Portal API keys with htpasswd cluster-admin authentication', () =
 
   after(() => {
     if (!testResources) {
-      cy.log('Skipping cleanup: Setup was not performed or tests were skipped');
+      cy.step('Skipping cleanup: Setup was not performed or tests were skipped');
       return;
     }
     const { projectName, modelName, subscriptionName, policyName, apiKeyName } = testResources;

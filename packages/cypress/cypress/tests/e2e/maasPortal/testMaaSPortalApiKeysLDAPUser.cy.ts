@@ -94,7 +94,7 @@ describe('MaaS Portal API keys with an LDAP OpenShift user', () => {
       ensureAdminOcSession();
       isMaaSPortalManaged().then((managed) => {
         if (!managed) {
-          cy.log('MaaS Portal is not Managed in DSC, skipping the test.');
+          cy.step('MaaS Portal is not Managed in DSC, skipping the test.');
           skipTest = true;
         }
       });
@@ -152,7 +152,7 @@ describe('MaaS Portal API keys with an LDAP OpenShift user', () => {
     let restoreError: string | null = null;
     Cypress.env('CLUSTER_AUTH', configuredClusterAuth ?? '');
     if (skipTest) {
-      cy.log('Skipping cleanup: the test was skipped');
+      cy.step('Skipping cleanup: the test was skipped');
       return;
     }
 

@@ -315,13 +315,16 @@ export const isTrainerManaged = (): Cypress.Chainable<boolean> =>
 
 /**
  * Check if the MaaS Portal is set to Managed in the DataScienceCluster.
+ * Fails when the DataScienceCluster cannot be read, so a failed read does not look like a disabled Portal.
  * @returns A Cypress chainable that resolves to true if the MaaS Portal is Managed, false otherwise.
  */
 export const isMaaSPortalManaged = (): Cypress.Chainable<boolean> =>
   getDSC().then((rawDsc) => {
     const dsc = rawDsc as DscResource | null;
     if (!dsc) {
-      return cy.wrap(false);
+      throw new Error(
+        'The DataScienceCluster could not be read, so the MaaS Portal state is unknown.',
+      );
     }
 
     const managementState = dsc.spec?.components?.dashboard?.maasPortal?.managementState as

@@ -20,7 +20,7 @@ export const getEnabledOpenShiftMaaSPortalUrl = (): Cypress.Chainable<string> =>
   isMaaSPortalManaged().then((managed) => {
     if (!managed) {
       throw new Error(
-        'MaaS Portal must already be enabled before this test, but it is not Managed in the DataScienceCluster or the DataScienceCluster could not be read. Enable it and rerun the test.',
+        'MaaS Portal must already be enabled before this test, but it is not Managed in the DataScienceCluster. Enable it and rerun the test.',
       );
     }
 
