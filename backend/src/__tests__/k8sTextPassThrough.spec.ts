@@ -104,6 +104,28 @@ describe('Kubernetes text pass-through', () => {
     });
   });
 
+  it('should log a safe diagnostic for a non-Status upstream failure', async () => {
+    upstreamReply = {
+      code: 502,
+      body: 'upstream connect error or disconnect/reset before headers. Authorization: Bearer test-secret\nforged log line',
+      contentType: 'text/plain',
+    };
+    const logError = jest.spyOn(app.log, 'error');
+    try {
+      const response = await fetchLogs(sdkAccept);
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({ message: 'Kubernetes request failed' });
+      expect(logError).toHaveBeenCalledWith(
+        expect.objectContaining({ statusCode: 502, diagnostic: 'upstream connection failure' }),
+        'Kube text proxy received a non-Status error response',
+      );
+      expect(JSON.stringify(logError.mock.calls)).not.toMatch(/test-secret|forged log line/);
+      expect(response.body).not.toMatch(/test-secret|forged log line|upstream connection failure/);
+    } finally {
+      logError.mockRestore();
+    }
+  });
+
   it.each([
     { accept: sdkAccept, body: 'model started\nready\n' },
     { accept: sdkAccept, body: JSON.stringify(status) },

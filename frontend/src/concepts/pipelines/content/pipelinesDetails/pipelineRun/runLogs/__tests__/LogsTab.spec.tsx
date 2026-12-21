@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { getPodContainerLogText } from '#~/api';
 import usePod from '#~/concepts/k8s/pods/usePod';
@@ -35,7 +36,13 @@ afterAll(() => {
   global.ResizeObserver = originalResizeObserver;
 });
 
-it('should keep logs and the container selector available when an all-step download fails', async () => {
+const task = {
+  type: 'task',
+  name: 'task',
+  status: { podName: 'task-pod', startTime: '' },
+} as const;
+
+beforeEach(() => {
   const pod = mockPodK8sResource({ name: 'task-pod' });
   pod.spec.containers = [
     { name: 'main', image: 'test', env: [] },
@@ -43,24 +50,76 @@ it('should keep logs and the container selector available when an all-step downl
   ];
   jest.mocked(usePod).mockReturnValue([pod, true, undefined, jest.fn()]);
   jest.mocked(useFetchLogs).mockReturnValue(['main output', true, undefined, jest.fn()]);
+});
+
+const downloadAll = () => {
+  fireEvent.click(screen.getByTestId('download-steps-toggle'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Download all step logs' }));
+};
+
+it('should keep logs and the container selector available when an all-step download fails', async () => {
   jest.mocked(getPodContainerLogText).mockImplementation(async (_namespace, _pod, container) => {
     if (container === 'sidecar') {
       throw new Error('HTTP 400: sidecar has not started');
     }
     return 'main output';
   });
-  render(
-    <LogsTab
-      isCached={false}
-      task={{ type: 'task', name: 'task', status: { podName: 'task-pod', startTime: '' } }}
-    />,
-  );
-
-  fireEvent.click(screen.getByTestId('download-steps-toggle'));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Download all step logs' }));
+  render(<LogsTab isCached={false} task={task} />);
+  downloadAll();
 
   expect(await screen.findByText('HTTP 400: sidecar has not started')).toBeVisible();
   expect(screen.getByText('main output')).toBeVisible();
   expect(screen.getByTestId('logs-step-select')).toBeEnabled();
   expect(screen.getByTestId('download-steps-toggle')).toBeEnabled();
 });
+
+it('should allow switching back after a container log request fails', async () => {
+  const user = userEvent.setup();
+  jest
+    .mocked(useFetchLogs)
+    .mockImplementation((_pod, container) =>
+      container === 'sidecar'
+        ? ['main output', true, new Error('sidecar has not started'), jest.fn()]
+        : ['main output', true, undefined, jest.fn()],
+    );
+  render(<LogsTab isCached={false} task={task} />);
+  const select = async (container: string) => {
+    await user.click(screen.getByTestId('logs-step-select'));
+    await user.click(screen.getByRole('menuitem', { name: container }));
+  };
+  await select('sidecar');
+  expect(screen.queryByText('main output')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('download-steps-toggle')).not.toBeInTheDocument();
+  await select('main');
+  expect(screen.getByText('main output')).toBeVisible();
+});
+
+it.each([false, true])(
+  'should not show a prior task’s download error (pending: %s)',
+  async (pending) => {
+    let rejectLog!: (error: Error) => void;
+    jest.mocked(getPodContainerLogText).mockImplementation(async (_namespace, _pod, container) => {
+      if (container === 'sidecar') {
+        return new Promise<string>((_resolve, reject) => {
+          rejectLog = reject;
+        });
+      }
+      return 'main output';
+    });
+    const { rerender } = render(<LogsTab isCached={false} task={task} />);
+    downloadAll();
+    const failDownload = async () => {
+      await act(async () => rejectLog(new Error('download failed for first task')));
+    };
+    if (!pending) {
+      await failDownload();
+      expect(screen.getByText('download failed for first task')).toBeVisible();
+    }
+    rerender(<LogsTab isCached={false} task={{ ...task, name: 'second-task' }} />);
+    if (pending) {
+      await failDownload();
+    }
+    expect(screen.queryByText('download failed for first task')).not.toBeInTheDocument();
+    expect(screen.getByTestId('download-steps-toggle')).toBeEnabled();
+  },
+);
