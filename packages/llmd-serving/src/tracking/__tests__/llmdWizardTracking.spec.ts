@@ -108,6 +108,7 @@ describe('extractLlmdDeploymentTrackingProperties', () => {
     apiVersion: 'serving.kserve.io/v1alpha2',
     kind: 'LLMInferenceServiceConfig',
     metadata: {
+      name: 'fast-accelerator',
       annotations: {
         'opendatahub.io/support-status': 'unsupported',
         'opendatahub.io/fast-version': '2',
@@ -117,7 +118,7 @@ describe('extractLlmdDeploymentTrackingProperties', () => {
   };
   const staleConfig = {
     ...fastConfig,
-    metadata: { annotations: { 'opendatahub.io/runtime-version': '1.0.0' } },
+    metadata: { name: 'stale-config', annotations: { 'opendatahub.io/runtime-version': '1.0.0' } },
   };
   const expectedRuntime = {
     runtimeResourceType: 'llm-inference-service-config',

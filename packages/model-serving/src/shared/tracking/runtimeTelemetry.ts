@@ -29,7 +29,10 @@ export const getRuntimeTelemetry = (
   if (
     !resource?.metadata ||
     typeof resource.metadata !== 'object' ||
-    Array.isArray(resource.metadata)
+    typeof resource.metadata.name !== 'string' ||
+    !resource.metadata.name.trim() ||
+    typeof resource.apiVersion !== 'string' ||
+    !resource.apiVersion.trim()
   ) {
     return {};
   }

@@ -5,7 +5,7 @@ const config = (annotations: Record<string, unknown>): K8sResourceCommon =>
   ({
     apiVersion: 'serving.kserve.io/v1alpha2',
     kind: 'LLMInferenceServiceConfig',
-    metadata: { annotations },
+    metadata: { name: 'custom-config', annotations },
   } as K8sResourceCommon);
 
 describe('getRuntimeTelemetry', () => {
@@ -14,6 +14,7 @@ describe('getRuntimeTelemetry', () => {
       apiVersion: 'template.openshift.io/v1',
       kind: 'Template',
       metadata: {
+        name: 'custom-template',
         annotations: {
           'opendatahub.io/fast-version': '2',
           'opendatahub.io/runtime-version': '1.0.0',
@@ -35,7 +36,10 @@ describe('getRuntimeTelemetry', () => {
     const template = {
       apiVersion: 'template.openshift.io/v1',
       kind: 'Template',
-      metadata: { annotations: { 'opendatahub.io/runtime-version': 'v0.8.4.3' } },
+      metadata: {
+        name: 'custom-template',
+        annotations: { 'opendatahub.io/runtime-version': 'v0.8.4.3' },
+      },
       objects: [{}],
     };
     expect(getRuntimeTelemetry(template)).toEqual({
@@ -68,6 +72,8 @@ describe('getRuntimeTelemetry', () => {
     undefined,
     { apiVersion: 'serving.kserve.io/v1alpha1', kind: 'ServingRuntime', metadata: {} },
     { apiVersion: 'template.openshift.io/v1', kind: 'Template' },
+    { apiVersion: 'template.openshift.io/v1', kind: 'Template', metadata: {} },
+    { apiVersion: '', kind: 'LLMInferenceServiceConfig', metadata: { name: 'config' } },
   ])('should omit classification for %p', (resource) =>
     expect(getRuntimeTelemetry(resource)).toEqual({}),
   );

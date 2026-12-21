@@ -94,13 +94,17 @@ export const useModelDeployedTracking = (
     async (outcome: 'submit' | 'cancel', success?: boolean) => {
       const platformTrackingProperties = await getTrackingProperties(externalData);
       const template = formState.modelServer?.data?.selection?.template;
+      // Edits can retain a deployed runtime that differs from the current wizard selection.
+      const hasRuntimeProvenance = submissionSource === 'form' && !isEdit;
       const additionalTracking = {
         ...platformTrackingProperties,
-        ...(platformId === SupportedArea.K_SERVE && template?.kind === 'Template'
+        ...(hasRuntimeProvenance &&
+        platformId === SupportedArea.K_SERVE &&
+        template?.kind === 'Template'
           ? getRuntimeTelemetry(template)
           : undefined),
       };
-      if (submissionSource === 'yaml') {
+      if (!hasRuntimeProvenance) {
         const runtimeKeys: (keyof RuntimeTelemetryProperties)[] = [
           'runtimeResourceType',
           'supportStatus',

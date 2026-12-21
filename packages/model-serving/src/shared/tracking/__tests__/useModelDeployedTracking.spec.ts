@@ -30,6 +30,7 @@ const createMinimalFormState = (
           name: 'test-template',
           label: 'Test Template',
           template: {
+            apiVersion: 'template.openshift.io/v1',
             kind: 'Template',
             metadata: {
               name: 'test-template',
@@ -86,7 +87,6 @@ describe('useModelDeployedTracking', () => {
   it.each([
     [true, false, 'Model Deployed'],
     [false, false, 'Model Deployed'],
-    [true, true, 'Model Updated'],
   ] as const)(
     'should report selected KServe metadata on submit (success=%s, edit=%s)',
     async (success, edit, event) => {
@@ -97,6 +97,27 @@ describe('useModelDeployedTracking', () => {
         expect.objectContaining({ ...fastFields, outcome: 'submit', success }),
       );
       for (const key of ['runtime', 'servingRuntimeName', 'error', 'errorMessage']) {
+        expect(trackEvent.mock.calls[0][1]).not.toHaveProperty(key);
+      }
+    },
+  );
+
+  it.each([SupportedArea.K_SERVE, SupportedArea.LLMD_SERVING])(
+    'should not infer the effective runtime from the edit form on %s',
+    async (platform) => {
+      if (platform === SupportedArea.LLMD_SERVING) {
+        getTrackingProperties.mockResolvedValue({
+          ...fastFields,
+          runtimeResourceType: 'llm-inference-service-config',
+        });
+      }
+      const { result } = setup(platform, true);
+      await act(() => result.current.fireModelDeployedTracking('submit', true));
+      expect(trackEvent).toHaveBeenCalledWith(
+        'Model Updated',
+        expect.objectContaining({ outcome: 'submit', success: true }),
+      );
+      for (const key of Object.keys(fastFields)) {
         expect(trackEvent.mock.calls[0][1]).not.toHaveProperty(key);
       }
     },
