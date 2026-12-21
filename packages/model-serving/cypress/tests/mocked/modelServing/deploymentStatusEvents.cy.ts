@@ -242,13 +242,23 @@ describe('Deployment status modal: Events', () => {
   });
 
   it('keeps Events frozen while paused and catches up on resume', () => {
-    const { addPausedEvent } = setup({ events: 'populated' });
+    const { namespace, addPausedEvent } = setup({ events: 'populated' });
+    const socket = eventSocket(namespace, 'predictor-rs');
+    const pausedEvent = event(namespace, 'predictor-rs', 'paused-event', 'Created while paused');
     modal.findDeploymentEventRow(warningUid).should('be.visible');
+    cy.wsSendWhenOpen(socket, {
+      type: 'ADDED',
+      object: event(namespace, 'predictor-rs', 'before-pause', 'Delivered before pause'),
+    });
+    modal.findDeploymentEventRow('before-pause').should('be.visible');
+
     modal.findDeploymentEventAutoRefreshLabel().click();
     modal.findDeploymentEventAutoRefresh().should('not.be.checked');
-    // The shipped provider disables watch retention. Resume deliberately reads a new list.
+    // The public provider does not retain watches, so pause closes the Event socket.
+    cy.task('wsWaitForClosed', socket);
+    cy.wsSend(socket, { type: 'ADDED', object: pausedEvent });
     cy.then(addPausedEvent);
-    modal.findDeploymentEventRow(warningUid).should('be.visible');
+    modal.findDeploymentEventRow('before-pause').should('be.visible');
     modal.findDeploymentEventRow('paused-event').should('not.exist');
     cy.get('@events.all').should('have.length', 2);
     modal.findDeploymentEventAutoRefreshLabel().click();

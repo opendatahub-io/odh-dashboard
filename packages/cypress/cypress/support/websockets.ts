@@ -54,6 +54,22 @@ export const setup = (on: Cypress.PluginEvents, config: Cypress.PluginConfigOpti
   }
 
   on('task', {
+    wsWaitForClosed: async (url: string) => {
+      const { pathname, searchParams } = new URL(url, 'http://localhost');
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const matchingSocket = (openSockets.get(pathname) ?? []).some(
+          ({ ws, searchParams: actual }) =>
+            ws.readyState === WebSocket.OPEN &&
+            Array.from(searchParams).every(([key, value]) => actual.get(key) === value),
+        );
+        if (!matchingSocket) return null;
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      }
+      throw new Error(`Mock WebSocket remained open for ${url}`);
+    },
     wsSendWhenOpen: async ({ url, data }: { url: string; data: string | object }) => {
       const { pathname, searchParams } = new URL(url, 'http://localhost');
       const deadline = Date.now() + 5000;
