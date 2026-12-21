@@ -116,10 +116,9 @@ describe('checkAccessViaBFF', () => {
     );
   });
 
-  it('should propagate HTTP rejection via handleRestFailures', async () => {
+  it('should propagate transport failure when restCREATE rejects', async () => {
     const httpError = new Error('Network error');
-    mockRestCREATE.mockResolvedValue({ data: { allowed: true } });
-    mockHandleRestFailures.mockImplementation(() => Promise.reject(httpError));
+    mockRestCREATE.mockRejectedValue(httpError);
 
     await expect(checkAccessViaBFF()({} as never, validRequest)).rejects.toThrow('Network error');
   });
