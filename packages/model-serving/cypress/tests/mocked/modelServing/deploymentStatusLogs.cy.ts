@@ -132,8 +132,33 @@ describe('Deployment status modal: Logs', () => {
     modal.findDeploymentLogLine('Forbidden response body').should('not.exist');
   });
 
-  it('targets the selected Pod, container and instance and keeps late responses out of view', () => {
+  it('targets the selected Pod and container and aborts the old request on selection change', () => {
     const { namespace, modelName } = setup();
+    let priorSignal: AbortSignal | undefined;
+    let settlement: string | undefined;
+    cy.on('window:before:load', (win) => {
+      const fetch = win.fetch.bind(win);
+      cy.stub(win, 'fetch').callsFake((input: RequestInfo | URL, init?: RequestInit) => {
+        const request = fetch(input, init);
+        const url =
+          typeof input === 'string' ? input : input instanceof win.Request ? input.url : input.href;
+        if (
+          url.includes('/pods/primary/log?') &&
+          new URL(url, win.location.href).searchParams.get('previous') === 'true'
+        ) {
+          priorSignal = init?.signal ?? (input instanceof win.Request ? input.signal : undefined);
+          void request.then(
+            () => {
+              settlement = 'resolved';
+            },
+            (error: unknown) => {
+              settlement = error instanceof win.DOMException ? error.name : String(error);
+            },
+          );
+        }
+        return request;
+      });
+    });
     let releasePrevious: (() => void) | undefined;
     cy.intercept({ method: 'GET', pathname: logPath(namespace) }, (req) => {
       expect(req.query.tailLines).to.eq('500');
@@ -168,7 +193,14 @@ describe('Deployment status modal: Logs', () => {
     modal.findDeploymentLogOption('storage-initializer').click();
     modal.findDeploymentLogInstance().should('contain.text', 'Current');
     modal.findDeploymentLogLine('init-output').should('be.visible');
+    cy.wrap(null).should(() => {
+      expect(priorSignal?.aborted, 'Previous fetch signal').to.eq(true);
+      expect(settlement, 'browser fetch settled before releasing the held reply').to.eq(
+        'AbortError',
+      );
+    });
     cy.then(() => releasePrevious?.());
+    modal.findDeploymentLogLine('init-output').should('be.visible');
     modal.findDeploymentLogLine(previous).should('not.exist');
     modal.findDeploymentLogPod().click();
     modal.findDeploymentLogOption('secondary-uid').click();
