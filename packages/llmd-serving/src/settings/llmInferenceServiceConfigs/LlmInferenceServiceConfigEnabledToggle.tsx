@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { Switch } from '@patternfly/react-core';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
-import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import {
   isUnsupportedUnaccepted,
   UNSUPPORTED_STATUS_ACCEPTED_ANNOTATION,
@@ -13,8 +12,8 @@ import {
 import {
   fireRiskAccepted,
   fireRiskDismissed,
-  getResourceVersions,
 } from '@odh-dashboard/model-serving/shared/tracking/limitedSupportTracking';
+import { getRhaiisVersion } from '@odh-dashboard/model-serving/shared/tracking/runtimeTelemetry';
 import { useNotification } from '@odh-dashboard/ui-core';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import type { LLMInferenceServiceConfigKind } from '../../types';
@@ -36,6 +35,7 @@ const LlmInferenceServiceConfigEnabledToggle: React.FC<
   const [showAcceptanceModal, setShowAcceptanceModal] = React.useState(false);
 
   const configName = config.metadata.name;
+  const rhaiisVersion = getRhaiisVersion(config);
   const unsupportedUnaccepted = isUnsupportedUnaccepted(config);
   const effectiveEnabled = unsupportedUnaccepted ? false : isConfigEnabled(config);
 
@@ -105,14 +105,12 @@ const LlmInferenceServiceConfigEnabledToggle: React.FC<
     if (success) {
       fireRiskAccepted(trackEvent, {
         runtimeResourceType: 'llm-inference-service-config',
-        resourceId: config.metadata.name,
-        resourceName: getDisplayNameFromK8sResource(config),
-        ...getResourceVersions(config),
+        ...(rhaiisVersion && { rhaiisVersion }),
         outcome: 'submit',
         success: true,
       });
     }
-  }, [config, patchConfigAnnotations, trackEvent]);
+  }, [patchConfigAnnotations, trackEvent, rhaiisVersion]);
 
   return (
     <>
@@ -132,9 +130,7 @@ const LlmInferenceServiceConfigEnabledToggle: React.FC<
             setShowAcceptanceModal(false);
             fireRiskDismissed(trackEvent, {
               runtimeResourceType: 'llm-inference-service-config',
-              resourceId: config.metadata.name,
-              resourceName: getDisplayNameFromK8sResource(config),
-              ...getResourceVersions(config),
+              ...(rhaiisVersion && { rhaiisVersion }),
               dismissAction,
               outcome: 'cancel',
             });

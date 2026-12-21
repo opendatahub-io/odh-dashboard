@@ -18,7 +18,7 @@ const isTemplateKind = (resource: K8sResourceCommon): resource is TemplateKind =
 const getInnerAnnotation = (resource: K8sResourceCommon, annotation: string): string | undefined =>
   (isTemplateKind(resource)
     ? // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- objects may be missing at runtime
-      resource.objects?.[0]?.metadata.annotations?.[annotation]
+      resource.objects?.[0]?.metadata?.annotations?.[annotation]
     : undefined) ?? resource.metadata?.annotations?.[annotation];
 
 // Support status utils

@@ -7,7 +7,6 @@ import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import {
   getTemplateEnabled,
   setListDisabled,
-  getServingRuntimeDisplayNameFromTemplate,
   getServingRuntimeNameFromTemplate,
 } from '@odh-dashboard/model-serving/shared';
 // eslint-disable-next-line @odh-dashboard/no-restricted-imports
@@ -19,8 +18,8 @@ import {
 import {
   fireRiskAccepted,
   fireRiskDismissed,
-  getResourceVersions,
 } from '@odh-dashboard/model-serving/shared/tracking/limitedSupportTracking';
+import { getRhaiisVersion } from '@odh-dashboard/model-serving/shared/tracking/runtimeTelemetry';
 import { useDashboardNamespace } from '@odh-dashboard/plugin-core/host-api';
 import { patchDashboardConfigTemplateDisablementBackend } from '@odh-dashboard/internal/services/dashboardService';
 import { patchTemplateAcceptedAnnotationBackend } from '@odh-dashboard/internal/services/templateService';
@@ -50,6 +49,7 @@ const CustomServingRuntimeEnabledToggle: React.FC<CustomServingRuntimeEnabledTog
   const notification = useNotification();
 
   const unsupportedUnaccepted = isUnsupportedUnaccepted(template);
+  const rhaiisVersion = getRhaiisVersion(template);
   const servingRuntimeName = getServingRuntimeNameFromTemplate(template);
 
   React.useEffect(() => {
@@ -127,9 +127,7 @@ const CustomServingRuntimeEnabledToggle: React.FC<CustomServingRuntimeEnabledTog
       .then(() => {
         fireRiskAccepted(trackEvent, {
           runtimeResourceType: 'serving-runtime-template',
-          resourceId: template.metadata.name,
-          resourceName: getServingRuntimeDisplayNameFromTemplate(template),
-          ...getResourceVersions(template),
+          ...(rhaiisVersion && { rhaiisVersion }),
           outcome: 'submit',
           success: true,
         });
@@ -142,7 +140,7 @@ const CustomServingRuntimeEnabledToggle: React.FC<CustomServingRuntimeEnabledTog
         );
         setLoading(false);
       });
-  }, [template, enableTemplate, notification, trackEvent]);
+  }, [template, enableTemplate, notification, trackEvent, rhaiisVersion]);
 
   return (
     <>
@@ -162,9 +160,7 @@ const CustomServingRuntimeEnabledToggle: React.FC<CustomServingRuntimeEnabledTog
             setShowAcceptanceModal(false);
             fireRiskDismissed(trackEvent, {
               runtimeResourceType: 'serving-runtime-template',
-              resourceId: template.metadata.name,
-              resourceName: getServingRuntimeDisplayNameFromTemplate(template),
-              ...getResourceVersions(template),
+              ...(rhaiisVersion && { rhaiisVersion }),
               dismissAction,
               outcome: 'cancel',
             });

@@ -15,13 +15,10 @@ jest.mock('../../../api/LLMInferenceServiceConfigs', () => ({
   patchLLMInferenceServiceConfig: jest.fn(),
 }));
 
-jest.mock('@odh-dashboard/model-serving/shared/tracking/limitedSupportTracking', () => ({
-  ...jest.requireActual('@odh-dashboard/model-serving/shared/tracking/limitedSupportTracking'),
-  getResourceVersions: jest.fn(() => ({
-    version: undefined,
-    fastVersion: undefined,
-  })),
-}));
+const fastConfig = mockLLMInferenceServiceConfigK8sResource({
+  unsupported: true,
+  runtimeVersion: '0.11.0+rhai5',
+});
 
 const mockPatchConfig = jest.mocked(patchLLMInferenceServiceConfig);
 
@@ -133,7 +130,7 @@ describe('LlmInferenceServiceConfigEnabledToggle', () => {
   });
 
   it('should patch both annotations on accept from the modal and fire tracking event', async () => {
-    const config = mockLLMInferenceServiceConfigK8sResource({ unsupported: true });
+    const config = fastConfig;
 
     render(<LlmInferenceServiceConfigEnabledToggle config={config} />, { wrapper });
 
@@ -158,10 +155,7 @@ describe('LlmInferenceServiceConfigEnabledToggle', () => {
     await waitFor(() => {
       expect(mockTrackEvent).toHaveBeenCalledWith(LimitedSupportEvent.RISK_ACCEPTED, {
         runtimeResourceType: 'llm-inference-service-config',
-        resourceId: config.metadata.name,
-        resourceName: 'Test vLLM Config',
-        version: undefined,
-        fastVersion: undefined,
+        rhaiisVersion: '0.11.0+rhai5',
         outcome: 'submit',
         success: true,
       });
@@ -194,7 +188,7 @@ describe('LlmInferenceServiceConfigEnabledToggle', () => {
   });
 
   it('should close modal without patching when cancel is clicked and fire tracking event', () => {
-    const config = mockLLMInferenceServiceConfigK8sResource({ unsupported: true });
+    const config = fastConfig;
 
     render(<LlmInferenceServiceConfigEnabledToggle config={config} />, { wrapper });
 
@@ -207,17 +201,14 @@ describe('LlmInferenceServiceConfigEnabledToggle', () => {
     expect(mockPatchConfig).not.toHaveBeenCalled();
     expect(mockTrackEvent).toHaveBeenCalledWith(LimitedSupportEvent.RISK_DISMISSED, {
       runtimeResourceType: 'llm-inference-service-config',
-      resourceId: config.metadata.name,
-      resourceName: 'Test vLLM Config',
-      version: undefined,
-      fastVersion: undefined,
+      rhaiisVersion: '0.11.0+rhai5',
       dismissAction: 'cancel',
       outcome: 'cancel',
     });
   });
 
   it('should fire tracking event with close action when modal close control is used', () => {
-    const config = mockLLMInferenceServiceConfigK8sResource({ unsupported: true });
+    const config = fastConfig;
 
     render(<LlmInferenceServiceConfigEnabledToggle config={config} />, { wrapper });
 
@@ -230,10 +221,7 @@ describe('LlmInferenceServiceConfigEnabledToggle', () => {
     expect(mockPatchConfig).not.toHaveBeenCalled();
     expect(mockTrackEvent).toHaveBeenCalledWith(LimitedSupportEvent.RISK_DISMISSED, {
       runtimeResourceType: 'llm-inference-service-config',
-      resourceId: config.metadata.name,
-      resourceName: 'Test vLLM Config',
-      version: undefined,
-      fastVersion: undefined,
+      rhaiisVersion: '0.11.0+rhai5',
       dismissAction: 'close',
       outcome: 'cancel',
     });
