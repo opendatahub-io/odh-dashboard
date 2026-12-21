@@ -28,8 +28,10 @@ What differs, and why:
 - Access tokens live 600 seconds instead of 60, because the Portal's sign-in
   proxy refreshes them every 4 minutes by default.
 - Both users have a first and last name, which the Portal shows.
-- Brute-force protection is on. Repeated wrong passwords lock a user for every
-  cluster at once.
+- Brute-force protection is off. With it on, Keycloak refuses a login while
+  another login for the same user is in progress, and parallel test runs share
+  these users. Nothing slows down password guessing, so use long random
+  passwords.
 - Passwords, the client secret, redirect URIs, and web origins are left out on
   purpose. Set them in the admin console, and never add them or a Keycloak or
   cluster hostname to this repository.

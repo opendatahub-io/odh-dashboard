@@ -2,7 +2,7 @@
   "id": "openshift-ai-maas-portal",
   "realm": "openshift-ai-maas-portal",
   "enabled": true,
-  "bruteForceProtected": true,
+  "bruteForceProtected": false,
   "accessTokenLifespan": 600,
   "registrationAllowed": false,
   "verifyEmail": false,
