@@ -14,12 +14,30 @@ export const genAiVectorStoreName = 'Shared vector store';
 export const GEN_AI_MODEL_INDEXES = [1, 2];
 
 /**
- * Runtime model id, shared by both projects. The playground resolves its selected model against
- * the AI assets of the current project by exact `model_id` (isLlamaModelEnabled in
- * packages/gen-ai/frontend/src/app/utilities/utils.ts), so namespace-specific ids would leave a
- * destination project unable to mount its playground after a project switch.
+ * Runtime and catalog model id shared by both projects. This is the default for the mocked
+ * endpoints so specs that do not care about project scoping keep seeing the same ids in every
+ * project.
+ *
+ * The playground resolves its selected model against the AI assets of the current project by
+ * exact `model_id` (isLlamaModelEnabled in
+ * packages/gen-ai/frontend/src/app/utilities/utils.ts). Because the shared id exists in both
+ * projects, a selection made in one project still resolves after a project switch, which hides
+ * bugs in the reset to the destination project's default model. Use genAiModelIdForProject to
+ * cover ids that only resolve in the project that reported them.
  */
 export const genAiModelId = (index = 1): string => `gen-ai-model-${index}-id`;
+
+/**
+ * Runtime and catalog model id that only exists in `namespace`. The playground resolves a
+ * selection against the current project's AI assets, so a model picked in one project is not
+ * valid in another one with these ids.
+ */
+export const genAiModelIdForProject = (namespace: string, index = 1): string =>
+  `${namespace}-model-${index}-id`;
+
+export type GenAiModelIdFactory = (namespace: string, index: number) => string;
+
+const sharedGenAiModelId: GenAiModelIdFactory = (_namespace, index) => genAiModelId(index);
 
 /**
  * Name a project reports for one of its models. It stays namespace-specific so a spec can tell
@@ -74,14 +92,17 @@ const requestNamespace = (url: string): string | null =>
 /** Namespace carried by a Gen AI Studio API request, for asserting which project it asked for. */
 export const genAiRequestNamespace = (url: string): string | null => requestNamespace(url);
 
-const aaModelsForRequest = (url: string): Record<string, unknown>[] => {
+const aaModelsForRequest = (
+  url: string,
+  modelIdFactory: GenAiModelIdFactory,
+): Record<string, unknown>[] => {
   // The list is namespaced, so an unexpected namespace still yields identifiable models instead of
   // silently reusing another project's models.
   const namespace = requestNamespace(url) ?? 'unknown-namespace';
 
   const models: Record<string, unknown>[] = GEN_AI_MODEL_INDEXES.map((index) => ({
     model_name: genAiModelDisplayNameForProject(namespace, index),
-    model_id: genAiModelId(index),
+    model_id: modelIdFactory(namespace, index),
     display_name: genAiModelDisplayNameForProject(namespace, index),
     serving_runtime: 'vllm',
     api_protocol: 'REST',
@@ -114,13 +135,31 @@ const aaModelsForRequest = (url: string): Record<string, unknown>[] => {
   return models;
 };
 
-const llamaModelsForRequest = (): Record<string, unknown>[] =>
-  GEN_AI_MODEL_INDEXES.map((index) => ({
-    id: genAiModelId(index),
+const llamaModelsForRequest = (
+  url: string,
+  modelIdFactory: GenAiModelIdFactory,
+): Record<string, unknown>[] => {
+  const namespace = requestNamespace(url) ?? 'unknown-namespace';
+
+  return GEN_AI_MODEL_INDEXES.map((index) => ({
+    id: modelIdFactory(namespace, index),
     object: 'model',
     created: 1735689600,
     owned_by: 'ogx',
   }));
+};
+
+export const initGenAiModelIntercepts = (
+  modelIdFactory: GenAiModelIdFactory = sharedGenAiModelId,
+): void => {
+  // Kept as plain intercepts instead of interceptOdh because the response depends on the request.
+  cy.intercept({ method: 'GET', pathname: genAiApiPath('/aaa/models') }, (req) => {
+    req.reply({ data: aaModelsForRequest(req.url, modelIdFactory) });
+  }).as('genAiAaModels');
+  cy.intercept({ method: 'GET', pathname: genAiApiPath('/lsd/models') }, (req) => {
+    req.reply({ data: llamaModelsForRequest(req.url, modelIdFactory) });
+  }).as('genAiLsdModels');
+};
 
 export const initGenAiIntercepts = (): void => {
   cy.interceptOdh('GET /gen-ai/api/v1/user', { data: { userId: 'test-user' } });
@@ -132,11 +171,5 @@ export const initGenAiIntercepts = (): void => {
   cy.interceptOdh('GET /gen-ai/api/v1/lsd/status', { data: lsdStatus });
   cy.interceptOdh('GET /gen-ai/api/v1/lsd/vectorstores', { data: [externalVectorStore] });
   cy.interceptOdh('GET /gen-ai/api/v1/aaa/vectorstores', { data: [] });
-  // Kept as plain intercepts instead of interceptOdh because the response depends on the request.
-  cy.intercept({ method: 'GET', pathname: genAiApiPath('/aaa/models') }, (req) => {
-    req.reply({ data: aaModelsForRequest(req.url) });
-  }).as('genAiAaModels');
-  cy.intercept({ method: 'GET', pathname: genAiApiPath('/lsd/models') }, (req) => {
-    req.reply({ data: llamaModelsForRequest() });
-  }).as('genAiLsdModels');
+  initGenAiModelIntercepts();
 };

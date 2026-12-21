@@ -7,6 +7,7 @@ import {
   genAiAssetsPath,
   genAiCustomEndpointModelName,
   genAiModelDisplayNameForProject,
+  genAiModelIdForProject,
   genAiPlaygroundPath,
   genAiProjectA,
   genAiProjectB,
@@ -14,13 +15,19 @@ import {
   genAiVectorStoreId,
   genAiVectorStoreName,
   initGenAiIntercepts,
+  initGenAiModelIntercepts,
 } from './genAiTestUtils';
 import { appChrome } from '../../../pages/appChrome';
 import { genAiPlayground } from '../../../pages/genAiPlayground';
 import { asClusterAdminUser } from '../../../utils/mockUsers';
 import { ProjectModel } from '../../../utils/models';
 
-type InterceptedRequest = { request: { url: string } };
+type InterceptedModel = { id?: string; model_id?: string };
+
+type InterceptedRequest = {
+  request: { url: string };
+  response?: { body?: { data?: InterceptedModel[] } };
+};
 
 const visitAssets = (namespace: string, tab?: string) => {
   cy.visitWithLogin(genAiAssetsPath(namespace, tab));
@@ -165,6 +172,57 @@ describe('Gen AI Studio unified project selector', () => {
       expect(genAiRequestNamespace(interceptions[interceptions.length - 1].request.url)).to.eq(
         genAiProjectB,
       );
+    });
+  });
+
+  it('mounts the destination project playground with its default model when model ids are project-scoped', () => {
+    const pickedModel = genAiModelDisplayNameForProject(genAiProjectA, 2);
+
+    // The shared-id scenario above keeps the selection resolvable across projects. This one gives
+    // each project its own runtime and catalog ids, so the model picked in A cannot resolve in B.
+    initGenAiModelIntercepts(genAiModelIdForProject);
+
+    visitPlayground(genAiProjectA);
+    genAiPlayground.findMessageInput({ timeout: 30000 }).should('be.visible');
+    genAiPlayground.ensureSettingsPanelOpen();
+    genAiPlayground.findModelToggleButton({ timeout: 30000 }).should('be.visible');
+    genAiPlayground.selectModelFromDropdown(pickedModel, { timeout: 30000 });
+    genAiPlayground.verifyModelIsSelected(pickedModel);
+
+    appChrome.selectWorkingProject(genAiProjectB);
+    cy.location('pathname').should('eq', genAiPlaygroundPath(genAiProjectB));
+
+    // The selection from A has no match in B's catalog. It must not count as a disabled model
+    // that belongs to B: the playground has to mount and fall back to B's first enabled model.
+    cy.findByTestId('page-title').should('contain.text', 'Playground');
+    genAiPlayground.findMessageInput({ timeout: 30000 }).should('be.visible');
+    genAiPlayground.ensureSettingsPanelOpen();
+    genAiPlayground
+      .findModelToggleButton({ timeout: 30000 })
+      .should('be.visible')
+      .and('contain.text', genAiModelDisplayNameForProject(genAiProjectB, 1))
+      .and('not.contain.text', pickedModel)
+      .and('not.contain.text', genAiModelIdForProject(genAiProjectA, 2));
+
+    // Prove the project-scoped intercepts really served project B. If the shared-id intercepts
+    // registered in beforeEach won, these ids would still be the shared ones and the test would
+    // be a duplicate of the shared-ID scenario instead of covering RHAI-153430.
+    cy.get<InterceptedRequest[]>('@genAiLsdModels.all').should((interceptions) => {
+      const lastRequest = interceptions[interceptions.length - 1];
+      expect(genAiRequestNamespace(lastRequest.request.url)).to.eq(genAiProjectB);
+
+      const runtimeIds = (lastRequest.response?.body?.data ?? []).map((model) => model.id);
+      expect(runtimeIds).to.include(genAiModelIdForProject(genAiProjectB, 1));
+      expect(runtimeIds).not.to.include(genAiModelIdForProject(genAiProjectA, 2));
+    });
+
+    cy.get<InterceptedRequest[]>('@genAiAaModels.all').should((interceptions) => {
+      const lastRequest = interceptions[interceptions.length - 1];
+      expect(genAiRequestNamespace(lastRequest.request.url)).to.eq(genAiProjectB);
+
+      const catalogIds = (lastRequest.response?.body?.data ?? []).map((model) => model.model_id);
+      expect(catalogIds).to.include(genAiModelIdForProject(genAiProjectB, 1));
+      expect(catalogIds).not.to.include(genAiModelIdForProject(genAiProjectA, 2));
     });
   });
 
