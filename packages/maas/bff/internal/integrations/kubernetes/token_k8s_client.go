@@ -218,10 +218,6 @@ func (kc *TokenKubernetesClient) GetNamespaces(ctx context.Context, identity *Re
 }
 
 func (kc *TokenKubernetesClient) CheckSelfAccess(ctx context.Context, group, resource, verb, namespace string) (bool, error) {
-	return kc.CheckResourceAccess(ctx, group, resource, verb, namespace, "")
-}
-
-func (kc *TokenKubernetesClient) CheckResourceAccess(ctx context.Context, group, resource, verb, namespace, name string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -232,14 +228,13 @@ func (kc *TokenKubernetesClient) CheckResourceAccess(ctx context.Context, group,
 				Resource:  resource,
 				Verb:      verb,
 				Namespace: namespace,
-				Name:      name,
 			},
 		},
 	}
 
 	resp, err := kc.Client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, sar, metav1.CreateOptions{})
 	if err != nil {
-		kc.Logger.Error("failed to perform access review", "error", err, "group", group, "resource", resource, "verb", verb, "namespace", namespace, "name", name)
+		kc.Logger.Error("failed to perform access review", "error", err)
 		return false, fmt.Errorf("failed to perform access review: %w", err)
 	}
 

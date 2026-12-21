@@ -17,13 +17,6 @@ jest.mock('react-router-dom', () => ({
   useNavigate: () => mockNavigate,
 }));
 
-jest.mock('~/app/hooks/useMaaSGovernanceAccessReview', () => ({
-  useMaaSGovernanceAccessReview: (attributes: { verb: string }, shouldRunCheck = true) => {
-    mockAccessReview(attributes, shouldRunCheck);
-    return [shouldRunCheck && mockAllowedVerbs.has(attributes.verb), true];
-  },
-}));
-
 jest.mock('~/app/context/MaaSGovernanceContext', () => ({
   useMaaSGovernanceContext: () => ({ refresh: mockRefresh }),
 }));
@@ -47,8 +40,6 @@ jest.mock('~/app/api/auth-policies');
 const mockNavigate = jest.fn();
 const mockRefresh = jest.fn();
 const mockTrackEvent = jest.fn();
-const mockAccessReview = jest.fn();
-let mockAllowedVerbs: Set<string>;
 
 const mockSubscription = (
   overrides?: Partial<ModelOverviewSubscription>,
@@ -79,7 +70,6 @@ const openActionsMenu = async (testId: string): Promise<void> => {
 describe('ExpandedModelContent', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockAllowedVerbs = new Set(['update', 'delete']);
   });
 
   it('should show View details, Edit, and Delete for subscriptions and policies when mutations are allowed', async () => {
@@ -103,8 +93,6 @@ describe('ExpandedModelContent', () => {
   });
 
   it('should show Edit and Delete even when the access review denies the mutations', async () => {
-    mockAllowedVerbs = new Set();
-
     render(
       <MemoryRouter>
         <ExpandedModelContent

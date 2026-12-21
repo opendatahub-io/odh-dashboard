@@ -15,7 +15,6 @@ const (
 
 	// Access review
 	IsMaasAdminPath     = ApiPathPrefix + "/is-maas-admin"
-	AccessReviewPath    = ApiPathPrefix + "/access-review"
 	WhoAmIPath          = ApiPathPrefix + "/whoami"
 	UsageDashboardsPath = ApiPathPrefix + "/usage-dashboards"
 

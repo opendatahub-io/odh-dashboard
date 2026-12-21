@@ -21,7 +21,6 @@ type AccessReviewRequest struct {
 	Resource  string `json:"resource"`
 	Verb      string `json:"verb"`
 	Namespace string `json:"namespace,omitempty"`
-	Name      string `json:"name,omitempty"`
 }
 
 type AccessReviewResult struct {

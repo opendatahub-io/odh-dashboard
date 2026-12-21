@@ -117,7 +117,6 @@ func newTestRepositories(
 			repositories.NewMockExternalProvidersRepository(logger),
 			repositories.NewMockSecretsRepository(logger),
 			repositories.NewMockYamlRepository(logger),
-			repositories.NewMockAccessReviewRepository(logger),
 		)
 	}
 
@@ -133,6 +132,5 @@ func newTestRepositories(
 		repositories.NewExternalProvidersRepository(logger, k8Factory),
 		repositories.NewSecretsRepository(logger, k8Factory),
 		repositories.NewYamlRepository(logger, k8Factory, envConfig.MaaSSubscriptionNamespace),
-		repositories.NewAccessReviewRepository(logger, k8Factory, envConfig),
 	)
 }
