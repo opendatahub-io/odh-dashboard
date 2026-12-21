@@ -211,8 +211,62 @@ var _ = Describe("GenAIProxyNSEmbeddingsHandler", func() {
 		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
 		assert.Empty(t, rr.Header().Values("Set-Cookie"))
 		assert.Empty(t, rr.Header().Get("X-Header-Test"))
-		// Body forwarded unchanged
-		assert.Contains(t, rr.Body.String(), "alert(1)")
+		// Body forwarded byte-for-byte unchanged
+		assert.Equal(t, `<html><script>alert(1)</script></html>`, rr.Body.String())
+	})
+
+	It("should forward valid Retry-After on 429 responses and drop hostile values", func() {
+		t := GinkgoT()
+
+		errBody := `{"error":{"message":"Rate limit reached","type":"rate_limit_error"}}`
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "60")
+			w.Header().Set("X-Header-Test", "should-not-be-forwarded")
+			w.WriteHeader(http.StatusTooManyRequests)
+			fmt.Fprint(w, errBody)
+		}))
+		defer upstream.Close()
+
+		app.kubernetesClientFactory = &proxyCredentialsK8sFactory{client: &proxyCredentialsK8sClient{
+			externalModelsConfig: customEndpointConfig(upstream.URL, "custom-provider", "embedding-model", "", ""),
+		}}
+		app.httpClient = upstream.Client()
+
+		req := embeddingProxyRequest(`{"model":"embedding-model","input":"test"}`, "test-token")
+		rr := httptest.NewRecorder()
+		app.GenAIProxyNSEmbeddingsHandler(rr, req, nil)
+
+		assert.Equal(t, http.StatusTooManyRequests, rr.Code)
+		assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
+		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
+		assert.Equal(t, "60", rr.Header().Get("Retry-After"))
+		assert.Empty(t, rr.Header().Get("X-Header-Test"))
+		assert.Equal(t, errBody, rr.Body.String())
+	})
+
+	It("should drop a hostile Retry-After value that is not a delay or HTTP-date", func() {
+		t := GinkgoT()
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "<script>alert(1)</script>")
+			w.WriteHeader(http.StatusTooManyRequests)
+			fmt.Fprint(w, `{}`)
+		}))
+		defer upstream.Close()
+
+		app.kubernetesClientFactory = &proxyCredentialsK8sFactory{client: &proxyCredentialsK8sClient{
+			externalModelsConfig: customEndpointConfig(upstream.URL, "custom-provider", "embedding-model", "", ""),
+		}}
+		app.httpClient = upstream.Client()
+
+		req := embeddingProxyRequest(`{"model":"embedding-model","input":"test"}`, "test-token")
+		rr := httptest.NewRecorder()
+		app.GenAIProxyNSEmbeddingsHandler(rr, req, nil)
+
+		assert.Equal(t, http.StatusTooManyRequests, rr.Code)
+		assert.Empty(t, rr.Header().Get("Retry-After"))
 	})
 
 	It("should strip the passthrough routing prefix but preserve namespaced model IDs", func() {

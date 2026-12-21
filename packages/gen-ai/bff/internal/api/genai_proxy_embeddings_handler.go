@@ -160,10 +160,15 @@ func (app *App) GenAIProxyNSEmbeddingsHandler(w http.ResponseWriter, r *http.Req
 	// Forward only safe upstream response headers: the upstream Content-Type is
 	// untrusted — a compromised or misconfigured model endpoint could return
 	// text/html containing script, which the browser would execute in the
-	// dashboard's origin (XSS, CWE-79, RHAI-58068). Pin the Content-Type and add
-	// nosniff; drop all other upstream headers (including Set-Cookie).
+	// dashboard's origin (XSS, CWE-79, RHAI-58069). Pin the Content-Type and add
+	// nosniff; drop all other upstream headers (including Set-Cookie). Retry-After
+	// is safe protocol metadata (never interpreted as content) — forward it for
+	// upstream 429/503, but only when well-formed (see isValidRetryAfter).
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if ra := resp.Header.Get("Retry-After"); ra != "" && isValidRetryAfter(ra) {
+		w.Header().Set("Retry-After", ra)
+	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(respBody)
 }
