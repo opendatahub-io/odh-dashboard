@@ -140,7 +140,7 @@
     "css-minimizer-webpack-plugin": "^4.2.2",
     "dotenv": "^16.6.1",
     "dotenv-expand": "^5.1.0",
-    "dotenv-webpack": "^6.0.4",
+    "dotenv-webpack": "^9.0.0",
     "file-loader": "^6.2.0",
     "fork-ts-checker-webpack-plugin": "^9.1.0",
     "html-webpack-plugin": "^5.6.7",
