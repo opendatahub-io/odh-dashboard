@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
 import { getPodContainerLogText } from '#~/api';
 import usePod from '#~/concepts/k8s/pods/usePod';
@@ -100,6 +101,46 @@ it('should allow switching back after a container log request fails', async () =
   expect(screen.getByText('main output')).toBeVisible();
 });
 
+const logStatusError = (code: number, reason: string, message: string) =>
+  new K8sStatusError({
+    kind: 'Status',
+    apiVersion: 'v1',
+    status: 'Failure',
+    code,
+    reason,
+    message,
+  });
+
+it.each([
+  [
+    false,
+    logStatusError(400, 'BadRequest', 'container "main" is waiting to start: PodInitializing'),
+  ],
+  [true, logStatusError(403, 'Forbidden', 'pods/log is forbidden for this user')],
+])(
+  'should show the real log failure without implying Pod pruning or startup (waiting: %s)',
+  (waiting, logError) => {
+    const pod = makeTaskPod();
+    pod.status = {
+      phase: 'Pending',
+      containerStatuses: waiting
+        ? [{ name: 'main', ready: false, state: { waiting: { reason: 'PodInitializing' } } }]
+        : [],
+    };
+    jest.mocked(usePod).mockReturnValue([pod, true, undefined, jest.fn()]);
+    jest.mocked(useFetchLogs).mockReturnValue(['', true, logError, jest.fn()]);
+    render(<LogsTab isCached={false} task={task} />);
+    expect(
+      screen.getByRole('heading', {
+        name: /An error occurred while retrieving the requested logs/,
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(logError.message)).toBeVisible();
+    expect(screen.queryByText(/may have been pruned/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry logs' })).toBeEnabled();
+  },
+);
+
 it('should explain a waiting container and allow a retry even when polling is paused', async () => {
   const user = userEvent.setup();
   const pod = makeTaskPod();
@@ -116,7 +157,16 @@ it('should explain a waiting container and allow a retry even when polling is pa
     .mocked(useFetchLogs)
     .mockImplementation((_pod, container) =>
       container === 'sidecar'
-        ? ['', true, new Error('waiting to start: PodInitializing'), refresh]
+        ? [
+            '',
+            true,
+            logStatusError(
+              400,
+              'BadRequest',
+              'container "sidecar" is waiting to start: PodInitializing',
+            ),
+            refresh,
+          ]
         : ['main output', true, undefined, refresh],
     );
   render(<LogsTab isCached={false} task={task} />);

@@ -104,6 +104,20 @@ describe('Kubernetes text pass-through', () => {
     });
   });
 
+  it('should forward structured startup failures without logging them as unhandled errors', async () => {
+    const startup = { ...status, message: 'container "main" is waiting to start: PodInitializing' };
+    upstreamReply = { code: 400, body: JSON.stringify(startup), contentType: 'application/json' };
+    const logError = jest.spyOn(app.log, 'error');
+    try {
+      const response = await fetchLogs(sdkAccept);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual(startup);
+      expect(JSON.stringify(logError.mock.calls)).not.toContain('Unhandled error during Kube call');
+    } finally {
+      logError.mockRestore();
+    }
+  });
+
   it('should log a safe diagnostic for a non-Status upstream failure', async () => {
     upstreamReply = {
       code: 502,

@@ -49,7 +49,7 @@ const LogsTabStatus: React.FC<LogsTabStatusProps> = ({
 
   if (error) {
     const isNetworkError = error.message.includes('Failed to fetch');
-    const podCondition = podStatus === null || (podError && podStatus?.completed);
+    const podCondition = podError && (podStatus === null || podStatus?.completed);
 
     let errorAlertTitle;
     let errorAlertMessage;
@@ -62,7 +62,7 @@ const LogsTabStatus: React.FC<LogsTabStatusProps> = ({
       errorAlertTitle = 'Failed to retrieve logs';
       errorAlertMessage = `Pod ${podName} failed during initialization`;
     } else if (podCondition) {
-      errorAlertTitle = podError?.message;
+      errorAlertTitle = podError.message;
       errorAlertMessage = `${podName} may have been pruned to prevent over-utilization of resources.`;
     } else {
       errorAlertTitle = 'An error occurred while retrieving the requested logs';

@@ -103,7 +103,9 @@ export const passThroughText = (
   request: OauthFastifyRequest,
   data: PassThroughData,
 ): Promise<string> => {
+  // Only transport failures belong to the catch handler, not upstream Status responses.
   return proxyCall(fastify, request, data)
+    .catch(passThroughCatch(fastify))
     .then(([rawData, { code }]) => {
       if (code === undefined || code < 400) {
         return rawData;
@@ -127,8 +129,7 @@ export const passThroughText = (
         'Kube text proxy received a non-Status error response',
       );
       throw { code, response: toK8sFailureStatus(code, 'Kubernetes request failed') };
-    })
-    .catch(passThroughCatch(fastify));
+    });
 };
 
 export const passThroughResource = <

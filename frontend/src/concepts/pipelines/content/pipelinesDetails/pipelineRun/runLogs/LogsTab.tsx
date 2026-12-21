@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import {
   Alert,
   Button,
@@ -205,6 +206,13 @@ const TaskLogs: React.FC<LogsTabProps & { namespace: string }> = ({
   };
 
   const error = podError || logsError;
+  const showWaiting =
+    podStatus?.podInitializing &&
+    !podError &&
+    (!logsError ||
+      (logsError instanceof K8sStatusError &&
+        logsError.statusObject.code === 400 &&
+        /container .+ is waiting to start\b/i.test(logsError.message)));
   const loaded = podLoaded && logsLoaded;
   let data: string;
   if (error || podStatus?.podInitializing || isCached) {
@@ -222,7 +230,7 @@ const TaskLogs: React.FC<LogsTabProps & { namespace: string }> = ({
   return (
     <Stack hasGutter>
       <StackItem>
-        {podStatus?.podInitializing && !podError ? (
+        {showWaiting ? (
           <Alert
             component="h2"
             isInline
