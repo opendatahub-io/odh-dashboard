@@ -101,6 +101,10 @@ The HTPasswd cluster-admin spec (`maasPortal/testMaaSPortalClusterAdmin.cy.ts`)
 also requires the Portal to be enabled. It creates its model and access
 resources in a temporary project and does not change cluster-wide state.
 
+Both specs are skipped when the Portal is not `Managed` in the DataScienceCluster
+and fail when it is `Managed` but has no URL. The LDAP spec's portal-only mode
+never skips.
+
 Both specs deploy their models in new projects, so the MaaS gateway must admit
 HTTPRoutes from those projects. If the gateway listeners allow routes only from
 namespaces listed by name, the model never becomes Ready and its route reports
