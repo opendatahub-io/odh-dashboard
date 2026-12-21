@@ -49,7 +49,7 @@
     "cypress-mochawesome-reporter": "3.8.2",
     "cypress-multi-reporters": "^1.6.4",
     "cypress-plugin-steps": "^1.1.1",
-    "eslint-plugin-cypress": "^3.6.0",
+    "eslint-plugin-cypress": "^7.0.0",
     "dotenv": "^16.4.7",
     "http-proxy": "^1.18.1",
     "https-proxy-agent": "^7.0.6",
