@@ -309,24 +309,35 @@ describe('DeploymentProgressPage', () => {
     expect(logRefreshMock).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a partial log warning alongside available container logs', () => {
-    const useWatchMock = jest.requireMock('../../../hooks/useWatchFeatureStoreDeployment').default;
-    useWatchMock.mockReturnValue({
-      ...mockDeploymentStatus,
-      pods: [{ metadata: { name: 'feast-pod-abc' }, status: { phase: 'Running' } }],
-      podLogs: {
-        data: { 'feast-pod-abc/main': 'Listening on port 6566' },
-        loaded: true,
-        error: new Error('deleted-pod/main: Pod not found'),
-        refresh: jest.fn(),
-      },
-    });
-    renderPage();
-    const warning = screen.getByTestId('deployment-pod-logs-error');
-    expect(warning).toHaveTextContent('Some Pod logs are unavailable');
-    expect(warning).toHaveTextContent('deleted-pod/main: Pod not found');
-    expect(screen.getByTestId('deployment-logs-card')).toHaveTextContent('Listening on port 6566');
-  });
+  it.each([
+    [true, 'Some Pod logs are unavailable'],
+    [false, 'Could not refresh Pod logs'],
+  ])(
+    'shows the appropriate warning alongside available logs (partial failure: %s)',
+    (isPartialFailure, title) => {
+      const useWatchMock = jest.requireMock(
+        '../../../hooks/useWatchFeatureStoreDeployment',
+      ).default;
+      useWatchMock.mockReturnValue({
+        ...mockDeploymentStatus,
+        pods: [{ metadata: { name: 'feast-pod-abc' }, status: { phase: 'Running' } }],
+        podLogs: {
+          data: { 'feast-pod-abc/main': 'Listening on port 6566' },
+          loaded: true,
+          error: new Error('deleted-pod/main: Pod not found'),
+          isPartialFailure,
+          refresh: jest.fn(),
+        },
+      });
+      renderPage();
+      const warning = screen.getByTestId('deployment-pod-logs-error');
+      expect(warning).toHaveTextContent(title);
+      expect(warning).toHaveTextContent('deleted-pod/main: Pod not found');
+      expect(screen.getByTestId('deployment-logs-card')).toHaveTextContent(
+        'Listening on port 6566',
+      );
+    },
+  );
 
   it('does not show pod-log error when no pods exist yet', () => {
     const useWatchMock = jest.requireMock('../../../hooks/useWatchFeatureStoreDeployment').default;

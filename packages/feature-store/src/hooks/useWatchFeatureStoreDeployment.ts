@@ -36,7 +36,7 @@ export type DeploymentStatus = {
   phase: DeploymentPhase;
   conditions: K8sCondition[];
   pods: PodKind[];
-  podLogs: FetchStateObject<Record<string, string>>;
+  podLogs: FetchStateObject<Record<string, string>> & { isPartialFailure: boolean };
   isComplete: boolean;
   isFailed: boolean;
   loaded: boolean;
@@ -217,6 +217,7 @@ const useWatchFeatureStoreDeployment = (namespace: string, name: string): Deploy
     data: logBatch.data.logs,
     loaded: logBatch.loaded,
     error: logBatch.error ?? logBatch.data.partialError,
+    isPartialFailure: !logBatch.error && Boolean(logBatch.data.partialError),
     refresh: refreshLogs,
   };
 

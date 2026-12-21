@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { PodKind } from '@odh-dashboard/k8s-core';
 import { getPodContainerLogText } from '@odh-dashboard/internal/api/k8s/pods';
 import { FeatureStoreKind } from '../../k8sTypes';
@@ -368,6 +368,31 @@ describe('useWatchFeatureStoreDeployment', () => {
     });
 
     expect(getPodContainerLogTextMock).toHaveBeenCalledTimes(15);
+  });
+
+  it('should retain the last snapshot but not report partial success when refresh fails for every container', async () => {
+    getFeatureStoreMock.mockResolvedValue(makeFS('Ready'));
+    getPodsForFeatureStoreMock.mockResolvedValue([makePod('pod-1', ['main'], ['init-1'])]);
+    getPodContainerLogTextMock.mockImplementation(async (_namespace, _pod, container) => {
+      if (container === 'init-1') {
+        throw new Error('init log unavailable');
+      }
+      return 'main output';
+    });
+    const { result } = renderHook(() => useWatchFeatureStoreDeployment('ns', 'test'));
+    await waitFor(() =>
+      expect(result.current.podLogs.error?.message).toContain('init log unavailable'),
+    );
+    expect(result.current.podLogs.isPartialFailure).toBe(true);
+
+    getPodContainerLogTextMock.mockRejectedValue(new Error('Pod not found'));
+    await act(async () => {
+      await result.current.podLogs.refresh();
+    });
+
+    expect(result.current.podLogs.error?.message).toBe('Pod not found');
+    expect(result.current.podLogs.isPartialFailure).toBe(false);
+    expect(result.current.podLogs.data).toEqual({ 'pod-1/main': 'main output' });
   });
 
   it('should retain init logs when another Pod disappears before logs are fetched', async () => {

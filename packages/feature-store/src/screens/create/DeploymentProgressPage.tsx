@@ -96,6 +96,11 @@ const DeploymentProgressPage: React.FC = () => {
   const isFailed = operatorFailed || conditionsFailed;
   const config = phaseConfig[effectivePhase];
   const logEntries = Object.entries(podLogs.data);
+  const logWarningTitle = podLogs.isPartialFailure
+    ? 'Some Pod logs are unavailable'
+    : logEntries.length > 0
+    ? 'Could not refresh Pod logs'
+    : 'Pod logs are unavailable';
 
   if (error && !loaded) {
     return (
@@ -281,9 +286,7 @@ const DeploymentProgressPage: React.FC = () => {
             <Alert
               variant="warning"
               isInline
-              title={
-                logEntries.length > 0 ? 'Some Pod logs are unavailable' : 'Pod logs are unavailable'
-              }
+              title={logWarningTitle}
               data-testid="deployment-pod-logs-error"
               actionLinks={
                 <Button variant="link" isInline onClick={podLogs.refresh}>
@@ -291,6 +294,9 @@ const DeploymentProgressPage: React.FC = () => {
                 </Button>
               }
             >
+              {logEntries.length > 0 && !podLogs.isPartialFailure && (
+                <p>Showing the last available logs.</p>
+              )}
               {podLogs.error.message}
             </Alert>
           </StackItem>

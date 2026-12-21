@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import {
+  Alert,
   Button,
   Checkbox,
   DropdownGroup,
@@ -200,7 +201,7 @@ const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
     }
   };
 
-  const error = podError || logsError || downloadError;
+  const error = podError || logsError;
   const loaded = podLoaded && logsLoaded;
   let data: string;
   if (error || podStatus?.podInitializing || isCached) {
@@ -234,6 +235,13 @@ const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
           />
         )}
       </StackItem>
+      {downloadError && (
+        <StackItem>
+          <Alert isInline variant="danger" title="Could not download step logs">
+            {downloadError.message}
+          </Alert>
+        </StackItem>
+      )}
       <StackItem isFilled id="dashboard-logviewer" style={{ position: 'relative' }}>
         <div
           style={{
