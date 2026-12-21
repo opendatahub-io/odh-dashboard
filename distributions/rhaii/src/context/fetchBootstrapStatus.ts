@@ -15,6 +15,7 @@ const readString = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
 
 const API_STATUS_PATH = '/api/status';
+const TELEMETRY_USER_ID_PATTERN = /^[a-f0-9]{64}$/;
 
 const readTelemetryField = <T>(
   kube: Record<string, unknown> | undefined,
@@ -30,7 +31,7 @@ const readTelemetryField = <T>(
 
 const readTelemetryFields = (kube: Record<string, unknown> | undefined): TelemetryFields => {
   const userID = readTelemetryField(kube, 'userID', (value) =>
-    typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) ? value : undefined,
+    typeof value === 'string' && TELEMETRY_USER_ID_PATTERN.test(value) ? value : undefined,
   );
   const clusterID = readTelemetryField(
     kube,
