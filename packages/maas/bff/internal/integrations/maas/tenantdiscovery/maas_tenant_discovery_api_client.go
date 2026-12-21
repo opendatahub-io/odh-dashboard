@@ -21,7 +21,14 @@ const maxTenantResponseSize = 1 << 20
 // maas-api implementation and the future cluster-wide discovery service share
 // this interface.
 type APIClient interface {
-	GetTenants(ctx context.Context, bearerToken string) (models.TenantsResponse, error)
+	GetTenants(ctx context.Context, bearerToken string) (TenantDiscoveryResponse, error)
+}
+
+// TenantDiscoveryResponse preserves the upstream JSON payload while exposing
+// the decoded tenant fields needed for validation and existing discovery flows.
+type TenantDiscoveryResponse struct {
+	Data    json.RawMessage
+	Tenants []models.TenantInfo
 }
 
 // UpstreamError reports a non-200 response from tenant discovery.
@@ -56,7 +63,9 @@ type MaasTenantDiscoveryAPIClient struct {
 	tenantsEndpoint *url.URL
 }
 
-func NewMaasTenantDiscoveryAPIClient(baseURL string, rootCAs *x509.CertPool, insecureSkipVerify bool) (*MaasTenantDiscoveryAPIClient, error) {
+// NewMaasTenantDiscoveryAPIClient creates a client that calls the tenant list
+// endpoint using certificate verification and the supplied CA pool.
+func NewMaasTenantDiscoveryAPIClient(baseURL string, rootCAs *x509.CertPool) (*MaasTenantDiscoveryAPIClient, error) {
 	parsedBaseURL, err := url.Parse(strings.TrimSuffix(baseURL, "/"))
 	if err != nil {
 		return nil, fmt.Errorf("parse maas-api tenant discovery base URL %q: %w", baseURL, err)
@@ -72,9 +81,8 @@ func NewMaasTenantDiscoveryAPIClient(baseURL string, rootCAs *x509.CertPool, ins
 			Timeout: 10 * time.Second,
 			Transport: &http.Transport{
 				TLSClientConfig: &tls.Config{
-					RootCAs:            rootCAs,
-					InsecureSkipVerify: insecureSkipVerify,
-					MinVersion:         tls.VersionTLS12,
+					RootCAs:    rootCAs,
+					MinVersion: tls.VersionTLS12,
 				},
 			},
 		},
@@ -82,57 +90,77 @@ func NewMaasTenantDiscoveryAPIClient(baseURL string, rootCAs *x509.CertPool, ins
 	}, nil
 }
 
-func (c *MaasTenantDiscoveryAPIClient) GetTenants(ctx context.Context, bearerToken string) (models.TenantsResponse, error) {
+func (c *MaasTenantDiscoveryAPIClient) GetTenants(ctx context.Context, bearerToken string) (TenantDiscoveryResponse, error) {
 	if strings.TrimSpace(bearerToken) == "" {
-		return models.TenantsResponse{}, fmt.Errorf("bearer token is empty")
+		return TenantDiscoveryResponse{}, fmt.Errorf("bearer token is empty")
 	}
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.tenantsEndpoint.String(), nil)
 	if err != nil {
-		return models.TenantsResponse{}, fmt.Errorf("create maas-api tenants request: %w", err)
+		return TenantDiscoveryResponse{}, fmt.Errorf("create maas-api tenants request: %w", err)
 	}
 	request.Header.Set("Authorization", "Bearer "+bearerToken)
 	request.Header.Set("Accept", "application/json")
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return models.TenantsResponse{}, fmt.Errorf("call maas-api GET /v1/tenants at %s: %w", c.tenantsEndpoint, err)
+		return TenantDiscoveryResponse{}, fmt.Errorf("call maas-api GET /v1/tenants at %s: %w", c.tenantsEndpoint, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxTenantResponseSize))
 	if err != nil {
-		return models.TenantsResponse{}, fmt.Errorf("read maas-api /v1/tenants response: %w", err)
+		return TenantDiscoveryResponse{}, fmt.Errorf("read maas-api /v1/tenants response: %w", err)
 	}
 	if response.StatusCode != http.StatusOK {
-		return models.TenantsResponse{}, &UpstreamError{
+		return TenantDiscoveryResponse{}, &UpstreamError{
 			StatusCode: response.StatusCode,
 			Body:       strings.TrimSpace(string(body)),
 		}
 	}
 
-	var tenantsResponse models.TenantsResponse
-	if err := json.Unmarshal(body, &tenantsResponse); err != nil {
-		return models.TenantsResponse{}, &MalformedResponseError{Err: err}
-	}
-	if err := validateTenantsResponse(tenantsResponse); err != nil {
-		return models.TenantsResponse{}, &MalformedResponseError{Err: err}
+	tenants, err := decodeTenantsResponse(body)
+	if err != nil {
+		return TenantDiscoveryResponse{}, &MalformedResponseError{Err: err}
 	}
 
-	return tenantsResponse, nil
+	return TenantDiscoveryResponse{Data: json.RawMessage(body), Tenants: tenants}, nil
 }
 
-func validateTenantsResponse(response models.TenantsResponse) error {
-	for _, tenant := range response.Tenants {
+func decodeTenantsResponse(body []byte) ([]models.TenantInfo, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(body, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		return nil, fmt.Errorf("tenant response must be a JSON object")
+	}
+
+	tenantsRaw, ok := object["tenants"]
+	if !ok {
+		return nil, fmt.Errorf("tenant response is missing the tenants field")
+	}
+
+	var tenants []models.TenantInfo
+	if err := json.Unmarshal(tenantsRaw, &tenants); err != nil {
+		return nil, err
+	}
+	if tenants == nil {
+		return nil, fmt.Errorf("tenants must be a JSON array")
+	}
+
+	for _, tenant := range tenants {
 		if strings.TrimSpace(tenant.Name) == "" {
-			return fmt.Errorf("tenant name is empty")
+			return nil, fmt.Errorf("tenant name is empty")
 		}
 
-		externalURL, err := url.Parse(strings.TrimSpace(tenant.Gateway.ExternalURL))
-		if err != nil || externalURL.Host == "" || (externalURL.Scheme != "http" && externalURL.Scheme != "https") {
-			return fmt.Errorf("tenant %q has invalid gateway externalUrl %q", tenant.Name, tenant.Gateway.ExternalURL)
+		if externalURL := strings.TrimSpace(tenant.Gateway.ExternalURL); externalURL != "" {
+			parsedURL, err := url.Parse(externalURL)
+			if err != nil || parsedURL.Host == "" || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") {
+				return nil, fmt.Errorf("tenant %q has invalid gateway externalUrl %q", tenant.Name, tenant.Gateway.ExternalURL)
+			}
 		}
 	}
 
-	return nil
+	return tenants, nil
 }

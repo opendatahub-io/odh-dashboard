@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"crypto/x509"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -12,6 +14,7 @@ import (
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	helper "github.com/opendatahub-io/maas-library/bff/internal/helpers"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas/tenantdiscovery"
 	"github.com/opendatahub-io/maas-library/bff/internal/repositories"
 )
 
@@ -124,10 +127,11 @@ func TestWireMaasApiURL_EnablesReadyHandlers(t *testing.T) {
 
 	holder := helper.NewMaasApiURLHolder("")
 	app := &App{
-		config:       envConfig,
-		repositories: repos,
-		logger:       logger,
-		maasApiURL:   holder,
+		config:                envConfig,
+		repositories:          repos,
+		logger:                logger,
+		maasApiURL:            holder,
+		tenantDiscoveryConfig: config.EnvConfig{MaasApiInternalUrl: maasFakeServer.URL},
 	}
 
 	if app.requireMaasApiReady(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil)) {
@@ -143,5 +147,118 @@ func TestWireMaasApiURL_EnablesReadyHandlers(t *testing.T) {
 	}
 	if got, ok := holder.URL(); !ok || got != maasFakeServer.URL {
 		t.Fatalf("holder URL = (%q, %v), want %q", got, ok, maasFakeServer.URL)
+	}
+}
+
+func TestWireMaasApiURLReplacesTenantDiscoveryClient(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	maasFakeServer := maas.CreateMaasFakeServer()
+	defer maasFakeServer.Close()
+
+	repos, err := repositories.NewRepositories(logger, nil, config.EnvConfig{}, nil, nil, nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewRepositories: %v", err)
+	}
+	app := &App{
+		config:                config.EnvConfig{},
+		repositories:          repos,
+		logger:                logger,
+		maasApiURL:            helper.NewMaasApiURLHolder(""),
+		tenantDiscoveryConfig: config.EnvConfig{MaasApiInternalUrl: maasFakeServer.URL},
+	}
+
+	if app.getTenantDiscoveryClient() != nil {
+		t.Fatal("expected no tenant discovery client before wire")
+	}
+	if err := app.wireMaasApiURL("https://external-gateway.example.test/maas-api"); err != nil {
+		t.Fatalf("wireMaasApiURL: %v", err)
+	}
+
+	client := app.getTenantDiscoveryClient()
+	if client == nil {
+		t.Fatal("expected tenant discovery client after wire")
+	}
+	response, err := client.GetTenants(context.Background(), "caller-token")
+	if err != nil {
+		t.Fatalf("GetTenants: %v", err)
+	}
+	if len(response.Tenants) == 0 {
+		t.Fatal("expected tenant discovery response to contain a tenant")
+	}
+	if _, ok := client.(*tenantdiscovery.MaasTenantDiscoveryAPIClient); !ok {
+		t.Fatalf("client type = %T, want *tenantdiscovery.MaasTenantDiscoveryAPIClient", client)
+	}
+}
+
+func TestNewAppPreservesTenantDiscoveryConfigBeforeDiscovery(t *testing.T) {
+	const discoveredURL = "https://discovered-gateway.example.test/maas-api"
+	const configuredURL = "https://configured-gateway.example.test/maas-api"
+
+	tests := []struct {
+		name                  string
+		maasAPIURL            string
+		wantDiscoveryCalls    int
+		wantTenantMaasAPIURL  string
+		wantRuntimeMaasAPIURL string
+	}{
+		{
+			name:                  "discovery succeeds without MAAS API overrides",
+			maasAPIURL:            "",
+			wantDiscoveryCalls:    1,
+			wantTenantMaasAPIURL:  "",
+			wantRuntimeMaasAPIURL: discoveredURL,
+		},
+		{
+			name:                  "manually configured MAAS API URL bypasses discovery",
+			maasAPIURL:            configuredURL,
+			wantDiscoveryCalls:    0,
+			wantTenantMaasAPIURL:  configuredURL,
+			wantRuntimeMaasAPIURL: configuredURL,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+			cfg := config.EnvConfig{
+				AuthMethod:      config.AuthMethodUser,
+				AuthTokenHeader: config.DefaultAuthTokenHeader,
+				AuthTokenPrefix: config.DefaultAuthTokenPrefix,
+				MaasApiUrl:      test.maasAPIURL,
+			}
+
+			discoveryCalls := 0
+			var discoveryConfig config.EnvConfig
+			var tenantDiscoveryConfig config.EnvConfig
+			app, err := newApp(
+				cfg,
+				logger,
+				func(_ context.Context, receivedConfig config.EnvConfig, _ *slog.Logger, _ *x509.CertPool) (string, error) {
+					discoveryCalls++
+					discoveryConfig = receivedConfig
+					return discoveredURL, nil
+				},
+				func(_ context.Context, receivedConfig config.EnvConfig, _ *slog.Logger, _ *x509.CertPool) (tenantdiscovery.APIClient, error) {
+					tenantDiscoveryConfig = receivedConfig
+					return &fakeTenantDiscoveryClient{}, nil
+				},
+			)
+			if err != nil {
+				t.Fatalf("newApp: %v", err)
+			}
+
+			if discoveryCalls != test.wantDiscoveryCalls {
+				t.Fatalf("discovery calls = %d, want %d", discoveryCalls, test.wantDiscoveryCalls)
+			}
+			if tenantDiscoveryConfig.MaasApiUrl != test.wantTenantMaasAPIURL {
+				t.Fatalf("tenant discovery MaasApiUrl = %q, want %q", tenantDiscoveryConfig.MaasApiUrl, test.wantTenantMaasAPIURL)
+			}
+			if app.config.MaasApiUrl != test.wantRuntimeMaasAPIURL {
+				t.Fatalf("runtime MaasApiUrl = %q, want %q", app.config.MaasApiUrl, test.wantRuntimeMaasAPIURL)
+			}
+			if test.wantDiscoveryCalls == 1 && discoveryConfig.MaasApiUrl != "" {
+				t.Fatalf("discovery MaasApiUrl = %q, want empty pre-discovery value", discoveryConfig.MaasApiUrl)
+			}
+		})
 	}
 }

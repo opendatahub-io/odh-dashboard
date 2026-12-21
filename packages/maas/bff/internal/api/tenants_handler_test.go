@@ -8,22 +8,22 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas/tenantdiscovery"
-	"github.com/opendatahub-io/maas-library/bff/internal/models"
 )
 
 type fakeTenantDiscoveryClient struct {
-	response    models.TenantsResponse
+	response    tenantdiscovery.TenantDiscoveryResponse
 	err         error
 	bearerToken string
 	calls       int
 }
 
-func (client *fakeTenantDiscoveryClient) GetTenants(_ context.Context, bearerToken string) (models.TenantsResponse, error) {
+func (client *fakeTenantDiscoveryClient) GetTenants(_ context.Context, bearerToken string) (tenantdiscovery.TenantDiscoveryResponse, error) {
 	client.calls++
 	client.bearerToken = bearerToken
 	return client.response, client.err
@@ -31,6 +31,7 @@ func (client *fakeTenantDiscoveryClient) GetTenants(_ context.Context, bearerTok
 
 func TestGetTenantsHandlerForwardsCallerTokenWithoutCaching(t *testing.T) {
 	const callerToken = "caller-token"
+	const upstreamBody = `{"metadata":"preserve-me","tenants":[{"id":"tenant-id","name":"models-as-a-service","namespace":"tenant-namespace","default":true,"gateway":{"name":"maas-default-gateway","externalUrl":"https://maas.example.test"}},{"id":"tenant-id-2","name":"non-default-tenant","gateway":{"name":"gateway-b"}}]}`
 	requests := 0
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -41,11 +42,11 @@ func TestGetTenantsHandlerForwardsCallerTokenWithoutCaching(t *testing.T) {
 		if got := request.Header.Get("Authorization"); got != "Bearer "+callerToken {
 			t.Errorf("upstream Authorization = %q, want caller token", got)
 		}
-		_, _ = io.WriteString(w, `{"tenants":[{"name":"models-as-a-service","gateway":{"name":"maas-default-gateway","namespace":"openshift-ingress","protocol":"https","externalUrl":"https://maas.example.test","port":443}}]}`)
+		_, _ = io.WriteString(w, upstreamBody)
 	}))
 	defer upstream.Close()
 
-	discoveryClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(upstream.URL, nil, false)
+	discoveryClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(upstream.URL, nil)
 	if err != nil {
 		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
 	}
@@ -64,17 +65,93 @@ func TestGetTenantsHandlerForwardsCallerTokenWithoutCaching(t *testing.T) {
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body = %s", recorder.Code, recorder.Body.String())
 		}
-		var response Envelope[models.TenantsResponse, None]
+		var response struct {
+			Data json.RawMessage `json:"data"`
+		}
 		if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 			t.Fatalf("decode response: %v", err)
 		}
-		if len(response.Data.Tenants) != 1 || response.Data.Tenants[0].Name != "models-as-a-service" {
-			t.Fatalf("unexpected tenant list: %+v", response.Data)
+		var got any
+		if err := json.Unmarshal(response.Data, &got); err != nil {
+			t.Fatalf("decode data: %v", err)
+		}
+		var want any
+		if err := json.Unmarshal([]byte(upstreamBody), &want); err != nil {
+			t.Fatalf("decode upstream body: %v", err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("data = %s, want upstream fields", response.Data)
 		}
 	}
 
 	if requests != 2 {
 		t.Fatalf("upstream requests = %d, want 2", requests)
+	}
+}
+
+func TestGetTenantsHandlerResponseContract(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "valid empty tenant list",
+			body:       `{"tenants":[]}`,
+			wantStatus: http.StatusOK,
+			wantBody:   `{"data":{"tenants":[]}}`,
+		},
+		{
+			name:       "missing tenant list",
+			body:       `{}`,
+			wantStatus: http.StatusBadGateway,
+			wantBody:   `{"error":{"code":"tenant_discovery_malformed","message":"Tenant discovery returned an invalid tenant response"}}`,
+		},
+		{
+			name:       "null tenant list",
+			body:       `{"tenants":null}`,
+			wantStatus: http.StatusBadGateway,
+			wantBody:   `{"error":{"code":"tenant_discovery_malformed","message":"Tenant discovery returned an invalid tenant response"}}`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, test.body)
+			}))
+			defer upstream.Close()
+
+			discoveryClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(upstream.URL, nil)
+			if err != nil {
+				t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
+			}
+			app := &App{
+				logger:                slog.New(slog.NewTextHandler(io.Discard, nil)),
+				tenantDiscoveryClient: discoveryClient,
+			}
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/tenants", nil)
+			request = request.WithContext(context.WithValue(request.Context(), constants.RequestIdentityKey, &kubernetes.RequestIdentity{Token: "caller-token"}))
+			recorder := httptest.NewRecorder()
+
+			GetTenantsHandler(app, recorder, request, nil)
+
+			if recorder.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", recorder.Code, test.wantStatus, recorder.Body.String())
+			}
+			var got any
+			if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			var want any
+			if err := json.Unmarshal([]byte(test.wantBody), &want); err != nil {
+				t.Fatalf("decode expected response: %v", err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("response = %s, want %s", recorder.Body.String(), test.wantBody)
+			}
+		})
 	}
 }
 

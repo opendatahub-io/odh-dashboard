@@ -120,7 +120,7 @@ func ResolveMaasApiInternalURL(cfg config.EnvConfig) (string, error) {
 // the same rules as MaaS API URL discovery.
 func NewTenantDiscoveryClient(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (tenantdiscovery.APIClient, error) {
 	if cfg.MaasApiInternalUrl == "" && cfg.MaasApiNamespace == "" && cfg.MaasApiUrl != "" {
-		return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(cfg.MaasApiUrl, rootCAs, cfg.InsecureSkipVerify)
+		return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(cfg.MaasApiUrl, rootCAs)
 	}
 
 	if cfg.MaasApiInternalUrl == "" && cfg.MaasApiNamespace == "" {
@@ -145,7 +145,7 @@ func NewTenantDiscoveryClient(ctx context.Context, cfg config.EnvConfig, logger 
 		return nil, err
 	}
 
-	return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.InsecureSkipVerify)
+	return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs)
 }
 
 // DiscoverMaasApiURL calls GET /v1/tenants on the internal maas-api Service and returns
@@ -183,7 +183,7 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		return "", err
 	}
 
-	tenantClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.InsecureSkipVerify)
+	tenantClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs)
 	if err != nil {
 		return "", err
 	}
@@ -195,7 +195,7 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		return "", err
 	}
 
-	tenant, maasApiURL, err := MaasApiURLFromTenantsResponse(tenantsResp)
+	tenant, maasApiURL, err := MaasApiURLFromTenantsResponse(models.TenantsResponse{Tenants: tenantsResp.Tenants})
 	if err != nil {
 		return "", err
 	}

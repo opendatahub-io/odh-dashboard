@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -9,7 +10,6 @@ import (
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas/tenantdiscovery"
-	"github.com/opendatahub-io/maas-library/bff/internal/models"
 )
 
 // GetTenantsHandler proxies the authenticated caller's tenant-list request.
@@ -21,12 +21,13 @@ func GetTenantsHandler(app *App, w http.ResponseWriter, r *http.Request, _ httpr
 		return
 	}
 
-	if app.tenantDiscoveryClient == nil {
+	discoveryClient := app.getTenantDiscoveryClient()
+	if discoveryClient == nil {
 		app.tenantErrorResponse(w, r, http.StatusServiceUnavailable, "tenant_discovery_unavailable", "Tenant discovery is unavailable")
 		return
 	}
 
-	tenants, err := app.tenantDiscoveryClient.GetTenants(r.Context(), identity.Token)
+	tenants, err := discoveryClient.GetTenants(r.Context(), identity.Token)
 	if err != nil {
 		app.LogError(r, err)
 
@@ -50,7 +51,7 @@ func GetTenantsHandler(app *App, w http.ResponseWriter, r *http.Request, _ httpr
 		return
 	}
 
-	response := Envelope[models.TenantsResponse, None]{Data: tenants}
+	response := Envelope[json.RawMessage, None]{Data: tenants.Data}
 	if err := app.WriteJSON(w, http.StatusOK, response, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}

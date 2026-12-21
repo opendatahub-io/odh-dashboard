@@ -11,6 +11,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -72,13 +73,28 @@ type App struct {
 	rootCAs *x509.CertPool
 	// maasApiURL holds the discovered or configured MaaS API base URL (may be empty while retrying).
 	maasApiURL *helper.MaasApiURLHolder
+	// tenantDiscoveryConfig is the configuration before MaaS API URL discovery mutates it.
+	tenantDiscoveryConfig config.EnvConfig
 	// tenantDiscoveryClient proxies caller-token tenant-list requests without caching.
-	tenantDiscoveryClient tenantdiscovery.APIClient
+	tenantDiscoveryClientMu sync.RWMutex
+	tenantDiscoveryClient   tenantdiscovery.APIClient
 	// discoveryCancel stops the background maas-api discovery retry loop.
 	discoveryCancel context.CancelFunc
 }
 
+type discoverMaasAPIURLFunc func(context.Context, config.EnvConfig, *slog.Logger, *x509.CertPool) (string, error)
+type newTenantDiscoveryClientFunc func(context.Context, config.EnvConfig, *slog.Logger, *x509.CertPool) (tenantdiscovery.APIClient, error)
+
 func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
+	return newApp(cfg, logger, helper.DiscoverMaasApiURL, helper.NewTenantDiscoveryClient)
+}
+
+func newApp(
+	cfg config.EnvConfig,
+	logger *slog.Logger,
+	discoverMaasAPIURL discoverMaasAPIURLFunc,
+	newTenantDiscoveryClient newTenantDiscoveryClientFunc,
+) (*App, error) {
 	logger.Debug("Initializing app with config", slog.Any("config", cfg))
 	var k8sFactory k8s.KubernetesClientFactory
 	var err error
@@ -91,6 +107,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	startDiscoveryRetry := false
 	var tenantDiscoveryClient tenantdiscovery.APIClient
 	var tenantDiscoveryErr error
+	tenantDiscoveryConfig := cfg
 
 	// Initialize CA pool if bundle paths are provided
 	if len(cfg.BundlePaths) > 0 {
@@ -152,12 +169,12 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		logger.Info("MaaS Fake API Server is running", "url", maasFakeServer.URL)
 		cfg.MaasApiUrl = maasFakeServer.URL
 		maasApiURL.Set(cfg.MaasApiUrl)
-		tenantDiscoveryClient, tenantDiscoveryErr = tenantdiscovery.NewMaasTenantDiscoveryAPIClient(maasFakeServer.URL, rootCAs, cfg.InsecureSkipVerify)
+		tenantDiscoveryClient, tenantDiscoveryErr = tenantdiscovery.NewMaasTenantDiscoveryAPIClient(maasFakeServer.URL, rootCAs)
 	} else if cfg.MaasApiUrl != "" {
 		maasApiURL.Set(cfg.MaasApiUrl)
 	} else {
 		discoverCtx, discoverCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
-		discoveredURL, discoverErr := helper.DiscoverMaasApiURL(discoverCtx, cfg, logger, rootCAs)
+		discoveredURL, discoverErr := discoverMaasAPIURL(discoverCtx, cfg, logger, rootCAs)
 		discoverCancel()
 		if discoverErr != nil {
 			logger.Warn("Failed to discover MaaS API URL via /v1/tenants; starting in degraded mode and retrying in background",
@@ -171,7 +188,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 
 	if !cfg.MockHTTPClient {
 		tenantDiscoveryCtx, tenantDiscoveryCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
-		tenantDiscoveryClient, tenantDiscoveryErr = helper.NewTenantDiscoveryClient(tenantDiscoveryCtx, cfg, logger, rootCAs)
+		tenantDiscoveryClient, tenantDiscoveryErr = newTenantDiscoveryClient(tenantDiscoveryCtx, tenantDiscoveryConfig, logger, rootCAs)
 		tenantDiscoveryCancel()
 		if tenantDiscoveryErr != nil {
 			logger.Warn("Failed to initialize tenant discovery client; /api/v1/tenants will return unavailable",
@@ -228,6 +245,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		rootCAs:                 rootCAs,
 		maasApiURL:              maasApiURL,
 		tenantDiscoveryClient:   tenantDiscoveryClient,
+		tenantDiscoveryConfig:   tenantDiscoveryConfig,
 	}
 
 	if startDiscoveryRetry {
@@ -250,6 +268,13 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 
 // wireMaasApiURL configures repositories and marks the MaaS API URL ready once discovery succeeds.
 func (app *App) wireMaasApiURL(maasApiURL string) error {
+	clientCtx, cancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
+	defer cancel()
+	recoveredClient, clientErr := helper.NewTenantDiscoveryClient(clientCtx, app.tenantDiscoveryConfig, app.logger, app.rootCAs)
+	if clientErr != nil {
+		return fmt.Errorf("wire tenant discovery client: %w", clientErr)
+	}
+
 	if app.repositories.APIKeys != nil {
 		if err := app.repositories.APIKeys.SetMaasApiURL(maasApiURL); err != nil {
 			return fmt.Errorf("wire API keys repository: %w", err)
@@ -263,9 +288,22 @@ func (app *App) wireMaasApiURL(maasApiURL string) error {
 	if app.maasApiURL != nil {
 		app.maasApiURL.Set(maasApiURL)
 	}
+	app.setTenantDiscoveryClient(recoveredClient)
 	// Do not mutate app.config.MaasApiUrl from the discovery goroutine; readiness
 	// is tracked via repository clients and maasApiURL holder.
 	return nil
+}
+
+func (app *App) getTenantDiscoveryClient() tenantdiscovery.APIClient {
+	app.tenantDiscoveryClientMu.RLock()
+	defer app.tenantDiscoveryClientMu.RUnlock()
+	return app.tenantDiscoveryClient
+}
+
+func (app *App) setTenantDiscoveryClient(client tenantdiscovery.APIClient) {
+	app.tenantDiscoveryClientMu.Lock()
+	defer app.tenantDiscoveryClientMu.Unlock()
+	app.tenantDiscoveryClient = client
 }
 
 // requireMaasApiReady returns false and writes a 503 when maas-api clients are not yet configured.
