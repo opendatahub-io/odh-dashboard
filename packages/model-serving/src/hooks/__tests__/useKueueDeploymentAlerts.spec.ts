@@ -108,10 +108,10 @@ describe('useKueueDeploymentAlerts', () => {
       notify.mock.calls[0][2][index].onClick();
       expect(navigate).toHaveBeenLastCalledWith(
         action === 'details'
-          ? `/ai-hub/models/deployments/${model.model.metadata.namespace}?modelUID=${
+          ? `/ai-hub/models/deployments/internal/${model.model.metadata.namespace}?modelUID=${
               model.model.metadata.uid ?? ''
             }`
-          : `/ai-hub/models/deployments/${
+          : `/ai-hub/models/deployments/internal/${
               model.model.metadata.namespace
             }?modelAction=redeploy&modelUID=${model.model.metadata.uid ?? ''}`,
       );
@@ -136,9 +136,6 @@ describe('useKueueDeploymentAlerts', () => {
       );
       const notify = status === KueueWorkloadStatus.Failed ? error : warning;
       expect(notify).toHaveBeenCalledTimes(1);
-      hook.rerender([model], true);
-      hook.rerender([withStatus(model, info)], true);
-      expect(notify).toHaveBeenCalledTimes(2);
     },
   );
 
@@ -180,7 +177,7 @@ describe('useKueueDeploymentAlerts', () => {
       [withStatus(model, { ...info, timestamp: updatedTimestamp, message: 'Updated' })],
       true,
     );
-    hook.rerender([withStatus(model)], false);
+    hook.rerender([withStatus(model)], true);
     hook.rerender([failed], true);
     expect(notify).toHaveBeenCalledTimes(1);
 
@@ -197,7 +194,7 @@ describe('useKueueDeploymentAlerts', () => {
     expect(notify).toHaveBeenCalledTimes(3);
     hook.rerender([withStatus(model)], true);
     hook.rerender([withStatus(model, { ...info, timestamp: 'T3' })], true);
-    expect(notify).toHaveBeenCalledTimes(4);
+    expect(notify).toHaveBeenCalledTimes(status === KueueWorkloadStatus.Preempted ? 4 : 3);
   });
 
   it('should notify new preemption timestamps without an observed recovery', () => {

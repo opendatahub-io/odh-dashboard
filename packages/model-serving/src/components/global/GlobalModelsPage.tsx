@@ -15,7 +15,6 @@ import {
   isExternalDeploymentsPath,
   DEPLOYMENTS_BASE_PATH,
   DEPLOYMENTS_EXTERNAL_SEGMENT,
-  DEPLOYMENTS_INTERNAL_SEGMENT,
 } from './deploymentsPaths';
 import { ModelDeploymentsProvider } from '../../concepts/ModelDeploymentsContext';
 import { resolveMultiProjectPlatformOverride } from '../../concepts/resolvePlatformOverride';
@@ -91,7 +90,7 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
   }
 
   return (
-    <ModelDeploymentsProvider projects={projectsToShow}>
+    <ModelDeploymentsProvider projects={projectsToShow} projectsLoaded={projectsLoaded}>
       <GlobalDeploymentsView
         projects={projectsToShow}
         projectsLoaded={projectsLoaded}
@@ -129,14 +128,6 @@ const GlobalModelsPage: React.FC = () => {
       if (location.pathname.includes(`/${DEPLOYMENTS_LEGACY_EXTERNAL_TAB_SEGMENT}`)) {
         navigate(deploymentsExternalPath(namespace), { replace: true });
       }
-      return;
-    }
-
-    const subTabInternalMatch = location.pathname.match(
-      new RegExp(`^${DEPLOYMENTS_BASE_PATH}/${DEPLOYMENTS_INTERNAL_SEGMENT}(?:/([^/]+))?$`),
-    );
-    if (subTabInternalMatch) {
-      navigate(deploymentsLegacyPath(subTabInternalMatch[1]), { replace: true });
       return;
     }
 

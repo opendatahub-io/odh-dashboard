@@ -63,6 +63,7 @@ const PlatformDeploymentWatcher: React.FC<PlatformDeploymentWatcherProps> = ({
 
 type ModelDeploymentsProviderProps = {
   projects: ProjectKind[];
+  projectsLoaded?: boolean;
   labelSelectors?: { [key: string]: string };
   children: React.ReactNode;
   filterFn?: (model: Deployment['model']) => boolean;
@@ -70,6 +71,7 @@ type ModelDeploymentsProviderProps = {
 
 export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> = ({
   projects,
+  projectsLoaded = true,
   labelSelectors,
   children,
   filterFn,
@@ -121,6 +123,7 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
     }
 
     const allLoaded =
+      projectsLoaded &&
       deploymentWatchersLoaded &&
       availablePlatforms.every((platformId) =>
         projects.every((project) => {
@@ -136,7 +139,7 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
       errors: errors.toSorted((a, b) => a.message.localeCompare(b.message)),
       projects,
     };
-  }, [projects, platformDeployments, deploymentWatchersLoaded, availablePlatforms]);
+  }, [projects, projectsLoaded, platformDeployments, deploymentWatchersLoaded, availablePlatforms]);
 
   const notificationDeployments = React.useMemo(
     () =>

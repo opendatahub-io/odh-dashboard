@@ -7,7 +7,7 @@ import {
   NotificationWatcherContext,
 } from '@odh-dashboard/ui-core';
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
-import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
+import { FAST_POLL_INTERVAL, POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
@@ -40,10 +40,11 @@ export const useModelDeploymentNotification = (
   const kueueAlertsEnabled = React.useRef(false);
   kueueAlertsEnabled.current = isKueueFeatureEnabled && isProjectKueueEnabled;
 
-  const [fetchDeploymentExtensions, fetchDeploymentExtensionLoaded] =
-    useResolvedExtensions<ModelServingPlatformFetchDeploymentStatus>(
-      isModelServingPlatformFetchDeploymentStatus,
-    );
+  const resolvedFetchers = useResolvedExtensions<ModelServingPlatformFetchDeploymentStatus>(
+    isModelServingPlatformFetchDeploymentStatus,
+  );
+  const fetchers = React.useRef(resolvedFetchers);
+  fetchers.current = resolvedFetchers;
 
   const navigate = useNavigate();
   const notification = useNotification();
@@ -54,18 +55,21 @@ export const useModelDeploymentNotification = (
   const registerDeployment = (savedDeployment?: Deployment): void => {
     const target = savedDeployment ?? deployment;
     if (!target) return;
-    const fetchDeploymentExtension = fetchDeploymentExtensions.find(
-      (extension) => extension.properties.platform === target.modelServingPlatformId,
-    );
-    let previousKueueStatus: KueueWorkloadStatus | undefined;
+    let previousFailure = deployment?.status?.kueueStatus;
+    if (previousFailure?.status !== KueueWorkloadStatus.Failed) previousFailure = undefined;
+    let previousKueueStatus = deployment?.status?.kueueStatus?.status;
     registerNotification({
       callbackDelay: FAST_POLL_INTERVAL,
       callback: async () => {
         try {
-          if (!fetchDeploymentExtensionLoaded) {
+          const [extensions, loaded] = fetchers.current;
+          if (!loaded) {
             return { status: NotificationResponseStatus.REPOLL };
           }
 
+          const fetchDeploymentExtension = extensions.find(
+            (extension) => extension.properties.platform === target.modelServingPlatformId,
+          );
           if (!fetchDeploymentExtension) {
             return { status: NotificationResponseStatus.STOP };
           }
@@ -84,6 +88,16 @@ export const useModelDeploymentNotification = (
 
           // Kueue can reject or preempt the workload while the deployment itself remains Pending.
           const { kueueStatus } = currentStatus;
+          if (kueueAlertsEnabled.current && previousFailure && kueueStatus) {
+            if (
+              kueueStatus.status === KueueWorkloadStatus.Failed &&
+              kueueStatus.workloadName === previousFailure.workloadName &&
+              kueueStatus.timestamp === previousFailure.timestamp
+            )
+              return { status: NotificationResponseStatus.REPOLL, callbackDelay: POLL_INTERVAL };
+            resetKueueDeploymentAlerts(target.model);
+            previousFailure = undefined;
+          }
           if (
             kueueAlertsEnabled.current &&
             kueueStatus &&
@@ -93,16 +107,13 @@ export const useModelDeploymentNotification = (
           ) {
             resetKueueDeploymentAlerts(target.model);
           }
-          previousKueueStatus = kueueStatus?.status;
+          previousKueueStatus = kueueStatus?.status ?? previousKueueStatus;
           if (kueueAlertsEnabled.current && kueueStatus && ALERT_STATUSES.has(kueueStatus.status)) {
             notifyKueueDeploymentStatus(target.model, kueueStatus, notification, navigate);
             lastSeenState.current = currentStatus.state;
-            return {
-              status:
-                kueueStatus.status === KueueWorkloadStatus.Failed
-                  ? NotificationResponseStatus.STOP
-                  : NotificationResponseStatus.REPOLL,
-            };
+            return kueueStatus.status === KueueWorkloadStatus.Failed
+              ? { status: NotificationResponseStatus.STOP }
+              : { status: NotificationResponseStatus.REPOLL, callbackDelay: POLL_INTERVAL };
           }
 
           const deploymentState = currentStatus.state;
@@ -194,9 +205,7 @@ export const useModelDeploymentNotification = (
     deployment,
     navigate,
     notification,
-    fetchDeploymentExtensions,
-    fetchDeploymentExtensionLoaded,
   ]);
 
-  return { watchDeployment, loaded: fetchDeploymentExtensionLoaded };
+  return { watchDeployment, loaded: resolvedFetchers[1] };
 };

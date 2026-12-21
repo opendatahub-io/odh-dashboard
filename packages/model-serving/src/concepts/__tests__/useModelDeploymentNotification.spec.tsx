@@ -14,11 +14,14 @@ import {
   NotificationWatcherContextProvider,
   type NotificationWatcherItem,
 } from '@odh-dashboard/ui-core/contexts/NotificationWatcherContext';
-import { FAST_POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
+import { FAST_POLL_INTERVAL, POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { ModelDeploymentState } from '../../shared';
-import type { Deployment } from '../../../extension-points';
+import {
+  type Deployment,
+  isModelServingPlatformFetchDeploymentStatus,
+} from '../../../extension-points';
 import { mockInferenceServiceK8sResource } from '../../__mocks__/mockInferenceServiceK8sResource';
 import {
   clearAlertedKueueEvents,
@@ -122,6 +125,37 @@ describe('useModelDeploymentNotification', () => {
     ]);
   });
 
+  it('should use resolved extensions in an already registered callback', async () => {
+    const resolved = useResolvedExtensions(isModelServingPlatformFetchDeploymentStatus);
+    jest.mocked(useResolvedExtensions).mockReturnValue([[], false, []]);
+    const { callback, signal, rerender } = watchDeployment();
+    expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.REPOLL });
+    expect(fetch).not.toHaveBeenCalled();
+    jest.mocked(useResolvedExtensions).mockReturnValue(resolved);
+    rerender();
+    await callback(signal);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('should wait past the previous failed workload when redeploying', async () => {
+    model = snapshot(KueueWorkloadStatus.Failed);
+    kueueFailed = model;
+    fetch
+      .mockReset()
+      .mockResolvedValueOnce(kueueFailed)
+      .mockResolvedValueOnce(snapshot(KueueWorkloadStatus.Queued))
+      .mockResolvedValue(kueueFailed);
+    const { callback, signal } = watchDeployment();
+    expect(await callback(signal)).toEqual({
+      status: NotificationResponseStatus.REPOLL,
+      callbackDelay: POLL_INTERVAL,
+    });
+    expect(error).not.toHaveBeenCalled();
+    expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.REPOLL });
+    expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.STOP });
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     KueueWorkloadStatus.Failed,
     KueueWorkloadStatus.Inadmissible,
@@ -152,9 +186,8 @@ describe('useModelDeploymentNotification', () => {
           status === KueueWorkloadStatus.Failed
             ? NotificationResponseStatus.STOP
             : NotificationResponseStatus.REPOLL,
+        ...(status !== KueueWorkloadStatus.Failed && { callbackDelay: POLL_INTERVAL }),
       });
-      expect(notify).toHaveBeenCalledTimes(1);
-      await callback(signal);
       expect(notify).toHaveBeenCalledTimes(1);
     },
   );
@@ -208,8 +241,10 @@ describe('useModelDeploymentNotification', () => {
         expect(warning).toHaveBeenCalledTimes(1);
         await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL));
         expect(warning).toHaveBeenCalledTimes(1);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        await act(async () => jest.advanceTimersByTimeAsync(POLL_INTERVAL - FAST_POLL_INTERVAL));
         if (queued) await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL));
-        await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL));
+        await act(async () => jest.advanceTimersByTimeAsync(POLL_INTERVAL));
         expect(error).toHaveBeenCalledTimes(running ? 0 : 1);
         if (running) await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL));
         const calls = fetch.mock.calls.length;
@@ -227,11 +262,15 @@ describe('useModelDeploymentNotification', () => {
     fetch
       .mockReset()
       .mockResolvedValueOnce(inadmissible)
+      .mockResolvedValueOnce(model)
       .mockResolvedValueOnce(snapshot(KueueWorkloadStatus.Queued))
       .mockResolvedValue(inadmissible);
     const { callback, signal } = watchDeployment();
-    for (let index = 0; index < 3; index++) {
-      expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.REPOLL });
+    for (let index = 0; index < 4; index++) {
+      expect(await callback(signal)).toEqual({
+        status: NotificationResponseStatus.REPOLL,
+        ...((index === 0 || index === 3) && { callbackDelay: POLL_INTERVAL }),
+      });
     }
     expect(warning).toHaveBeenCalledTimes(2);
   });

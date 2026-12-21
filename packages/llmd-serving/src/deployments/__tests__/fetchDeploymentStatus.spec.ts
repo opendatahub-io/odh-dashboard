@@ -1,4 +1,5 @@
 import { k8sGetResource, k8sListResourceItems } from '@openshift/dynamic-plugin-sdk-utils';
+import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import type { WorkloadKind } from '@odh-dashboard/k8s-core';
 import { PodModel, WorkloadModel } from '@odh-dashboard/k8s-core/api/models';
 import { mockPodK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPodK8sResource';
@@ -88,4 +89,27 @@ it('should propagate a failed deployment lookup', async () => {
   jest.mocked(k8sGetResource).mockRejectedValue(error);
   jest.mocked(k8sListResourceItems).mockResolvedValue([]);
   await expect(fetchDeploymentStatus('model', 'project')).rejects.toBe(error);
+});
+
+it.each([403, 500])('should tolerate only a forbidden Pod lookup (%s)', async (code) => {
+  const model = mockLLMInferenceServiceK8sResource({ isReady: true });
+  const error = new K8sStatusError({
+    apiVersion: 'v1',
+    kind: 'Status',
+    status: 'Failure',
+    reason: 'Forbidden',
+    code,
+    message: 'Pod lookup failed',
+  });
+  jest.mocked(k8sGetResource).mockResolvedValue(model);
+  jest.mocked(k8sListResourceItems).mockRejectedValue(error);
+  const result = fetchDeploymentStatus(model.metadata.name, model.metadata.namespace);
+  if (code === 403) {
+    await expect(result).resolves.toMatchObject({
+      model,
+      status: { state: ModelDeploymentState.LOADED },
+    });
+  } else {
+    await expect(result).rejects.toBe(error);
+  }
 });

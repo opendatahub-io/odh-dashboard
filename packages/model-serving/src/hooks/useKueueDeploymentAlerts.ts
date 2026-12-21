@@ -15,7 +15,7 @@ import { useNotification } from '@odh-dashboard/ui-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { getModelDeploymentQuotaCapacity } from '@odh-dashboard/k8s-core/kueue/messageUtils';
 import type { Deployment } from '../../extension-points';
-import { deploymentsLegacyPath } from '../components/global/deploymentsPaths';
+import { deploymentsInternalPath } from '../components/global/deploymentsPaths';
 
 export const MODEL_NOTIFICATION_ACTION_PARAM = 'modelAction';
 export const MODEL_NOTIFICATION_UID_PARAM = 'modelUID';
@@ -59,7 +59,7 @@ const releaseModelEvents = (modelKey: string, baselinedEvents: Set<string>): voi
 };
 
 const getDeploymentRoute = (namespace: string, params: Record<string, string>): string =>
-  `${deploymentsLegacyPath(namespace)}?${new URLSearchParams(params).toString()}`;
+  `${deploymentsInternalPath(namespace)}?${new URLSearchParams(params).toString()}`;
 
 const getModelKey = (model: K8sResourceCommon): string => {
   const { namespace = '', name = '', uid = '' } = model.metadata ?? {};
@@ -211,7 +211,6 @@ export const useKueueDeploymentAlerts = (
       const info = deployment.status?.kueueStatus;
 
       if (!info) {
-        releaseModelEvents(key, new Set());
         continue;
       }
 

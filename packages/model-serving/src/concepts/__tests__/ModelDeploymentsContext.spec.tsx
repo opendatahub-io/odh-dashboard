@@ -49,6 +49,22 @@ describe('ModelDeploymentsProvider notifications', () => {
       .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
   });
 
+  it('should wait for project loading before reporting an empty deployment list', () => {
+    jest.mocked(useResolvedExtensions).mockReturnValue([[], true, []]);
+    const { rerender } = render(
+      <ModelDeploymentsProvider projects={[]} projectsLoaded={false}>
+        {null}
+      </ModelDeploymentsProvider>,
+    );
+    expectNotificationState([], false);
+    rerender(
+      <ModelDeploymentsProvider projects={[]} projectsLoaded>
+        {null}
+      </ModelDeploymentsProvider>,
+    );
+    expectNotificationState([], true);
+  });
+
   it('should notify from healthy watchers and wait for the new project after switching', () => {
     const project = mockProjectK8sResource({ k8sName: 'first', enableKueue: true });
     const other = mockProjectK8sResource({ k8sName: 'second', enableKueue: true });

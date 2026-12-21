@@ -66,7 +66,7 @@ export const useModelDeploymentSubmit = (
   const { runPostDeploy, postDeployExtensionsLoaded } = useWizardFieldPostDeploy(formState);
 
   const { watchDeployment, loaded: notificationLoaded } = useModelDeploymentNotification(
-    undefined,
+    existingDeployment,
     formState.project.projectName || resources.model?.metadata.namespace,
   );
 

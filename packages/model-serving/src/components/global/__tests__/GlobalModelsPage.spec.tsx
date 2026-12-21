@@ -15,8 +15,8 @@ jest.mock('../../../concepts/ModelDeploymentsContext', () => ({
 }));
 jest.mock('../GlobalDeploymentsView', () => () => null);
 
-it('should use the notification URL project ahead of the preferred project', () => {
-  const target = mockProjectK8sResource({ k8sName: 'target' });
+it('should select a reserved notification project ahead of the preferred project', () => {
+  const target = mockProjectK8sResource({ k8sName: 'internal' });
   const preferredProject = mockProjectK8sResource({ k8sName: 'preferred' });
   render(
     <ProjectsContext.Provider
@@ -28,15 +28,20 @@ it('should use the notification URL project ahead of the preferred project', () 
         } as React.ContextType<typeof ProjectsContext>
       }
     >
-      <MemoryRouter initialEntries={['/ai-hub/models/deployments/target?modelUID=model-uid']}>
+      <MemoryRouter
+        initialEntries={['/ai-hub/models/deployments/internal/internal?modelUID=model-uid']}
+      >
         <Routes>
-          <Route path="/ai-hub/models/deployments/:namespace" element={<GlobalModelsPage />} />
+          <Route
+            path="/ai-hub/models/deployments/internal/:namespace"
+            element={<GlobalModelsPage />}
+          />
         </Routes>
       </MemoryRouter>
     </ProjectsContext.Provider>,
   );
   expect(ModelDeploymentsProvider).toHaveBeenLastCalledWith(
-    expect.objectContaining({ projects: [target] }),
+    expect.objectContaining({ projects: [target], projectsLoaded: true }),
     expect.anything(),
   );
 });
