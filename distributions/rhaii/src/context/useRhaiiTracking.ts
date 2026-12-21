@@ -4,6 +4,7 @@ import {
   fireIdentifyEvent,
   initSegment,
   redHatSegmentEndpoints,
+  type SegmentConnectionOptions,
   usePageTracking,
 } from '@odh-dashboard/analytics';
 import type {
@@ -43,6 +44,29 @@ const getPageContext = (pathname: string): TrackingPageContext => {
 };
 
 const API_SEGMENT_KEY_PATH = '/api/segment-key';
+
+const getSegmentBuildConfig = (): {
+  fetchKey: boolean;
+  initialKey: string;
+  endpoints: SegmentConnectionOptions;
+} => {
+  const isTiltBuild = process.env.RHAII_TILT_BUILD === 'true';
+  const localOrigin = isTiltBuild ? process.env.RHAII_TILT_SEGMENT_URL : '';
+  if (!localOrigin) {
+    return { fetchKey: !isTiltBuild, initialKey: '', endpoints: redHatSegmentEndpoints };
+  }
+
+  const url = new URL(localOrigin);
+  return {
+    fetchKey: false,
+    initialKey: process.env.RHAII_TILT_SEGMENT_KEY ?? '',
+    endpoints: {
+      cdnURL: url.origin,
+      apiHost: `${url.host}/v1`,
+      protocol: url.protocol === 'http:' ? 'http' : 'https',
+    },
+  };
+};
 
 const fetchSegmentKey = async (signal: AbortSignal): Promise<string> => {
   const response = await fetch(API_SEGMENT_KEY_PATH, { signal });
@@ -113,10 +137,14 @@ export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: 
       trackPageEvent: segmentTracking.trackPageEvent,
     };
   }, [page, telemetryMetadata]);
-  const [segmentKey, setSegmentKey] = React.useState('');
+  const [segmentConfig] = React.useState(getSegmentBuildConfig);
+  const [segmentKey, setSegmentKey] = React.useState(segmentConfig.initialKey);
   const [initializedSession, setInitializedSession] = React.useState<typeof session>();
 
   React.useEffect(() => {
+    if (!segmentConfig.fetchKey) {
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     void fetchSegmentKey(signal)
@@ -127,7 +155,7 @@ export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: 
       })
       .catch(noop);
     return () => controller.abort();
-  }, []);
+  }, [segmentConfig.fetchKey]);
 
   React.useEffect(() => {
     if (!segmentKey) {
@@ -141,7 +169,7 @@ export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: 
         segmentKey,
         enabled: true,
         useQueryString: false,
-        ...redHatSegmentEndpoints,
+        ...segmentConfig.endpoints,
       });
       signal.throwIfAborted();
       await identifySegmentSession(
@@ -154,7 +182,7 @@ export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: 
     };
     void initializeTracking().catch(noop);
     return () => controller.abort();
-  }, [segmentKey, session, telemetryMetadata]);
+  }, [segmentConfig.endpoints, segmentKey, session, telemetryMetadata]);
 
   const ready = initializedSession === session;
   return { tracking: ready ? tracking : disabledTracking, ready };

@@ -37,7 +37,13 @@ const RhaiiAppProvider: React.FC<React.PropsWithChildren> = ({ children }) => (
 beforeEach(() => {
   mockInitSegment.mockReset();
   mockInitSegment.mockResolvedValue(undefined);
-  jest.replaceProperty(process, 'env', { ...process.env, RHAII_TILT_FIXTURES: 'false' });
+  jest.replaceProperty(process, 'env', {
+    ...process.env,
+    RHAII_TILT_BUILD: 'false',
+    RHAII_TILT_FIXTURES: 'false',
+    RHAII_TILT_SEGMENT_URL: '',
+    RHAII_TILT_SEGMENT_KEY: '',
+  });
   mockBootstrap();
 });
 
@@ -114,6 +120,43 @@ describe('useRhaiiTracking', () => {
     });
     return sdk;
   };
+
+  it('sends Tilt events to the local receiver even with fixtures disabled', async () => {
+    process.env.RHAII_TILT_BUILD = 'true';
+    process.env.RHAII_TILT_SEGMENT_URL = 'http://127.0.0.1:4999';
+    process.env.RHAII_TILT_SEGMENT_KEY = 'test-tilt-key';
+    const userID = 'ab'.repeat(32);
+    mockBootstrap({ namespace: 'opendatahub', userID }, getKey);
+    const sdk = installSegment();
+    const { result, rerender } = renderHook(useTracking, { wrapper: RhaiiAppProvider });
+
+    await waitFor(() => expect(sdk.page).toHaveBeenCalledTimes(1));
+    expect(sdk.identify).toHaveBeenCalledWith(userID, expect.anything(), expect.anything());
+    expect(fetch).not.toHaveBeenCalledWith('/api/segment-key', expect.anything());
+    expect(mockInitSegment).toHaveBeenCalledWith({
+      segmentKey: 'test-tilt-key',
+      enabled: true,
+      useQueryString: false,
+      cdnURL: 'http://127.0.0.1:4999',
+      apiHost: '127.0.0.1:4999/v1',
+      protocol: 'http',
+    });
+    rerender();
+    expect(mockInitSegment).toHaveBeenCalledTimes(1);
+    act(() => result.current.track('Example event', {}));
+    expect(sdk.track).toHaveBeenCalledWith('Example event', expect.anything(), expect.anything());
+  });
+
+  it('keeps the default Tilt build off even when the API is configured for hosted Segment', async () => {
+    process.env.RHAII_TILT_BUILD = 'true';
+    mockBootstrap({ namespace: 'opendatahub' }, getKey);
+    const { result } = renderHook(useTracking, { wrapper: RhaiiAppProvider });
+
+    await waitFor(() => expect(result.current).not.toBeNull());
+    expect(fetch).toHaveBeenCalledWith('/api/status', expect.anything());
+    expect(fetch).not.toHaveBeenCalledWith('/api/segment-key', expect.anything());
+    expect(mockInitSegment).not.toHaveBeenCalled();
+  });
 
   it('should identify using the hashed ID before counting the initial page and later pathname changes', async () => {
     const userID = 'ab'.repeat(32);
