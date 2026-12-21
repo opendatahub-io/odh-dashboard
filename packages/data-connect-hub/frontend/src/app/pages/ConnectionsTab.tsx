@@ -41,7 +41,7 @@ import {
 } from '~/app/api/dch';
 import ConnectionDeleteModal from '~/app/components/ConnectionDeleteModal';
 import CreateConnectionButton from '~/app/components/CreateConnectionButton';
-import CreateConnectionWizard from '~/app/components/CreateConnectionWizard';
+import CreateConnectionWizard from '~/app/components/CreateConnectionWizard/CreateConnectionWizard';
 import EditConnectionWizard from '~/app/components/EditConnectionWizard';
 import { ConnectionTypeLabel } from '~/app/components/ConnectionType';
 import { useConnections } from '~/app/hooks/useConnections';

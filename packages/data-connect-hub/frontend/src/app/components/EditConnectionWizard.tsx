@@ -4,7 +4,7 @@ import { Tearsheet, TearsheetBody, TearsheetHeader } from '@patternfly/react-com
 import CreateConnectionWizard, {
   type ConnectionWizardEditCloseOutcome,
   type CreateConnectionFormData,
-} from '~/app/components/CreateConnectionWizard';
+} from '~/app/components/CreateConnectionWizard/CreateConnectionWizard';
 import { useConnectionCredentials } from '~/app/hooks/useConnectionCredentials';
 import type { Connection, UpdateConnectionRequest } from '~/app/types';
 

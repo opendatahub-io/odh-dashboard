@@ -8,7 +8,8 @@ module.exports = {
       exposes: {
         './extensions': './src/odh/extensions',
         './extension-points': './src/odh/extension-points',
-        './EmbeddableConnectionWizard': './src/app/components/EmbeddableConnectionWizardRemote',
+        './EmbeddableConnectionWizard':
+          './src/app/components/EmbeddableConnectionWizard/EmbeddableConnectionWizardRemote',
       },
       dts: false,
     }),

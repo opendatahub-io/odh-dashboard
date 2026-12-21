@@ -4,7 +4,7 @@ import { EmptyState, EmptyStateBody, PageSection, Spinner } from '@patternfly/re
 import { useLocation, useNavigate } from 'react-router-dom';
 import UnauthorizedError from '@odh-dashboard/ui-core/components/UnauthorizedError';
 import { isConnectionAccessForbidden } from '~/app/api/dch';
-import ConnectionTypesGallery from '~/app/components/ConnectionTypesGallery';
+import ConnectionTypesGallery from '~/app/components/ConnectionTypesGallery/ConnectionTypesGallery';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
 import type { ConnectionType } from '~/app/types';
 import {

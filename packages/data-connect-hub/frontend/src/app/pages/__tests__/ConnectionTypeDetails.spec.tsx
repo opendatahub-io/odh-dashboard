@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { mockConnectionType } from '~/__mocks__/mockConnectionType';
 import { createConnection } from '~/app/api/dch';
-import CreateConnectionWizard from '~/app/components/CreateConnectionWizard';
+import CreateConnectionWizard from '~/app/components/CreateConnectionWizard/CreateConnectionWizard';
 import { useConnectionType } from '~/app/hooks/useConnectionType';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
@@ -16,7 +16,7 @@ jest.mock('~/app/hooks/useConnectionAccess');
 jest.mock('~/app/api/dch', () => ({
   createConnection: jest.fn(),
 }));
-jest.mock('~/app/components/CreateConnectionWizard', () => ({
+jest.mock('~/app/components/CreateConnectionWizard/CreateConnectionWizard', () => ({
   __esModule: true,
   default: jest.fn(() => null),
 }));
