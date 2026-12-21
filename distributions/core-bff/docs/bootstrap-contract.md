@@ -235,13 +235,16 @@ does not write against a configuration it could not read.
 and segment-key ConfigMaps, and a notebook-controller rollout when needed. There is no transaction.
 The writes are planned once, from one read of the cluster, and only the planned writes run:
 
-- The stored values are read the same way for `GET` and for planning: culling is off unless the
-  culler ConfigMap has `ENABLE_CULLING: "true"` (in any case), and tracking is off unless the segment-key
-  ConfigMap has `segmentKeyEnabled: "true"`. When the OdhDashboardConfig sets `disableTracking`,
+- The stored values are read the same way for `GET` and for planning. Culling is off unless the
+  culler ConfigMap has `ENABLE_CULLING: "true"` (in any case), and tracking is off unless the
+  `odh-segment-key-config` ConfigMap has `segmentKeyEnabled: "true"`. On xKS, `GET` reads that
+  ConfigMap regardless of `disableTracking`. `PUT` accepts the current tracking value and rejects
+  attempts to change it (`200 {"success": false}`) before any writes. The installer manages the
+  flag through the ConfigMap. On OpenShift, when the OdhDashboardConfig sets `disableTracking`,
   `GET` does not read or show tracking and `PUT` neither reads nor writes the segment-key ConfigMap,
   so neither needs access to it; a save that enables tracking there fails (`200 {"success": false}`)
-  before anything is written instead of reporting success for a setting left off. Tracking can be enabled only when the segment-key ConfigMap is
-  provisioned; otherwise the save fails (`200 {"success": false}`) before anything is written. Under
+  before anything is written. An OpenShift save can enable tracking only when the Segment ConfigMap
+  is provisioned. Otherwise the save fails (`200 {"success": false}`) before any writes. Under
   `caller`, a failed read of either ConfigMap fails `GET` as it fails `PUT`. Under the
   service-account policy `GET` shows an unreadable segment-key ConfigMap as tracking off, as before,
   and a save that keeps tracking off leaves it alone; enabling tracking then fails.

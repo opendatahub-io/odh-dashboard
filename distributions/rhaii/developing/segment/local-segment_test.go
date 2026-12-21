@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,11 +9,7 @@ import (
 )
 
 func TestLocalSegment(t *testing.T) {
-	const (
-		dashboardOrigin = "http://localhost:4000"
-		trackPath       = "/v1/t"
-		trackPayload    = `{"type":"track","writeKey":"` + writeKey + `"}`
-	)
+	const dashboardOrigin = "http://localhost:4000"
 	handler := localSegment()
 	request := func(method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -26,15 +23,34 @@ func TestLocalSegment(t *testing.T) {
 		return w
 	}
 
-	preflight := request(http.MethodOptions, trackPath, "", http.StatusNoContent)
-	if preflight.Header().Get("Access-Control-Allow-Origin") != dashboardOrigin ||
-		!strings.Contains(preflight.Header().Get("Access-Control-Allow-Headers"), "Authorization") {
-		t.Fatal("preflight must allow the Tilt origin and the SDK's Authorization header")
+	settings := request(http.MethodGet, "/v1/projects/"+writeKey+"/settings", "", http.StatusOK)
+	var config struct {
+		Integrations map[string]struct{ APIKey string }
 	}
-	request(http.MethodPost, trackPath, trackPayload, http.StatusOK)
-	feed := request(http.MethodGet, "/events", "", http.StatusOK)
-	if !strings.Contains(feed.Body.String(), `"type":"track"`) {
-		t.Fatal("the viewer feed is missing the Track event")
+	if err := json.Unmarshal(settings.Body.Bytes(), &config); err != nil {
+		t.Fatal(err)
+	}
+	if settings.Header().Get("Access-Control-Allow-Origin") != dashboardOrigin ||
+		config.Integrations["Segment.io"].APIKey != writeKey {
+		t.Fatal("settings must allow the Tilt origin and configure the local write key")
+	}
+
+	for _, event := range []struct{ path, kind string }{
+		{"/v1/p", "page"},
+		{"/v1/i", "identify"},
+		{"/v1/t", "track"},
+	} {
+		preflight := request(http.MethodOptions, event.path, "", http.StatusNoContent)
+		if preflight.Header().Get("Access-Control-Allow-Origin") != dashboardOrigin ||
+			!strings.Contains(preflight.Header().Get("Access-Control-Allow-Headers"), "Authorization") {
+			t.Fatalf("%s preflight must allow the Tilt origin and the SDK's Authorization header", event.path)
+		}
+		payload := `{"type":"` + event.kind + `","writeKey":"` + writeKey + `"}`
+		request(http.MethodPost, event.path, payload, http.StatusOK)
+		feed := request(http.MethodGet, "/events", "", http.StatusOK)
+		if !strings.Contains(feed.Body.String(), `"type":"`+event.kind+`"`) {
+			t.Fatalf("the viewer feed is missing the %s event", event.kind)
+		}
 	}
 }
 

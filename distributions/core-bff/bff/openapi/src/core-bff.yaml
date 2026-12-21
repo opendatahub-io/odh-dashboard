@@ -908,9 +908,10 @@ paths:
         and save again. Such a change is detected before the configuration patch where possible;
         a change in the short window after that check can leave the configuration patch applied
         while a later ConfigMap write reports the conflict. Tracking uses the odh-segment-key-config ConfigMap on both platforms.
-        Enabling tracking without that ConfigMap returns 200 with success false before anything is written. On OpenShift, enabling
-        tracking also requires disableTracking to be false in OdhDashboardConfig. If the notebook-controller
-        rollout itself fails after the settings were stored, the response is 200 with success
+        On xKS, only the installer configures tracking. PUT accepts the current userTrackingEnabled value
+        and rejects changes with 200 and success false before anything is written. On OpenShift, enabling
+        tracking requires that ConfigMap to exist and disableTracking to be false in OdhDashboardConfig.
+        If the notebook-controller rollout fails after the settings were stored, the response is 200 with success
         false (or 403/401 under the caller policy when the rollout is denied) and a retry does not restart the controller (the stored settings already match);
         restart it once it can be patched. A notebook-controller Deployment that does not exist is
         nothing to restart, not a failure. Under the caller credential policy (xKS) every planned write is reviewed

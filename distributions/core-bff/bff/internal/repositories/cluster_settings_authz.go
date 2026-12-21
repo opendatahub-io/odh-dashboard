@@ -161,7 +161,7 @@ func (r *ClusterSettingsRepository) buildPlan(
 		plan.writes = append(plan.writes, clusterSettingsWrite{resource: "configmaps", verb: "update", name: cullerConfigName})
 	}
 
-	// Use the same platform-specific tracking gate as GET.
+	// Read tracking under the same platform-specific gate as GET.
 	plan.trackingManaged = r.managesTracking(currentConfig)
 	if !plan.trackingManaged && settings.UserTrackingEnabled {
 		// GET shows tracking off here, and an opt-in cannot be stored: refuse it
@@ -181,6 +181,9 @@ func (r *ClusterSettingsRepository) buildPlan(
 			return nil, err
 		}
 		plan.segmentKey = segmentKey
+		if plan.trackingManaged && r.platform.IsXKS() && trackingEnabledOf(segmentKey) != settings.UserTrackingEnabled {
+			return nil, fmt.Errorf("user tracking on xKS is installer-managed through the %s ConfigMap", segmentKeyConfigName)
+		}
 		if plan.trackingManaged && segmentKey == nil && settings.UserTrackingEnabled {
 			// Tracking can only be stored in a provisioned segment-key ConfigMap;
 			// reporting success would claim a setting that was not stored.

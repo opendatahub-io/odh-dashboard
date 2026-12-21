@@ -198,9 +198,9 @@ func TestUpdateClusterSettings_CallerCannotReadConfig_403BeforeAnyWrite(t *testi
 
 func TestGetClusterSettings_CallerDeniedSegmentKey_Is403(t *testing.T) {
 	f := newCallerSettingsFixture(t)
-	// The legacy dashboard flag does not gate the xKS opt-in lookup.
+	// Tracking is disabled by default; the segment key is read only when it is on.
 	_, err := f.dyn.Resource(models.DashboardConfigGVR).Namespace("dash-ns").Patch(context.Background(),
-		"odh-dashboard-config", types.MergePatchType, []byte(`{"spec":{"dashboardConfig":{"disableTracking":true}}}`), metav1.PatchOptions{})
+		"odh-dashboard-config", types.MergePatchType, []byte(`{"spec":{"dashboardConfig":{"disableTracking":false}}}`), metav1.PatchOptions{})
 	require.NoError(t, err)
 	f.typed.PrependReactor("get", "configmaps", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		if a.(k8stesting.GetAction).GetName() != "odh-segment-key-config" {
