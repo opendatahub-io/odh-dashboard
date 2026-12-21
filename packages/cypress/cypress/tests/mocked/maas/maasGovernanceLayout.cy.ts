@@ -8,6 +8,7 @@ import {
   subscriptionsPage,
   authPoliciesPage,
   overviewTabPage,
+  createSubscriptionPage,
 } from '../../../pages/modelsAsAService';
 import { interceptMaasGovernanceData } from '../../../utils/maasUtils';
 import { mockMaaSWhoAmI, mockMaaSUser } from '../../../__mocks__/maasFixtures';
@@ -126,9 +127,9 @@ describe('MaaS Governance Page Layout', () => {
 
     overviewTabPage.findCreateSubscriptionButton().click();
     cy.url().should('include', '/maas-governance/subscriptions/create');
-    maasGovernancePage.findContentSection().should('exist');
+    createSubscriptionPage.findTitle().should('contain.text', 'Create subscription');
 
-    maasGovernancePage.findCancelSubscriptionButton().click();
+    createSubscriptionPage.findCancelButton().click();
     cy.url().should('include', '/maas-governance/overview');
     cy.url().should('include', 'view=groups');
   });
