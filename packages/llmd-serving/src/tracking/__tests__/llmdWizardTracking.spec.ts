@@ -105,6 +105,7 @@ describe('getLlmdGatewayTrackingProperties', () => {
 
 describe('extractLlmdDeploymentTrackingProperties', () => {
   const fastConfig = {
+    apiVersion: 'serving.kserve.io/v1alpha2',
     kind: 'LLMInferenceServiceConfig',
     metadata: {
       annotations: {

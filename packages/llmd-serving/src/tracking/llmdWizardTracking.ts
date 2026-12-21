@@ -205,8 +205,13 @@ const extractRuntimeTelemetry = (
       : undefined;
   return isRecord(resource) &&
     resource.kind === 'LLMInferenceServiceConfig' &&
+    typeof resource.apiVersion === 'string' &&
     isRecord(resource.metadata)
-    ? getRuntimeTelemetry({ kind: resource.kind, metadata: resource.metadata })
+    ? getRuntimeTelemetry({
+        apiVersion: resource.apiVersion,
+        kind: resource.kind,
+        metadata: resource.metadata,
+      })
     : {};
 };
 

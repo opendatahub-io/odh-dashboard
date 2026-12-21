@@ -2,11 +2,16 @@ import type { K8sResourceCommon } from '@openshift/dynamic-plugin-sdk-utils';
 import { getRhaiisVersion, getRuntimeTelemetry } from '../runtimeTelemetry';
 
 const config = (annotations: Record<string, unknown>): K8sResourceCommon =>
-  ({ kind: 'LLMInferenceServiceConfig', metadata: { annotations } } as K8sResourceCommon);
+  ({
+    apiVersion: 'serving.kserve.io/v1alpha2',
+    kind: 'LLMInferenceServiceConfig',
+    metadata: { annotations },
+  } as K8sResourceCommon);
 
 describe('getRuntimeTelemetry', () => {
   it('should prefer the inner Template version and classify fast independently of support', () => {
     const template = {
+      apiVersion: 'template.openshift.io/v1',
       kind: 'Template',
       metadata: {
         annotations: {
@@ -28,6 +33,7 @@ describe('getRuntimeTelemetry', () => {
 
   it('should fall back to outer Template annotations when inner metadata is missing', () => {
     const template = {
+      apiVersion: 'template.openshift.io/v1',
       kind: 'Template',
       metadata: { annotations: { 'opendatahub.io/runtime-version': 'v0.8.4.3' } },
       objects: [{}],
@@ -58,9 +64,12 @@ describe('getRuntimeTelemetry', () => {
     },
   );
 
-  it.each([undefined, { kind: 'ServingRuntime', metadata: {} }, { kind: 'Template' }])(
-    'should omit classification for %p',
-    (resource) => expect(getRuntimeTelemetry(resource)).toEqual({}),
+  it.each([
+    undefined,
+    { apiVersion: 'serving.kserve.io/v1alpha1', kind: 'ServingRuntime', metadata: {} },
+    { apiVersion: 'template.openshift.io/v1', kind: 'Template' },
+  ])('should omit classification for %p', (resource) =>
+    expect(getRuntimeTelemetry(resource)).toEqual({}),
   );
 });
 
