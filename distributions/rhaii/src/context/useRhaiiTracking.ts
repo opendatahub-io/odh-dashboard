@@ -5,13 +5,11 @@ import {
   initSegment,
   redHatSegmentEndpoints,
   type SegmentConnectionOptions,
-  usePageTracking,
 } from '@odh-dashboard/analytics';
 import type {
   IdentifyEventProperties,
   PageContextPolicy,
   TrackEvent,
-  TrackPageEvent,
   TrackingPageContext,
 } from '@odh-dashboard/analytics/types';
 import { useLocation } from 'react-router-dom';
@@ -104,14 +102,6 @@ const identifySegmentSession = async (
     user.traits({});
     fireIdentifyEvent(properties, { ...params, pageContext: dashboardPage });
   }
-};
-
-export const RhaiiPageTracking: React.FC<{ trackPageEvent: TrackPageEvent }> = ({
-  trackPageEvent,
-}) => {
-  const { pathname } = useLocation();
-  usePageTracking(pathname, trackPageEvent);
-  return null;
 };
 
 export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: boolean } => {

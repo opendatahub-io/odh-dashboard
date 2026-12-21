@@ -61,30 +61,34 @@ func TestInitStartupClusterInfo_XKSMakesNoOpenShiftConfigurationRequests(t *test
 	assert.Equal(t, defaultClusterBranding, ci.GetClusterBranding())
 }
 
-// The counterpart: a non-xKS startup does reach the probe. Driven through the
-// envtest instance so it does not depend on a kubeconfig.
-func TestInitStartupClusterInfo_NonXKSUsesTheProbe(t *testing.T) {
-	k8sResult := k8sSetupResult{testEnv: testEnvInstance, clientset: testSAClientset}
+// Without an explicit xKS platform, startup probes using the service-account clients.
+func TestInitStartupClusterInfo_UsesProbeUnlessXKSIsExplicit(t *testing.T) {
+	k8sResult := k8sSetupResult{
+		saClientset: testSAClientset,
+		saDynClient: testSADynClient,
+		kubeconfig:  testEnvInstance.Config,
+	}
 
 	for _, tc := range []struct {
 		name         string
 		configured   config.PlatformType
 		probeResult  clusterInfo
 		wantPlatform config.PlatformType
+		wantID       string
 	}{
-		{"explicit OpenShift", config.PlatformOpenShift, clusterInfo{clusterID: "abc"}, config.PlatformOpenShift},
-		{"auto-detect finds OpenShift", "", clusterInfo{clusterID: "abc"}, config.PlatformOpenShift},
-		{"auto-detect finds vanilla Kubernetes", "", clusterInfo{}, config.PlatformXKS},
+		{"explicit OpenShift", config.PlatformOpenShift, clusterInfo{clusterID: "abc"}, config.PlatformOpenShift, "abc"},
+		{"auto-detect finds OpenShift", "", clusterInfo{clusterID: "abc"}, config.PlatformOpenShift, "abc"},
+		{"auto-detect finds vanilla Kubernetes", "", clusterInfo{}, config.PlatformXKS, "installer-id"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var probes int
-			cfg := config.EnvConfig{PlatformType: tc.configured, MockK8Client: true, ClusterID: "installer-id"}
+			cfg := config.EnvConfig{PlatformType: tc.configured, ClusterID: " installer-id "}
 
 			ci, platform, confirmed := initStartupClusterInfoWith(cfg, k8sResult, discardLogger(),
 				countingProbe(tc.probeResult, nil, &probes))
 
 			assert.Equal(t, 1, probes, "a non-xKS startup resolves the platform from the probe")
-			assert.Equal(t, tc.probeResult.clusterID, ci.GetClusterID())
+			assert.Equal(t, tc.wantID, ci.GetClusterID())
 			assert.Equal(t, tc.wantPlatform, platform)
 			assert.True(t, confirmed, "a probe that succeeded confirms the platform")
 		})

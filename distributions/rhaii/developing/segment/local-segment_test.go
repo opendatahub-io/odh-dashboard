@@ -37,3 +37,37 @@ func TestLocalSegment(t *testing.T) {
 		t.Fatal("the viewer feed is missing the Track event")
 	}
 }
+
+func TestLocalSegmentRejectsInvalidRequests(t *testing.T) {
+	const (
+		trackPath = "/v1/t"
+		track     = `{"type":"track","writeKey":"` + writeKey + `"}`
+		page      = `{"type":"page","writeKey":"` + writeKey + `"}`
+		badOrigin = "https://example.invalid"
+	)
+	handler := localSegment()
+	for _, tc := range []struct {
+		name, method, path, host, origin, body string
+		status                                 int
+	}{
+		{"unexpected host", http.MethodGet, "/events", "example.invalid:4011", "", "", http.StatusForbidden},
+		{"unexpected feed origin", http.MethodGet, "/events", address, badOrigin, "", http.StatusForbidden},
+		{"unexpected event origin", http.MethodPost, trackPath, address, badOrigin, track, http.StatusForbidden},
+		{"wrong write key", http.MethodPost, trackPath, address, "", `{"type":"track","writeKey":"wrong"}`, http.StatusForbidden},
+		{"wrong event type", http.MethodPost, trackPath, address, "", page, http.StatusBadRequest},
+		{"oversized event", http.MethodPost, trackPath, address, "", strings.Repeat(" ", maxEventSize+1), http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(tc.method, "http://"+tc.host+tc.path, strings.NewReader(tc.body))
+			r.Header.Set("Origin", tc.origin)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != tc.status {
+				t.Fatalf("status %d, want %d", w.Code, tc.status)
+			}
+			if origin := w.Header().Get("Access-Control-Allow-Origin"); origin != "" {
+				t.Errorf("unexpected Access-Control-Allow-Origin %q", origin)
+			}
+		})
+	}
+}

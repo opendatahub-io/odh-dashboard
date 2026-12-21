@@ -6,7 +6,11 @@ module.exports = {
     ...config.overrides,
     {
       // The host initializes Segment and delivers events. Its tests mock the SDK.
-      files: ['src/context/useRhaiiTracking.ts', 'src/context/__tests__/useRhaiiTracking.spec.tsx'],
+      files: [
+        'src/context/RhaiiAppProvider.tsx',
+        'src/context/useRhaiiTracking.ts',
+        'src/context/__tests__/useRhaiiTracking.spec.tsx',
+      ],
       rules: { '@odh-dashboard/no-direct-analytics': 'off' },
     },
   ],
