@@ -75,6 +75,42 @@ fi
   });
 });
 
+test.each([
+  ['our realm', 'https://keycloak.example.test/realms/openshift-ai-maas-portal', false],
+  ['a temporary issuer', 'https://maas-e2e-kc-test.example.test/realms/tenant-a', true],
+])('refuses a tenant that uses %s', (_, issuerUrl, printsIssuer) => {
+  const scriptSource = fs.readFileSync(script, 'utf8');
+  const functionStart = scriptSource.indexOf('save_state() {');
+  const functionEnd = scriptSource.indexOf('\nprepare_keycloak_namespace() {', functionStart);
+  expect(functionStart).toBeGreaterThanOrEqual(0);
+  expect(functionEnd).toBeGreaterThan(functionStart);
+
+  const result = spawnSync(
+    'bash',
+    [
+      '-c',
+      `set -euo pipefail
+TENANT_NAME=models-as-a-service
+TENANT_NAMESPACE=ai-tenants
+fail() { printf '%s\\n' "$*" >&2; exit 1; }
+oc() { printf '%s\\n' "$TENANT_JSON"; }
+${scriptSource.slice(functionStart, functionEnd)}
+save_state`,
+    ],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        TENANT_JSON: JSON.stringify({ spec: { oidc: { issuerUrl } } }),
+      },
+    },
+  );
+
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('AITenant ai-tenants/models-as-a-service');
+  expect(result.stderr.includes(issuerUrl)).toBe(printsIssuer);
+});
+
 test('waits for the Portal proxy once and polls the discovered route by namespace', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'maas-portal-wait-'));
   const scriptSource = fs.readFileSync(script, 'utf8');

@@ -20,6 +20,8 @@ TEST_USER_5:
   AUTH_TYPE: cluster-admin-auth
   USERNAME: cluster-admin-username
   PASSWORD: cluster-admin-passwd
+# API server of the test cluster. The MaaS Portal OIDC E2E needs it to log in as OCP_ADMIN_USER.
+# OCP_API_URL: https://api.cluster.example.com:6443
 OCP_ADMIN_USER:
   AUTH_TYPE: adm-auth
   USERNAME: adminuser
@@ -60,7 +62,7 @@ ENABLE_MAAS_PORTAL_E2E: false
 # Optional pre-created namespace watched by the Keycloak Operator. When set,
 # the test cleans up its generated resources and leaves this namespace intact.
 # MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: keycloak-operator
-# Our realm on a Keycloak outside the test clusters (scripts/realms/README.md). Nothing reads these yet.
+# Our realm on a Keycloak outside the test clusters (scripts/realms/README.md). The MaaS Portal OIDC E2E signs in with these when ENABLE_MAAS_PORTAL_E2E is false.
 # Keep each secret on one line with no comment after it: the PR CI log mask reads it that way.
 # MAAS_PORTAL_KEYCLOAK:
 #   ISSUER_URL: https://keycloak.example.com/realms/openshift-ai-maas-portal

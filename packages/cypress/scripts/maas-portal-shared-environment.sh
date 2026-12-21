@@ -88,6 +88,10 @@ save_state() {
   if [[ "$original_issuer" == https://maas-e2e-kc-* ]]; then
     fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} already uses a temporary MaaS Portal E2E issuer (${original_issuer}); another run may be active or need recovery"
   fi
+  # Keep this path aligned with realmPath in cypress/utils/maasPortalExistingKeycloak.ts.
+  if [[ "$original_issuer" == */realms/openshift-ai-maas-portal ]]; then
+    fail "AITenant ${TENANT_NAMESPACE}/${TENANT_NAME} uses the realm openshift-ai-maas-portal, and setup mode would replace it. Leave ENABLE_MAAS_PORTAL_E2E unset to test against that realm"
+  fi
   workload_namespace="$(jq -r '.status.tenantNamespace // empty' <<<"$tenant_json")"
   [[ -n "$workload_namespace" ]] || fail 'The default MaaS AITenant has no tenant namespace'
   if [[ "$NAMESPACE_CREATED" == true ]]; then

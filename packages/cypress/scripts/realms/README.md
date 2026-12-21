@@ -12,9 +12,10 @@ test Portal. Keep the token mappers aligned with the upstream realm.
 ## The `openshift-ai-maas-portal` realm
 
 [openshift-ai-maas-portal-realm.json](openshift-ai-maas-portal-realm.json) is
-the definition of our own realm on a Keycloak outside the test clusters. Nothing
-reads this realm in CI yet: RHAI-154683 (pipeline stage) and RHAI-151583 (spec)
-will. The Portal E2E above does not use it.
+the definition of our own realm on a Keycloak outside the test clusters. The
+Portal E2E signs in through it on a cluster whose default AITenant uses it, and
+reads the organization ID from this file. See
+[Use the realm the tenant already has](../README.md#use-the-realm-the-tenant-already-has).
 
 It was made from the
 [MaaS `tenant-a` test realm](https://github.com/opendatahub-io/models-as-a-service/blob/129dd820801f130fa8ee22656f2e2c634d232b6a/docs/samples/install/keycloak/test-realms/tenant-a-realm.json).
@@ -77,6 +78,9 @@ This only makes the cluster known to Keycloak. Pointing its AITenant at the real
 (client Secret and `spec.oidc`) is the job of the RHAI-154683 stage. To do it by
 hand, follow the
 [MaaS external OIDC doc](https://github.com/opendatahub-io/models-as-a-service/blob/129dd820801f130fa8ee22656f2e2c634d232b6a/docs/content/advanced-administration/external-oidc.md).
+Name the client Secret `maas-portal-e2e-oidc` and create it in the tenant
+namespace. The Portal E2E takes that Secret as the sign that the cluster is set up
+for this realm: with it, a wrong setup fails the test instead of skipping it.
 
 1. Read the Portal host from the tenant. Do not use the Dashboard's
    `status.maasPortalUrl`, which is the other entrance.

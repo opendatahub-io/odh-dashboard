@@ -15,7 +15,11 @@ import cypressHighResolution from 'cypress-high-resolution';
 import { beforeRunHook, afterRunHook } from 'cypress-mochawesome-reporter/lib';
 import { mergeFiles } from 'junit-report-merger';
 import { getModuleFederationConfigs } from '@odh-dashboard/app-config';
-import { cleanupPortalResources, PortalResourceCleanup } from './scripts/maas-portal-cleanup';
+import {
+  cleanupPortalResources,
+  ExistingKeycloak,
+  PortalResourceCleanup,
+} from './scripts/maas-portal-cleanup';
 import { interceptSnapshotFile } from './cypress/utils/snapshotUtils';
 import { setup as setupWebsockets } from './cypress/support/websockets';
 import { env, cypressEnv, BASE_URL } from './cypress/utils/testConfig';
@@ -24,7 +28,7 @@ import { validateHttpsUrls } from './cypress/utils/urlValidator';
 import { logToConsole, LogLevel } from './cypress/utils/logger';
 import { getCypressTestPatterns } from './cypress/utils/discoverTestPatterns';
 import { setupDataRegistryTasks } from './cypress/utils/api/dataRegistryNodeTask';
-import { setupMaaSPortalE2E } from './scripts/maas-portal-e2e';
+import { prepareExistingMaaSPortal, setupMaaSPortalE2E } from './scripts/maas-portal-e2e';
 import type { MaaSPortalSetupResult } from './cypress/types';
 
 const getCyEnvVariables = (envVars: Record<string, string | undefined>) => {
@@ -178,6 +182,8 @@ export default defineConfig({
       const secureTempFiles = new Set<string>();
       let portalCleanup: (() => void) | undefined;
       let portalSetupResult: MaaSPortalSetupResult | undefined;
+      // Holds the client secret, so it stays in Node and is not part of the setup result.
+      let existingKeycloak: ExistingKeycloak | undefined;
       const originalKubeconfig = process.env.KUBECONFIG;
       const cleanupPortal = (): void => {
         if (!portalCleanup) {
@@ -185,6 +191,7 @@ export default defineConfig({
         }
         const cleanup = portalCleanup;
         portalSetupResult = undefined;
+        existingKeycloak = undefined;
         try {
           cleanup();
           portalCleanup = undefined;
@@ -305,13 +312,30 @@ export default defineConfig({
           portalSetupResult = buildMaaSPortalSetupResult(prepared);
           return portalSetupResult;
         },
+        async maasPortalExisting() {
+          if (portalSetupResult) {
+            return portalSetupResult;
+          }
+          if (portalCleanup) {
+            throw new Error('MaaS Portal cleanup must succeed before starting another setup.');
+          }
+          const prepared = await prepareExistingMaaSPortal();
+          if ('skipReason' in prepared) {
+            return prepared;
+          }
+          portalCleanup = prepared.cleanup;
+          process.env.KUBECONFIG = prepared.environment.KUBECONFIG;
+          existingKeycloak = prepared.existingKeycloak;
+          portalSetupResult = buildMaaSPortalSetupResult(prepared);
+          return portalSetupResult;
+        },
         maasPortalCleanup() {
           cleanupPortal();
           portalSetupResult = undefined;
           return null;
         },
         maasPortalResourceCleanup(input: PortalResourceCleanup) {
-          return cleanupPortalResources(input);
+          return cleanupPortalResources(input, undefined, existingKeycloak);
         },
         createOCISecretFile(content: Record<string, unknown>) {
           const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'oci-data-connection-secret-'));

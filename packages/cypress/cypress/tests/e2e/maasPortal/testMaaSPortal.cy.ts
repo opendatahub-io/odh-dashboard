@@ -47,69 +47,73 @@ const configuredClusterAuth = Cypress.env('CLUSTER_AUTH') as string | undefined;
 describe('MaaS Portal role access and API-key lifecycle', () => {
   let portalDetails: MaaSPortalSetupResult | undefined;
   let keyCreationAttempted = false;
+  let skipTest = false;
 
-  before(function enableMaaSPortalE2E() {
-    if (!getBooleanEnv('ENABLE_MAAS_PORTAL_E2E', false)) {
-      Cypress.log({
-        name: 'skip',
-        message:
-          'Set ENABLE_MAAS_PORTAL_E2E=true to run the cluster-mutating MaaS Portal OIDC E2E.',
-      });
-      this.skip();
-    }
+  before(() => {
+    // Setup mode creates a temporary Keycloak and changes the tenant. Without it, the spec uses
+    // the realm the tenant already has and changes nothing on the tenant.
+    const portalTask = getBooleanEnv('ENABLE_MAAS_PORTAL_E2E', false)
+      ? 'maasPortalSetup'
+      : 'maasPortalExisting';
     Cypress.env('CLUSTER_AUTH', 'oidc');
     cy.step('Prepare MaaS Portal OIDC and cluster access');
-    cy.task<MaaSPortalSetupResult>('maasPortalSetup', null, { timeout: 1200000, log: false }).then(
-      (details) => {
-        portalDetails = details;
-        setMaaSPortalE2EKubeconfig(details.kubeconfig);
-        projectName = details.tenantNamespace;
-        const accessReplacements = {
-          MAAS_NAMESPACE: projectName,
-          ORGANIZATION_ID: details.organizationId,
-          USER_GROUPS: JSON.stringify(details.userGroups.map((name) => ({ name }))),
-        };
+    cy.task<MaaSPortalSetupResult | { skipReason: string }>(portalTask, null, {
+      timeout: 1200000,
+      log: false,
+    }).then((details) => {
+      if ('skipReason' in details) {
+        cy.log(`Skipping the test: ${details.skipReason}`);
+        skipTest = true;
+        return;
+      }
+      portalDetails = details;
+      setMaaSPortalE2EKubeconfig(details.kubeconfig);
+      projectName = details.tenantNamespace;
+      const accessReplacements = {
+        MAAS_NAMESPACE: projectName,
+        ORGANIZATION_ID: details.organizationId,
+        USER_GROUPS: JSON.stringify(details.userGroups.map((name) => ({ name }))),
+      };
 
-        cy.step('Create an isolated ExternalModel simulator stack for the portal test');
-        createPortalInferenceSimulator(projectName, modelName);
-        createExternalProviderSecret(projectName, modelName);
-        createPortalProviderCASecret(details.apiGatewayNamespace, `${modelName}-ca`);
-        createExternalProvider(projectName, modelName, providerFixture, {
-          PROVIDER_ENDPOINT: `${modelName}-backend.${projectName}.svc.cluster.local`,
-          PROVIDER_CA_SECRET_NAME: `${modelName}-ca`,
-        });
-        createExternalModel(projectName, modelName, externalModelFixture, {
-          TARGET_MODEL: modelName,
-          API_GATEWAY_NAME: details.apiGatewayName,
-          API_GATEWAY_NAMESPACE: details.apiGatewayNamespace,
-        });
-        createMaaSModelRefForExternalModel(projectName, modelName);
-        checkMaaSModelRefExists(projectName, modelName, {
-          modelRef: { kind: 'ExternalModel', name: modelName },
-        });
-        createMaaSSubscription(
-          subscriptionName,
-          'Cypress MaaS Portal test subscription',
-          projectName,
-          modelName,
-          subscriptionFixture,
-          accessReplacements,
-        );
-        createMaaSAuthPolicy(
-          policyName,
-          projectName,
-          modelName,
-          authPolicyFixture,
-          accessReplacements,
-        );
-        waitForMaaSModelReady(projectName, modelName);
-        checkMaaSSubscriptionState(subscriptionName, projectName, {
-          phase: 'Active',
-          models: [modelName],
-        });
-        checkMaaSAuthPolicyState(policyName, projectName, { phase: 'Active' });
-      },
-    );
+      cy.step('Create an isolated ExternalModel simulator stack for the portal test');
+      createPortalInferenceSimulator(projectName, modelName);
+      createExternalProviderSecret(projectName, modelName);
+      createPortalProviderCASecret(details.apiGatewayNamespace, `${modelName}-ca`);
+      createExternalProvider(projectName, modelName, providerFixture, {
+        PROVIDER_ENDPOINT: `${modelName}-backend.${projectName}.svc.cluster.local`,
+        PROVIDER_CA_SECRET_NAME: `${modelName}-ca`,
+      });
+      createExternalModel(projectName, modelName, externalModelFixture, {
+        TARGET_MODEL: modelName,
+        API_GATEWAY_NAME: details.apiGatewayName,
+        API_GATEWAY_NAMESPACE: details.apiGatewayNamespace,
+      });
+      createMaaSModelRefForExternalModel(projectName, modelName);
+      checkMaaSModelRefExists(projectName, modelName, {
+        modelRef: { kind: 'ExternalModel', name: modelName },
+      });
+      createMaaSSubscription(
+        subscriptionName,
+        'Cypress MaaS Portal test subscription',
+        projectName,
+        modelName,
+        subscriptionFixture,
+        accessReplacements,
+      );
+      createMaaSAuthPolicy(
+        policyName,
+        projectName,
+        modelName,
+        authPolicyFixture,
+        accessReplacements,
+      );
+      waitForMaaSModelReady(projectName, modelName);
+      checkMaaSSubscriptionState(subscriptionName, projectName, {
+        phase: 'Active',
+        models: [modelName],
+      });
+      checkMaaSAuthPolicyState(policyName, projectName, { phase: 'Active' });
+    });
   });
 
   after(() => {
@@ -119,7 +123,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       return;
     }
     const { portalUrl, portalUser } = portalDetails;
-    cy.step('Clean up test resources and restore MaaS Portal OIDC');
+    cy.step('Clean up test resources and the MaaS Portal setup');
     cy.task<string[]>(
       'maasPortalResourceCleanup',
       {
@@ -159,7 +163,10 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
         '@NonConcurrent',
       ],
     },
-    () => {
+    function validateMaaSPortal() {
+      if (skipTest) {
+        this.skip();
+      }
       if (!portalDetails) {
         throw new Error('MaaS Portal setup did not complete');
       }

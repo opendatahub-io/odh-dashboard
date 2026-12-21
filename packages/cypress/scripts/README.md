@@ -6,6 +6,41 @@ From `packages/cypress`, run the Portal spec with `pnpm run open:e2e` or:
 pnpm exec cypress run -b chrome --spec cypress/tests/e2e/maasPortal/testMaaSPortal.cy.ts
 ```
 
+The spec has two modes. With `ENABLE_MAAS_PORTAL_E2E: true` it creates its own
+Keycloak and changes the tenant for the run (setup mode). Otherwise it uses the
+realm the tenant already has.
+
+## Use the realm the tenant already has
+
+This mode does not change the `AITenant`. It needs `OCP_API_URL` and admin
+credentials as in setup mode, and the `MAAS_PORTAL_KEYCLOAK` test variables.
+[realms/README.md](realms/README.md) describes the realm and how a cluster is set
+up for it.
+
+- The spec is skipped with a logged reason when Secret `maas-portal-e2e-oidc` is
+  not in the tenant namespace and the tenant does not use our realm.
+- It fails when only one of the two is there, or when the variables, the issuer,
+  the tenant's conditions, its sign-in mode or its Portal URL are missing or wrong.
+- It also fails without cluster access (API URL and admin credentials): it cannot
+  tell whether the cluster is set up. Before this mode existed, it was skipped.
+- Before the browser signs in, the runner checks the issuer and signs in once as
+  the regular user, so a wrong client or password fails at the start.
+- Calls to the issuer from Node check its certificate against the default roots.
+  API-key cleanup also trusts the cluster's
+  `openshift-config-managed/default-ingress-cert`. Browser traffic goes through
+  Cypress, which does not check certificates.
+
+The run creates the same model, subscription, policy and API key as setup mode,
+and deletes them at the end. If it is killed, delete what is left by name. The
+names start with `portal-e2e-` and end with the suffix of the run. In the tenant
+namespace: a MaaSSubscription, MaaSAuthPolicy, MaaSModelRef, ExternalModel,
+ExternalProvider, two Secrets, a Service, a Deployment and a ConfigMap. In
+`openshift-ingress`: Secret `portal-e2e-model-<suffix>-ca`. An API key can also
+stay active, and a `maas-portal-e2e-*` directory with a kubeconfig can stay in the
+runner's temporary directory.
+
+## Setup mode
+
 Set `OCP_API_URL` and `OCP_ADMIN_USER` in `CY_TEST_CONFIG`, or provide
 `OC_SERVER` and `OCP_ADMIN_TOKEN` in the environment. The runner signs in with
 a temporary kubeconfig, and the test's MaaS resource commands use that same
@@ -37,8 +72,8 @@ supported by this runner. Set `MAAS_PORTAL_E2E_GATEWAY_ROUTE_NAME` when the
 cluster uses another Route name. The chosen Route host must serve the Portal
 over HTTPS and be reachable from the test runner and Keycloak.
 
-This spec replaces the default tenant's OIDC issuer for the duration of the
-run. It must run only when `ENABLE_MAAS_PORTAL_E2E: true` is explicitly set in
+Setup mode replaces the default tenant's OIDC issuer for the duration of the
+run. It runs only when `ENABLE_MAAS_PORTAL_E2E: true` is explicitly set in
 `CY_TEST_CONFIG`, and only against a dedicated E2E cluster. Keep it out of
 shared-cluster smoke runs even after removing its `@Maintain` quarantine tag.
 The default MaaS Gateway's generated AuthPolicy also uses the tenant issuer, so
@@ -51,7 +86,8 @@ also provide `BASE_URL` for the Dashboard test harness. If using
 `CY_TEST_CONFIG`, use the normal test-variables structure, including its `S3`
 section.
 
-The spec provisions a temporary Keycloak realm and switches the default
+Setup mode refuses a tenant that uses the realm `openshift-ai-maas-portal`.
+Otherwise it provisions a temporary Keycloak realm and switches the default
 `AITenant/models-as-a-service` to it. It uses the existing MaaS Gateway and
 Portal route, leaving the `rh-ai` Portal route on its OpenShift OAuth proxy.
 The generated Portal users are `grid_admin` and `grid_non_admin` from the
