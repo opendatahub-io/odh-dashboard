@@ -96,6 +96,7 @@ describe('EmbeddableConnectionWizard', () => {
       './extensions',
       './extension-points',
       './EmbeddableConnectionWizard',
+      './EmbeddableConnectionSelector',
     ]);
     expect(exposes['./EmbeddableConnectionWizard']).toBe(
       './src/app/components/EmbeddableConnectionWizard/EmbeddableConnectionWizardRemote',

@@ -5,7 +5,8 @@
   "version": "0.0.0",
   "exports": {
     "./types": "./frontend/src/types/index.ts",
-    "./EmbeddableConnectionWizard": "./frontend/src/app/components/EmbeddableConnectionWizard/EmbeddableConnectionWizard.tsx"
+    "./EmbeddableConnectionWizard": "./frontend/src/app/components/EmbeddableConnectionWizard/EmbeddableConnectionWizard.tsx",
+    "./EmbeddableConnectionSelector": "./frontend/src/app/components/EmbeddableConnectionSelector/EmbeddableConnectionSelector.tsx"
   },
   "module-federation": {
     "name": "dataConnectHub",
