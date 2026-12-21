@@ -31,20 +31,24 @@ var (
 	errNotUTF8         = errors.New("must be valid UTF-8 text")
 )
 
-// isHiddenFormatting detects invisible and bidi-altering runes that names and About text reject:
-// bidi embeddings, overrides and isolates (U+202A-U+202E, U+2066-U+2069), U+200B, U+2060,
-// U+FEFF, and line or paragraph separators U+2028 and U+2029. ZWNJ, ZWJ, soft hyphen, and
-// direction marks LRM, RLM and ALM remain permitted because authentic names may include them.
+// isHiddenFormatting reports the runes that names and About text refuse: every format character
+// (Unicode category Cf, as in Go's unicode tables) and the line and paragraph separators U+2028
+// and U+2029. Cf holds the bidi embeddings, overrides and isolates, U+200B, U+2060, the invisible
+// operators, the tag characters and U+FEFF; it also holds the tag-sequence flags (England,
+// Scotland, Wales) and the visible Arabic, Syriac and Kaithi number and abbreviation signs, which
+// are refused too. Six format characters stay allowed because names in some scripts need them:
+// soft hyphen U+00AD, Arabic letter mark U+061C, ZWNJ U+200C, ZWJ U+200D (also in emoji
+// sequences), and the direction marks LRM U+200E and RLM U+200F. The rule is about Cf, not every
+// invisible character: U+034F, U+3164 and the variation selectors are not Cf and stay allowed
+// (emoji need U+FE0F).
 func isHiddenFormatting(r rune) bool {
-	switch {
-	case r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
-		return true
-	}
 	switch r {
-	case 0x200B, 0x2060, 0xFEFF, 0x2028, 0x2029:
+	case 0x2028, 0x2029:
 		return true
+	case 0x00AD, 0x061C, 0x200C, 0x200D, 0x200E, 0x200F:
+		return false
 	}
-	return false
+	return unicode.Is(unicode.Cf, r)
 }
 
 // checkName trims outer whitespace on a product or portal name, then validates. Refused characters

@@ -7,14 +7,14 @@ import RhaiiAreaProvider from '../RhaiiAreaProvider';
 
 describe('RhaiiAreaProvider', () => {
   it.each([
-    { modelServing: true, kserve: true, llmd: true },
-    { modelServing: false, kserve: true, llmd: true },
-    { modelServing: true, kserve: false, llmd: false },
+    { modelServing: true, llmd: true },
+    { modelServing: false, llmd: true },
+    { modelServing: true, llmd: false },
   ])('should expose the configured serving flags (%j)', (flags) => {
     const store = new PluginStore({});
     store.setFeatureFlags({
       [SupportedArea.MODEL_SERVING]: flags.modelServing,
-      [SupportedArea.K_SERVE]: flags.kserve,
+      [SupportedArea.K_SERVE]: true,
       [SupportedArea.LLMD_SERVING]: flags.llmd,
     });
     const wrapper: FC<PropsWithChildren> = ({ children }) => (
@@ -32,6 +32,6 @@ describe('RhaiiAreaProvider', () => {
       { wrapper },
     );
 
-    expect(result.current).toEqual(flags);
+    expect(result.current).toEqual({ ...flags, kserve: false });
   });
 });

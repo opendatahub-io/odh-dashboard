@@ -63,7 +63,7 @@ func TestRenderMaaSPortalManifestBundle(t *testing.T) {
 	rendered, err := engine.Render(dir, kustomize.WithNamespace("portal-test"))
 	require.NoError(t, err)
 	rendered = setMaaSPortalOperatorSubscriptionNamespaces(rendered, "custom-operators")
-	require.Len(t, rendered, 19, "bundle must include scoped subscription RBAC in default and configured operator namespaces")
+	require.Len(t, rendered, 21, "bundle must include scoped subscription RBAC in default and configured operator namespaces, and the brand read grant")
 
 	resources := make(map[string]*unstructured.Unstructured, len(rendered))
 	for i := range rendered {
@@ -231,6 +231,28 @@ func TestRenderMaaSPortalManifestBundle(t *testing.T) {
 	assertOperatorSubscriptionRole(t, resources, "openshift-operators", "opendatahub-operator")
 	assertOperatorSubscriptionRole(t, resources, "custom-operators", "rhods-operator")
 	assertOperatorSubscriptionRole(t, resources, "custom-operators", "opendatahub-operator")
+
+	brandRole := resources["Role/maas-portal-dashboard-brand/portal-test"]
+	require.NotNil(t, brandRole, "the brand Role must be in the applications namespace")
+	brandRules, found, err := unstructured.NestedSlice(brandRole.Object, "rules")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, []interface{}{map[string]interface{}{
+		"apiGroups":     []interface{}{""},
+		"resources":     []interface{}{"configmaps"},
+		"resourceNames": []interface{}{"dashboard-brand-default"},
+		"verbs":         []interface{}{"get"},
+	}}, brandRules, "the portal may only get the brand ConfigMap by name")
+	brandBinding := resources["RoleBinding/maas-portal-dashboard-brand/portal-test"]
+	require.NotNil(t, brandBinding)
+	brandRoleRef, found, err := unstructured.NestedStringMap(brandBinding.Object, "roleRef")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, map[string]string{"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "maas-portal-dashboard-brand"}, brandRoleRef)
+	brandSubjects, found, err := unstructured.NestedSlice(brandBinding.Object, "subjects")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, []interface{}{map[string]interface{}{"kind": "ServiceAccount", "name": maasPortalName, "namespace": "portal-test"}}, brandSubjects)
 
 	networkPolicy := resources["NetworkPolicy/"+maasPortalName]
 	require.NotNil(t, networkPolicy)

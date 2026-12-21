@@ -1,5 +1,73 @@
+import { IdentifierResourceType } from '@odh-dashboard/k8s-core';
 import { mockHardwareProfile } from '@odh-dashboard/hardware-profiles/__mocks__/mockHardwareProfile';
-import { isHardwareProfileConfigValid } from '#~/concepts/hardwareProfiles/validationUtils';
+import {
+  createNumericSchema,
+  hardwareProfileValidationSchema,
+  isHardwareProfileConfigValid,
+} from '#~/concepts/hardwareProfiles/validationUtils';
+
+describe('createNumericSchema', () => {
+  it.each([
+    { resourceType: IdentifierResourceType.ACCELERATOR, min: '1 device', max: '4 devices' },
+    { resourceType: undefined, min: '1', max: '4' },
+  ])(
+    'should format validation bounds for resource type $resourceType',
+    ({ resourceType, min, max }) => {
+      const schema = createNumericSchema(1, 4, resourceType);
+
+      expect(schema.safeParse(0).error?.issues[0].message).toBe(`Must be at least ${min}`);
+      expect(schema.safeParse(5).error?.issues[0].message).toBe(`Must not exceed ${max}`);
+      expect(schema.safeParse(1).success).toBe(true);
+      expect(schema.safeParse('4').success).toBe(true);
+    },
+  );
+
+  it('should reject non-numeric accelerator values without adding a unit', () => {
+    const schema = createNumericSchema(1, 4, IdentifierResourceType.ACCELERATOR);
+
+    expect(() => schema.parse('invalid')).toThrow('Value must be a number');
+  });
+});
+
+describe('hardwareProfileValidationSchema', () => {
+  it.each([
+    { resourceType: IdentifierResourceType.ACCELERATOR, min: '1 device', max: '4 devices' },
+    { resourceType: undefined, min: '1', max: '4' },
+  ])(
+    'should use the identifier resource type $resourceType in validation messages',
+    ({ resourceType, min, max }) => {
+      const identifier = 'example.com/resource';
+      const result = hardwareProfileValidationSchema.safeParse({
+        selectedProfile: mockHardwareProfile({
+          identifiers: [
+            {
+              identifier,
+              displayName: 'Resource',
+              minCount: 1,
+              maxCount: 4,
+              defaultCount: 1,
+              resourceType,
+            },
+          ],
+        }),
+        useExistingSettings: false,
+        resources: { requests: { [identifier]: 0 }, limits: { [identifier]: 5 } },
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues).toEqual([
+        expect.objectContaining({
+          path: ['resources', 'requests', identifier],
+          message: `Must be at least ${min}`,
+        }),
+        expect.objectContaining({
+          path: ['resources', 'limits', identifier],
+          message: `Must not exceed ${max}`,
+        }),
+      ]);
+    },
+  );
+});
 
 describe('isHardwareProfileConfigValid', () => {
   it('should validate resources against the limits of a DRA hardware profile', () => {

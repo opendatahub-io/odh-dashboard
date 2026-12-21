@@ -97,6 +97,7 @@
     "@emotion/styled": "^11.14.0",
     "@monaco-editor/react": "^4.7.0",
     "@odh-dashboard/analytics": "workspace:*",
+    "@openshift/dynamic-plugin-sdk-utils": "^5.0.1",
     "@patternfly/patternfly": "~6.7.0",
     "@patternfly/react-code-editor": "~6.7.0",
     "@patternfly/react-core": "~6.7.0",

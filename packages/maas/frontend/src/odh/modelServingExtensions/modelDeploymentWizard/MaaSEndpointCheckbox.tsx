@@ -1,11 +1,15 @@
 import React from 'react';
 import {
+  Button,
   Card,
   CardBody,
   CardHeader,
   CardTitle,
+  FormHelperText,
   Grid,
   GridItem,
+  HelperText,
+  HelperTextItem,
   Stack,
   StackItem,
 } from '@patternfly/react-core';
@@ -13,6 +17,7 @@ import { useLocation } from 'react-router-dom';
 import { z } from 'zod';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import type {
+  InitialWizardFormData,
   WizardField,
   WizardFormData,
   WizardStateOverrides,
@@ -20,6 +25,7 @@ import type {
 import { isLLMInferenceServiceActive } from '@odh-dashboard/llmd-serving/formUtils';
 import { ModelDeploymentMode } from '~/app/types/event-tracking';
 import { MAAS_DEFAULT_GATEWAY } from './maasDeploymentTransformer';
+import { useMaaSAudiencePermission } from './useMaaSAudiencePermission';
 import {
   endMaaSPublishTrackingSession,
   isDeploymentWizardPath,
@@ -47,34 +53,42 @@ const isMaaSFieldValue = (value: unknown): value is MaaSFieldValue =>
 
 type MaaSTrackingDependencies = {
   addedAsMaas: boolean;
+  isEditing?: boolean;
+  accessEditorDeployment?: InitialWizardFormData['accessEditorDeployment'];
 };
 
 const resolveMaaSTrackingDependencies = (
   formData: WizardFormData['state'],
+  initialData?: InitialWizardFormData,
 ): MaaSTrackingDependencies => {
   const raw: unknown = formData['maas/save-as-maas-checkbox'];
-  return { addedAsMaas: isMaaSFieldValue(raw) ? raw.isChecked : false };
+  return {
+    addedAsMaas: isMaaSFieldValue(raw) ? raw.isChecked : false,
+    isEditing: initialData?.isEditing,
+    accessEditorDeployment: initialData?.accessEditorDeployment,
+  };
 };
 
 /**
  * Keeps a subscribed-users tracking session alive for the whole wizard while this field is
- * active (not only while the Advanced settings step is mounted). On wizard exit
- * without submit, fires cancel.
+ * active (not only while the Advanced settings step is mounted). Only the wizard
+ * records a cancel when it closes without a publish attempt.
  */
 const useMaaSPublishTrackingSession = (
   dependencies?: MaaSTrackingDependencies,
 ): { data: null; loaded: true } => {
   const location = useLocation();
   const trackEvent = useTrackEvent();
-  const isEditing = Boolean(
+  const isWizardEdit = Boolean(
     location.state?.existingDeployment || location.state?.initialData?.isEditing,
   );
+  const isEditing = dependencies?.isEditing || isWizardEdit;
   const mode = isEditing ? ModelDeploymentMode.EDIT : ModelDeploymentMode.CREATE;
   const addedAsMaas = dependencies?.addedAsMaas ?? false;
+  const isAccessEditor = !!dependencies?.accessEditorDeployment;
 
-  // Repeated start (on mode or callback change) updates the session without
-  // resetting completion state. Separate from the unmount-only cleanup below,
-  // whose empty deps are intentional.
+  // Repeated starts update the session without resetting completion state.
+  // Changing the tracking callback must not end the session.
   React.useEffect(() => {
     startMaaSPublishTrackingSession(mode, trackEvent);
   }, [mode, trackEvent]);
@@ -85,9 +99,14 @@ const useMaaSPublishTrackingSession = (
 
   React.useEffect(
     () => () => {
-      endMaaSPublishTrackingSession(!isDeploymentWizardPath(window.location.pathname));
+      endMaaSPublishTrackingSession(
+        isAccessEditor || !isDeploymentWizardPath(window.location.pathname),
+        {
+          trackCancel: !isAccessEditor,
+        },
+      );
     },
-    [],
+    [isAccessEditor],
   );
 
   return { data: null, loaded: true };
@@ -96,6 +115,8 @@ const useMaaSPublishTrackingSession = (
 type MaaSFieldProps = {
   id: string;
   value?: MaaSFieldValue;
+  initialValue?: MaaSFieldValue;
+  dependencies?: MaaSTrackingDependencies;
   onChange: (value: MaaSFieldValue) => void;
   isDisabled?: boolean;
 };
@@ -116,47 +137,89 @@ const audienceOptions = [
   },
 ];
 
-const MaaSField: React.FC<MaaSFieldProps> = ({ id, value, onChange, isDisabled }) => {
+const MaaSField: React.FC<MaaSFieldProps> = ({
+  id,
+  value,
+  initialValue,
+  dependencies,
+  onChange,
+  isDisabled,
+}) => {
   const groupId = React.useId();
+  const isCurrentlySubscribed = initialValue?.isChecked ?? false;
+  const permission = useMaaSAudiencePermission(
+    dependencies?.accessEditorDeployment,
+    isCurrentlySubscribed,
+  );
+  let permissionMessage = 'Checking permissions to change user access.';
+  if (permission.error) {
+    permissionMessage = 'Unable to check permissions to change user access.';
+  } else if (permission.loaded) {
+    permissionMessage = 'You do not have permission to change who can access this model.';
+  }
 
   return (
-    <Grid hasGutter span={12} md={6} role="radiogroup" aria-label="Users">
-      {audienceOptions.map(({ key, title, description, isMaaS }) => {
-        const radioId = `${groupId}-${key}`;
-        const titleId = `${radioId}-title`;
-        const descriptionId = `${radioId}-description`;
+    <>
+      <Grid hasGutter span={12} md={6} role="radiogroup" aria-label="Users">
+        {audienceOptions.map(({ key, title, description, isMaaS }) => {
+          const radioId = `${groupId}-${key}`;
+          const titleId = `${radioId}-title`;
+          const descriptionId = `${radioId}-description`;
+          const disabled = isDisabled || (isMaaS !== isCurrentlySubscribed && !permission.allowed);
 
-        return (
-          <GridItem key={key}>
-            <Card
-              isSelectable
-              isSelected={Boolean(value?.isChecked) === isMaaS}
-              isDisabled={isDisabled}
-              isFullHeight
-              data-testid={`${key}-card`}
-            >
-              <CardHeader
-                selectableActions={{
-                  selectableActionId: radioId,
-                  selectableActionAriaLabelledby: titleId,
-                  name: groupId,
-                  variant: 'single',
-                  hasNoOffset: true,
-                  onChange: () => onChange({ isChecked: isMaaS }),
-                  selectableActionProps: {
-                    'aria-describedby': descriptionId,
-                    'data-testid': isMaaS ? id : 'project-members-radio',
-                  },
-                }}
+          return (
+            <GridItem key={key}>
+              <Card
+                isSelectable
+                isSelected={Boolean(value?.isChecked) === isMaaS}
+                isDisabled={disabled}
+                isFullHeight
+                data-testid={`${key}-card`}
               >
-                <CardTitle id={titleId}>{title}</CardTitle>
-              </CardHeader>
-              <CardBody id={descriptionId}>{description}</CardBody>
-            </Card>
-          </GridItem>
-        );
-      })}
-    </Grid>
+                <CardHeader
+                  selectableActions={{
+                    selectableActionId: radioId,
+                    selectableActionAriaLabelledby: titleId,
+                    name: groupId,
+                    variant: 'single',
+                    hasNoOffset: true,
+                    onChange: () => {
+                      if (!disabled) {
+                        onChange({ isChecked: isMaaS });
+                      }
+                    },
+                    selectableActionProps: {
+                      'aria-describedby': descriptionId,
+                      'data-testid': isMaaS ? id : 'project-members-radio',
+                    },
+                  }}
+                >
+                  <CardTitle id={titleId}>{title}</CardTitle>
+                </CardHeader>
+                <CardBody id={descriptionId}>{description}</CardBody>
+              </Card>
+            </GridItem>
+          );
+        })}
+      </Grid>
+      {!permission.allowed && (
+        <FormHelperText>
+          <HelperText>
+            <HelperTextItem>
+              {permissionMessage}
+              {permission.error && (
+                <>
+                  {' '}
+                  <Button variant="link" isInline onClick={() => void permission.retry()}>
+                    Retry permission check
+                  </Button>
+                </>
+              )}
+            </HelperTextItem>
+          </HelperText>
+        </FormHelperText>
+      )}
+    </>
   );
 };
 

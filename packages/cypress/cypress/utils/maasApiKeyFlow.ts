@@ -12,6 +12,8 @@ import {
   revokeAPIKeyModal,
 } from '../pages/modelsAsAService';
 
+const SHARED_MODEL_COMPLETION_TIMEOUT_MS = 90_000;
+
 const waitForMaaSSubscription = (subscriptionName: string): void => {
   const timeoutMs = 60_000;
   const timeoutError = (): never => {
@@ -75,7 +77,7 @@ const waitForMaaSSubscription = (subscriptionName: string): void => {
 export const createMaaSApiKeyAndVerifyInference = (
   subscriptionName: string,
   apiKeyName: string,
-  modelRoute: { projectName: string; modelName: string },
+  modelRoute: { projectName: string; modelName: string; requireGeneratedReply?: boolean },
 ): void => {
   waitForMaaSSubscription(subscriptionName);
 
@@ -118,7 +120,7 @@ export const createMaaSApiKeyAndVerifyInference = (
     cy.wrap(apiKey, { log: false }).as('storedApiKey');
   });
 
-  cy.step('Run the copied usage example and verify HTTP 200');
+  cy.step('Verify inference with the copied API key');
   copyApiKeyModal.findUsageExampleCopyButton().click();
   getClipboardContent('copiedMaaSApiKey', { log: false })
     .should((copiedValues) => {
@@ -131,7 +133,7 @@ export const createMaaSApiKeyAndVerifyInference = (
       const {
         endpoint: usageEndpoint,
         apiKey: usageExampleApiKey,
-        requestBody,
+        requestBody: usageExampleBody,
       } = parseMaaSUsageExample(usageExample);
       const copiedApiKey = copiedValues[0];
       // Compare booleans so a failed assertion never prints either token.
@@ -143,19 +145,45 @@ export const createMaaSApiKeyAndVerifyInference = (
         modelRoute.projectName,
         modelRoute.modelName,
       );
-      const usageExampleModelId = requestBody.model;
-      requestBody.model = modelRoute.modelName;
+      const requestBody = {
+        ...usageExampleBody,
+        model: modelRoute.modelName,
+        ...(modelRoute.requireGeneratedReply
+          ? {
+              messages: [{ role: 'user', content: 'Reply with exactly the word READY.' }],
+              // eslint-disable-next-line camelcase -- OpenAI-compatible request fields
+              max_tokens: 32,
+              temperature: 0,
+              // eslint-disable-next-line camelcase -- vLLM request fields
+              chat_template_kwargs: { enable_thinking: false },
+            }
+          : {}),
+      };
       cy.wrap(endpoint).as('createdEndpoint');
       cy.wrap(requestBody).as('createdRequestBody');
       copyApiKeyModal
         .findModelID()
         .invoke('val')
         .then((modelId) =>
-          expect(usageExampleModelId, 'usage example model').to.equal(String(modelId)),
+          expect(usageExampleBody.model, 'usage example model').to.equal(String(modelId)),
         );
-      requestMaaSCompletion(endpoint, copiedApiKey, requestBody).then(({ status }) => {
-        expect(status, 'MaaS inference response').to.equal(200);
-      });
+      // A shared CPU model can queue requests from other shards before generating a reply.
+      const timeout = modelRoute.requireGeneratedReply
+        ? SHARED_MODEL_COMPLETION_TIMEOUT_MS
+        : undefined;
+      requestMaaSCompletion(endpoint, copiedApiKey, requestBody, timeout).then(
+        ({ status, body }) => {
+          expect(status, 'MaaS inference response').to.equal(200);
+          if (modelRoute.requireGeneratedReply) {
+            const completion = body as { choices?: { message?: { content?: unknown } }[] } | null;
+            const content = completion?.choices?.[0]?.message?.content;
+            expect(
+              typeof content === 'string' && content.trim().length > 0,
+              'the shared model generated a chat reply',
+            ).to.equal(true);
+          }
+        },
+      );
     });
 
   copyApiKeyModal.acknowledgeKeyCopiedCheckbox();
@@ -164,7 +192,10 @@ export const createMaaSApiKeyAndVerifyInference = (
 };
 
 /** Revoke the created key in the UI, then verify that its inference request returns HTTP 403. */
-export const revokeMaaSApiKeyAndVerifyRevoked = (apiKeyName: string): void => {
+export const revokeMaaSApiKeyAndVerifyRevoked = (
+  apiKeyName: string,
+  useSharedModel = false,
+): void => {
   cy.step('Revoke the test API key');
   apiKeysPage.getRow(apiKeyName).findRevokeButton().click();
   revokeAPIKeyModal.shouldBeOpen();
@@ -174,5 +205,5 @@ export const revokeMaaSApiKeyAndVerifyRevoked = (apiKeyName: string): void => {
   apiKeysPage.findRows().should('not.contain.text', apiKeyName);
 
   cy.step('Verify the revoked key returns HTTP 403');
-  verifyCreatedMaaSApiKeyRevoked();
+  verifyCreatedMaaSApiKeyRevoked(useSharedModel ? SHARED_MODEL_COMPLETION_TIMEOUT_MS : undefined);
 };

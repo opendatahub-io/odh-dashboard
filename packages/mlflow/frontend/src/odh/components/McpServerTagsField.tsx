@@ -88,7 +88,7 @@ const TagTableRow: React.FC<TagTableRowProps> = ({
         <Stack>
           <StackItem>
             <TextInput
-              aria-label={`Tag key ${index + 1}`}
+              aria-label={`Label key ${index + 1}`}
               placeholder="Type a key"
               value={tag.key}
               validated={showKeyError ? 'error' : 'default'}
@@ -104,7 +104,7 @@ const TagTableRow: React.FC<TagTableRowProps> = ({
         <Stack>
           <StackItem>
             <TextInput
-              aria-label={`Tag value ${index + 1}`}
+              aria-label={`Label value ${index + 1}`}
               placeholder="Type a value"
               value={tag.value}
               validated={showValueError ? 'error' : 'default'}
@@ -117,10 +117,10 @@ const TagTableRow: React.FC<TagTableRowProps> = ({
         </Stack>
       </Td>
       <Td isActionCell className="pf-v6-u-pr-0 pf-v6-u-text-align-end">
-        <Tooltip content="Remove tag">
+        <Tooltip content="Remove label">
           <Button
             variant="plain"
-            aria-label="Remove tag"
+            aria-label="Remove label"
             icon={<MinusCircleIcon />}
             onClick={() => onRemove(index)}
             data-testid={`mcp-register-tag-remove-${index}`}
@@ -193,7 +193,7 @@ const McpServerTagsField: React.FC<McpServerTagsFieldProps> = ({ tags, onChange 
 
   return (
     <FormGroup
-      label="Tags"
+      label="Labels"
       fieldId="mcp-register-tags"
       labelHelp={<FieldGroupHelpLabelIcon content={TAGS_HELP} />}
     >
@@ -227,7 +227,7 @@ const McpServerTagsField: React.FC<McpServerTagsFieldProps> = ({ tags, onChange 
         onClick={handleAdd}
         className={tags.length > 0 ? 'pf-v6-u-mt-sm' : undefined}
       >
-        Add tag
+        Add label
       </Button>
     </FormGroup>
   );

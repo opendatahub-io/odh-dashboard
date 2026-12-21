@@ -3,18 +3,20 @@ import ContentModal, { ButtonAction } from '@odh-dashboard/ui-core/components/Co
 
 interface ClusterStorageDetachModalProps {
   storageName: string;
+  isNewStorage: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }
 
 export const ClusterStorageDetachModal: React.FC<ClusterStorageDetachModalProps> = ({
   storageName,
+  isNewStorage,
   onConfirm,
   onClose,
 }) => {
   const buttonActions: ButtonAction[] = [
     {
-      label: 'Detach',
+      label: isNewStorage ? 'Remove' : 'Detach',
       onClick: onConfirm,
       variant: 'primary',
       dataTestId: 'detach-storage-modal-button',
@@ -29,13 +31,16 @@ export const ClusterStorageDetachModal: React.FC<ClusterStorageDetachModalProps>
 
   const contents = (
     <div>
-      The <b>{storageName}</b> storage and all of its resources will be detached from the workbench.
+      The <b>{storageName}</b> storage
+      {isNewStorage
+        ? ' will be removed from this form. It has not been created in the cluster yet.'
+        : ' and all of its resources will be detached from the workbench.'}
     </div>
   );
   return (
     <ContentModal
       onClose={onClose}
-      title="Detach storage?"
+      title={isNewStorage ? 'Remove storage?' : 'Detach storage?'}
       contents={contents}
       buttonActions={buttonActions}
       dataTestId="detach-storage-modal"
