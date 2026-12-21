@@ -158,6 +158,12 @@ jest.mock('~/app/components/CuratedSuiteRunModal', () => ({
     ) : null,
 }));
 
+jest.mock('~/app/components/ImportCollectionModal', () => ({
+  __esModule: true,
+  default: ({ isOpen }: { isOpen: boolean }) =>
+    isOpen ? <div data-testid="import-collection-modal" /> : null,
+}));
+
 jest.mock('~/app/context/CollectionsContext', () => ({
   useCollectionsContext: jest.fn().mockReturnValue({
     response: { items: [] },
