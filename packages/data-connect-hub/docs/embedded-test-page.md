@@ -7,9 +7,9 @@ Use the local dashboard page at `/data-connect-hub/embedded-test-page` to exerci
 1. Start the main dashboard host and the DCH BFF and federated frontend with your usual local development commands.
 2. Enable the dashboard's `dataConnectHub` feature flag.
 3. Open `http://localhost:4010/data-connect-hub/embedded-test-page`, adjusting the host port if needed.
-4. Select a project. The page initially uses the dashboard's active project when one is available.
+4. Select a project. The page fetches projects from the DCH BFF and initially selects the dashboard's active project if it is in that list, otherwise the first available project.
 
-The page runs inside the dashboard host so the embedded components use its real feature flags, project list, and access-review services. Open it on the host port rather than directly on the DCH frontend port.
+The page runs inside the dashboard host so the embedded components use its feature flags and access-review services. The project dropdown uses `GET /data-connect-hub/api/v1/namespaces` and displays loading, error, and empty-list states. Open it on the host port rather than directly on the DCH frontend port.
 
 ## Trying The Components
 

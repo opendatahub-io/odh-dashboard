@@ -12,6 +12,7 @@ import {
 } from '@patternfly/react-core';
 import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { useNamespaces } from '~/app/hooks/useNamespaces';
 import EmbeddableConnectionSelector from '~/app/components/EmbeddableConnectionSelector/EmbeddableConnectionSelector';
 import EmbeddableConnectionWizard from '~/app/components/EmbeddableConnectionWizard/EmbeddableConnectionWizard';
 import type { DchConnection } from '~/types';
@@ -79,8 +80,17 @@ const EmbeddedExamples: React.FC<{ namespace: string }> = ({ namespace }) => {
 
 const EmbeddedTestPage: React.FC = () => {
   const { activeProject } = useWorkingProject();
+  const [namespaces, namespacesLoaded, namespacesError] = useNamespaces();
   const [selectedProject, setSelectedProject] = React.useState<string>();
-  const namespace = selectedProject ?? activeProject?.name ?? '';
+  const projectNamespaces = namespaces.map((project) => ({
+    ...project,
+    displayName: project.displayName ?? project.name,
+  }));
+  const namespace =
+    namespaces.find((project) => project.name === selectedProject)?.name ??
+    namespaces.find((project) => project.name === activeProject?.name)?.name ??
+    namespaces[0]?.name ??
+    '';
 
   return (
     <PageSection>
@@ -90,17 +100,34 @@ const EmbeddedTestPage: React.FC = () => {
           <p>Test the embedded components against the running DCH backend.</p>
         </StackItem>
         <StackItem>
-          <ProjectSelector namespace={namespace} onSelection={setSelectedProject} showTitle />
+          <ProjectSelector
+            namespace={namespace}
+            onSelection={setSelectedProject}
+            namespacesOverride={projectNamespaces}
+            isLoading={!namespacesLoaded && !namespacesError}
+            isDisabled={Boolean(namespacesError)}
+            showTitle
+          />
         </StackItem>
-        {namespace ? (
+        {namespacesError ? (
+          <StackItem>
+            <Alert variant="danger" isInline title="Unable to load projects">
+              {namespacesError.message}
+            </Alert>
+          </StackItem>
+        ) : namespace ? (
           <StackItem>
             <EmbeddedExamples key={namespace} namespace={namespace} />
           </StackItem>
-        ) : (
+        ) : namespacesLoaded ? (
           <StackItem>
-            <Alert variant="info" isInline title="Select a project to test embedded components" />
+            <Alert
+              variant="info"
+              isInline
+              title="No projects available to test embedded components"
+            />
           </StackItem>
-        )}
+        ) : null}
       </Stack>
     </PageSection>
   );
