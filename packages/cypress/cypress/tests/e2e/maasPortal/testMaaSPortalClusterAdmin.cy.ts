@@ -18,10 +18,8 @@ import {
 } from '../../../utils/oc_commands/modelServing';
 import { deleteOpenShiftProject } from '../../../utils/oc_commands/project';
 import { ensureAdminOcSession } from '../../../utils/oc_commands/baseCommands';
-import {
-  getEnabledOpenShiftMaaSPortalUrl,
-  isMaaSPortalManaged,
-} from '../../../utils/oc_commands/maasPortal';
+import { isMaaSPortalManaged } from '../../../utils/oc_commands/dsc';
+import { getEnabledOpenShiftMaaSPortalUrl } from '../../../utils/oc_commands/maasPortal';
 import { createCleanProject } from '../../../utils/projectChecker';
 import { retryableBefore } from '../../../utils/retryableHooks';
 import { generateTestUUID } from '../../../utils/uuidGenerator';

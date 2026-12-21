@@ -29,15 +29,13 @@ import {
   captureMaaSPortalDscSnapshot,
   configureMaaSPortalOnly,
   getRequiredApplicationsNamespace,
+  isMaaSPortalManaged,
   restoreDsc,
   verifyMaaSPortalOnlyLaneMarker,
   waitForMaaSPortalOnlyInstall,
   type MaaSPortalDscSnapshot,
 } from '../../../utils/oc_commands/dsc';
-import {
-  getEnabledOpenShiftMaaSPortalUrl,
-  isMaaSPortalManaged,
-} from '../../../utils/oc_commands/maasPortal';
+import { getEnabledOpenShiftMaaSPortalUrl } from '../../../utils/oc_commands/maasPortal';
 import {
   addUserToProject,
   deleteOpenShiftProjectBestEffort,
