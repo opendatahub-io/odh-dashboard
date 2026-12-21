@@ -88,6 +88,51 @@ func (f *callerSettingsFixture) dashboardConfigPatched() bool {
 	return false
 }
 
+func TestUpdateClusterSettings_XKSOptionalTrackingValue(t *testing.T) {
+	const configMapName = "odh-segment-key-config"
+	for _, tc := range []struct {
+		name, body    string
+		readsTracking bool
+		success       bool
+	}{
+		{"omitted", `{"pvcSize":20,"cullerTimeout":3600}`, false, true},
+		{"matches installer", `{"pvcSize":20,"cullerTimeout":3600,"userTrackingEnabled":true}`, true, true},
+		{"changes installer flag", `{"pvcSize":20,"cullerTimeout":3600,"userTrackingEnabled":false}`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCallerSettingsFixture(t)
+			configMaps := f.typed.CoreV1().ConfigMaps("dash-ns")
+			_, err := configMaps.Create(context.Background(), &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: configMapName},
+				Data:       map[string]string{"segmentKeyEnabled": "true"},
+			}, metav1.CreateOptions{})
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodPut, ClusterSettingsPath, bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			req = reqWithIdentity(req, &k8s.RequestIdentity{UserID: "caller", Token: k8s.NewBearerToken("caller-token")})
+			rr := httptest.NewRecorder()
+			f.app.UpdateClusterSettingsHandler(rr, req, nil)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var result models.MutationResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &result))
+			assert.Equal(t, tc.success, result.Success, result.Error)
+			assert.Equal(t, tc.success, f.dashboardConfigPatched())
+			readTracking := false
+			for _, action := range f.typed.Actions() {
+				if action.Matches("get", "configmaps") && action.(k8stesting.GetAction).GetName() == configMapName {
+					readTracking = true
+				}
+			}
+			assert.Equal(t, tc.readsTracking, readTracking, "caller access to the tracking ConfigMap")
+			cm, err := configMaps.Get(context.Background(), configMapName, metav1.GetOptions{})
+			require.NoError(t, err)
+			assert.Equal(t, "true", cm.Data["segmentKeyEnabled"])
+		})
+	}
+}
+
 func TestUpdateClusterSettings_CallerDeniedLaterWrite_403BeforeAnyWrite(t *testing.T) {
 	f := newCallerSettingsFixture(t)
 	f.denyCM = true

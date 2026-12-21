@@ -161,8 +161,9 @@ func (r *ClusterSettingsRepository) buildPlan(
 		plan.writes = append(plan.writes, clusterSettingsWrite{resource: "configmaps", verb: "update", name: cullerConfigName})
 	}
 
-	// Read tracking under the same platform-specific gate as GET.
-	plan.trackingManaged = r.managesTracking(currentConfig)
+	// An xKS save that omits the installer-managed tracking flag can skip its ConfigMap.
+	skipTracking := r.platform.IsXKS() && settings.UserTrackingOmitted
+	plan.trackingManaged = r.managesTracking(currentConfig) && !skipTracking
 	if !plan.trackingManaged && settings.UserTrackingEnabled {
 		// GET shows tracking off here, and an opt-in cannot be stored: refuse it
 		// before any write instead of reporting success for a setting left off.

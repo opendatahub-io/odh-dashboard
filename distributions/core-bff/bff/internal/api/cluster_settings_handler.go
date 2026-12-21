@@ -49,10 +49,18 @@ func (app *App) GetClusterSettingsHandler(w http.ResponseWriter, r *http.Request
 func (app *App) UpdateClusterSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
-	var settings models.ClusterSettings
-	if err := app.ReadJSON(w, r, &settings); err != nil {
+	var request struct {
+		models.ClusterSettings
+		UserTrackingEnabled *bool `json:"userTrackingEnabled"`
+	}
+	if err := app.ReadJSON(w, r, &request); err != nil {
 		app.badRequestResponse(w, r, err)
 		return
+	}
+	settings := request.ClusterSettings
+	settings.UserTrackingOmitted = request.UserTrackingEnabled == nil
+	if request.UserTrackingEnabled != nil {
+		settings.UserTrackingEnabled = *request.UserTrackingEnabled
 	}
 
 	if err := validateClusterSettings(&settings); err != nil {

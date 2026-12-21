@@ -238,8 +238,9 @@ The writes are planned once, from one read of the cluster, and only the planned 
 - The stored values are read the same way for `GET` and for planning. Culling is off unless the
   culler ConfigMap has `ENABLE_CULLING: "true"` (in any case), and tracking is off unless the
   `odh-segment-key-config` ConfigMap has `segmentKeyEnabled: "true"`. On xKS, `GET` reads that
-  ConfigMap regardless of `disableTracking`. `PUT` accepts the current tracking value and rejects
-  attempts to change it (`200 {"success": false}`) before any writes. The installer manages the
+  ConfigMap regardless of `disableTracking`. `PUT` accepts the current tracking value or an omitted
+  `userTrackingEnabled` field and rejects explicit changes (`200 {"success": false}`) before any
+  writes. When the field is omitted, `PUT` skips the tracking ConfigMap read. The installer manages the
   flag through the ConfigMap. On OpenShift, when the OdhDashboardConfig sets `disableTracking`,
   `GET` does not read or show tracking and `PUT` neither reads nor writes the segment-key ConfigMap,
   so neither needs access to it; a save that enables tracking there fails (`200 {"success": false}`)
@@ -295,9 +296,9 @@ On xKS the caller therefore needs, on `odhdashboardconfigs` (`opendatahub.io`) i
 namespace:
 
 - `GET /api/cluster-settings`: `get`, plus `get` on the culler and segment-key ConfigMaps.
-- `PUT /api/cluster-settings`: `get` and `patch`, plus `get` on the culler and segment-key
-  ConfigMaps (the plan and its re-check read them even when no write is planned), plus the ConfigMap
-  and Deployment verbs its planned writes need.
+- `PUT /api/cluster-settings`: `get` and `patch`, plus `get` on the culler ConfigMap and on the
+  segment-key ConfigMap when the request supplies `userTrackingEnabled`, plus the ConfigMap and
+  Deployment verbs its planned writes need.
 - `PATCH /api/config`: `get` and `patch`. The patch itself needs only `patch` (its response is built
   from the patched object), but the settings pages read the configuration before they save it.
 
