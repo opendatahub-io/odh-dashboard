@@ -40,4 +40,21 @@ const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
   },
 ];
 
+// Keep the test page and its lazy import out of production builds.
+if (
+  process.env.NODE_ENV === 'development' &&
+  ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+) {
+  extensions.push({
+    type: 'app.route',
+    flags: {
+      required: [SupportedArea.PLUGIN_DATA_CONNECT_HUB],
+    },
+    properties: {
+      path: '/data-connect-hub/embedded-test-page',
+      component: () => import('~/app/pages/EmbeddedTestPage'),
+    },
+  });
+}
+
 export default extensions;

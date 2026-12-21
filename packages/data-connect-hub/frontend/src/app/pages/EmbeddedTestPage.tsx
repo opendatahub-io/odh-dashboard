@@ -1,0 +1,109 @@
+import React from 'react';
+import {
+  Alert,
+  Button,
+  Card,
+  CardBody,
+  CardTitle,
+  PageSection,
+  Stack,
+  StackItem,
+  Title,
+} from '@patternfly/react-core';
+import ProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/ProjectSelector';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import EmbeddableConnectionSelector from '~/app/components/EmbeddableConnectionSelector/EmbeddableConnectionSelector';
+import EmbeddableConnectionWizard from '~/app/components/EmbeddableConnectionWizard/EmbeddableConnectionWizard';
+import type { DchConnection } from '~/types';
+
+const EmbeddedExamples: React.FC<{ namespace: string }> = ({ namespace }) => {
+  const [isWizardOpen, setIsWizardOpen] = React.useState(false);
+  const [selectedConnection, setSelectedConnection] = React.useState<DchConnection>();
+  const [selectorSession, setSelectorSession] = React.useState(0);
+
+  return (
+    <Stack hasGutter>
+      <StackItem>
+        <Card>
+          <CardTitle>Embedded connection selector</CardTitle>
+          <CardBody>
+            <Stack hasGutter>
+              <StackItem>
+                <EmbeddableConnectionSelector
+                  key={selectorSession}
+                  namespace={namespace}
+                  selectedConnectionId={selectedConnection?.metadata.id}
+                  onSelect={setSelectedConnection}
+                />
+              </StackItem>
+              <StackItem>
+                <p data-testid="embedded-test-selected-connection">
+                  Selected connection: {selectedConnection?.resource.name ?? 'None'}
+                </p>
+              </StackItem>
+              <StackItem>
+                <Button
+                  variant="secondary"
+                  onClick={() => setSelectorSession((session) => session + 1)}
+                  data-testid="embedded-test-refresh-connections"
+                >
+                  Refresh connections
+                </Button>
+              </StackItem>
+            </Stack>
+          </CardBody>
+        </Card>
+      </StackItem>
+      <StackItem>
+        <Card>
+          <CardTitle>Embedded connection wizard</CardTitle>
+          <CardBody>
+            <Button onClick={() => setIsWizardOpen(true)} data-testid="embedded-test-open-wizard">
+              Create connection
+            </Button>
+            <EmbeddableConnectionWizard
+              namespace={namespace}
+              isOpen={isWizardOpen}
+              onClose={() => setIsWizardOpen(false)}
+              onCreated={(connection) => {
+                setSelectedConnection(connection);
+                setSelectorSession((session) => session + 1);
+              }}
+            />
+          </CardBody>
+        </Card>
+      </StackItem>
+    </Stack>
+  );
+};
+
+const EmbeddedTestPage: React.FC = () => {
+  const { activeProject } = useWorkingProject();
+  const [selectedProject, setSelectedProject] = React.useState<string>();
+  const namespace = selectedProject ?? activeProject?.name ?? '';
+
+  return (
+    <PageSection>
+      <Stack hasGutter>
+        <StackItem>
+          <Title headingLevel="h1">Data Connect Hub embedded components</Title>
+          <p>Test the embedded components against the running DCH backend.</p>
+        </StackItem>
+        <StackItem>
+          <ProjectSelector namespace={namespace} onSelection={setSelectedProject} showTitle />
+        </StackItem>
+        {namespace ? (
+          <StackItem>
+            <EmbeddedExamples key={namespace} namespace={namespace} />
+          </StackItem>
+        ) : (
+          <StackItem>
+            <Alert variant="info" isInline title="Select a project to test embedded components" />
+          </StackItem>
+        )}
+      </Stack>
+    </PageSection>
+  );
+};
+
+export default EmbeddedTestPage;

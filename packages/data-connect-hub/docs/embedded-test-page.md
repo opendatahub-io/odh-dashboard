@@ -1,0 +1,28 @@
+# Embedded Component Test Page
+
+Use the local dashboard page at `/data-connect-hub/embedded-test-page` to exercise both the [connection selector](embeddable-connection-selector.md) and [connection wizard](embeddable-create-connection-wizard.md) against the running DCH BFF.
+
+## Running The Page
+
+1. Start the main dashboard host and the DCH BFF and federated frontend with your usual local development commands.
+2. Enable the dashboard's `dataConnectHub` feature flag.
+3. Open `http://localhost:4010/data-connect-hub/embedded-test-page`, adjusting the host port if needed.
+4. Select a project. The page initially uses the dashboard's active project when one is available.
+
+The page runs inside the dashboard host so the embedded components use its real feature flags, project list, and access-review services. Open it on the host port rather than directly on the DCH frontend port.
+
+## Trying The Components
+
+- Search and select an existing connection in the selector. The selected connection name is displayed below the menu.
+- Use **Create connection** to open the embedded wizard. Closing it keeps the wizard loader mounted so its notifications remain visible.
+- Successfully creating a connection selects it and refreshes the selector's list.
+- Use **Refresh connections** to fetch changes made elsewhere.
+- Switching projects clears the selected connection, closes the wizard, and starts fresh component sessions for the new namespace.
+
+The page uses the public embedding loaders and the same BFF requests and permission checks as other consumers. Creating a connection persists it in the configured backend.
+
+## Availability
+
+The route is registered only when the DCH frontend is built in development mode and the browser hostname is `localhost`, `127.0.0.1`, or `[::1]`. It also requires the DCH feature flag.
+
+Production builds omit the route and its page import. The page uses the normal DCH route-extension mechanism and needs no separate Rspack configuration or development server.
