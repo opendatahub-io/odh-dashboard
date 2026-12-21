@@ -157,11 +157,12 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     switchToForm();
   };
 
+  const submissionSource = lastUpdatedSource === 'form' ? 'form' : 'yaml';
   const { onSave, onOverwrite, isLoading, isReadinessLoading, submitError, clearSubmitError } =
     useModelDeploymentSubmit(
       wizardFormData.state,
       wizardFormData.deployMethodActivationInput,
-      lastUpdatedSource === 'form' ? formAsResources : yamlAsResources,
+      submissionSource === 'form' ? formAsResources : yamlAsResources,
       validation,
       externalData,
       exitWizardOnSubmit,
@@ -169,6 +170,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
       wizardFormData.initialData,
       existingDeployment,
       yamlSubmitErrors,
+      submissionSource,
     );
 
   const externalDataReady = isExternalDataReady(externalData);
