@@ -139,12 +139,12 @@ make run CERT_FILE=/path/to/tls.crt KEY_FILE=/path/to/tls.key
 For local development against a cluster with self-signed certificates:
 
 ```shell
-make run INSECURE_SKIP_VERIFY=true
+make run DEV_MODE=true INSECURE_SKIP_VERIFY=true
 ```
 
 > **Warning:** `INSECURE_SKIP_VERIFY=true` must never be used in production.
 >
-> Tenant discovery honors this setting only in development mode. Outside development, startup rejects it; use a trusted CA bundle configured with `BUNDLE_PATHS`.
+> Tenant discovery honors this setting only in development mode. Outside development, startup rejects it; use a trusted CA bundle configured with `--bundle-paths`.
 
 ## Linting
 
