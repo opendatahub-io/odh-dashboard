@@ -367,6 +367,7 @@ func (app *App) Routes() http.Handler {
 	attachExternalModelHandlers(apiRouter, app)
 	attachExternalProviderHandlers(apiRouter, app)
 	attachSecretHandlers(apiRouter, app)
+	attachServiceTemplateHandlers(apiRouter, app)
 	attachYamlHandlers(apiRouter, app)
 	apiRouter.GET(constants.ApiPathPrefix+"/models", handlerWithMaasApi(app, ListModelsHandler))
 	apiRouter.GET(constants.MaaSGatewayURLPath, handlerWithApp(app, GetMaaSGatewayURLHandler))
