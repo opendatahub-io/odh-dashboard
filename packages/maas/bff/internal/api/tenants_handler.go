@@ -15,6 +15,8 @@ import (
 // GetTenantsHandler proxies the authenticated caller's tenant-list request.
 // The response is never cached and is not re-filtered by the BFF.
 func GetTenantsHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+	w.Header().Set("Cache-Control", "no-store")
+
 	identity, ok := r.Context().Value(constants.RequestIdentityKey).(*kubernetes.RequestIdentity)
 	if !ok || identity == nil || identity.Token == "" {
 		app.tenantErrorResponse(w, r, http.StatusUnauthorized, "tenant_unauthorized", "Authentication required")

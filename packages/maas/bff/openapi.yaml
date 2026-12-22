@@ -169,6 +169,9 @@ paths:
       responses:
         '200':
           description: Tenants visible to the caller
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
           content:
             application/json:
               schema:
@@ -185,6 +188,9 @@ paths:
                         port: 443
         '401':
           description: The caller is not authenticated or tenant discovery rejected the caller token
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
           content:
             application/json:
               schema:
@@ -195,6 +201,9 @@ paths:
                   message: Tenant discovery rejected the caller token
         '403':
           description: Tenant discovery denied the caller access to the tenant list
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
           content:
             application/json:
               schema:
@@ -205,6 +214,9 @@ paths:
                   message: Caller is not allowed to list tenants
         '502':
           description: Tenant discovery returned a malformed response
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
           content:
             application/json:
               schema:
@@ -215,6 +227,9 @@ paths:
                   message: Tenant discovery returned an invalid tenant response
         '503':
           description: Tenant discovery is unavailable or returned an upstream failure
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
           content:
             application/json:
               schema:
@@ -2362,6 +2377,14 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  headers:
+    CacheControlNoStore:
+      description: Prevents shared caches from storing caller-specific tenant responses.
+      required: true
+      schema:
+        type: string
+        enum: [no-store]
+      example: no-store
   schemas:
     UsageDashboard:
       type: object

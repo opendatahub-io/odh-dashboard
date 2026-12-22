@@ -91,13 +91,7 @@ func NewMaasTenantDiscoveryAPIClient(baseURL string, rootCAs *x509.CertPool, ins
 		httpClient: &http.Client{
 			Timeout: 10 * time.Second,
 			CheckRedirect: func(request *http.Request, via []*http.Request) error {
-				if len(via) >= 10 {
-					return errors.New("stopped after 10 redirects")
-				}
-				if err := validateTenantDiscoveryURL(request.URL); err != nil {
-					return fmt.Errorf("redirect rejected: %w", err)
-				}
-				return nil
+				return errors.New("maas-api tenant discovery redirects are not allowed")
 			},
 			Transport: &http.Transport{
 				Proxy: proxyFromEnv,
@@ -249,7 +243,7 @@ func decodeTenantsResponse(body []byte) ([]models.TenantInfo, error) {
 			externalURL = strings.TrimSpace(externalURL)
 			if externalURL != "" {
 				parsedURL, parseErr := url.Parse(externalURL)
-				if parseErr != nil || parsedURL.Host == "" || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") {
+				if parseErr != nil || parsedURL.Hostname() == "" || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") {
 					return nil, fmt.Errorf("tenant %q has invalid gateway externalUrl %q", tenant.Name, externalURL)
 				}
 			}

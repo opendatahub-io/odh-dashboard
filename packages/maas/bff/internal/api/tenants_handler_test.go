@@ -67,6 +67,9 @@ func TestGetTenantsHandlerForwardsCallerTokenWithoutCaching(t *testing.T) {
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body = %s", recorder.Code, recorder.Body.String())
 		}
+		if got := recorder.Header().Get("Cache-Control"); got != "no-store" {
+			t.Fatalf("Cache-Control = %q, want no-store", got)
+		}
 		var response struct {
 			Data json.RawMessage `json:"data"`
 		}
@@ -278,6 +281,9 @@ func TestGetTenantsHandlerErrorContract(t *testing.T) {
 			}
 			if response.Error.Code != test.wantCode {
 				t.Fatalf("error code = %q, want %q", response.Error.Code, test.wantCode)
+			}
+			if got := recorder.Header().Get("Cache-Control"); got != "no-store" {
+				t.Fatalf("Cache-Control = %q, want no-store", got)
 			}
 		})
 	}

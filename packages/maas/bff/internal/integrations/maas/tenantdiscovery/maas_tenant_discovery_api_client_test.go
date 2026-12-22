@@ -194,9 +194,9 @@ func TestMaasTenantDiscoveryAPIClientProxyFromEnvironmentOnlyInE2E(t *testing.T)
 	}
 }
 
-func TestMaasTenantDiscoveryAPIClientRejectsHTTPSRedirectToHTTP(t *testing.T) {
+func TestMaasTenantDiscoveryAPIClientRejectsRedirects(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Redirect(w, httptest.NewRequest(http.MethodGet, "/", nil), "http://maas-api.example.test/v1/tenants", http.StatusFound)
+		http.Redirect(w, httptest.NewRequest(http.MethodGet, "/", nil), "https://maas-api.example.test:9443/v1/tenants", http.StatusFound)
 	}))
 	defer server.Close()
 
@@ -208,7 +208,7 @@ func TestMaasTenantDiscoveryAPIClientRejectsHTTPSRedirectToHTTP(t *testing.T) {
 	}
 
 	_, err = client.GetTenants(context.Background(), "token")
-	if err == nil || !strings.Contains(err.Error(), "redirect rejected") {
+	if err == nil || !strings.Contains(err.Error(), "redirects are not allowed") {
 		t.Fatalf("error = %v, want redirect rejection", err)
 	}
 }
@@ -372,6 +372,15 @@ func TestMaasTenantDiscoveryAPIClientGetTenantsErrors(t *testing.T) {
 						Gateway: models.GatewayMetadata{Name: "maas-default-gateway", ExternalURL: "not-a-url"},
 					}},
 				})
+			},
+			wantError: "invalid gateway externalUrl",
+		},
+		{
+			name:    "gateway external URL without hostname",
+			baseURL: "placeholder",
+			token:   "token",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"tenants":[{"name":"tenant-a","gateway":{"name":"gateway-a","externalUrl":"https://:443"}}]}`)
 			},
 			wantError: "invalid gateway externalUrl",
 		},
