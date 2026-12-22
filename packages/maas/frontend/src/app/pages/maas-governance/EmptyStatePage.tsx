@@ -20,7 +20,6 @@ type EmptyStatePageProps = {
   returnTo?: string;
   showSubsButton?: boolean;
   showPoliciesButton?: boolean;
-  footerContent?: React.ReactNode;
   testId?: string;
 };
 
@@ -31,7 +30,6 @@ const EmptyStatePage: React.FC<EmptyStatePageProps> = ({
   returnTo,
   showSubsButton = false,
   showPoliciesButton = false,
-  footerContent,
   testId,
 }) => {
   const navState = returnTo ? { returnTo } : undefined;
@@ -71,7 +69,6 @@ const EmptyStatePage: React.FC<EmptyStatePageProps> = ({
               </Button>
             )}
           </EmptyStateActions>
-          {footerContent}
         </EmptyStateFooter>
       </EmptyState>
     </>

@@ -879,8 +879,6 @@ describe('External Models Page', () => {
       overviewTabPage.findModelRows().should('have.length', 1);
       const modelRow = overviewTabPage.getRow('gpt-4-turbo', TEST_PROJECT);
       modelRow.findModelName().should('contain.text', 'GPT-4 Turbo');
-      overviewTabPage.findModelDeploymentsLink().click();
-      cy.location('pathname').should('match', /^\/ai-hub\/models\/deployments\/internal(?:\/|$)/);
 
       cy.interceptOdh(
         'GET /maas/api/v1/externalmodel',

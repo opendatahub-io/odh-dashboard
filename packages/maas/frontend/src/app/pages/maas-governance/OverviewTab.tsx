@@ -14,7 +14,6 @@ import { URL_PREFIX } from '~/app/utilities/const';
 import { buildOverviewGroups } from '~/app/utilities/buildOverviewRows';
 import OverviewTable from './overview/OverviewTable';
 import OverviewToolbar from './overview/OverviewToolbar';
-import OverviewModelDeploymentsLink from './overview/OverviewModelDeploymentsLink';
 import OverviewViewToggle from './overview/OverviewViewToggle';
 import type { OverviewView } from './overview/OverviewViewToggle';
 import GroupsTable from './overview/GroupsTable';
@@ -137,7 +136,6 @@ const OverviewTab: React.FC = () => {
           }
           showSubsButton
           showPoliciesButton
-          footerContent={<OverviewModelDeploymentsLink />}
           testId="empty-overview-page"
         />
       </PageSection>
@@ -179,14 +177,11 @@ const OverviewTab: React.FC = () => {
           hasNoGroups={groupRows.length === 0}
         />
       ) : (
-        <>
-          <OverviewTable
-            data={filteredRows}
-            onClearFilters={onClearFilters}
-            hasNoRegisteredModels={rows.length === 0}
-          />
-          <OverviewModelDeploymentsLink />
-        </>
+        <OverviewTable
+          data={filteredRows}
+          onClearFilters={onClearFilters}
+          hasNoRegisteredModels={rows.length === 0}
+        />
       )}
     </PageSection>
   );

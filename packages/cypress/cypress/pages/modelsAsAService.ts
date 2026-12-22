@@ -1852,10 +1852,6 @@ class OverviewTableRow extends TableRow {
 }
 
 class OverviewTabPage {
-  findModelDeploymentsLink(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('view-model-deployments-link');
-  }
-
   findModelRow(modelId: string, namespace: string): OverviewTableRow {
     return new OverviewTableRow(() => this.findModelRowRoot(modelId, namespace).find('tr').first());
   }
