@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -343,6 +344,19 @@ func isProxyInfraError(err error) bool {
 	return strings.Contains(err.Error(), "failed to get Kubernetes client")
 }
 
+const httpTimeOfDayPattern = `[0-9]{2}:[0-9]{2}:[0-9]{2}`
+
+// Validate the wire format before using time.Parse for calendar validation.
+// time.Parse allows fractional seconds, extra spaces, and case-insensitive names.
+var retryAfterDateFormats = [...]struct {
+	wireFormat *regexp.Regexp
+	layout     string
+}{
+	{regexp.MustCompile(`^[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} ` + httpTimeOfDayPattern + ` GMT$`), http.TimeFormat},
+	{regexp.MustCompile(`^[A-Z][a-z]+, [0-9]{2}-[A-Z][a-z]{2}-[0-9]{2} ` + httpTimeOfDayPattern + ` GMT$`), "Monday, 02-Jan-06 15:04:05 GMT"},
+	{regexp.MustCompile(`^[A-Z][a-z]{2} [A-Z][a-z]{2} (?:[0-9]{2}| [0-9]) ` + httpTimeOfDayPattern + ` [0-9]{4}$`), time.ANSIC},
+}
+
 // isValidRetryAfter reports whether a Retry-After value is well-formed per
 // RFC 9110 §10.2.3: either delay-seconds (1*DIGIT — unsigned, so "+30" and
 // "-0" are rejected) or an HTTP-date. Per RFC 9110 §5.6.7, recipients must
@@ -363,13 +377,10 @@ func isValidRetryAfter(v string) bool {
 	if digits {
 		return true
 	}
-	for _, layout := range []string{
-		http.TimeFormat,
-		"Monday, 02-Jan-06 15:04:05 GMT", // RFC 850 with literal GMT, not an arbitrary timezone.
-		time.ANSIC,
-	} {
-		if _, err := time.Parse(layout, v); err == nil {
-			return true
+	for _, format := range retryAfterDateFormats {
+		if format.wireFormat.MatchString(v) {
+			_, err := time.Parse(format.layout, v)
+			return err == nil
 		}
 	}
 	return false
