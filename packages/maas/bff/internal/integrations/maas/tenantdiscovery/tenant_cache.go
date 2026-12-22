@@ -19,6 +19,8 @@ const (
 	TenantCacheTTL = 15 * time.Minute
 	// TenantCacheNegativeTTL limits repeated lookups for a missing tenant.
 	TenantCacheNegativeTTL = 2 * time.Minute
+	// TenantCacheNegativeEntryLimit bounds memory used by negative lookups.
+	TenantCacheNegativeEntryLimit = 1024
 )
 
 // TenantCacheStatus reports whether a cache lookup found the tenant.
@@ -53,12 +55,13 @@ type TenantCache struct {
 	negativeTTL  time.Duration
 	now          func() time.Time
 
-	refreshMu sync.Mutex
-	mu        sync.RWMutex
-	tenants   map[string]models.TenantInfo
-	expiry    time.Time
-	negative  map[string]time.Time
-	degraded  bool
+	refreshMu  sync.Mutex
+	mu         sync.RWMutex
+	generation uint64
+	tenants    map[string]models.TenantInfo
+	expiry     time.Time
+	negative   map[string]time.Time
+	degraded   bool
 
 	cancel context.CancelFunc
 }
@@ -102,6 +105,21 @@ func (cache *TenantCache) Stop() {
 	}
 }
 
+// SetClient replaces the upstream client and invalidates cached tenant data so
+// the next refresh uses the recovered discovery endpoint.
+func (cache *TenantCache) SetClient(client APIClient) {
+	cache.refreshMu.Lock()
+	defer cache.refreshMu.Unlock()
+
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	cache.client = client
+	cache.degraded = true
+	cache.expiry = time.Time{}
+	cache.negative = make(map[string]time.Time)
+	cache.generation++
+}
+
 func (cache *TenantCache) runPollLoop(ctx context.Context) {
 	ticker := time.NewTicker(cache.pollInterval)
 	defer ticker.Stop()
@@ -123,6 +141,21 @@ func (cache *TenantCache) Refresh(ctx context.Context) error {
 	cache.refreshMu.Lock()
 	defer cache.refreshMu.Unlock()
 
+	return cache.refreshLocked(ctx)
+}
+
+func (cache *TenantCache) refreshForLookup(ctx context.Context, observedGeneration uint64) error {
+	cache.refreshMu.Lock()
+	defer cache.refreshMu.Unlock()
+
+	if cache.currentGeneration() != observedGeneration {
+		return nil
+	}
+
+	return cache.refreshLocked(ctx)
+}
+
+func (cache *TenantCache) refreshLocked(ctx context.Context) error {
 	if cache.client == nil || cache.bearerToken == nil {
 		err := fmt.Errorf("tenant discovery client or SA token provider is unavailable")
 		cache.applyFetch(nil, err)
@@ -152,23 +185,22 @@ func (cache *TenantCache) logSuccess(message string, tenantCount int) {
 	}
 }
 
-// Lookup returns a tenant from the warm cache. An expired or missing cache is
-// refreshed once before resolving the lookup. Missing tenants are negatively
-// cached for TenantCacheNegativeTTL.
+// Lookup returns a tenant from the warm cache. A missing cache, expired cache,
+// or missing tenant is refreshed once before resolving the lookup. Missing
+// tenants are negatively cached for TenantCacheNegativeTTL.
 func (cache *TenantCache) Lookup(ctx context.Context, tenantName string) (models.TenantInfo, TenantCacheStatus, error) {
 	tenantName = canonicalTenantName(tenantName)
+	observedGeneration := cache.currentGeneration()
 	now := cache.now()
 	if tenant, ok := cache.warmTenant(tenantName, now); ok {
 		return tenant, TenantCacheFound, nil
 	}
-	negativeRecorded, negativeActive := cache.negativeState(tenantName, now)
+	_, negativeActive := cache.negativeState(tenantName, now)
 	if negativeActive {
 		return models.TenantInfo{}, TenantCacheNotFound, nil
 	}
-	if negativeRecorded || !cache.cacheValid(now) {
-		if err := cache.Refresh(ctx); err != nil {
-			return models.TenantInfo{}, TenantCacheUnavailable, err
-		}
+	if err := cache.refreshForLookup(ctx, observedGeneration); err != nil {
+		return models.TenantInfo{}, TenantCacheUnavailable, err
 	}
 
 	now = cache.now()
@@ -206,6 +238,12 @@ func (cache *TenantCache) cacheValid(now time.Time) bool {
 	return cache.cacheValidLocked(now)
 }
 
+func (cache *TenantCache) currentGeneration() uint64 {
+	cache.mu.RLock()
+	defer cache.mu.RUnlock()
+	return cache.generation
+}
+
 func (cache *TenantCache) cacheValidLocked(now time.Time) bool {
 	return !cache.degraded && now.Before(cache.expiry)
 }
@@ -213,7 +251,21 @@ func (cache *TenantCache) cacheValidLocked(now time.Time) bool {
 func (cache *TenantCache) setNegative(tenantName string, now time.Time) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
+	if _, exists := cache.negative[tenantName]; !exists && len(cache.negative) >= TenantCacheNegativeEntryLimit {
+		cache.pruneExpiredNegativeLocked(now)
+		if len(cache.negative) >= TenantCacheNegativeEntryLimit {
+			return
+		}
+	}
 	cache.negative[tenantName] = now.Add(cache.negativeTTL)
+}
+
+func (cache *TenantCache) pruneExpiredNegativeLocked(now time.Time) {
+	for tenantName, expiresAt := range cache.negative {
+		if !now.Before(expiresAt) {
+			delete(cache.negative, tenantName)
+		}
+	}
 }
 
 func (cache *TenantCache) applyFetch(tenants []models.TenantInfo, fetchErr error) {
@@ -221,6 +273,7 @@ func (cache *TenantCache) applyFetch(tenants []models.TenantInfo, fetchErr error
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 
+	cache.generation++
 	if fetchErr != nil {
 		cache.degraded = true
 		cache.expiry = time.Time{}

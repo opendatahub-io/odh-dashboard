@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -315,6 +316,62 @@ func TestNewAppSkipsTenantDiscoveryInitializationWhenURLDiscoveryFails(t *testin
 	}
 	if app.tenantDiscoveryConfig.MaasApiInternalUrl != "" {
 		t.Fatalf("tenant discovery internal URL = %q, want empty", app.tenantDiscoveryConfig.MaasApiInternalUrl)
+	}
+}
+
+func TestWireTenantDiscoveryURLCreatesAndReplacesTenantCacheClient(t *testing.T) {
+	newTenantServer := func(tenantName string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprintf(w, `{"tenants":[{"name":%q,"gateway":{"name":"gateway","externalUrl":"https://%s.example.test"}}]}`, tenantName, tenantName)
+		}))
+	}
+	firstServer := newTenantServer("tenant-a")
+	defer firstServer.Close()
+	secondServer := newTenantServer("tenant-b")
+	defer secondServer.Close()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	app := &App{
+		config: config.EnvConfig{
+			AuthMethod:      config.AuthMethodUser,
+			AuthTokenHeader: config.DefaultAuthTokenHeader,
+			AuthTokenPrefix: config.DefaultAuthTokenPrefix,
+			MockHTTPClient:  true,
+		},
+		logger:     logger,
+		maasApiURL: helper.NewMaasApiURLHolder("https://default.example.test/maas-api"),
+	}
+
+	if err := app.wireTenantDiscoveryURL(firstServer.URL); err != nil {
+		t.Fatalf("wire first tenant discovery URL: %v", err)
+	}
+	cache := app.getTenantCache()
+	if cache == nil {
+		t.Fatal("expected tenant cache to be created during recovery")
+	}
+	cache.Stop()
+
+	tenant, status, err := cache.Lookup(context.Background(), "tenant-a")
+	if err != nil || status != tenantdiscovery.TenantCacheFound {
+		t.Fatalf("first lookup status = %v, err = %v; want found, nil", status, err)
+	}
+	if tenant.Name != "tenant-a" {
+		t.Fatalf("first tenant = %q, want tenant-a", tenant.Name)
+	}
+
+	if err := app.wireTenantDiscoveryURL(secondServer.URL); err != nil {
+		t.Fatalf("wire second tenant discovery URL: %v", err)
+	}
+	tenant, status, err = cache.Lookup(context.Background(), "tenant-b")
+	if err != nil || status != tenantdiscovery.TenantCacheFound {
+		t.Fatalf("second lookup status = %v, err = %v; want found, nil", status, err)
+	}
+	if tenant.Name != "tenant-b" {
+		t.Fatalf("second tenant = %q, want tenant-b", tenant.Name)
+	}
+
+	if err := app.Shutdown(); err != nil {
+		t.Fatalf("Shutdown: %v", err)
 	}
 }
 

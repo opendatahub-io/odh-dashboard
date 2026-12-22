@@ -3,6 +3,7 @@ package tenantdiscovery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
@@ -17,6 +18,32 @@ type fakeTenantDiscoveryClient struct {
 	tenants []models.TenantInfo
 	err     error
 	tokens  []string
+}
+
+type blockingTenantDiscoveryClient struct {
+	mu          sync.Mutex
+	calls       int
+	startedOnce sync.Once
+	started     chan struct{}
+	release     chan struct{}
+	tenants     []models.TenantInfo
+}
+
+func (client *blockingTenantDiscoveryClient) GetTenants(_ context.Context, _ string) (TenantDiscoveryResponse, error) {
+	client.mu.Lock()
+	client.calls++
+	tenants := client.tenants
+	client.mu.Unlock()
+
+	client.startedOnce.Do(func() { close(client.started) })
+	<-client.release
+	return TenantDiscoveryResponse{Tenants: tenants}, nil
+}
+
+func (client *blockingTenantDiscoveryClient) snapshotCalls() int {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	return client.calls
 }
 
 func (client *fakeTenantDiscoveryClient) GetTenants(_ context.Context, bearerToken string) (TenantDiscoveryResponse, error) {
@@ -110,13 +137,16 @@ func TestTenantCacheNegativeLookupRefreshesAfterTTL(t *testing.T) {
 	if err != nil || status != TenantCacheNotFound {
 		t.Fatalf("first lookup status = %v, err = %v; want not found, nil", status, err)
 	}
+	if calls, _ := discoveryClient.snapshot(); calls != 1 {
+		t.Fatalf("calls after first missing tenant = %d, want 1", calls)
+	}
 	*currentTime = currentTime.Add(90 * time.Second)
 	_, status, err = cache.Lookup(context.Background(), "missing")
 	if err != nil || status != TenantCacheNotFound {
 		t.Fatalf("second lookup status = %v, err = %v; want not found, nil", status, err)
 	}
-	if calls, _ := discoveryClient.snapshot(); calls != 0 {
-		t.Fatalf("calls inside negative window = %d, want 0", calls)
+	if calls, _ := discoveryClient.snapshot(); calls != 1 {
+		t.Fatalf("calls inside negative window = %d, want 1", calls)
 	}
 
 	*currentTime = currentTime.Add(90 * time.Second)
@@ -124,8 +154,29 @@ func TestTenantCacheNegativeLookupRefreshesAfterTTL(t *testing.T) {
 	if err != nil || status != TenantCacheNotFound {
 		t.Fatalf("third lookup status = %v, err = %v; want not found, nil", status, err)
 	}
+	if calls, _ := discoveryClient.snapshot(); calls != 2 {
+		t.Fatalf("calls after negative TTL = %d, want 2", calls)
+	}
+}
+
+func TestTenantCacheRefreshesMissingTenantBeforeNegativeCaching(t *testing.T) {
+	discoveryClient := &fakeTenantDiscoveryClient{tenants: []models.TenantInfo{testTenant("t1")}}
+	cache, _ := newTestTenantCache(discoveryClient)
+	cache.Start(context.Background(), StartupTenantFetch{
+		Attempted: true,
+		Tenants:   []models.TenantInfo{testTenant("t0")},
+	})
+	cache.Stop()
+
+	tenant, status, err := cache.Lookup(context.Background(), "t1")
+	if err != nil {
+		t.Fatalf("Lookup: %v", err)
+	}
+	if status != TenantCacheFound || tenant.Name != "t1" {
+		t.Fatalf("lookup status = %v, tenant = %q; want found t1", status, tenant.Name)
+	}
 	if calls, _ := discoveryClient.snapshot(); calls != 1 {
-		t.Fatalf("calls after negative TTL = %d, want 1", calls)
+		t.Fatalf("refresh calls = %d, want 1", calls)
 	}
 }
 
@@ -167,6 +218,115 @@ func TestTenantCacheStartupFailureIsDegraded(t *testing.T) {
 	}
 	if calls, _ := discoveryClient.snapshot(); calls != 1 {
 		t.Fatalf("refresh calls after failed startup fetch = %d, want 1", calls)
+	}
+}
+
+func TestTenantCacheCoalescesConcurrentLookups(t *testing.T) {
+	discoveryClient := &blockingTenantDiscoveryClient{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		tenants: []models.TenantInfo{testTenant("t1")},
+	}
+	cache, currentTime := newTestTenantCache(discoveryClient)
+	cache.Start(context.Background(), StartupTenantFetch{
+		Attempted: true,
+		Tenants:   []models.TenantInfo{testTenant("t0")},
+	})
+	cache.Stop()
+	*currentTime = currentTime.Add(TenantCacheTTL + time.Second)
+
+	const callerCount = 5
+	results := make(chan TenantCacheStatus, callerCount)
+	entered := make(chan struct{}, callerCount)
+	for caller := 0; caller < callerCount; caller++ {
+		lookupCtx, cancel := context.WithCancel(context.Background())
+		go func() {
+			defer cancel()
+			entered <- struct{}{}
+			_, status, err := cache.Lookup(lookupCtx, "t1")
+			if err != nil {
+				t.Errorf("Lookup: %v", err)
+			}
+			results <- status
+		}()
+	}
+	for caller := 0; caller < callerCount; caller++ {
+		<-entered
+	}
+	<-discoveryClient.started
+	close(discoveryClient.release)
+	for caller := 0; caller < callerCount; caller++ {
+		if status := <-results; status != TenantCacheFound {
+			t.Fatalf("lookup status = %v, want found", status)
+		}
+	}
+	if discoveryClient.snapshotCalls() != 1 {
+		t.Fatalf("discovery calls = %d, want 1", discoveryClient.snapshotCalls())
+	}
+}
+
+func TestTenantCacheCanceledWaiterDoesNotInvalidateSuccessfulRefresh(t *testing.T) {
+	discoveryClient := &blockingTenantDiscoveryClient{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		tenants: []models.TenantInfo{testTenant("t1")},
+	}
+	cache, currentTime := newTestTenantCache(discoveryClient)
+	cache.Start(context.Background(), StartupTenantFetch{
+		Attempted: true,
+		Tenants:   []models.TenantInfo{testTenant("t0")},
+	})
+	cache.Stop()
+	*currentTime = currentTime.Add(TenantCacheTTL + time.Second)
+
+	firstCtx, firstCancel := context.WithCancel(context.Background())
+	defer firstCancel()
+	secondCtx, secondCancel := context.WithCancel(context.Background())
+	results := make(chan TenantCacheStatus, 2)
+	go func() {
+		_, status, err := cache.Lookup(firstCtx, "t1")
+		if err != nil {
+			t.Errorf("first Lookup: %v", err)
+		}
+		results <- status
+	}()
+	go func() {
+		_, status, err := cache.Lookup(secondCtx, "t1")
+		if err != nil {
+			t.Errorf("second Lookup: %v", err)
+		}
+		results <- status
+	}()
+
+	<-discoveryClient.started
+	secondCancel()
+	close(discoveryClient.release)
+	for caller := 0; caller < 2; caller++ {
+		if status := <-results; status != TenantCacheFound {
+			t.Fatalf("lookup status = %v, want found", status)
+		}
+	}
+	if discoveryClient.snapshotCalls() != 1 {
+		t.Fatalf("discovery calls = %d, want 1", discoveryClient.snapshotCalls())
+	}
+	if _, status, err := cache.Lookup(context.Background(), "t1"); err != nil || status != TenantCacheFound {
+		t.Fatalf("post-refresh lookup status = %v, err = %v; want found, nil", status, err)
+	}
+}
+
+func TestTenantCacheBoundsNegativeEntries(t *testing.T) {
+	cache, currentTime := newTestTenantCache(&fakeTenantDiscoveryClient{})
+	now := *currentTime
+	for entry := 0; entry < TenantCacheNegativeEntryLimit; entry++ {
+		cache.setNegative(fmt.Sprintf("tenant-%d", entry), now)
+	}
+
+	cache.setNegative("overflow", now.Add(TenantCacheNegativeTTL+time.Second))
+	if len(cache.negative) != 1 {
+		t.Fatalf("negative entries = %d, want 1 after pruning", len(cache.negative))
+	}
+	if _, exists := cache.negative["overflow"]; !exists {
+		t.Fatal("expected overflow entry after pruning expired entries")
 	}
 }
 

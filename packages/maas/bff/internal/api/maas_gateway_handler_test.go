@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	helper "github.com/opendatahub-io/maas-library/bff/internal/helpers"
@@ -133,8 +134,8 @@ func TestGetMaaSGatewayURLHandler(t *testing.T) {
 		if response.Error.Code != "tenant_not_found" {
 			t.Fatalf("code = %q, want tenant_not_found", response.Error.Code)
 		}
-		if discoveryClient.calls != 0 {
-			t.Fatalf("discovery calls = %d, want 0", discoveryClient.calls)
+		if discoveryClient.calls != 1 {
+			t.Fatalf("discovery calls = %d, want 1", discoveryClient.calls)
 		}
 	})
 
@@ -153,6 +154,8 @@ func TestGetMaaSGatewayURLHandler(t *testing.T) {
 		}{
 			{name: "duplicate", values: []string{"tenant-a", "tenant-b"}},
 			{name: "empty", values: []string{"   "}},
+			{name: "invalid format", values: []string{"tenant_a"}},
+			{name: "too long", values: []string{strings.Repeat("a", 254)}},
 		}
 		for _, test := range tests {
 			t.Run(test.name, func(t *testing.T) {
