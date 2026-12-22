@@ -109,8 +109,7 @@ const MODEL_SERVING_EXTENSIONS: ModelServingExtensions[] = [
     flags: { required: [MODEL_AS_SERVICE_ID, SupportedArea.LLMD_SERVING] },
     properties: {
       id: 'maas-governance',
-      component: () =>
-        import('./MaaSGovernanceToolbarLink').then((m) => m.MaaSInternalGovernanceToolbarLink),
+      component: () => import('./MaaSInternalGovernanceToolbarLink').then((m) => m.default),
     },
   },
 ];
