@@ -141,8 +141,6 @@ const ViewSubscriptionPage: React.FC = () => {
   return (
     <ApplicationsPage
       title={displaySubscriptionName}
-      subtitle="Subscription"
-      isHeaderSticky
       breadcrumb={breadcrumb}
       headerAction={
         subscriptionInfo && (

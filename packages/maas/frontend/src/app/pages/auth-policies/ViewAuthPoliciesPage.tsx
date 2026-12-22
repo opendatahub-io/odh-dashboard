@@ -133,8 +133,6 @@ const ViewAuthPoliciesPage: React.FC = () => {
   return (
     <ApplicationsPage
       title={policyInfo?.policy.displayName ?? authPolicyName}
-      subtitle="Authorization policy"
-      isHeaderSticky
       breadcrumb={breadcrumb}
       headerAction={policyInfo && <PolicyActions policy={policyInfo.policy} returnTo={backUrl} />}
       empty={false}

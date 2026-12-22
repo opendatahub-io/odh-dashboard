@@ -343,11 +343,6 @@ describe('View Auth Policy Page', () => {
     cy.url().should('include', `/maas/maas-governance/auth-policies/view/${policyName}`);
 
     viewAuthPolicyPage.findTitle().should('contain.text', policyDisplayName);
-    viewAuthPolicyPage.findSubtitle().should('contain.text', 'Authorization policy');
-    viewAuthPolicyPage.findHeader().should('exist');
-    viewAuthPolicyPage.findStickyHeaderGroup().should('exist');
-    viewAuthPolicyPage.findStickyHeaderGroup().should('not.have.class', 'pf-m-fill');
-    viewAuthPolicyPage.findStickyHeaderGroup().findByTestId('app-page-header').should('exist');
 
     viewAuthPolicyPage
       .findDetailsSection()
@@ -373,10 +368,6 @@ describe('View Auth Policy Page', () => {
       .findModelsTable()
       .should('contain.text', 'granite-3-8b-instruct Display')
       .and('contain.text', 'maas-models');
-
-    // Verify sticky header remains visible after scrolling content
-    cy.get('.pf-v6-c-page__main-group.pf-m-sticky-top').scrollIntoView();
-    viewAuthPolicyPage.findHeader().should('be.visible');
 
     viewAuthPolicyPage.findBreadcrumbPoliciesLink().click();
     cy.url().should('include', '/maas/maas-governance/auth-policies');

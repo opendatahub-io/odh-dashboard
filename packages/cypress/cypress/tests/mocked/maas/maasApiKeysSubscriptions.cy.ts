@@ -255,10 +255,6 @@ describe('API keys - Subscription Tab', () => {
     mySubscriptionsPage.visit('premium-team-sub');
     cy.wait('@initialSearch');
     mySubscriptionsPage.findTitle().should('contain.text', 'Premium Team');
-    mySubscriptionsPage.findSubtitle().should('contain.text', 'Subscription');
-    mySubscriptionsPage.findHeader().should('exist');
-    mySubscriptionsPage.findStickyHeaderGroup().should('exist');
-    mySubscriptionsPage.findStickyHeaderGroup().should('not.have.class', 'pf-m-fill');
     mySubscriptionsPage.findDetailsSection().should('exist');
     mySubscriptionsPage
       .findDetailsSection()
@@ -272,9 +268,6 @@ describe('API keys - Subscription Tab', () => {
     cy.get('.pf-v6-l-grid').should('exist');
     cy.get('.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal').should('exist');
     cy.get('.pf-v6-l-grid__item').should('have.length.at.least', 1);
-    // Verify sticky header remains visible after scroll
-    cy.get('.pf-v6-c-page__main-group.pf-m-sticky-top').scrollIntoView();
-    mySubscriptionsPage.findHeader().should('be.visible');
 
     mySubscriptionsPage.findModelsSection().should('contain.text', 'granite-3-8b-instruct');
     mySubscriptionsPage.findModelsSection().should('contain.text', 'flan-t5-small');

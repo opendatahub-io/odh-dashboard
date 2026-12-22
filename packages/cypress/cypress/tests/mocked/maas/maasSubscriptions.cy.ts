@@ -357,11 +357,6 @@ describe('View Subscription Page', () => {
     cy.url().should('include', `/maas/maas-governance/subscriptions/view/${subscriptionName}`);
 
     viewSubscriptionPage.findTitle().should('contain.text', 'Premium Team Subscription');
-    viewSubscriptionPage.findSubtitle().should('contain.text', 'Subscription');
-    viewSubscriptionPage.findHeader().should('exist');
-    viewSubscriptionPage.findStickyHeaderGroup().should('exist');
-    viewSubscriptionPage.findStickyHeaderGroup().should('not.have.class', 'pf-m-fill');
-    viewSubscriptionPage.findStickyHeaderGroup().findByTestId('app-page-header').should('exist');
 
     viewSubscriptionPage
       .findDetailsSection()
@@ -379,9 +374,6 @@ describe('View Subscription Page', () => {
     cy.get('.pf-v6-c-card').should('have.length.at.least', 3);
     cy.get('.pf-v6-l-grid').should('exist');
     cy.get('.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal').should('exist');
-    // Verify sticky header stays visible after scrolling
-    cy.get('.pf-v6-c-page__main-group.pf-m-sticky-top').scrollIntoView();
-    viewSubscriptionPage.findHeader().should('be.visible');
 
     viewSubscriptionPage.findGroupsSection().should('exist');
     viewSubscriptionPage.findGroupsTable().should('contain.text', 'premium-users');

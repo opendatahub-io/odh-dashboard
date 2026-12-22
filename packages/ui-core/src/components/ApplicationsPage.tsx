@@ -1,7 +1,6 @@
 import React from 'react';
 import { ExclamationCircleIcon, QuestionCircleIcon } from '@patternfly/react-icons';
 import {
-  PageGroup,
   PageSection,
   Content,
   EmptyState,
@@ -34,8 +33,6 @@ export type ApplicationsPageProps = {
   provideChildrenPadding?: boolean;
   removeChildrenTopPadding?: boolean;
   subtext?: React.ReactNode;
-  subtitle?: React.ReactNode;
-  isHeaderSticky?: boolean;
   loadingContent?: React.ReactNode;
   noHeader?: boolean;
   noTitle?: boolean;
@@ -63,8 +60,6 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
   removeChildrenTopPadding,
   keepBodyWrapper = true,
   subtext,
-  subtitle,
-  isHeaderSticky,
   loadingContent,
   noHeader,
   noTitle,
@@ -95,17 +90,6 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
                 </Content>
               )}
               <Stack hasGutter className="odh-dashboard-applications-page-header__description">
-                {subtitle && (
-                  <StackItem>
-                    <Content
-                      component="p"
-                      className="pf-v6-u-color-200"
-                      data-testid="app-page-subtitle"
-                    >
-                      {subtitle}
-                    </Content>
-                  </StackItem>
-                )}
                 {subtext && <StackItem>{subtext}</StackItem>}
                 {description && (
                   <StackItem data-testid="app-page-description">{description}</StackItem>
@@ -201,13 +185,7 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
       <FlexItem>
         {breadcrumb && <PageBreadcrumb hasBodyWrapper={false}>{breadcrumb}</PageBreadcrumb>}
       </FlexItem>
-      {isHeaderSticky && !noHeader ? (
-        <PageGroup isFilled={false} stickyOnBreakpoint={{ default: 'top' }}>
-          {renderHeader()}
-        </PageGroup>
-      ) : (
-        <FlexItem>{!noHeader && renderHeader()}</FlexItem>
-      )}
+      <FlexItem>{!noHeader && renderHeader()}</FlexItem>
       {footer && loaded && !empty && !loadError ? (
         <>
           <PageSection
