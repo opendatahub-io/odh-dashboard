@@ -3,10 +3,14 @@ import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
+import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
+import type { RouteExtension } from '@odh-dashboard/plugin-core/extension-points';
 import { initSegment } from '@odh-dashboard/analytics';
 import { useTrackEvent, useTrackPageEvent } from '@odh-dashboard/analytics/react';
+import { deploymentRoutes } from '@odh-dashboard/model-serving/extensions/deployments';
 import RhaiiAppProviderComponent from '../RhaiiAppProvider';
 import { DEPLOYMENTS_PATH, MODELS_PATH } from '../../routes';
+import rhaiiExtensions from '../../extensions';
 
 jest.mock('@odh-dashboard/analytics', () => ({
   ...jest.requireActual('@odh-dashboard/analytics'),
@@ -24,7 +28,20 @@ jest.mock('../ProjectsContextProvider', () => ({
 }));
 
 const mockInitSegment = jest.mocked(initSegment);
-const pluginStore = new PluginStore({});
+const reportRoute = {
+  type: 'app.route',
+  properties: {
+    id: 'project-report',
+    path: '/projects/:project/reports/:report',
+    component: () => import('../../RedirectToModels'),
+  },
+} satisfies RouteExtension;
+const pluginStore = new PluginStore({
+  rhaii: rhaiiExtensions,
+  modelServing: deploymentRoutes,
+  reports: [reportRoute],
+});
+pluginStore.setFeatureFlags({ [SupportedArea.MODEL_SERVING]: true });
 
 const RhaiiAppProvider: React.FC<React.PropsWithChildren> = ({ children }) => (
   <PluginStoreProvider store={pluginStore}>
@@ -183,7 +200,40 @@ describe('useRhaiiTracking', () => {
     });
     act(() => result.current.navigate(`${deploymentRoute}?filter=ready`));
     expect(sdk.page).toHaveBeenCalledTimes(3);
+    act(() => result.current.navigate(`${DEPLOYMENTS_PATH}/deploy/private-project`));
+    expect(sdk.page).toHaveBeenNthCalledWith(4, undefined, deploymentsPage, {
+      app: { version: '' },
+      page: deploymentsPage,
+    });
+    act(() => result.current.navigate(`${DEPLOYMENTS_PATH}-preview/private-project`));
+    expect(sdk.page).toHaveBeenLastCalledWith(undefined, dashboardPage, {
+      app: { version: '' },
+      page: dashboardPage,
+    });
     expect(sdk.identify).toHaveBeenCalledTimes(1);
+  });
+
+  it('should track a newly registered route using its pattern and ID', async () => {
+    mockBootstrap(undefined, getKey);
+    const sdk = installSegment();
+    const { result } = renderHook(useTracking, { wrapper: RhaiiAppProvider });
+    await waitFor(() => expect(sdk.page).toHaveBeenCalledTimes(1));
+
+    act(() =>
+      result.current.navigate('/projects/private-project/reports/private-report?key=value'),
+    );
+
+    const reportPage = {
+      path: '/projects/:project/reports/:report',
+      url: '/projects/:project/reports/:report',
+      title: 'project-report',
+      referrer: '',
+      search: '',
+    };
+    expect(sdk.page).toHaveBeenNthCalledWith(2, undefined, reportPage, {
+      app: { version: '' },
+      page: reportPage,
+    });
   });
 
   it.each([

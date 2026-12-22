@@ -1,15 +1,12 @@
 import * as React from 'react';
 import {
-  createSegmentTracking,
-  fireIdentifyEvent,
-  firePageEvent,
+  identifySegmentSession,
   initSegment,
   redHatSegmentEndpoints,
-  resolveTrackPageContext,
+  useBufferedSegmentTracking,
   type SegmentConnectionOptions,
 } from '@odh-dashboard/analytics';
 import type {
-  IdentifyEventProperties,
   PageContextPolicy,
   TrackEvent,
   TrackPageEvent,
@@ -17,7 +14,8 @@ import type {
 } from '@odh-dashboard/analytics/types';
 import { useLocation } from 'react-router-dom';
 import { useBootstrapState } from './AppBootstrapProvider';
-import { DEPLOYMENTS_PATH, MODELS_PATH } from '../routes';
+import { useRhaiiPageContext } from './useRhaiiPageContext';
+import { DEPLOYMENTS_PATH } from '../routes';
 import { isRecord } from '../utils/typeGuards';
 
 const pageContext = (path: string, title: string): TrackingPageContext => ({
@@ -28,18 +26,8 @@ const pageContext = (path: string, title: string): TrackingPageContext => ({
   search: '',
 });
 const dashboardPage = pageContext('/', 'Dashboard');
-const modelsPage = pageContext(MODELS_PATH, 'Models');
-const deploymentsPage = pageContext(DEPLOYMENTS_PATH, 'Model deployments');
-const deploymentPageContext: PageContextPolicy = () => deploymentsPage;
-const MAX_PENDING_PAGE_EVENTS = 32;
-const MAX_PENDING_TRACK_EVENTS = 32;
-
-const getPageContext = (pathname: string): TrackingPageContext => {
-  if (pathname === DEPLOYMENTS_PATH || pathname.startsWith(`${DEPLOYMENTS_PATH}/`)) {
-    return deploymentsPage;
-  }
-  return pathname === MODELS_PATH ? modelsPage : dashboardPage;
-};
+const deploymentPageContext: PageContextPolicy = () =>
+  pageContext(DEPLOYMENTS_PATH, 'Model deployments');
 
 const API_SEGMENT_KEY_PATH = '/api/segment-key';
 
@@ -78,32 +66,6 @@ const fetchSegmentKey = async (signal: AbortSignal): Promise<string> => {
   return body.segmentKey.trim();
 };
 
-type SegmentSessionClient = {
-  user: () => { id: () => string | null; traits: (traits: Record<string, never>) => void };
-  reset: () => void;
-};
-
-const identifySegmentSession = async (
-  properties: IdentifyEventProperties,
-  params: { clusterID: string | null; devMode: boolean },
-  signal: AbortSignal,
-): Promise<void> => {
-  const client: PromiseLike<[SegmentSessionClient, unknown]> = window.analytics;
-  const [sdk] = await client;
-  signal.throwIfAborted();
-
-  const user = sdk.user();
-  const previousID = user.id();
-  if (previousID && previousID !== properties.userID) {
-    sdk.reset();
-  }
-  if (properties.userID) {
-    // Identify merges stored traits for the same user. Send only the current session's traits.
-    user.traits({});
-    fireIdentifyEvent(properties, { ...params, pageContext: dashboardPage });
-  }
-};
-
 export const useRhaiiTracking = (): { trackEvent: TrackEvent; trackPageEvent: TrackPageEvent } => {
   const session = useBootstrapState();
   const { pathname } = useLocation();
@@ -114,92 +76,14 @@ export const useRhaiiTracking = (): { trackEvent: TrackEvent; trackPageEvent: Tr
   );
   const [segmentConfig] = React.useState(getSegmentBuildConfig);
   const canInitialize = segmentConfig.fetchKey || Boolean(segmentConfig.initialKey);
-  const startup = React.useMemo<{
-    session: typeof session;
-    status: 'disabled' | 'loading' | 'ready';
-    pending: (() => void)[];
-    pendingTrackCount: number;
-    pendingPageCount: number;
-    lastPendingPageIndex: number;
-  }>(
-    () => ({
-      session,
-      status: canInitialize ? 'loading' : 'disabled',
-      pending: [],
-      pendingTrackCount: 0,
-      pendingPageCount: 0,
-      lastPendingPageIndex: 0,
-    }),
-    [canInitialize, session],
-  );
-  const tracking = React.useMemo<ReturnType<typeof useRhaiiTracking>>(() => {
-    const segmentTracking = createSegmentTracking(() => telemetryMetadata);
-    return {
-      trackPageEvent: () => {
-        const page = getPageContext(pathname);
-        const sendPage = () => firePageEvent({ ...telemetryMetadata, pageContext: page });
-        if (startup.status === 'ready') {
-          sendPage();
-        } else if (startup.status === 'loading') {
-          if (startup.pendingPageCount === MAX_PENDING_PAGE_EVENTS) {
-            // Append the replacement after any Track events captured since the previous page.
-            startup.pending.splice(startup.lastPendingPageIndex, 1);
-          } else {
-            startup.pendingPageCount += 1;
-          }
-          startup.lastPendingPageIndex = startup.pending.length;
-          startup.pending.push(sendPage);
-        }
-      },
-      trackEvent: (event, properties, options) => {
-        const { status } = startup;
-        const policy = options?.pageContextPolicy ?? deploymentPageContext;
-        if (status === 'ready') {
-          segmentTracking.trackEvent(event, properties, { pageContextPolicy: policy });
-          return;
-        }
-        if (status !== 'loading' || startup.pendingTrackCount >= MAX_PENDING_TRACK_EVENTS) {
-          return;
-        }
-        try {
-          const context = { ...resolveTrackPageContext(policy) };
-          const eventProperties = { ...properties };
-          startup.pending.push(() =>
-            segmentTracking.trackEvent(event, eventProperties, {
-              pageContextPolicy: () => context,
-            }),
-          );
-          startup.pendingTrackCount += 1;
-        } catch {
-          // An invalid telemetry payload must never interrupt navigation.
-        }
-      },
-    };
-  }, [pathname, startup, telemetryMetadata]);
-
-  React.useEffect(() => {
-    if (!canInitialize) {
-      return;
-    }
-
-    const controller = new AbortController();
-    const { signal } = controller;
-    startup.status = 'loading';
-    const stopTracking = () => {
-      startup.status = 'disabled';
-      startup.pending.length = 0;
-      startup.pendingTrackCount = 0;
-      startup.pendingPageCount = 0;
-      startup.lastPendingPageIndex = 0;
-    };
-    const initializeTracking = async () => {
+  const initialize = React.useCallback(
+    async (signal: AbortSignal) => {
       const segmentKey = segmentConfig.fetchKey
         ? await fetchSegmentKey(signal)
         : segmentConfig.initialKey;
       signal.throwIfAborted();
       if (!segmentKey) {
-        stopTracking();
-        return;
+        return false;
       }
       await initSegment({
         segmentKey,
@@ -208,27 +92,29 @@ export const useRhaiiTracking = (): { trackEvent: TrackEvent; trackPageEvent: Tr
         ...segmentConfig.endpoints,
       });
       signal.throwIfAborted();
-      const { userID, isAdmin } = startup.session;
-      await identifySegmentSession({ userID, isAdmin }, telemetryMetadata, signal);
-      signal.throwIfAborted();
-      startup.status = 'ready';
-      startup.pending.splice(0).forEach((send) => send());
-    };
-    void initializeTracking().catch(() => {
-      if (!signal.aborted) {
-        stopTracking();
-      }
-    });
-    return () => {
-      controller.abort();
-      stopTracking();
-    };
-  }, [canInitialize, segmentConfig, startup, telemetryMetadata]);
+      const { userID, isAdmin } = session;
+      await identifySegmentSession(
+        { userID, isAdmin },
+        { ...telemetryMetadata, pageContext: dashboardPage },
+        signal,
+      );
+      return true;
+    },
+    [segmentConfig, session, telemetryMetadata],
+  );
+  const { path, title } = useRhaiiPageContext(pathname) ?? dashboardPage;
+  const getCurrentPageContext = React.useCallback(() => pageContext(path, title), [path, title]);
+  const tracking = useBufferedSegmentTracking({
+    initialize: canInitialize ? initialize : undefined,
+    metadata: telemetryMetadata,
+    getPageContext: getCurrentPageContext,
+    defaultTrackPageContextPolicy: deploymentPageContext,
+  });
 
   const { trackPageEvent } = tracking;
   React.useEffect(() => {
     trackPageEvent();
-  }, [trackPageEvent]);
+  }, [pathname, trackPageEvent]);
 
   return tracking;
 };

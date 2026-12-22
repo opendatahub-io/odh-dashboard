@@ -1,4 +1,5 @@
 import { getDefaultPageContext } from '@segment/analytics-page-tools';
+import type { AnalyticsBrowser } from '@segment/analytics-next';
 import type {
   IdentifyEventProperties,
   PageContextPolicy,
@@ -174,5 +175,27 @@ export const fireIdentifyEvent = (
     };
     const contextArgs = pageContext ? [{ page: pageContext }] : [];
     deliverEvent(() => window.analytics.identify(properties.userID, traits, ...contextArgs));
+  }
+};
+
+/** Waits for the SDK and reconciles stored identity before sending Identify. */
+export const identifySegmentSession = async (
+  properties: IdentifyEventProperties,
+  params: Parameters<typeof fireIdentifyEvent>[1],
+  signal: AbortSignal,
+): Promise<void> => {
+  const client: AnalyticsBrowser = window.analytics;
+  const [sdk] = await client;
+  signal.throwIfAborted();
+
+  const user = sdk.user();
+  const previousID = user.id();
+  if (previousID && previousID !== properties.userID) {
+    sdk.reset();
+  }
+  if (properties.userID) {
+    // Identify merges stored traits for the same user. Send only the current session's traits.
+    user.traits({});
+    fireIdentifyEvent(properties, params);
   }
 };
