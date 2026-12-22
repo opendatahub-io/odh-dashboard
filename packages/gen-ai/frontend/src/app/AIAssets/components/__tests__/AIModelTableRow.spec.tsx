@@ -135,7 +135,7 @@ describe('AIModelTableRow', () => {
     expect(screen.getByTestId('truncated-text')).toHaveTextContent('llm');
   });
 
-  it('should render View button in Access details cell', () => {
+  it('should render Access details button in the Access details cell', () => {
     const model = createMockAIModel();
     render(
       <TestWrapper>
@@ -145,14 +145,14 @@ describe('AIModelTableRow', () => {
     );
 
     expect(screen.getByTestId('endpoint-view-button')).toBeInTheDocument();
-    expect(screen.getByTestId('endpoint-view-button')).toHaveTextContent('View');
+    expect(screen.getByTestId('endpoint-view-button')).toHaveTextContent('Access details');
     expect(screen.getByTestId('endpoint-view-button').closest('td')).toHaveAttribute(
       'data-label',
       'Access details',
     );
   });
 
-  it('should open endpoint detail modal when View button is clicked', () => {
+  it('should open endpoint detail modal when Access details button is clicked', () => {
     const model = createMockAIModel();
     render(
       <TestWrapper>
@@ -181,7 +181,7 @@ describe('AIModelTableRow', () => {
     expect(screen.queryByTestId('endpoint-detail-modal')).not.toBeInTheDocument();
   });
 
-  it('should render View button for MaaS models', () => {
+  it('should render Access details button for MaaS models', () => {
     const model = createMockAIModel({ model_source_type: 'maas' });
     render(
       <TestWrapper>

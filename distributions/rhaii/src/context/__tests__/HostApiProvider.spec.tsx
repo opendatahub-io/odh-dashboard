@@ -192,6 +192,15 @@ describe('RHAII host access reviews through the Kubernetes transport', () => {
   });
 });
 
+describe('RHAII host cluster settings', () => {
+  it('should enable LLM-d as the only serving platform', async () => {
+    const { result } = renderHook(useHostApiCore, { wrapper: HostApiProvider });
+    const settings = await result.current.fetchClusterSettings();
+
+    expect(settings.modelServingPlatformEnabled).toEqual({ kServe: false, LLMd: true });
+  });
+});
+
 describe('RHAII host serving connections', () => {
   it('should return an empty result without querying Secrets', async () => {
     const { result, rerender } = renderHook(

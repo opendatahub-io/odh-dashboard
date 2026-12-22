@@ -1,3 +1,4 @@
+import type { AreaExtension } from '@odh-dashboard/plugin-core/extension-points';
 import type { DashboardCommonConfig } from '@odh-dashboard/k8s-core';
 import {
   SupportedArea,
@@ -63,7 +64,6 @@ export const devTemporaryFeatureFlags = {
   nimServiceOperator: false,
   agentOpsDeploy: false,
   agentsCatalog: false,
-  workbenchesV2: false,
 } satisfies Partial<DashboardCommonConfig>;
 
 // Group 1: Core Dashboard Features
@@ -359,7 +359,9 @@ export const SupportedAreasStateMap: SupportedAreasState = {
     reliantAreas: [SupportedArea.MODEL_SERVING],
   },
   [SupportedArea.PLUGIN_NOTEBOOKS]: {
-    featureFlags: ['workbenchesV2'],
+    requiredComponents: [DataScienceStackComponent.WORKBENCHES_V2],
+    // Legacy clusters without DSC status default requiredComponents to available.
+    customCondition: ({ dscStatus }) => Boolean(dscStatus),
   },
   [SupportedArea.PLUGIN_DATA_REGISTRY]: {
     featureFlags: ['dataRegistry'],
@@ -383,4 +385,15 @@ export const SupportedAreasStateMap: SupportedAreasState = {
   [SupportedArea.INFERENCE_PRIORITY_FIELD]: {
     featureFlags: ['inferencePriorityField'],
   },
+};
+
+export const getAreaStateMap = (extensions: AreaExtension[]): SupportedAreasState => {
+  const stateMap = { ...SupportedAreasStateMap };
+  for (const { properties } of extensions) {
+    // Older notebooks remotes register this area with a retired feature flag.
+    if (properties.id !== SupportedArea.PLUGIN_NOTEBOOKS) {
+      stateMap[properties.id] = properties;
+    }
+  }
+  return stateMap;
 };

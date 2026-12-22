@@ -23,9 +23,7 @@
       "port": 8043
     }
   },
-  "e2eCiTags": [
-    "@MLflowCI"
-  ],
+  "e2eCiTags": [],
   "exports": {
     "./extensions": "./extensions.ts"
   },

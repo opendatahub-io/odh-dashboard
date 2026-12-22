@@ -1,9 +1,19 @@
 import YAML from 'js-yaml';
+import type { Patch } from '@openshift/dynamic-plugin-sdk-utils';
+import type { LLMInferenceServiceKind } from '@odh-dashboard/llmd-serving/types';
 import { mockLLMInferenceServiceK8sResource } from '@odh-dashboard/llmd-serving/__mocks__/mockLLMInferenceServiceK8sResource';
 import { mockMaaSModelRef } from '@odh-dashboard/internal/__mocks__/mockMaaSModelRefResource';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
-import { mockSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
+import {
+  mock403Error,
+  mock404Error,
+  mock500Error,
+} from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
+import {
+  mockCustomSecretK8sResource,
+  mockSecretK8sResource,
+} from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { mockGlobalScopedHardwareProfiles } from '@odh-dashboard/hardware-profiles/__mocks__/mockHardwareProfile';
@@ -11,7 +21,14 @@ import { mockStandardModelServingTemplateK8sResources } from '@odh-dashboard/mod
 import { mockConnectionTypeConfigMap } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
 import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
-import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
+import {
+  RoleBindingModel,
+  RoleModel,
+  SecretModel,
+  SelfSubjectAccessReviewModel,
+  ServiceAccountModel,
+} from '@odh-dashboard/k8s-core/api/models';
+import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/mockSelfSubjectAccessReview';
 import { hardwareProfileSection } from '../../../pages/components/HardwareProfileSection';
 import { ModelLocationSelectOption, ModelTypeLabel } from '../../../utils/modelServingConstants';
 import { maasWizardField } from '../../../pages/modelsAsAService';
@@ -20,7 +37,10 @@ import {
   modelServingWizard,
   modelServingWizardEdit,
 } from '../../../pages/modelServing';
-import { initMockGatewayIntercepts } from '../../../utils/modelServingUtils';
+import {
+  initMockGatewayIntercepts,
+  initMockModelAuthIntercepts,
+} from '../../../utils/modelServingUtils';
 import {
   HardwareProfileModel,
   InferenceServiceModel,
@@ -31,6 +51,18 @@ import {
 } from '../../../utils/models';
 
 describe('MaaS Deployment Wizard', () => {
+  const authAnnotation = 'security.opendatahub.io/enable-auth';
+  const genAiLabel = 'opendatahub.io/genai-asset';
+  const useCaseAnnotation = 'opendatahub.io/genai-use-case';
+  const projectGateway = { name: 'test-gateway', namespace: 'test-ns' };
+  const maasGateway = { name: 'maas-default-gateway', namespace: 'openshift-ingress' };
+  const maasModelRef = {
+    apiGroup: 'maas.opendatahub.io',
+    apiVersion: 'v1alpha1',
+    kind: 'MaaSModelRef',
+    plural: 'maasmodelrefs',
+  };
+
   const initMaaSDeploymentIntercepts = () => {
     cy.interceptOdh(
       'GET /api/dsc/status',
@@ -150,6 +182,421 @@ describe('MaaS Deployment Wizard', () => {
       },
     ).as('updateMaaSModelRef');
   };
+
+  const mockAvailabilityDeployment = (isMaaS = true, enableAuth = isMaaS ? undefined : 'true') => {
+    initMaaSDeploymentIntercepts();
+    const deployment = mockLLMInferenceServiceK8sResource({
+      isMaaS,
+      replicas: 2,
+      gatewayRefs: [isMaaS ? maasGateway : projectGateway],
+      additionalAnnotations: {
+        ...(enableAuth !== undefined && { [authAnnotation]: enableAuth }),
+        ...(!isMaaS && { [useCaseAnnotation]: 'Test project use case' }),
+      },
+    });
+    if (!isMaaS) {
+      deployment.metadata.labels = { ...deployment.metadata.labels, [genAiLabel]: 'true' };
+    }
+    const list = { model: LLMInferenceServiceModel, ns: deployment.metadata.namespace };
+    const resource = { ...list, name: deployment.metadata.name };
+    const { name, namespace } = deployment.metadata;
+    const ref = {
+      apiVersion: 'maas.opendatahub.io/v1alpha1',
+      kind: maasModelRef.kind,
+      metadata: { namespace, name },
+      spec: { modelRef: { kind: deployment.kind, name } },
+    };
+    cy.interceptK8sList(list, mockK8sResourceList([deployment]));
+    cy.interceptK8s('GET', resource, deployment);
+    cy.interceptK8sList(
+      { model: maasModelRef, ns: namespace },
+      mockK8sResourceList(isMaaS ? [ref] : []),
+    );
+    cy.interceptK8s(
+      'GET',
+      { model: maasModelRef, ns: namespace, name },
+      isMaaS ? ref : { statusCode: 404, body: mock404Error({}) },
+    );
+    if (!isMaaS) {
+      cy.intercept(
+        { method: 'PUT', pathname: `/maas/api/v1/maasmodel/${namespace}/${name}` },
+        { statusCode: 404, body: { error: { code: '404', message: 'MaaSModelRef not found' } } },
+      ).as('missingMaaSModelRefUpdate');
+    }
+    cy.intercept({
+      method: '+(POST|PUT|PATCH|DELETE)',
+      pathname: /\/namespaces\/test-project\/secrets(?:\/[^/]+)?$/,
+    }).as('writeTokenSecret');
+    return { deployment, resource };
+  };
+
+  const applyAccessPatch = (
+    deployment: LLMInferenceServiceKind,
+    patches: Patch[],
+  ): LLMInferenceServiceKind => {
+    const updated = structuredClone(deployment);
+    patches.forEach(({ op, path, value }) => {
+      const keys = path
+        .slice(1)
+        .split('/')
+        .map((key) => key.replace(/~1/g, '/').replace(/~0/g, '~'));
+      if (op === 'test') {
+        expect(Cypress._.get(updated, keys) ?? null, path).to.deep.equal(value);
+      } else if (op === 'remove') {
+        Cypress._.unset(updated, keys);
+      } else {
+        expect(op).to.be.oneOf(['add', 'replace']);
+        Cypress._.set(updated, keys, value);
+      }
+    });
+    return updated;
+  };
+
+  const expectUnpublishedAccess = (saved: LLMInferenceServiceKind) => {
+    expect(saved.spec.router?.gateway?.refs ?? []).to.deep.equal([]);
+    expect(saved.metadata.annotations?.[authAnnotation]).to.equal('false');
+    cy.findByTestId('model-user-access').should('contain.text', 'Subscribed users (MaaS)');
+    cy.wsK8s('MODIFIED', LLMInferenceServiceModel, saved);
+    cy.findByTestId('model-user-access').should('contain.text', 'Project members');
+    modelServingGlobal.getDeploymentRow('Test LLM Inference Service').findExpandButton().click();
+    cy.findByText('Tokens disabled').should('be.visible');
+  };
+
+  const expectPublishedAccess = (saved: LLMInferenceServiceKind) => {
+    expect(saved.spec.router?.gateway?.refs).to.deep.include(maasGateway);
+    expect(saved.metadata.annotations).not.to.have.property(authAnnotation);
+    expect(saved.metadata.annotations).not.to.have.property(useCaseAnnotation);
+    expect(saved.metadata.labels ?? {}).not.to.have.property(genAiLabel);
+  };
+
+  const expectModelRefCreated = (model: LLMInferenceServiceKind) => {
+    cy.wait('@createMaaSModelRef').its('request.url').should('include', 'dryRun=true');
+    cy.wait('@createMaaSModelRef').then(({ request }) => {
+      expect(request.url).not.to.include('dryRun=true');
+      expect(request.body.data).to.deep.include({
+        modelRef: { kind: model.kind, name: model.metadata.name },
+        namespace: model.metadata.namespace,
+      });
+    });
+  };
+
+  const openAvailabilityInWizard = () => {
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
+    modelServingWizardEdit
+      .findModelLocationSelectOption('Existing connection')
+      .should('exist')
+      .click();
+    modelServingWizardEdit.findExistingConnectionValue().should('have.value', 'test-s3-secret');
+    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+  };
+
+  const openAvailabilityEditor = () => {
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal
+      .getModelRow('Test LLM Inference Service')
+      .findKebabAction('User access')
+      .click();
+  };
+
+  const editAvailabilityModal = () => cy.findByTestId('edit-users-and-availability-modal');
+
+  const mockExistingTokenSecret = (deploymentName: string, namespace: string) =>
+    mockCustomSecretK8sResource({
+      name: `existing-token-${deploymentName}-sa`,
+      namespace,
+      annotations: {
+        'kubernetes.io/service-account.name': `${deploymentName}-sa`,
+        'openshift.io/display-name': 'existing-token',
+      },
+      data: { token: 'test-token' },
+      type: 'kubernetes.io/service-account-token',
+    });
+
+  it('should show the audience editor and pending MaaS access in the table', () => {
+    const { deployment } = mockAvailabilityDeployment();
+    cy.intercept(
+      'GET',
+      {
+        pathname:
+          '/api/k8s/apis/maas.opendatahub.io/v1alpha1/namespaces/test-project/maasmodelrefs',
+      },
+      mockK8sResourceList([
+        {
+          apiVersion: 'maas.opendatahub.io/v1alpha1',
+          kind: 'MaaSModelRef',
+          metadata: { name: deployment.metadata.name, namespace: deployment.metadata.namespace },
+          spec: { modelRef: { kind: deployment.kind, name: deployment.metadata.name } },
+          status: { phase: 'Pending' },
+        },
+      ]),
+    );
+    modelServingGlobal.visit('test-project');
+    cy.findByRole('columnheader', { name: /user access/i }).should('be.visible');
+    cy.findByTestId('model-user-access').should('contain.text', 'Subscribed users (MaaS)');
+    cy.findByTestId('maas-access-pending').click();
+    cy.findByTestId('maas-access-pending-popover')
+      .should('contain.text', 'MaaS Governance')
+      .and('contain.text', 'HTTPRoute');
+    cy.findByTestId('maas-access-pending-popover').findByRole('button', { name: /close/i }).click();
+    cy.findByTestId('edit-model-user-access').click();
+    maasWizardField.findSubscribedUsersRadio().should('be.checked');
+  });
+
+  it('should prefill and save only access settings when changing the audience', () => {
+    const { deployment, resource } = mockAvailabilityDeployment();
+    cy.interceptK8s('PATCH', resource, (req) => {
+      req.reply(applyAccessPatch(deployment, req.body));
+    }).as('patchAccessSettings');
+
+    openAvailabilityEditor();
+    maasWizardField.findSubscribedUsersRadio().should('be.checked');
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).should('be.disabled');
+    maasWizardField.findProjectMembersRadio().should('be.enabled');
+    maasWizardField.findProjectMembersCard().click();
+    editAvailabilityModal().findByTestId('token-authentication-checkbox').should('not.be.checked');
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+
+    cy.wait('@deleteMaaSModelRef').its('request.url').should('include', 'dryRun=true');
+    cy.wait('@patchAccessSettings').its('request.url').should('include', 'dryRun=All');
+    editAvailabilityModal().should('not.exist');
+    cy.wait<Patch[], LLMInferenceServiceKind>('@patchAccessSettings').then(
+      ({ request, response }) => {
+        expect(request.url).not.to.include('dryRun=All');
+        expect(JSON.stringify(request.body)).not.to.match(/replicas|template|baseRefs/);
+        if (!response) {
+          throw new Error('The access settings PATCH returned no response.');
+        }
+        expect(response.statusCode).to.equal(200);
+        const saved = {
+          ...response.body,
+          metadata: { ...response.body.metadata, resourceVersion: '5188931' },
+        };
+        expectUnpublishedAccess(saved);
+      },
+    );
+    cy.wait('@deleteMaaSModelRef').its('request.url').should('not.include', 'dryRun=true');
+    cy.get('@writeTokenSecret.all').should('have.length', 0);
+  });
+
+  const deniedTokenPermissions = [
+    { verb: 'list', message: 'Token authentication settings are unavailable.' },
+    { verb: 'create', message: 'You do not have permission to manage token authentication.' },
+    { verb: 'update', message: 'You do not have permission to manage token authentication.' },
+  ];
+  deniedTokenPermissions.forEach(({ verb, message }) => {
+    it(`should save an audience change without editing tokens when Secrets ${verb} is denied`, () => {
+      const { deployment, resource } = mockAvailabilityDeployment(true, 'true');
+      if (verb === 'update') {
+        const { name, namespace } = deployment.metadata;
+        cy.interceptK8sList(
+          { model: SecretModel, ns: namespace },
+          mockK8sResourceList([mockExistingTokenSecret(name, namespace)]),
+        );
+      }
+      cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+        const { resourceAttributes } = req.body.spec;
+        req.reply(
+          mockSelfSubjectAccessReview({
+            ...resourceAttributes,
+            allowed: !(
+              resourceAttributes.resource === 'secrets' &&
+              (verb === 'update'
+                ? ['create', 'update', 'delete'].includes(resourceAttributes.verb)
+                : resourceAttributes.verb === verb)
+            ),
+          }),
+        );
+      });
+      cy.interceptK8s('PATCH', resource, (req) => {
+        req.reply(applyAccessPatch(deployment, req.body));
+      }).as('patchAccessSettings');
+
+      openAvailabilityEditor();
+      maasWizardField.findProjectMembersRadio().should('be.enabled');
+      maasWizardField.findProjectMembersCard().click();
+      editAvailabilityModal().findByTestId('token-authentication-checkbox').should('be.disabled');
+      editAvailabilityModal().should('contain.text', message);
+      editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+
+      cy.wait('@patchAccessSettings').its('request.url').should('include', 'dryRun=All');
+      cy.wait<Patch[], LLMInferenceServiceKind>('@patchAccessSettings').then(
+        ({ request, response }) => {
+          expect(request.url).not.to.include('dryRun=All');
+          expect(response?.body.spec.router?.gateway?.refs ?? []).to.deep.equal([]);
+          expect(response?.body.metadata.annotations?.[authAnnotation]).to.equal('true');
+        },
+      );
+      editAvailabilityModal().should('not.exist');
+      cy.get('@writeTokenSecret.all').should('have.length', 0);
+    });
+  });
+
+  it('should rename an existing token with only update access to its Secret', () => {
+    const { deployment, resource } = mockAvailabilityDeployment(false);
+    const { name, namespace } = deployment.metadata;
+    const token = mockExistingTokenSecret(name, namespace);
+    const secret = { model: SecretModel, ns: namespace, name: token.metadata.name };
+    cy.interceptK8sList({ model: SecretModel, ns: namespace }, mockK8sResourceList([token]));
+    cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+      const attributes = req.body.spec.resourceAttributes;
+      req.reply(
+        mockSelfSubjectAccessReview({
+          ...attributes,
+          allowed: !(
+            attributes.verb === 'create' ||
+            (attributes.resource === 'secrets' &&
+              (attributes.verb === 'delete' ||
+                (attributes.verb === 'update' && attributes.name !== token.metadata.name)))
+          ),
+        }),
+      );
+    });
+    [
+      { model: ServiceAccountModel, name: `${name}-sa` },
+      { model: RoleModel, name: `${name}-view-role` },
+      { model: RoleBindingModel, name: `${name}-view` },
+    ].forEach(({ model, name: resourceName }) =>
+      cy.interceptK8s(
+        'GET',
+        { model, ns: namespace, name: resourceName },
+        {
+          apiVersion: model.apiGroup ? `${model.apiGroup}/${model.apiVersion}` : model.apiVersion,
+          kind: model.kind,
+          metadata: { namespace, name: resourceName },
+        },
+      ),
+    );
+    cy.interceptK8s('PATCH', resource, (req) => {
+      req.reply(applyAccessPatch(deployment, req.body));
+    });
+    cy.interceptK8s('PUT', secret, (req) => req.reply(req.body)).as('renameTokenSecret');
+    cy.intercept({
+      method: 'POST',
+      pathname: /\/(serviceaccounts|roles|rolebindings|secrets)$/,
+    }).as('createTokenResource');
+    cy.intercept({
+      method: 'DELETE',
+      pathname: '**/secrets/*',
+    }).as('deleteTokenSecret');
+
+    openAvailabilityEditor();
+    editAvailabilityModal().findByTestId('token-authentication-checkbox').should('be.disabled');
+    editAvailabilityModal().findByRole('button', { name: 'Add a secret' }).should('be.disabled');
+    editAvailabilityModal().findByRole('button', { name: 'Remove secret' }).should('be.disabled');
+    editAvailabilityModal()
+      .findByRole('textbox', { name: 'Secret name' })
+      .clear()
+      .type('renamed-token');
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+
+    cy.wait('@renameTokenSecret').its('request.url').should('include', 'dryRun=All');
+    cy.wait('@renameTokenSecret').then(({ request }) => {
+      expect(request.url).not.to.include('dryRun=All');
+      expect(request.body.metadata.name).to.equal(token.metadata.name);
+      expect(request.body.metadata.annotations['openshift.io/display-name']).to.equal(
+        'renamed-token',
+      );
+    });
+    editAvailabilityModal().should('not.exist');
+    cy.get('@createTokenResource.all').should('have.length', 0);
+    cy.get('@deleteTokenSecret.all').should('have.length', 0);
+  });
+
+  it('should publish a project deployment from User access and create its MaaSModelRef', () => {
+    const { deployment, resource } = mockAvailabilityDeployment(false);
+    cy.interceptK8s('PATCH', resource, (req) => {
+      req.reply(applyAccessPatch(deployment, req.body));
+    }).as('patchAccessSettings');
+
+    openAvailabilityEditor();
+    maasWizardField.findProjectMembersRadio().should('be.checked');
+    maasWizardField.findSubscribedUsersRadio().should('be.enabled');
+    maasWizardField.findSubscribedUsersCard().click();
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+
+    expectModelRefCreated(deployment);
+    cy.wait('@patchAccessSettings').its('request.url').should('include', 'dryRun=All');
+    cy.wait<Patch[], LLMInferenceServiceKind>('@patchAccessSettings').then(
+      ({ request, response }) => {
+        expect(request.url).not.to.include('dryRun=All');
+        if (!response) {
+          throw new Error('The access settings PATCH returned no response.');
+        }
+        expect(response.statusCode).to.equal(200);
+        expectPublishedAccess(response.body);
+      },
+    );
+    editAvailabilityModal().should('not.exist');
+    cy.get('@writeTokenSecret.all').should('have.length', 0);
+  });
+
+  it('should distinguish an audience permission lookup failure from a denial after retry', () => {
+    mockAvailabilityDeployment();
+    let failModelRefReview = true;
+    cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+      const { resourceAttributes } = req.body.spec;
+      const isDeleteModelRef =
+        resourceAttributes.resource === 'maasmodelrefs' && resourceAttributes.verb === 'delete';
+      if (isDeleteModelRef && failModelRefReview) {
+        req.reply({
+          statusCode: 500,
+          body: mock500Error({ message: 'Access review unavailable' }),
+        });
+        return;
+      }
+      req.reply(
+        mockSelfSubjectAccessReview({
+          ...resourceAttributes,
+          allowed: !isDeleteModelRef,
+        }),
+      );
+    });
+
+    openAvailabilityEditor();
+    maasWizardField.findSubscribedUsersRadio().should('be.checked');
+    maasWizardField.findProjectMembersRadio().should('be.disabled');
+    editAvailabilityModal().should(
+      'contain.text',
+      'Unable to check permissions to change user access.',
+    );
+    cy.then(() => {
+      failModelRefReview = false;
+    });
+    editAvailabilityModal().findByRole('button', { name: 'Retry permission check' }).click();
+    editAvailabilityModal().should(
+      'contain.text',
+      'You do not have permission to change who can access this model.',
+    );
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).should('be.disabled');
+  });
+
+  it('should show a save error and let the user discard edits', () => {
+    const { resource } = mockAvailabilityDeployment();
+    cy.interceptK8s('PATCH', resource, {
+      statusCode: 403,
+      body: mock403Error({ message: 'Access settings cannot be updated' }),
+    }).as('rejectAccessUpdate');
+
+    openAvailabilityEditor();
+    maasWizardField.findProjectMembersRadio().should('be.enabled');
+    maasWizardField.findProjectMembersRadio().should('be.enabled');
+    maasWizardField.findProjectMembersCard().click();
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+    cy.wait('@rejectAccessUpdate').its('request.url').should('include', 'dryRun=All');
+    editAvailabilityModal()
+      .findByTestId('error-message-alert')
+      .should('contain.text', 'Unable to save users and availability');
+    maasWizardField.findProjectMembersRadio().should('be.checked');
+    editAvailabilityModal().findByRole('button', { name: 'Cancel' }).click();
+    editAvailabilityModal().should('not.exist');
+    modelServingGlobal
+      .getModelRow('Test LLM Inference Service')
+      .findKebabAction('User access')
+      .click();
+    maasWizardField.findSubscribedUsersRadio().should('be.checked');
+  });
 
   it('should create an LLMD deployment with MaaS enabled and create a MaaSModelRef', () => {
     initMaaSDeploymentIntercepts();
@@ -327,93 +774,101 @@ describe('MaaS Deployment Wizard', () => {
     // if the deployment was already MaaS, we don't show the alert again
     modelServingGlobal.findMaaSPublishedPostDeployAlert().should('not.exist');
   });
-  it('should delete the MaaSModelRef when the MaaS checkbox is unchecked', () => {
-    initMaaSDeploymentIntercepts();
+  const unpublishCases = [
+    { keepDefaultToken: true, description: 'and create the default token' },
+    { keepDefaultToken: false, description: 'without writing a token when auth is unchecked' },
+  ];
+  unpublishCases.forEach(({ keepDefaultToken, description }) => {
+    it(`should delete the MaaSModelRef ${description}`, () => {
+      const { deployment } = mockAvailabilityDeployment();
+      if (keepDefaultToken) {
+        initMockModelAuthIntercepts({ modelName: deployment.metadata.name, getResponse: 404 });
+      }
 
-    const savedURIModel = mockLLMInferenceServiceK8sResource({
-      isMaaS: true,
-      replicas: 2,
+      openAvailabilityInWizard();
+      maasWizardField.findSubscribedUsersRadio().should('be.checked');
+      modelServingWizardEdit.assertGatewaySelectDisabled();
+      modelServingWizardEdit
+        .findGatewaySelect()
+        .should('contain.text', 'maas-default-gateway | openshift-ingress');
+
+      maasWizardField.findProjectMembersCard().click();
+      maasWizardField.findProjectMembersRadio().should('be.checked');
+      modelServingWizardEdit.findTokenAuthenticationCheckbox().should('be.checked');
+      modelServingWizardEdit.findAllSecretNameInputs().should('have.length', 1);
+      modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'default-name');
+      if (!keepDefaultToken) {
+        modelServingWizardEdit.findTokenAuthenticationCheckbox().uncheck().should('not.be.checked');
+      }
+      modelServingWizardEdit.assertGatewaySelectEnabled();
+      modelServingWizardEdit.openGatewaySelect();
+      cy.get(
+        `[data-testid="${modelServingWizardEdit.getGatewaySelectOptionTestId(
+          'maas-default-gateway | openshift-ingress',
+        )}"]`,
+      ).should('not.exist');
+      modelServingWizardEdit.findGatewaySelectOption('other-gateway | other-ns').should('exist');
+      modelServingWizardEdit.findGatewaySelect().closeSelectMenu();
+      modelServingWizardEdit.findNextButton().should('be.enabled').click();
+      modelServingWizardEdit.findSubmitButton().click();
+
+      cy.wait('@deleteMaaSModelRef').its('request.url').should('include', 'dryRun=true');
+      cy.wait('@updateLLMInferenceService').its('request.url').should('include', 'dryRun=All');
+      cy.wait<LLMInferenceServiceKind, LLMInferenceServiceKind>('@updateLLMInferenceService').then(
+        ({ request }) => {
+          expect(request.url).not.to.include('dryRun=All');
+          if (keepDefaultToken) {
+            expect(request.body.spec.router?.gateway?.refs ?? []).to.deep.equal([]);
+            expect(request.body.metadata.annotations ?? {}).not.to.have.property(authAnnotation);
+          } else {
+            expectUnpublishedAccess({
+              ...request.body,
+              status: deployment.status,
+              metadata: { ...request.body.metadata, resourceVersion: '5188931' },
+            });
+          }
+        },
+      );
+      cy.wait('@deleteMaaSModelRef').its('request.url').should('not.include', 'dryRun=true');
+      if (keepDefaultToken) {
+        cy.wait(['@createServiceAccountSecret', '@createServiceAccountSecret']).then(
+          (interceptions) => {
+            interceptions.forEach(({ request }) => {
+              expect(request.body.metadata.name).to.equal(
+                `default-name-${deployment.metadata.name}-sa`,
+              );
+            });
+          },
+        );
+      } else {
+        cy.get('@writeTokenSecret.all').should('have.length', 0);
+      }
+      modelServingGlobal.findMaaSPublishedPostDeployAlert().should('not.exist');
     });
-    cy.interceptK8sList(
-      { model: LLMInferenceServiceModel, ns: 'test-project' },
-      mockK8sResourceList([savedURIModel]),
-    );
+  });
 
-    modelServingGlobal.visit('test-project');
-    modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
-    modelServingWizardEdit
-      .findModelLocationSelectOption('Existing connection')
-      .should('exist')
-      .click();
-    modelServingWizardEdit.findExistingConnectionValue().should('have.value', 'test-s3-secret');
-    modelServingWizardEdit
-      .findModelTypeSelect()
-      .should('be.disabled')
-      .should('have.text', ModelTypeLabel.GENERATIVE);
-    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+  it('should publish an existing project deployment from the wizard', () => {
+    const { deployment } = mockAvailabilityDeployment(false);
 
-    hardwareProfileSection.findSelect().should('exist');
-    hardwareProfileSection.findSelect().should('contain.text', 'Small');
-    hardwareProfileSection.selectProfile(
-      'Large Profile Compatible CPU: Default = 4 Cores, Max = 8 Cores; Memory: Default = 8 GiB, Max = 16 GiB',
-    );
-    modelServingWizardEdit.findNextButton().should('be.enabled').click();
-
-    // Subscribed users is selected, so the MaaS gateway is locked.
-    maasWizardField.findSubscribedUsersRadio().should('exist').should('be.checked');
-    modelServingWizardEdit.assertGatewaySelectDisabled();
-    modelServingWizardEdit
-      .findGatewaySelect()
-      .should('contain.text', 'maas-default-gateway | openshift-ingress');
-
-    // Select Project members — gateway becomes enabled and no longer shows the MaaS gateway.
-    maasWizardField.findProjectMembersCard().click();
+    openAvailabilityInWizard();
     maasWizardField.findProjectMembersRadio().should('be.checked');
-
-    // Gateway should now be enabled; open it to verify maas-default-gateway is hidden
-    modelServingWizardEdit.assertGatewaySelectEnabled();
-    modelServingWizardEdit.openGatewaySelect();
-    cy.get(
-      `[data-testid="${modelServingWizardEdit.getGatewaySelectOptionTestId(
-        'maas-default-gateway | openshift-ingress',
-      )}"]`,
-    ).should('not.exist');
-    modelServingWizardEdit.findGatewaySelectOption('other-gateway | other-ns').should('exist');
-    // Close dropdown without selecting — no gateway selected
-    modelServingWizardEdit.findGatewaySelect().closeSelectMenu();
-
+    modelServingWizardEdit.findGatewaySelect().should('contain.text', 'test-gateway | test-ns');
+    maasWizardField.findSubscribedUsersRadio().should('be.enabled');
+    maasWizardField.findSubscribedUsersCard().click();
     modelServingWizardEdit.findNextButton().should('be.enabled').click();
     modelServingWizardEdit.findSubmitButton().click();
-    cy.wait('@deleteMaaSModelRef').then((interception) => {
-      expect(interception.request.url).to.include('?dryRun=true');
-      expect(interception.request.url).to.include('/test-project/test-llm-inference-service');
-    });
-    cy.wait('@updateLLMInferenceService').then((interception) => {
-      expect(interception.request.url).to.include('?dryRun=All');
-      expect(interception.request.body.spec.router.gateway).to.deep.equal({});
-    });
 
-    cy.wait('@updateLLMInferenceService').then((interception) => {
-      expect(interception.request.url).not.to.include('?dryRun=All');
-    });
-
-    cy.get('@updateLLMInferenceService.all').then((interceptions) => {
-      expect(interceptions).to.have.length(2);
-    });
-    cy.get('@deleteMaaSModelRef.all').should('have.length', 2);
-    cy.interceptK8sList(
-      LLMInferenceServiceModel,
-      mockK8sResourceList([
-        mockLLMInferenceServiceK8sResource({
-          name: 'test-llm-inference-service',
-          displayName: 'Test LLM Inference Service',
-          isMaaS: false,
-        }),
-      ]),
+    expectModelRefCreated(deployment);
+    cy.wait('@updateLLMInferenceService').its('request.url').should('include', 'dryRun=All');
+    cy.wait<LLMInferenceServiceKind, LLMInferenceServiceKind>('@updateLLMInferenceService').then(
+      ({ request }) => {
+        expect(request.url).not.to.include('dryRun=All');
+        expectPublishedAccess(request.body);
+      },
     );
-    // if the deployment has MaaS unchecked, we don't show the alert again
-    modelServingGlobal.findMaaSPublishedPostDeployAlert().should('not.exist');
+    cy.get('@writeTokenSecret.all').should('have.length', 0);
   });
+
   it('should turn MaaS off from a YAML edit of an existing MaaS deployment', () => {
     initMaaSDeploymentIntercepts();
     cy.interceptOdh(

@@ -166,6 +166,9 @@ jobs:
           fi
           git --version
           jq --version
+      - name: Check RHAII production runtime boundary
+        working-directory: distributions/rhaii
+        run: pnpm run check:runtime-boundary
       - name: Unit tests with coverage
         run: |
           pnpm run test-unit-coverage

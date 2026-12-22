@@ -2,6 +2,9 @@ package branding
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,6 +24,11 @@ var (
 func pngFile(extra byte) []byte { return append(bytes.Clone(specPNGSignature), extra) }
 func icoFile(extra byte) []byte { return append(bytes.Clone(specICOHeader), extra) }
 
+// svgFile is a small SVG the checker accepts. The id makes files with different n differ.
+func svgFile(n byte) []byte {
+	return []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect id="r` + string('a'+n%26) + `" width="1" height="1"/></svg>`)
+}
+
 // The table writes the slot contract out on purpose: form names and ConfigMap keys are shared with the operator
 // and the UI. A test that read its expectations from Slots() would still pass after a rename.
 func TestFileSlots(t *testing.T) {
@@ -29,12 +37,12 @@ func TestFileSlots(t *testing.T) {
 		base       string
 		extensions []string
 	}{
-		{"logoLight", "logo-light", []string{".png"}},
-		{"logoDark", "logo-dark", []string{".png"}},
-		{"favicon", "favicon", []string{".png", ".ico"}},
-		{"portalLogoLight", "portal-logo-light", []string{".png"}},
-		{"portalLogoDark", "portal-logo-dark", []string{".png"}},
-		{"portalFavicon", "portal-favicon", []string{".png", ".ico"}},
+		{"logoLight", "logo-light", []string{".svg", ".png"}},
+		{"logoDark", "logo-dark", []string{".svg", ".png"}},
+		{"favicon", "favicon", []string{".svg", ".png", ".ico"}},
+		{"portalLogoLight", "portal-logo-light", []string{".svg", ".png"}},
+		{"portalLogoDark", "portal-logo-dark", []string{".svg", ".png"}},
+		{"portalFavicon", "portal-favicon", []string{".svg", ".png", ".ico"}},
 	} {
 		t.Run(tc.formName+" is stored as "+tc.base+" plus its extension", func(t *testing.T) {
 			slot, ok := SlotByFormName(tc.formName)
@@ -71,12 +79,47 @@ func TestSlotsCannotBeChangedFromOutside(t *testing.T) {
 	byKey.Extensions()[1] = ".gif"
 
 	assert.Equal(t, before, Slots(), "the slots are unchanged")
-	assert.Equal(t, []string{".png"}, Slots()[1].Extensions())
+	assert.Equal(t, []string{".svg", ".png"}, Slots()[1].Extensions())
 	assert.True(t, accepted(), "a light logo is still accepted")
 	_, err := ParseStored(logo, map[string][]byte{"changed.png": pngFile(0)})
 	assert.EqualError(t, err, "the ConfigMap has 1 key(s) that are not brand settings")
 	_, ok := SlotForKey("favicon.ico")
 	assert.True(t, ok, "the tab icon still takes .ico")
+}
+
+func TestIsServedName(t *testing.T) {
+	for _, name := range []string{"logo-light.png", "logo-dark.png", "favicon.png", "favicon.ico"} {
+		assert.True(t, IsServedName(name), name)
+	}
+	for _, name := range []string{
+		"portal-favicon.png", "portal-favicon.ico", "portal-logo-light.png", "portal-logo-dark.png",
+		"logo-light.ico", "logo-dark.ico", "Favicon.ico", "favicon.ICO", "favicon", "logo-light",
+		"acme/favicon.ico", "branding.json", "",
+	} {
+		assert.False(t, IsServedName(name), name)
+	}
+}
+
+// The wrong-file-type text is built from the slots, with SVG first, as docs/branding-settings.md
+// has it.
+func TestFileTypeRefusal(t *testing.T) {
+	logoLight, _ := SlotByFormName("logoLight")
+	assert.Equal(t, "logoLight: the file type is not allowed; use .svg, .png (tab icons add .ico)", FileTypeRefusal(logoLight))
+
+	assert.Equal(t, ".svg, .png", fileTypeHint(Slots()[:2]), "no tab icon: nothing added")
+	assert.Equal(t, "", fileTypeHint(nil))
+}
+
+// The settings API doc and the OpenAPI spec give the wrong-file-type text as the code builds it,
+// so a file type added to a slot fails here until both are updated. Paths are relative to this
+// package.
+func TestFileTypeRefusalIsDocumented(t *testing.T) {
+	want := "<slot>: the file type is not allowed; use " + fileTypeHint(slots)
+	for _, path := range []string{"../../../../../docs/branding-settings.md", "../../openapi/src/core-bff.yaml"} {
+		raw, err := os.ReadFile(filepath.Clean(path))
+		require.NoError(t, err)
+		assert.True(t, strings.Contains(string(raw), want), "%s does not give the text %q", path, want)
+	}
 }
 
 func TestSlotLookups(t *testing.T) {
@@ -111,7 +154,7 @@ func TestSlotLookups(t *testing.T) {
 		assert.False(t, ok)
 	})
 	t.Run("the content type comes from the extension", func(t *testing.T) {
-		for name, want := range map[string]string{"logo-light.png": "image/png", "favicon.ico": "image/x-icon"} {
+		for name, want := range map[string]string{"logo-light.svg": "image/svg+xml; charset=utf-8", "logo-light.png": "image/png", "favicon.ico": "image/x-icon"} {
 			ct, ok := ContentTypeFor(name)
 			assert.True(t, ok)
 			assert.Equal(t, want, ct, name)
@@ -136,6 +179,11 @@ func TestFileRules(t *testing.T) {
 		{"one byte over 128 KiB is refused", ".png", append(pngFile(0), make([]byte, MaxFileBytes+1-len(pngFile(0)))...), "the file must be 1 to 131072 bytes (128 KiB)"},
 		{"a .png without the PNG signature is refused", ".png", icoFile(0), "the file is not a PNG image"},
 		{"an .ico without the ICO header is refused", ".ico", pngFile(0), "the file is not an ICO icon"},
+		{"an SVG that passes the checker is accepted", ".svg", svgFile(0), ""},
+		{"an SVG over 128 KiB is refused before it is read", ".svg", append(svgFile(0), make([]byte, MaxFileBytes)...), "the file must be 1 to 131072 bytes (128 KiB)"},
+		{"an SVG with a script gets the general SVG text", ".svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`), "the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)"},
+		{"an SVG that breaks a structure rule gets that rule's text", ".svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><use href="#nowhere"/></svg>`), "the file is not an accepted SVG: a <use> pointing to an id not in the file"},
+		{"a PNG named .svg is refused", ".svg", pngFile(0), "the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)"},
 		{"a type with no content check is refused", ".gif", pngFile(0), "the file type is not supported"},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
@@ -181,7 +229,7 @@ func TestEveryAllowedTypeHasAContentCheck(t *testing.T) {
 // A type added to a slot without its own case falls through to the default refusal, so a valid file of that type
 // fails here. Add a valid file to the table together with the new case.
 func TestEveryAllowedTypeAcceptsAValidFile(t *testing.T) {
-	valid := map[string][]byte{".png": pngFile(0), ".ico": icoFile(0)}
+	valid := map[string][]byte{".svg": svgFile(0), ".png": pngFile(0), ".ico": icoFile(0)}
 	for _, slot := range Slots() {
 		for _, ext := range slot.Extensions() {
 			data, ok := valid[ext]

@@ -5,11 +5,9 @@
     {
       "name": "Razzmatazz",
       "ci_tags": [
-        "AgentOpsCI",
         "ConnectionTypes",
         "HardwareProfiles",
         "MlflowEmbedded",
-        "MLflowCI",
         "ModelRegistryCI",
         "ModelCatalogCI"
       ],

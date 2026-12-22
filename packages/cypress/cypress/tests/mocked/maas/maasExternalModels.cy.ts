@@ -209,19 +209,22 @@ describe('External Models Page', () => {
       phaseModal.findCloseButton().click();
       phaseModal.shouldBeOpen(false);
 
-      awaitingRow.findGovernanceWarning().should('exist').click();
+      awaitingRow.findUserAccess().should('contain.text', 'Subscribed users (MaaS)');
+      awaitingRow.findUserAccess().findByTestId('edit-model-user-access').should('not.exist');
+      awaitingRow.findPendingAccess().should('exist').click();
       awaitingRow
-        .findGovernanceWarningPopover()
+        .findPendingAccessPopover()
         .should('exist')
-        .should('contain.text', 'Missing MaaS governance setup');
+        .should('contain.text', 'MaaS Governance');
+      awaitingRow.findPendingAccessPopover().findByRole('button', { name: /close/i }).click();
 
       const missingRefRow = externalModelsPage.getRow('Missing Ref Model');
       missingRefRow.findPhaseLabel().should('contain.text', 'Ready');
-      missingRefRow.findMissingMaaSModelRefWarning().should('exist').click();
+      missingRefRow.findPendingAccess().should('exist').click();
       missingRefRow
-        .findMissingMaaSModelRefWarningPopover()
+        .findPendingAccessPopover()
         .should('exist')
-        .should('contain.text', 'Missing MaaS governance setup');
+        .should('contain.text', 'A MaaSModelRef is required');
     });
 
     it('should show deleted provider indicators when a provider ref is missing', () => {

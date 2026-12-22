@@ -93,12 +93,15 @@ export const useModelDeploymentWizard = (
     namespace: project.projectName ?? undefined,
   });
 
+  const modelSourceProject = initialFormData?.accessEditorDeployment
+    ? undefined
+    : project.projectName;
   const modelLocationData = useModelLocationData(
-    project.projectName,
+    modelSourceProject,
     initialFormData?.modelLocationData,
   );
   const createConnectionData = useCreateConnectionData(
-    project.projectName,
+    modelSourceProject,
     initialFormData?.createConnectionData,
     modelLocationData.data,
   );

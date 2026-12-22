@@ -187,7 +187,7 @@ For each configured module, the backend sets up:
    - Uses the `proxy` configuration from the module-federation config
    - Supports path rewriting and authorization
 
-Each module runs as its own Kubernetes Service. The proxy routes requests to the module's Service (e.g., `odh-dashboard-gen-ai-ui`). The exception is `coreBff`: its API proxy goes to the core-bff in the same pod over loopback, with TLS checked against the Service name. The `federation-config` ConfigMap provides the Fastify backend with the service name, namespace, and port for each enabled module.
+Each module runs as its own Kubernetes Service. The proxy routes requests to the module's Service (e.g., `odh-dashboard-gen-ai-ui`). The exception is `coreBff`: its API proxy goes to the core-bff in the same pod over loopback, with TLS checked against the Service name. When that core-bff refuses the connection, the backend answers 503 Service Unavailable instead of 500. The `federation-config` ConfigMap provides the Fastify backend with the service name, namespace, and port for each enabled module.
 
 ## Federation Configuration in Production
 
