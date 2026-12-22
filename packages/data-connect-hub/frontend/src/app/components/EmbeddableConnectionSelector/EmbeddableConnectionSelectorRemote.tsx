@@ -5,6 +5,16 @@ import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
 import ConnectionSelectorMenu from '~/app/components/EmbeddableConnectionSelector/ConnectionSelectorMenu';
 import type { ConnectionSelectorAvailability, EmbeddableConnectionSelectorProps } from '~/types';
 
+const DATA_CONNECT_HUB_BACKEND_HEALTH = '/data-connect-hub/healthcheck/backend';
+const BACKEND_HEALTH_SUCCESS_STATUS = 204;
+
+const checkBackendHealth = async (signal: AbortSignal): Promise<void> => {
+  const response = await fetch(DATA_CONNECT_HUB_BACKEND_HEALTH, { signal });
+  if (response.status !== BACKEND_HEALTH_SUCCESS_STATUS) {
+    throw new Error(`Connection backend health check failed with status ${response.status}`);
+  }
+};
+
 const ConnectionSelectorSession: React.FC<EmbeddableConnectionSelectorProps> = ({
   namespace,
   unavailableFallback,
@@ -38,14 +48,8 @@ const ConnectionSelectorSession: React.FC<EmbeddableConnectionSelectorProps> = (
       if (!isAllowed) {
         notify({ status: 'unavailable', reason: 'permissions' });
       } else {
-        fetch('/data-connect-hub/healthcheck/backend', { signal: controller.signal })
-          .then((response) => {
-            notify(
-              response.status === 204
-                ? { status: 'available' }
-                : { status: 'unavailable', reason: 'backend' },
-            );
-          })
+        checkBackendHealth(controller.signal)
+          .then(() => notify({ status: 'available' }))
           .catch(() => notify({ status: 'unavailable', reason: 'backend' }));
       }
     }
