@@ -373,7 +373,6 @@ describe('ExpandedModelContent', () => {
             {
               name: 'team-sub',
               displayName: 'Team Sub',
-              namespace: 'test-ns',
               modelRefs: [
                 modelRef('granite-small', 'maas-models', 'Granite Shared', [
                   { limit: 100000, window: '24h' },
@@ -406,7 +405,6 @@ describe('ExpandedModelContent', () => {
             {
               name: 'team-sub',
               displayName: 'Team Sub',
-              namespace: 'test-ns',
               modelRefs: [
                 modelRef('granite-small', 'maas-models', 'Granite Shared'),
                 modelRef('granite-small', 'other-project', 'Granite Shared'),
@@ -479,7 +477,6 @@ describe('ExpandedModelContent', () => {
             {
               name: 'team-sub',
               displayName: 'Team Sub',
-              namespace: 'test-ns',
               modelRefs: [modelRef('granite-small', 'maas-models', 'Granite Small')],
             },
           ]}
