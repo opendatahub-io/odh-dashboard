@@ -126,22 +126,36 @@ describe('MaaSGovernancePage', () => {
   });
 
   it('should render three default PageSections with tabs row without type="tabs" and div-wrapped contents', () => {
-    renderPage();
+    const { container } = renderPage();
 
     expect(screen.getByTestId('app-page-title')).toBeInTheDocument();
     expect(screen.getByTestId('app-page-description')).toBeInTheDocument();
 
-    expect(screen.getByTestId('maas-governance-title-section')).toBeInTheDocument();
-    expect(screen.getByTestId('maas-governance-tabs-section')).toBeInTheDocument();
-    expect(screen.getByTestId('maas-governance-content-section')).toBeInTheDocument();
-
+    const titleSection = screen.getByTestId('maas-governance-title-section');
     const tabsSection = screen.getByTestId('maas-governance-tabs-section');
+    const contentSection = screen.getByTestId('maas-governance-content-section');
+
+    expect(titleSection).toBeInTheDocument();
+    expect(tabsSection).toBeInTheDocument();
+    expect(contentSection).toBeInTheDocument();
+
+    const pageSections = container.querySelectorAll('.pf-v6-c-page__main-section');
+    expect(pageSections).toHaveLength(3);
+    expect(titleSection).toHaveClass('pf-v6-c-page__main-section');
+    expect(tabsSection).toHaveClass('pf-v6-c-page__main-section');
+    expect(tabsSection).not.toHaveClass('pf-v6-c-page__main-tabs');
+    expect(contentSection).toHaveClass('pf-v6-c-page__main-section');
+    expect(contentSection).toHaveClass('pf-m-fill');
+
     expect(tabsSection.textContent).toContain('Overview');
     expect(tabsSection.textContent).toContain('Subscriptions');
     expect(tabsSection.textContent).toContain('Authorization policies');
 
-    const contentSection = screen.getByTestId('maas-governance-content-section');
     expect(contentSection).toHaveTextContent('OverviewTab');
+    const contentDiv = contentSection.querySelector('div');
+    expect(contentDiv).not.toBeNull();
+    expect(contentDiv).toContainElement(screen.getByTestId('mock-overview-tab'));
+    expect(contentSection.querySelector('.pf-v6-c-page__main-section')).toBeNull();
   });
 
   it('should link tabs to their content panels via aria-controls', () => {

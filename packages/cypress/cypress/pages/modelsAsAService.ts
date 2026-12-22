@@ -2199,8 +2199,12 @@ class MaaSGovernancePage {
     return cy.findByTestId(`${tab}-tab-content`);
   }
 
-  shouldHaveNoExpandableItemClass(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.get('[class*="maas-expandable-item"]').should('not.exist');
+  findPageSections(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.get('.pf-v6-c-page__main-section');
+  }
+
+  shouldHaveNoExpandableItemClass(): void {
+    cy.get('[class*="maas-expandable-item"]').should('not.exist');
   }
 
   findCancelSubscriptionButton(): Cypress.Chainable<JQuery<HTMLElement>> {

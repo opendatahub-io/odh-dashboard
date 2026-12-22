@@ -56,11 +56,18 @@ describe('MaaS Governance Page Layout', () => {
     maasGovernancePage.findTabsSection().should('exist');
     maasGovernancePage.findContentSection().should('exist');
 
-    maasGovernancePage.findTabsSection().find('[role="tablist"]').should('exist');
-    maasGovernancePage.findTabsSection().should('not.have.class', 'pf-m-secondary');
-
+    maasGovernancePage.findPageSections().should('have.length', 3);
+    maasGovernancePage.findTitleSection().should('have.class', 'pf-v6-c-page__main-section');
+    maasGovernancePage.findTabsSection().should('have.class', 'pf-v6-c-page__main-section');
+    maasGovernancePage
+      .findTabsSection()
+      .should('not.have.class', 'pf-v6-c-page__main-tabs')
+      .find('[role="tablist"]')
+      .should('exist');
+    maasGovernancePage.findContentSection().should('have.class', 'pf-v6-c-page__main-section');
     maasGovernancePage.findContentSection().should('have.class', 'pf-m-fill');
     maasGovernancePage.findContentSection().find('div').should('exist');
+    maasGovernancePage.findContentSection().find('.pf-v6-c-page__main-section').should('not.exist');
   });
 
   it('should show toolbar visibility on each tab when data exists', () => {
@@ -134,7 +141,7 @@ describe('MaaS Governance Page Layout', () => {
     cy.url().should('include', 'view=groups');
   });
 
-  it('should preserve filter params within tab when switching away and back', () => {
+  it('should reset overview filter when switching away and back (filters are per-tab session)', () => {
     maasGovernancePage.visit('overview');
     overviewTabPage.filterByTypeahead('model', 'Llama');
     overviewTabPage.findModelRows().should('have.length', 1);
@@ -145,6 +152,7 @@ describe('MaaS Governance Page Layout', () => {
     maasGovernancePage.findOverviewTab().click();
     cy.url().should('include', 'overview');
     overviewTabPage.findTable().should('exist');
+    overviewTabPage.findModelRows().should('have.length.greaterThan', 1);
   });
 
   it('should use only PatternFly CSS with no SCSS and preserve no ExpandedModelContent.module.scss', () => {
