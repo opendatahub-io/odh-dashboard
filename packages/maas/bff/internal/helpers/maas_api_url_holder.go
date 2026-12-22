@@ -65,6 +65,10 @@ type DiscoverMaasApiURLFunc func(ctx context.Context, cfg config.EnvConfig, logg
 // (e.g. if wiring repositories failed). On success the holder is updated by the loop.
 type OnMaasApiURLReady func(result MaasApiDiscoveryResult) error
 
+// OnTenantDiscoveryReady is called when a discovery attempt resolves an internal
+// tenant-discovery URL, even if external MaaS API URL discovery failed.
+type OnTenantDiscoveryReady func(tenantDiscoveryURL string) error
+
 // StartMaasApiDiscoveryLoop retries discovery in the background until it succeeds or ctx is cancelled.
 // Call this after an initial discovery attempt has already failed so the first retry waits for backoff.
 func StartMaasApiDiscoveryLoop(
@@ -74,13 +78,14 @@ func StartMaasApiDiscoveryLoop(
 	rootCAs *x509.CertPool,
 	holder *MaasApiURLHolder,
 	onReady OnMaasApiURLReady,
+	onTenantDiscoveryReady OnTenantDiscoveryReady,
 	discover DiscoverMaasApiURLFunc,
 ) {
 	if discover == nil {
 		discover = DiscoverMaasApiURL
 	}
 
-	go runMaasApiDiscoveryLoop(ctx, cfg, logger, rootCAs, holder, onReady, discover, maasDiscoveryInitialBackoff, maasDiscoveryMaxBackoff)
+	go runMaasApiDiscoveryLoop(ctx, cfg, logger, rootCAs, holder, onReady, onTenantDiscoveryReady, discover, maasDiscoveryInitialBackoff, maasDiscoveryMaxBackoff)
 }
 
 func runMaasApiDiscoveryLoop(
@@ -90,6 +95,7 @@ func runMaasApiDiscoveryLoop(
 	rootCAs *x509.CertPool,
 	holder *MaasApiURLHolder,
 	onReady OnMaasApiURLReady,
+	onTenantDiscoveryReady OnTenantDiscoveryReady,
 	discover DiscoverMaasApiURLFunc,
 	initialBackoff, maxBackoff time.Duration,
 ) {
@@ -109,6 +115,17 @@ func runMaasApiDiscoveryLoop(
 		discovered, err := discover(attemptCtx, cfg, logger, rootCAs)
 		cancel()
 		if err != nil {
+			if discovered.TenantDiscoveryURL != "" && onTenantDiscoveryReady != nil {
+				if tenantErr := onTenantDiscoveryReady(discovered.TenantDiscoveryURL); tenantErr != nil {
+					logger.Error("Resolved tenant discovery URL but failed to wire client; will retry",
+						"url", discovered.TenantDiscoveryURL,
+						"error", tenantErr,
+						"retryIn", backoff.String())
+				} else {
+					logger.Info("Wired tenant discovery client after partial MaaS API discovery",
+						"url", discovered.TenantDiscoveryURL)
+				}
+			}
 			backoff = nextDiscoveryBackoff(backoff, maxBackoff)
 			logger.Warn("MaaS API discovery failed; will retry",
 				"error", err,

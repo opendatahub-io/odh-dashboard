@@ -63,6 +63,7 @@ func TestMaasApiDiscoveryLoop_SetsURLOnSuccess(t *testing.T) {
 		nil,
 		holder,
 		onReady,
+		nil,
 		discover,
 		10*time.Millisecond,
 		50*time.Millisecond,
@@ -109,6 +110,7 @@ func TestMaasApiDiscoveryLoop_StopsOnCancel(t *testing.T) {
 			nil,
 			holder,
 			nil,
+			nil,
 			discover,
 			10*time.Millisecond,
 			20*time.Millisecond,
@@ -130,6 +132,70 @@ func TestMaasApiDiscoveryLoop_StopsOnCancel(t *testing.T) {
 	}
 	if attempts.Load() == 0 {
 		t.Fatal("expected at least one discovery attempt")
+	}
+}
+
+func TestMaasApiDiscoveryLoop_WiresTenantDiscoveryOnPartialFailure(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	holder := NewMaasApiURLHolder("")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	tenantURL := "https://maas-api.example.svc.cluster.local:8443"
+	externalURL := "https://maas.example.com/maas-api"
+	var attempts atomic.Int32
+	discover := func(context.Context, config.EnvConfig, *slog.Logger, *x509.CertPool) (MaasApiDiscoveryResult, error) {
+		attempt := attempts.Add(1)
+		if attempt == 1 {
+			return MaasApiDiscoveryResult{TenantDiscoveryURL: tenantURL}, errors.New("external URL unavailable")
+		}
+		return MaasApiDiscoveryResult{
+			MaasApiURL:         externalURL,
+			TenantDiscoveryURL: tenantURL,
+		}, nil
+	}
+
+	tenantWired := make(chan string, 2)
+	externalWired := make(chan struct{}, 1)
+	onTenantDiscoveryReady := func(tenantDiscoveryURL string) error {
+		tenantWired <- tenantDiscoveryURL
+		return nil
+	}
+	onReady := func(result MaasApiDiscoveryResult) error {
+		holder.Set(result.MaasApiURL)
+		externalWired <- struct{}{}
+		return nil
+	}
+
+	go runMaasApiDiscoveryLoop(
+		ctx,
+		config.EnvConfig{},
+		logger,
+		nil,
+		holder,
+		onReady,
+		onTenantDiscoveryReady,
+		discover,
+		10*time.Millisecond,
+		50*time.Millisecond,
+	)
+
+	select {
+	case got := <-tenantWired:
+		if got != tenantURL {
+			t.Fatalf("tenant discovery URL = %q, want %q", got, tenantURL)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for partial tenant discovery wiring")
+	}
+
+	select {
+	case <-externalWired:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for external MaaS API discovery")
+	}
+	if attempts.Load() < 2 {
+		t.Fatal("expected discovery to retry after partial failure")
 	}
 }
 
