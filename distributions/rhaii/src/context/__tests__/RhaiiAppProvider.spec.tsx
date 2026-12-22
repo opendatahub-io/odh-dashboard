@@ -76,10 +76,10 @@ beforeEach(() => {
 const mockBootstrap = (kube: { namespace?: string } = { namespace: 'opendatahub' }) => {
   globalThis.fetch = jest.fn(async (url) => {
     if (url === '/api/status') {
-      return {
-        ok: true,
-        json: async () => ({ kube }),
-      } as Response;
+      return { ok: true, json: async () => ({ kube }) } as Response;
+    }
+    if (url === '/api/segment-key') {
+      return { ok: true, json: async () => ({ enabled: false }) } as Response;
     }
     throw new Error(`Unexpected request: ${String(url)}`);
   });
@@ -207,48 +207,14 @@ describe('RhaiiAppProvider notifications', () => {
   });
 });
 
-describe('RhaiiAppProvider tracking', () => {
-  it('should mount a tracking no-op without accessing or initializing the global SDK', async () => {
-    const originalAnalytics = Object.getOwnPropertyDescriptor(window, 'analytics');
-    const sdk = { track: jest.fn(), page: jest.fn() };
-    const analyticsRead = jest.fn(() => sdk);
-    const analyticsWrite = jest.fn();
+describe('RhaiiAppProvider tracking context', () => {
+  it('should supply tracking callbacks when analytics is disabled', async () => {
+    const { result } = renderHook(() => ({ track: useTrackEvent(), page: useTrackPageEvent() }), {
+      wrapper: RhaiiAppProvider,
+    });
 
-    try {
-      Object.defineProperty(window, 'analytics', {
-        configurable: true,
-        get: analyticsRead,
-        set: analyticsWrite,
-      });
-      const { result, rerender } = renderHook(
-        () => ({ track: useTrackEvent(), page: useTrackPageEvent() }),
-        { wrapper: RhaiiAppProvider },
-      );
-
-      await waitFor(() => expect(result.current).not.toBeNull());
-      const initial = result.current;
-      rerender();
-      expect(result.current.track).toBe(initial.track);
-      expect(result.current.page).toBe(initial.page);
-      expect(
-        result.current.track('custom-event', { outcome: 'submit', success: false }),
-      ).toBeUndefined();
-      expect(result.current.page()).toBeUndefined();
-      expect(analyticsRead).not.toHaveBeenCalled();
-      expect(analyticsWrite).not.toHaveBeenCalled();
-      expect(sdk.track).not.toHaveBeenCalled();
-      expect(sdk.page).not.toHaveBeenCalled();
-
-      Reflect.deleteProperty(window, 'analytics');
-      expect(() => result.current.track('custom-event', {})).not.toThrow();
-      expect(() => result.current.page()).not.toThrow();
-      expect(Object.getOwnPropertyDescriptor(window, 'analytics')).toBeUndefined();
-    } finally {
-      if (originalAnalytics) {
-        Object.defineProperty(window, 'analytics', originalAnalytics);
-      } else {
-        Reflect.deleteProperty(window, 'analytics');
-      }
-    }
+    await waitFor(() => expect(result.current).not.toBeNull());
+    expect(result.current.track('Model Deleted', {})).toBeUndefined();
+    expect(result.current.page()).toBeUndefined();
   });
 });

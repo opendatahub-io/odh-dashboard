@@ -30,6 +30,23 @@ repo_root = os.path.join(tilt_root, "../../..")
 # image instead. Pair with `make tilt-up RHAII_IMAGE=<image-reference>`, which
 # pulls, retags, and loads the image into Kind first. Without it, Tilt builds
 # from the working tree when watched sources change.
+local_segment = os.environ.get("RHAII_TILT_SEGMENT") == "true"
+segment_host = "127.0.0.1"
+segment_port = 4011
+segment_url = "http://%s:%d" % (segment_host, segment_port)
+if local_segment and os.environ.get("RHAII_IMAGE"):
+    fail("RHAII_TILT_SEGMENT=true requires a local build. Unset RHAII_IMAGE.")
+
+if local_segment:
+    local_resource(
+        "local-segment",
+        serve_cmd="go run segment/local-segment.go",
+        deps=["segment/local-segment.go", "segment/local-segment.html"],
+        readiness_probe=probe(http_get=http_get_action(port=segment_port, host=segment_host, path="/healthz")),
+        links=[link(segment_url + "/", "Segment events")],
+        labels=["rhaii"],
+    )
+
 if os.environ.get("RHAII_IMAGE"):
     print("RHAII_IMAGE is set: skipping local image build; deploying the pre-built image loaded by `make load-image`")
 else:
@@ -37,7 +54,12 @@ else:
         "rhaii-dashboard",
         context=repo_root,
         dockerfile=os.path.join(dist_root, "Dockerfile"),
-        build_args={"RHAII_TILT_FIXTURES": "true"},
+        build_args={
+            "RHAII_TILT_BUILD": "true",
+            "RHAII_TILT_FIXTURES": os.environ.get("RHAII_TILT_FIXTURES", "true"),
+            "RHAII_TILT_SEGMENT_URL": segment_url if local_segment else "",
+            "RHAII_TILT_SEGMENT_KEY": "rhaii-tilt-dev" if local_segment else "",
+        },
         ignore=[
             "distributions/rhaii/node_modules",
             "distributions/rhaii/public",
@@ -56,6 +78,7 @@ k8s_yaml(kustomize(os.path.join(tilt_root, "manifests")))
 
 k8s_resource(
     "rhaii-dashboard",
+    resource_deps=["local-segment"] if local_segment else [],
     port_forwards=[port_forward(4000, 8080, name="RHAII Dashboard")],  # local 4000 -> BFF port 8080
     labels=["rhaii"],
 )

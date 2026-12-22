@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/config"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,6 +49,68 @@ func planErr(_ *ClusterSettingsPlan, err error) error { return err }
 
 func cullerEnabledSettings() *models.ClusterSettings {
 	return &models.ClusterSettings{PVCSize: defaultPVCSize, CullerTimeout: 3600}
+}
+
+func TestClusterSettings_XKSTrackingChangesRequireCallerPermission(t *testing.T) {
+	const configMapName = "odh-segment-key-config"
+	ctx := context.Background()
+	for _, flag := range []string{"true", "false"} {
+		t.Run("segmentKeyEnabled="+flag, func(t *testing.T) {
+			segmentKey := &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: configMapName, Namespace: credNS},
+				Data:       map[string]string{keySegmentKeyEnabled: flag, "clusterID": "test-cluster"},
+			}
+			client := newClientPair(segmentKey)
+			reviews := allowAllBut(client, map[string]bool{"update configmaps": true})
+			repo := NewRepositories(RepositoriesConfig{
+				Platform:          config.PlatformXKS,
+				PlatformConfirmed: true,
+				SAClientset:       client.typed,
+				CallerClients:     callerFrom(client),
+			}).ClusterSettings
+			dashConfig := defaultDashConfig()
+			dashConfig.Spec.DashboardConfig.DisableTracking = true
+			settings, err := repo.GetClusterSettings(ctx, credNS, dashConfig)
+			require.NoError(t, err)
+			require.Equal(t, flag == "true", settings.UserTrackingEnabled)
+
+			settings.CullerTimeout = 3600
+			changed := *settings
+			changed.UserTrackingEnabled = !settings.UserTrackingEnabled
+			_, err = repo.PlanUpdate(ctx, credNS, "odh-dashboard-config", &changed, dashConfig)
+			require.True(t, k8serrors.IsForbidden(err), "%v", err)
+			assert.Contains(t, *reviews, authv1.ResourceAttributes{
+				Namespace: credNS, Resource: "configmaps", Verb: "update", Name: configMapName,
+			})
+			assert.Empty(t, writes(client))
+
+			plan, err := repo.PlanUpdate(ctx, credNS, "odh-dashboard-config", settings, dashConfig)
+			require.NoError(t, err)
+			require.NoError(t, repo.VerifyPlanStillHolds(ctx, credNS, plan))
+			require.NoError(t, repo.UpdateConfigMaps(ctx, credNS, plan))
+			timeout, err := readCullerTimeout(ctx, client.typed, credNS)
+			require.NoError(t, err)
+			assert.Equal(t, settings.CullerTimeout, timeout)
+			optIn, err := repo.ReadTrackingOptIn(ctx, credNS)
+			require.NoError(t, err)
+			assert.Equal(t, settings.UserTrackingEnabled, optIn)
+			cm, err := client.typed.CoreV1().ConfigMaps(credNS).Get(ctx, configMapName, metav1.GetOptions{})
+			require.NoError(t, err)
+			assert.Equal(t, segmentKey.Data, cm.Data)
+
+			allowAllBut(client, nil)
+			plan, err = repo.PlanUpdate(ctx, credNS, "odh-dashboard-config", &changed, dashConfig)
+			require.NoError(t, err)
+			require.NoError(t, repo.VerifyPlanStillHolds(ctx, credNS, plan))
+			require.NoError(t, repo.UpdateConfigMaps(ctx, credNS, plan))
+			optIn, err = repo.ReadTrackingOptIn(ctx, credNS)
+			require.NoError(t, err)
+			assert.Equal(t, changed.UserTrackingEnabled, optIn)
+			cm, err = client.typed.CoreV1().ConfigMaps(credNS).Get(ctx, configMapName, metav1.GetOptions{})
+			require.NoError(t, err)
+			assert.Equal(t, "test-cluster", cm.Data["clusterID"])
+		})
+	}
 }
 
 // Review (RHOAIENG-101218): a caller with partial permissions must be refused

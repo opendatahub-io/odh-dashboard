@@ -64,9 +64,8 @@ const accessReviewTimeout = 10 * time.Second
 // the handler surfaces as 403. Under the service-account policy the service
 // account performs the writes, so no access review is made.
 //
-// The reads the plan depends on (whether a ConfigMap exists) use the clients the
-// credential policy selects, so a caller who may not read one gets that read's
-// own 403.
+// Plan reads follow the credential policy except for the xKS tracking flag,
+// which is read as the service account.
 func (r *ClusterSettingsRepository) PlanUpdate(
 	ctx context.Context,
 	namespace, dashboardConfigName string, settings *models.ClusterSettings, currentConfig *models.DashboardConfig,
@@ -79,14 +78,21 @@ func (r *ClusterSettingsRepository) PlanUpdate(
 	if err != nil {
 		return nil, err
 	}
-	if r.clients.policy != CredentialPolicyCaller {
-		return plan, nil
+	if err := r.authorizeSettingsWrites(ctx, cs, namespace, plan.writes); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+func (r *ClusterSettingsRepository) authorizeSettingsWrites(ctx context.Context, cs kubernetes.Interface, namespace string, writes []clusterSettingsWrite) error {
+	if r.clients.policy != CredentialPolicyCaller || len(writes) == 0 {
+		return nil
 	}
 	// Bounded like every other access review (CheckAccess), so a stalled API
 	// server cannot hold the save open.
 	reviewCtx, cancel := context.WithTimeout(ctx, accessReviewTimeout)
 	defer cancel()
-	for _, w := range plan.writes {
+	for _, w := range writes {
 		review := &authv1.SelfSubjectAccessReview{
 			Spec: authv1.SelfSubjectAccessReviewSpec{
 				ResourceAttributes: &authv1.ResourceAttributes{
@@ -100,7 +106,7 @@ func (r *ClusterSettingsRepository) PlanUpdate(
 		}
 		resp, err := cs.AuthorizationV1().SelfSubjectAccessReviews().Create(reviewCtx, review, metav1.CreateOptions{})
 		if err != nil {
-			return nil, fmt.Errorf("access review for %s %s: %w", w.verb, w.resource, err)
+			return fmt.Errorf("access review for %s %s: %w", w.verb, w.resource, err)
 		}
 		// Decided by status.allowed even when evaluationError is set, as every
 		// access review in Core BFF is (docs/error-contract.md): the RBAC
@@ -108,13 +114,13 @@ func (r *ClusterSettingsRepository) PlanUpdate(
 		// matching binding names a missing role, so the error cannot tell an
 		// authorizer outage from a denial.
 		if !resp.Status.Allowed {
-			return nil, k8serrors.NewForbidden(
+			return k8serrors.NewForbidden(
 				schema.GroupResource{Group: w.group, Resource: w.resource}, w.name,
 				fmt.Errorf("the caller may not %s it, so no cluster setting was changed", w.verb),
 			)
 		}
 	}
-	return plan, nil
+	return nil
 }
 
 // buildPlan reads the cluster once and fixes the writes for these settings.
@@ -161,36 +167,17 @@ func (r *ClusterSettingsRepository) buildPlan(
 		plan.writes = append(plan.writes, clusterSettingsWrite{resource: "configmaps", verb: "update", name: cullerConfigName})
 	}
 
-	// With tracking disabled in the dashboard config, GET neither reads nor
-	// shows the setting and the form cannot change it, so the plan neither reads
-	// nor writes the segment-key ConfigMap: a save then needs no access to it.
-	plan.trackingManaged = currentConfig != nil && !currentConfig.Spec.DashboardConfig.DisableTracking
+	// An xKS save that omits the tracking field can skip its ConfigMap.
+	skipTracking := r.platform.IsXKS() && settings.UserTrackingOmitted
+	plan.trackingManaged = r.managesTracking(currentConfig) && !skipTracking
 	if !plan.trackingManaged && settings.UserTrackingEnabled {
 		// GET shows tracking off here, and an opt-in cannot be stored: refuse it
 		// before any write instead of reporting success for a setting left off.
 		return nil, fmt.Errorf("user tracking cannot be enabled: tracking is disabled in the dashboard config")
 	}
 	if plan.trackingManaged {
-		segmentKey, err := getConfigMap(ctx, cs, namespace, segmentKeyConfigName)
-		switch {
-		case err != nil && r.clients.policy != CredentialPolicyCaller && !settings.UserTrackingEnabled:
-			// Under the service-account policy GET shows an unreadable
-			// segment-key ConfigMap as tracking off. Saving that value leaves
-			// the ConfigMap alone, so it cannot fail on a read GET tolerated.
-			plan.trackingManaged = false
-			segmentKey = nil
-		case err != nil:
+		if err := r.planTrackingWrite(ctx, cs, namespace, plan); err != nil {
 			return nil, err
-		}
-		plan.segmentKey = segmentKey
-		if plan.trackingManaged && segmentKey == nil && settings.UserTrackingEnabled {
-			// Tracking can only be stored in a provisioned segment-key ConfigMap;
-			// reporting success would claim a setting that was not stored.
-			return nil, fmt.Errorf("user tracking cannot be enabled: the %s ConfigMap is not provisioned", segmentKeyConfigName)
-		}
-		if plan.trackingManaged && segmentKey != nil && trackingEnabledOf(segmentKey) != settings.UserTrackingEnabled {
-			plan.updateSegmentKey = true
-			plan.writes = append(plan.writes, clusterSettingsWrite{resource: "configmaps", verb: "update", name: segmentKeyConfigName})
 		}
 	}
 
@@ -204,6 +191,27 @@ func (r *ClusterSettingsRepository) buildPlan(
 		plan.writes = append(plan.writes, clusterSettingsWrite{group: "apps", resource: "deployments", verb: "patch", name: notebookControllerDeploy})
 	}
 	return plan, nil
+}
+
+func (r *ClusterSettingsRepository) planTrackingWrite(ctx context.Context, cs kubernetes.Interface, namespace string, plan *ClusterSettingsPlan) error {
+	enabled := plan.settings.UserTrackingEnabled
+	segmentKey, err := r.readTrackingConfigMapForUpdate(ctx, cs, namespace)
+	switch {
+	case err != nil && !r.platform.IsXKS() && r.clients.policy != CredentialPolicyCaller && !enabled:
+		// Saving tracking off preserves the unreadable ConfigMap that GET showed as off.
+		plan.trackingManaged = false
+		return nil
+	case err != nil:
+		return err
+	case segmentKey == nil && enabled:
+		return fmt.Errorf("user tracking cannot be enabled: the %s ConfigMap is not provisioned", segmentKeyConfigName)
+	}
+	plan.segmentKey = segmentKey
+	if segmentKey != nil && trackingEnabledOf(segmentKey) != enabled {
+		plan.updateSegmentKey = true
+		plan.writes = append(plan.writes, clusterSettingsWrite{resource: "configmaps", verb: "update", name: segmentKeyConfigName})
+	}
+	return nil
 }
 
 // getConfigMap returns the named ConfigMap, nil when it does not exist, or the

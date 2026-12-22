@@ -1,4 +1,4 @@
-/** SDK-free page context captured by a delivery adapter for a custom event. */
+/** SDK-free browser page context used for event delivery. */
 export type TrackingPageContext = {
   path: string;
   referrer: string;
@@ -53,5 +53,5 @@ export type LinkTrackingEventProperties = {
 export type IdentifyEventProperties = {
   isAdmin: boolean;
   userID?: string;
-  canCreateProjects: boolean;
+  canCreateProjects?: boolean;
 };
