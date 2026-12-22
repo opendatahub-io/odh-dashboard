@@ -91,12 +91,7 @@ const MastheadProjectSelector: React.FC = () => {
           if (project.name === activeProject?.name) {
             return;
           }
-          notification.info(
-            'Working project updated',
-            <>
-              You&apos;re now working in <strong>{project.displayName || project.name}</strong>.
-            </>,
-          );
+          notification.info(`Now working in ${project.displayName || project.name}`);
         }}
         onCreateProject={permissionsLoaded && allowCreate ? () => setCreation('create') : undefined}
       />

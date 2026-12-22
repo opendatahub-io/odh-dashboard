@@ -105,12 +105,7 @@ describe('MastheadProjectSelector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select project' }));
 
     expect(info).toHaveBeenCalledTimes(1);
-    expect(info).toHaveBeenCalledWith('Working project updated', expect.anything());
-    const message = info.mock.calls[0][1] as React.ReactNode;
-    render(<>{message}</>);
-    expect(screen.getByText('Project X')).toBeInTheDocument();
-    expect(screen.getByText('Project X').closest('strong')).toBeInTheDocument();
-    expect(screen.getByText(/You're now working in/)).toBeInTheDocument();
+    expect(info).toHaveBeenCalledWith('Now working in Project X');
   });
 
   it('should review an inactive created project and notify once after explicit selection', () => {
@@ -147,10 +142,7 @@ describe('MastheadProjectSelector', () => {
 
     expect(screen.getByTestId('project-to-review')).toBeEmptyDOMElement();
     expect(info).toHaveBeenCalledTimes(1);
-    expect(info).toHaveBeenCalledWith('Working project updated', expect.anything());
-    const message = info.mock.calls[0][1] as React.ReactNode;
-    render(<>{message}</>);
-    expect(screen.getByText('New Project')).toBeInTheDocument();
+    expect(info).toHaveBeenCalledWith('Now working in New Project');
 
     const project = { name: 'new-project', displayName: 'New Project' };
     setWorkingProjects([activeProject, project], project);

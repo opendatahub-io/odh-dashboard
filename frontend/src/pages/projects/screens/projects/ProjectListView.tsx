@@ -4,6 +4,7 @@ import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { DashboardEmptyTableView, Table } from '@odh-dashboard/ui-core';
 import { getDisplayNameFromK8sResource, matchesNameOrDisplayName } from '@odh-dashboard/k8s-core';
 import { useBrowserStorage } from '@odh-dashboard/ui-core/utilities';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { getProjectOwner, isAiProject } from '#~/concepts/projects/utils';
 import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
 import ProjectTableRow from '#~/pages/projects/screens/projects/ProjectTableRow';
@@ -17,6 +18,7 @@ import useFilters from '#~/utilities/useFilters';
 import { columns } from './tableData';
 import DeleteProjectModal from './DeleteProjectModal';
 import ManageProjectModal from './ManageProjectModal';
+import ProjectChangeConfirmation from './ProjectChangeConfirmation';
 
 const PROJECT_FILTER_STORAGE_KEY = 'odh.dashboard.projects.type.filter';
 
@@ -33,6 +35,7 @@ const getAiProjects = (projects: ProjectKind[]) => {
 const ProjectListView: React.FC<ProjectListViewProps> = ({ allowCreate }) => {
   const { projects } = React.useContext(ProjectsContext);
   const navigate = useNavigate();
+  const { activeProject } = useWorkingProject();
   const [projectFilter, setProjectFilter] = useBrowserStorage<string>(
     PROJECT_FILTER_STORAGE_KEY,
     aiProjectFilterKey,
@@ -75,9 +78,37 @@ const ProjectListView: React.FC<ProjectListViewProps> = ({ allowCreate }) => {
   const [deleteData, setDeleteData] = React.useState<ProjectKind | undefined>();
   const [editData, setEditData] = React.useState<ProjectKind | undefined>();
   const [refreshIds, setRefreshIds] = React.useState<string[]>([]);
+  const [pendingProjectNavigation, setPendingProjectNavigation] = React.useState<ProjectKind>();
+
+  const handleProjectClick = (project: ProjectKind) => {
+    const projectName = project.metadata.name;
+    if (!projectName || !activeProject || projectName === activeProject.name) {
+      if (projectName) {
+        navigate(`/projects/${projectName}`);
+      }
+      return;
+    }
+
+    setPendingProjectNavigation(project);
+  };
 
   return (
     <>
+      <ProjectChangeConfirmation
+        project={
+          pendingProjectNavigation
+            ? {
+                name: pendingProjectNavigation.metadata.name || '',
+                displayName: getDisplayNameFromK8sResource(pendingProjectNavigation),
+              }
+            : undefined
+        }
+        onConfirm={(project) => {
+          navigate(`/projects/${project.name}`);
+          setPendingProjectNavigation(undefined);
+        }}
+        onCancel={() => setPendingProjectNavigation(undefined)}
+      />
       <Table
         enablePagination
         loading={false}
@@ -94,6 +125,7 @@ const ProjectListView: React.FC<ProjectListViewProps> = ({ allowCreate }) => {
             setEditData={(data) => setEditData(data)}
             setDeleteData={(data) => setDeleteData(data)}
             currentProjectFilterType={projectFilter}
+            onProjectClick={handleProjectClick}
           />
         )}
         onClearFilters={onClearFilters}

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Navigate, Outlet, useParams } from 'react-router-dom';
+import { Navigate, Outlet, useNavigate, useParams } from 'react-router-dom';
 import type {
   HardwareProfileKind,
   PersistentVolumeClaimKind,
@@ -12,6 +12,7 @@ import type { InferenceServiceKind, ServingRuntimeKind } from '@odh-dashboard/mo
 import { CurrentProjectContext } from '@odh-dashboard/ui-core/context/CurrentProjectContext';
 import { LocalQueuesContext } from '@odh-dashboard/ui-core/context/LocalQueuesContext';
 import { ProjectHardwareProfilesContext } from '@odh-dashboard/ui-core/context/ProjectHardwareProfilesContext';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { FetchStateObject } from '@odh-dashboard/ui-core/hooks/useFetch';
 import { DEFAULT_LIST_FETCH_STATE } from '@odh-dashboard/ui-core/utilities/fetchState';
 import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
@@ -89,11 +90,28 @@ const ProjectDetailsContextProvider: React.FC = () => {
   const { dashboardNamespace } = useDashboardNamespace();
   const { namespace } = useParams<{ namespace: string }>();
   const { projects } = React.useContext(ProjectsContext);
+  const { activeProject } = useWorkingProject();
+  const navigate = useNavigate();
+  const hasMountedRef = React.useRef(false);
+  const initialProjectNameRef = React.useRef(namespace);
   const project = projects.find(byName(namespace)) ?? null;
   const unifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
   useSyncPreferredProject(project, true);
+  React.useEffect(() => {
+    if (!unifiedProjectSelectorEnabled || !activeProject) {
+      return;
+    }
+    if (
+      hasMountedRef.current &&
+      activeProject.name !== project?.metadata.name &&
+      initialProjectNameRef.current === namespace
+    ) {
+      navigate(`/projects/${activeProject.name}`, { replace: true });
+    }
+    hasMountedRef.current = true;
+  }, [activeProject, navigate, namespace, project?.metadata.name, unifiedProjectSelectorEnabled]);
   const notebooks = useProjectNotebookStates(namespace, { refreshRate: POLL_INTERVAL });
   const { kueueStatusByNotebookName: rawKueueStatus, isLoading: isKueueLoading } =
     useKueueStatusForNotebooks(notebooks.data, project ?? undefined);
@@ -226,6 +244,15 @@ const ProjectDetailsContextProvider: React.FC = () => {
         getRedirectPath={(ns) => `/projects/${ns}`}
       />
     );
+  }
+
+  if (
+    unifiedProjectSelectorEnabled &&
+    !hasMountedRef.current &&
+    activeProject &&
+    activeProject.name !== project.metadata.name
+  ) {
+    return <Navigate to="/projects" replace />;
   }
 
   // Shared contexts (ui-core) expose individual fields so feature packages can consume

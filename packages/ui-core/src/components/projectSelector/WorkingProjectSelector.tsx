@@ -346,7 +346,10 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
       return;
     }
     cancelProjectChange?.();
-    setOpen(true);
+    pendingProjectChange?.onCancel?.();
+    if (pendingProjectChange?.reopenSelectorOnCancel ?? true) {
+      setOpen(true);
+    }
   };
   const handleProjectSelected = (project: ProjectIdentity) => {
     if (manualFallback && project.name !== activeProject?.name) {
@@ -465,17 +468,17 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
       )}
       {pendingProjectChange && (
         <ContentModal
-          title="Switch projects?"
+          title={pendingProjectChange.title ?? 'Switch projects?'}
           onClose={cancelProjectChangeRequest}
           variant="small"
           dataTestId="switch-project-modal"
-          titleIconVariant="warning"
+          titleIconVariant={pendingProjectChange.showTitleIcon === false ? undefined : 'warning'}
           contents={pendingProjectChange.description}
           error={projectChangeError}
           alertTitle="Unable to switch projects"
           buttonActions={[
             {
-              label: 'Continue',
+              label: pendingProjectChange.confirmLabel ?? 'Continue',
               onClick: () => void confirmProjectChangeRequest(),
               variant: 'primary',
               dataTestId: 'confirm-project-switch',
