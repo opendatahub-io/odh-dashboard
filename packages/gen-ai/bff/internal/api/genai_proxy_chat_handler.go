@@ -181,6 +181,10 @@ func (app *App) GenAIProxyNSChatCompletionsHandler(w http.ResponseWriter, r *htt
 	// those bodies breaks content-type-based structured error decoding.
 	if isStreaming && resp.StatusCode/100 == 2 {
 		w.Header().Set("Content-Type", "text/event-stream")
+		// Disable reverse-proxy buffering (e.g. nginx) so SSE chunks reach the
+		// client as the handler flushes them. Set by the BFF as a fixed value —
+		// never copied from the upstream — matching lsd_responses_passthrough_handler.
+		w.Header().Set("X-Accel-Buffering", "no")
 	} else {
 		w.Header().Set("Content-Type", "application/json")
 	}

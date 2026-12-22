@@ -343,6 +343,7 @@ var _ = Describe("GenAIProxyNSChatCompletionsHandler", func() {
 			w.Header().Set("Content-Type", "text/html")
 			w.Header().Add("Set-Cookie", "session=evil; Path=/")
 			w.Header().Set("X-Header-Test", "should-not-be-forwarded")
+			w.Header().Set("X-Accel-Buffering", "yes") // hostile value — BFF must override with its fixed "no"
 			w.WriteHeader(http.StatusOK)
 			fmt.Fprint(w, "data: {\"object\":\"chat.completion.chunk\"}\n\n")
 		}))
@@ -366,6 +367,9 @@ var _ = Describe("GenAIProxyNSChatCompletionsHandler", func() {
 		assert.Equal(t, http.StatusOK, rr.Code)
 		assert.Equal(t, "text/event-stream", rr.Header().Get("Content-Type"))
 		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
+		// Reverse-proxy buffering must be disabled for successful SSE so chunks
+		// stay incremental through nginx-fronted deployments
+		assert.Equal(t, "no", rr.Header().Get("X-Accel-Buffering"))
 		// Header drops apply to streaming responses too
 		assert.Empty(t, rr.Header().Values("Set-Cookie"))
 		assert.Empty(t, rr.Header().Get("X-Header-Test"))
@@ -406,6 +410,8 @@ var _ = Describe("GenAIProxyNSChatCompletionsHandler", func() {
 		assert.Equal(t, http.StatusTooManyRequests, rr.Code)
 		assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
 		assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
+		// X-Accel-Buffering applies only to successful SSE responses
+		assert.Empty(t, rr.Header().Get("X-Accel-Buffering"))
 		// Valid Retry-After is safe protocol metadata and must survive the allowlist
 		assert.Equal(t, "30", rr.Header().Get("Retry-After"))
 		// Error body forwarded byte-for-byte unchanged
