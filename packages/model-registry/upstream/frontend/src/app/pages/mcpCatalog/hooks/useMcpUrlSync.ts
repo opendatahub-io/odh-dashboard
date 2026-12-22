@@ -34,24 +34,40 @@ type UrlState = {
   selectedSourceLabel: string | undefined;
 };
 
+function parseUrlState(params: URLSearchParams): UrlState {
+  return {
+    searchQuery: params.get(SEARCH_PARAM) || '',
+    filters: filtersFromParams(params),
+    selectedSourceLabel: params.get(SOURCE_PARAM) || undefined,
+  };
+}
+
 type UseMcpUrlSyncReturn = {
   initialState: UrlState;
+  urlState: UrlState;
+  urlKey: string;
   syncToUrl: (state: UrlState) => void;
 };
 
 export function useMcpUrlSync(): UseMcpUrlSyncReturn {
   const [searchParams, setSearchParams] = useSearchParams();
+  const searchParamsRef = React.useRef(searchParams);
+  searchParamsRef.current = searchParams;
 
-  const initialState = React.useMemo<UrlState>(() => {
-    const q = searchParams.get(SEARCH_PARAM) || '';
-    const source = searchParams.get(SOURCE_PARAM) || undefined;
-    const filters = filtersFromParams(searchParams);
-    return { searchQuery: q, filters, selectedSourceLabel: source };
+  const initialState = React.useMemo<UrlState>(
+    () => parseUrlState(searchParams),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    [],
+  );
+
+  const urlState = React.useMemo(() => parseUrlState(searchParams), [searchParams]);
+  const urlKey = searchParams.toString();
 
   const syncToUrl = React.useCallback(
     (state: UrlState) => {
+      const prevSource = searchParamsRef.current.get(SOURCE_PARAM) || undefined;
+      const sourceChanged = prevSource !== state.selectedSourceLabel;
+
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -66,13 +82,16 @@ export function useMcpUrlSync(): UseMcpUrlSyncReturn {
             next.delete(SOURCE_PARAM);
           }
           filtersToParams(state.filters, next);
+          if (next.toString() === prev.toString()) {
+            return prev;
+          }
           return next;
         },
-        { replace: true },
+        { replace: !sourceChanged },
       );
     },
     [setSearchParams],
   );
 
-  return { initialState, syncToUrl };
+  return { initialState, urlState, urlKey, syncToUrl };
 }

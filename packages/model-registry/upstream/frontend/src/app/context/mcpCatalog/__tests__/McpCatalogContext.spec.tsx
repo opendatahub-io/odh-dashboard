@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom';
 import * as React from 'react';
-import { renderHook, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { renderHook, act, waitFor } from '@testing-library/react';
+import { MemoryRouter, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   McpCatalogContextProvider,
   McpCatalogContext,
@@ -152,5 +152,89 @@ describe('McpCatalogContext', () => {
     expect(result.current.filters).toEqual({});
     expect(result.current.selectedSourceLabel).toBe('sample');
     expect(result.current.namedQuery).toBeNull();
+  });
+
+  const useCatalogNav = () => {
+    const ctx = React.useContext(McpCatalogContext);
+    const navigate = useNavigate();
+    const [params] = useSearchParams();
+    return { ctx, navigate, params };
+  };
+
+  it('browser back from category show-all restores all MCP servers', async () => {
+    const { result } = renderHook(() => useCatalogNav(), { wrapper });
+
+    act(() => {
+      result.current.ctx.setSelectedSourceLabel('Red Hat partner');
+    });
+
+    await waitFor(() => {
+      expect(result.current.params.get('source')).toBe('Red Hat partner');
+      expect(result.current.ctx.selectedSourceLabel).toBe('Red Hat partner');
+    });
+
+    act(() => {
+      result.current.navigate(-1);
+    });
+
+    await waitFor(() => {
+      expect(result.current.params.get('source')).toBeNull();
+      expect(result.current.ctx.selectedSourceLabel).toBeUndefined();
+    });
+  });
+
+  it('browser back after switching category restores prior category', async () => {
+    const { result } = renderHook(() => useCatalogNav(), { wrapper });
+
+    act(() => {
+      result.current.ctx.setSelectedSourceLabel('Red Hat partner');
+    });
+    await waitFor(() => {
+      expect(result.current.params.get('source')).toBe('Red Hat partner');
+    });
+
+    act(() => {
+      result.current.ctx.setSelectedSourceLabel('Other');
+    });
+    await waitFor(() => {
+      expect(result.current.params.get('source')).toBe('Other');
+    });
+
+    act(() => {
+      result.current.navigate(-1);
+    });
+
+    await waitFor(() => {
+      expect(result.current.params.get('source')).toBe('Red Hat partner');
+      expect(result.current.ctx.selectedSourceLabel).toBe('Red Hat partner');
+    });
+  });
+
+  it('browser back after clearing category restores prior category', async () => {
+    const { result } = renderHook(() => useCatalogNav(), { wrapper });
+
+    act(() => {
+      result.current.ctx.setSelectedSourceLabel('Red Hat partner');
+    });
+    await waitFor(() => {
+      expect(result.current.params.get('source')).toBe('Red Hat partner');
+    });
+
+    act(() => {
+      result.current.ctx.setSelectedSourceLabel(undefined);
+    });
+    await waitFor(() => {
+      expect(result.current.params.get('source')).toBeNull();
+      expect(result.current.ctx.selectedSourceLabel).toBeUndefined();
+    });
+
+    act(() => {
+      result.current.navigate(-1);
+    });
+
+    await waitFor(() => {
+      expect(result.current.params.get('source')).toBe('Red Hat partner');
+      expect(result.current.ctx.selectedSourceLabel).toBe('Red Hat partner');
+    });
   });
 });
