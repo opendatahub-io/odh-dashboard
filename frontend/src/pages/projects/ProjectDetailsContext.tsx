@@ -93,7 +93,6 @@ const ProjectDetailsContextProvider: React.FC = () => {
   const { activeProject } = useWorkingProject();
   const navigate = useNavigate();
   const hasMountedRef = React.useRef(false);
-  const initialProjectNameRef = React.useRef(namespace);
   const project = projects.find(byName(namespace)) ?? null;
   const unifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
@@ -103,11 +102,7 @@ const ProjectDetailsContextProvider: React.FC = () => {
     if (!unifiedProjectSelectorEnabled || !activeProject) {
       return;
     }
-    if (
-      hasMountedRef.current &&
-      activeProject.name !== project?.metadata.name &&
-      initialProjectNameRef.current === namespace
-    ) {
+    if (hasMountedRef.current && activeProject.name !== project?.metadata.name) {
       navigate(`/projects/${activeProject.name}`, { replace: true });
     }
     hasMountedRef.current = true;

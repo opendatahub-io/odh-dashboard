@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { RouteProjectKindValue } from '@odh-dashboard/foundation';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
@@ -39,6 +39,27 @@ const RouteRegistrationConsumer: React.FC<{
   const { registerProjectRouteSync } = useWorkingProject();
   React.useLayoutEffect(() => registerProjectRouteSync?.(route), [registerProjectRouteSync, route]);
   return null;
+};
+
+const ProjectDetailsNavigationConsumer: React.FC = () => {
+  const navigate = useNavigate();
+  const { registerProjectNavigation } = useWorkingProject();
+
+  React.useLayoutEffect(
+    () =>
+      registerProjectNavigation?.((selectedProject, transaction) => {
+        navigate(`/projects/${selectedProject.name}`, { replace: true });
+        transaction.commit();
+      }),
+    [navigate, registerProjectNavigation],
+  );
+
+  return null;
+};
+
+const LocationConsumer: React.FC = () => {
+  const location = useLocation();
+  return <span data-testid="route-location">{location.pathname}</span>;
 };
 
 const Harness: React.FC<{
@@ -83,6 +104,58 @@ const Harness: React.FC<{
 
 describe('RHOAI working project adapter', () => {
   beforeEach(() => localStorage.clear());
+
+  describe('project details route synchronization', () => {
+    it('should follow repeated masthead switches from project A to B to C', () => {
+      const projects = [project('project-a'), project('project-b'), project('project-c')];
+      const context: ProjectsContextType = {
+        projects,
+        modelServingProjects: projects,
+        nonActiveProjects: [],
+        preferredProject: projects[0],
+        updatePreferredProject: jest.fn(),
+        loaded: true,
+        loadError: undefined,
+        waitForProject: () => Promise.resolve(),
+      };
+
+      render(
+        <MemoryRouter initialEntries={['/projects/project-a']}>
+          <ProjectsContext.Provider value={context}>
+            <RhoaiWorkingProjectAdapter>
+              <ProjectDetailsNavigationConsumer />
+              <LocationConsumer />
+              <Consumer label="route" />
+            </RhoaiWorkingProjectAdapter>
+          </ProjectsContext.Provider>
+        </MemoryRouter>,
+      );
+
+      localStorage.setItem(PREFERRED_NAMESPACE_STORAGE_KEY, JSON.stringify('project-b'));
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: PREFERRED_NAMESPACE_STORAGE_KEY,
+            newValue: JSON.stringify('project-b'),
+            storageArea: localStorage,
+          }),
+        );
+      });
+      expect(screen.getByTestId('route-location')).toHaveTextContent('/projects/project-b');
+
+      localStorage.setItem(PREFERRED_NAMESPACE_STORAGE_KEY, JSON.stringify('project-c'));
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: PREFERRED_NAMESPACE_STORAGE_KEY,
+            newValue: JSON.stringify('project-c'),
+            storageArea: localStorage,
+          }),
+        );
+      });
+      expect(screen.getByTestId('route-location')).toHaveTextContent('/projects/project-c');
+    });
+  });
 
   it('should map resource names and optional display names without changing source records', () => {
     const source = project('alpha', 'Alpha');
