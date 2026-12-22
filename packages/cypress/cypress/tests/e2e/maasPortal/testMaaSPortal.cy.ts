@@ -56,7 +56,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       log: false,
     }).then((details) => {
       if ('skipReason' in details) {
-        cy.log(`Skipping the test: ${details.skipReason}`);
+        cy.step(`Skipping the test: ${details.skipReason}`);
         skipTest = true;
         return;
       }
