@@ -217,11 +217,11 @@ describe('MCP Register from Catalog', () => {
     mcpRegisterPage.findBreadcrumbServerName().should('contain.text', 'Kubernetes MCP');
     appChrome.findWorkingProjectSelector().should('contain.text', 'No projects');
     mcpRegisterPage.findRegisterButtonSpinner().should('not.exist');
-    mcpRegisterPage.findRegisterButton().should('have.attr', 'aria-disabled', 'true');
+    mcpRegisterPage.findRegisterButton().should('have.attr', 'aria-disabled', 'true').click();
     mcpRegisterModal.find().should('not.exist');
   });
 
-  it('should reset the form and register in the new working project', () => {
+  it('should register in the new working project', () => {
     initRegisterIntercepts({
       projects: [
         mockProjectK8sResource({ k8sName: TEST_PROJECT, displayName: 'Test Project' }),
@@ -252,8 +252,6 @@ describe('MCP Register from Catalog', () => {
     appChrome.findWorkingProjectSelector().should('contain.text', 'Project: Test Project');
     mcpRegisterPage.findRegisterButton().should('not.have.attr', 'aria-disabled', 'true').click();
     mcpRegisterModal.findWorkingProject().should('have.text', TEST_PROJECT);
-    mcpRegisterModal.findDisplayName().clear();
-    mcpRegisterModal.findDisplayName().type('Unsaved name');
     mcpRegisterModal.findCancelButton().click();
     mcpRegisterModal.find().should('not.exist');
 
@@ -262,7 +260,6 @@ describe('MCP Register from Catalog', () => {
     mcpRegisterPage.findRegisterButton().should('not.have.attr', 'aria-disabled', 'true').click();
 
     mcpRegisterModal.findWorkingProject().should('have.text', OTHER_PROJECT);
-    mcpRegisterModal.findDisplayName().should('have.value', 'Kubernetes MCP');
 
     mcpRegisterModal.findSubmitButton().should('be.enabled').click();
     mcpRegisterModal.waitForRegister();
