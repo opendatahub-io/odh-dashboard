@@ -15,11 +15,8 @@ import cypressHighResolution from 'cypress-high-resolution';
 import { beforeRunHook, afterRunHook } from 'cypress-mochawesome-reporter/lib';
 import { mergeFiles } from 'junit-report-merger';
 import { getModuleFederationConfigs } from '@odh-dashboard/app-config';
-import {
-  cleanupPortalResources,
-  ExistingKeycloak,
-  PortalResourceCleanup,
-} from './scripts/maas-portal-cleanup';
+import { cleanupPortalResources } from './scripts/maas-portal-cleanup';
+import type { ExistingKeycloak, PortalResourceCleanup } from './scripts/maas-portal-cleanup';
 import { interceptSnapshotFile } from './cypress/utils/snapshotUtils';
 import { setup as setupWebsockets } from './cypress/support/websockets';
 import { env, cypressEnv, BASE_URL } from './cypress/utils/testConfig';
