@@ -224,9 +224,19 @@ func decodeTenantsResponse(body []byte) ([]models.TenantInfo, error) {
 			return nil, fmt.Errorf("tenant %q gateway name is empty", tenant.Name)
 		}
 
+		if raw, present := gatewayObject["namespace"]; present && isJSONNull(raw) {
+			return nil, fmt.Errorf("tenant %q gateway namespace must be a string", tenant.Name)
+		}
+		if raw, present := gatewayObject["protocol"]; present && isJSONNull(raw) {
+			return nil, fmt.Errorf("tenant %q gateway protocol must be a string", tenant.Name)
+		}
+		if raw, present := gatewayObject["port"]; present && isJSONNull(raw) {
+			return nil, fmt.Errorf("tenant %q gateway port must be an integer", tenant.Name)
+		}
+
 		externalURLRaw, externalURLPresent := gatewayObject["externalUrl"]
 		if externalURLPresent {
-			if strings.TrimSpace(string(externalURLRaw)) == "null" {
+			if isJSONNull(externalURLRaw) {
 				return nil, fmt.Errorf("tenant %q gateway externalUrl must be a string", tenant.Name)
 			}
 			var externalURL string
@@ -247,4 +257,8 @@ func decodeTenantsResponse(body []byte) ([]models.TenantInfo, error) {
 	}
 
 	return tenants, nil
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return strings.TrimSpace(string(raw)) == "null"
 }

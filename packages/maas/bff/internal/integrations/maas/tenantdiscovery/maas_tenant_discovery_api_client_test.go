@@ -274,6 +274,33 @@ func TestMaasTenantDiscoveryAPIClientGetTenantsErrors(t *testing.T) {
 			wantError: "gateway externalUrl must be a string",
 		},
 		{
+			name:    "null gateway namespace",
+			baseURL: "placeholder",
+			token:   "token",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"tenants":[{"name":"tenant-a","gateway":{"name":"gateway-a","namespace":null}}]}`)
+			},
+			wantError: "gateway namespace must be a string",
+		},
+		{
+			name:    "null gateway protocol",
+			baseURL: "placeholder",
+			token:   "token",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"tenants":[{"name":"tenant-a","gateway":{"name":"gateway-a","protocol":null}}]}`)
+			},
+			wantError: "gateway protocol must be a string",
+		},
+		{
+			name:    "null gateway port",
+			baseURL: "placeholder",
+			token:   "token",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"tenants":[{"name":"tenant-a","gateway":{"name":"gateway-a","port":null}}]}`)
+			},
+			wantError: "gateway port must be an integer",
+		},
+		{
 			name:    "numeric gateway external URL",
 			baseURL: "placeholder",
 			token:   "token",

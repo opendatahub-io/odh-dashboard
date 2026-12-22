@@ -317,3 +317,53 @@ func TestNewAppSkipsTenantDiscoveryInitializationWhenURLDiscoveryFails(t *testin
 		t.Fatalf("tenant discovery internal URL = %q, want empty", app.tenantDiscoveryConfig.MaasApiInternalUrl)
 	}
 }
+
+func TestNewAppInitializesTenantDiscoveryWhenExternalGatewayURLIsMissing(t *testing.T) {
+	const upstreamBody = `{"tenants":[{"name":"models-as-a-service","gateway":{"name":"maas-default-gateway","externalUrl":""}}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, upstreamBody)
+	}))
+	defer server.Close()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.EnvConfig{
+		AuthMethod:      config.AuthMethodUser,
+		AuthTokenHeader: config.DefaultAuthTokenHeader,
+		AuthTokenPrefix: config.DefaultAuthTokenPrefix,
+	}
+
+	app, err := newApp(
+		cfg,
+		logger,
+		func(_ context.Context, _ config.EnvConfig, _ *slog.Logger, _ *x509.CertPool) (helper.MaasApiDiscoveryResult, error) {
+			return helper.MaasApiDiscoveryResult{
+				TenantDiscoveryURL: server.URL,
+			}, errors.New("maas-api /v1/tenants returned empty gateway.externalUrl")
+		},
+		func(_ context.Context, receivedConfig config.EnvConfig, _ *slog.Logger, rootCAs *x509.CertPool) (tenantdiscovery.APIClient, error) {
+			if receivedConfig.MaasApiInternalUrl != server.URL {
+				t.Fatalf("tenant discovery internal URL = %q, want %q", receivedConfig.MaasApiInternalUrl, server.URL)
+			}
+			return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(receivedConfig.MaasApiInternalUrl, rootCAs, false)
+		},
+	)
+	if err != nil {
+		t.Fatalf("newApp: %v", err)
+	}
+	defer func() { _ = app.Shutdown() }()
+
+	client := app.getTenantDiscoveryClient()
+	if client == nil {
+		t.Fatal("expected tenant discovery client despite missing external gateway URL")
+	}
+	response, err := client.GetTenants(context.Background(), "caller-token")
+	if err != nil {
+		t.Fatalf("GetTenants: %v", err)
+	}
+	if string(response.Data) != upstreamBody {
+		t.Fatalf("data = %s, want upstream body", response.Data)
+	}
+	if len(response.Tenants) != 1 || response.Tenants[0].Gateway.ExternalURL != "" {
+		t.Fatalf("unexpected response: %+v", response)
+	}
+}

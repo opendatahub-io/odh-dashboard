@@ -314,6 +314,36 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 			t.Fatalf("error %q should mention status 503", err)
 		}
 	})
+
+	t.Run("missing external URL preserves tenant discovery URL", func(t *testing.T) {
+		tests := []string{
+			`{"tenants":[{"name":"models-as-a-service","gateway":{"name":"maas-default-gateway","externalUrl":""}}]}`,
+			`{"tenants":[{"name":"models-as-a-service","gateway":{"name":"maas-default-gateway"}}]}`,
+		}
+
+		for _, body := range tests {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+
+			got, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+				MaasApiInternalUrl: server.URL,
+			}, logger, nil, token)
+			if err == nil {
+				t.Fatal("expected external gateway URL discovery error")
+			}
+			if !strings.Contains(err.Error(), "empty gateway.externalUrl") {
+				t.Fatalf("error %q should mention empty gateway.externalUrl", err)
+			}
+			if got.MaasApiURL != "" {
+				t.Fatalf("MaasApiURL = %q, want empty", got.MaasApiURL)
+			}
+			if got.TenantDiscoveryURL != server.URL {
+				t.Fatalf("TenantDiscoveryURL = %q, want %q", got.TenantDiscoveryURL, server.URL)
+			}
+		}
+	})
 }
 
 func TestNewTenantDiscoveryClientUsesConfiguredMaasApiURL(t *testing.T) {

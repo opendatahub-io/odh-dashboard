@@ -183,6 +183,7 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 	if err != nil {
 		return MaasApiDiscoveryResult{}, err
 	}
+	discoveryResult := MaasApiDiscoveryResult{TenantDiscoveryURL: internalURL}
 
 	tenantClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
 	if err != nil {
@@ -193,12 +194,12 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 
 	tenantsResp, err := tenantClient.GetTenants(ctx, bearerToken)
 	if err != nil {
-		return MaasApiDiscoveryResult{}, err
+		return discoveryResult, err
 	}
 
 	tenant, maasApiURL, err := MaasApiURLFromTenantsResponse(models.TenantsResponse{Tenants: tenantsResp.Tenants})
 	if err != nil {
-		return MaasApiDiscoveryResult{}, err
+		return discoveryResult, err
 	}
 
 	logger.Info("Discovered MaaS API URL from /v1/tenants",
@@ -206,7 +207,8 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		"gateway", tenant.Gateway.Name,
 		"url", maasApiURL)
 
-	return MaasApiDiscoveryResult{MaasApiURL: maasApiURL, TenantDiscoveryURL: internalURL}, nil
+	discoveryResult.MaasApiURL = maasApiURL
+	return discoveryResult, nil
 }
 
 // MaasApiURLFromTenantsResponse finds the maas-default-gateway tenant and builds the passthrough MaaS API base URL.

@@ -176,6 +176,9 @@ func newApp(
 		discoverCtx, discoverCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
 		discovered, discoverErr := discoverMaasAPIURL(discoverCtx, cfg, logger, rootCAs)
 		discoverCancel()
+		if discovered.TenantDiscoveryURL != "" {
+			tenantDiscoveryConfig.MaasApiInternalUrl = discovered.TenantDiscoveryURL
+		}
 		if discoverErr != nil {
 			logger.Warn("Failed to discover MaaS API URL via /v1/tenants; starting in degraded mode and retrying in background",
 				"error", discoverErr)
@@ -183,11 +186,10 @@ func newApp(
 		} else {
 			cfg.MaasApiUrl = discovered.MaasApiURL
 			maasApiURL.Set(discovered.MaasApiURL)
-			tenantDiscoveryConfig.MaasApiInternalUrl = discovered.TenantDiscoveryURL
 		}
 	}
 
-	if !cfg.MockHTTPClient && (cfg.MaasApiUrl != "" || cfg.MaasApiInternalUrl != "" || cfg.MaasApiNamespace != "") {
+	if !cfg.MockHTTPClient && (tenantDiscoveryConfig.MaasApiUrl != "" || tenantDiscoveryConfig.MaasApiInternalUrl != "" || tenantDiscoveryConfig.MaasApiNamespace != "") {
 		tenantDiscoveryCtx, tenantDiscoveryCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
 		tenantDiscoveryClient, tenantDiscoveryErr = newTenantDiscoveryClient(tenantDiscoveryCtx, tenantDiscoveryConfig, logger, rootCAs)
 		tenantDiscoveryCancel()
