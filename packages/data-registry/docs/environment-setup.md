@@ -53,9 +53,12 @@ certificate's hostname. Operator-managed deployments use the service hostname
 and configured service CA with certificate verification enabled.
 
 Global-project discovery and Settings use the existing selection ConfigMap in the
-Dashboard namespace. The deployed BFF gets `DATA_REGISTRY_NAMESPACE` from the
-Downward API `metadata.namespace` field. When running the BFF locally, set the
-flag to the namespace where the Dashboard and selection ConfigMap are installed.
+Data Registry namespace, `rhoai-data-registry`, alongside the FeatureStore. This
+matches the namespace where Feast manages the narrow admin Role and RoleBinding
+for `rhods-admins`. The module deployment sets `DATA_REGISTRY_NAMESPACE` to this
+namespace explicitly because it can differ from the Dashboard pod namespace.
+When running the BFF locally, set the flag to the namespace containing the
+FeatureStore and selection ConfigMap.
 
 Discovery authenticates the caller through the existing identity flow, then
 uses the BFF service account to read the saved project. Catalog viewers do not
