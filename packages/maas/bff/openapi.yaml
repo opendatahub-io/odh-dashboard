@@ -416,7 +416,9 @@ paths:
           required: false
           description: >
             Tenant identifier to resolve. The value is trimmed and matched
-            case-insensitively. Send exactly one value.
+            case-insensitively. Send exactly one value. After trimming, the
+            identifier must be a DNS-1123 subdomain with a maximum length of
+            253 characters.
           schema:
             type: string
             minLength: 1
@@ -438,7 +440,7 @@ paths:
                 data:
                   url: https://maas.apps.example.com/maas-api
         '400':
-          description: The tenant header is empty or contains more than one value
+          description: The tenant header is empty, contains more than one value, or is not a valid DNS-1123 subdomain after trimming
           content:
             application/json:
               schema:
@@ -446,7 +448,7 @@ paths:
               example:
                 error:
                   code: tenant_header_invalid
-                  message: The x-maas-tenant header must contain exactly one non-empty tenant identifier
+                  message: The x-maas-tenant header must contain one valid tenant identifier
         '404':
           description: The requested tenant is not present in the tenant cache
           content:

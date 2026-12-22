@@ -21,6 +21,9 @@ const (
 	TenantCacheNegativeTTL = 2 * time.Minute
 	// TenantCacheNegativeEntryLimit bounds memory used by negative lookups.
 	TenantCacheNegativeEntryLimit = 1024
+	// TenantCacheLookupRefreshInterval bounds lookup-triggered refreshes so
+	// distinct unknown tenant names cannot force unbounded upstream calls.
+	TenantCacheLookupRefreshInterval = 30 * time.Second
 )
 
 // TenantCacheStatus reports whether a cache lookup found the tenant.
@@ -47,21 +50,23 @@ type StartupTenantFetch struct {
 // TenantCache is a process-shared tenant cache built with the dashboard SA
 // token. It is not caller-token or per-user scoped.
 type TenantCache struct {
-	client       APIClient
-	bearerToken  func() (string, error)
-	logger       *slog.Logger
-	pollInterval time.Duration
-	ttl          time.Duration
-	negativeTTL  time.Duration
-	now          func() time.Time
+	client                APIClient
+	bearerToken           func() (string, error)
+	logger                *slog.Logger
+	pollInterval          time.Duration
+	ttl                   time.Duration
+	negativeTTL           time.Duration
+	lookupRefreshInterval time.Duration
+	now                   func() time.Time
 
-	refreshMu  sync.Mutex
-	mu         sync.RWMutex
-	generation uint64
-	tenants    map[string]models.TenantInfo
-	expiry     time.Time
-	negative   map[string]time.Time
-	degraded   bool
+	refreshMu         sync.Mutex
+	mu                sync.RWMutex
+	generation        uint64
+	lastLookupRefresh time.Time
+	tenants           map[string]models.TenantInfo
+	expiry            time.Time
+	negative          map[string]time.Time
+	degraded          bool
 
 	cancel context.CancelFunc
 }
@@ -70,15 +75,16 @@ type TenantCache struct {
 // every fetch so token rotation is picked up by the background poll.
 func NewTenantCache(client APIClient, bearerToken func() (string, error), logger *slog.Logger) *TenantCache {
 	return &TenantCache{
-		client:       client,
-		bearerToken:  bearerToken,
-		logger:       logger,
-		pollInterval: TenantCachePollInterval,
-		ttl:          TenantCacheTTL,
-		negativeTTL:  TenantCacheNegativeTTL,
-		now:          time.Now,
-		tenants:      make(map[string]models.TenantInfo),
-		negative:     make(map[string]time.Time),
+		client:                client,
+		bearerToken:           bearerToken,
+		logger:                logger,
+		pollInterval:          TenantCachePollInterval,
+		ttl:                   TenantCacheTTL,
+		negativeTTL:           TenantCacheNegativeTTL,
+		lookupRefreshInterval: TenantCacheLookupRefreshInterval,
+		now:                   time.Now,
+		tenants:               make(map[string]models.TenantInfo),
+		negative:              make(map[string]time.Time),
 	}
 }
 
@@ -152,7 +158,13 @@ func (cache *TenantCache) refreshForLookup(ctx context.Context, observedGenerati
 		return nil
 	}
 
-	return cache.refreshLocked(ctx)
+	now := cache.now()
+	if !cache.lastLookupRefresh.IsZero() && now.Sub(cache.lastLookupRefresh) < cache.lookupRefreshInterval {
+		return nil
+	}
+	cache.lastLookupRefresh = now
+
+	return cache.refreshLocked(context.WithoutCancel(ctx))
 }
 
 func (cache *TenantCache) refreshLocked(ctx context.Context) error {
@@ -287,7 +299,15 @@ func (cache *TenantCache) applyFetch(tenants []models.TenantInfo, fetchErr error
 		tenantMap[canonicalTenantName(tenant.Name)] = tenant
 	}
 	cache.tenants = tenantMap
-	cache.negative = make(map[string]time.Time)
+	negative := make(map[string]time.Time, len(cache.negative))
+	for tenantName, expiresAt := range cache.negative {
+		if now.Before(expiresAt) {
+			if _, exists := tenantMap[tenantName]; !exists {
+				negative[tenantName] = expiresAt
+			}
+		}
+	}
+	cache.negative = negative
 	cache.expiry = now.Add(cache.ttl)
 	cache.degraded = false
 }
