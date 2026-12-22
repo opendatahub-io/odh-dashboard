@@ -78,6 +78,11 @@ type App struct {
 	// tenantDiscoveryClient proxies caller-token tenant-list requests without caching.
 	tenantDiscoveryClientMu sync.RWMutex
 	tenantDiscoveryClient   tenantdiscovery.APIClient
+	// tenantCache is shared across requests and is populated with the
+	// dashboard SA token, never a caller token.
+	tenantCache *tenantdiscovery.TenantCache
+	// tenantCacheCancel stops the shared tenant cache polling loop.
+	tenantCacheCancel context.CancelFunc
 	// discoveryCancel stops the background maas-api discovery retry loop.
 	discoveryCancel context.CancelFunc
 }
@@ -108,6 +113,7 @@ func newApp(
 	var tenantDiscoveryClient tenantdiscovery.APIClient
 	var tenantDiscoveryErr error
 	tenantDiscoveryConfig := cfg
+	startupTenantFetch := tenantdiscovery.StartupTenantFetch{}
 
 	// Initialize CA pool if bundle paths are provided
 	if len(cfg.BundlePaths) > 0 {
@@ -176,9 +182,12 @@ func newApp(
 		discoverCtx, discoverCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
 		discovered, discoverErr := discoverMaasAPIURL(discoverCtx, cfg, logger, rootCAs)
 		discoverCancel()
+		startupTenantFetch.Attempted = true
 		if discovered.TenantDiscoveryURL != "" {
 			tenantDiscoveryConfig.MaasApiInternalUrl = discovered.TenantDiscoveryURL
 		}
+		startupTenantFetch.Tenants = discovered.Tenants
+		startupTenantFetch.Err = discoverErr
 		if discoverErr != nil {
 			logger.Warn("Failed to discover MaaS API URL via /v1/tenants; starting in degraded mode and retrying in background",
 				"error", discoverErr)
@@ -200,6 +209,21 @@ func newApp(
 		}
 	} else if tenantDiscoveryErr != nil {
 		return nil, fmt.Errorf("failed to create tenant discovery client: %w", tenantDiscoveryErr)
+	}
+
+	var tenantCache *tenantdiscovery.TenantCache
+	var tenantCacheCancel context.CancelFunc
+	if tenantDiscoveryClient != nil {
+		bearerTokenProvider := func() (string, error) {
+			return helper.TenantDiscoveryBearerToken(cfg.DevMode)
+		}
+		if cfg.MockHTTPClient {
+			bearerTokenProvider = func() (string, error) { return "mock-sa-token", nil }
+		}
+		tenantCache = tenantdiscovery.NewTenantCache(tenantDiscoveryClient, bearerTokenProvider, logger)
+		tenantCacheCtx, cancel := context.WithCancel(context.Background())
+		tenantCacheCancel = cancel
+		tenantCache.Start(tenantCacheCtx, startupTenantFetch)
 	}
 
 	if err != nil {
@@ -249,6 +273,8 @@ func newApp(
 		maasApiURL:              maasApiURL,
 		tenantDiscoveryClient:   tenantDiscoveryClient,
 		tenantDiscoveryConfig:   tenantDiscoveryConfig,
+		tenantCache:             tenantCache,
+		tenantCacheCancel:       tenantCacheCancel,
 	}
 
 	if startDiscoveryRetry {
@@ -336,6 +362,9 @@ func (app *App) Shutdown() error {
 	app.logger.Info("shutting down app...")
 	if app.discoveryCancel != nil {
 		app.discoveryCancel()
+	}
+	if app.tenantCacheCancel != nil {
+		app.tenantCacheCancel()
 	}
 	if app.testEnv != nil {
 		//shutdown the envtest control plane when we are in the mock mode.
