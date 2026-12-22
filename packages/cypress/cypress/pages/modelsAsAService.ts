@@ -1852,6 +1852,10 @@ class OverviewTableRow extends TableRow {
 }
 
 class OverviewTabPage {
+  findModelDeploymentsLink(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('view-model-deployments-link');
+  }
+
   findModelRow(modelId: string, namespace: string): OverviewTableRow {
     return new OverviewTableRow(() => this.findModelRowRoot(modelId, namespace).find('tr').first());
   }
@@ -2243,6 +2247,10 @@ class ExternalModelsPage {
     return cy.findByTestId('external-models-table');
   }
 
+  findColumnHeaders(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findTable().children('thead').findAllByRole('columnheader');
+  }
+
   findRows(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findTable().findAllByTestId('external-model-row');
   }
@@ -2267,6 +2275,10 @@ class ExternalModelsPage {
 
   findAddExternalModelButton(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('add-external-model-button');
+  }
+
+  findMaaSGovernanceLink(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findPage().findByTestId('maas-governance-toolbar-link');
   }
 
   findDeletedProviderRefsAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -2757,6 +2769,14 @@ class ExternalModelTableRow extends TableRow {
 
   findUserAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().findByTestId('model-user-access');
+  }
+
+  findLabeledCells(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().children('td[data-label]');
+  }
+
+  findKebabAfterUserAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findUserAccess().next().findKebab();
   }
 
   findPendingAccess(): Cypress.Chainable<JQuery<HTMLElement>> {

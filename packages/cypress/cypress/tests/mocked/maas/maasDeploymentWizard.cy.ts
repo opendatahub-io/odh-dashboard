@@ -335,7 +335,7 @@ describe('MaaS Deployment Wizard', () => {
     );
     modelServingGlobal.visit('test-project');
     cy.findByRole('columnheader', { name: /user access/i }).should('be.visible');
-    cy.findByRole('link', { name: 'Go to MaaS Governance' }).should('not.exist');
+    modelServingGlobal.findMaaSGovernanceLink().should('not.exist');
     cy.findByTestId('model-user-access').should('contain.text', 'Subscribed users (MaaS)');
     cy.findByTestId('maas-access-pending').click();
     cy.findByTestId('maas-access-pending-popover')
@@ -350,11 +350,9 @@ describe('MaaS Deployment Wizard', () => {
     asProductAdminUser();
     mockAvailabilityDeployment();
     modelServingGlobal.visit('test-project');
-    cy.findByRole('link', { name: 'Go to MaaS Governance' }).should(
-      'have.attr',
-      'href',
-      '/maas/maas-governance',
-    );
+    modelServingGlobal
+      .findMaaSGovernanceLink()
+      .should('have.attr', 'href', '/maas/maas-governance');
   });
 
   it('should prefill and save only access settings when changing the audience', () => {

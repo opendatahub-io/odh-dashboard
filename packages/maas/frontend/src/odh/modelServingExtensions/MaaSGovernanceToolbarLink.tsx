@@ -16,6 +16,7 @@ const MaaSGovernanceToolbarLink: React.FC<{ hasMaaSModel: boolean }> = ({ hasMaa
   return (
     <ToolbarItem>
       <Button
+        data-testid="maas-governance-toolbar-link"
         variant="link"
         component={(props) => <Link {...props} to={governanceNavItem.properties.href} />}
       >

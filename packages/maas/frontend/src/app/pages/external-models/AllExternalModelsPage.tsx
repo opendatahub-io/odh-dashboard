@@ -20,7 +20,7 @@ import {
 import { ExternalModelsTable } from './ExternalModelsTable';
 import ExternalModelsToolBar from './ExternalModelsToolBar';
 import MaaSExternalResourcesProjectSelector from './MaaSExternalResourcesProjectSelector';
-import { filterExternalModelsByKeyword, isMissingMaaSModelRef } from './utils';
+import { filterExternalModelsByKeyword } from './utils';
 import DeleteExternalModelModal from './DeleteExternalModelModal';
 
 const AllExternalModelsPage: React.FC = () => {
@@ -92,7 +92,7 @@ const AllExternalModelsPage: React.FC = () => {
               toolbarContent={
                 <ExternalModelsToolBar
                   namespace={resolvedNamespace}
-                  hasMaaSModel={externalModels.some((model) => !isMissingMaaSModelRef(model))}
+                  hasMaaSModel={externalModels.length > 0}
                   filterData={filterData}
                   onFilterUpdate={onFilterUpdate}
                 />

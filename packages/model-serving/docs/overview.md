@@ -52,6 +52,7 @@ model-serving defines extension points that platform packages implement.
 | `model-serving.deployments-table` | Platform-specific table columns |
 | `model-serving.deployments-table/start-stop-action` | Start/stop toggle per platform |
 | `model-serving.deployments-table/user-access` | Provides audience selection state and MaaS readiness for the User access column |
+| `model-serving.deployments/toolbar-action` | Adds an action to the global deployments toolbar and passes the unfiltered deployment list to its component |
 | `model-serving.deployed-model/serving-runtime` | Serving runtime details component per platform |
 | `model-serving.platform/project-details-tab` | Override project details tab per platform |
 | `model-serving.platform/overview-section` | Override overview section per platform |

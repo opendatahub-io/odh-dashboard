@@ -77,10 +77,24 @@ describe('External Models Page', () => {
     externalModelsPage.findPage().should('exist');
     externalModelsPage.findProjectSelector().should('exist');
     externalModelsPage.findEmptyState().should('exist');
+    externalModelsPage.findMaaSGovernanceLink().should('not.exist');
+  });
+
+  it('should link to MaaS Governance when the only external model is missing a MaaSModelRef', () => {
+    const model = mockExternalModel({ maaSModelRef: undefined });
+    cy.interceptOdh(
+      'GET /maas/api/v1/externalmodel',
+      { query: { namespace: TEST_PROJECT } },
+      { data: [model] },
+    );
+
+    externalModelsPage.visit();
+    externalModelsPage.findRows().should('have.length', 1);
+    externalModelsPage.getRow('GPT-4o External').findPendingAccess().should('be.visible');
     externalModelsPage
-      .findPage()
-      .findByRole('link', { name: 'Go to MaaS Governance' })
-      .should('not.exist');
+      .findMaaSGovernanceLink()
+      .should('be.visible')
+      .and('have.attr', 'href', '/maas/maas-governance');
   });
 
   it('should not show the external models page when models as a service is disabled', () => {
@@ -148,26 +162,19 @@ describe('External Models Page', () => {
     it('should display table content with status popover and expanded provider details', () => {
       externalModelsPage.findRows().should('have.length', 4);
       const columnLabels = ['Model', 'Status', 'Provider references', 'User access'];
-      externalModelsPage
-        .findTable()
-        .children('thead')
-        .findAllByRole('columnheader')
-        .should(($headers) => {
-          expect(Array.from($headers, (header) => header.textContent.trim())).to.deep.equal(
-            columnLabels,
-          );
-        });
+      externalModelsPage.findColumnHeaders().should(($headers) => {
+        expect(Array.from($headers, (header) => header.textContent.trim())).to.deep.equal(
+          columnLabels,
+        );
+      });
 
       const gptRow = externalModelsPage.getRow('GPT-4o External');
-      gptRow
-        .find()
-        .children('td[data-label]')
-        .should(($cells) => {
-          expect(Array.from($cells, (cell) => cell.getAttribute('data-label'))).to.deep.equal(
-            columnLabels,
-          );
-        });
-      gptRow.findUserAccess().next().findKebab().should('exist');
+      gptRow.findLabeledCells().should(($cells) => {
+        expect(Array.from($cells, (cell) => cell.getAttribute('data-label'))).to.deep.equal(
+          columnLabels,
+        );
+      });
+      gptRow.findKebabAfterUserAccess().should('exist');
       gptRow.findName().should('contain.text', 'GPT-4o External');
       gptRow
         .findDescription()
@@ -376,9 +383,9 @@ describe('External Models Page', () => {
       );
       externalModelsPage.findFilterInput().type('no matching models');
       externalModelsPage.findRows().should('not.exist');
-      externalModelsPage.findPage().findByRole('link', { name: 'Go to MaaS Governance' }).click();
+      externalModelsPage.findMaaSGovernanceLink().click();
       cy.location('pathname').should('eq', '/maas/maas-governance');
-      cy.findByRole('link', { name: /don't see the model you're looking for\?/i }).click();
+      overviewTabPage.findModelDeploymentsLink().click();
       cy.location('pathname').should('match', /^\/ai-hub\/models\/deployments\/internal(?:\/|$)/);
     });
 
