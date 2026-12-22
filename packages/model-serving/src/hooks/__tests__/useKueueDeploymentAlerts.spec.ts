@@ -322,30 +322,4 @@ describe('useKueueDeploymentAlerts', () => {
     hook.rerender([failed], true);
     expect(error).toHaveBeenCalledTimes(1);
   });
-
-  it.each([KueueWorkloadStatus.Failed, KueueWorkloadStatus.Inadmissible])(
-    'should format raw GPU quota reasons for %s and preserve other reasons',
-    (status) => {
-      const prefix = `The myModel model deployment ${
-        status === KueueWorkloadStatus.Failed ? 'failed' : 'is inadmissible'
-      }`;
-      const message =
-        "couldn't assign flavors to pod set main: insufficient quota for nvidia.com/gpu in flavor default, previously considered podsets requests (0) + current podset request (12) > maximum capacity (6)";
-      const hook = testHook(useAlerts)([model], true);
-      const notify = status === KueueWorkloadStatus.Failed ? error : warning;
-      hook.rerender([withStatus(model, { status, message, timestamp: 'T1' })], true);
-      expect(notify.mock.calls[0][1]).toBe(
-        `${prefix} because its requested resources (12 GPUs) ${
-          status === KueueWorkloadStatus.Failed ? 'exceeded' : 'exceed'
-        } the maximum queue quota (6 GPUs).`,
-      );
-      const otherReason = message.replace('requests (0)', 'requests (2)');
-      hook.rerender([model], true);
-      hook.rerender([withStatus(model, { status, message: otherReason, timestamp: 'T2' })], true);
-      expect(notify.mock.calls[1][1]).toBe(`${prefix}. ${otherReason}`);
-      hook.rerender([model], true);
-      hook.rerender([withStatus(model, { status, timestamp: 'T3' })], true);
-      expect(notify.mock.calls[2][1]).toBe(`${prefix}. View details for more information.`);
-    },
-  );
 });

@@ -4,6 +4,7 @@ import {
 } from '@odh-dashboard/k8s-core/kueue/types';
 import {
   getHumanReadableKueueMessage,
+  getModelDeploymentAlertMessage,
   getKueueSubStepInfo,
   getQueuePosition,
   isQueuePositionStatus,
@@ -762,5 +763,19 @@ describe('getKueueAnalyticsSubState', () => {
     ['evicted as none', status(KueueWorkloadStatus.Evicted), 'none'],
   ] as const)('%s', (_label, input, expected) => {
     expect(getKueueAnalyticsSubState(input)).toBe(expected);
+  });
+});
+
+describe('getModelDeploymentAlertMessage', () => {
+  it.each([
+    ['Unknown queue error', 'Unknown queue error'],
+    [undefined, 'View details for more information.'],
+  ])('should preserve fallback copy for %s', (message, expected) => {
+    expect(
+      getModelDeploymentAlertMessage('model', {
+        status: KueueWorkloadStatus.Failed,
+        message,
+      }).message,
+    ).toBe(`The model model deployment failed. ${expected}`);
   });
 });

@@ -13,7 +13,7 @@ import {
 } from '@odh-dashboard/k8s-core/kueue/types';
 import { useNotification } from '@odh-dashboard/ui-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import { getModelDeploymentQuotaCapacity } from '@odh-dashboard/k8s-core/kueue/messageUtils';
+import { getModelDeploymentAlertMessage } from '@odh-dashboard/k8s-core/kueue/messageUtils';
 import type { Deployment } from '../../extension-points';
 import { deploymentsInternalPath } from '../components/global/deploymentsPaths';
 
@@ -82,37 +82,6 @@ const getEventKey = (model: K8sResourceCommon, info: KueueWorkloadStatusWithMess
     info.status === KueueWorkloadStatus.Preempted ? info.timestamp ?? '' : ''
   }`;
 
-const getModelPreemptionToastBody = (name: string, timestamp?: string): string => {
-  const date = timestamp ? new Date(timestamp) : undefined;
-  const time =
-    date && !Number.isNaN(date.getTime())
-      ? ` at ${date.toLocaleString(undefined, {
-          timeZone: 'UTC',
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          hourCycle: 'h23',
-          timeZoneName: 'short',
-        })}`
-      : '';
-  return `The ${name} model deployment was preempted by a higher-priority job${time}. It has reentered the queue.`;
-};
-
-const getModelFailureToastBody = (name: string, info: KueueWorkloadStatusWithMessage): string => {
-  const inadmissible = info.status === KueueWorkloadStatus.Inadmissible;
-  const summary = `The ${name} model deployment ${inadmissible ? 'is inadmissible' : 'failed'}`;
-  const message = info.message?.trim();
-  const capacity = getModelDeploymentQuotaCapacity(message);
-  if (capacity) {
-    return `${summary} because its requested resources (${capacity.requested}) ${
-      inadmissible ? 'exceed' : 'exceeded'
-    } the maximum queue quota (${capacity.maximum}).`;
-  }
-  return `${summary}. ${message || 'View details for more information.'}`;
-};
-
 export const notifyKueueDeploymentStatus = (
   model: K8sResourceCommon,
   info: KueueWorkloadStatusWithMessage | null | undefined,
@@ -136,33 +105,24 @@ export const notifyKueueDeploymentStatus = (
       ),
   };
 
-  if (info.status === KueueWorkloadStatus.Preempted) {
-    notification.warning(
-      'Model deployment preempted',
-      getModelPreemptionToastBody(displayName, info.timestamp),
-      [viewDetails],
-    );
-  } else if (info.status === KueueWorkloadStatus.Inadmissible) {
-    notification.warning(
-      'Model deployment is inadmissible',
-      getModelFailureToastBody(displayName, info),
-      [viewDetails],
-    );
-  } else {
-    notification.error('Model deployment failed', getModelFailureToastBody(displayName, info), [
-      {
-        title: 'Redeploy model',
-        onClick: () =>
-          navigate(
-            getDeploymentRoute(namespace, {
-              [MODEL_NOTIFICATION_ACTION_PARAM]: 'redeploy',
-              [MODEL_NOTIFICATION_UID_PARAM]: uid,
-            }),
-          ),
-      },
-      viewDetails,
-    ]);
-  }
+  const { title, message } = getModelDeploymentAlertMessage(displayName, info);
+  const failed = info.status === KueueWorkloadStatus.Failed;
+  const actions = failed
+    ? [
+        {
+          title: 'Redeploy model',
+          onClick: () =>
+            navigate(
+              getDeploymentRoute(namespace, {
+                [MODEL_NOTIFICATION_ACTION_PARAM]: 'redeploy',
+                [MODEL_NOTIFICATION_UID_PARAM]: uid,
+              }),
+            ),
+        },
+        viewDetails,
+      ]
+    : [viewDetails];
+  notification[failed ? 'error' : 'warning'](title, message, actions);
   recordEvent(alertedKueueEvents, eventKey);
 };
 

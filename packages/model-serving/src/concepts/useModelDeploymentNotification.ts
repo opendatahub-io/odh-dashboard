@@ -29,8 +29,8 @@ type ModelDeploymentNotification = {
 };
 
 export const useModelDeploymentNotification = (
-  deployment?: Deployment,
-  namespace = deployment?.model.metadata.namespace,
+  existingDeployment?: Deployment,
+  namespace = existingDeployment?.model.metadata.namespace,
 ): ModelDeploymentNotification => {
   const { projects } = React.useContext(ProjectsContext);
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(
@@ -53,11 +53,11 @@ export const useModelDeploymentNotification = (
   const lastSeenState = React.useRef<ModelDeploymentState | null>(null);
 
   const registerDeployment = (savedDeployment?: Deployment): void => {
-    const target = savedDeployment ?? deployment;
-    if (!target) return;
-    let previousFailure = deployment?.status?.kueueStatus;
+    const deployment = savedDeployment ?? existingDeployment;
+    if (!deployment) return;
+    let previousFailure = existingDeployment?.status?.kueueStatus;
     if (previousFailure?.status !== KueueWorkloadStatus.Failed) previousFailure = undefined;
-    let previousKueueStatus = deployment?.status?.kueueStatus?.status;
+    let previousKueueStatus = existingDeployment?.status?.kueueStatus?.status;
     registerNotification({
       callbackDelay: FAST_POLL_INTERVAL,
       callback: async () => {
@@ -68,52 +68,51 @@ export const useModelDeploymentNotification = (
           }
 
           const fetchDeploymentExtension = extensions.find(
-            (extension) => extension.properties.platform === target.modelServingPlatformId,
+            (extension) => extension.properties.platform === deployment.modelServingPlatformId,
           );
           if (!fetchDeploymentExtension) {
             return { status: NotificationResponseStatus.STOP };
           }
 
           const fetchedDeployment = await fetchDeploymentExtension.properties.fetch(
-            target.model.metadata.name,
-            target.model.metadata.namespace,
+            deployment.model.metadata.name,
+            deployment.model.metadata.namespace,
           );
-          if (fetchedDeployment?.model.metadata.uid !== target.model.metadata.uid) {
-            return { status: NotificationResponseStatus.STOP };
-          }
           const currentStatus = fetchedDeployment?.status;
-          if (!currentStatus) {
+          if (
+            !currentStatus ||
+            fetchedDeployment.model.metadata.uid !== deployment.model.metadata.uid
+          ) {
             return { status: NotificationResponseStatus.STOP };
           }
 
           // Kueue can reject or preempt the workload while the deployment itself remains Pending.
           const { kueueStatus } = currentStatus;
-          if (kueueAlertsEnabled.current && previousFailure && kueueStatus) {
-            if (
+          if (kueueAlertsEnabled.current && kueueStatus) {
+            const isAlert = ALERT_STATUSES.has(kueueStatus.status);
+            const isPreviousFailure =
+              previousFailure &&
               kueueStatus.status === KueueWorkloadStatus.Failed &&
               kueueStatus.workloadName === previousFailure.workloadName &&
-              kueueStatus.timestamp === previousFailure.timestamp
-            )
+              kueueStatus.timestamp === previousFailure.timestamp;
+            if (isPreviousFailure) {
               return { status: NotificationResponseStatus.REPOLL, callbackDelay: POLL_INTERVAL };
-            resetKueueDeploymentAlerts(target.model);
+            }
+            if (
+              previousFailure ||
+              (previousKueueStatus && ALERT_STATUSES.has(previousKueueStatus) && !isAlert)
+            ) {
+              resetKueueDeploymentAlerts(deployment.model);
+            }
             previousFailure = undefined;
-          }
-          if (
-            kueueAlertsEnabled.current &&
-            kueueStatus &&
-            previousKueueStatus &&
-            ALERT_STATUSES.has(previousKueueStatus) &&
-            !ALERT_STATUSES.has(kueueStatus.status)
-          ) {
-            resetKueueDeploymentAlerts(target.model);
-          }
-          previousKueueStatus = kueueStatus?.status ?? previousKueueStatus;
-          if (kueueAlertsEnabled.current && kueueStatus && ALERT_STATUSES.has(kueueStatus.status)) {
-            notifyKueueDeploymentStatus(target.model, kueueStatus, notification, navigate);
-            lastSeenState.current = currentStatus.state;
-            return kueueStatus.status === KueueWorkloadStatus.Failed
-              ? { status: NotificationResponseStatus.STOP }
-              : { status: NotificationResponseStatus.REPOLL, callbackDelay: POLL_INTERVAL };
+            previousKueueStatus = kueueStatus.status;
+            if (isAlert) {
+              notifyKueueDeploymentStatus(deployment.model, kueueStatus, notification, navigate);
+              lastSeenState.current = currentStatus.state;
+              return kueueStatus.status === KueueWorkloadStatus.Failed
+                ? { status: NotificationResponseStatus.STOP }
+                : { status: NotificationResponseStatus.REPOLL, callbackDelay: POLL_INTERVAL };
+            }
           }
 
           const deploymentState = currentStatus.state;
@@ -150,7 +149,8 @@ export const useModelDeploymentNotification = (
               [
                 {
                   title: 'View deployment',
-                  onClick: () => navigate(deploymentsLegacyPath(target.model.metadata.namespace)),
+                  onClick: () =>
+                    navigate(deploymentsLegacyPath(deployment.model.metadata.namespace)),
                 },
               ],
             );
@@ -202,7 +202,7 @@ export const useModelDeploymentNotification = (
 
   const watchDeployment = React.useCallback(registerDeployment, [
     registerNotification,
-    deployment,
+    existingDeployment,
     navigate,
     notification,
   ]);

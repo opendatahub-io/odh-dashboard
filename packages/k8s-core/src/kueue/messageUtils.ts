@@ -12,7 +12,7 @@ const ADMISSION_CHECK_REGEX = /admission\s*check/i;
 const PERMANENT_INADMISSIBLE_MESSAGE_REGEX = /> maximum capacity|unavailable in clusterqueue/i;
 
 /** Extracts complete quota capacity messages; leaves unfamiliar or combined-pod-set reasons intact. */
-export const getModelDeploymentQuotaCapacity = (
+const getModelDeploymentQuotaCapacity = (
   rawMessage?: string,
 ): { requested: string; maximum: string } | undefined => {
   const message = rawMessage?.trim();
@@ -39,6 +39,44 @@ export const getModelDeploymentQuotaCapacity = (
   return {
     requested: capacities.map((c) => `${c[2]} ${resourceLabel(c[1])}`).join(', '),
     maximum: capacities.map((c) => `${c[3]} ${resourceLabel(c[1])}`).join(', '),
+  };
+};
+
+export const getModelDeploymentAlertMessage = (
+  name: string,
+  info: KueueWorkloadStatusWithMessage,
+): { title: string; message: string } => {
+  if (info.status === KueueWorkloadStatus.Preempted) {
+    const date = info.timestamp ? new Date(info.timestamp) : undefined;
+    const time =
+      date && !Number.isNaN(date.getTime())
+        ? ` at ${date.toLocaleString(undefined, {
+            timeZone: 'UTC',
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+            timeZoneName: 'short',
+          })}`
+        : '';
+    return {
+      title: 'Model deployment preempted',
+      message: `The ${name} model deployment was preempted by a higher-priority job${time}. It has reentered the queue.`,
+    };
+  }
+  const inadmissible = info.status === KueueWorkloadStatus.Inadmissible;
+  const summary = `The ${name} model deployment ${inadmissible ? 'is inadmissible' : 'failed'}`;
+  const message = info.message?.trim();
+  const capacity = getModelDeploymentQuotaCapacity(message);
+  return {
+    title: inadmissible ? 'Model deployment is inadmissible' : 'Model deployment failed',
+    message: capacity
+      ? `${summary} because its requested resources (${capacity.requested}) ${
+          inadmissible ? 'exceed' : 'exceeded'
+        } the maximum queue quota (${capacity.maximum}).`
+      : `${summary}. ${message || 'View details for more information.'}`,
   };
 };
 
