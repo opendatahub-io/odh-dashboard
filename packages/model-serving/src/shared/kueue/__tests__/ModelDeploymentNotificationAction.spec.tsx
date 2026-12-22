@@ -1,6 +1,6 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { mockInferenceServiceK8sResource } from '../../../__mocks__/mockInferenceServiceK8sResource';
 import { ModelDeploymentsContext } from '../../../concepts/ModelDeploymentsContext';
@@ -43,4 +43,41 @@ it('should wait for loading and reject a replacement UID', () => {
   rerender(content(true, 'deleted-uid'));
   expect(screen.getByRole('heading', { name: /Model deployment not found/ })).toBeInTheDocument();
   expect(navigate).not.toHaveBeenCalled();
+});
+
+it('should dismiss notification parameters with history replacement', () => {
+  const Location = () => {
+    const location = useLocation();
+    const back = useNavigate();
+    return (
+      <>
+        <output data-testid="location">
+          {location.pathname}
+          {location.search}
+        </output>
+        <button onClick={() => back(-1)}>Back</button>
+      </>
+    );
+  };
+  render(
+    <MemoryRouter
+      initialEntries={[
+        '/previous',
+        '/deployments/project?keep=yes&modelUID=deleted&modelAction=redeploy',
+      ]}
+    >
+      <ModelDeploymentsContext.Provider value={{ deployments: [], loaded: true }}>
+        <ModelDeploymentNotificationAction projectsLoaded />
+        <Location />
+      </ModelDeploymentsContext.Provider>
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /Close Warning alert/ }));
+  expect(
+    screen.queryByRole('heading', { name: /Model deployment not found/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByTestId('location')).toHaveTextContent('/deployments/project?keep=yes');
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByTestId('location')).toHaveTextContent('/previous');
+  expect(screen.queryByRole('heading')).not.toBeInTheDocument();
 });

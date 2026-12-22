@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from '@patternfly/react-core';
+import { Alert, AlertActionCloseButton } from '@patternfly/react-core';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { ModelDeploymentsContext } from '../../concepts/ModelDeploymentsContext';
@@ -9,7 +9,7 @@ const ModelDeploymentNotificationAction: React.FC<{ projectsLoaded: boolean }> =
   projectsLoaded,
 }) => {
   const { deployments, loaded, errors } = React.useContext(ModelDeploymentsContext);
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const location = useLocation();
   const uid = params.get('modelUID');
   const redeploy = params.get('modelAction') === 'redeploy';
@@ -44,7 +44,22 @@ const ModelDeploymentNotificationAction: React.FC<{ projectsLoaded: boolean }> =
     }
   }, [authorizedModel, location.key, navigate]);
   if (!uid || !ready) return null;
-  if (!deployment) return <Alert isInline variant="warning" title="Model deployment not found" />;
+  if (!deployment) {
+    const dismiss = () => {
+      const next = new URLSearchParams(params);
+      next.delete('modelUID');
+      next.delete('modelAction');
+      setParams(next, { replace: true });
+    };
+    return (
+      <Alert
+        isInline
+        variant="warning"
+        title="Model deployment not found"
+        actionClose={<AlertActionCloseButton onClose={dismiss} />}
+      />
+    );
+  }
   return redeploy && accessLoaded && !canUpdate ? (
     <Alert
       isInline
