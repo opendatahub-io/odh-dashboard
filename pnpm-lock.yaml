@@ -3136,6 +3136,9 @@ importers:
       '@odh-dashboard/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
+      '@odh-dashboard/eval-hub':
+        specifier: workspace:*
+        version: link:../eval-hub
       '@odh-dashboard/feature-store':
         specifier: workspace:*
         version: link:../feature-store

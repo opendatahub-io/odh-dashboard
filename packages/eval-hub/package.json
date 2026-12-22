@@ -23,6 +23,13 @@
       "port": 8043
     }
   },
+  "exports": {
+    "./__mocks__/mockCollection": "./frontend/src/__mocks__/mockCollection.ts",
+    "./__mocks__/mockEvalHubHealth": "./frontend/src/__mocks__/mockEvalHubHealth.ts",
+    "./__mocks__/mockEvaluationJob": "./frontend/src/__mocks__/mockEvaluationJob.ts",
+    "./__mocks__/mockNamespace": "./frontend/src/__mocks__/mockNamespace.ts",
+    "./__mocks__/mockUserSettings": "./frontend/src/__mocks__/mockUserSettings.ts"
+  },
   "e2eCiTags": [
     "@EvalHubCI"
   ],

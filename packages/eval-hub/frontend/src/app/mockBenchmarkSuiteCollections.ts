@@ -1,5 +1,5 @@
 /* eslint-disable camelcase */
-import type { Collection } from '~/app/types';
+import type { Collection } from './types';
 
 const MOCK_EVALUATION_TARGETS = ['model', 'agent'] as const;
 type MockEvaluationTarget = (typeof MOCK_EVALUATION_TARGETS)[number];
