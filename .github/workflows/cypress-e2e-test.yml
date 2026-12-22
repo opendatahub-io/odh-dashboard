@@ -1191,13 +1191,27 @@ jobs:
           echo "📦 Warming Go module cache..."
           (cd packages/gen-ai/bff && go mod download 2>&1) || echo "⚠️ go mod download had errors"
 
-          # Set MAAS_API_URL from cluster domain so maas BFF skips oc auto-detection
+          # Set MAAS_API_URL from cluster domain so maas BFF skips oc auto-detection.
+          # MAAS_API_URL is always exported: workflow_run uses main's workflow file, so
+          # this job also runs for PR branches that predate the MAAS_BFF_DISCOVERY
+          # Makefile support and must keep the hard-coded URL behavior. The @MaaSCI
+          # job still exercises real /v1/tenants discovery (RHAI-50079): MAAS_BFF_DISCOVERY
+          # makes the maas Makefile unset MAAS_API_URL and tee the BFF output to a log
+          # that the verify step below greps for the discovery result. The BFF runs on
+          # this runner, so its DEV_MODE port-forward (eval-hub pattern) reaches the
+          # internal maas-api Service through the Kubernetes API — the runner's proxy
+          # cannot resolve *.svc.cluster.local. If discovery fails the BFF starts
+          # degraded (as the product does) and the verify step reports it.
           CLUSTER_DOMAIN=$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}' 2>/dev/null || true)
           if [ -n "$CLUSTER_DOMAIN" ]; then
             echo "MAAS_API_URL=https://maas.${CLUSTER_DOMAIN}/maas-api" >> $GITHUB_ENV
             echo "✅ MAAS_API_URL set from cluster domain: $CLUSTER_DOMAIN"
           else
             echo "⚠️ Could not detect cluster domain — maas BFF will attempt auto-detection"
+          fi
+          if [[ "$MATRIX_TAG" == *"@MaaSCI"* ]]; then
+            echo "MAAS_BFF_DISCOVERY=true" >> $GITHUB_ENV
+            echo "🔍 @MaaSCI job: maas BFF will run real /v1/tenants discovery (Makefile unsets MAAS_API_URL)"
           fi
 
       - name: Kill stale processes from previous runs
@@ -1305,6 +1319,28 @@ jobs:
             "pnpm cypress:server:e2e" \
             "pnpm cypress:server:e2e:wait && cross-env CYPRESS_E2E_PROXY=true $CYPRESS_COMMAND" \
             --
+
+      - name: Verify maas BFF discovery
+        # "Didn't fail" is not "did discover": the BFF starts degraded (as the product
+        # does) when discovery fails, so only this check proves the URL actually came
+        # from /v1/tenants discovery (RHAI-50079). Runs even when tests failed so a
+        # discovery regression is still reported. The BFF output is hidden by
+        # concurrently --hide, so we grep the log file it was teed to instead. A missing
+        # log means the branch predates the MAAS_BFF_DISCOVERY Makefile support (no
+        # discovery run) — a notice, not a failure.
+        if: always() && contains(matrix.tag, '@MaaSCI')
+        run: |
+          LOG="${{ github.workspace }}/packages/cypress/results/maas-bff-e2e.log"
+          if [ ! -f "$LOG" ]; then
+            echo "ℹ️ maas BFF log not found at $LOG — branch does not run maas BFF discovery (no MAAS_BFF_DISCOVERY Makefile support); skipping discovery verification"
+            exit 0
+          fi
+          if grep -q 'source=discovery' "$LOG"; then
+            echo "✅ maas BFF discovered the MaaS API URL via /v1/tenants"
+          else
+            echo "❌ maas BFF did not perform discovery (no 'source=discovery' in $LOG)"
+            exit 1
+          fi
 
       - name: Upload test results
         if: always()
