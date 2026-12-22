@@ -121,7 +121,7 @@ var _ = Describe("Service template handlers", func() {
 			Data []json.RawMessage `json:"data"`
 		}
 		Expect(json.Unmarshal(recorder.Body.Bytes(), &response)).To(Succeed())
-		Expect(response.Data).To(HaveLen(4))
+		Expect(response.Data).To(HaveLen(5))
 		Expect(response.Data[0]).To(MatchJSON(`{
 			"id": "premium-granite-3-8b",
 			"displayName": "Granite Premium",
@@ -270,7 +270,7 @@ var _ = Describe("Service template handlers", func() {
 		expectServiceTemplateError(callServiceTemplates(failingRoutes, http.MethodPost, listPath,
 			`{"data":{"displayName":"New",`+graniteModel+`}}`), http.StatusInternalServerError, "500", "")
 		templates := readServiceTemplateData[[]models.ServiceTemplate](callServiceTemplates(failingRoutes, http.MethodGet, listPath, ""), http.StatusOK)
-		Expect(templates).To(HaveLen(4))
+		Expect(templates).To(HaveLen(5))
 	})
 
 	DescribeTable("names the invalid field on create",
@@ -436,6 +436,6 @@ var _ = Describe("Service template handlers", func() {
 		Expect(recorder.Code).To(Equal(http.StatusOK))
 		Expect(recorder.Body.String()).To(MatchJSON(`{"data":null}`))
 		templates := readServiceTemplateData[[]models.ServiceTemplate](callServiceTemplates(routes, http.MethodGet, listPath, ""), http.StatusOK)
-		Expect(serviceTemplateIDs(templates)).To(Equal([]string{"standard-flan-t5-small", "unlimited-llama-3-70b", "external-gpt-4o"}))
+		Expect(serviceTemplateIDs(templates)).To(Equal([]string{"standard-flan-t5-small", "unlimited-llama-3-70b", "external-gpt-4o", "batch-gemma-7b"}))
 	})
 })

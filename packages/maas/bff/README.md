@@ -82,6 +82,9 @@ Most API groups live under `/api/v1/`. Health is unprefixed.
 | Subscriptions   | `GET /api/v1/all-subscriptions`, `GET /api/v1/subscription-info/:name`, `POST /api/v1/new-subscription`, `PUT /api/v1/update-subscription/:name`, `DELETE /api/v1/subscription/:name` |
 | Auth policies   | `GET /api/v1/all-policies`, `GET /api/v1/view-policy/:name`                                                                                                                           |
 | Templates       | `GET/POST /api/v1/service-templates`, `GET/PUT/DELETE /api/v1/service-templates/:id` (mock data, only with `MOCK_HTTP_CLIENT=true`)                                                   |
+| Org templates   | `GET /api/v1/organization-service-templates`, `POST .../:id/enable`, `PUT .../:id/groups`, `POST .../:id/disable` (mock data, only with `MOCK_HTTP_CLIENT=true`)                      |
+
+With `MOCK_HTTP_CLIENT=true`, `GET /api/v1/admin-subscriptions` (the list for the organization admin), `GET /api/v1/subscriptions` and `GET /api/v1/subscriptions/:id` read the same fixed list. A service template that is enabled while the BFF runs does not appear there, and disabling one does not remove its subscription.
 
 See [`openapi.yaml`](./openapi.yaml) for full request/response shapes and [`CONSUMERS.md`](./CONSUMERS.md) for the stable inter-BFF contract.
 

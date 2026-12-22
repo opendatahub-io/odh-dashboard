@@ -39,6 +39,11 @@ func attachServiceTemplateHandlers(apiRouter *httprouter.Router, app *App) {
 	apiRouter.POST(constants.ServiceTemplateCreatePath, handlerWithApp(app, CreateServiceTemplateHandler))
 	apiRouter.PUT(constants.ServiceTemplateUpdatePath, handlerWithApp(app, UpdateServiceTemplateHandler))
 	apiRouter.DELETE(constants.ServiceTemplateDeletePath, handlerWithApp(app, DeleteServiceTemplateHandler))
+
+	apiRouter.GET(constants.OrganizationServiceTemplateListPath, handlerWithApp(app, ListOrganizationServiceTemplatesHandler))
+	apiRouter.POST(constants.OrganizationServiceTemplateEnablePath, handlerWithApp(app, EnableServiceTemplateHandler))
+	apiRouter.PUT(constants.OrganizationServiceTemplateGroupsPath, handlerWithApp(app, UpdateServiceTemplateGroupsHandler))
+	apiRouter.POST(constants.OrganizationServiceTemplateDisablePath, handlerWithApp(app, DisableServiceTemplateHandler))
 }
 
 // ListServiceTemplatesHandler handles GET /api/v1/service-templates
@@ -259,6 +264,10 @@ func (app *App) serviceTemplateErrorResponse(w http.ResponseWriter, r *http.Requ
 		app.tenantErrorResponse(w, r, http.StatusNotFound, "service_template_not_found", "The requested service template was not found")
 	case errors.Is(err, repositories.ErrServiceTemplateConflict):
 		app.tenantErrorResponse(w, r, http.StatusConflict, "service_template_conflict", "This service template was modified by someone else. Refresh the page and try again.")
+	case errors.Is(err, repositories.ErrServiceTemplateBeingRemoved):
+		app.tenantErrorResponse(w, r, http.StatusConflict, "service_template_being_removed", "Access to this service template is still being removed. Try again when it is disabled.")
+	case errors.Is(err, repositories.ErrServiceTemplateNotEnabled):
+		app.tenantErrorResponse(w, r, http.StatusConflict, "service_template_not_enabled", "The service template is not enabled for your organization")
 	default:
 		app.serverErrorResponse(w, r, err)
 	}
