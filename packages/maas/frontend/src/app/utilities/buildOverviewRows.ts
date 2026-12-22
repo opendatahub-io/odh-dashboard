@@ -26,7 +26,6 @@ const toOverviewSubscription = (
   modelRef?: ModelSubscriptionRef,
 ): ModelOverviewSubscription => ({
   name: sub.name,
-  namespace: sub.namespace,
   displayName: sub.displayName,
   phase: sub.phase,
   statusMessage: sub.statusMessage,
@@ -45,7 +44,6 @@ const toOverviewPolicy = (
   groups: string[] | undefined,
 ): ModelOverviewPolicy => ({
   name: policy.name,
-  namespace: policy.namespace,
   displayName: policy.displayName,
   phase: policy.phase,
   statusMessage: policy.statusMessage,
