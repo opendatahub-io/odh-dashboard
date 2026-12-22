@@ -499,16 +499,33 @@ it('preserves the selected Pod as another Pod is discovered', async () => {
   ]);
 });
 
-it('offers Refresh while the selected container is waiting to start', async () => {
-  const message = 'container "main" in pod "predictor" is waiting to start: PodInitializing';
-  fetchLogs.mockRejectedValueOnce(new PodLogHttpError(400, message));
-  render(<DeploymentLogsTab deployment={deployment} />);
-  expect(await screen.findByText('No logs found')).toBeVisible();
-  expect(screen.getByText(message)).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-  expect(await screen.findByText('hello logs')).toBeVisible();
-  expect(screen.queryByText('No logs found')).not.toBeInTheDocument();
-});
+const startupMessage = 'container "main" in pod "predictor" is waiting to start: PodInitializing';
+
+it.each([
+  {
+    errorType: 'K8sStatusError',
+    error: new K8sStatusError({
+      apiVersion: 'v1',
+      kind: 'Status',
+      status: 'Failure',
+      code: 400,
+      reason: 'BadRequest',
+      message: startupMessage,
+    }),
+  },
+  { errorType: 'PodLogHttpError', error: new PodLogHttpError(400, startupMessage) },
+])(
+  'offers Refresh while the selected container is waiting to start ($errorType)',
+  async ({ error }) => {
+    fetchLogs.mockRejectedValueOnce(error);
+    render(<DeploymentLogsTab deployment={deployment} />);
+    expect(await screen.findByText('No logs found')).toBeVisible();
+    expect(screen.getByText(startupMessage)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('hello logs')).toBeVisible();
+    expect(screen.queryByText('No logs found')).not.toBeInTheDocument();
+  },
+);
 
 it('distinguishes an empty successful snapshot', async () => {
   fetchLogs.mockResolvedValue('');

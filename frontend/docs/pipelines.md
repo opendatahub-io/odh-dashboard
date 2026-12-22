@@ -28,6 +28,12 @@
 - Gating uses `SupportedArea.DS_PIPELINES` (dashboard config + DSC).
 - From a project, the Pipelines section is rendered under `frontend/src/pages/projects/screens/detail/pipelines/PipelinesSection.tsx`.
 
+## Task Logs
+
+Open a task in the run graph and select **Logs** to view its Pod logs. If a container is still starting, the tab shows a waiting message. **Retry logs** requests a fresh snapshot even when polling is paused. If a log request fails, the tab shows the error instead of treating it as log output. When multiple containers are available, the selector stays usable so you can switch to another container.
+
+Download errors appear separately and do not clear the viewer or hide its controls. **Download all step logs** fails if any step’s logs fail to download rather than producing an incomplete file.
+
 ## Design Intent
 
 - Every global pipeline route mounts through `GlobalPipelineCoreLoader`, which reads the namespace, aligns with `ProjectsContext`, and wraps children in `PipelineContextProvider`.
