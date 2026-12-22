@@ -2567,7 +2567,6 @@ components:
       type: object
       required:
         - name
-        - externalUrl
       properties:
         name:
           type: string
@@ -2582,9 +2581,13 @@ components:
           description: Gateway protocol
           example: https
         externalUrl:
-          type: string
-          format: uri
-          description: Externally reachable gateway route host
+          description: Externally reachable gateway route host; may be omitted or an empty string
+          oneOf:
+            - type: string
+              format: uri
+            - type: string
+              enum:
+                - ''
           example: https://maas.apps.example.com
         port:
           type: integer
