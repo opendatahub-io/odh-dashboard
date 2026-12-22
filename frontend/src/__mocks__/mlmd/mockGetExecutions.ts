@@ -6,7 +6,7 @@ const mockedGetNoExecutions: GetExecutionsResponse = {
   executions: [],
 };
 
-const mockedGetExecutions: GetExecutionsResponse = {
+export const mockedGetExecutions: GetExecutionsResponse = {
   executions: [
     {
       id: 287,
@@ -335,8 +335,10 @@ export const mockGetNoExecutions = (): GrpcResponse => {
   return createGrpcResponse(binary);
 };
 
-export const mockGetExecutions = (): GrpcResponse => {
-  const binary = GetExecutionsResponse.encode(mockedGetExecutions).finish();
+export const mockGetExecutions = (
+  response: GetExecutionsResponse = mockedGetExecutions,
+): GrpcResponse => {
+  const binary = GetExecutionsResponse.encode(response).finish();
   return createGrpcResponse(binary);
 };
 

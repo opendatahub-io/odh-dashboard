@@ -28,6 +28,14 @@ class PipelineRunsGlobal {
     cy.testA11y();
   }
 
+  findContent() {
+    return cy.findByRole('main');
+  }
+
+  findResourceLink(name: string) {
+    return this.findContent().findByRole('link', { name });
+  }
+
   findProjectNavigatorLink() {
     return cy.findByTestId('project-navigator-link');
   }
