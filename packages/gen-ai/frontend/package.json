@@ -26,7 +26,12 @@
     "brace-expansion@^5.0.0": "^5.0.12",
     "follow-redirects": "^1.16.1",
     "immutable@^5.0.2": "^5.1.8",
-    "fflate": "0.8.4"
+    "fflate": "0.8.4",
+    "ws": "^8.23.0",
+    "semver@^7.0.0": "^7.8.6",
+    "semver@^6.0.0": "^6.3.2",
+    "cross-spawn": "^7.1.1",
+    "semver@^5.0.0": "^5.7.3"
   },
   "scripts": {
     "prebuild:standalone": "npm run test:type-check:standalone && npm run clean",

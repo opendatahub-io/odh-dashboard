@@ -88,7 +88,7 @@
     "jsonpath-plus": "^11.3.0",
     "parse5": "^8.1.1",
     "tough-cookie": "^4.1.4",
-    "ws": "^8.21.0",
+    "ws": "^8.23.0",
     "tar": "^8.1.12"
   },
   "devDependencies": {
@@ -133,7 +133,7 @@
     "@types/react": "^18.3.31",
     "csstype": "^3.2.3",
     "react-router": "^7.18.5",
-    "ws": "^8.21.0",
+    "ws": "^8.23.0",
     "@types/ws": "^8.18.1",
     "dompurify": "^3.5.0",
     "monaco-editor": {
@@ -174,6 +174,9 @@
     "fflate": "0.8.4",
     "follow-redirects": "^1.16.1",
     "immutable@^3.8.2": "^3.8.4",
-    "immutable@^5.1.5": "^5.1.8"
+    "immutable@^5.1.5": "^5.1.8",
+    "semver@^7.0.0": "^7.8.6",
+    "semver@^6.0.0": "^6.3.2",
+    "semver@^5.0.0": "^5.7.3"
   }
 }
