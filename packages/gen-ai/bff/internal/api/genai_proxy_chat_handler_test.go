@@ -452,6 +452,39 @@ var _ = Describe("GenAIProxyNSChatCompletionsHandler", func() {
 		assert.Equal(t, errBody, rr.Body.String())
 	})
 
+	It("should omit the upstream Retry-After when a buffered response cannot be read", func() {
+		t := GinkgoT()
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "30")
+			// End the response before sending the declared body length.
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, "incomplete body")
+		}))
+		defer upstream.Close()
+
+		app.httpClient = &http.Client{Transport: &redirectTransport{target: upstream.URL}}
+
+		body := `{"model":"llama-32-3b-instruct","messages":[{"role":"user","content":"hi"}]}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/genai-proxy/ns/mock-test-namespace-1/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		identity := &integrations.RequestIdentity{Token: "test-token"}
+		ctx := context.WithValue(req.Context(), constants.RequestIdentityKey, identity)
+		ctx = context.WithValue(ctx, constants.NamespaceQueryParameterKey, "mock-test-namespace-1")
+		req = req.WithContext(ctx)
+
+		params := httprouter.Params{{Key: "namespace", Value: "mock-test-namespace-1"}}
+		rr := httptest.NewRecorder()
+		app.GenAIProxyNSChatCompletionsHandler(rr, req, params)
+
+		res := rr.Result()
+		defer res.Body.Close()
+		assert.Equal(t, http.StatusInternalServerError, res.StatusCode)
+		assert.Equal(t, "application/json", res.Header.Get("Content-Type"))
+		assert.Empty(t, res.Header.Values("Retry-After"))
+	})
+
 	It("should drop Retry-After when the upstream Connection header nominates it as connection-specific", func() {
 		t := GinkgoT()
 

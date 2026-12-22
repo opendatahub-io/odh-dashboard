@@ -166,6 +166,31 @@ func (app *App) GenAIProxyNSChatCompletionsHandler(w http.ResponseWriter, r *htt
 		return
 	}
 	defer resp.Body.Close()
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	var respBody []byte
+	if !isStreaming {
+		// Read the body before setting upstream headers so BFF-generated errors
+		// do not inherit upstream metadata. Reject oversized responses rather
+		// than silently truncating them.
+		const maxResponseBytes int64 = 10 * 1024 * 1024
+		limitedReader := io.LimitReader(resp.Body, maxResponseBytes+1)
+		respBody, err = io.ReadAll(limitedReader)
+		if err != nil {
+			app.serverErrorResponse(w, r, fmt.Errorf("failed to read upstream response: %w", err))
+			return
+		}
+		if int64(len(respBody)) > maxResponseBytes {
+			app.errorResponse(w, r, &integrations.HTTPError{
+				StatusCode: http.StatusBadGateway,
+				ErrorResponse: integrations.ErrorResponse{
+					Code:    "502",
+					Message: "upstream response too large (exceeds 10MB limit)",
+				},
+			})
+			return
+		}
+	}
 
 	// Forward only safe upstream response headers. Rather than copying all
 	// headers (denylist), use an allowlist: the upstream Content-Type is
@@ -189,7 +214,6 @@ func (app *App) GenAIProxyNSChatCompletionsHandler(w http.ResponseWriter, r *htt
 	} else {
 		w.Header().Set("Content-Type", "application/json")
 	}
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Retry-After is safe protocol metadata (never interpreted as content), so
 	// forward it for upstream 429/503 — but only when well-formed, so a hostile
 	// upstream cannot smuggle arbitrary values through the allowlist. Headers
@@ -198,50 +222,30 @@ func (app *App) GenAIProxyNSChatCompletionsHandler(w http.ResponseWriter, r *htt
 	if ra := resp.Header.Get("Retry-After"); ra != "" && isValidRetryAfter(ra) && !isConnectionNominated(resp, "Retry-After") {
 		w.Header().Set("Retry-After", ra)
 	}
-	if isStreaming {
-		w.WriteHeader(resp.StatusCode)
-		flusher, canFlush := w.(http.Flusher)
-		buf := make([]byte, 4096)
-		for {
-			n, readErr := resp.Body.Read(buf)
-			if n > 0 {
-				if _, writeErr := w.Write(buf[:n]); writeErr != nil {
-					return
-				}
-				if canFlush {
-					flusher.Flush()
-				}
-			}
-			if readErr != nil {
-				if !errors.Is(readErr, io.EOF) {
-					app.logger.Warn("Upstream stream read failed", "model", reqBody.Model, "error", readErr)
-				}
-				break
-			}
-		}
-	} else {
-		// Forward the upstream response unchanged (transparent proxy).
-		// Limit read to 10MB to prevent memory exhaustion from malicious/faulty upstreams.
-		// If the response exceeds the limit, return 502 instead of silently truncating.
-		const maxResponseBytes int64 = 10 * 1024 * 1024
-		limitedReader := io.LimitReader(resp.Body, maxResponseBytes+1)
-		respBody, err := io.ReadAll(limitedReader)
-		if err != nil {
-			app.serverErrorResponse(w, r, fmt.Errorf("failed to read upstream response: %w", err))
-			return
-		}
-		if int64(len(respBody)) > maxResponseBytes {
-			app.errorResponse(w, r, &integrations.HTTPError{
-				StatusCode: http.StatusBadGateway,
-				ErrorResponse: integrations.ErrorResponse{
-					Code:    "502",
-					Message: "upstream response too large (exceeds 10MB limit)",
-				},
-			})
-			return
-		}
-		w.WriteHeader(resp.StatusCode)
+	w.WriteHeader(resp.StatusCode)
+	if !isStreaming {
 		_, _ = w.Write(respBody)
+		return
+	}
+
+	flusher, canFlush := w.(http.Flusher)
+	buf := make([]byte, 4096)
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return
+			}
+			if canFlush {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			if !errors.Is(readErr, io.EOF) {
+				app.logger.Warn("Upstream stream read failed", "model", reqBody.Model, "error", readErr)
+			}
+			break
+		}
 	}
 }
 
