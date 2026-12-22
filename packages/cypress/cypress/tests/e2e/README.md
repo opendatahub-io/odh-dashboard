@@ -125,10 +125,10 @@ projection (see RHOAIENG-99044), have the MaaS Portal and model-serving
 prerequisites installed, and provide the configured `TEST_USER_3` OpenShift
 user. Do not enable this flag on a shared cluster; use the regular
 `testMaaSPortal.cy.ts` spec for Keycloak portal coverage only on a dedicated
-E2E cluster. That spec temporarily replaces the default tenant's OIDC issuer;
-the default MaaS Gateway's AuthPolicy uses that issuer too, so OIDC-token API
-calls through the Gateway are validated against the temporary Keycloak realm
-while the test runs.
+E2E cluster. With `ENABLE_MAAS_PORTAL_E2E: true`, that spec temporarily replaces
+the default tenant's OIDC issuer; the default MaaS Gateway's AuthPolicy uses that
+issuer too, so OIDC-token API calls through the Gateway are validated against the
+temporary Keycloak realm while the test runs.
 Portal-only mode also needs a dashboard-operator that reports
 `status.observedGeneration` on the Dashboard resource (3.6 builds do).
 
