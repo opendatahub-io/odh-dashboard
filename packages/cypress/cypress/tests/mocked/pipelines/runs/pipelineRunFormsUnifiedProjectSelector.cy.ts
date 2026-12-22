@@ -284,8 +284,12 @@ describe('Pipeline run forms with the unified project selector', () => {
 
   it('retains same-project run/schedule prefills but discards them when switching projects', () => {
     interceptMlflowStatus();
-    createRunPage.mockGetMlflowExperiments(projectName, []);
-    createRunPage.mockGetMlflowExperiments(secondProjectName, []);
+    [projectName, secondProjectName].forEach((workspace) => {
+      cy.intercept(
+        { method: 'GET', pathname: '/_bff/mlflow/api/v1/experiments', query: { workspace } },
+        { data: { experiments: [] } },
+      );
+    });
     pipelineRunsGlobal.visit(projectName, 'active');
     pipelineRunsGlobal.findCreateRunButton().click();
     createRunPage.fillName('Carried name');

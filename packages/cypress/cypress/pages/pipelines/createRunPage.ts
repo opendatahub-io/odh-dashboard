@@ -91,13 +91,12 @@ export class CreateRunPage {
     return this;
   }
 
-  findProjectSection(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.find().find('#run-section-project');
-  }
-
   shouldHaveReadOnlyProject(name: string): void {
-    this.findProjectSection().should('contain.text', name);
-    this.findProjectSection().find('input, select, button, [role="combobox"]').should('not.exist');
+    this.find()
+      .find('#run-section-project')
+      .should('contain.text', name)
+      .find('input, select, button, [role="combobox"]')
+      .should('not.exist');
   }
 
   findNameInput(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -365,17 +364,14 @@ export class CreateRunPage {
     experiments: Array<{ id: string; name: string; lastUpdateTime?: string }>,
   ): Cypress.Chainable<null> {
     return cy
-      .intercept(
-        { method: 'GET', pathname: '/_bff/mlflow/api/v1/experiments', query: { workspace } },
-        (req) => {
-          expect(req.query.workspace).to.equal(workspace);
-          req.reply({
-            data: {
-              experiments,
-            },
-          });
-        },
-      )
+      .intercept('GET', '/_bff/mlflow/api/v1/experiments*', (req) => {
+        expect(req.query.workspace).to.equal(workspace);
+        req.reply({
+          data: {
+            experiments,
+          },
+        });
+      })
       .as('getMlflowExperiments');
   }
 
