@@ -345,10 +345,9 @@ func isProxyInfraError(err error) bool {
 
 // isValidRetryAfter reports whether a Retry-After value is well-formed per
 // RFC 9110 §10.2.3: either delay-seconds (1*DIGIT — unsigned, so "+30" and
-// "-0" are rejected) or an HTTP-date. HTTP-date here means IMF-fixdate with
-// a literal GMT (RFC 9110 §5.6.7) — the layouts http.ParseTime also accepts
-// (obsolete RFC 850 with other timezones, ANSIC) are not valid HTTP-dates,
-// and strict clients discard them anyway, so they are rejected.
+// "-0" are rejected) or an HTTP-date. Per RFC 9110 §5.6.7, recipients must
+// accept IMF-fixdate, obsolete RFC 850, and asctime formats. The first two
+// require a literal GMT timezone; asctime implicitly uses UTC.
 func isValidRetryAfter(v string) bool {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -364,8 +363,16 @@ func isValidRetryAfter(v string) bool {
 	if digits {
 		return true
 	}
-	_, err := time.Parse(http.TimeFormat, v)
-	return err == nil
+	for _, layout := range []string{
+		http.TimeFormat,
+		"Monday, 02-Jan-06 15:04:05 GMT", // RFC 850 with literal GMT, not an arbitrary timezone.
+		time.ANSIC,
+	} {
+		if _, err := time.Parse(layout, v); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // isConnectionNominated reports whether name appears as a token in any of the
