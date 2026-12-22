@@ -6,7 +6,11 @@ import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import {
   Breadcrumb,
   BreadcrumbItem,
+  Card,
+  CardBody,
   PageSection,
+  Stack,
+  StackItem,
   Tab,
   Tabs,
   TabTitleText,
@@ -157,21 +161,37 @@ const ViewAuthPoliciesPage: React.FC = () => {
             aria-label="Policy details tab"
             data-testid="policy-details-tab"
           >
-            <PageSection hasBodyWrapper={false} className="pf-v6-u-pb-xl">
-              <PolicyDetailsSection
-                policy={policyInfo.policy}
-                modelRefs={viewModelRefSummaries(policyInfo)}
-              />
-            </PageSection>
-            <PageSection hasBodyWrapper={false} className="pf-v6-u-pb-xl">
-              <PolicyGroupsSection groups={policyInfo.policy.subjects.groups ?? []} />
-            </PageSection>
-            <PageSection hasBodyWrapper={false} className="pf-v6-u-pb-xl">
-              <MaasModelsSection
-                modelRefSummaries={viewModelRefSummaries(policyInfo)}
-                hideColumns={['tokenLimits', 'status']}
-                resourceType="authorization policy"
-              />
+            <PageSection hasBodyWrapper={false}>
+              <Stack hasGutter>
+                <StackItem>
+                  <Card>
+                    <CardBody>
+                      <PolicyDetailsSection
+                        policy={policyInfo.policy}
+                        modelRefs={viewModelRefSummaries(policyInfo)}
+                      />
+                    </CardBody>
+                  </Card>
+                </StackItem>
+                <StackItem>
+                  <Card>
+                    <CardBody>
+                      <PolicyGroupsSection groups={policyInfo.policy.subjects.groups ?? []} />
+                    </CardBody>
+                  </Card>
+                </StackItem>
+                <StackItem>
+                  <Card>
+                    <CardBody>
+                      <MaasModelsSection
+                        modelRefSummaries={viewModelRefSummaries(policyInfo)}
+                        hideColumns={['tokenLimits', 'status']}
+                        resourceType="authorization policy"
+                      />
+                    </CardBody>
+                  </Card>
+                </StackItem>
+              </Stack>
             </PageSection>
           </Tab>
           <Tab

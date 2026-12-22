@@ -346,12 +346,27 @@ describe('View Auth Policy Page', () => {
 
     viewAuthPolicyPage
       .findDetailsSection()
-      .should('contain.text', policyName)
+      .should('contain.text', 'Authorization policy details')
+      .and('contain.text', policyName)
       .and('contain.text', 'Status')
       .and('contain.text', 'Ready')
       .and('contain.text', 'Name')
       .and('contain.text', 'Resource name')
-      .and('contain.text', 'Date created');
+      .and('contain.text', 'Description')
+      .and('contain.text', 'Created');
+
+    // Governance details use card layout with responsive compact horizontal grid (mirrors PolicyDetailsSection unit coverage)
+    cy.get('.pf-v6-c-card').should('have.length', 3);
+    viewAuthPolicyPage.findDetailsSection().within(() => {
+      cy.get('.pf-v6-l-grid').should('exist');
+      cy.get('.pf-v6-l-grid__item').should('have.length', 2);
+      cy.get('.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal').should('have.length', 2);
+      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Name');
+      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Resource name');
+      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Description');
+      cy.get('.pf-v6-l-grid__item').eq(1).should('contain.text', 'Status');
+      cy.get('.pf-v6-l-grid__item').eq(1).should('contain.text', 'Created');
+    });
 
     viewAuthPolicyPage.findGroupsSection().should('exist');
     viewAuthPolicyPage.findGroupsTable().should('contain.text', 'premium-users');
