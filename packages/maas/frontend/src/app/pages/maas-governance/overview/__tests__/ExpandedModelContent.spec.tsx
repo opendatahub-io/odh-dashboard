@@ -72,7 +72,7 @@ describe('ExpandedModelContent', () => {
     jest.clearAllMocks();
   });
 
-  it('should show View details, Edit, and Delete for subscriptions and policies when mutations are allowed', async () => {
+  it('should show View details, Edit, and Delete for subscriptions and policies', async () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
