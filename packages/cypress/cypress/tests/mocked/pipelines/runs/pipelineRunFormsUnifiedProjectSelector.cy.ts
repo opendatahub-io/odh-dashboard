@@ -21,9 +21,7 @@ import {
 import { toastNotifications } from '../../../../pages/components/ToastNotifications';
 import { ProjectModel } from '../../../../utils/models';
 import { verifyRelativeURL } from '../../../../utils/url';
-import { interceptMlflowStatus } from '../../../../utils/mlflowUtils';
 import { configIntercept, dspaIntercepts } from '../intercepts';
-import { initMlmdIntercepts } from '../mlmdUtils';
 
 const projectName = 'test-project-name';
 const secondProjectName = 'second-project-name';
@@ -75,8 +73,6 @@ const initIntercepts = () => {
   );
   dspaIntercepts(projectName);
   dspaIntercepts(secondProjectName);
-  initMlmdIntercepts(projectName);
-  initMlmdIntercepts(secondProjectName);
   mockNamespaceData(projectName);
   mockNamespaceData(secondProjectName);
 };
@@ -222,7 +218,7 @@ describe('Pipeline run forms with the unified project selector', () => {
     createRunPage.findSubmitButton().should('be.disabled');
   });
 
-  it('switches a clean form without prompting and submits only in the new namespace', () => {
+  it('switches a clean form without prompting and opens a fresh form in the new project', () => {
     pipelineRunsGlobal.visit(projectName, 'active');
     pipelineRunsGlobal.findCreateRunButton().click();
     createRunPage.shouldHaveReadOnlyProject('Test project');
@@ -231,28 +227,9 @@ describe('Pipeline run forms with the unified project selector', () => {
     verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}`);
     pipelineRunsGlobal.findCreateRunButton().click();
     createRunPage.shouldHaveReadOnlyProject('Second project');
-    createRunPage.fillName('Run in second project');
-    createRunPage.pipelineSelect.findToggleButton().click();
-    createRunPage.selectPipelineByName(mockPipeline.display_name);
-    const parameters = createRunPage.getParamsSection();
-    parameters.findParamById('radio-min_max_scaler-false').click();
-    parameters.fillParamInputById('neighbors', '2');
-    parameters.fillParamInputById('standard_scaler', 'yes');
-    cy.interceptOdh(
-      'POST /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/runs',
-      { path: { namespace: secondProjectName, serviceName: 'dspa' } },
-      (req) => req.reply({ statusCode: 400, body: { error: 'Submission captured' } }),
-    ).as('submitSecondProject');
-    createRunPage.submit();
-    cy.wait('@submitSecondProject').then(({ request }) => {
-      expect(request.url).to.contain(`/${secondProjectName}/dspa/`);
-      expect(request.body).to.containSubset({
-        pipeline_version_reference: {
-          pipeline_id: mockPipeline.pipeline_id,
-          pipeline_version_id: mockPipelineVersion.pipeline_version_id,
-        },
-      });
-    });
+    verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}/runs/create`);
+    createRunPage.findNameInput().should('have.value', '');
+    createRunPage.findSubmitButton().should('be.disabled');
   });
 
   it('ignores a duplicate-run response that arrives after switching projects', () => {
@@ -283,24 +260,12 @@ describe('Pipeline run forms with the unified project selector', () => {
   });
 
   it('retains same-project run/schedule prefills but discards them when switching projects', () => {
-    interceptMlflowStatus();
-    [projectName, secondProjectName].forEach((workspace) => {
-      cy.intercept(
-        { method: 'GET', pathname: '/_bff/mlflow/api/v1/experiments', query: { workspace } },
-        { data: { experiments: [] } },
-      );
-    });
     pipelineRunsGlobal.visit(projectName, 'active');
     pipelineRunsGlobal.findCreateRunButton().click();
     createRunPage.fillName('Carried name');
-    createRunPage.findMlflowNewRadio().click();
-    createRunPage.findMlflowNewExperimentNameInput().fill('Previous project tracking');
     createRunPage.findRunTypeSwitchLink().click();
     createSchedulePage.shouldHaveReadOnlyProject('Test project');
     createSchedulePage.findNameInput().should('have.value', 'Carried name');
-    createSchedulePage
-      .findMlflowNewExperimentNameInput()
-      .should('have.value', 'Previous project tracking');
     pipelineRunsGlobal.selectWorkingProject(secondProjectName);
     pipelineRunsGlobal.confirmProjectSwitch();
     verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}`);
@@ -310,8 +275,6 @@ describe('Pipeline run forms with the unified project selector', () => {
     pipelineRunsGlobal.findScheduleRunButton().click();
     createSchedulePage.shouldHaveReadOnlyProject('Second project');
     createSchedulePage.findNameInput().should('have.value', '');
-    createSchedulePage.findMlflowNewRadio().click();
-    createSchedulePage.findMlflowNewExperimentNameInput().should('have.value', '');
     createSchedulePage.findSubmitButton().should('be.disabled');
   });
 });
