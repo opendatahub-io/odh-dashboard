@@ -45,7 +45,8 @@ aliases:
   # Can approve ONLY dependency manifests (package.json, go.mod, go.sum, and the
   # root pnpm-lock.yaml / pnpm-workspace.yaml) in every package, so a
   # cross-package CVE bump needs one approval instead of one per package.
-  # Code, Dockerfiles and workflows still need the owning team.
+  # Code and workflows still need the owning team. Build infra files
+  # (Dockerfiles, Makefiles, tooling configs) are covered by platform-approvers.
   # See docs/adding-owners-and-reviewers.md#dependency-approvers
   dependency-approvers:
     - dpanshug

@@ -22,7 +22,7 @@ filters:
 
   # Build & tooling infra: changes do not require package team approval.
   # See docs/adding-owners-and-reviewers.md#platform-approvers
-  '^((bff|cypress|frontend|services)/)?(Dockerfile[^/]*|Makefile|\.eslintrc\.js|tsconfig\.json|jest\.config\.(ts|js)|\.gitignore)$':
+  '^((bff|contract-tests|cypress|frontend|services|ui)/)?(Dockerfile[^/]*|\.dockerignore|Makefile|\.eslintrc\.(js|cjs)|eslint\.config\.(js|mjs)|tsconfig\.json|jest\.config\.(ts|js)|\.gitignore)$':
     approvers:
       - platform-approvers
 

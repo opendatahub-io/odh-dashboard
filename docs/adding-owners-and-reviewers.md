@@ -33,7 +33,7 @@ filters:
 
   # Build & tooling infra: changes do not require package team approval.
   # See docs/adding-owners-and-reviewers.md#platform-approvers
-  '^((bff|cypress|frontend|services)/)?(Dockerfile[^/]*|Makefile|\.eslintrc\.js|tsconfig\.json|jest\.config\.(ts|js)|\.gitignore)$':
+  '^((bff|contract-tests|cypress|frontend|services|ui)/)?(Dockerfile[^/]*|\.dockerignore|Makefile|\.eslintrc\.(js|cjs)|eslint\.config\.(js|mjs)|tsconfig\.json|jest\.config\.(ts|js)|\.gitignore)$':
     approvers:
       - platform-approvers
 
@@ -51,7 +51,7 @@ Root `OWNERS` filters are only for paths that no scoped `OWNERS` file covers (fo
 
 Manifest modules follow the same pattern: create `manifests/modules/<module>/OWNERS` with the owning team's approvers/reviewers, the module's `area/*` label(s), `area/manifests`, and `options.no_parent_owners: true`. `manifests/OWNERS` covers the remaining manifests directories with `area/manifests` and `platform-reviewers`. `distributions/` also has its own `OWNERS` with `no_parent_owners: true`.
 
-**Platform-owned packages** (those whose `'.*'` filter already lists `platform-approvers` as the primary team, e.g. `analytics`, `app-config`, `plugin-core`) should omit `platform-approvers` from the manifest filter — the `'.*'` catch-all already grants it and repeating it is a no-op. Keep only `dependency-approvers` there, and omit the infra filter entirely since `platform-approvers` already covers everything via `'.*'`.
+**Platform-owned packages** (those whose `'.*'` filter already lists `platform-approvers` as the primary team, e.g. `analytics`, `app-config`, `plugin-core`, and `dashboard-operator/`) should omit `platform-approvers` from the manifest filter — the `'.*'` catch-all already grants it and repeating it is a no-op. Keep only `dependency-approvers` there, and omit the infra filter entirely since `platform-approvers` already covers everything via `'.*'`.
 
 Do not add `OWNERS` files under `packages/*/upstream/`: synced upstream copies interfere with package ownership and should be excluded from the subtree sync instead.
 
@@ -77,15 +77,13 @@ When adding a new package, distribution or Go module, copy the template above so
 
 Build infrastructure and shared tooling configs are not domain-specific and do not require the package team's approval. The `platform-approvers` alias can approve these files in every package:
 
-| Path | Who can approve |
+| Files | Who can approve |
 | --- | --- |
-| `packages/<pkg>/{,bff/,cypress/,frontend/,services/}{Dockerfile*,Makefile,.eslintrc.js,tsconfig.json,jest.config.ts,jest.config.js,.gitignore}` (same for `distributions/<name>/`, `dashboard-operator/`) | the package team **or** `platform-approvers` |
-| `packages/<pkg>/{,bff/,cypress/,frontend/,services/}{package.json,go.mod,go.sum}` | the package team **or** `dependency-approvers` **or** `platform-approvers` |
+| Build infrastructure files in `packages/<pkg>/` and `distributions/<name>/` — container definitions (`Dockerfile*`, `.dockerignore`), build scripts (`Makefile`), and shared tooling configs (ESLint, `tsconfig.json`, Jest, `.gitignore`) — at the package root or in a top-level `bff/`, `contract-tests/`, `cypress/`, `frontend/`, `services/` or `ui/` directory. The precise pattern lives in each OWNERS file. | the package team **or** `platform-approvers` |
+| Dependency manifests (`package.json`, `go.mod`, `go.sum`) in `packages/<pkg>/` and `distributions/<name>/` | the package team **or** `dependency-approvers` **or** `platform-approvers` |
 | Everything else (feature code, extensions, `upstream/` trees) | the owning team only |
 
 `platform-approvers` is added alongside `dependency-approvers` on the manifest filter so an infrastructure PR that also bumps a dependency (for example a Dockerfile change bundled with a package version update) does not need the package team's sign-off.
-
-`platform-approvers` is intentionally **not** in the `OWNERS_ALIASES` approvers filter, so its members cannot approve alias changes without going through the same review path as any other team.
 
 ## Authorization Model
 
@@ -278,7 +276,7 @@ filters:
 
   # Build & tooling infra: changes do not require package team approval.
   # See docs/adding-owners-and-reviewers.md#platform-approvers
-  '^((bff|cypress|frontend|services)/)?(Dockerfile[^/]*|Makefile|\.eslintrc\.js|tsconfig\.json|jest\.config\.(ts|js)|\.gitignore)$':
+  '^((bff|contract-tests|cypress|frontend|services|ui)/)?(Dockerfile[^/]*|\.dockerignore|Makefile|\.eslintrc\.(js|cjs)|eslint\.config\.(js|mjs)|tsconfig\.json|jest\.config\.(ts|js)|\.gitignore)$':
     approvers:
       - platform-approvers
 
