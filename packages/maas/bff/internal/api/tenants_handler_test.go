@@ -46,7 +46,7 @@ func TestGetTenantsHandlerForwardsCallerTokenWithoutCaching(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	discoveryClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(upstream.URL, nil)
+	discoveryClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(upstream.URL, nil, false)
 	if err != nil {
 		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestGetTenantsHandlerResponseContract(t *testing.T) {
 			}))
 			defer upstream.Close()
 
-			discoveryClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(upstream.URL, nil)
+			discoveryClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(upstream.URL, nil, false)
 			if err != nil {
 				t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
 			}

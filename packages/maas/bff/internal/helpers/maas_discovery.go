@@ -120,7 +120,7 @@ func ResolveMaasApiInternalURL(cfg config.EnvConfig) (string, error) {
 // the same rules as MaaS API URL discovery.
 func NewTenantDiscoveryClient(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (tenantdiscovery.APIClient, error) {
 	if cfg.MaasApiInternalUrl == "" && cfg.MaasApiNamespace == "" && cfg.MaasApiUrl != "" {
-		return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(cfg.MaasApiUrl, rootCAs)
+		return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(cfg.MaasApiUrl, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
 	}
 
 	if cfg.MaasApiInternalUrl == "" && cfg.MaasApiNamespace == "" {
@@ -145,18 +145,19 @@ func NewTenantDiscoveryClient(ctx context.Context, cfg config.EnvConfig, logger 
 		return nil, err
 	}
 
-	return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs)
+	return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
 }
 
-// DiscoverMaasApiURL calls GET /v1/tenants on the internal maas-api Service and returns
-// the external gateway URL with /maas-api suffix for passthrough calls.
-func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (string, error) {
+// DiscoverMaasApiURL calls GET /v1/tenants on the internal maas-api Service. It returns
+// the external gateway URL for passthrough calls and the internal URL used for
+// caller-token tenant discovery.
+func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (MaasApiDiscoveryResult, error) {
 	restCfg, err := clientRest.InClusterConfig()
 	if err != nil {
-		return "", fmt.Errorf("load in-cluster config for maas-api tenant discovery: %w", err)
+		return MaasApiDiscoveryResult{}, fmt.Errorf("load in-cluster config for maas-api tenant discovery: %w", err)
 	}
 	if restCfg.BearerToken == "" {
-		return "", fmt.Errorf("in-cluster config has no bearer token for maas-api tenant discovery")
+		return MaasApiDiscoveryResult{}, fmt.Errorf("in-cluster config has no bearer token for maas-api tenant discovery")
 	}
 
 	// When internal URL/namespace are not overridden, resolve infra NS from DSC product type.
@@ -177,27 +178,27 @@ func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.
 
 // discoverMaasApiURLWithToken performs /v1/tenants discovery using an explicit bearer token.
 // Separated from DiscoverMaasApiURL so unit tests can exercise the HTTP path without in-cluster config.
-func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool, bearerToken string) (string, error) {
+func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool, bearerToken string) (MaasApiDiscoveryResult, error) {
 	internalURL, err := ResolveMaasApiInternalURL(cfg)
 	if err != nil {
-		return "", err
+		return MaasApiDiscoveryResult{}, err
 	}
 
-	tenantClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs)
+	tenantClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
 	if err != nil {
-		return "", err
+		return MaasApiDiscoveryResult{}, err
 	}
 
 	logger.Info("Discovering MaaS API URL via /v1/tenants", "internalURL", internalURL)
 
 	tenantsResp, err := tenantClient.GetTenants(ctx, bearerToken)
 	if err != nil {
-		return "", err
+		return MaasApiDiscoveryResult{}, err
 	}
 
 	tenant, maasApiURL, err := MaasApiURLFromTenantsResponse(models.TenantsResponse{Tenants: tenantsResp.Tenants})
 	if err != nil {
-		return "", err
+		return MaasApiDiscoveryResult{}, err
 	}
 
 	logger.Info("Discovered MaaS API URL from /v1/tenants",
@@ -205,7 +206,7 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		"gateway", tenant.Gateway.Name,
 		"url", maasApiURL)
 
-	return maasApiURL, nil
+	return MaasApiDiscoveryResult{MaasApiURL: maasApiURL, TenantDiscoveryURL: internalURL}, nil
 }
 
 // MaasApiURLFromTenantsResponse finds the maas-default-gateway tenant and builds the passthrough MaaS API base URL.

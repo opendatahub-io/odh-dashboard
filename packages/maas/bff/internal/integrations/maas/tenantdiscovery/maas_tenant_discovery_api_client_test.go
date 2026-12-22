@@ -2,6 +2,7 @@ package tenantdiscovery
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -30,7 +31,7 @@ func TestMaasTenantDiscoveryAPIClientGetTenants(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := NewMaasTenantDiscoveryAPIClient(server.URL, nil)
+	client, err := NewMaasTenantDiscoveryAPIClient(server.URL, nil, false)
 	if err != nil {
 		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
 	}
@@ -47,13 +48,57 @@ func TestMaasTenantDiscoveryAPIClientGetTenants(t *testing.T) {
 	}
 }
 
+func TestMaasTenantDiscoveryAPIClientAcceptsOptionalExternalURL(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "empty external URL",
+			body: `{"tenants":[{"name":"tenant-a","gateway":{"name":"gateway-a","externalUrl":""}}]}`,
+		},
+		{
+			name: "omitted external URL",
+			body: `{"tenants":[{"name":"tenant-a","gateway":{"name":"gateway-a"}}]}`,
+		},
+		{
+			name: "URI external URL",
+			body: `{"tenants":[{"name":"tenant-a","gateway":{"name":"gateway-a","externalUrl":"https://tenant-a.example.test"}}]}`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, test.body)
+			}))
+			defer server.Close()
+
+			client, err := NewMaasTenantDiscoveryAPIClient(server.URL, nil, false)
+			if err != nil {
+				t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
+			}
+			response, err := client.GetTenants(context.Background(), "token")
+			if err != nil {
+				t.Fatalf("GetTenants: %v", err)
+			}
+			if len(response.Tenants) != 1 || response.Tenants[0].Name != "tenant-a" {
+				t.Fatalf("unexpected response: %+v", response)
+			}
+			if string(response.Data) != test.body {
+				t.Fatalf("data = %s, want upstream body", response.Data)
+			}
+		})
+	}
+}
+
 func TestMaasTenantDiscoveryAPIClientGetTenantsEmptyArray(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"tenants":[]}`)
 	}))
 	defer server.Close()
 
-	client, err := NewMaasTenantDiscoveryAPIClient(server.URL, nil)
+	client, err := NewMaasTenantDiscoveryAPIClient(server.URL, nil, false)
 	if err != nil {
 		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
 	}
@@ -68,7 +113,7 @@ func TestMaasTenantDiscoveryAPIClientGetTenantsEmptyArray(t *testing.T) {
 }
 
 func TestMaasTenantDiscoveryAPIClientDisablesTLSBypass(t *testing.T) {
-	client, err := NewMaasTenantDiscoveryAPIClient("https://maas-api.example.test", nil)
+	client, err := NewMaasTenantDiscoveryAPIClient("https://maas-api.example.test", nil, false)
 	if err != nil {
 		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
 	}
@@ -79,6 +124,40 @@ func TestMaasTenantDiscoveryAPIClientDisablesTLSBypass(t *testing.T) {
 	}
 	if transport.TLSClientConfig.InsecureSkipVerify {
 		t.Fatal("InsecureSkipVerify = true, want false")
+	}
+}
+
+func TestMaasTenantDiscoveryAPIClientAllowsDevelopmentTLSBypass(t *testing.T) {
+	client, err := NewMaasTenantDiscoveryAPIClient("https://maas-api.example.test", nil, true)
+	if err != nil {
+		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
+	}
+
+	transport, ok := client.httpClient.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport type = %T, want *http.Transport", client.httpClient.Transport)
+	}
+	if !transport.TLSClientConfig.InsecureSkipVerify {
+		t.Fatal("InsecureSkipVerify = false, want true for development mode")
+	}
+}
+
+func TestMaasTenantDiscoveryAPIClientRejectsHTTPSRedirectToHTTP(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Redirect(w, httptest.NewRequest(http.MethodGet, "/", nil), "http://maas-api.example.test/v1/tenants", http.StatusFound)
+	}))
+	defer server.Close()
+
+	rootCAs := x509.NewCertPool()
+	rootCAs.AddCert(server.Certificate())
+	client, err := NewMaasTenantDiscoveryAPIClient(server.URL, rootCAs, false)
+	if err != nil {
+		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
+	}
+
+	_, err = client.GetTenants(context.Background(), "token")
+	if err == nil || !strings.Contains(err.Error(), "redirect rejected") {
+		t.Fatalf("error = %v, want redirect rejection", err)
 	}
 }
 
@@ -94,6 +173,11 @@ func TestMaasTenantDiscoveryAPIClientGetTenantsErrors(t *testing.T) {
 			name:      "missing base URL scheme",
 			baseURL:   "maas-api.redhat-ai-gateway-infra.svc.cluster.local:8443",
 			wantError: "missing scheme or host",
+		},
+		{
+			name:      "non-loopback HTTP base URL",
+			baseURL:   "http://maas-api.example.test:8443",
+			wantError: "HTTP tenant discovery is only allowed on loopback hosts",
 		},
 		{
 			name:      "empty bearer token",
@@ -138,6 +222,67 @@ func TestMaasTenantDiscoveryAPIClientGetTenantsErrors(t *testing.T) {
 			wantError: "tenants must be a JSON array",
 		},
 		{
+			name:      "null tenant",
+			baseURL:   "placeholder",
+			token:     "token",
+			handler:   func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"tenants":[null]}`) },
+			wantError: "tenant must be a JSON object",
+		},
+		{
+			name:    "missing tenant name",
+			baseURL: "placeholder",
+			token:   "token",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"tenants":[{"gateway":{"name":"gateway-a"}}]}`)
+			},
+			wantError: "tenant name is empty",
+		},
+		{
+			name:    "missing gateway",
+			baseURL: "placeholder",
+			token:   "token",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"tenants":[{"name":"tenant-a"}]}`)
+			},
+			wantError: "tenant \"tenant-a\" is missing gateway",
+		},
+		{
+			name:    "null gateway",
+			baseURL: "placeholder",
+			token:   "token",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"tenants":[{"name":"tenant-a","gateway":null}]}`)
+			},
+			wantError: "tenant \"tenant-a\" is missing gateway",
+		},
+		{
+			name:    "missing gateway name",
+			baseURL: "placeholder",
+			token:   "token",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"tenants":[{"name":"tenant-a","gateway":{}}]}`)
+			},
+			wantError: "tenant \"tenant-a\" gateway name is empty",
+		},
+		{
+			name:    "null gateway external URL",
+			baseURL: "placeholder",
+			token:   "token",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"tenants":[{"name":"tenant-a","gateway":{"name":"gateway-a","externalUrl":null}}]}`)
+			},
+			wantError: "gateway externalUrl must be a string",
+		},
+		{
+			name:    "numeric gateway external URL",
+			baseURL: "placeholder",
+			token:   "token",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"tenants":[{"name":"tenant-a","gateway":{"name":"gateway-a","externalUrl":443}}]}`)
+			},
+			wantError: "cannot unmarshal number",
+		},
+		{
 			name:    "invalid route host",
 			baseURL: "placeholder",
 			token:   "token",
@@ -162,7 +307,7 @@ func TestMaasTenantDiscoveryAPIClientGetTenantsErrors(t *testing.T) {
 				baseURL = server.URL
 			}
 
-			client, err := NewMaasTenantDiscoveryAPIClient(baseURL, nil)
+			client, err := NewMaasTenantDiscoveryAPIClient(baseURL, nil, false)
 			if err != nil {
 				if !strings.Contains(err.Error(), test.wantError) {
 					t.Fatalf("constructor error = %q, want %q", err, test.wantError)

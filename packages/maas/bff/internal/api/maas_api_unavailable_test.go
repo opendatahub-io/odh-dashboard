@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -138,7 +139,11 @@ func TestWireMaasApiURL_EnablesReadyHandlers(t *testing.T) {
 		t.Fatal("expected not ready before wire")
 	}
 
-	if err := app.wireMaasApiURL(maasFakeServer.URL); err != nil {
+	discoveryResult := helper.MaasApiDiscoveryResult{
+		MaasApiURL:         maasFakeServer.URL,
+		TenantDiscoveryURL: maasFakeServer.URL,
+	}
+	if err := app.wireMaasApiURL(discoveryResult); err != nil {
 		t.Fatalf("wireMaasApiURL: %v", err)
 	}
 
@@ -170,7 +175,11 @@ func TestWireMaasApiURLReplacesTenantDiscoveryClient(t *testing.T) {
 	if app.getTenantDiscoveryClient() != nil {
 		t.Fatal("expected no tenant discovery client before wire")
 	}
-	if err := app.wireMaasApiURL("https://external-gateway.example.test/maas-api"); err != nil {
+	discoveryResult := helper.MaasApiDiscoveryResult{
+		MaasApiURL:         "https://external-gateway.example.test/maas-api",
+		TenantDiscoveryURL: maasFakeServer.URL,
+	}
+	if err := app.wireMaasApiURL(discoveryResult); err != nil {
 		t.Fatalf("wireMaasApiURL: %v", err)
 	}
 
@@ -192,6 +201,7 @@ func TestWireMaasApiURLReplacesTenantDiscoveryClient(t *testing.T) {
 
 func TestNewAppPreservesTenantDiscoveryConfigBeforeDiscovery(t *testing.T) {
 	const discoveredURL = "https://discovered-gateway.example.test/maas-api"
+	const discoveredInternalURL = "https://maas-api.example.svc.cluster.local:8443"
 	const configuredURL = "https://configured-gateway.example.test/maas-api"
 
 	tests := []struct {
@@ -199,6 +209,7 @@ func TestNewAppPreservesTenantDiscoveryConfigBeforeDiscovery(t *testing.T) {
 		maasAPIURL            string
 		wantDiscoveryCalls    int
 		wantTenantMaasAPIURL  string
+		wantTenantInternalURL string
 		wantRuntimeMaasAPIURL string
 	}{
 		{
@@ -206,6 +217,7 @@ func TestNewAppPreservesTenantDiscoveryConfigBeforeDiscovery(t *testing.T) {
 			maasAPIURL:            "",
 			wantDiscoveryCalls:    1,
 			wantTenantMaasAPIURL:  "",
+			wantTenantInternalURL: discoveredInternalURL,
 			wantRuntimeMaasAPIURL: discoveredURL,
 		},
 		{
@@ -213,6 +225,7 @@ func TestNewAppPreservesTenantDiscoveryConfigBeforeDiscovery(t *testing.T) {
 			maasAPIURL:            configuredURL,
 			wantDiscoveryCalls:    0,
 			wantTenantMaasAPIURL:  configuredURL,
+			wantTenantInternalURL: "",
 			wantRuntimeMaasAPIURL: configuredURL,
 		},
 	}
@@ -233,10 +246,13 @@ func TestNewAppPreservesTenantDiscoveryConfigBeforeDiscovery(t *testing.T) {
 			app, err := newApp(
 				cfg,
 				logger,
-				func(_ context.Context, receivedConfig config.EnvConfig, _ *slog.Logger, _ *x509.CertPool) (string, error) {
+				func(_ context.Context, receivedConfig config.EnvConfig, _ *slog.Logger, _ *x509.CertPool) (helper.MaasApiDiscoveryResult, error) {
 					discoveryCalls++
 					discoveryConfig = receivedConfig
-					return discoveredURL, nil
+					return helper.MaasApiDiscoveryResult{
+						MaasApiURL:         discoveredURL,
+						TenantDiscoveryURL: discoveredInternalURL,
+					}, nil
 				},
 				func(_ context.Context, receivedConfig config.EnvConfig, _ *slog.Logger, _ *x509.CertPool) (tenantdiscovery.APIClient, error) {
 					tenantDiscoveryConfig = receivedConfig
@@ -253,6 +269,9 @@ func TestNewAppPreservesTenantDiscoveryConfigBeforeDiscovery(t *testing.T) {
 			if tenantDiscoveryConfig.MaasApiUrl != test.wantTenantMaasAPIURL {
 				t.Fatalf("tenant discovery MaasApiUrl = %q, want %q", tenantDiscoveryConfig.MaasApiUrl, test.wantTenantMaasAPIURL)
 			}
+			if tenantDiscoveryConfig.MaasApiInternalUrl != test.wantTenantInternalURL {
+				t.Fatalf("tenant discovery MaasApiInternalUrl = %q, want %q", tenantDiscoveryConfig.MaasApiInternalUrl, test.wantTenantInternalURL)
+			}
 			if app.config.MaasApiUrl != test.wantRuntimeMaasAPIURL {
 				t.Fatalf("runtime MaasApiUrl = %q, want %q", app.config.MaasApiUrl, test.wantRuntimeMaasAPIURL)
 			}
@@ -260,5 +279,41 @@ func TestNewAppPreservesTenantDiscoveryConfigBeforeDiscovery(t *testing.T) {
 				t.Fatalf("discovery MaasApiUrl = %q, want empty pre-discovery value", discoveryConfig.MaasApiUrl)
 			}
 		})
+	}
+}
+
+func TestNewAppSkipsTenantDiscoveryInitializationWhenURLDiscoveryFails(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.EnvConfig{
+		AuthMethod:      config.AuthMethodUser,
+		AuthTokenHeader: config.DefaultAuthTokenHeader,
+		AuthTokenPrefix: config.DefaultAuthTokenPrefix,
+	}
+
+	tenantDiscoveryCalls := 0
+	app, err := newApp(
+		cfg,
+		logger,
+		func(_ context.Context, _ config.EnvConfig, _ *slog.Logger, _ *x509.CertPool) (helper.MaasApiDiscoveryResult, error) {
+			return helper.MaasApiDiscoveryResult{}, errors.New("transient DSC lookup failure")
+		},
+		func(_ context.Context, _ config.EnvConfig, _ *slog.Logger, _ *x509.CertPool) (tenantdiscovery.APIClient, error) {
+			tenantDiscoveryCalls++
+			return &fakeTenantDiscoveryClient{}, nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("newApp: %v", err)
+	}
+	defer func() { _ = app.Shutdown() }()
+
+	if tenantDiscoveryCalls != 0 {
+		t.Fatalf("tenant discovery calls = %d, want 0", tenantDiscoveryCalls)
+	}
+	if app.getTenantDiscoveryClient() != nil {
+		t.Fatal("expected no tenant discovery client after failed URL discovery")
+	}
+	if app.tenantDiscoveryConfig.MaasApiInternalUrl != "" {
+		t.Fatalf("tenant discovery internal URL = %q, want empty", app.tenantDiscoveryConfig.MaasApiInternalUrl)
 	}
 }

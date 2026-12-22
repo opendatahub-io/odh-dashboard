@@ -51,7 +51,7 @@ This starts both the BFF (port 8081) and the frontend (port 9104) in parallel. T
 
 Open http://localhost:9104 in your browser.
 
-> **Note on TLS:** If your cluster uses self-signed certificates, the BFF's upstream TLS verification may fail. Set `INSECURE_SKIP_VERIFY=true` in `.env.local` for local development only.
+> **Note on TLS:** If your cluster uses self-signed certificates, the BFF's upstream TLS verification may fail. Set `INSECURE_SKIP_VERIFY=true` in `.env.local` for local development only. Local development targets enable `DEV_MODE=true`, so tenant discovery also honors this setting. Production startup rejects insecure TLS verification; use a trusted CA bundle configured with `BUNDLE_PATHS`.
 >
 > ```shell
 > echo 'INSECURE_SKIP_VERIFY=true' >> .env.local

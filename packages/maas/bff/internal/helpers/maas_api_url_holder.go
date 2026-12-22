@@ -51,13 +51,19 @@ func (h *MaasApiURLHolder) Set(url string) {
 	h.url = url
 }
 
-// DiscoverMaasApiURLFunc discovers the MaaS API URL. Production uses DiscoverMaasApiURL;
+// MaasApiDiscoveryResult contains both URLs resolved by a successful discovery attempt.
+type MaasApiDiscoveryResult struct {
+	MaasApiURL         string
+	TenantDiscoveryURL string
+}
+
+// DiscoverMaasApiURLFunc discovers the MaaS API URLs. Production uses DiscoverMaasApiURL;
 // tests may inject a stub.
-type DiscoverMaasApiURLFunc func(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (string, error)
+type DiscoverMaasApiURLFunc func(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (MaasApiDiscoveryResult, error)
 
 // OnMaasApiURLReady is called when discovery succeeds. Return an error to keep retrying
 // (e.g. if wiring repositories failed). On success the holder is updated by the loop.
-type OnMaasApiURLReady func(url string) error
+type OnMaasApiURLReady func(result MaasApiDiscoveryResult) error
 
 // StartMaasApiDiscoveryLoop retries discovery in the background until it succeeds or ctx is cancelled.
 // Call this after an initial discovery attempt has already failed so the first retry waits for backoff.
@@ -100,7 +106,7 @@ func runMaasApiDiscoveryLoop(
 		}
 
 		attemptCtx, cancel := context.WithTimeout(ctx, MaasDiscoveryAttemptTimeout)
-		discoveredURL, err := discover(attemptCtx, cfg, logger, rootCAs)
+		discovered, err := discover(attemptCtx, cfg, logger, rootCAs)
 		cancel()
 		if err != nil {
 			backoff = nextDiscoveryBackoff(backoff, maxBackoff)
@@ -111,20 +117,20 @@ func runMaasApiDiscoveryLoop(
 		}
 
 		if onReady != nil {
-			if wireErr := onReady(discoveredURL); wireErr != nil {
+			if wireErr := onReady(discovered); wireErr != nil {
 				backoff = nextDiscoveryBackoff(backoff, maxBackoff)
 				logger.Error("Discovered MaaS API URL but failed to wire clients; will retry",
-					"url", discoveredURL,
+					"url", discovered.MaasApiURL,
 					"error", wireErr,
 					"retryIn", backoff.String())
 				continue
 			}
 		} else {
 			// onReady (e.g. App.wireMaasApiURL) already updates the holder when present.
-			holder.Set(discoveredURL)
+			holder.Set(discovered.MaasApiURL)
 		}
 
-		logger.Info("MaaS API URL discovered after retry", "url", discoveredURL)
+		logger.Info("MaaS API URL discovered after retry", "url", discovered.MaasApiURL)
 		return
 	}
 }

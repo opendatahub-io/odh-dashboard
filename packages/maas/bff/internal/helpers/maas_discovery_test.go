@@ -290,9 +290,11 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		want := "https://maas.apps.example.com/maas-api"
-		if got != want {
-			t.Fatalf("got %q, want %q", got, want)
+		if got.MaasApiURL != "https://maas.apps.example.com/maas-api" {
+			t.Fatalf("MaasApiURL = %q", got.MaasApiURL)
+		}
+		if got.TenantDiscoveryURL != server.URL {
+			t.Fatalf("TenantDiscoveryURL = %q, want %q", got.TenantDiscoveryURL, server.URL)
 		}
 	})
 

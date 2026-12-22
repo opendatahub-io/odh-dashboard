@@ -5,8 +5,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -64,8 +66,10 @@ type MaasTenantDiscoveryAPIClient struct {
 }
 
 // NewMaasTenantDiscoveryAPIClient creates a client that calls the tenant list
-// endpoint using certificate verification and the supplied CA pool.
-func NewMaasTenantDiscoveryAPIClient(baseURL string, rootCAs *x509.CertPool) (*MaasTenantDiscoveryAPIClient, error) {
+// endpoint using certificate verification and the supplied CA pool. The caller
+// may enable insecure verification only for development; HTTP is accepted only
+// for loopback development and test endpoints.
+func NewMaasTenantDiscoveryAPIClient(baseURL string, rootCAs *x509.CertPool, insecureSkipVerify bool) (*MaasTenantDiscoveryAPIClient, error) {
 	parsedBaseURL, err := url.Parse(strings.TrimSuffix(baseURL, "/"))
 	if err != nil {
 		return nil, fmt.Errorf("parse maas-api tenant discovery base URL %q: %w", baseURL, err)
@@ -73,21 +77,53 @@ func NewMaasTenantDiscoveryAPIClient(baseURL string, rootCAs *x509.CertPool) (*M
 	if parsedBaseURL.Scheme == "" || parsedBaseURL.Host == "" {
 		return nil, fmt.Errorf("maas-api tenant discovery base URL %q is missing scheme or host", baseURL)
 	}
+	if err := validateTenantDiscoveryURL(parsedBaseURL); err != nil {
+		return nil, err
+	}
 
 	tenantsEndpoint := parsedBaseURL.JoinPath("v1", "tenants")
 
 	return &MaasTenantDiscoveryAPIClient{
 		httpClient: &http.Client{
 			Timeout: 10 * time.Second,
+			CheckRedirect: func(request *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return errors.New("stopped after 10 redirects")
+				}
+				if err := validateTenantDiscoveryURL(request.URL); err != nil {
+					return fmt.Errorf("redirect rejected: %w", err)
+				}
+				return nil
+			},
 			Transport: &http.Transport{
 				TLSClientConfig: &tls.Config{
-					RootCAs:    rootCAs,
-					MinVersion: tls.VersionTLS12,
+					RootCAs:            rootCAs,
+					InsecureSkipVerify: insecureSkipVerify,
+					MinVersion:         tls.VersionTLS12,
 				},
 			},
 		},
 		tenantsEndpoint: tenantsEndpoint,
 	}, nil
+}
+
+func validateTenantDiscoveryURL(parsedURL *url.URL) error {
+	if parsedURL.Scheme == "https" {
+		return nil
+	}
+	if parsedURL.Scheme != "http" {
+		return fmt.Errorf("tenant discovery URL scheme %q must be https", parsedURL.Scheme)
+	}
+
+	hostname := parsedURL.Hostname()
+	if hostname == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(hostname); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+
+	return fmt.Errorf("HTTP tenant discovery is only allowed on loopback hosts, got %q", parsedURL.Host)
 }
 
 func (c *MaasTenantDiscoveryAPIClient) GetTenants(ctx context.Context, bearerToken string) (TenantDiscoveryResponse, error) {
@@ -141,25 +177,73 @@ func decodeTenantsResponse(body []byte) ([]models.TenantInfo, error) {
 		return nil, fmt.Errorf("tenant response is missing the tenants field")
 	}
 
-	var tenants []models.TenantInfo
-	if err := json.Unmarshal(tenantsRaw, &tenants); err != nil {
+	var tenantList []json.RawMessage
+	if err := json.Unmarshal(tenantsRaw, &tenantList); err != nil {
 		return nil, err
 	}
-	if tenants == nil {
+	if tenantList == nil {
 		return nil, fmt.Errorf("tenants must be a JSON array")
 	}
 
-	for _, tenant := range tenants {
+	tenants := make([]models.TenantInfo, 0, len(tenantList))
+	for _, tenantRaw := range tenantList {
+		var tenantObject map[string]json.RawMessage
+		if err := json.Unmarshal(tenantRaw, &tenantObject); err != nil {
+			return nil, err
+		}
+		if tenantObject == nil {
+			return nil, fmt.Errorf("tenant must be a JSON object")
+		}
+
+		var tenant models.TenantInfo
+		if err := json.Unmarshal(tenantRaw, &tenant); err != nil {
+			return nil, err
+		}
 		if strings.TrimSpace(tenant.Name) == "" {
 			return nil, fmt.Errorf("tenant name is empty")
 		}
 
-		if externalURL := strings.TrimSpace(tenant.Gateway.ExternalURL); externalURL != "" {
-			parsedURL, err := url.Parse(externalURL)
-			if err != nil || parsedURL.Host == "" || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") {
-				return nil, fmt.Errorf("tenant %q has invalid gateway externalUrl %q", tenant.Name, tenant.Gateway.ExternalURL)
+		gatewayRaw, gatewayPresent := tenantObject["gateway"]
+		if !gatewayPresent || strings.TrimSpace(string(gatewayRaw)) == "null" {
+			return nil, fmt.Errorf("tenant %q is missing gateway", tenant.Name)
+		}
+
+		var gatewayObject map[string]json.RawMessage
+		if err := json.Unmarshal(gatewayRaw, &gatewayObject); err != nil {
+			return nil, err
+		}
+		if gatewayObject == nil {
+			return nil, fmt.Errorf("tenant %q gateway must be a JSON object", tenant.Name)
+		}
+
+		var gateway models.GatewayMetadata
+		if err := json.Unmarshal(gatewayRaw, &gateway); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(gateway.Name) == "" {
+			return nil, fmt.Errorf("tenant %q gateway name is empty", tenant.Name)
+		}
+
+		externalURLRaw, externalURLPresent := gatewayObject["externalUrl"]
+		if externalURLPresent {
+			if strings.TrimSpace(string(externalURLRaw)) == "null" {
+				return nil, fmt.Errorf("tenant %q gateway externalUrl must be a string", tenant.Name)
+			}
+			var externalURL string
+			if err := json.Unmarshal(externalURLRaw, &externalURL); err != nil {
+				return nil, fmt.Errorf("tenant %q gateway externalUrl must be a string", tenant.Name)
+			}
+			externalURL = strings.TrimSpace(externalURL)
+			if externalURL != "" {
+				parsedURL, parseErr := url.Parse(externalURL)
+				if parseErr != nil || parsedURL.Host == "" || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") {
+					return nil, fmt.Errorf("tenant %q has invalid gateway externalUrl %q", tenant.Name, externalURL)
+				}
 			}
 		}
+
+		tenant.Gateway = gateway
+		tenants = append(tenants, tenant)
 	}
 
 	return tenants, nil

@@ -39,17 +39,20 @@ func TestMaasApiDiscoveryLoop_SetsURLOnSuccess(t *testing.T) {
 	defer cancel()
 
 	var attempts atomic.Int32
-	discover := func(context.Context, config.EnvConfig, *slog.Logger, *x509.CertPool) (string, error) {
+	discover := func(context.Context, config.EnvConfig, *slog.Logger, *x509.CertPool) (MaasApiDiscoveryResult, error) {
 		if attempts.Add(1) < 2 {
-			return "", errors.New("not ready yet")
+			return MaasApiDiscoveryResult{}, errors.New("not ready yet")
 		}
-		return "https://maas.example.com/maas-api", nil
+		return MaasApiDiscoveryResult{
+			MaasApiURL:         "https://maas.example.com/maas-api",
+			TenantDiscoveryURL: "https://maas-api.example.svc.cluster.local:8443",
+		}, nil
 	}
 
-	wired := make(chan string, 1)
-	onReady := func(url string) error {
-		holder.Set(url) // mirrors App.wireMaasApiURL
-		wired <- url
+	wired := make(chan MaasApiDiscoveryResult, 1)
+	onReady := func(result MaasApiDiscoveryResult) error {
+		holder.Set(result.MaasApiURL) // mirrors App.wireMaasApiURL
+		wired <- result
 		return nil
 	}
 
@@ -66,9 +69,12 @@ func TestMaasApiDiscoveryLoop_SetsURLOnSuccess(t *testing.T) {
 	)
 
 	select {
-	case url := <-wired:
-		if url != "https://maas.example.com/maas-api" {
-			t.Fatalf("onReady url = %q", url)
+	case result := <-wired:
+		if result.MaasApiURL != "https://maas.example.com/maas-api" {
+			t.Fatalf("onReady URL = %q", result.MaasApiURL)
+		}
+		if result.TenantDiscoveryURL != "https://maas-api.example.svc.cluster.local:8443" {
+			t.Fatalf("onReady tenant discovery URL = %q", result.TenantDiscoveryURL)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for discovery success")
@@ -89,9 +95,9 @@ func TestMaasApiDiscoveryLoop_StopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	var attempts atomic.Int32
-	discover := func(context.Context, config.EnvConfig, *slog.Logger, *x509.CertPool) (string, error) {
+	discover := func(context.Context, config.EnvConfig, *slog.Logger, *x509.CertPool) (MaasApiDiscoveryResult, error) {
 		attempts.Add(1)
-		return "", errors.New("always fail")
+		return MaasApiDiscoveryResult{}, errors.New("always fail")
 	}
 
 	done := make(chan struct{})
