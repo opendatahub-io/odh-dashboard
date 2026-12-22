@@ -370,10 +370,18 @@ describe('View Subscription Page', () => {
       .and('contain.text', 'Created')
       .and('contain.text', 'Inference priority');
 
-    // Governance sections use cards with responsive compact horizontal lists
-    cy.get('.pf-v6-c-card').should('have.length.at.least', 3);
-    cy.get('.pf-v6-l-grid').should('exist');
-    cy.get('.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal').should('exist');
+    // Governance sections use cards with responsive compact horizontal grid (mirrors SubscriptionDetailsSection unit coverage)
+    cy.get('.pf-v6-c-card').should('have.length', 3);
+    viewSubscriptionPage.findDetailsSection().within(() => {
+      cy.get('.pf-v6-l-grid').should('exist');
+      cy.get('.pf-v6-l-grid__item').should('have.length', 2);
+      cy.get('.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal').should('have.length', 2);
+      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Name');
+      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Resource name');
+      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Description');
+      cy.get('.pf-v6-l-grid__item').eq(1).should('contain.text', 'Status');
+      cy.get('.pf-v6-l-grid__item').eq(1).should('contain.text', 'Created');
+    });
 
     viewSubscriptionPage.findGroupsSection().should('exist');
     viewSubscriptionPage.findGroupsTable().should('contain.text', 'premium-users');

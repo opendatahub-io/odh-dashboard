@@ -264,10 +264,16 @@ describe('API keys - Subscription Tab', () => {
       .and('contain.text', 'premium-team-sub')
       .and('contain.text', 'Premium Team')
       .and('contain.text', 'Premium Team Subscription');
-    // Consumer fields occupy the left column via compact horizontal grid
-    cy.get('.pf-v6-l-grid').should('exist');
-    cy.get('.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal').should('exist');
-    cy.get('.pf-v6-l-grid__item').should('have.length.at.least', 1);
+    // Consumer fields occupy the left column via compact horizontal grid (mirrors MySubscriptionDetails unit coverage)
+    mySubscriptionsPage.findDetailsSection().within(() => {
+      cy.get('.pf-v6-l-grid').should('exist');
+      cy.get('.pf-v6-l-grid__item').should('have.length.at.least', 1);
+      cy.get('.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal').should('exist');
+      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Name');
+      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'ID');
+      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Description');
+    });
+    cy.get('.pf-v6-c-card').should('have.length', 3);
 
     mySubscriptionsPage.findModelsSection().should('contain.text', 'granite-3-8b-instruct');
     mySubscriptionsPage.findModelsSection().should('contain.text', 'flan-t5-small');
