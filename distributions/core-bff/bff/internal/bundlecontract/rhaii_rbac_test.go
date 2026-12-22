@@ -84,6 +84,71 @@ func TestRHAIIBundle_DeploymentKeepsTheContractPreconditions(t *testing.T) {
 	assert.Empty(t, profileViolations(b.deployment(t)))
 }
 
+func TestRHAIIBundle_MountsOptionalSegmentKey(t *testing.T) {
+	b := loadBundle(t)
+	pod := b.deployment(t).Spec.Template.Spec
+	var keyFiles []corev1.EnvVar
+	var keyMounts []corev1.VolumeMount
+	for _, container := range append(pod.InitContainers, pod.Containers...) {
+		for _, env := range container.Env {
+			assert.NotEqual(t, "SEGMENT_KEY", env.Name)
+			if env.Name == "SEGMENT_KEY_FILE" {
+				require.Equal(t, dashboardName, container.Name)
+				keyFiles = append(keyFiles, env)
+			}
+		}
+		for _, mount := range container.VolumeMounts {
+			if mount.Name == "segment-key" {
+				require.Equal(t, dashboardName, container.Name)
+				keyMounts = append(keyMounts, mount)
+			}
+		}
+	}
+	require.Len(t, keyFiles, 1)
+	assert.Nil(t, keyFiles[0].ValueFrom)
+	require.Len(t, keyMounts, 1)
+	assert.True(t, keyMounts[0].ReadOnly)
+	assert.Empty(t, keyMounts[0].SubPath)
+	assert.Empty(t, keyMounts[0].SubPathExpr)
+
+	var secret *corev1.SecretVolumeSource
+	for _, volume := range pod.Volumes {
+		if volume.Name == keyMounts[0].Name {
+			secret = volume.Secret
+		}
+	}
+	require.NotNil(t, secret)
+	assert.Equal(t, "odh-segment-key", secret.SecretName)
+	require.NotNil(t, secret.Optional)
+	assert.True(t, *secret.Optional)
+	require.Len(t, secret.Items, 1)
+	assert.Equal(t, "segmentKey", secret.Items[0].Key)
+	assert.Equal(t, path.Join(keyMounts[0].MountPath, secret.Items[0].Path), keyFiles[0].Value)
+}
+
+func TestRHAIIBundle_InjectsOptionalClusterID(t *testing.T) {
+	b := loadBundle(t)
+	pod := b.deployment(t).Spec.Template.Spec
+	var ids []corev1.EnvVar
+	for _, container := range pod.Containers {
+		for _, env := range container.Env {
+			if env.Name == "CLUSTER_ID" {
+				require.Equal(t, dashboardName, container.Name)
+				ids = append(ids, env)
+			}
+		}
+	}
+	require.Len(t, ids, 1)
+	assert.Empty(t, ids[0].Value)
+	require.NotNil(t, ids[0].ValueFrom)
+	ref := ids[0].ValueFrom.ConfigMapKeyRef
+	require.NotNil(t, ref)
+	assert.Equal(t, "odh-segment-key-config", ref.Name)
+	assert.Equal(t, "clusterID", ref.Key)
+	require.NotNil(t, ref.Optional)
+	assert.True(t, *ref.Optional)
+}
+
 var nameValueArg = regexp.MustCompile(`^--[a-z0-9-]+=`)
 
 // saMountPath is where client-go's in-cluster config reads the token.

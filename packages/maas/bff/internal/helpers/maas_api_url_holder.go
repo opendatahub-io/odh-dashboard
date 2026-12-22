@@ -51,13 +51,23 @@ func (h *MaasApiURLHolder) Set(url string) {
 	h.url = url
 }
 
-// DiscoverMaasApiURLFunc discovers the MaaS API URL. Production uses DiscoverMaasApiURL;
+// MaasApiDiscoveryResult contains both URLs resolved by a successful discovery attempt.
+type MaasApiDiscoveryResult struct {
+	MaasApiURL         string
+	TenantDiscoveryURL string
+}
+
+// DiscoverMaasApiURLFunc discovers the MaaS API URLs. Production uses DiscoverMaasApiURL;
 // tests may inject a stub.
-type DiscoverMaasApiURLFunc func(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (string, error)
+type DiscoverMaasApiURLFunc func(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (MaasApiDiscoveryResult, error)
 
 // OnMaasApiURLReady is called when discovery succeeds. Return an error to keep retrying
 // (e.g. if wiring repositories failed). On success the holder is updated by the loop.
-type OnMaasApiURLReady func(url string) error
+type OnMaasApiURLReady func(result MaasApiDiscoveryResult) error
+
+// OnTenantDiscoveryReady is called when a discovery attempt resolves an internal
+// tenant-discovery URL, even if external MaaS API URL discovery failed.
+type OnTenantDiscoveryReady func(tenantDiscoveryURL string) error
 
 // StartMaasApiDiscoveryLoop retries discovery in the background until it succeeds or ctx is cancelled.
 // Call this after an initial discovery attempt has already failed so the first retry waits for backoff.
@@ -68,13 +78,14 @@ func StartMaasApiDiscoveryLoop(
 	rootCAs *x509.CertPool,
 	holder *MaasApiURLHolder,
 	onReady OnMaasApiURLReady,
+	onTenantDiscoveryReady OnTenantDiscoveryReady,
 	discover DiscoverMaasApiURLFunc,
 ) {
 	if discover == nil {
 		discover = DiscoverMaasApiURL
 	}
 
-	go runMaasApiDiscoveryLoop(ctx, cfg, logger, rootCAs, holder, onReady, discover, maasDiscoveryInitialBackoff, maasDiscoveryMaxBackoff)
+	go runMaasApiDiscoveryLoop(ctx, cfg, logger, rootCAs, holder, onReady, onTenantDiscoveryReady, discover, maasDiscoveryInitialBackoff, maasDiscoveryMaxBackoff)
 }
 
 func runMaasApiDiscoveryLoop(
@@ -84,6 +95,7 @@ func runMaasApiDiscoveryLoop(
 	rootCAs *x509.CertPool,
 	holder *MaasApiURLHolder,
 	onReady OnMaasApiURLReady,
+	onTenantDiscoveryReady OnTenantDiscoveryReady,
 	discover DiscoverMaasApiURLFunc,
 	initialBackoff, maxBackoff time.Duration,
 ) {
@@ -100,9 +112,20 @@ func runMaasApiDiscoveryLoop(
 		}
 
 		attemptCtx, cancel := context.WithTimeout(ctx, MaasDiscoveryAttemptTimeout)
-		discoveredURL, err := discover(attemptCtx, cfg, logger, rootCAs)
+		discovered, err := discover(attemptCtx, cfg, logger, rootCAs)
 		cancel()
 		if err != nil {
+			if discovered.TenantDiscoveryURL != "" && onTenantDiscoveryReady != nil {
+				if tenantErr := onTenantDiscoveryReady(discovered.TenantDiscoveryURL); tenantErr != nil {
+					logger.Error("Resolved tenant discovery URL but failed to wire client; will retry",
+						"url", discovered.TenantDiscoveryURL,
+						"error", tenantErr,
+						"retryIn", backoff.String())
+				} else {
+					logger.Info("Wired tenant discovery client after partial MaaS API discovery",
+						"url", discovered.TenantDiscoveryURL)
+				}
+			}
 			backoff = nextDiscoveryBackoff(backoff, maxBackoff)
 			logger.Warn("MaaS API discovery failed; will retry",
 				"error", err,
@@ -111,20 +134,20 @@ func runMaasApiDiscoveryLoop(
 		}
 
 		if onReady != nil {
-			if wireErr := onReady(discoveredURL); wireErr != nil {
+			if wireErr := onReady(discovered); wireErr != nil {
 				backoff = nextDiscoveryBackoff(backoff, maxBackoff)
 				logger.Error("Discovered MaaS API URL but failed to wire clients; will retry",
-					"url", discoveredURL,
+					"url", discovered.MaasApiURL,
 					"error", wireErr,
 					"retryIn", backoff.String())
 				continue
 			}
 		} else {
 			// onReady (e.g. App.wireMaasApiURL) already updates the holder when present.
-			holder.Set(discoveredURL)
+			holder.Set(discovered.MaasApiURL)
 		}
 
-		logger.Info("MaaS API URL discovered after retry", "url", discoveredURL)
+		logger.Info("MaaS API URL discovered after retry", "url", discovered.MaasApiURL)
 		return
 	}
 }

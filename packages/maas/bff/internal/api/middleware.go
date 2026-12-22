@@ -40,10 +40,14 @@ func (app *App) InjectRequestIdentity(next http.Handler) http.Handler {
 
 		identity, error := app.kubernetesClientFactory.ExtractRequestIdentity(r.Header)
 		if error != nil {
-			if r.URL.Path == constants.UsageDashboardsPath || r.URL.Path == PathPrefix+constants.UsageDashboardsPath {
+			switch r.URL.Path {
+			case constants.UsageDashboardsPath, PathPrefix + constants.UsageDashboardsPath:
 				app.errorResponse(w, r, &HTTPError{StatusCode: http.StatusUnauthorized, Error: ErrorPayload{
 					Code: "401", Message: "Authentication required",
 				}})
+				return
+			case constants.TenantsPath, PathPrefix + constants.TenantsPath:
+				app.tenantErrorResponse(w, r, http.StatusUnauthorized, "tenant_unauthorized", "Authentication required")
 				return
 			}
 			app.badRequestResponse(w, r, error)

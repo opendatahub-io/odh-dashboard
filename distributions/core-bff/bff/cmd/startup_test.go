@@ -35,6 +35,7 @@ func isolateEnv(t *testing.T) {
 		"ALLOWED_ORIGINS", "BUNDLE_PATHS", "AUTH_METHOD", "AUTH_TOKEN_HEADER", "AUTH_TOKEN_PREFIX", "AUTH_TOKEN_HEADERS",
 		"INSECURE_SKIP_VERIFY", "ODH_PLATFORM_TYPE", "ADMISSION_MODE", "NAMESPACE", "POD_NAMESPACE", "OC_PROJECT",
 		"OPERATOR_NAMESPACE", "WORKBENCH_NAMESPACE", "DASHBOARD_CONFIG_NAME", "ENABLED_APPS_CM",
+		"SEGMENT_KEY", "SEGMENT_KEY_FILE",
 		"MF_REMOTES_CONFIG", "DEV_USER", "DEV_GROUPS", "MODEL_SERVING_HOST", "BRANDING_UI",
 		"PROMETHEUS_HOST", "PROMETHEUS_NAMESPACE", "PROMETHEUS_INSTANCE", "PROMETHEUS_PORT",
 	} {
@@ -72,6 +73,41 @@ func TestParseStartupConfig_Defaults(t *testing.T) {
 	assert.False(t, sc.Env.BundlePathsRequired, "the default bundle set is best-effort")
 	assert.NotContains(t, sc.Env.BundlePaths, "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt",
 		"the Kubernetes API CA must not reach the shared outbound pool by default")
+}
+
+func TestParseStartupConfig_SegmentKey(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "key")
+	blankFile := filepath.Join(dir, "blank")
+	require.NoError(t, os.WriteFile(keyFile, []byte("mounted-key\n"), 0o600))
+	require.NoError(t, os.WriteFile(blankFile, []byte(" \n"), 0o600))
+
+	for _, tc := range []struct {
+		name, file, want string
+		warn             bool
+	}{
+		{name: "legacy environment", want: "env-key"},
+		{name: "mounted key takes precedence", file: keyFile, want: "mounted-key"},
+		{name: "missing file", file: filepath.Join(dir, "missing")},
+		{name: "blank file", file: blankFile},
+		{name: "unreadable file", file: dir, warn: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateEnv(t)
+			t.Setenv("SEGMENT_KEY", "env-key")
+			t.Setenv("SEGMENT_KEY_FILE", tc.file)
+			var diagnostics strings.Builder
+			sc, err := parseStartupConfig(nil, &diagnostics)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, sc.Env.SegmentKey)
+			if tc.warn {
+				assert.Contains(t, diagnostics.String(), "SEGMENT_KEY_FILE could not be read")
+				assert.NotContains(t, diagnostics.String(), dir)
+			} else {
+				assert.Empty(t, diagnostics.String())
+			}
+		})
+	}
 }
 
 // The RHOAI and ODH overlays set only POD_NAMESPACE on the Core BFF container,

@@ -2243,6 +2243,10 @@ class ExternalModelsPage {
     return cy.findByTestId('external-models-table');
   }
 
+  findColumnHeaders(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findTable().children('thead').findAllByRole('columnheader');
+  }
+
   findRows(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findTable().findAllByTestId('external-model-row');
   }
@@ -2757,6 +2761,14 @@ class ExternalModelTableRow extends TableRow {
 
   findUserAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().findByTestId('model-user-access');
+  }
+
+  findLabeledCells(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().children('td[data-label]');
+  }
+
+  findKebabAfterUserAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findUserAccess().next().findKebab();
   }
 
   findPendingAccess(): Cypress.Chainable<JQuery<HTMLElement>> {

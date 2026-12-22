@@ -1,10 +1,11 @@
 import { firePageEvent, fireTrackingEvent } from './segmentUtils';
-import type { TrackEvent, TrackPageEvent } from './types';
+import type { TrackEvent, TrackPageEvent, TrackingPageContext } from './types';
 
 export type SegmentTrackingOptions = {
-  clusterID: string;
+  clusterID: string | null;
   devMode: boolean;
   version: string;
+  pageContext?: TrackingPageContext;
   /** Hosts can gate delivery independently of SDK initialization. Defaults to enabled. */
   enabled?: boolean;
 };
