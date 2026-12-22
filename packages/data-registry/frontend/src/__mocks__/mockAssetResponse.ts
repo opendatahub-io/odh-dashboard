@@ -1,4 +1,4 @@
-import { StructuredAssetResponse } from '~/app/types';
+import type { StructuredAssetResponse } from '../app/types';
 
 /* eslint-disable camelcase */
 export const mockAssetResponse = (
