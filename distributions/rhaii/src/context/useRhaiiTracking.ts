@@ -2,6 +2,7 @@ import * as React from 'react';
 import {
   createSegmentTracking,
   fireIdentifyEvent,
+  firePageEvent,
   initSegment,
   redHatSegmentEndpoints,
   resolveTrackPageContext,
@@ -11,6 +12,7 @@ import type {
   IdentifyEventProperties,
   PageContextPolicy,
   TrackEvent,
+  TrackPageEvent,
   TrackingPageContext,
 } from '@odh-dashboard/analytics/types';
 import { useLocation } from 'react-router-dom';
@@ -18,11 +20,6 @@ import { useBootstrapState } from './AppBootstrapProvider';
 import { DEPLOYMENTS_PATH, MODELS_PATH } from '../routes';
 import { isRecord } from '../utils/typeGuards';
 
-const noop = () => undefined;
-const disabledTracking: { trackEvent: TrackEvent; trackPageEvent: () => void } = {
-  trackEvent: noop,
-  trackPageEvent: noop,
-};
 const pageContext = (path: string, title: string): TrackingPageContext => ({
   path,
   url: path,
@@ -34,6 +31,7 @@ const dashboardPage = pageContext('/', 'Dashboard');
 const modelsPage = pageContext(MODELS_PATH, 'Models');
 const deploymentsPage = pageContext(DEPLOYMENTS_PATH, 'Model deployments');
 const deploymentPageContext: PageContextPolicy = () => deploymentsPage;
+const MAX_PENDING_PAGE_EVENTS = 32;
 const MAX_PENDING_TRACK_EVENTS = 32;
 
 const getPageContext = (pathname: string): TrackingPageContext => {
@@ -106,78 +104,81 @@ const identifySegmentSession = async (
   }
 };
 
-export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: boolean } => {
+export const useRhaiiTracking = (): { trackEvent: TrackEvent; trackPageEvent: TrackPageEvent } => {
   const session = useBootstrapState();
   const { pathname } = useLocation();
-  const page = getPageContext(pathname);
   const clusterID = session.clusterID ?? null;
   const telemetryMetadata = React.useMemo(
     () => ({ clusterID, devMode: false, version: '' }),
     [clusterID],
   );
   const [segmentConfig] = React.useState(getSegmentBuildConfig);
-  const [segmentKey, setSegmentKey] = React.useState(segmentConfig.initialKey);
+  const canInitialize = segmentConfig.fetchKey || Boolean(segmentConfig.initialKey);
   const startup = React.useMemo<{
     session: typeof session;
     status: 'disabled' | 'loading' | 'ready';
     pending: (() => void)[];
+    pendingTrackCount: number;
+    pendingPageCount: number;
+    lastPendingPageIndex: number;
   }>(
-    () => ({ session, status: segmentKey ? 'loading' : 'disabled', pending: [] }),
-    [segmentKey, session],
+    () => ({
+      session,
+      status: canInitialize ? 'loading' : 'disabled',
+      pending: [],
+      pendingTrackCount: 0,
+      pendingPageCount: 0,
+      lastPendingPageIndex: 0,
+    }),
+    [canInitialize, session],
   );
-  // Track callbacks can outlive a render. Page tracking mounts when React sees the setup complete.
-  const [initializedStartup, setInitializedStartup] = React.useState<typeof startup>();
-  const ready = initializedStartup === startup;
-  const tracking = React.useMemo<typeof disabledTracking>(() => {
-    const segmentTracking = createSegmentTracking(() => ({
-      ...telemetryMetadata,
-      pageContext: page,
-    }));
+  const tracking = React.useMemo<ReturnType<typeof useRhaiiTracking>>(() => {
+    const segmentTracking = createSegmentTracking(() => telemetryMetadata);
     return {
-      trackPageEvent: ready ? segmentTracking.trackPageEvent : noop,
+      trackPageEvent: () => {
+        const page = getPageContext(pathname);
+        const sendPage = () => firePageEvent({ ...telemetryMetadata, pageContext: page });
+        if (startup.status === 'ready') {
+          sendPage();
+        } else if (startup.status === 'loading') {
+          if (startup.pendingPageCount === MAX_PENDING_PAGE_EVENTS) {
+            // Append the replacement after any Track events captured since the previous page.
+            startup.pending.splice(startup.lastPendingPageIndex, 1);
+          } else {
+            startup.pendingPageCount += 1;
+          }
+          startup.lastPendingPageIndex = startup.pending.length;
+          startup.pending.push(sendPage);
+        }
+      },
       trackEvent: (event, properties, options) => {
-        const { status, pending } = startup;
+        const { status } = startup;
         const policy = options?.pageContextPolicy ?? deploymentPageContext;
         if (status === 'ready') {
           segmentTracking.trackEvent(event, properties, { pageContextPolicy: policy });
           return;
         }
-        if (status !== 'loading' || pending.length >= MAX_PENDING_TRACK_EVENTS) {
+        if (status !== 'loading' || startup.pendingTrackCount >= MAX_PENDING_TRACK_EVENTS) {
           return;
         }
         try {
           const context = { ...resolveTrackPageContext(policy) };
           const eventProperties = { ...properties };
-          pending.push(() =>
+          startup.pending.push(() =>
             segmentTracking.trackEvent(event, eventProperties, {
               pageContextPolicy: () => context,
             }),
           );
+          startup.pendingTrackCount += 1;
         } catch {
           // An invalid telemetry payload must never interrupt navigation.
         }
       },
     };
-  }, [page, ready, startup, telemetryMetadata]);
+  }, [pathname, startup, telemetryMetadata]);
 
   React.useEffect(() => {
-    if (!segmentConfig.fetchKey) {
-      return;
-    }
-    const controller = new AbortController();
-    const { signal } = controller;
-    void fetchSegmentKey(signal)
-      .then((key) => {
-        if (!signal.aborted) {
-          setSegmentKey(key);
-        }
-      })
-      .catch(noop);
-    return () => controller.abort();
-  }, [segmentConfig.fetchKey]);
-
-  React.useEffect(() => {
-    if (!segmentKey) {
+    if (!canInitialize) {
       return;
     }
 
@@ -187,8 +188,19 @@ export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: 
     const stopTracking = () => {
       startup.status = 'disabled';
       startup.pending.length = 0;
+      startup.pendingTrackCount = 0;
+      startup.pendingPageCount = 0;
+      startup.lastPendingPageIndex = 0;
     };
     const initializeTracking = async () => {
+      const segmentKey = segmentConfig.fetchKey
+        ? await fetchSegmentKey(signal)
+        : segmentConfig.initialKey;
+      signal.throwIfAborted();
+      if (!segmentKey) {
+        stopTracking();
+        return;
+      }
       await initSegment({
         segmentKey,
         enabled: true,
@@ -201,7 +213,6 @@ export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: 
       signal.throwIfAborted();
       startup.status = 'ready';
       startup.pending.splice(0).forEach((send) => send());
-      setInitializedStartup(startup);
     };
     void initializeTracking().catch(() => {
       if (!signal.aborted) {
@@ -212,7 +223,12 @@ export const useRhaiiTracking = (): { tracking: typeof disabledTracking; ready: 
       controller.abort();
       stopTracking();
     };
-  }, [segmentConfig.endpoints, segmentKey, startup, telemetryMetadata]);
+  }, [canInitialize, segmentConfig, startup, telemetryMetadata]);
 
-  return { tracking: segmentKey ? tracking : disabledTracking, ready };
+  const { trackPageEvent } = tracking;
+  React.useEffect(() => {
+    trackPageEvent();
+  }, [trackPageEvent]);
+
+  return tracking;
 };

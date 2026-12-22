@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,13 +24,8 @@ type clusterSettingsResponse struct {
 func (app *App) GetClusterSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
-	// The same caller-scoped read PUT uses: on xKS the caller's own view of the
-	// stored settings, so a denied read is the caller's 403, never the defaults
-	// the bootstrap read falls back to. Only when no instance exists at all are
-	// the defaults shown, as before; saving then fails, because PUT refuses to
-	// write against a configuration it could not read. The caller's read has
-	// already established that, so the defaults are built here, with no second
-	// read by the service account.
+	// On xKS a denied caller read returns 403. A missing instance shows defaults
+	// without a second read by the service account.
 	dashConfig, err := app.repositories.DashboardConfig.GetAdminDashboardConfig(
 		ctx, app.config.Namespace, app.config.DashboardConfigName,
 	)
@@ -59,11 +56,27 @@ func (app *App) GetClusterSettingsHandler(w http.ResponseWriter, r *http.Request
 func (app *App) UpdateClusterSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
+	var body json.RawMessage
+	if err := app.ReadJSON(w, r, &body); err != nil {
+		app.badRequestResponse(w, r, err)
+		return
+	}
+	if app.config.PlatformType.IsXKS() {
+		if enabled := trackingOnlyUpdate(body); enabled != nil {
+			if err := app.repositories.ClusterSettings.UpdateUserTracking(ctx, app.config.Namespace, *enabled); err != nil {
+				app.clusterSettingsFailure(w, r, "unable to update user tracking", err)
+				return
+			}
+			writeClusterSettingsSuccess(app, w, r)
+			return
+		}
+	}
+
 	var request struct {
 		models.ClusterSettings
 		UserTrackingEnabled *bool `json:"userTrackingEnabled"`
 	}
-	if err := app.ReadJSON(w, r, &request); err != nil {
+	if err := decodeJSON(bytes.NewReader(body), &request); err != nil {
 		app.badRequestResponse(w, r, err)
 		return
 	}
@@ -124,6 +137,26 @@ func (app *App) UpdateClusterSettingsHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	writeClusterSettingsSuccess(app, w, r)
+}
+
+// trackingOnlyUpdate recognizes exactly one field in an already validated JSON value.
+func trackingOnlyUpdate(body json.RawMessage) *bool {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+		return nil
+	}
+	if field, err := dec.Token(); err != nil || field != "userTrackingEnabled" {
+		return nil
+	}
+	var enabled *bool
+	if err := dec.Decode(&enabled); err != nil || dec.More() {
+		return nil
+	}
+	return enabled
+}
+
+func writeClusterSettingsSuccess(app *App, w http.ResponseWriter, r *http.Request) {
 	result := &models.MutationResponse{Success: true}
 	if err := app.WriteJSON(w, http.StatusOK, result, nil); err != nil {
 		app.serverErrorResponse(w, r, err)

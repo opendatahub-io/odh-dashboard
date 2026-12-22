@@ -224,14 +224,16 @@ access review (see the [error contract](./error-contract.md)): a review that is 
 before any write, even when it carries an `evaluationError`, because the RBAC authorizer reports one for
 an ordinary denial whenever a matching binding names a missing role.
 
-`GET /api/cluster-settings` and `PUT /api/cluster-settings` read the OdhDashboardConfig the same
+`GET /api/cluster-settings` and a full settings update read the OdhDashboardConfig the same
 way. Under `caller` that is the caller's own read, with no fallback on a denial: a caller who cannot read it
 gets the API server's `403`, never the defaults the service-account bootstrap read falls back to, so
 saving the form cannot write those defaults back. When no instance exists at all, `GET` shows the
-defaults, built directly with no second read by the service account, and `PUT` fails, because it
-does not write against a configuration it could not read.
+defaults, built directly with no second read by the service account, and a full settings update fails.
+On xKS, a `PUT` body containing only `userTrackingEnabled` updates the tracking flag independently
+of `OdhDashboardConfig`. Core BFF reads the ConfigMap as the service account and uses the caller's
+credentials to update it when the value changes.
 
-`PUT /api/cluster-settings` makes several separate writes: the OdhDashboardConfig patch, the culler
+A full `PUT /api/cluster-settings` makes several separate writes: the OdhDashboardConfig patch, the culler
 and segment-key ConfigMaps, and a notebook-controller rollout when needed. There is no transaction.
 The writes are planned once, from one read of the cluster, and only the planned writes run:
 
@@ -283,8 +285,8 @@ The writes are planned once, from one read of the cluster, and only the planned 
   nothing to restart: the save succeeds instead of reporting a failure after its writes. Under
   `caller` the planned rollout is still reviewed, so the caller needs `patch` on that Deployment.
 
-Under `caller` the request first reads the current OdhDashboardConfig with the caller's credentials
-(a failed read aborts the request), then runs a `SelfSubjectAccessReview` for every planned write,
+Under `caller` a full settings update first reads the current OdhDashboardConfig with the caller's
+credentials (a failed read aborts the request). Both update forms run a `SelfSubjectAccessReview` for every planned write
 and returns `403` before the first write if any is denied. This preflight is best-effort, not
 transactional: it stops the common case of a caller with partial permissions, but RBAC can change
 between the review and the write, and a write can still fail for other reasons (a conflict, an
@@ -297,9 +299,10 @@ On xKS the caller therefore needs, on `odhdashboardconfigs` (`opendatahub.io`) i
 namespace:
 
 - `GET /api/cluster-settings`: `get`, plus `get` on the culler ConfigMap.
-- `PUT /api/cluster-settings`: `get` and `patch`, plus `get` on the culler ConfigMap and the ConfigMap
-  and Deployment verbs its planned writes need. Changing `userTrackingEnabled` requires `update`
-  on `odh-segment-key-config`.
+- Full `PUT /api/cluster-settings`: `get` and `patch`, plus `get` on the culler ConfigMap and the
+  ConfigMap and Deployment verbs its planned writes need.
+- A change to `userTrackingEnabled` requires `update` on `odh-segment-key-config`. A telemetry-only
+  update needs only that ConfigMap permission in addition to dashboard admin access.
 - `PATCH /api/config`: `get` and `patch`. The patch itself needs only `patch` (its response is built
   from the patched object), but the settings pages read the configuration before they save it.
 

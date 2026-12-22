@@ -347,42 +347,75 @@ describe('useRhaiiTracking', () => {
     expect(segmentRequest?.[1]?.signal?.aborted).toBe(true);
   });
 
-  it('should send the wizard entry once after identity setup when the SDK loads slowly', async () => {
+  it('should send the initial page, subsequent pages, and wizard entries after startup', async () => {
+    let resolveKey: (response: Response) => void = () => undefined;
+    const key = new Promise<Response>((resolve) => {
+      resolveKey = resolve;
+    });
     let resolveLoad: () => void = () => undefined;
     const loaded = new Promise<void>((resolve) => {
       resolveLoad = resolve;
     });
-    mockBootstrap({ namespace: 'opendatahub', userID: 'ab'.repeat(32) }, getKey);
+    mockBootstrap({ namespace: 'opendatahub', userID: 'ab'.repeat(32) }, () => key);
     const sdk = installSegment(loaded);
     const { result, rerender } = renderHook(useTracking, { wrapper: RhaiiAppProvider });
 
-    await waitFor(() => expect(mockInitSegment).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/segment-key', expect.anything()));
     const event = 'Model Serving Deploy Wizard Started';
     const trackDuringStartup = result.current.track;
+    act(() => {
+      result.current.track(event, {});
+      result.current.navigate(MODELS_PATH);
+    });
+    expect(mockInitSegment).not.toHaveBeenCalled();
+
+    await act(async () => resolveKey(await getKey()));
+    expect(mockInitSegment).toHaveBeenCalledTimes(1);
     let context = deploymentsPage;
     act(() => {
       result.current.track(event, {}, { pageContextPolicy: () => context });
       context = dashboardPage;
-      result.current.navigate(DEPLOYMENTS_PATH);
+      result.current.navigate(`${DEPLOYMENTS_PATH}/private-project?filter=ready`);
     });
     expect(sdk.track).not.toHaveBeenCalled();
+    expect(sdk.page).not.toHaveBeenCalled();
 
     await act(async () => resolveLoad());
     rerender();
     expect(sdk.identify).toHaveBeenCalledTimes(1);
-    expect(sdk.page).toHaveBeenCalledTimes(1);
-    expect(sdk.track).toHaveBeenCalledTimes(1);
-    expect(sdk.track).toHaveBeenCalledWith(
+    const modelsPage = { ...dashboardPage, path: MODELS_PATH, url: MODELS_PATH, title: 'Models' };
+    expect(sdk.page.mock.calls).toEqual(
+      [dashboardPage, modelsPage, deploymentsPage].map((page) => [
+        undefined,
+        page,
+        { app: { version: '' }, page },
+      ]),
+    );
+    expect(sdk.track).toHaveBeenCalledTimes(2);
+    expect(sdk.track).toHaveBeenNthCalledWith(
+      1,
       event,
       {},
       { app: { version: '' }, page: deploymentsPage },
     );
-    expect(sdk.track.mock.invocationCallOrder[0]).toBeGreaterThan(
+    const deliveryOrder = [
       sdk.identify.mock.invocationCallOrder[0],
+      sdk.page.mock.invocationCallOrder[0],
+      sdk.track.mock.invocationCallOrder[0],
+      sdk.page.mock.invocationCallOrder[1],
+      sdk.track.mock.invocationCallOrder[1],
+      sdk.page.mock.invocationCallOrder[2],
+    ];
+    expect(deliveryOrder).toEqual(deliveryOrder.toSorted((a, b) => a - b));
+    expect(sdk.track).toHaveBeenNthCalledWith(
+      2,
+      event,
+      {},
+      { app: { version: '' }, page: deploymentsPage },
     );
 
     trackDuringStartup('Model Deployed', {});
-    expect(sdk.track).toHaveBeenCalledTimes(2);
+    expect(sdk.track).toHaveBeenCalledTimes(3);
     expect(sdk.track).toHaveBeenLastCalledWith(
       'Model Deployed',
       {},
@@ -391,6 +424,44 @@ describe('useRhaiiTracking', () => {
         page: deploymentsPage,
       },
     );
+  });
+
+  it('should keep the initial and latest pages in capture order when startup fills the queue', async () => {
+    let resolveLoad: () => void = () => undefined;
+    const loaded = new Promise<void>((resolve) => {
+      resolveLoad = resolve;
+    });
+    mockBootstrap(undefined, getKey);
+    const sdk = installSegment(loaded);
+    const { result } = renderHook(useTracking, { wrapper: RhaiiAppProvider });
+    await waitFor(() => expect(mockInitSegment).toHaveBeenCalledTimes(1));
+
+    for (let i = 0; i < 40; i += 1) {
+      act(() => result.current.navigate(`${DEPLOYMENTS_PATH}/${i}`));
+    }
+    result.current.track('Model Serving Deploy Wizard Started', {});
+    act(() => result.current.navigate(MODELS_PATH));
+    for (let i = 0; i < 40; i += 1) {
+      result.current.track('Model Deployed', {});
+    }
+    await act(async () => resolveLoad());
+
+    expect(sdk.page).toHaveBeenCalledTimes(32);
+    expect(sdk.page).toHaveBeenNthCalledWith(1, undefined, dashboardPage, {
+      app: { version: '' },
+      page: dashboardPage,
+    });
+    const modelsPage = { ...dashboardPage, path: MODELS_PATH, url: MODELS_PATH, title: 'Models' };
+    expect(sdk.page).toHaveBeenLastCalledWith(undefined, modelsPage, {
+      app: { version: '' },
+      page: modelsPage,
+    });
+    expect(sdk.track).toHaveBeenCalledTimes(32);
+    const lastPageCall = sdk.page.mock.invocationCallOrder[31];
+    expect(lastPageCall).toBeGreaterThan(sdk.track.mock.invocationCallOrder[0]);
+    expect(lastPageCall).toBeLessThan(sdk.track.mock.invocationCallOrder[1]);
+    act(() => result.current.navigate(DEPLOYMENTS_PATH));
+    expect(sdk.page).toHaveBeenCalledTimes(33);
   });
 
   it('should discard pending telemetry after unmounting while the SDK loads', async () => {
@@ -409,6 +480,31 @@ describe('useRhaiiTracking', () => {
     await act(async () => resolveLoad());
 
     expect(sdk.identify).not.toHaveBeenCalled();
+    expect(sdk.page).not.toHaveBeenCalled();
+    expect(sdk.track).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['disabled', () => Promise.resolve(segmentResponse({ enabled: false }))],
+    ['failed', () => Promise.reject(new Error('fetch failed'))],
+  ])('should discard queued telemetry when the key request is %s', async (_case, getSegment) => {
+    let finishRequest: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      finishRequest = resolve;
+    });
+    mockBootstrap(undefined, async () => {
+      await pending;
+      return getSegment();
+    });
+    const sdk = installSegment();
+    const { result } = renderHook(useTracking, { wrapper: RhaiiAppProvider });
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/segment-key', expect.anything()));
+
+    const trackDuringStartup = result.current.track;
+    trackDuringStartup('Model Serving Deploy Wizard Started', {});
+    await act(async () => finishRequest());
+    trackDuringStartup('Model Deployed', {});
+    expect(mockInitSegment).not.toHaveBeenCalled();
     expect(sdk.page).not.toHaveBeenCalled();
     expect(sdk.track).not.toHaveBeenCalled();
   });

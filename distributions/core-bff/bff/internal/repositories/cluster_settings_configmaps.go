@@ -84,6 +84,25 @@ func trackingEnabledOf(cm *corev1.ConfigMap) bool {
 
 // --- ConfigMap writers ---
 
+// UpdateUserTracking updates the xKS tracking flag independently of other settings.
+func (r *ClusterSettingsRepository) UpdateUserTracking(ctx context.Context, namespace string, enabled bool) error {
+	cs, err := r.clients.typed(ctx)
+	if err != nil {
+		return err
+	}
+	plan := &ClusterSettingsPlan{settings: models.ClusterSettings{UserTrackingEnabled: enabled}, trackingManaged: true}
+	if err := r.planTrackingWrite(ctx, cs, namespace, plan); err != nil {
+		return err
+	}
+	if err := r.authorizeSettingsWrites(ctx, cs, namespace, plan.writes); err != nil {
+		return err
+	}
+	if err := r.verifyTrackingConfigMap(ctx, cs, namespace, plan); err != nil {
+		return err
+	}
+	return r.applySegmentKeyConfig(ctx, cs, namespace, plan)
+}
+
 // applyCullerConfig performs the planned culler ConfigMap operation and only
 // that one, bound to the ConfigMap the plan read: a planned create fails if the
 // ConfigMap now exists, a planned update or delete fails with a conflict if it

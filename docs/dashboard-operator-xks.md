@@ -86,7 +86,8 @@ the cluster ID when the value is blank or absent.
 The flag takes effect on the next request to `GET /api/segment-key`. To turn off
 delivery, set the flag to `"false"` or remove it, then reload open dashboard tabs.
 Dashboard admins with `update` permission on `odh-segment-key-config` can also
-set the flag by supplying `userTrackingEnabled` to `PUT /api/cluster-settings`.
+send `{"userTrackingEnabled":false}` to `PUT /api/cluster-settings` to opt out.
+Use `true` to opt in. This request works without an `OdhDashboardConfig`.
 Changing the flag alone requires no BFF rollout. After adding, rotating, or
 removing the key, replace the BFF pods and reload open tabs.
 

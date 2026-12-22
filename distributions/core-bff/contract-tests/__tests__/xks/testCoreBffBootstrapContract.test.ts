@@ -48,7 +48,7 @@ describe('Core BFF bootstrap - XKS Platform', () => {
     expect(response.data).toEqual({ enabled: false });
   });
 
-  it('serves the enabled Segment key to a non-admin without caching it', async () => {
+  it('serves the Segment key without caching it and honors a telemetry-only opt-out', async () => {
     const status = expectSuccess(await restrictedClient.get('/api/status'));
     const { kube } = status.response.data as { kube: { namespace: string } };
     const configMapsPath = `/api/k8s/api/v1/namespaces/${kube.namespace}/configmaps`;
@@ -73,6 +73,17 @@ describe('Core BFF bootstrap - XKS Platform', () => {
         enabled: true,
         segmentKey: 'example-browser-write-key',
       });
+
+      const update = expectSuccess(
+        await apiClient.put('/api/cluster-settings', { userTrackingEnabled: false }),
+      );
+      expect(update).toMatchContract(apiSchema, {
+        ref: '#/components/schemas/MutationResponse',
+        status: 200,
+      });
+      expect(update.response.data).toMatchObject({ success: true });
+      const disabled = expectSuccess(await restrictedClient.get('/api/segment-key'));
+      expect(disabled.response.data).toEqual({ enabled: false });
     } finally {
       expectSuccess(await apiClient.delete(`${configMapsPath}/${configMapName}`));
     }

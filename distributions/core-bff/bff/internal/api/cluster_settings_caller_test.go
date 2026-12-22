@@ -56,6 +56,7 @@ func newCallerSettingsFixture(t *testing.T) *callerSettingsFixture {
 	f.app = newTestApp(func(a *App) {
 		a.config.Namespace = "dash-ns"
 		a.config.DashboardConfigName = "odh-dashboard-config"
+		a.config.PlatformType = config.PlatformXKS
 		a.repositories = repositories.NewRepositories(repositories.RepositoriesConfig{
 			Platform:          config.PlatformXKS,
 			PlatformConfirmed: true,
@@ -150,6 +151,61 @@ func TestUpdateClusterSettings_XKSOptionalTrackingValue(t *testing.T) {
 			obj, err := f.typed.Tracker().Get(corev1.SchemeGroupVersion.WithResource("configmaps"), "dash-ns", configMapName)
 			require.NoError(t, err)
 			assert.Equal(t, tc.storedFlag, obj.(*corev1.ConfigMap).Data["segmentKeyEnabled"])
+		})
+	}
+}
+
+func TestUpdateClusterSettings_XKSTrackingOnlyWithoutDashboardConfig(t *testing.T) {
+	const name = "odh-segment-key-config"
+	for _, tc := range []struct {
+		name   string
+		body   string
+		deny   bool
+		status int
+		stored string
+	}{
+		{"opt out", `{"userTrackingEnabled":false}`, false, http.StatusOK, "false"},
+		{"denied", `{"userTrackingEnabled":false}`, true, http.StatusForbidden, "true"},
+		{"other settings require full body", `{"userTrackingEnabled":false,"cullerTimeout":0}`, false, http.StatusBadRequest, "true"},
+		{"null PVC size", `{"userTrackingEnabled":false,"pvcSize":null}`, false, http.StatusBadRequest, "true"},
+		{"null culler timeout", `{"userTrackingEnabled":false,"cullerTimeout":null}`, false, http.StatusBadRequest, "true"},
+		{"duplicate tracking field", `{"userTrackingEnabled":true,"userTrackingEnabled":false}`, false, http.StatusBadRequest, "true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCallerSettingsFixture(t)
+			require.NoError(t, f.dyn.Resource(models.DashboardConfigGVR).Namespace("dash-ns").Delete(context.Background(), "odh-dashboard-config", metav1.DeleteOptions{}))
+			f.dyn.ClearActions()
+			f.denyCM = tc.deny
+			cm := &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "dash-ns"},
+				Data:       map[string]string{"segmentKeyEnabled": "true", "clusterID": "cluster-id"},
+			}
+			require.NoError(t, f.saTyped.Tracker().Add(cm.DeepCopy()))
+			require.NoError(t, f.typed.Tracker().Add(cm.DeepCopy()))
+
+			req := httptest.NewRequest(http.MethodPut, ClusterSettingsPath, bytes.NewBufferString(tc.body))
+			req = reqWithIdentity(req, &k8s.RequestIdentity{UserID: "caller", Token: k8s.NewBearerToken("caller-token")})
+			rr := httptest.NewRecorder()
+			f.app.UpdateClusterSettingsHandler(rr, req, nil)
+
+			require.Equal(t, tc.status, rr.Code, rr.Body.String())
+			if tc.status == http.StatusOK {
+				assert.JSONEq(t, `{"success":true,"error":""}`, rr.Body.String())
+			}
+			assert.Empty(t, f.dyn.Actions())
+			assert.Empty(t, f.saDyn.Actions())
+			for _, action := range f.typed.Actions() {
+				if action.Matches("create", "selfsubjectaccessreviews") {
+					review := action.(k8stesting.CreateAction).GetObject().(*authv1.SelfSubjectAccessReview)
+					assert.Equal(t, &authv1.ResourceAttributes{Namespace: "dash-ns", Resource: "configmaps", Verb: "update", Name: name}, review.Spec.ResourceAttributes)
+				} else {
+					require.True(t, action.Matches("update", "configmaps"), "unexpected caller action: %v", action)
+					assert.Equal(t, name, action.(k8stesting.UpdateAction).GetObject().(*corev1.ConfigMap).Name)
+				}
+			}
+			obj, err := f.typed.Tracker().Get(corev1.SchemeGroupVersion.WithResource("configmaps"), "dash-ns", name)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{"segmentKeyEnabled": tc.stored, "clusterID": "cluster-id"}, obj.(*corev1.ConfigMap).Data)
 		})
 	}
 }
