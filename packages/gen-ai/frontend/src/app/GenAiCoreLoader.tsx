@@ -24,6 +24,7 @@ type GenAiCoreLoaderProps = {
   title: string;
   icon?: IconType;
   allowNoProjects?: boolean;
+  preserveRouteState?: boolean;
 } & Omit<
   ApplicationPageProps,
   'loaded' | 'headerContent' | 'provideChildrenPadding' | EmptyStateProps
@@ -36,6 +37,7 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
   title,
   icon,
   allowNoProjects = false,
+  preserveRouteState,
   ...applicationPageProps
 }) => {
   const { namespace } = useParams<{ namespace: string }>();
@@ -62,6 +64,7 @@ const GenAiCoreLoader: React.FC<GenAiCoreLoaderProps> = ({
     selectProject,
     enabled: !isStandaloneMode,
     getProjectPath: getInvalidRedirectPath,
+    preserveRouteState,
     registerProjectRouteSync,
   });
 

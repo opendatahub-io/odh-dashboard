@@ -123,6 +123,32 @@ export const getLlamaModelDisplayName = (modelId: string, aiModels: AIModel[]): 
   return `${providerId}/${enabledModel.display_name}`;
 };
 
+/**
+ * Returns the catalog entry of the current project that a playground selection points to.
+ * Returns undefined when the selection is not part of this project's catalog, which is what a
+ * selection left over from a previous project looks like.
+ * Shares the AI assets + MaaS lookup with `isLlamaModelEnabled` and must stay in step with it.
+ * Only the enabling rule differs per source: `custom_endpoint` counts for AI assets, not for MaaS.
+ */
+export const findProjectModel = (
+  modelId: string,
+  aiModels: AIModel[],
+  maasModels: AIModel[],
+): AIModel | undefined => {
+  const { id } = splitLlamaModelId(modelId);
+
+  const aiModel = aiModels.find((model) => model.model_id === id);
+  if (aiModel) {
+    return aiModel;
+  }
+
+  // When models are registered under the passthrough provider, MaaS model IDs
+  // are prefixed with "maas-" in OGX but not in the MaaS BFF response.
+  const maasPrefix = 'maas-';
+  const maasModelId = id.startsWith(maasPrefix) ? id.slice(maasPrefix.length) : id;
+  return maasModels.find((m) => m.model_id === maasModelId || m.model_id === id);
+};
+
 export const isLlamaModelEnabled = (
   modelId: string,
   aiModels: AIModel[],

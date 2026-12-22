@@ -11,6 +11,7 @@ import ChatbotEmptyState from '~/app/EmptyStates/NoData';
 import { GenAiContext } from '~/app/context/GenAiContext';
 import {
   convertMaaSModelToAIModel,
+  findProjectModel,
   isLlamaModelEnabled,
   resolveAIModelForPlaygroundSelection,
 } from '~/app/utilities';
@@ -639,9 +640,15 @@ const ChatbotMain: React.FunctionComponent = () => {
 
   // Check if there are any models in the project or if no model is selected
   const hasNoModels = models.length === 0;
-  const isSelectedModelDisabled = selectedModel
-    ? !isLlamaModelEnabled(selectedModel, aiModels, maasModels, bffConfig?.isCustomLSD ?? false)
-    : false;
+  // A selection that does not resolve in this project's catalog belongs to a previously
+  // selected project: the configuration store is module level and outlives the project switch.
+  // Only a model that exists here and is unavailable means the project has nothing to run.
+  const resolvedSelectedModel = selectedModel
+    ? findProjectModel(selectedModel, aiModels, maasModels)
+    : undefined;
+  const isSelectedModelDisabled =
+    !!resolvedSelectedModel &&
+    !isLlamaModelEnabled(selectedModel, aiModels, maasModels, bffConfig?.isCustomLSD ?? false);
 
   const hasNoModelsOrSelectedModelDisabled = hasNoModels || isSelectedModelDisabled;
 
