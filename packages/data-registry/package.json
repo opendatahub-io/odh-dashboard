@@ -24,7 +24,8 @@
     }
   },
   "exports": {
-    "./extensions": "./extensions.ts"
+    "./extensions": "./extensions.ts",
+    "./__mocks__/*": "./frontend/src/__mocks__/*.ts"
   },
   "scripts": {
     "test:contract": "BFF_MOCK_FLAGS='--mock-k8s-client --auth-method=user_token' odh-ct-bff-consumer --bff-dir bff",
