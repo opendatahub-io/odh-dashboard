@@ -9,6 +9,7 @@ import {
   authPoliciesPage,
   overviewTabPage,
   createSubscriptionPage,
+  policyPage,
 } from '../../../pages/modelsAsAService';
 import { interceptMaasGovernanceData } from '../../../utils/maasUtils';
 import { mockMaaSWhoAmI, mockMaaSUser } from '../../../__mocks__/maasFixtures';
@@ -59,14 +60,11 @@ describe('MaaS Governance Page Layout', () => {
     maasGovernancePage.findPageSections().should('have.length', 3);
     maasGovernancePage.findTitleSection().should('have.class', 'pf-v6-c-page__main-section');
     maasGovernancePage.findTabsSection().should('have.class', 'pf-v6-c-page__main-section');
-    maasGovernancePage
-      .findTabsSection()
-      .should('not.have.class', 'pf-v6-c-page__main-tabs')
-      .find('[role="tablist"]')
-      .should('exist');
+    maasGovernancePage.findTabsSection().should('not.have.class', 'pf-v6-c-page__main-tabs');
+    maasGovernancePage.findTabsSectionTabList().should('exist');
     maasGovernancePage.findContentSection().should('have.class', 'pf-v6-c-page__main-section');
     maasGovernancePage.findContentSection().should('have.class', 'pf-m-fill');
-    maasGovernancePage.findContentSection().find('div').should('exist');
+    maasGovernancePage.findContentSectionDiv().should('exist');
     maasGovernancePage.findContentSection().find('.pf-v6-c-page__main-section').should('not.exist');
   });
 
@@ -131,14 +129,29 @@ describe('MaaS Governance Page Layout', () => {
     maasGovernancePage.visit('overview');
     overviewTabPage.findGroupsViewButton().click();
     cy.url().should('include', 'view=groups');
+    overviewTabPage.findGroupsTable().should('exist');
 
+    // Subscription create flow preserves groups view via returnTo state
     overviewTabPage.findCreateSubscriptionButton().click();
     cy.url().should('include', '/maas-governance/subscriptions/create');
     createSubscriptionPage.findTitle().should('contain.text', 'Create subscription');
-
+    cy.findByTestId('breadcrumb-subscriptions-link')
+      .should('exist')
+      .and('have.attr', 'href')
+      .and('include', '/maas-governance/overview');
     createSubscriptionPage.findCancelButton().click();
     cy.url().should('include', '/maas-governance/overview');
     cy.url().should('include', 'view=groups');
+    overviewTabPage.findGroupsTable().should('exist');
+
+    // Auth policy create flow also preserves groups view
+    overviewTabPage.findCreateAuthorizationPolicyButton().click();
+    cy.url().should('include', '/maas-governance/auth-policies/create');
+    policyPage.findTitle().should('contain.text', 'Create authorization policy');
+    policyPage.findCancelButton().click();
+    cy.url().should('include', '/maas-governance/overview');
+    cy.url().should('include', 'view=groups');
+    overviewTabPage.findGroupsTable().should('exist');
   });
 
   it('should reset overview filter when switching away and back (filters are per-tab session)', () => {

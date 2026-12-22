@@ -185,12 +185,16 @@ describe('MaaSGovernancePage', () => {
       overviewError: undefined,
       isEmpty: false,
     };
-    const { container } = renderPage();
+    renderPage();
 
     expect(screen.getByTestId('app-page-title')).toBeInTheDocument();
     // Tabs should not be shown while loading
     expect(screen.queryByTestId('overview-tab')).not.toBeInTheDocument();
-    expect(container.querySelector('.pf-v6-c-spinner')).toBeInTheDocument();
+    const loadingState = screen.getByTestId('loading-empty-state');
+    expect(loadingState).toBeInTheDocument();
+    expect(screen.getByText('Loading')).toBeInTheDocument();
+    expect(loadingState.querySelector('.pf-v6-c-spinner')).toBeInTheDocument();
+    expect(loadingState.querySelector('.pf-m-xl')).not.toBeNull();
   });
 
   it('should show error state when overviewError exists', () => {
@@ -201,8 +205,11 @@ describe('MaaSGovernancePage', () => {
     };
     renderPage();
 
-    expect(screen.getByText('Failed to load')).toBeInTheDocument();
+    expect(screen.getByTestId('error-empty-state')).toBeInTheDocument();
+    expect(screen.getByText('Error loading components')).toBeInTheDocument();
+    expect(screen.getByTestId('error-empty-state-body')).toHaveTextContent('Failed to load');
     expect(screen.queryByTestId('mock-overview-tab')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('overview-tab')).not.toBeInTheDocument();
   });
 
   it('should show empty state when isEmpty is true', () => {

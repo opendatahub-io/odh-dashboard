@@ -2200,7 +2200,19 @@ class MaaSGovernancePage {
   }
 
   findPageSections(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.get('.pf-v6-c-page__main-section');
+    return cy.get('[data-testid^="maas-governance-"][data-testid$="-section"]');
+  }
+
+  findTabsSectionTabList(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findTabsSection().find('[role="tablist"]');
+  }
+
+  findContentSectionDiv(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findContentSection().find('div');
+  }
+
+  findContentSectionNestedPageSection(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findContentSection().find('[data-testid^="maas-governance-"]');
   }
 
   shouldHaveNoExpandableItemClass(): void {
@@ -2213,6 +2225,11 @@ class MaaSGovernancePage {
 
   findOverviewModelsViewButton(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('overview-models-view');
+  }
+
+  // Added to satisfy page-object encapsulation for section layout assertions
+  findTitleSectionContent(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findTitleSection().findByTestId('app-page-title');
   }
 }
 

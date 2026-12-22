@@ -125,12 +125,12 @@ const ExpandableItem: React.FC<ExpandableItemProps> = ({
 
   return (
     <div
+      className="pf-v6-u-mb-sm"
       style={{
         border: isHighlighted
           ? '2px solid var(--pf-t--global--border--color--brand--default)'
           : '1px solid var(--pf-t--global--border--color--default)',
         borderRadius: 'var(--pf-t--global--border--radius--medium)',
-        marginBottom: 'var(--pf-t--global--spacer--sm)',
       }}
     >
       <Table aria-label={ariaLabel} borders={false} variant="compact">

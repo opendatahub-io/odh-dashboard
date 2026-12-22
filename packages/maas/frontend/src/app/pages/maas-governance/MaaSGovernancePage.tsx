@@ -1,8 +1,9 @@
 import React from 'react';
 import {
-  Alert,
-  Bullseye,
   Content,
+  EmptyState,
+  EmptyStateBody,
+  EmptyStateVariant,
   PageSection,
   Spinner,
   Tab,
@@ -11,6 +12,7 @@ import {
   Tabs,
   TabTitleText,
 } from '@patternfly/react-core';
+import { ExclamationCircleIcon } from '@patternfly/react-icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { URL_PREFIX } from '~/app/utilities/const';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
@@ -91,9 +93,15 @@ const MaaSGovernancePage: React.FC = () => {
       <>
         {titleSection}
         <PageSection isFilled>
-          <Bullseye>
-            <Spinner />
-          </Bullseye>
+          <EmptyState
+            headingLevel="h1"
+            titleText="Loading"
+            variant={EmptyStateVariant.lg}
+            data-testid="loading-empty-state"
+            data-id="loading-empty-state"
+          >
+            <Spinner size="xl" />
+          </EmptyState>
         </PageSection>
       </>
     );
@@ -104,9 +112,18 @@ const MaaSGovernancePage: React.FC = () => {
       <>
         {titleSection}
         <PageSection isFilled>
-          <Alert variant="danger" isInline title="Error loading overview data">
-            {overviewError.message}
-          </Alert>
+          <EmptyState
+            headingLevel="h1"
+            icon={ExclamationCircleIcon}
+            titleText="Error loading components"
+            variant={EmptyStateVariant.lg}
+            data-testid="error-empty-state"
+            data-id="error-empty-state"
+          >
+            <EmptyStateBody data-testid="error-empty-state-body">
+              {overviewError.message}
+            </EmptyStateBody>
+          </EmptyState>
         </PageSection>
       </>
     );
