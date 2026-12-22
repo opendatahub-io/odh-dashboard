@@ -23,11 +23,10 @@ const mockGroup = (name: string): GroupOverviewItem => ({
   subscriptions: [
     {
       name: `${name}-sub`,
-      namespace: 'maas-models',
       modelRefs: [{ name: 'granite-3-8b-instruct', namespace: 'maas-models', tokenRateLimits: [] }],
     },
   ],
-  authPolicies: [{ name: `${name}-policy`, namespace: 'maas-models', modelRefs: [] }],
+  authPolicies: [{ name: `${name}-policy`, modelRefs: [] }],
 });
 
 describe('GroupsTable', () => {

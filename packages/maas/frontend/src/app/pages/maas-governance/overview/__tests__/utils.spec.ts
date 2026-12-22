@@ -19,20 +19,13 @@ const group = (name: string, overrides?: Partial<GroupOverviewItem>): GroupOverv
   subscriptions: [
     {
       name: `${name}-sub`,
-      namespace: 'maas-models',
       displayName: `${name} Subscription`,
       groups: [name],
       modelRefs: [{ name: 'granite-3-8b-instruct', namespace: 'maas-models', tokenRateLimits: [] }],
     },
   ],
   authPolicies: [
-    {
-      name: `${name}-policy`,
-      namespace: 'maas-models',
-      displayName: `${name} Policy`,
-      groups: [name],
-      modelRefs: [],
-    },
+    { name: `${name}-policy`, displayName: `${name} Policy`, groups: [name], modelRefs: [] },
   ],
   ...overrides,
 });
@@ -168,7 +161,6 @@ describe('filterOverviewGroups', () => {
       authPolicies: [
         {
           name: 'policy-only-policy',
-          namespace: 'maas-models',
           groups: ['policy-only-users'],
           modelRefs: [{ name: 'llama-3-70b', namespace: 'llama-ns' }],
         },
@@ -196,7 +188,6 @@ describe('filterOverviewGroups', () => {
         subscriptions: [
           {
             name: 'split-sub',
-            namespace: 'maas-models',
             groups: ['split-users'],
             modelRefs: [
               { name: 'granite-3-8b-instruct', namespace: 'project-a', tokenRateLimits: [] },
@@ -240,7 +231,6 @@ describe('filterOverviewGroups', () => {
         subscriptions: [
           {
             name: 'desc-sub',
-            namespace: 'maas-models',
             groups: ['desc-users'],
             modelRefs: [
               {
@@ -277,7 +267,6 @@ describe('filterOverviewGroups', () => {
         subscriptions: [
           {
             name: 'custom-label-sub',
-            namespace: 'maas-models',
             groups: ['custom-label-users'],
             modelRefs: [
               {

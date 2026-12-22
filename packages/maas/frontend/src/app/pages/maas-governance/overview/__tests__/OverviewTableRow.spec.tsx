@@ -69,15 +69,12 @@ describe('OverviewTableRow', () => {
   it('should render the display name and model id without the model description', () => {
     renderRow(
       mockOverviewItem({
-        subscriptions: [
-          { name: 'sub-1', namespace: 'test-namespace' },
-          { name: 'sub-2', namespace: 'test-namespace' },
-        ],
-        authPolicies: [{ name: 'policy-1', namespace: 'test-namespace' }],
+        subscriptions: [{ name: 'sub-1' }, { name: 'sub-2' }],
+        authPolicies: [{ name: 'policy-1' }],
       }),
     );
 
-    expect(screen.getByTestId('overview-model-row-flan-t5-small__maas-models')).toBeInTheDocument();
+    expect(screen.getByTestId('overview-model-row-flan-t5-small-maas-models')).toBeInTheDocument();
     expect(screen.getByText('Flan T5 Small')).toBeInTheDocument();
     expect(screen.getByText('flan-t5-small')).toBeInTheDocument();
     expect(screen.queryByTestId('table-row-title-description')).not.toBeInTheDocument();
