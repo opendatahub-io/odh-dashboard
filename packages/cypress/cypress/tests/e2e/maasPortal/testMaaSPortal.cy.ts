@@ -14,7 +14,6 @@ import {
   setMaaSPortalE2EKubeconfig,
 } from '../../../utils/oc_commands/maas';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
-import { getBooleanEnv } from '../../../utils/cypressEnvHelpers';
 import {
   apiKeysPage,
   copyApiKeyModal,
@@ -50,14 +49,9 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
   let skipTest = false;
 
   before(() => {
-    // Setup mode creates a temporary Keycloak and changes the tenant. Without it, the spec uses
-    // the realm the tenant already has and changes nothing on the tenant.
-    const portalTask = getBooleanEnv('ENABLE_MAAS_PORTAL_E2E', false)
-      ? 'maasPortalSetup'
-      : 'maasPortalExisting';
     Cypress.env('CLUSTER_AUTH', 'oidc');
     cy.step('Prepare MaaS Portal OIDC and cluster access');
-    cy.task<MaaSPortalSetupResult | { skipReason: string }>(portalTask, null, {
+    cy.task<MaaSPortalSetupResult | { skipReason: string }>('maasPortalPrepare', null, {
       timeout: 1200000,
       log: false,
     }).then((details) => {
@@ -122,7 +116,7 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
     if (!portalDetails) {
       return;
     }
-    const { portalUrl, portalUser } = portalDetails;
+    const { portalUrl } = portalDetails;
     cy.step('Clean up test resources and the MaaS Portal setup');
     cy.task<string[]>(
       'maasPortalResourceCleanup',
@@ -132,13 +126,9 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
         policyName,
         apiKeyName,
         keyCreationAttempted,
-        tenantName: portalDetails.tenantName,
-        tenantControlPlaneNamespace: portalDetails.tenantControlPlaneNamespace,
         tenantNamespace: projectName,
         gatewayNamespace: portalDetails.apiGatewayNamespace,
         portalUrl,
-        username: portalUser.USERNAME,
-        password: portalUser.PASSWORD,
       },
       { timeout: 300000, log: false },
     ).then((errors) => {

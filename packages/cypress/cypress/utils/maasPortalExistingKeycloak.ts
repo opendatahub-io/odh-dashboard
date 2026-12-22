@@ -7,7 +7,6 @@
 /** Client Secret in the tenant namespace. It exists only where the realm was set up. */
 export const MAAS_PORTAL_REALM_MARKER = 'maas-portal-e2e-oidc';
 
-// Keep this path aligned with the realm guard in scripts/maas-portal-shared-environment.sh.
 const realmPath = '/realms/openshift-ai-maas-portal';
 
 export type MaaSPortalKeycloak = {
@@ -34,6 +33,7 @@ export type PortalTenant = {
   spec?: { oidc?: { issuerUrl?: string } };
   status?: {
     tenantNamespace?: string;
+    gatewayRef?: { name?: string; namespace?: string };
     conditions?: { type: string; status: string; observedGeneration?: number }[];
     consumerPortal?: { authMode?: string; url?: string };
   };

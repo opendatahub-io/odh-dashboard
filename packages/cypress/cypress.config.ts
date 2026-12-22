@@ -28,7 +28,7 @@ import { validateHttpsUrls } from './cypress/utils/urlValidator';
 import { logToConsole, LogLevel } from './cypress/utils/logger';
 import { getCypressTestPatterns } from './cypress/utils/discoverTestPatterns';
 import { setupDataRegistryTasks } from './cypress/utils/api/dataRegistryNodeTask';
-import { prepareExistingMaaSPortal, setupMaaSPortalE2E } from './scripts/maas-portal-e2e';
+import { prepareExistingMaaSPortal } from './scripts/maas-portal-e2e';
 import type { MaaSPortalSetupResult } from './cypress/types';
 
 const getCyEnvVariables = (envVars: Record<string, string | undefined>) => {
@@ -59,55 +59,6 @@ const resultsDir = path.resolve(
 );
 
 const isCI = !!env.CI;
-
-const requiredPortalSetupValue = (value: string | undefined, name: string): string => {
-  if (!value?.trim()) {
-    throw new Error(`[MaaS Portal E2E setup] Missing ${name}.`);
-  }
-  return value;
-};
-
-const buildMaaSPortalSetupResult = (
-  prepared: ReturnType<typeof setupMaaSPortalE2E>,
-): MaaSPortalSetupResult => ({
-  kubeconfig: prepared.kubeconfig,
-  portalUrl: prepared.portalUrl,
-  tenantName: prepared.tenantName,
-  tenantControlPlaneNamespace: prepared.tenantControlPlaneNamespace,
-  tenantNamespace: prepared.tenantNamespace,
-  apiGatewayName: prepared.apiGatewayName,
-  apiGatewayNamespace: prepared.apiGatewayNamespace,
-  organizationId: requiredPortalSetupValue(
-    prepared.environment.MAAS_PORTAL_ORGANIZATION_ID,
-    'MAAS_PORTAL_ORGANIZATION_ID',
-  ),
-  userGroups: requiredPortalSetupValue(
-    prepared.environment.MAAS_PORTAL_USER_GROUPS,
-    'MAAS_PORTAL_USER_GROUPS',
-  ).split(','),
-  adminUser: {
-    AUTH_TYPE: '',
-    USERNAME: requiredPortalSetupValue(
-      prepared.environment.MAAS_PORTAL_ADMIN_USER_USERNAME,
-      'MAAS_PORTAL_ADMIN_USER_USERNAME',
-    ),
-    PASSWORD: requiredPortalSetupValue(
-      prepared.environment.MAAS_PORTAL_ADMIN_USER_PASSWORD,
-      'MAAS_PORTAL_ADMIN_USER_PASSWORD',
-    ),
-  },
-  portalUser: {
-    AUTH_TYPE: '',
-    USERNAME: requiredPortalSetupValue(
-      prepared.environment.MAAS_PORTAL_USER_USERNAME,
-      'MAAS_PORTAL_USER_USERNAME',
-    ),
-    PASSWORD: requiredPortalSetupValue(
-      prepared.environment.MAAS_PORTAL_USER_PASSWORD,
-      'MAAS_PORTAL_USER_PASSWORD',
-    ),
-  },
-});
 
 export default defineConfig({
   experimentalMemoryManagement: true,
@@ -299,20 +250,7 @@ export default defineConfig({
           deleteSecureTempFile(filePath);
           return null;
         },
-        maasPortalSetup() {
-          if (portalSetupResult) {
-            return portalSetupResult;
-          }
-          if (portalCleanup) {
-            throw new Error('MaaS Portal cleanup must succeed before starting another setup.');
-          }
-          const prepared = setupMaaSPortalE2E();
-          portalCleanup = prepared.cleanup;
-          process.env.KUBECONFIG = prepared.environment.KUBECONFIG;
-          portalSetupResult = buildMaaSPortalSetupResult(prepared);
-          return portalSetupResult;
-        },
-        async maasPortalExisting() {
+        async maasPortalPrepare() {
           if (portalSetupResult) {
             return portalSetupResult;
           }
@@ -324,9 +262,9 @@ export default defineConfig({
             return prepared;
           }
           portalCleanup = prepared.cleanup;
-          process.env.KUBECONFIG = prepared.environment.KUBECONFIG;
-          existingKeycloak = prepared.existingKeycloak;
-          portalSetupResult = buildMaaSPortalSetupResult(prepared);
+          process.env.KUBECONFIG = prepared.details.kubeconfig;
+          existingKeycloak = prepared.keycloak;
+          portalSetupResult = prepared.details;
           return portalSetupResult;
         },
         maasPortalCleanup() {
@@ -335,7 +273,12 @@ export default defineConfig({
           return null;
         },
         maasPortalResourceCleanup(input: PortalResourceCleanup) {
-          return cleanupPortalResources(input, undefined, existingKeycloak);
+          if (!existingKeycloak) {
+            throw new Error(
+              'The MaaS Portal must be prepared before its resources are cleaned up.',
+            );
+          }
+          return cleanupPortalResources(input, existingKeycloak);
         },
         createOCISecretFile(content: Record<string, unknown>) {
           const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'oci-data-connection-secret-'));

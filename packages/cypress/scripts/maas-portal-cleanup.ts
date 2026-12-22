@@ -9,33 +9,25 @@ export type PortalResourceCleanup = {
   policyName: string;
   apiKeyName: string;
   keyCreationAttempted: boolean;
-  tenantName: string;
-  tenantControlPlaneNamespace: string;
   tenantNamespace: string;
   gatewayNamespace: string;
   portalUrl: string;
-  username: string;
-  password: string;
 };
 
 type HttpResult = { status: number; body: unknown };
-/** Certificate checks are on, against Node's default roots, unless a caller changes them. */
-type TlsOptions = { ca?: string[]; rejectUnauthorized?: boolean };
 export type CleanupDependencies = {
   oc: (args: string[]) => string;
+  /** Certificate checks are always on, against Node's default roots unless `ca` is given. */
   request: (
     url: string,
     method: string,
     body?: string,
     token?: string,
-    tls?: TlsOptions,
+    ca?: string[],
   ) => Promise<HttpResult>;
 };
 /** The realm the default AITenant already uses, and the roots to trust for the cluster's routes. */
 export type ExistingKeycloak = MaaSPortalKeycloak & { clusterCa: string[] };
-
-// Setup mode: test clusters commonly use an ingress CA absent from the local trust store.
-const uncheckedTls: TlsOptions = { rejectUnauthorized: false };
 
 export const portalApiDependencies: CleanupDependencies = {
   oc: (args) => {
@@ -53,7 +45,7 @@ export const portalApiDependencies: CleanupDependencies = {
     }
     return result.stdout;
   },
-  request: (url, method, body, token, tls) =>
+  request: (url, method, body, token, ca) =>
     new Promise((resolve, reject) => {
       const request = https.request(
         url,
@@ -62,7 +54,7 @@ export const portalApiDependencies: CleanupDependencies = {
           // Cypress sets NODE_TLS_REJECT_UNAUTHORIZED=0 for the process that runs tasks, so
           // certificate checks are off unless the request asks for them.
           rejectUnauthorized: true,
-          ...tls,
+          ca,
           headers: {
             'Content-Type': token ? 'application/json' : 'application/x-www-form-urlencoded',
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -94,75 +86,22 @@ export const portalApiDependencies: CleanupDependencies = {
     }),
 };
 
-const readTenantClient = (
-  input: Pick<PortalResourceCleanup, 'tenantName' | 'tenantControlPlaneNamespace'>,
-  deps: CleanupDependencies,
-): { issuerUrl: string; clientId: string; clientSecret?: string } => {
-  const tenant = JSON.parse(
-    deps.oc([
-      'get',
-      'aitenant',
-      input.tenantName,
-      '-n',
-      input.tenantControlPlaneNamespace,
-      '-o',
-      'json',
-    ]),
-  ) as {
-    status?: { tenantNamespace?: string };
-    spec: {
-      oidc: {
-        issuerUrl: string;
-        clientId: string;
-        clientSecretRef?: { name: string; key: string };
-      };
-    };
-  };
-  const { oidc } = tenant.spec;
-  let clientSecret: string | undefined;
-  if (oidc.clientSecretRef) {
-    const workloadNamespace = tenant.status?.tenantNamespace;
-    if (!workloadNamespace) {
-      throw new Error('MaaS tenant workload namespace is missing');
-    }
-    const secret = JSON.parse(
-      deps.oc(['get', 'secret', oidc.clientSecretRef.name, '-n', workloadNamespace, '-o', 'json']),
-    ) as { data: Record<string, string> };
-    const encoded = secret.data[oidc.clientSecretRef.key];
-    if (!encoded) {
-      throw new Error('OIDC client secret key is missing');
-    }
-    clientSecret = Buffer.from(encoded, 'base64').toString('utf8');
-  }
-  return { issuerUrl: oidc.issuerUrl, clientId: oidc.clientId, clientSecret };
-};
-
-// Use MaaS's API so key cleanup does not depend on a particular Postgres deployment.
-// DELETE revokes keys; MaaS owns physical deletion according to its retention policy.
+/** Sign in as the regular user, who owns the test's API key. */
 export const authenticatePortalUser = async (
-  input: Pick<
-    PortalResourceCleanup,
-    'username' | 'password' | 'tenantName' | 'tenantControlPlaneNamespace'
-  >,
-  deps: CleanupDependencies = portalApiDependencies,
-  existing?: MaaSPortalKeycloak,
+  keycloak: MaaSPortalKeycloak,
+  request = portalApiDependencies.request,
 ): Promise<string> => {
-  const client = existing ?? readTenantClient(input, deps);
   const form = new URLSearchParams({
     grant_type: 'password',
-    client_id: client.clientId,
-    username: input.username,
-    password: input.password,
+    client_id: keycloak.clientId,
+    client_secret: keycloak.clientSecret,
+    username: keycloak.portalUser.username,
+    password: keycloak.portalUser.password,
   });
-  if (client.clientSecret) {
-    form.set('client_secret', client.clientSecret);
-  }
-  const login = await deps.request(
-    `${client.issuerUrl}/protocol/openid-connect/token`,
+  const login = await request(
+    `${keycloak.issuerUrl}/protocol/openid-connect/token`,
     'POST',
     form.toString(),
-    undefined,
-    existing ? undefined : uncheckedTls,
   );
   const token = (login.body as { access_token?: string } | null)?.access_token;
   if (login.status !== 200 || !token) {
@@ -173,13 +112,14 @@ export const authenticatePortalUser = async (
   return token;
 };
 
+// Use MaaS's API so key cleanup does not depend on a particular Postgres deployment.
+// DELETE revokes keys; MaaS owns physical deletion according to its retention policy.
 const revokeTestKeys = async (
   input: PortalResourceCleanup,
+  keycloak: ExistingKeycloak,
   deps: CleanupDependencies,
-  existing?: ExistingKeycloak,
 ): Promise<void> => {
-  const token = await authenticatePortalUser(input, deps, existing);
-  const tls = existing ? { ca: existing.clusterCa } : uncheckedTls;
+  const token = await authenticatePortalUser(keycloak, deps.request);
   const baseUrl = `${new URL(input.portalUrl).origin}/v1/api-keys`;
   const matches: Array<{ id: string; name: string; status: string }> = [];
   let offset = 0;
@@ -192,7 +132,7 @@ const revokeTestKeys = async (
         pagination: { limit: 100, offset },
       }),
       token,
-      tls,
+      keycloak.clusterCa,
     );
     const page = result.body as {
       data?: Array<{ id: string; name: string; status: string }>;
@@ -215,11 +155,11 @@ const revokeTestKeys = async (
       continue;
     }
     const url = `${baseUrl}/${encodeURIComponent(key.id)}`;
-    const result = await deps.request(url, 'DELETE', undefined, token, tls);
+    const result = await deps.request(url, 'DELETE', undefined, token, keycloak.clusterCa);
     if (result.status !== 200 && result.status !== 204 && result.status !== 404) {
       throw new Error(`API-key revocation failed (HTTP ${result.status})`);
     }
-    const check = await deps.request(url, 'GET', undefined, token, tls);
+    const check = await deps.request(url, 'GET', undefined, token, keycloak.clusterCa);
     if (
       check.status !== 404 &&
       (check.status !== 200 || (check.body as { status?: string } | null)?.status !== 'revoked')
@@ -231,8 +171,8 @@ const revokeTestKeys = async (
 
 export const cleanupPortalResources = async (
   input: PortalResourceCleanup,
+  keycloak: ExistingKeycloak,
   deps: CleanupDependencies = portalApiDependencies,
-  existing?: ExistingKeycloak,
 ): Promise<string[]> => {
   for (const [value, prefix] of [
     [input.modelName, 'portal-e2e-model-'],
@@ -252,9 +192,9 @@ export const cleanupPortalResources = async (
       errors.push(`${label}: ${error instanceof Error ? error.message : 'failed'}`);
     }
   };
-  // Revoke while the subscription and original test issuer still exist.
+  // Revoke while the subscription still exists.
   if (input.keyCreationAttempted) {
-    await attempt('Revoke test API key', () => revokeTestKeys(input, deps, existing));
+    await attempt('Revoke test API key', () => revokeTestKeys(input, keycloak, deps));
   }
   for (const [kind, name] of [
     ['maassubscription', input.subscriptionName],
