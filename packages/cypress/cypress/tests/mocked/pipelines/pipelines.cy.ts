@@ -15,6 +15,7 @@ import {
   createDeleteVersionIntercept,
   createDeletePipelineIntercept,
 } from './pipelinesTestUtils';
+import { dspaIntercepts } from './intercepts';
 import {
   pipelinesGlobal,
   pipelinesTable,
@@ -25,7 +26,6 @@ import { deleteModal } from '../../../pages/components/DeleteModal';
 import { tablePagination } from '../../../pages/components/Pagination';
 import { verifyRelativeURL } from '../../../utils/url';
 import { pipelineRunsGlobal } from '../../../pages/pipelines/pipelineRunsGlobal';
-import { dspaIntercepts } from './intercepts';
 
 describe('Pipelines', () => {
   it('renders the page with pipelines table data', () => {
@@ -158,7 +158,10 @@ describe('Pipelines', () => {
     pipelineRunsGlobal.findWorkingProjectSelector().should('contain.text', 'Test Project 2');
     pipelinesTable.getRowById(secondPipeline.pipeline_id).find().should('be.visible');
     pipelinesTable.shouldRowNotBeVisible(initialMockPipeline.display_name);
-    pipelinesTable.getRowById(secondPipeline.pipeline_id).findRowCheckbox().should('not.be.checked');
+    pipelinesTable
+      .getRowById(secondPipeline.pipeline_id)
+      .findRowCheckbox()
+      .should('not.be.checked');
     pipelinesGlobal.findDeleteButton().should('be.disabled');
   });
 
