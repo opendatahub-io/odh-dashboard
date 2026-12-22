@@ -11,6 +11,8 @@ const DEACTIVATED_REGEX = /deactivat/i;
 const ADMISSION_CHECK_REGEX = /admission\s*check/i;
 const PERMANENT_INADMISSIBLE_MESSAGE_REGEX = /> maximum capacity|unavailable in clusterqueue/i;
 
+type QuotaResource = 'cpu' | 'memory' | 'nvidia.com/gpu' | 'amd.com/gpu';
+
 /** Extracts complete quota capacity messages; leaves unfamiliar or combined-pod-set reasons intact. */
 const getModelDeploymentQuotaCapacity = (
   rawMessage?: string,
@@ -30,8 +32,13 @@ const getModelDeploymentQuotaCapacity = (
         part,
       ),
     );
-  if (!capacities?.every((capacity) => capacity !== null)) return undefined;
-  const resourceLabel = (resource: string) => {
+  if (
+    !capacities?.every(
+      (capacity): capacity is RegExpExecArray & { 1: QuotaResource } => capacity !== null,
+    )
+  )
+    return undefined;
+  const resourceLabel = (resource: QuotaResource): string => {
     if (resource === 'cpu') return 'CPU';
     if (resource === 'memory') return 'memory';
     return 'GPUs';

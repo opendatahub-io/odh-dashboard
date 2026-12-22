@@ -2,7 +2,6 @@ import {
   useKueueConfiguration,
   KueueFilteringState,
 } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
-import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import React from 'react';
 import { act, render, renderHook } from '@testing-library/react';
 import {
@@ -23,10 +22,7 @@ import {
   isModelServingPlatformFetchDeploymentStatus,
 } from '../../../extension-points';
 import { mockInferenceServiceK8sResource } from '../../__mocks__/mockInferenceServiceK8sResource';
-import {
-  clearAlertedKueueEvents,
-  useKueueDeploymentAlerts,
-} from '../../hooks/useKueueDeploymentAlerts';
+import { clearAlertedKueueEvents } from '../../hooks/useKueueDeploymentAlerts';
 import { useModelDeploymentNotification } from '../useModelDeploymentNotification';
 
 jest.mock('@odh-dashboard/hardware-profiles/shared/kueueUtils', () => ({
@@ -155,42 +151,6 @@ describe('useModelDeploymentNotification', () => {
     expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.STOP });
     expect(error).toHaveBeenCalledTimes(1);
   });
-
-  it.each([
-    KueueWorkloadStatus.Failed,
-    KueueWorkloadStatus.Inadmissible,
-    KueueWorkloadStatus.Preempted,
-  ])(
-    'should notify a Pending deployment %s once after list baselining and navigation',
-    async (status) => {
-      kueueFailed.status = {
-        state: ModelDeploymentState.PENDING,
-        kueueStatus: { status, timestamp: '2026-11-23T12:00:00Z' },
-      };
-      const notify = status === KueueWorkloadStatus.Failed ? error : warning;
-      const { callback, signal, unmount } = watchDeployment(status !== KueueWorkloadStatus.Failed);
-      expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.REPOLL });
-      // The list sees the event before the startup poller's next tick.
-      const list = renderHook(
-        () =>
-          useKueueDeploymentAlerts([kueueFailed], true, [
-            mockProjectK8sResource({ k8sName: model.model.metadata.namespace, enableKueue: true }),
-          ]),
-        { wrapper },
-      );
-      expect(notify).not.toHaveBeenCalled();
-      list.unmount();
-      unmount();
-      expect(await callback(signal)).toEqual({
-        status:
-          status === KueueWorkloadStatus.Failed
-            ? NotificationResponseStatus.STOP
-            : NotificationResponseStatus.REPOLL,
-        ...(status !== KueueWorkloadStatus.Failed && { callbackDelay: POLL_INTERVAL }),
-      });
-      expect(notify).toHaveBeenCalledTimes(1);
-    },
-  );
 
   it.each([
     [KueueWorkloadStatus.Preempted, false, false],

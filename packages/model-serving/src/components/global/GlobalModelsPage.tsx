@@ -16,6 +16,7 @@ import {
   DEPLOYMENTS_BASE_PATH,
   DEPLOYMENTS_EXTERNAL_SEGMENT,
 } from './deploymentsPaths';
+import ModelDeploymentNotificationAction from '../../shared/kueue/ModelDeploymentNotificationAction';
 import { ModelDeploymentsProvider } from '../../concepts/ModelDeploymentsContext';
 import { resolveMultiProjectPlatformOverride } from '../../concepts/resolvePlatformOverride';
 import {
@@ -50,10 +51,7 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
     if (namespace) {
       return projects.filter((project) => project.metadata.name === namespace);
     }
-    if (preferredProject) {
-      return [preferredProject];
-    }
-    return projects;
+    return preferredProject ? [preferredProject] : projects;
   }, [preferredProject, projects, namespace]);
 
   React.useEffect(() => {
@@ -90,7 +88,8 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
   }
 
   return (
-    <ModelDeploymentsProvider projects={projectsToShow} projectsLoaded={projectsLoaded}>
+    <ModelDeploymentsProvider key={namespace} projects={projectsToShow}>
+      <ModelDeploymentNotificationAction projectsLoaded={projectsLoaded} />
       <GlobalDeploymentsView
         projects={projectsToShow}
         projectsLoaded={projectsLoaded}

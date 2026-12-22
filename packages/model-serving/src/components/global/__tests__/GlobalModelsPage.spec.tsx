@@ -41,7 +41,7 @@ it('should select a reserved notification project ahead of the preferred project
     </ProjectsContext.Provider>,
   );
   expect(ModelDeploymentsProvider).toHaveBeenLastCalledWith(
-    expect.objectContaining({ projects: [target], projectsLoaded: true }),
+    expect.objectContaining({ projects: [target] }),
     expect.anything(),
   );
 });

@@ -1,0 +1,46 @@
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
+import { mockInferenceServiceK8sResource } from '../../../__mocks__/mockInferenceServiceK8sResource';
+import { ModelDeploymentsContext } from '../../../concepts/ModelDeploymentsContext';
+import { useNavigateToDeploymentWizard } from '../../../components/deploymentWizard/useNavigateToDeploymentWizard';
+import ModelDeploymentNotificationAction from '../ModelDeploymentNotificationAction';
+
+jest.mock('@odh-dashboard/plugin-core/host-api', () => ({ useAccessReview: jest.fn() }));
+jest.mock('../../../components/deploymentWizard/useNavigateToDeploymentWizard', () => ({
+  useNavigateToDeploymentWizard: jest.fn(),
+}));
+const model = mockInferenceServiceK8sResource({ namespace: 'project' });
+const navigate = jest.fn();
+const content = (loaded = true, uid = model.metadata.uid) => (
+  <MemoryRouter key={uid} initialEntries={[`/?modelAction=redeploy&modelUID=${uid ?? ''}`]}>
+    <ModelDeploymentsContext.Provider
+      value={{ deployments: [{ model, modelServingPlatformId: 'kserve' }], loaded }}
+    >
+      <ModelDeploymentNotificationAction projectsLoaded={loaded} />
+    </ModelDeploymentsContext.Provider>
+  </MemoryRouter>
+);
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(useNavigateToDeploymentWizard).mockReturnValue(navigate);
+  jest.mocked(useAccessReview).mockReturnValue([true, true]);
+});
+it.each([true, false])('should require update permission to redeploy (%s)', (allowed) => {
+  jest.mocked(useAccessReview).mockReturnValue([allowed, true]);
+  render(content());
+  expect(navigate).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  expect(useAccessReview).toHaveBeenCalledWith(
+    expect.objectContaining({ verb: 'update', namespace: 'project', name: model.metadata.name }),
+    true,
+  );
+  if (!allowed) expect(screen.getByRole('heading', { name: /permission/ })).toBeInTheDocument();
+});
+it('should wait for loading and reject a replacement UID', () => {
+  const { rerender } = render(content(false));
+  expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+  rerender(content(true, 'deleted-uid'));
+  expect(screen.getByRole('heading', { name: /Model deployment not found/ })).toBeInTheDocument();
+  expect(navigate).not.toHaveBeenCalled();
+});

@@ -1,7 +1,6 @@
 import React from 'react';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
-import ModelDeploymentNotificationAction from '../components/deployments/ModelDeploymentNotificationAction';
 import { useKueueDeploymentAlerts } from '../hooks/useKueueDeploymentAlerts';
 import {
   Deployment,
@@ -63,7 +62,6 @@ const PlatformDeploymentWatcher: React.FC<PlatformDeploymentWatcherProps> = ({
 
 type ModelDeploymentsProviderProps = {
   projects: ProjectKind[];
-  projectsLoaded?: boolean;
   labelSelectors?: { [key: string]: string };
   children: React.ReactNode;
   filterFn?: (model: Deployment['model']) => boolean;
@@ -71,7 +69,6 @@ type ModelDeploymentsProviderProps = {
 
 export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> = ({
   projects,
-  projectsLoaded = true,
   labelSelectors,
   children,
   filterFn,
@@ -123,14 +120,17 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
     }
 
     const allLoaded =
-      projectsLoaded &&
       deploymentWatchersLoaded &&
-      availablePlatforms.every((platformId) =>
-        projects.every((project) => {
-          const key = `${platformId}-project-${project.metadata.name}`;
-          return Object.hasOwn(platformDeployments, key) && platformDeployments[key].loaded;
-        }),
-      );
+      (projects.length === 0 ||
+        availablePlatforms.every((platformId) => {
+          const platformKeys = Object.keys(platformDeployments).filter((key) =>
+            key.startsWith(`${platformId}-project-`),
+          );
+          return (
+            platformKeys.length > 0 &&
+            platformKeys.every((key) => platformDeployments[key].loaded === true)
+          );
+        }));
 
     return {
       deployments: allLoaded ? allDeployments : undefined,
@@ -139,16 +139,7 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
       errors: errors.toSorted((a, b) => a.message.localeCompare(b.message)),
       projects,
     };
-  }, [projects, projectsLoaded, platformDeployments, deploymentWatchersLoaded, availablePlatforms]);
-
-  const notificationDeployments = React.useMemo(
-    () =>
-      contextValue.deployments ??
-      Object.values(platformDeployments).flatMap((state) =>
-        state.loaded ? state.deployments ?? [] : [],
-      ),
-    [contextValue.deployments, platformDeployments],
-  );
+  }, [projects, platformDeployments, deploymentWatchersLoaded, availablePlatforms]);
 
   return (
     <ModelDeploymentsContext.Provider value={contextValue}>
@@ -159,10 +150,10 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
           return null;
         }
 
-        return projects.map((project) => (
+        return projects.map((project, index) => (
           <PlatformDeploymentWatcher
             key={`${platformId}-${project.metadata.name}`}
-            platformId={`${platformId}-project-${project.metadata.name}`}
+            platformId={`${platformId}-project-${index}`}
             watcher={watcher}
             project={project}
             labelSelectors={labelSelectors}
@@ -172,11 +163,6 @@ export const ModelDeploymentsProvider: React.FC<ModelDeploymentsProviderProps> =
           />
         ));
       })}
-      <ModelDeploymentNotificationAction
-        deployments={notificationDeployments}
-        loaded={contextValue.loaded}
-        hasErrors={Boolean(contextValue.errors?.length)}
-      />
       {children}
     </ModelDeploymentsContext.Provider>
   );
