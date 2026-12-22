@@ -193,6 +193,101 @@ describe('EditExternalModelPage', () => {
     expect(screen.queryByTestId('edit-external-model-form')).toBeNull();
   });
 
+  describe('UPS route validation lifecycle', () => {
+    const route = '/ai-hub/models/deployments/external/unlisted-project/test-model/edit';
+
+    it('should wait while an unknown route project is being validated with listing unavailable', () => {
+      mockUseWorkingProject.mockReturnValue({
+        activeProject: { name: 'active-project' },
+        projects: [{ name: 'active-project' }],
+        selectProject: jest.fn(),
+        registerProjectRouteSync: jest.fn(),
+        status: 'listing-unavailable',
+      } as ReturnType<typeof useWorkingProject>);
+      mockUseExternalModelsNamespace.mockReturnValue({
+        urlNamespace: 'unlisted-project',
+        resolvedNamespace: undefined,
+        namespacesLoaded: true,
+        namespacesLoadError: undefined,
+        shouldRedirect: false,
+        noProjects: false,
+        noProjectSelected: false,
+        isRouteInvalid: false,
+      });
+
+      render(<EditExternalModelPage />, {
+        wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter>,
+      });
+
+      expect(screen.queryByTestId('edit-external-model-form')).toBeNull();
+      expect(screen.queryByTestId('invalid-project')).toBeNull();
+    });
+
+    it('should render the form after an unknown route project is validated and activated', () => {
+      const view = render(
+        <MemoryRouter initialEntries={[route]}>
+          <EditExternalModelPage />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByTestId('edit-external-model-form')).toBeTruthy();
+
+      mockUseWorkingProject.mockReturnValue({
+        activeProject: { name: 'unlisted-project' },
+        projects: [{ name: 'unlisted-project' }],
+        selectProject: jest.fn(),
+        registerProjectRouteSync: jest.fn(),
+        status: 'listing-unavailable',
+      } as ReturnType<typeof useWorkingProject>);
+      mockUseExternalModelsNamespace.mockReturnValue({
+        urlNamespace: 'unlisted-project',
+        resolvedNamespace: 'unlisted-project',
+        namespacesLoaded: true,
+        namespacesLoadError: undefined,
+        shouldRedirect: false,
+        noProjects: false,
+        noProjectSelected: false,
+        isRouteInvalid: false,
+      });
+
+      view.rerender(
+        <MemoryRouter initialEntries={[route]}>
+          <EditExternalModelPage />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByTestId('edit-external-model-form')).toBeTruthy();
+    });
+
+    it('should render invalid project state when route validation fails', () => {
+      mockUseWorkingProject.mockReturnValue({
+        activeProject: { name: 'active-project' },
+        projects: [{ name: 'active-project' }],
+        selectProject: jest.fn(),
+        registerProjectRouteSync: jest.fn(),
+        status: 'route-invalid',
+      } as ReturnType<typeof useWorkingProject>);
+      mockUseExternalModelsNamespace.mockReturnValue({
+        urlNamespace: 'unlisted-project',
+        resolvedNamespace: undefined,
+        namespacesLoaded: true,
+        namespacesLoadError: undefined,
+        shouldRedirect: false,
+        noProjects: false,
+        noProjectSelected: false,
+        isRouteInvalid: true,
+      });
+
+      render(
+        <MemoryRouter initialEntries={[route]}>
+          <EditExternalModelPage />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByTestId('invalid-project').textContent).toContain('unlisted-project');
+      expect(screen.queryByTestId('edit-external-model-form')).toBeNull();
+    });
+  });
+
   it('should disable route synchronization when UPS is disabled', () => {
     mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
       typeof useIsAreaAvailable

@@ -108,7 +108,7 @@ export const ModelDeploymentWizardPage: React.FC = () => {
   return (
     <ModelDeploymentsProvider projects={currentProject ? [currentProject] : []}>
       <ModelDeploymentWizard
-        key={refreshKey}
+        key={`${resolvedProjectName ?? ''}-${refreshKey ?? ''}`}
         project={currentProject}
         title={existingDeployment ? 'Edit model deployment' : 'Deploy a model'}
         primaryButtonText={existingDeployment ? 'Update deployment' : 'Deploy model'}

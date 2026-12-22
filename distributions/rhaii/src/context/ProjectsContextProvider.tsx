@@ -95,8 +95,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       } catch (err) {
         if (!unmounted) {
           setProjectData([]);
-          const isListingUnavailable =
-            unifiedProjectSelectorEnabled || err instanceof NamespaceListUnavailableError;
+          const isListingUnavailable = err instanceof NamespaceListUnavailableError;
           setListingUnavailable(isListingUnavailable);
           setLoadError(
             isListingUnavailable ? undefined : err instanceof Error ? err : new Error(String(err)),

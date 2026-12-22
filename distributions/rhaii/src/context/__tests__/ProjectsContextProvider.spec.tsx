@@ -640,7 +640,8 @@ describe('RHAII working project provider integration', () => {
       );
       await waitFor(() => expect(loaded).toBe(true));
       if (source === 'error') {
-        expect(mockFetchNamespaceByName).toHaveBeenCalledWith('remembered', expect.anything());
+        expect(screen.getByTestId('source-status')).toHaveTextContent('project-source-error');
+        expect(mockFetchNamespaceByName).not.toHaveBeenCalled();
       } else {
         expect(mockFetchNamespaceByName).not.toHaveBeenCalled();
       }
@@ -783,7 +784,7 @@ describe('RHAII working project provider integration', () => {
       </ProjectsContextProvider>,
     );
     await waitFor(() =>
-      expect(screen.getByTestId('source-status')).toHaveTextContent('listing-unavailable'),
+      expect(screen.getByTestId('source-status')).toHaveTextContent('project-source-error'),
     );
     expect(screen.getByTestId('known-projects')).toHaveTextContent('');
   });
