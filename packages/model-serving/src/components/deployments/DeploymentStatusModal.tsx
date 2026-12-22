@@ -483,7 +483,13 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
                   data-testid="deployment-status-events-tab"
                 />
               )}
-              {showLogsTab && <Tab eventKey={LOGS_TAB} title={<TabTitleText>Logs</TabTitleText>} />}
+              {showLogsTab && (
+                <Tab
+                  eventKey={LOGS_TAB}
+                  title={<TabTitleText>Logs</TabTitleText>}
+                  data-testid="deployment-status-logs-tab"
+                />
+              )}
             </Tabs>
           </StackItem>
           <StackItem hidden={eventsVisible}>

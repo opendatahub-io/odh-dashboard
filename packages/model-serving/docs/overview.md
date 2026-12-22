@@ -117,6 +117,7 @@ The `package.json` `exports` field defines the public API. Key categories:
 | Dependency | Type | Details |
 |-----------|------|---------|
 | Main ODH Dashboard | Host | Routing, auth, k8s proxy; loads extensions at startup. |
+| RHAII distribution | Host | Bundles the deployment-only Model Serving and LLM-d extensions at build time and provides project context and Kubernetes API access. [RHAII host-service inventory](../../../distributions/rhaii/docs/host-service-inventory.md) |
 | `packages/kserve` | Platform (cohort) | KServe: platform, watch-deployments, deploy, wizard hooks, metrics, auth, delete. |
 | `packages/nim-serving` | Platform (cohort) | NIM: platform, wizard-field-override, wizard-field, tracking-properties. |
 | `packages/llmd-serving` | Platform (cohort) | LLM-d: platform, wizard-field-override, wizard-field, tracking-properties. |
@@ -141,25 +142,6 @@ The `package.json` `exports` field defines the public API. Key categories:
 | Exposed modules | `./extensions`, `./extension-points` |
 | Build | `make build` (standalone MF remote) |
 | Dev server | `make dev-start-federated` |
-
-### RHAII host integration scope
-
-The RHAII Tilt integration establishes the federation foundation: the host loads the
-`modelServing` remote, supplies project context and the required host/Kubernetes SDK providers,
-and includes KServe extensions plus a local demo model for validation. It is local development and
-demo wiring, not a production model-serving deployment.
-
-RHAII access checks use standard Kubernetes SelfSubjectAccessReview requests through the host's
-Core BFF transport. Reviews require explicit approval; pending, disabled, and failed checks deny
-access, and superseded responses are ignored. Live verification that the production authentication
-and BFF path preserves the caller's identity and namespace-scoped permissions remains pending.
-
-The Deploy/Edit wizard is not yet fully supported by that host. A follow-up must integrate the
-remaining host capabilities that the wizard depends on, including serving-runtime templates,
-serving-connection and connection-type services, project serving-platform configuration, and the
-applicable dashboard configuration, settings, and analytics services. Treat the RHAII integration as
-validation of the established federation contract; do not represent it as complete Deploy/Edit
-wizard support until those host integrations are implemented and verified.
 
 ### Dependency Boundary Status
 
