@@ -166,7 +166,9 @@ const SectionHeader: React.FC<SectionHeaderProps> = ({
 }) => (
   <Flex
     id={`variation-v3-${section}-header-${modelId}`}
-    className="pf-m-align-items-center pf-m-gap-md pf-v6-u-mb-sm"
+    alignItems={{ default: 'alignItemsCenter' }}
+    gap={{ default: 'gapMd' }}
+    className="pf-v6-u-mb-sm"
   >
     {showToggle && (
       <Button
