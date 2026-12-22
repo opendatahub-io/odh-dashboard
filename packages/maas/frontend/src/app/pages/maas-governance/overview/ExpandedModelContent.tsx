@@ -413,6 +413,7 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                 >
                   <DataListToggle
                     id={`variation-v3-toggle-${modelId}-subscription-${index}`}
+                    data-testid={`variation-v3-toggle-${modelId}-subscription-${index}`}
                     rowid={`${modelId}-subscription-${index}`}
                     isExpanded={isExpanded}
                     aria-controls={contentId}
@@ -654,6 +655,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                 >
                   <DataListToggle
                     id={`variation-v3-toggle-${modelId}-policy-${index}`}
+                    data-testid={`variation-v3-toggle-${modelId}-policy-${index}`}
                     rowid={`${modelId}-policy-${index}`}
                     isExpanded={isExpanded}
                     aria-controls={contentId}

@@ -158,6 +158,8 @@ jest.mock('~/app/components/CuratedSuiteRunModal', () => ({
     ) : null,
 }));
 
+// Lazy-loaded in the page; stub so the header-import test does not depend on
+// chunk loading / Monaco in jsdom (same pattern as the other page modals).
 jest.mock('~/app/components/ImportCollectionModal', () => ({
   __esModule: true,
   default: ({ isOpen }: { isOpen: boolean }) =>

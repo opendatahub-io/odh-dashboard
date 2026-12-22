@@ -654,6 +654,23 @@ paths:
         '504':
           $ref: '#/components/responses/K8sTimeout'
 
+  /api/segment-key:
+    get:
+      tags:
+        - Status
+      operationId: getSegmentKey
+      summary: Get the browser Segment write key
+      description: >-
+        Requires authentication and returns 404 on unsupported platforms. Returns enabled
+        only when tracking is opted in and a browser write key is configured.
+      responses:
+        '200':
+          $ref: '#/components/responses/SegmentKeyResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+
   /api/status:
     get:
       tags:
@@ -857,6 +874,7 @@ paths:
         - ClusterSettings
       operationId: getClusterSettings
       summary: Get cluster settings (admin)
+      description: On xKS, userTrackingEnabled is omitted when the tracking flag cannot be read.
       responses:
         '200':
           description: Cluster settings
@@ -884,29 +902,42 @@ paths:
       operationId: updateClusterSettings
       summary: Update cluster settings (admin)
       description: >-
-        Always sends the OdhDashboardConfig patch; the culler and segment-key ConfigMap writes
-        and the notebook-controller rollout happen only when they change the stored values.
+        A full settings update sends the OdhDashboardConfig patch. The culler and segment-key
+        ConfigMap writes and the notebook-controller rollout happen only when they change the stored values.
         Every write is bound to the version the request read. A configuration or ConfigMap changed by another save after that read is a
         conflict, returned as 200 with success false and the reason in error; reload the settings
         and save again. Such a change is detected before the configuration patch where possible;
         a change in the short window after that check can leave the configuration patch applied
-        while a later ConfigMap write reports the conflict. Enabling user tracking without a provisioned segment-key ConfigMap, or while the
-        OdhDashboardConfig sets disableTracking, is also 200 with success false, before anything is written. If the notebook-controller
-        rollout itself fails after the settings were stored, the response is 200 with success
+        while a later ConfigMap write reports the conflict. Tracking uses the odh-segment-key-config ConfigMap on both platforms.
+        On xKS, send only userTrackingEnabled to update the tracking ConfigMap independently of
+        OdhDashboardConfig. Omit userTrackingEnabled to save other settings without reading the tracking flag.
+        A supplied value updates the flag when it differs and the caller can update the ConfigMap.
+        If the flag cannot be read, the request returns 200 with success false before any writes.
+        Enabling tracking requires that ConfigMap to exist. On OpenShift it also requires
+        disableTracking to be false in OdhDashboardConfig.
+        If the notebook-controller rollout fails after the settings were stored, the response is 200 with success
         false (or 403/401 under the caller policy when the rollout is denied) and a retry does not restart the controller (the stored settings already match);
         restart it once it can be patched. A notebook-controller Deployment that does not exist is
         nothing to restart, not a failure. Under the caller credential policy (xKS) every planned write is reviewed
         first, and a write the caller may not make is 403 before anything is written (decided by the review's
         allowed field, also when it carries an evaluationError). When a
         conflict and an authorization failure both occur, the authorization failure decides the
-        status. Under the caller policy, when no OdhDashboardConfig instance exists GET shows
-        the defaults but PUT returns 404: it does not write against a configuration it could not
-        read.
+        status. Under the caller policy, when no OdhDashboardConfig instance exists GET uses
+        defaults for DashboardConfig-backed fields and a full settings update returns 404.
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ClusterSettings'
+              oneOf:
+                - allOf:
+                    - $ref: '#/components/schemas/ClusterSettings'
+                    - type: object
+                      required: [pvcSize]
+                      properties:
+                        pvcSize:
+                          type: integer
+                          minimum: 1
+                - $ref: '#/components/schemas/XKSTrackingUpdate'
       responses:
         '200':
           description: Update result
@@ -2541,6 +2572,7 @@ components:
           type: string
         clusterID:
           type: string
+          description: Cluster identifier, or an empty string when unavailable. On xKS, the installer can supply the kube-system namespace UID.
         clusterBranding:
           type: string
         isAdmin:
@@ -2593,6 +2625,17 @@ components:
           type: boolean
         defaultDeploymentStrategy:
           type: string
+
+    XKSTrackingUpdate:
+      description: Telemetry-only update supported on xKS.
+      type: object
+      additionalProperties: false
+      required: [userTrackingEnabled]
+      properties:
+        userTrackingEnabled:
+          type: boolean
+      example:
+        userTrackingEnabled: false
 
     AllowedUser:
       type: object
@@ -3134,6 +3177,46 @@ components:
               code: 'SERVICE_UNAVAILABLE'
               message: 'the upstream service is temporarily unavailable'
               requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    SegmentKeyResponse:
+      description: Browser tracking configuration
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+          example: no-store
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - type: object
+                required:
+                  - enabled
+                additionalProperties: false
+                properties:
+                  enabled:
+                    type: boolean
+                    enum: [false]
+              - type: object
+                required:
+                  - enabled
+                  - segmentKey
+                properties:
+                  enabled:
+                    type: boolean
+                    enum: [true]
+                  segmentKey:
+                    type: string
+                    minLength: 1
+                    description: Browser write key for the configured Segment source.
+          examples:
+            disabled:
+              value:
+                enabled: false
+            enabled:
+              value:
+                enabled: true
+                segmentKey: example-browser-write-key
 
     StatusResponse:
       headers:

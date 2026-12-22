@@ -9,8 +9,24 @@ const TITLE = 'RHAII';
 
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 
-module.exports = (overrides = {}) =>
-  merge(
+module.exports = (overrides = {}) => {
+  const tiltBuild = process.env.RHAII_TILT_BUILD || 'false';
+  const segmentURL = process.env.RHAII_TILT_SEGMENT_URL || '';
+  const segmentKey = process.env.RHAII_TILT_SEGMENT_KEY || '';
+  if (segmentURL || segmentKey) {
+    if (tiltBuild !== 'true' || !segmentURL || !segmentKey) {
+      throw new Error('Local Segment requires a Tilt build, a loopback URL, and a synthetic key.');
+    }
+    const url = new URL(segmentURL);
+    const isLoopbackHost = ['localhost', '127.0.0.1'].includes(url.hostname);
+    const isHttpProtocol = ['http:', 'https:'].includes(url.protocol);
+    const isOriginOnly = url.href === `${url.origin}/`;
+    if (!isLoopbackHost || !isHttpProtocol || !isOriginOnly) {
+      throw new Error('RHAII_TILT_SEGMENT_URL must be a loopback HTTP or HTTPS origin.');
+    }
+  }
+
+  return merge(
     createRspackCommon({
       distributionSrcDir: SRC_DIR,
       title: TITLE,
@@ -43,6 +59,9 @@ module.exports = (overrides = {}) =>
           'process.env.RHAII_TILT_FIXTURES': JSON.stringify(
             process.env.RHAII_TILT_FIXTURES || 'false',
           ),
+          'process.env.RHAII_TILT_BUILD': JSON.stringify(tiltBuild),
+          'process.env.RHAII_TILT_SEGMENT_URL': JSON.stringify(segmentURL),
+          'process.env.RHAII_TILT_SEGMENT_KEY': JSON.stringify(segmentKey),
         }),
         new GenerateDistributionExtensionsPlugin({
           configPath: path.resolve(__dirname, '../distribution.yaml'),
@@ -51,3 +70,4 @@ module.exports = (overrides = {}) =>
       ],
     },
   );
+};

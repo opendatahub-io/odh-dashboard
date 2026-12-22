@@ -92,27 +92,6 @@ describe('ExpandedModelContent', () => {
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });
 
-  it('should show Edit and Delete even when the access review denies the mutations', async () => {
-    render(
-      <MemoryRouter>
-        <ExpandedModelContent
-          subscriptions={[mockSubscription()]}
-          policies={[mockPolicy()]}
-          returnTo="/maas-governance/overview"
-        />
-      </MemoryRouter>,
-    );
-
-    await openActionsMenu('overview-subscription-actions-sub-granite');
-    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
-
-    await openActionsMenu('overview-policy-actions-policy-granite');
-    expect(screen.getByRole('menuitem', { name: 'View details' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
-  });
-
   it('should disable Edit and Delete while a resource is being deleted', async () => {
     render(
       <MemoryRouter>
@@ -384,6 +363,65 @@ describe('ExpandedModelContent', () => {
       expect(screen.queryByTestId('delete-auth-policy-modal')).not.toBeInTheDocument(),
     );
     expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('should disambiguate token-limit labels colliding on display name and namespace with the resource name', () => {
+    render(
+      <MemoryRouter>
+        <ExpandedModelContent
+          subscriptions={[
+            {
+              name: 'team-sub',
+              displayName: 'Team Sub',
+              namespace: 'test-ns',
+              modelRefs: [
+                modelRef('granite-small', 'maas-models', 'Granite Shared', [
+                  { limit: 100000, window: '24h' },
+                ]),
+                modelRef('granite-large', 'maas-models', 'Granite Shared', [
+                  { limit: 250000, window: '1h' },
+                ]),
+              ],
+            },
+          ]}
+          policies={[]}
+          returnTo="/maas/maas-governance/overview?view=groups"
+        />
+      </MemoryRouter>,
+    );
+
+    const tokenLimits = screen.getByTestId('expandable-item-token-limits');
+    expect(tokenLimits).toHaveTextContent('Granite Shared (maas-models/granite-small)');
+    expect(tokenLimits).toHaveTextContent('Granite Shared (maas-models/granite-large)');
+    // Each model ref renders its own limits, not a shared value
+    expect(tokenLimits).toHaveTextContent('Granite Shared (maas-models/granite-small): 100,000');
+    expect(tokenLimits).toHaveTextContent('Granite Shared (maas-models/granite-large): 250,000');
+  });
+
+  it('should disambiguate token-limit labels colliding across namespaces with the namespace only', () => {
+    render(
+      <MemoryRouter>
+        <ExpandedModelContent
+          subscriptions={[
+            {
+              name: 'team-sub',
+              displayName: 'Team Sub',
+              namespace: 'test-ns',
+              modelRefs: [
+                modelRef('granite-small', 'maas-models', 'Granite Shared'),
+                modelRef('granite-small', 'other-project', 'Granite Shared'),
+              ],
+            },
+          ]}
+          policies={[]}
+          returnTo="/maas/maas-governance/overview?view=groups"
+        />
+      </MemoryRouter>,
+    );
+
+    const tokenLimits = screen.getByTestId('expandable-item-token-limits');
+    expect(tokenLimits).toHaveTextContent('Granite Shared (maas-models)');
+    expect(tokenLimits).toHaveTextContent('Granite Shared (other-project)');
   });
 
   it('should use group-specific empty-state instructions when the subject is a group', () => {

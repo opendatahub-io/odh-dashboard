@@ -1907,12 +1907,12 @@ class OverviewTabPage {
     return this.findGroupRow(group)
       .find('[data-testid="expandable-item-name"]')
       .contains(name)
-      .closest('[id^="variation-v3-item-"]');
+      .closest('[data-testid^="variation-v3-item-"]');
   }
 
   expandExpandableItemInGroupRow(group: string, name: string): void {
-    this.findGroupRow(group)
-      .find(`button[aria-label="Expand ${name}"], button[aria-label="Collapse ${name}"]`)
+    this.findExpandableItemInGroupRow(group, name)
+      .find('[data-testid^="variation-v3-toggle-"]')
       .click();
   }
 
@@ -1958,7 +1958,7 @@ class OverviewTabPage {
     return this.findModelRowRoot(modelId, namespace)
       .find('[data-testid="expandable-item-name"]')
       .contains(name)
-      .closest('[id^="variation-v3-item-"]');
+      .closest('[data-testid^="variation-v3-item-"]');
   }
 
   findExpandableItemName(
@@ -2031,8 +2031,8 @@ class OverviewTabPage {
   }
 
   expandExpandableItemInRow(modelId: string, namespace: string, name: string): void {
-    this.findModelRowRoot(modelId, namespace)
-      .find(`button[aria-label="Expand ${name}"], button[aria-label="Collapse ${name}"]`)
+    this.findExpandableItemInRow(modelId, namespace, name)
+      .find('[data-testid^="variation-v3-toggle-"]')
       .click();
   }
 
