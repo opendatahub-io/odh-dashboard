@@ -166,7 +166,11 @@ func (app *App) GenAIProxyNSEmbeddingsHandler(w http.ResponseWriter, r *http.Req
 	// upstream 429/503, but only when well-formed (see isValidRetryAfter).
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if ra := resp.Header.Get("Retry-After"); ra != "" && isValidRetryAfter(ra) {
+	// Retry-After is safe protocol metadata (never interpreted as content) — forward it for
+	// upstream 429/503, but only when well-formed (see isValidRetryAfter) and not
+	// nominated as connection-specific by the upstream Connection header
+	// (RFC 9110 §7.6.1, see isConnectionNominated).
+	if ra := resp.Header.Get("Retry-After"); ra != "" && isValidRetryAfter(ra) && !isConnectionNominated(resp, "Retry-After") {
 		w.Header().Set("Retry-After", ra)
 	}
 	w.WriteHeader(resp.StatusCode)

@@ -269,6 +269,37 @@ var _ = Describe("GenAIProxyNSEmbeddingsHandler", func() {
 		assert.Empty(t, rr.Header().Get("Retry-After"))
 	})
 
+	It("should drop Retry-After when the upstream Connection header nominates it as connection-specific", func() {
+		t := GinkgoT()
+
+		errBody := `{"error":{"message":"Rate limit reached"}}`
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "30")
+			// Mixed case + extra token to exercise case-insensitive comma-separated parsing
+			w.Header().Set("Connection", "keep-alive, rEtRy-afTer")
+			w.WriteHeader(http.StatusTooManyRequests)
+			fmt.Fprint(w, errBody)
+		}))
+		defer upstream.Close()
+
+		app.kubernetesClientFactory = &proxyCredentialsK8sFactory{client: &proxyCredentialsK8sClient{
+			externalModelsConfig: customEndpointConfig(upstream.URL, "custom-provider", "embedding-model", "", ""),
+		}}
+		app.httpClient = upstream.Client()
+
+		req := embeddingProxyRequest(`{"model":"embedding-model","input":"test"}`, "test-token")
+		rr := httptest.NewRecorder()
+		app.GenAIProxyNSEmbeddingsHandler(rr, req, nil)
+
+		assert.Equal(t, http.StatusTooManyRequests, rr.Code)
+		// Nominated headers are connection-specific (RFC 9110 §7.6.1) — never forwarded
+		assert.Empty(t, rr.Header().Get("Retry-After"))
+		// Connection itself is also never forwarded
+		assert.Empty(t, rr.Header().Get("Connection"))
+		assert.Equal(t, errBody, rr.Body.String())
+	})
+
 	It("should strip the passthrough routing prefix but preserve namespaced model IDs", func() {
 		t := GinkgoT()
 		var upstreamModel string

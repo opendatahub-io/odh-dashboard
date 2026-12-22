@@ -451,6 +451,43 @@ var _ = Describe("GenAIProxyNSChatCompletionsHandler", func() {
 		assert.Equal(t, "Fri, 18 Dec 2026 12:00:00 GMT", rr.Header().Get("Retry-After"))
 		assert.Equal(t, errBody, rr.Body.String())
 	})
+
+	It("should drop Retry-After when the upstream Connection header nominates it as connection-specific", func() {
+		t := GinkgoT()
+
+		errBody := `{"error":{"message":"Rate limit reached"}}`
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "30")
+			// Mixed case + extra token to exercise case-insensitive comma-separated parsing
+			w.Header().Set("Connection", "keep-alive, rEtRy-afTer")
+			w.WriteHeader(http.StatusTooManyRequests)
+			fmt.Fprint(w, errBody)
+		}))
+		defer upstream.Close()
+
+		app.httpClient = &http.Client{Transport: &redirectTransport{target: upstream.URL}}
+
+		body := `{"model":"llama-32-3b-instruct","messages":[{"role":"user","content":"hi"}]}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/genai-proxy/ns/mock-test-namespace-1/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		identity := &integrations.RequestIdentity{Token: "test-token"}
+		ctx := context.WithValue(req.Context(), constants.RequestIdentityKey, identity)
+		ctx = context.WithValue(ctx, constants.NamespaceQueryParameterKey, "mock-test-namespace-1")
+		req = req.WithContext(ctx)
+
+		params := httprouter.Params{{Key: "namespace", Value: "mock-test-namespace-1"}}
+		rr := httptest.NewRecorder()
+		app.GenAIProxyNSChatCompletionsHandler(rr, req, params)
+
+		assert.Equal(t, http.StatusTooManyRequests, rr.Code)
+		// Nominated headers are connection-specific (RFC 9110 §7.6.1) — never forwarded
+		assert.Empty(t, rr.Header().Get("Retry-After"))
+		// Connection itself is also never forwarded
+		assert.Empty(t, rr.Header().Get("Connection"))
+		assert.Equal(t, errBody, rr.Body.String())
+	})
 })
 
 // countingResponseRecorder wraps httptest.ResponseRecorder and counts the number
@@ -502,6 +539,35 @@ func TestIsValidRetryAfter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.valid, isValidRetryAfter(tt.value))
+		})
+	}
+}
+
+func TestIsConnectionNominated(t *testing.T) {
+	respWith := func(conn ...string) *http.Response {
+		resp := &http.Response{Header: http.Header{}}
+		for _, c := range conn {
+			resp.Header.Add("Connection", c)
+		}
+		return resp
+	}
+	tests := []struct {
+		name  string
+		resp  *http.Response
+		nomed bool
+	}{
+		{"no Connection header", respWith(), false},
+		{"unrelated token", respWith("keep-alive"), false},
+		{"exact match", respWith("retry-after"), true},
+		{"case-insensitive match", respWith("RETRY-AFTER"), true},
+		{"second token in comma list", respWith("keep-alive, retry-after"), true},
+		{"multiple Connection values", respWith("keep-alive", "retry-after"), true},
+		{"padded token", respWith("  retry-after  "), true},
+		{"prefix only is not a match", respWith("retry-afterwards"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.nomed, isConnectionNominated(tt.resp, "Retry-After"))
 		})
 	}
 }

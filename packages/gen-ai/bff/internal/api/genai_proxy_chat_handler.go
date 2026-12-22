@@ -191,8 +191,10 @@ func (app *App) GenAIProxyNSChatCompletionsHandler(w http.ResponseWriter, r *htt
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Retry-After is safe protocol metadata (never interpreted as content), so
 	// forward it for upstream 429/503 — but only when well-formed, so a hostile
-	// upstream cannot smuggle arbitrary values through the allowlist.
-	if ra := resp.Header.Get("Retry-After"); ra != "" && isValidRetryAfter(ra) {
+	// upstream cannot smuggle arbitrary values through the allowlist. Headers
+	// nominated by the upstream Connection header are connection-specific
+	// (RFC 9110 §7.6.1) and must never be forwarded.
+	if ra := resp.Header.Get("Retry-After"); ra != "" && isValidRetryAfter(ra) && !isConnectionNominated(resp, "Retry-After") {
 		w.Header().Set("Retry-After", ra)
 	}
 	if isStreaming {
@@ -364,4 +366,19 @@ func isValidRetryAfter(v string) bool {
 	}
 	_, err := time.Parse(http.TimeFormat, v)
 	return err == nil
+}
+
+// isConnectionNominated reports whether name appears as a token in any of the
+// upstream Connection header values (case-insensitive, comma-separated). Per
+// RFC 9110 §7.6.1, headers nominated there are connection-specific and must
+// not be forwarded beyond the immediate connection.
+func isConnectionNominated(resp *http.Response, name string) bool {
+	for _, connValue := range resp.Header.Values("Connection") {
+		for _, tok := range strings.Split(connValue, ",") {
+			if strings.EqualFold(strings.TrimSpace(tok), name) {
+				return true
+			}
+		}
+	}
+	return false
 }
