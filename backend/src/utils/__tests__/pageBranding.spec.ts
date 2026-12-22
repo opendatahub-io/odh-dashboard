@@ -263,6 +263,22 @@ describe('brandPage over TLS', () => {
       expect.stringContaining(`Host: ${servername}. is not in the cert's altnames`),
     );
   });
+
+  it('passes rejectUnauthorized: true and the Service name to https.request', async () => {
+    const request = jest.spyOn(https, 'request');
+    try {
+      await send(servername);
+
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledWith(
+        expect.any(URL),
+        expect.objectContaining({ rejectUnauthorized: true, servername }),
+        expect.any(Function),
+      );
+    } finally {
+      request.mockRestore();
+    }
+  });
 });
 
 describe('getBrandingAddress', () => {

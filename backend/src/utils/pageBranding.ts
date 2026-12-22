@@ -58,9 +58,11 @@ const postPage = (address: PodLocalServiceAddress, page: string, signal: AbortSi
       signal,
     };
     if (url.protocol === 'https:') {
-      // Certificate checks stay on, against the trusted bundle and the Service name.
+      // Certificate checks stay on, against the trusted bundle and the Service name. They are set on
+      // explicitly because the dev scripts turn Node's default off (NODE_TLS_REJECT_UNAUTHORIZED=0).
       options.ca = getTrustedCAs();
       options.servername = address.connect?.servername;
+      options.rejectUnauthorized = true;
     }
     const request = (url.protocol === 'https:' ? https : http).request(url, options, (response) => {
       let text = '';
