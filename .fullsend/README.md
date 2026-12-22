@@ -77,10 +77,9 @@ flowchart TD
 | [`config.yaml`](config.yaml) | Agent sources, per-persona models, the fix agent pin. |
 | [`scripts/trace-bridge.py`](scripts/trace-bridge.py), [`fullsend-trace.yaml`](../.github/workflows/fullsend-trace.yaml) | Trace export to MLflow (see [Tracing](#tracing)). |
 
-The Jira code pilot (`fullsend-poll-jira.yaml`, `fullsend-code-jira.yaml`,
-[`harness/code.yaml`](harness/code.yaml), `skills/rhoaieng-jira-code`,
-`scripts/jira_dispatch.py`) is separate from the review and not described
-here.
+The Jira code pilot (`fullsend-poll-jira.yaml`,
+[`harness/code.yaml`](harness/code.yaml), `skills/rhoaieng-jira-code`) is
+separate from the review and not described here.
 
 ## Invocation
 
