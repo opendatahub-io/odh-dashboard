@@ -71,7 +71,7 @@ describe('Verify a model can be deployed from model catalog', () => {
         '@SmokeSet3',
         '@ModelCatalog',
         '@ModelCatalogCI',
-        '@s390X',
+        '@S390X',
       ],
     },
     () => {

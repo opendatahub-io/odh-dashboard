@@ -133,7 +133,7 @@ describe('ModelServing - tolerations tests', () => {
         '@SmokeSet3',
         '@ModelServing',
         '@HardwareProfilesCI',
-        '@s390X',
+        '@S390X',
       ],
     },
     () => {
