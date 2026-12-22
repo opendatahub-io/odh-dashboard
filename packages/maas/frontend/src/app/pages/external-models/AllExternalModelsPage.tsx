@@ -92,7 +92,6 @@ const AllExternalModelsPage: React.FC = () => {
               toolbarContent={
                 <ExternalModelsToolBar
                   namespace={resolvedNamespace}
-                  hasMaaSModel={externalModels.length > 0}
                   filterData={filterData}
                   onFilterUpdate={onFilterUpdate}
                 />

@@ -2277,10 +2277,6 @@ class ExternalModelsPage {
     return cy.findByTestId('add-external-model-button');
   }
 
-  findMaaSGovernanceLink(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.findPage().findByTestId('maas-governance-toolbar-link');
-  }
-
   findDeletedProviderRefsAlert(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('deleted-provider-refs-alert');
   }

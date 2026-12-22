@@ -444,17 +444,3 @@ export const isModelServingDeploymentsBanner = (
   extension: Extension,
 ): extension is ModelServingDeploymentsBannerExtension =>
   extension.type === 'model-serving.deployments/banner';
-
-/** Adds an action to the global deployments toolbar using the unfiltered deployment list. */
-export type ModelServingDeploymentsToolbarActionExtension = Extension<
-  'model-serving.deployments/toolbar-action',
-  {
-    id: string;
-    component: CodeRef<React.ComponentType<{ deployments: readonly Deployment[] }>>;
-  }
->;
-
-export const isModelServingDeploymentsToolbarAction = (
-  extension: Extension,
-): extension is ModelServingDeploymentsToolbarActionExtension =>
-  extension.type === 'model-serving.deployments/toolbar-action';

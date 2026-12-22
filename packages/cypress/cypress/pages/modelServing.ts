@@ -98,10 +98,6 @@ class ModelServingGlobal {
     return cy.findByTestId('deploy-button');
   }
 
-  findMaaSGovernanceLink() {
-    return cy.findByTestId('maas-governance-toolbar-link');
-  }
-
   findCreateProjectButton() {
     return cy.findByRole('button', { name: 'Create project' });
   }

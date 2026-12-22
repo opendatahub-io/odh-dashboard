@@ -77,24 +77,6 @@ describe('External Models Page', () => {
     externalModelsPage.findPage().should('exist');
     externalModelsPage.findProjectSelector().should('exist');
     externalModelsPage.findEmptyState().should('exist');
-    externalModelsPage.findMaaSGovernanceLink().should('not.exist');
-  });
-
-  it('should link to MaaS Governance when the only external model is missing a MaaSModelRef', () => {
-    const model = mockExternalModel({ maaSModelRef: undefined });
-    cy.interceptOdh(
-      'GET /maas/api/v1/externalmodel',
-      { query: { namespace: TEST_PROJECT } },
-      { data: [model] },
-    );
-
-    externalModelsPage.visit();
-    externalModelsPage.findRows().should('have.length', 1);
-    externalModelsPage.getRow('GPT-4o External').findPendingAccess().should('be.visible');
-    externalModelsPage
-      .findMaaSGovernanceLink()
-      .should('be.visible')
-      .and('have.attr', 'href', '/maas/maas-governance');
   });
 
   it('should not show the external models page when models as a service is disabled', () => {
@@ -375,18 +357,6 @@ describe('External Models Page', () => {
       externalModelsPage.getRow('Awaiting Pairing Model').findName().should('exist');
       externalModelsPage.findFilterResetButton().click();
       externalModelsPage.findRows().should('have.length', 4);
-    });
-
-    it('should link between deployments and MaaS Governance with an active model filter', () => {
-      interceptMaasGovernanceData(
-        mockSubscriptionFormData({ modelRefs: [], subscriptions: [], policies: [] }),
-      );
-      externalModelsPage.findFilterInput().type('no matching models');
-      externalModelsPage.findRows().should('not.exist');
-      externalModelsPage.findMaaSGovernanceLink().click();
-      cy.location('pathname').should('eq', '/maas/maas-governance');
-      overviewTabPage.findModelDeploymentsLink().click();
-      cy.location('pathname').should('match', /^\/ai-hub\/models\/deployments\/internal(?:\/|$)/);
     });
 
     it('should delete an external model', () => {
@@ -909,6 +879,8 @@ describe('External Models Page', () => {
       overviewTabPage.findModelRows().should('have.length', 1);
       const modelRow = overviewTabPage.getRow('gpt-4-turbo', TEST_PROJECT);
       modelRow.findModelName().should('contain.text', 'GPT-4 Turbo');
+      overviewTabPage.findModelDeploymentsLink().click();
+      cy.location('pathname').should('match', /^\/ai-hub\/models\/deployments\/internal(?:\/|$)/);
 
       cy.interceptOdh(
         'GET /maas/api/v1/externalmodel',

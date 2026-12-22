@@ -32,7 +32,6 @@ import { mockSelfSubjectAccessReview } from '@odh-dashboard/internal/__mocks__/m
 import { hardwareProfileSection } from '../../../pages/components/HardwareProfileSection';
 import { ModelLocationSelectOption, ModelTypeLabel } from '../../../utils/modelServingConstants';
 import { maasWizardField } from '../../../pages/modelsAsAService';
-import { asProductAdminUser } from '../../../utils/mockUsers';
 import {
   modelServingGlobal,
   modelServingWizard,
@@ -335,7 +334,6 @@ describe('MaaS Deployment Wizard', () => {
     );
     modelServingGlobal.visit('test-project');
     cy.findByRole('columnheader', { name: /user access/i }).should('be.visible');
-    modelServingGlobal.findMaaSGovernanceLink().should('not.exist');
     cy.findByTestId('model-user-access').should('contain.text', 'Subscribed users (MaaS)');
     cy.findByTestId('maas-access-pending').click();
     cy.findByTestId('maas-access-pending-popover')
@@ -344,15 +342,6 @@ describe('MaaS Deployment Wizard', () => {
     cy.findByTestId('maas-access-pending-popover').findByRole('button', { name: /close/i }).click();
     cy.findByTestId('edit-model-user-access').click();
     maasWizardField.findSubscribedUsersRadio().should('be.checked');
-  });
-
-  it('should link to MaaS Governance for admins when a deployment has subscribed users', () => {
-    asProductAdminUser();
-    mockAvailabilityDeployment();
-    modelServingGlobal.visit('test-project');
-    modelServingGlobal
-      .findMaaSGovernanceLink()
-      .should('have.attr', 'href', '/maas/maas-governance');
   });
 
   it('should prefill and save only access settings when changing the audience', () => {

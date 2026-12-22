@@ -62,5 +62,5 @@ export const applyMaaSEndpointData = (
 export const extractMaaSEndpointData = (deployment: LLMdDeployment): MaaSFieldValue | undefined =>
   isMaaSDeployment(deployment) ? { isChecked: true } : undefined;
 
-export const isMaaSDeployment = (deployment: Pick<LLMdDeployment, 'model'>): boolean =>
+export const isMaaSDeployment = (deployment: LLMdDeployment): boolean =>
   deployment.model.spec.router?.gateway?.refs?.some(isMaaSGateway) ?? false;

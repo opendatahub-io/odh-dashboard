@@ -4,7 +4,6 @@ import FilterToolbar from '@odh-dashboard/ui-core/components/FilterToolbar';
 import { Link } from 'react-router-dom';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { externalProvidersManagementPath } from '~/app/pages/external-providers/const';
-import MaaSGovernanceToolbarLink from '~/odh/modelServingExtensions/MaaSGovernanceToolbarLink';
 import {
   AddProviderReferenceSource,
   ExternalProvidersAddClickedProperties,
@@ -23,7 +22,6 @@ import {
 
 type ExternalModelsToolBarProps = {
   namespace: string;
-  hasMaaSModel: boolean;
   filterData: ExternalModelsFilterDataType;
   onFilterUpdate: (
     key: ExternalModelsFilterOptions,
@@ -33,7 +31,6 @@ type ExternalModelsToolBarProps = {
 
 const ExternalModelsToolBar: React.FC<ExternalModelsToolBarProps> = ({
   namespace,
-  hasMaaSModel,
   filterData,
   onFilterUpdate,
 }) => {
@@ -98,7 +95,6 @@ const ExternalModelsToolBar: React.FC<ExternalModelsToolBarProps> = ({
             View providers
           </Button>
         </ToolbarItem>
-        <MaaSGovernanceToolbarLink hasMaaSModel={hasMaaSModel} />
       </ToolbarGroup>
     </FilterToolbar>
   );
