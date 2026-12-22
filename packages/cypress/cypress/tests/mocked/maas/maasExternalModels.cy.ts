@@ -77,6 +77,10 @@ describe('External Models Page', () => {
     externalModelsPage.findPage().should('exist');
     externalModelsPage.findProjectSelector().should('exist');
     externalModelsPage.findEmptyState().should('exist');
+    externalModelsPage
+      .findPage()
+      .findByRole('link', { name: 'Go to MaaS Governance' })
+      .should('not.exist');
   });
 
   it('should not show the external models page when models as a service is disabled', () => {
@@ -120,10 +124,22 @@ describe('External Models Page', () => {
 
   describe('with external models', () => {
     beforeEach(() => {
+      const models = mockExternalModels().map((model) =>
+        model.name === 'gpt-4o-external'
+          ? {
+              ...model,
+              maaSModelRef: {
+                phase: 'Pending',
+                governanceAttached: false,
+                statusMessage: 'Awaiting governance pairing',
+              },
+            }
+          : model,
+      );
       cy.interceptOdh(
         'GET /maas/api/v1/externalmodel',
         { query: { namespace: TEST_PROJECT } },
-        { data: mockExternalModels() },
+        { data: models },
       );
       externalModelsPage.visit();
       externalModelsPage.findTable().should('exist');
@@ -131,14 +147,34 @@ describe('External Models Page', () => {
 
     it('should display table content with status popover and expanded provider details', () => {
       externalModelsPage.findRows().should('have.length', 4);
+      const columnLabels = ['Model', 'Status', 'Provider references', 'User access'];
+      externalModelsPage
+        .findTable()
+        .children('thead')
+        .findAllByRole('columnheader')
+        .should(($headers) => {
+          expect(Array.from($headers, (header) => header.textContent.trim())).to.deep.equal(
+            columnLabels,
+          );
+        });
 
       const gptRow = externalModelsPage.getRow('GPT-4o External');
+      gptRow
+        .find()
+        .children('td[data-label]')
+        .should(($cells) => {
+          expect(Array.from($cells, (cell) => cell.getAttribute('data-label'))).to.deep.equal(
+            columnLabels,
+          );
+        });
+      gptRow.findUserAccess().next().findKebab().should('exist');
       gptRow.findName().should('contain.text', 'GPT-4o External');
       gptRow
         .findDescription()
         .should('contain.text', 'External GPT-4o model routed through OpenAI provider.');
       gptRow.findProviderLabel('openai-prod').should('contain.text', 'OpenAI Production');
       gptRow.findPhaseLabel().should('contain.text', 'Ready');
+      gptRow.findPendingAccess().should('exist');
 
       gptRow.findExpandButton().click();
       gptRow.findExpandedProviderName('openai-prod').should('contain.text', 'OpenAI Production');
@@ -164,6 +200,8 @@ describe('External Models Page', () => {
       pathModal.findCloseButton().click();
 
       const splitRow = externalModelsPage.getRow('Claude A/B Split');
+      splitRow.findUserAccess().should('have.text', 'Subscribed Users (MaaS)');
+      splitRow.findPendingAccess().should('not.exist');
       splitRow.findExpandButton().click();
       splitRow
         .findExpandedProviderName('anthropic-dev')
@@ -209,7 +247,7 @@ describe('External Models Page', () => {
       phaseModal.findCloseButton().click();
       phaseModal.shouldBeOpen(false);
 
-      awaitingRow.findUserAccess().should('contain.text', 'Subscribed users (MaaS)');
+      awaitingRow.findUserAccess().should('contain.text', 'Subscribed Users (MaaS)');
       awaitingRow.findUserAccess().findByTestId('edit-model-user-access').should('not.exist');
       awaitingRow.findPendingAccess().should('exist').click();
       awaitingRow
@@ -330,6 +368,18 @@ describe('External Models Page', () => {
       externalModelsPage.getRow('Awaiting Pairing Model').findName().should('exist');
       externalModelsPage.findFilterResetButton().click();
       externalModelsPage.findRows().should('have.length', 4);
+    });
+
+    it('should link between deployments and MaaS Governance with an active model filter', () => {
+      interceptMaasGovernanceData(
+        mockSubscriptionFormData({ modelRefs: [], subscriptions: [], policies: [] }),
+      );
+      externalModelsPage.findFilterInput().type('no matching models');
+      externalModelsPage.findRows().should('not.exist');
+      externalModelsPage.findPage().findByRole('link', { name: 'Go to MaaS Governance' }).click();
+      cy.location('pathname').should('eq', '/maas/maas-governance');
+      cy.findByRole('link', { name: /don't see the model you're looking for\?/i }).click();
+      cy.location('pathname').should('match', /^\/ai-hub\/models\/deployments\/internal(?:\/|$)/);
     });
 
     it('should delete an external model', () => {

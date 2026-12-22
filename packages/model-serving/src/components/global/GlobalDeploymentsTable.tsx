@@ -97,6 +97,7 @@ const GlobalDeploymentsTable: React.FC<{
       platformColumns={platformColumns}
       toolbarContent={
         <GlobalModelsToolbar
+          deployments={deployments}
           filterData={filterData}
           onFilterUpdate={(key, value) => setFilterData((prev) => ({ ...prev, [key]: value }))}
           hideDeployButton={hideDeployButton}

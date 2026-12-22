@@ -8,6 +8,7 @@ import {
 
 export const MODEL_AS_SERVICE_ID = 'modelAsService';
 export const MAAS_MY_SUBSCRIPTIONS = 'mySubscriptions';
+export const MAAS_GOVERNANCE_NAV_ID = 'maas-governance-view';
 
 /** Keep in sync with model-serving GlobalModelsPage GLOBAL_DEPLOYMENTS_DETAIL_TAB_GROUP. */
 const GLOBAL_DEPLOYMENTS_DETAIL_TAB_GROUP = 'model-serving.global-deployments';
@@ -35,7 +36,7 @@ const ODH_EXTENSIONS: ODHExtensions[] = [
       required: [MODEL_AS_SERVICE_ID, ADMIN_USER],
     },
     properties: {
-      id: 'maas-governance-view',
+      id: MAAS_GOVERNANCE_NAV_ID,
       title: 'MaaS governance',
       href: '/maas/maas-governance',
       section: 'settings',

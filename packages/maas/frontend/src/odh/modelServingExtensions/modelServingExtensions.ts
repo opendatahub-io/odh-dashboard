@@ -8,6 +8,7 @@ import {
 } from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
 import type {
   ModelServingDeploymentsBannerExtension,
+  ModelServingDeploymentsToolbarActionExtension,
   ModelServingDeploymentUserAccess,
 } from '@odh-dashboard/model-serving/extension-points';
 import { MODEL_AS_SERVICE_ID } from '~/odh/odhExtensions/odhExtensions';
@@ -21,6 +22,7 @@ export type ModelServingExtensions =
   | WizardFieldExtractorExtension<MaaSFieldValue, LLMdDeployment>
   | WizardFieldDeploymentFunctionsExtension<MaaSFieldValue, LLMdDeployment>
   | ModelServingDeploymentsBannerExtension
+  | ModelServingDeploymentsToolbarActionExtension
   | ModelServingDeploymentUserAccess<LLMdDeployment>;
 
 const MODEL_SERVING_EXTENSIONS: ModelServingExtensions[] = [
@@ -100,6 +102,15 @@ const MODEL_SERVING_EXTENSIONS: ModelServingExtensions[] = [
         import('./MaaSPublishedPostDeployAlert').then(
           (m) => m.MaaSPublishedInternalPostDeployAlert,
         ),
+    },
+  },
+  {
+    type: 'model-serving.deployments/toolbar-action',
+    flags: { required: [MODEL_AS_SERVICE_ID, SupportedArea.LLMD_SERVING] },
+    properties: {
+      id: 'maas-governance',
+      component: () =>
+        import('./MaaSGovernanceToolbarLink').then((m) => m.MaaSInternalGovernanceToolbarLink),
     },
   },
 ];

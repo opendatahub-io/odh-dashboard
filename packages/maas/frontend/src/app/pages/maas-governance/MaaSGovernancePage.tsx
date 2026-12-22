@@ -8,6 +8,7 @@ import EmptyStatePage from './EmptyStatePage';
 import SubscriptionsTab from './SubscriptionsTab';
 import AuthPoliciesTab from './AuthPoliciesTab';
 import OverviewTab from './OverviewTab';
+import OverviewModelDeploymentsLink from './overview/OverviewModelDeploymentsLink';
 
 export const OVERVIEW_TAB = 'overview';
 const SUBSCRIPTIONS_TAB = 'subscriptions';
@@ -44,6 +45,7 @@ const MaaSGovernancePage: React.FC = () => {
           bodyText="No subscriptions or authorization policies exist. Create subscriptions to define token limits and authorization policies to control model access."
           showSubsButton
           showPoliciesButton
+          footerContent={activeTab === OVERVIEW_TAB && <OverviewModelDeploymentsLink />}
           cubeIcon
         />
       }
