@@ -1,5 +1,3 @@
-import { isMaaSPortalManaged } from './dsc';
-
 type DashboardResource = {
   status?: { maasPortalUrl?: string };
 };
@@ -15,22 +13,17 @@ const readDashboard = (): Cypress.Chainable<DashboardResource> =>
     return list.items[0];
   });
 
-/** Read the already-enabled MaaS Portal URL without changing cluster state. */
+/**
+ * Read the URL of the already-enabled MaaS Portal without changing cluster state.
+ * Callers check isMaaSPortalManaged() first; this does not read the DataScienceCluster again.
+ */
 export const getEnabledOpenShiftMaaSPortalUrl = (): Cypress.Chainable<string> =>
-  isMaaSPortalManaged().then((managed) => {
-    if (!managed) {
+  readDashboard().then((dashboard) => {
+    const portalUrl = dashboard.status?.maasPortalUrl;
+    if (!portalUrl) {
       throw new Error(
-        'MaaS Portal must already be enabled before this test, but it is not Managed in the DataScienceCluster. Enable it and rerun the test.',
+        'MaaS Portal is Managed in the DataScienceCluster, but the Dashboard resource has no status.maasPortalUrl.',
       );
     }
-
-    return readDashboard().then((dashboard) => {
-      const portalUrl = dashboard.status?.maasPortalUrl;
-      if (!portalUrl) {
-        throw new Error(
-          'MaaS Portal is Managed in the DataScienceCluster, but the Dashboard resource has no status.maasPortalUrl.',
-        );
-      }
-      return cy.wrap(portalUrl);
-    });
+    return cy.wrap(portalUrl);
   });
