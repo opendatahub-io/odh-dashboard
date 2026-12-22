@@ -86,6 +86,23 @@ func GetMockServiceTemplates() map[string][]models.ServiceTemplate {
 				UpdatedAt:                time.Date(2026, 12, 5, 8, 0, 0, 0, time.UTC),
 				EnabledOrganizationCount: 1,
 			},
+			{
+				ID:          "batch-gemma-7b",
+				DisplayName: "Gemma Batch",
+				Description: "Low priority for batch jobs.",
+				Models: []models.ServiceTemplateModel{{
+					Name:            "gemma-7b-it",
+					Namespace:       "maas-models",
+					DisplayName:     "Gemma 7B IT",
+					Kind:            "LLMInferenceService",
+					TokenRateLimits: []models.TokenRateLimit{{Limit: 2000000, Window: "24h"}},
+				}},
+				InferencePriority:        int32Ptr(-10),
+				ResourceVersion:          "1",
+				CreatedAt:                time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC),
+				UpdatedAt:                time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC),
+				EnabledOrganizationCount: 2,
+			},
 		},
 		MockSecondTenant: {
 			{

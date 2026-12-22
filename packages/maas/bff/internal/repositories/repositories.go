@@ -67,6 +67,12 @@ type ServiceTemplatesRepositoryInterface interface {
 	CreateServiceTemplate(ctx context.Context, tenant string, request models.CreateServiceTemplateRequest) (*models.ServiceTemplate, error)
 	UpdateServiceTemplate(ctx context.Context, tenant, id string, request models.UpdateServiceTemplateRequest) (*models.ServiceTemplate, error)
 	DeleteServiceTemplate(ctx context.Context, tenant, id string) error
+
+	// The calls below work on the caller's organization.
+	ListOrganizationServiceTemplates(ctx context.Context, tenant string) ([]models.OrganizationServiceTemplate, error)
+	EnableServiceTemplate(ctx context.Context, tenant, id string, groups []string) (*models.OrganizationServiceTemplate, error)
+	UpdateServiceTemplateGroups(ctx context.Context, tenant, id string, groups []string) (*models.OrganizationServiceTemplate, error)
+	DisableServiceTemplate(ctx context.Context, tenant, id string) (*models.OrganizationServiceTemplate, error)
 }
 
 type UsageDashboardsRepositoryInterface interface {
