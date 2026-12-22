@@ -326,7 +326,7 @@ describe('DeploymentProgressPage', () => {
           loaded: true,
           error: new Error('deleted-pod/main: Pod not found'),
           isPartialFailure,
-          staleKeys: isPartialFailure ? ['feast-pod-abc/main'] : undefined,
+          staleKeys: ['feast-pod-abc/main'],
           refresh: jest.fn(),
         },
       });
@@ -337,10 +337,15 @@ describe('DeploymentProgressPage', () => {
       expect(screen.getByTestId('deployment-logs-card')).toHaveTextContent(
         'Listening on port 6566',
       );
+      const retainedLogLabel = { name: 'feast-pod-abc/main (last available)' };
+      const staleNotice = 'Showing the last available logs.';
       if (isPartialFailure) {
-        expect(
-          screen.getByRole('button', { name: 'feast-pod-abc/main (last available)' }),
-        ).toBeVisible();
+        expect(screen.getByRole('button', retainedLogLabel)).toBeVisible();
+        expect(within(warning).queryByText(staleNotice)).not.toBeInTheDocument();
+      } else {
+        expect(within(warning).getByText(staleNotice)).toBeVisible();
+        expect(screen.queryByRole('button', retainedLogLabel)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'feast-pod-abc/main' })).toBeVisible();
       }
     },
   );

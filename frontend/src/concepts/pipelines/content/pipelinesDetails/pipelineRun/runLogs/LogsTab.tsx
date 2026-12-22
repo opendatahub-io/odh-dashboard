@@ -48,11 +48,9 @@ interface LogsTabProps {
   isCached: boolean;
 }
 
-const TaskLogs: React.FC<LogsTabProps & { namespace: string }> = ({
-  task,
-  isCached,
-  namespace,
-}) => {
+type TaskLogsProps = LogsTabProps & { namespace: string };
+
+const TaskLogs: React.FC<TaskLogsProps> = ({ task, isCached, namespace }) => {
   const podName = isCached ? '' : task.status?.podName ?? '';
   const isFailedPod = task.status?.state === ExecutionStateKF.FAILED;
   const {
