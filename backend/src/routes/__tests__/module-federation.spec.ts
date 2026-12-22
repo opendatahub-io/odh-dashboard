@@ -532,6 +532,7 @@ describe('brand file pass-through registration', () => {
       connect: { servername: CORE_BFF_SERVICE_HOSTNAME },
       httpMethods: ['GET', 'HEAD'],
       timeout: 2000,
+      onError: expect.any(Function),
     });
   });
 
@@ -619,8 +620,8 @@ describe('brand files over loopback', () => {
   let upstream: Awaited<ReturnType<typeof startBrandFileCoreBff>> | undefined;
   let app: FastifyInstance | undefined;
 
-  const start = async (answer = true) => {
-    const certificate = await createServerCertificate(trustedCa, CORE_BFF_SERVICE_HOSTNAME);
+  const start = async (answer = true, hostname = CORE_BFF_SERVICE_HOSTNAME) => {
+    const certificate = await createServerCertificate(trustedCa, hostname);
     upstream = await startBrandFileCoreBff(
       { key: certificate.private, cert: certificate.cert },
       answer,
@@ -705,6 +706,31 @@ describe('brand files over loopback', () => {
 
     expect(response.statusCode).toBe(404);
     expect(local.requests).toHaveLength(0);
+  });
+
+  it('should answer 503 without the TLS error text for a certificate issued for another name', async () => {
+    const { app: proxyApp, upstream: local } = await start(true, 'other-service.opendatahub.svc');
+    const logged = jest.spyOn(proxyApp.log, 'error');
+
+    const response = await proxyApp.inject({ method: 'GET', url: '/branding/favicon.png?v=abc' });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      error: 'Service Unavailable',
+      message: "Module federation service 'coreBff' is currently unavailable",
+      statusCode: 503,
+    });
+    expect(response.payload).not.toContain(CORE_BFF_SERVICE_HOSTNAME);
+    expect(local.requests).toHaveLength(0);
+    // The reason stays in the server log.
+    expect(logged).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining(
+          `Host: ${CORE_BFF_SERVICE_HOSTNAME}. is not in the cert's`,
+        ),
+      }),
+      "Brand files from module federation service 'coreBff' are unavailable",
+    );
   });
 
   it('should answer 504 when the core-bff in this pod does not answer within 2 s', async () => {

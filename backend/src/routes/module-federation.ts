@@ -126,6 +126,24 @@ export default async (fastify: KubeFastifyInstance): Promise<void> => {
             ...getPodLocalServiceAddress({ tls: proxy.tls, service, local: proxy.localService }),
             httpMethods: ['GET', 'HEAD'],
             timeout: BRANDING_ASSET_TIMEOUT_MS,
+            // This route has no token check. An internal server error carries the socket or TLS
+            // error text, which can name the Service host: log it, and answer a fixed body. The
+            // other proxy errors, a timeout for one, have fixed texts and their own status.
+            onError: (reply: FastifyReply, { error }: { error: Error }) => {
+              if ('code' in error && error.code === 'FST_REPLY_FROM_INTERNAL_SERVER_ERROR') {
+                fastify.log.error(
+                  error,
+                  `Brand files from module federation service '${name}' are unavailable`,
+                );
+                reply.code(503).send({
+                  error: 'Service Unavailable',
+                  message: `Module federation service '${name}' is currently unavailable`,
+                  statusCode: 503,
+                });
+                return;
+              }
+              reply.send(error);
+            },
           });
         }
       });
