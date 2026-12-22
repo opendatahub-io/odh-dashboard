@@ -142,6 +142,58 @@ func TestMaasTenantDiscoveryAPIClientAllowsDevelopmentTLSBypass(t *testing.T) {
 	}
 }
 
+func TestMaasTenantDiscoveryAPIClientErrorDoesNotExposeUpstreamBody(t *testing.T) {
+	const sensitiveMarker = "upstream-secret-marker"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, sensitiveMarker, http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	client, err := NewMaasTenantDiscoveryAPIClient(server.URL, nil, false)
+	if err != nil {
+		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
+	}
+
+	_, err = client.GetTenants(context.Background(), "token")
+	if err == nil {
+		t.Fatal("expected upstream error")
+	}
+	if strings.Contains(err.Error(), sensitiveMarker) {
+		t.Fatalf("error %q exposed upstream response body", err)
+	}
+	if !strings.Contains(err.Error(), "503") {
+		t.Fatalf("error %q should include upstream status", err)
+	}
+}
+
+func TestMaasTenantDiscoveryAPIClientProxyFromEnvironmentOnlyInE2E(t *testing.T) {
+	t.Setenv("E2E_USE_PROXY_FROM_ENV", "")
+	client, err := NewMaasTenantDiscoveryAPIClient("https://maas-api.example.test", nil, false)
+	if err != nil {
+		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
+	}
+	transport, ok := client.httpClient.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport type = %T, want *http.Transport", client.httpClient.Transport)
+	}
+	if transport.Proxy != nil {
+		t.Fatal("Proxy is configured outside the E2E opt-in")
+	}
+
+	t.Setenv("E2E_USE_PROXY_FROM_ENV", "true")
+	client, err = NewMaasTenantDiscoveryAPIClient("https://maas-api.example.test", nil, false)
+	if err != nil {
+		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
+	}
+	transport, ok = client.httpClient.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport type = %T, want *http.Transport", client.httpClient.Transport)
+	}
+	if transport.Proxy == nil {
+		t.Fatal("Proxy is nil after the E2E opt-in")
+	}
+}
+
 func TestMaasTenantDiscoveryAPIClientRejectsHTTPSRedirectToHTTP(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Redirect(w, httptest.NewRequest(http.MethodGet, "/", nil), "http://maas-api.example.test/v1/tenants", http.StatusFound)

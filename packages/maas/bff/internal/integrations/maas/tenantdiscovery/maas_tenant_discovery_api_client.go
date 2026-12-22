@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -36,11 +37,10 @@ type TenantDiscoveryResponse struct {
 // UpstreamError reports a non-200 response from tenant discovery.
 type UpstreamError struct {
 	StatusCode int
-	Body       string
 }
 
 func (e *UpstreamError) Error() string {
-	return fmt.Sprintf("maas-api GET /v1/tenants returned %d: %s", e.StatusCode, e.Body)
+	return fmt.Sprintf("maas-api GET /v1/tenants returned %d", e.StatusCode)
 }
 
 // MalformedResponseError reports invalid JSON or invalid tenant route metadata.
@@ -82,6 +82,10 @@ func NewMaasTenantDiscoveryAPIClient(baseURL string, rootCAs *x509.CertPool, ins
 	}
 
 	tenantsEndpoint := parsedBaseURL.JoinPath("v1", "tenants")
+	var proxyFromEnv func(*http.Request) (*url.URL, error)
+	if os.Getenv("E2E_USE_PROXY_FROM_ENV") == "true" {
+		proxyFromEnv = http.ProxyFromEnvironment
+	}
 
 	return &MaasTenantDiscoveryAPIClient{
 		httpClient: &http.Client{
@@ -96,6 +100,7 @@ func NewMaasTenantDiscoveryAPIClient(baseURL string, rootCAs *x509.CertPool, ins
 				return nil
 			},
 			Transport: &http.Transport{
+				Proxy: proxyFromEnv,
 				TLSClientConfig: &tls.Config{
 					RootCAs:            rootCAs,
 					InsecureSkipVerify: insecureSkipVerify,
@@ -144,15 +149,13 @@ func (c *MaasTenantDiscoveryAPIClient) GetTenants(ctx context.Context, bearerTok
 	}
 	defer func() { _ = response.Body.Close() }()
 
+	if response.StatusCode != http.StatusOK {
+		return TenantDiscoveryResponse{}, &UpstreamError{StatusCode: response.StatusCode}
+	}
+
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxTenantResponseSize))
 	if err != nil {
 		return TenantDiscoveryResponse{}, fmt.Errorf("read maas-api /v1/tenants response: %w", err)
-	}
-	if response.StatusCode != http.StatusOK {
-		return TenantDiscoveryResponse{}, &UpstreamError{
-			StatusCode: response.StatusCode,
-			Body:       strings.TrimSpace(string(body)),
-		}
 	}
 
 	tenants, err := decodeTenantsResponse(body)

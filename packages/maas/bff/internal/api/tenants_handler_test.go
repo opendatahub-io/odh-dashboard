@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
@@ -86,6 +88,36 @@ func TestGetTenantsHandlerForwardsCallerTokenWithoutCaching(t *testing.T) {
 
 	if requests != 2 {
 		t.Fatalf("upstream requests = %d, want 2", requests)
+	}
+}
+
+func TestGetTenantsHandlerDoesNotLogUpstreamResponseBody(t *testing.T) {
+	const sensitiveMarker = "upstream-secret-marker"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, sensitiveMarker, http.StatusServiceUnavailable)
+	}))
+	defer upstream.Close()
+
+	discoveryClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(upstream.URL, nil, false)
+	if err != nil {
+		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
+	}
+	var logs bytes.Buffer
+	app := &App{
+		logger:                slog.New(slog.NewTextHandler(&logs, nil)),
+		tenantDiscoveryClient: discoveryClient,
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/tenants", nil)
+	request = request.WithContext(context.WithValue(request.Context(), constants.RequestIdentityKey, &kubernetes.RequestIdentity{Token: "caller-token"}))
+	recorder := httptest.NewRecorder()
+
+	GetTenantsHandler(app, recorder, request, nil)
+
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d; body = %s", recorder.Code, http.StatusServiceUnavailable, recorder.Body.String())
+	}
+	if strings.Contains(logs.String(), sensitiveMarker) {
+		t.Fatalf("logs exposed upstream response body: %s", logs.String())
 	}
 }
 
