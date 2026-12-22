@@ -267,6 +267,9 @@ spec:
                     gpuaas:
                       type: boolean
                       description: 'When true, enables the GPUaaS Infrastructure page for cluster capacity and accelerator utilization monitoring.'
+                    connectionTest:
+                      type: boolean
+                      description: 'DEPRECATED: This field has no effect. Connection verification is always enabled for supported connection types.'
                     nimWizard:
                       type: boolean
                       description: 'When true, replaces global NIM accounts with project NIM accounts and replaces the NIM deployment modal with the model deployment wizard.'
