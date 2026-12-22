@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -339,11 +338,26 @@ func isProxyInfraError(err error) bool {
 }
 
 // isValidRetryAfter reports whether a Retry-After value is well-formed per
-// RFC 7231 §7.1.3: either non-negative integer seconds or an HTTP-date.
+// RFC 9110 §10.2.3: either delay-seconds (1*DIGIT — unsigned, so "+30" and
+// "-0" are rejected) or an HTTP-date. HTTP-date here means IMF-fixdate with
+// a literal GMT (RFC 9110 §5.6.7) — the layouts http.ParseTime also accepts
+// (obsolete RFC 850 with other timezones, ANSIC) are not valid HTTP-dates,
+// and strict clients discard them anyway, so they are rejected.
 func isValidRetryAfter(v string) bool {
-	if secs, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-		return secs >= 0
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return false
 	}
-	_, err := http.ParseTime(v)
+	digits := true
+	for _, r := range v {
+		if r < '0' || r > '9' {
+			digits = false
+			break
+		}
+	}
+	if digits {
+		return true
+	}
+	_, err := time.Parse(http.TimeFormat, v)
 	return err == nil
 }

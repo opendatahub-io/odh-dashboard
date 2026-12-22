@@ -481,8 +481,12 @@ func TestIsValidRetryAfter(t *testing.T) {
 	}{
 		{"integer seconds", "30", true},
 		{"zero", "0", true},
+		{"leading plus sign rejected (RFC 9110 delay-seconds is 1*DIGIT)", "+30", false},
+		{"negative zero rejected", "-0", false},
 		{"whitespace-padded integer", " 42 ", true},
 		{"HTTP-date", "Fri, 18 Dec 2026 12:00:00 GMT", true},
+		{"RFC 850 date with PST rejected (HTTP-date requires GMT)", "Friday, 18-Dec-26 12:00:00 PST", false},
+		{"date without timezone rejected (ANSIC is not an HTTP-date)", "Fri Nov  6 08:49:37 1994", false},
 		{"negative seconds", "-5", false},
 		{"non-numeric", "soon", false},
 		{"script injection", "<script>alert(1)</script>", false},
