@@ -12,11 +12,18 @@ import {
   buildMockRecurringRunKF,
   buildMockRunKF,
 } from '@odh-dashboard/internal/__mocks__';
-import { createRunPage, createSchedulePage, pipelineRunsGlobal } from '../../../../pages/pipelines';
+import {
+  createRunPage,
+  createSchedulePage,
+  duplicateRunPage,
+  pipelineRunsGlobal,
+} from '../../../../pages/pipelines';
 import { toastNotifications } from '../../../../pages/components/ToastNotifications';
 import { ProjectModel } from '../../../../utils/models';
 import { verifyRelativeURL } from '../../../../utils/url';
+import { interceptMlflowStatus } from '../../../../utils/mlflowUtils';
 import { configIntercept, dspaIntercepts } from '../intercepts';
+import { initMlmdIntercepts } from '../mlmdUtils';
 
 const projectName = 'test-project-name';
 const secondProjectName = 'second-project-name';
@@ -68,6 +75,8 @@ const initIntercepts = () => {
   );
   dspaIntercepts(projectName);
   dspaIntercepts(secondProjectName);
+  initMlmdIntercepts(projectName);
+  initMlmdIntercepts(secondProjectName);
   mockNamespaceData(projectName);
   mockNamespaceData(secondProjectName);
 };
@@ -109,6 +118,7 @@ describe('Pipeline run forms with the unified project selector', () => {
 
     pipelineRunsGlobal.findCreateRunButton().click();
     createRunPage.find();
+    createRunPage.shouldHaveReadOnlyProject('Test project');
     createRunPage.fillName('cancel-run');
 
     pipelineRunsGlobal.selectWorkingProject(secondProjectName);
@@ -148,6 +158,7 @@ describe('Pipeline run forms with the unified project selector', () => {
 
     pipelineRunsGlobal.findScheduleRunButton().click();
     createSchedulePage.find();
+    createSchedulePage.shouldHaveReadOnlyProject('Test project');
     createSchedulePage.fillName('cancel-schedule');
 
     pipelineRunsGlobal.selectWorkingProject(secondProjectName);
@@ -179,5 +190,124 @@ describe('Pipeline run forms with the unified project selector', () => {
     verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}`);
     pipelineRunsGlobal.findSwitchProjectModal().should('not.exist');
     createRunPage.find().should('not.exist');
+  });
+
+  it('discards duplicate prefills after confirmation and opens a fresh form', () => {
+    const run = buildMockRunKF({
+      display_name: 'Source run',
+      experiment_id: 'default',
+      pipeline_version_reference: {
+        pipeline_id: mockPipeline.pipeline_id,
+        pipeline_version_id: mockPipelineVersion.pipeline_version_id,
+      },
+    });
+    duplicateRunPage.mockGetRun(projectName, run);
+    duplicateRunPage.mockGetPipeline(projectName, mockPipeline);
+    duplicateRunPage.mockGetPipelineVersion(projectName, mockPipelineVersion);
+    duplicateRunPage.mockGetExperiment(projectName, mockExperiments[0]);
+    cy.visitWithLogin(`/develop-train/pipelines/runs/${projectName}/runs/duplicate/${run.run_id}`);
+    duplicateRunPage.findNameInput().should('have.value', 'Duplicate of Source run');
+    duplicateRunPage.shouldHaveReadOnlyProject('Test project');
+    duplicateRunPage.fillName('Edited duplicate');
+    cy.testA11y();
+    pipelineRunsGlobal.selectWorkingProject(secondProjectName);
+    pipelineRunsGlobal.confirmProjectSwitch();
+    verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}`);
+    pipelineRunsGlobal.findCreateRunButton().click();
+    createRunPage.shouldHaveReadOnlyProject('Second project');
+    createRunPage.findNameInput().should('have.value', '');
+    createRunPage.pipelineSelect
+      .findToggleButton()
+      .should('not.contain.text', mockPipeline.display_name);
+    createRunPage.findSubmitButton().should('be.disabled');
+  });
+
+  it('switches a clean form without prompting and submits only in the new namespace', () => {
+    pipelineRunsGlobal.visit(projectName, 'active');
+    pipelineRunsGlobal.findCreateRunButton().click();
+    createRunPage.shouldHaveReadOnlyProject('Test project');
+    pipelineRunsGlobal.selectWorkingProject(secondProjectName);
+    pipelineRunsGlobal.findSwitchProjectModal().should('not.exist');
+    verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}`);
+    pipelineRunsGlobal.findCreateRunButton().click();
+    createRunPage.shouldHaveReadOnlyProject('Second project');
+    createRunPage.fillName('Run in second project');
+    createRunPage.pipelineSelect.findToggleButton().click();
+    createRunPage.selectPipelineByName(mockPipeline.display_name);
+    const parameters = createRunPage.getParamsSection();
+    parameters.findParamById('radio-min_max_scaler-false').click();
+    parameters.fillParamInputById('neighbors', '2');
+    parameters.fillParamInputById('standard_scaler', 'yes');
+    cy.interceptOdh(
+      'POST /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/runs',
+      { path: { namespace: secondProjectName, serviceName: 'dspa' } },
+      (req) => req.reply({ statusCode: 400, body: { error: 'Submission captured' } }),
+    ).as('submitSecondProject');
+    createRunPage.submit();
+    cy.wait('@submitSecondProject').then(({ request }) => {
+      expect(request.url).to.contain(`/${secondProjectName}/dspa/`);
+      expect(request.body).to.containSubset({
+        pipeline_version_reference: {
+          pipeline_id: mockPipeline.pipeline_id,
+          pipeline_version_id: mockPipelineVersion.pipeline_version_id,
+        },
+      });
+    });
+  });
+
+  it('ignores a duplicate-run response that arrives after switching projects', () => {
+    let releaseSource: (() => void) | undefined;
+    const run = buildMockRunKF({ display_name: 'Stale source run' });
+    cy.interceptOdh(
+      'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/runs/:runId',
+      { path: { namespace: projectName, serviceName: 'dspa', runId: run.run_id } },
+      (req) =>
+        new Promise<void>((resolve) => {
+          releaseSource = () => {
+            req.reply(run);
+            resolve();
+          };
+        }),
+    ).as('delayedSource');
+    cy.visitWithLogin(`/develop-train/pipelines/runs/${projectName}/runs/duplicate/${run.run_id}`);
+    cy.wrap(null).should(() => expect(releaseSource).to.be.a('function'));
+    pipelineRunsGlobal.selectWorkingProject(secondProjectName);
+    verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}`);
+    pipelineRunsGlobal.findCreateRunButton().click();
+    createRunPage.shouldHaveReadOnlyProject('Second project');
+    cy.then(() => releaseSource?.());
+    cy.wait('@delayedSource');
+    createRunPage.findNameInput().should('have.value', '');
+    pipelineRunsGlobal.findContent().should('not.contain.text', 'Stale source run');
+    verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}/runs/create`);
+  });
+
+  it('retains same-project run/schedule prefills but discards them when switching projects', () => {
+    interceptMlflowStatus();
+    createRunPage.mockGetMlflowExperiments(projectName, []);
+    createRunPage.mockGetMlflowExperiments(secondProjectName, []);
+    pipelineRunsGlobal.visit(projectName, 'active');
+    pipelineRunsGlobal.findCreateRunButton().click();
+    createRunPage.fillName('Carried name');
+    createRunPage.findMlflowNewRadio().click();
+    createRunPage.findMlflowNewExperimentNameInput().fill('Previous project tracking');
+    createRunPage.findRunTypeSwitchLink().click();
+    createSchedulePage.shouldHaveReadOnlyProject('Test project');
+    createSchedulePage.findNameInput().should('have.value', 'Carried name');
+    createSchedulePage
+      .findMlflowNewExperimentNameInput()
+      .should('have.value', 'Previous project tracking');
+    pipelineRunsGlobal.selectWorkingProject(secondProjectName);
+    pipelineRunsGlobal.confirmProjectSwitch();
+    verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}`);
+    pipelineRunsGlobal.findSwitchProjectModal().should('not.exist');
+    createSchedulePage.find().should('not.exist');
+    pipelineRunsGlobal.findSchedulesTab().click();
+    pipelineRunsGlobal.findScheduleRunButton().click();
+    createSchedulePage.shouldHaveReadOnlyProject('Second project');
+    createSchedulePage.findNameInput().should('have.value', '');
+    createSchedulePage.findMlflowNewRadio().click();
+    createSchedulePage.findMlflowNewExperimentNameInput().should('have.value', '');
+    createSchedulePage.findSubmitButton().should('be.disabled');
   });
 });

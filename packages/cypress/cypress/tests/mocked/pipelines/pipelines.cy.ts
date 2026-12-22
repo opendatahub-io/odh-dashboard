@@ -25,6 +25,7 @@ import { deleteModal } from '../../../pages/components/DeleteModal';
 import { tablePagination } from '../../../pages/components/Pagination';
 import { verifyRelativeURL } from '../../../utils/url';
 import { pipelineRunsGlobal } from '../../../pages/pipelines/pipelineRunsGlobal';
+import { dspaIntercepts } from './intercepts';
 
 describe('Pipelines', () => {
   it('renders the page with pipelines table data', () => {
@@ -137,13 +138,28 @@ describe('Pipelines', () => {
     });
   });
 
-  it('selects a different project', () => {
-    initIntercepts({});
+  it('selects a different project from the masthead and clears selected pipelines', () => {
+    const secondProject = `${projectName}-2`;
+    const secondPipeline = buildMockPipeline({
+      pipeline_id: 'second-project-pipeline',
+      display_name: 'Second project pipeline',
+    });
+    initIntercepts({ hasNoPipelineVersions: true });
+    dspaIntercepts(secondProject);
+    pipelinesTable.mockGetPipelines([secondPipeline], secondProject);
+    pipelinesTable.mockGetPipelineVersions([], secondPipeline.pipeline_id, secondProject);
     pipelinesGlobal.visit(projectName);
-    verifyRelativeURL('/develop-train/pipelines/definitions/test-project-name');
+    pipelineRunsGlobal.findProjectSelect().should('not.exist');
+    pipelinesTable.getRowById(initialMockPipeline.pipeline_id).findRowCheckbox().check();
+    pipelinesGlobal.findDeleteButton().should('be.enabled');
 
-    pipelineRunsGlobal.selectProjectByName('Test Project 2');
-    verifyRelativeURL('/develop-train/pipelines/definitions/test-project-name-2');
+    pipelineRunsGlobal.selectWorkingProject(secondProject);
+    verifyRelativeURL(`/develop-train/pipelines/definitions/${secondProject}`);
+    pipelineRunsGlobal.findWorkingProjectSelector().should('contain.text', 'Test Project 2');
+    pipelinesTable.getRowById(secondPipeline.pipeline_id).find().should('be.visible');
+    pipelinesTable.shouldRowNotBeVisible(initialMockPipeline.display_name);
+    pipelinesTable.getRowById(secondPipeline.pipeline_id).findRowCheckbox().should('not.be.checked');
+    pipelinesGlobal.findDeleteButton().should('be.disabled');
   });
 
   it('delete a single pipeline', () => {
