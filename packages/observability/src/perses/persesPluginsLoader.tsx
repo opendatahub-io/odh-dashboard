@@ -2,6 +2,7 @@ import type { PluginLoader, PluginModuleResource } from '@perses-dev/plugin-syst
 import { getPluginModuleCompoundKey, remotePluginLoader } from '@perses-dev/plugin-system';
 
 import { PERSES_PROXY_BASE_PATH } from './perses-client';
+import { REST_STAT_PLUGIN_MODULE_NAME } from './rest-stat/constants';
 
 declare global {
   interface Window {
@@ -43,7 +44,11 @@ const createDefaultBundledOverrideLoaders = (): Map<string, () => Promise<Bundle
     ['Loki', () => import('@perses-dev/loki-plugin')],
     ['Table', () => import('@perses-dev/table-plugin')],
     ['StatChart', () => import('@perses-dev/stat-chart-plugin')],
+    [REST_STAT_PLUGIN_MODULE_NAME, () => import('./rest-stat')],
   ]);
+
+// Bundled plugin modules that the Perses server does not report as installed.
+const additionalBundledPluginModules = [REST_STAT_PLUGIN_MODULE_NAME];
 
 /**
  * Locally bundled plugins that replace the matching remote module.
@@ -114,18 +119,31 @@ export const createPluginLoader = (basePath: string = PERSES_PROXY_BASE_PATH): P
 
   return {
     getInstalledPlugins: async () => {
-      const remotePlugins = await remoteLoader.getInstalledPlugins();
-      return Promise.all(
+      const [remotePlugins, additionalModules] = await Promise.all([
+        remoteLoader.getInstalledPlugins(),
+        Promise.all(additionalBundledPluginModules.map((name) => loadBundledOverride(name))),
+      ]);
+      const installedPlugins = await Promise.all(
         remotePlugins.map(async (resource) => {
           const override = await loadBundledOverride(resource.metadata.name);
           return override ? override.getPluginModule() : resource;
         }),
       );
+      const installedNames = new Set(installedPlugins.map((resource) => resource.metadata.name));
+      const localPlugins = additionalModules
+        .filter((module): module is BundledPluginModule => module !== undefined)
+        .map((module) => module.getPluginModule())
+        .filter((resource) => !installedNames.has(resource.metadata.name));
+
+      return [...installedPlugins, ...localPlugins];
     },
 
     importPluginModule: async (resource: PluginModuleResource) => {
       const override = await loadBundledOverride(resource.metadata.name);
       if (override) {
+        if (additionalBundledPluginModules.includes(resource.metadata.name)) {
+          configurePluginAssetPath(basePath);
+        }
         const {
           metadata: { version, registry },
           spec: { plugins },
