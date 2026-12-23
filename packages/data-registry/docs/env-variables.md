@@ -31,7 +31,7 @@ tokens in `.env.local`.
 | `MOCK_HTTP_CLIENT` | Accepted by the BFF CLI and Makefile, but it does not mock Data Registry API requests; those still require `DATA_REGISTRY_API_URL`. |
 | `DATA_REGISTRY_API_URL` | Explicit upstream Data Registry API URL; takes precedence over ConfigMap discovery. Use HTTPS for remote upstreams; HTTP is accepted only for loopback IP literals in development and tests. |
 | `DATA_REGISTRY_CONFIGMAP_NAME`, `DATA_REGISTRY_CONFIGMAP_KEY` | ConfigMap discovery settings; defaults are `data-registry-config` and `apiURL`. |
-| `DATA_REGISTRY_NAMESPACE` | Namespace containing the FeatureStore and global-project selection ConfigMap. The module deployment sets it explicitly to `rhoai-data-registry`, which can differ from the Dashboard pod namespace. |
+| `DATA_REGISTRY_NAMESPACE` | Namespace containing the FeatureStore and global-project selection ConfigMap. The module deployment reads it from the `selectionNamespace` key in `data-registry-config`. |
 | `STATIC_ASSETS_DIR` | Directory served by the BFF in standalone mode. |
 | `INSECURE_SKIP_VERIFY` | Disable upstream TLS verification for local development only. |
 

@@ -169,7 +169,10 @@ spec:
                 fieldRef:
                   fieldPath: metadata.namespace
             - name: DATA_REGISTRY_NAMESPACE
-              value: rhoai-data-registry
+              valueFrom:
+                configMapKeyRef:
+                  name: data-registry-config
+                  key: selectionNamespace
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true

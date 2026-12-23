@@ -55,8 +55,10 @@ and configured service CA with certificate verification enabled.
 Global-project discovery and Settings use the existing selection ConfigMap in the
 Data Registry namespace, `rhoai-data-registry`, alongside the FeatureStore. This
 matches the namespace where Feast manages the narrow admin Role and RoleBinding
-for `rhods-admins`. The module deployment sets `DATA_REGISTRY_NAMESPACE` to this
-namespace explicitly because it can differ from the Dashboard pod namespace.
+for `rhods-admins`. The module deployment reads `DATA_REGISTRY_NAMESPACE` from
+the `selectionNamespace` key in its `data-registry-config` ConfigMap. Kubernetes
+sets the environment variable when the BFF container starts, so changing the key
+requires a pod rollout to take effect.
 When running the BFF locally, set the flag to the namespace containing the
 FeatureStore and selection ConfigMap.
 
