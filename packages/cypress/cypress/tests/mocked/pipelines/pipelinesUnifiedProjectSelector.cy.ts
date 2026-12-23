@@ -22,6 +22,7 @@ import { ProjectModel } from '../../../utils/models';
 import { appChrome } from '../../../pages/appChrome';
 import { activeRunsTable, createRunPage, pipelineRunsGlobal } from '../../../pages/pipelines';
 import { artifactsTable } from '../../../pages/pipelines/artifacts';
+import { executionPage } from '../../../pages/pipelines/executions';
 import { verifyRelativeURL } from '../../../utils/url';
 
 const projectA = 'test-project-name';
@@ -173,7 +174,7 @@ describe('Pipelines unified project selection', () => {
   it('drops an execution detail id when the masthead project changes', () => {
     cy.visitWithLogin(route('executions', projectA));
     expectScope('executions', projectA);
-    pipelineRunsGlobal.findResourceLink(`${projectA} executions`).click();
+    executionPage.findEntryByLink(`${projectA} executions`).click();
     verifyRelativeURL(`${route('executions', projectA)}/288`);
     cy.wait(`@${projectA}-execution-detail`).then(({ request }) => {
       expect(request.url).to.contain(`/${projectA}/dspa/`);
@@ -186,7 +187,7 @@ describe('Pipelines unified project selection', () => {
     pipelineRunsGlobal.selectWorkingProject(projectB);
     expectScope('executions', projectB);
     pipelineRunsGlobal.findContent().should('not.contain.text', 'Custom properties');
-    pipelineRunsGlobal.findResourceLink(`${projectB} executions`).click();
+    executionPage.findEntryByLink(`${projectB} executions`).click();
     verifyRelativeURL(`${route('executions', projectB)}/388`);
     cy.wait(`@${projectB}-execution-detail`).then(({ request }) => {
       expect(request.url).to.contain(`/${projectB}/dspa/`);
@@ -207,7 +208,10 @@ describe('Pipelines unified project selection', () => {
     expectScope('definitions', projectB);
 
     pipelineRunsGlobal.navigate();
-    pipelineRunsGlobal.findResourceLink(`${projectB} runs`).should('be.visible');
+    activeRunsTable
+      .getRowByName(`${projectB} runs`)
+      .findColumnName(`${projectB} runs`)
+      .should('be.visible');
     pipelineRunsGlobal.findWorkingProjectSelector().should('contain.text', projectB);
     verifyRelativeURL(route('runs', projectB));
 
