@@ -3,6 +3,7 @@ import * as z from 'zod';
 import { useS3ListFilesQuery, useSecretsQuery } from '@odh-dashboard/autox-core/ui/hooks';
 import { getMaaSModels } from '~/app/api/k8s';
 import type { MaaSModelsResponse } from '~/app/types';
+import { useMaaSTenantOptions } from './useMaaSTenantOptions';
 
 export { useManagedPipelinesQuery } from './useManagedPipelinesQuery';
 export { useSecretCredentialsQuery } from './useSecretCredentialsQuery';
@@ -17,11 +18,15 @@ export function useMaaSModelsQuery(
   const sourceKey = normalizedSource.secretName
     ? `secret:${normalizedSource.secretName}`
     : `subscription:${normalizedSource.subscription ?? ''}`;
+  const getTenantOptions = useMaaSTenantOptions();
   return useQuery({
     enabled: !!namespace && (!!normalizedSource.secretName || !!normalizedSource.subscription),
     queryKey: ['autorag', 'maasModels', namespace, sourceKey],
     queryFn: async ({ signal }) => {
-      const response = await getMaaSModels('')(namespace, normalizedSource)({ signal });
+      const response = await getMaaSModels('')(namespace, normalizedSource)({
+        ...(await getTenantOptions()),
+        signal,
+      });
       try {
         return z
           .object({
