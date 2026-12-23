@@ -96,8 +96,6 @@ export const enableExistingStorageClass = (scName: string): void => {
     SC_NAME: scName,
     SC_IS_DEFAULT: 'false',
     SC_IS_ENABLED: 'true',
-    SC_ACCESS_MODE: JSON.stringify({ ReadWriteOnce: true }),
-    SC_PROVISIONER: StorageProvisioner.CINDER_CSI,
   });
 };
 
