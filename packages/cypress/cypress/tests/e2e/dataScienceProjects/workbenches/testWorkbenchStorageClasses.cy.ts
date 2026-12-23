@@ -2,6 +2,7 @@ import { HTPASSWD_CLUSTER_ADMIN_USER } from '../../../../utils/e2eUsers';
 import {
   provisionDualAccessStorageClass,
   provisionMultiAccessStorageClass,
+  enableExistingStorageClass,
   tearDownStorageClassFeature,
   provisionClusterStorageSCFeature,
   tearDownClusterStorageSCFeature,
@@ -97,6 +98,9 @@ describe('Workbench Storage Classes Tests', () => {
           cy.log(
             `s390x: skipping RWO StorageClass provisioning — using pre-existing: ${storageClassRWO}`,
           );
+          // It may have been disabled by other specs, which would leave the dropdown with a
+          // single (auto-selected, disabled) option — make sure it is enabled.
+          enableExistingStorageClass(storageClassRWO);
         } else {
           provisionDualAccessStorageClass(storageClassRWO);
           // Guard against duplicates on retries

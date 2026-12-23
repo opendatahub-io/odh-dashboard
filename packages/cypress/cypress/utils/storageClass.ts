@@ -4,6 +4,7 @@ import {
   createStorageClass,
   deleteStorageClass,
   getStorageClassConfig,
+  updateStorageClass,
 } from './oc_commands/storageClass';
 import { deleteOpenShiftProject, addUserToProject } from './oc_commands/project';
 import { createCleanProject } from './projectChecker';
@@ -81,6 +82,23 @@ export const provisionStorageClass = (
   };
   createStorageClass(SCReplacement);
   return scName;
+};
+
+/**
+ * Ensure a pre-existing storage class is enabled in the dashboard (non-default).
+ * Other specs may have disabled it, which leaves the storage class dropdown with a
+ * single option and therefore disabled.
+ *
+ * @param scName Storage class name to enable
+ */
+export const enableExistingStorageClass = (scName: string): void => {
+  updateStorageClass({
+    SC_NAME: scName,
+    SC_IS_DEFAULT: 'false',
+    SC_IS_ENABLED: 'true',
+    SC_ACCESS_MODE: JSON.stringify({ ReadWriteOnce: true }),
+    SC_PROVISIONER: StorageProvisioner.CINDER_CSI,
+  });
 };
 
 export const tearDownStorageClassFeature = (createdSC: string[]): void => {
