@@ -5,6 +5,7 @@ import { createTrackingWrapper } from '~/__tests__/unit/testUtils/TrackingProvid
 import { ChatbotMain } from '~/app/Chatbot/ChatbotMain';
 import { ChatbotContext } from '~/app/context/ChatbotContext';
 import { GenAiContext } from '~/app/context/GenAiContext';
+import { MaaSTenantContext } from '~/app/context/MaaSTenantContext';
 import { useChatbotConfigStore, DEFAULT_CONFIGURATION } from '~/app/Chatbot/store';
 import { isLlamaModelEnabled } from '~/app/utilities';
 import useFetchBFFConfig from '~/app/hooks/useFetchBFFConfig';
@@ -269,6 +270,53 @@ describe('ChatbotMain - Empty State Logic', () => {
 
     expect(screen.getByTestId('no-models-empty-state')).toBeInTheDocument();
     expect(screen.queryByTestId('header-action')).not.toBeInTheDocument();
+  });
+
+  it('should show configure and deploy only once the MaaS tenant is known', () => {
+    const renderMain = (settled: boolean) => (
+      <MaaSTenantContext.Provider value={{ settled, requestOptions: {} }}>
+        <ChatbotContext.Provider
+          value={{
+            lsdStatus: null,
+            modelsLoaded: false,
+            lsdStatusLoaded: true,
+            lsdStatusError: undefined,
+            refresh: jest.fn(),
+            aiModels: [],
+            aiModelsLoaded: false,
+            aiModelsError: undefined,
+            maasModels: [] as AAModelResponse[],
+            maasModelsLoaded: true,
+            maasModelsError: undefined,
+            models: [
+              {
+                id: 'test-model',
+                modelId: 'test-model',
+                object: 'model',
+                created: 0,
+                // eslint-disable-next-line camelcase
+                owned_by: '',
+              },
+            ],
+            modelsError: undefined,
+            nemoGuardrailsStatus: null,
+            nemoGuardrailsStatusLoaded: true,
+            nemoGuardrailsStatusError: undefined,
+            lastInput: '',
+            setLastInput: jest.fn(),
+          }}
+        >
+          <ChatbotMain />
+        </ChatbotContext.Provider>
+      </MaaSTenantContext.Provider>
+    );
+    const { rerender } = render(renderMain(false), {
+      wrapper: createTrackingWrapper(trackEvent),
+    });
+    expect(screen.queryByTestId('header-action')).not.toBeInTheDocument();
+
+    rerender(renderMain(true));
+    expect(screen.getByTestId('header-action')).toBeInTheDocument();
   });
 
   it('should omit unreachable MCP servers when saving an agent profile', () => {

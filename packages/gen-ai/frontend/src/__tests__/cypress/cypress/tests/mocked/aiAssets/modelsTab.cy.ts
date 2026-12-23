@@ -139,3 +139,57 @@ describe('AI Assets - Models Tab (MaaS disabled)', () => {
     },
   );
 });
+
+describe('AI Assets - Models Tab (MaaS tenant)', () => {
+  const TENANTS_PATH = '/maas/api/v1/tenants';
+
+  beforeEach(() => {
+    setupModelsTabIntercepts({
+      namespace: TEST_NAMESPACE,
+      aiModels: AI_MODELS,
+      maasModels: MAAS_MODELS,
+    });
+  });
+
+  it(
+    'should request the models with the default tenant',
+    { tags: ['@GenAI', '@ModelsTab', '@AIAssets'] },
+    () => {
+      cy.intercept('GET', TENANTS_PATH, {
+        data: { tenants: [{ name: 'T1' }, { name: 'T2', default: true }] },
+      });
+      aiAssetsPage.visit(TEST_NAMESPACE);
+
+      modelsTabPage.findTableRows().should('have.length', 4);
+      cy.get('@aaModels.all').each((call) =>
+        cy.wrap(call).its('request.headers').should('have.property', 'x-maas-tenant', 'T2'),
+      );
+    },
+  );
+
+  it(
+    'should request the models without a tenant header when tenant discovery fails',
+    { tags: ['@GenAI', '@ModelsTab', '@AIAssets'] },
+    () => {
+      cy.intercept('GET', TENANTS_PATH, { statusCode: 500, body: {} }).as('tenants');
+      aiAssetsPage.visit(TEST_NAMESPACE);
+
+      modelsTabPage.findTableRows().should('have.length', 4);
+      cy.get('@tenants.all').should('not.be.empty');
+      cy.get('@aaModels').its('request.headers').should('not.have.property', 'x-maas-tenant');
+    },
+  );
+
+  it(
+    'should not look up tenants when modelAsService flag is disabled',
+    { tags: ['@GenAI', '@ModelsTab', '@AIAssets', '@FeatureFlag'] },
+    () => {
+      cy.intercept('GET', TENANTS_PATH, { data: { tenants: [{ name: 'T2' }] } }).as('tenants');
+      aiAssetsPage.visit(TEST_NAMESPACE, { modelAsService: 'false' });
+
+      modelsTabPage.findTableRows().should('have.length', 3);
+      cy.get('@tenants.all').should('have.length', 0);
+      cy.get('@aaModels').its('request.headers').should('not.have.property', 'x-maas-tenant');
+    },
+  );
+});

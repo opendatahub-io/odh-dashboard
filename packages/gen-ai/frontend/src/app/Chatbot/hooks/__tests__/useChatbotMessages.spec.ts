@@ -1,6 +1,7 @@
 /* eslint-disable camelcase, @typescript-eslint/no-require-imports */
 import * as React from 'react';
 import { renderHook, render, screen, within, act } from '@testing-library/react';
+import { T2_TENANT_OPTIONS, T2TenantProvider } from '~/__tests__/unit/testUtils/T2TenantProvider';
 import { createTrackingWrapper } from '~/__tests__/unit/testUtils/TrackingProvider';
 import useChatbotMessages from '~/app/Chatbot/hooks/useChatbotMessages';
 import AudioAttachmentTile from '~/app/Chatbot/components/AudioAttachmentTile';
@@ -1750,6 +1751,31 @@ describe('useChatbotMessages', () => {
         }),
       );
     });
+
+    it.each([true, false])(
+      'sends the MaaS tenant header next to X-Session-ID (streaming: %s)',
+      async (isStreamingEnabled) => {
+        mockCreateResponse.mockResolvedValueOnce(mockSuccessResponse);
+
+        const { result } = renderHook(
+          () =>
+            useChatbotMessages(
+              createDefaultHookProps({ isTracingEnabled: true, isStreamingEnabled }),
+            ),
+          { wrapper: createTrackingWrapper(trackEvent, T2TenantProvider) },
+        );
+
+        await act(async () => {
+          await result.current.handleMessageSend('hello');
+        });
+
+        expect(mockCreateResponse).toHaveBeenCalledTimes(1);
+        expect(mockCreateResponse.mock.calls[0][1]?.headers).toEqual({
+          ...T2_TENANT_OPTIONS.headers,
+          'X-Session-ID': expect.any(String),
+        });
+      },
+    );
 
     it('does not send X-Session-ID header when isTracingEnabled is false', async () => {
       mockCreateResponse.mockResolvedValueOnce(mockSuccessResponse);

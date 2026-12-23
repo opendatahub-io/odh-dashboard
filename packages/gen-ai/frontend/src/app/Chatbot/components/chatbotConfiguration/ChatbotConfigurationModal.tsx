@@ -21,6 +21,7 @@ import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTrackin
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { PLAYGROUND_TRACING_EVENTS } from '~/app/tracking/playgroundTracingTrackingConstants';
 import { GenAiContext } from '~/app/context/GenAiContext';
+import { useMaaSTenant } from '~/app/context/MaaSTenantContext';
 import {
   AIModel,
   ExternalVectorStoreSummary,
@@ -99,6 +100,7 @@ const ChatbotConfigurationModal: React.FC<ChatbotConfigurationModalProps> = ({
   const trackEvent = useTrackEvent();
   const { namespace } = React.useContext(GenAiContext);
   const { api, apiAvailable } = useGenAiAPI();
+  const { requestOptions: tenantOptions } = useMaaSTenant();
   const guardrailsEnabled = useGuardrailsEnabled();
   const tracingEnabled = useTracingEnabled();
   const vectorStoresEnabled = useAiAssetVectorStoresEnabled();
@@ -429,37 +431,40 @@ const ChatbotConfigurationModal: React.FC<ChatbotConfigurationModalProps> = ({
 
     const install = () => {
       setConfiguringPlayground(true);
-      const installLSDPromise = api.installLSD({
-        models: selectedModels.map((model) => {
-          const isMaaS = model.model_source_type === 'maas';
-          const resolvedType =
-            modelTypeMap.get(model.model_name) ??
-            (model.model_type === 'embedding'
-              ? 'Embedding'
-              : model.model_type === 'transcription'
-                ? 'Transcription'
-                : 'Inference');
-          const apiModelType =
-            resolvedType === 'Embedding'
-              ? 'embedding'
-              : resolvedType === 'Transcription'
-                ? 'transcription'
-                : 'llm';
-          const embeddingDimension = embeddingDimensionMap.get(model.model_name);
-          return {
-            model_name: isMaaS ? model.model_id : model.model_name,
-            model_source_type: model.model_source_type,
-            model_type: apiModelType,
-            ...(apiModelType === 'embedding' &&
-              embeddingDimension !== undefined && { embedding_dimension: embeddingDimension }),
-          };
-        }),
-        enable_guardrails: guardrailsEnabled,
-        ...(tracingEnabled && { enable_tracing: enableTracing }),
-        ...(selectedCollections.length > 0 && {
-          vector_stores: selectedCollections.map((c) => ({ vector_store_id: c.vector_store_id })),
-        }),
-      });
+      const installLSDPromise = api.installLSD(
+        {
+          models: selectedModels.map((model) => {
+            const isMaaS = model.model_source_type === 'maas';
+            const resolvedType =
+              modelTypeMap.get(model.model_name) ??
+              (model.model_type === 'embedding'
+                ? 'Embedding'
+                : model.model_type === 'transcription'
+                  ? 'Transcription'
+                  : 'Inference');
+            const apiModelType =
+              resolvedType === 'Embedding'
+                ? 'embedding'
+                : resolvedType === 'Transcription'
+                  ? 'transcription'
+                  : 'llm';
+            const embeddingDimension = embeddingDimensionMap.get(model.model_name);
+            return {
+              model_name: isMaaS ? model.model_id : model.model_name,
+              model_source_type: model.model_source_type,
+              model_type: apiModelType,
+              ...(apiModelType === 'embedding' &&
+                embeddingDimension !== undefined && { embedding_dimension: embeddingDimension }),
+            };
+          }),
+          enable_guardrails: guardrailsEnabled,
+          ...(tracingEnabled && { enable_tracing: enableTracing }),
+          ...(selectedCollections.length > 0 && {
+            vector_stores: selectedCollections.map((c) => ({ vector_store_id: c.vector_store_id })),
+          }),
+        },
+        tenantOptions,
+      );
 
       // If guardrails are enabled, init NemoGuardrails. A conflict (already initialised) is swallowed —
       // the status poller in ChatbotConfigurationState handles waiting for ready.

@@ -1216,6 +1216,7 @@ export const transcribeAudio = async (
   asrModelId: string,
   signal?: AbortSignal,
   subscription?: string,
+  headers?: Record<string, string>,
 ): Promise<{ text: string }> => {
   const body: Record<string, string> = { file_id: fileId, asr_model_id: asrModelId };
   if (subscription) {
@@ -1223,7 +1224,7 @@ export const transcribeAudio = async (
   }
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     signal,
   });

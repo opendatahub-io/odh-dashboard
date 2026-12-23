@@ -3,7 +3,13 @@ import { mockAAModel } from '@odh-dashboard/gen-ai/__mocks__/genAiFixtures';
 import { endpointModalPage, maasModelsPage } from '@odh-dashboard/gen-ai/testing/pages';
 import { mockSubscriptionListItems } from '@odh-dashboard/cypress/cypress/__mocks__/maasFixtures';
 import { portal } from '../../pages/portal';
-import { maasApi, portalPath, setupPortalMocks } from '../../support/portal';
+import {
+  checkNoTenantFromBrowser,
+  maasApi,
+  portalPath,
+  recordApiRequests,
+  setupPortalMocks,
+} from '../../support/portal';
 
 const modelsPath = portalPath('/gen-ai/api/v1/aaa/models*');
 const model = (overrides: Parameters<typeof mockAAModel>[0] = {}) =>
@@ -17,6 +23,16 @@ const model = (overrides: Parameters<typeof mockAAModel>[0] = {}) =>
 
 describe('Grid Model endpoints', () => {
   beforeEach(() => setupPortalMocks());
+
+  it('leaves the tenant to the portal route', () => {
+    cy.intercept('GET', modelsPath, { data: [model()] }).as('models');
+    const requests = recordApiRequests();
+    portal.visit('/maas/models');
+    maasModelsPage.findTable().should('contain.text', 'Llama 3');
+    cy.wait('@models').then(() =>
+      checkNoTenantFromBrowser(requests, portalPath('/gen-ai/api/v1/aaa/models')),
+    );
+  });
 
   it('loads MaaS models from the portal root and retains its route on reload', () => {
     cy.intercept('GET', modelsPath, (request) => {

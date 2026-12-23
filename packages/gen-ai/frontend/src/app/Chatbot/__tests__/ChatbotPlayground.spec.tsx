@@ -1418,6 +1418,7 @@ describe('ChatbotPlayground — audio transcription', () => {
         'whisper-model',
         expect.any(AbortSignal),
         undefined,
+        undefined,
       );
     });
   });

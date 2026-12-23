@@ -3,6 +3,7 @@ import * as React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { T2_TENANT_OPTIONS, T2TenantProvider } from '~/__tests__/unit/testUtils/T2TenantProvider';
 import { createTrackingWrapper } from '~/__tests__/unit/testUtils/TrackingProvider';
 import {
   AIModel,
@@ -177,7 +178,7 @@ const renderModal = (props: RenderModalProps) =>
     { wrapper: createTrackingWrapper(trackEvent) },
   );
 
-const renderModalWithContext = (props: RenderModalProps) =>
+const renderModalWithContext = (props: RenderModalProps, Wrapper?: typeof T2TenantProvider) =>
   render(
     <GenAiContext.Provider value={mockGenAiContextValue}>
       <MemoryRouter>
@@ -195,7 +196,7 @@ const renderModalWithContext = (props: RenderModalProps) =>
         />
       </MemoryRouter>
     </GenAiContext.Provider>,
-    { wrapper: createTrackingWrapper(trackEvent) },
+    { wrapper: createTrackingWrapper(trackEvent, Wrapper) },
   );
 
 const getSelectedModelNames = (): string[] => {
@@ -409,7 +410,19 @@ describe('ChatbotConfigurationModal guardrails configuration', () => {
           ],
           enable_guardrails: false,
         }),
+        {},
       );
+    });
+  });
+
+  it('sends the MaaS tenant header with the install request', async () => {
+    const user = userEvent.setup();
+    renderModalWithContext({ allModels }, T2TenantProvider);
+
+    await user.click(screen.getByRole('button', { name: /create/i }));
+
+    await waitFor(() => {
+      expect(mockInstallLSD).toHaveBeenCalledWith(expect.anything(), T2_TENANT_OPTIONS);
     });
   });
 
@@ -435,6 +448,7 @@ describe('ChatbotConfigurationModal guardrails configuration', () => {
     await waitFor(() => {
       expect(mockInstallLSD).toHaveBeenCalledWith(
         expect.objectContaining({ enable_guardrails: true }),
+        {},
       );
     });
   });
@@ -1017,6 +1031,7 @@ describe('ChatbotConfigurationModal tracing configuration', () => {
     await waitFor(() => {
       expect(mockInstallLSD).toHaveBeenCalledWith(
         expect.not.objectContaining({ enable_tracing: expect.anything() }),
+        {},
       );
     });
   });
@@ -1032,6 +1047,7 @@ describe('ChatbotConfigurationModal tracing configuration', () => {
     await waitFor(() => {
       expect(mockInstallLSD).toHaveBeenCalledWith(
         expect.objectContaining({ enable_tracing: true }),
+        {},
       );
     });
   });
@@ -1046,6 +1062,7 @@ describe('ChatbotConfigurationModal tracing configuration', () => {
     await waitFor(() => {
       expect(mockInstallLSD).toHaveBeenCalledWith(
         expect.not.objectContaining({ enable_tracing: true }),
+        {},
       );
     });
   });

@@ -14,6 +14,7 @@ import {
   convertMaaSModelToAIModel,
 } from '~/app/utilities/utils';
 import { GenAiContext } from '~/app/context/GenAiContext';
+import { useMaaSTenant } from '~/app/context/MaaSTenantContext';
 import { useGenAiAPI } from './useGenAiAPI';
 import useGenAiDashboardConfig from './useGenAiDashboardConfig';
 import useAiAssetModelAsServiceEnabled from './useAiAssetModelAsServiceEnabled';
@@ -54,6 +55,7 @@ export const isValidAAModel = (item: unknown): item is AAModelResponse =>
 const useFetchAIModels = (): FetchStateObject<AIModel[]> => {
   const { api, apiAvailable } = useGenAiAPI();
   const { namespace } = React.useContext(GenAiContext);
+  const { settled: tenantSettled, requestOptions: tenantOptions } = useMaaSTenant();
   const maaSEnabled = !!useAiAssetModelAsServiceEnabled();
   const genAiConfig = useGenAiDashboardConfig();
   // Config polling can replace an unchanged array. Keep the fetch callback stable
@@ -69,13 +71,17 @@ const useFetchAIModels = (): FetchStateObject<AIModel[]> => {
       if (!apiAvailable) {
         return Promise.reject(new NotReadyError('API not yet available'));
       }
+      if (!tenantSettled) {
+        return Promise.reject(new NotReadyError('MaaS tenant not yet known'));
+      }
+      const requestOptions = { ...opts, ...tenantOptions };
 
       if (!namespace) {
         if (!maaSEnabled) {
           return [];
         }
 
-        const rawData = await api.getAAModels({ sources: 'maas' }, opts);
+        const rawData = await api.getAAModels({ sources: 'maas' }, requestOptions);
         if (!Array.isArray(rawData)) {
           throw new Error('Invalid response from getAAModels: expected an array');
         }
@@ -83,7 +89,7 @@ const useFetchAIModels = (): FetchStateObject<AIModel[]> => {
         return rawData.filter(isValidAAModel).map(convertMaaSModelToAIModel);
       }
 
-      const rawData = await api.getAAModels(queryParams, opts);
+      const rawData = await api.getAAModels(queryParams, requestOptions);
       if (!Array.isArray(rawData)) {
         throw new Error('Invalid response from getAAModels: expected an array');
       }
@@ -113,7 +119,16 @@ const useFetchAIModels = (): FetchStateObject<AIModel[]> => {
         };
       });
     },
-    [api, apiAvailable, clusterDomains, maaSEnabled, namespace, queryParams],
+    [
+      api,
+      apiAvailable,
+      clusterDomains,
+      maaSEnabled,
+      namespace,
+      queryParams,
+      tenantOptions,
+      tenantSettled,
+    ],
   );
 
   const [data, loaded, error, refresh] = useFetchState(fetchAIModels, [], {

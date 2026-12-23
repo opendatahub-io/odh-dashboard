@@ -590,6 +590,33 @@ describe('llamaStackService', () => {
         );
       });
 
+      it('should keep Content-Type and Accept next to the caller headers', async () => {
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          body: {
+            getReader: () => ({
+              read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
+              releaseLock: jest.fn(),
+            }),
+          },
+        });
+
+        await createResponse(trackEvent, URL_PREFIX, { namespace: TEST_NAMESPACE })(
+          mockStreamingRequest,
+          {
+            onStreamData: jest.fn(),
+            headers: { 'x-maas-tenant': 'T2', 'X-Session-ID': 'session-1' },
+          },
+        ).catch(() => undefined);
+
+        expect(mockFetch.mock.calls[0][1].headers).toEqual({
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          'x-maas-tenant': 'T2',
+          'X-Session-ID': 'session-1',
+        });
+      });
+
       it('should handle streaming response with malformed JSON chunks', async () => {
         const mockStreamData = jest.fn();
 
@@ -2390,6 +2417,24 @@ describe('llamaStackService', () => {
         signal: undefined,
       });
       expect(result).toEqual({ text: 'Hello world' });
+    });
+
+    it('sends the given headers and keeps the content type', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ text: 'result' }),
+      });
+
+      await transcribeAudio('/api/transcriptions', 'file-123', 'model', undefined, undefined, {
+        'x-maas-tenant': 'T2',
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        '/api/transcriptions',
+        expect.objectContaining({
+          headers: { 'Content-Type': 'application/json', 'x-maas-tenant': 'T2' },
+        }),
+      );
     });
 
     it('passes AbortSignal when provided', async () => {

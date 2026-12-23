@@ -32,6 +32,7 @@ import {
 import { getSelectedServersForAPI } from '~/app/utilities/mcp';
 import { ServerStatusInfo } from '~/app/hooks/useMCPServerStatuses';
 import { classifyError } from '~/app/utilities/errorClassifier';
+import { useMaaSTenant } from '~/app/context/MaaSTenantContext';
 import { useGenAiAPI } from '~/app/hooks/useGenAiAPI';
 import { ChatbotContext } from '~/app/context/ChatbotContext';
 import { useChatbotConfigStore } from '~/app/Chatbot/store';
@@ -205,6 +206,7 @@ const useChatbotMessages = ({
   const audioFileUrlRef = React.useRef<Map<File, string>>(new Map());
   const sessionIdRef = React.useRef<string>(getId());
   const { api, apiAvailable } = useGenAiAPI();
+  const { requestOptions: tenantOptions } = useMaaSTenant();
   const { aiModels } = React.useContext(ChatbotContext);
 
   const modelDisplayName = React.useMemo(
@@ -673,9 +675,10 @@ const useChatbotMessages = ({
       // Create abort controller for this request (works for both streaming and non-streaming)
       abortControllerRef.current = new AbortController();
 
-      const tracingHeaders: Record<string, string> = isTracingEnabled
-        ? { 'X-Session-ID': sessionIdRef.current }
-        : {};
+      const requestHeaders: Record<string, string> = {
+        ...tenantOptions.headers,
+        ...(isTracingEnabled && { 'X-Session-ID': sessionIdRef.current }),
+      };
 
       if (isStreamingEnabled) {
         // Handle streaming response with line-by-line display like ChatGPT
@@ -764,7 +767,7 @@ const useChatbotMessages = ({
 
         const streamingResponse = await api.createResponse(responsesPayload, {
           abortSignal: abortControllerRef.current.signal,
-          headers: tracingHeaders,
+          headers: requestHeaders,
           onStreamData: (chunk: string, clearPrevious?: boolean, isReasoning?: boolean) => {
             if (clearPrevious) {
               completeLines.length = 0;
@@ -907,7 +910,7 @@ const useChatbotMessages = ({
         // Handle non-streaming response
         const response = await api.createResponse(responsesPayload, {
           abortSignal: abortControllerRef.current.signal,
-          headers: tracingHeaders,
+          headers: requestHeaders,
         });
 
         const thinkingCollapsible =

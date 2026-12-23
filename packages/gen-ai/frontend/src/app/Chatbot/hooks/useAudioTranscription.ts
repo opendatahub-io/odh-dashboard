@@ -4,6 +4,7 @@ import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTrackin
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { uploadMediaFile, transcribeAudio } from '~/app/services/llamaStackService';
 import { AUDIO_TRANSCRIPTION_TIMEOUT_MS } from '~/app/Chatbot/const';
+import { useMaaSTenant } from '~/app/context/MaaSTenantContext';
 import { API_URL_PREFIX } from '~/app/utilities';
 import { classifyError } from '~/app/utilities/errorClassifier';
 import { ClassifiedError, isApiError } from '~/app/types';
@@ -60,6 +61,7 @@ interface UseAudioTranscriptionReturn {
 
 export const useAudioTranscription = (): UseAudioTranscriptionReturn => {
   const trackEvent = useTrackEvent();
+  const { requestOptions: tenantOptions } = useMaaSTenant();
   const [state, setState] = React.useState<AudioTranscriptionState>(INITIAL_STATE);
 
   const abortControllerRef = React.useRef<AbortController | null>(null);
@@ -204,6 +206,7 @@ export const useAudioTranscription = (): UseAudioTranscriptionReturn => {
             asrModelId,
             controller.signal,
             subscription,
+            tenantOptions.headers,
           );
         })
         .then((result) => {
@@ -316,7 +319,7 @@ export const useAudioTranscription = (): UseAudioTranscriptionReturn => {
           }));
         });
     },
-    [cleanup, trackEvent],
+    [cleanup, tenantOptions, trackEvent],
   );
 
   const resumeUpload = React.useCallback(

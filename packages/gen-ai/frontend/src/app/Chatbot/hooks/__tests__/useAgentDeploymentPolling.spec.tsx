@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { act, renderHook } from '@testing-library/react';
+import { T2_TENANT_OPTIONS, T2TenantProvider } from '~/__tests__/unit/testUtils/T2TenantProvider';
 import useAgentDeploymentPolling from '~/app/Chatbot/hooks/useAgentDeploymentPolling';
 import type { AgentDeploymentSummary } from '~/app/agentProfile/types';
 import { useGenAiAPI } from '~/app/hooks/useGenAiAPI';
@@ -76,15 +77,29 @@ describe('useAgentDeploymentPolling', () => {
     const { result } = renderHook(() => useAgentDeploymentPolling());
     await act(async () => result.current.startAgentDeployment(startOptions));
 
-    expect(createAgentDeployment).toHaveBeenCalledWith({
-      name: 'hr-chatbot',
-      agentProfileId: 'profile-id',
-    });
+    expect(createAgentDeployment).toHaveBeenCalledWith(
+      { name: 'hr-chatbot', agentProfileId: 'profile-id' },
+      {},
+    );
     expect(getAgentDeployment).toHaveBeenCalledWith({ id: createResponse.sandboxName });
     expect(onCreated).toHaveBeenCalledTimes(1);
     expect(notification.success).toHaveBeenCalledWith('hr-chatbot deployed successfully');
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(onStarted).not.toHaveBeenCalled();
+  });
+
+  it('should send the MaaS tenant header with the deployment', async () => {
+    const createAgentDeployment = jest.fn().mockRejectedValue(new Error('stop here'));
+    mockUseGenAiAPI.mockReturnValue({
+      apiAvailable: true,
+      api: { createAgentDeployment },
+      refreshAllAPI: jest.fn(),
+    } as unknown as ReturnType<typeof useGenAiAPI>);
+
+    const { result } = renderHook(() => useAgentDeploymentPolling(), { wrapper: T2TenantProvider });
+    await act(async () => result.current.startAgentDeployment(startOptions));
+
+    expect(createAgentDeployment).toHaveBeenCalledWith(expect.anything(), T2_TENANT_OPTIONS);
   });
 
   it('should poll when mounted in Strict Mode', async () => {

@@ -1,4 +1,5 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
+import { T2_TENANT_OPTIONS, T2TenantProvider } from '~/__tests__/unit/testUtils/T2TenantProvider';
 import { createTrackingWrapper } from '~/__tests__/unit/testUtils/TrackingProvider';
 import { useAudioTranscription } from '~/app/Chatbot/hooks/useAudioTranscription';
 import { uploadMediaFile, transcribeAudio } from '~/app/services/llamaStackService';
@@ -171,6 +172,7 @@ describe('useAudioTranscription', () => {
       'whisper-model',
       expect.any(AbortSignal),
       undefined,
+      undefined,
     );
 
     expect(mockFireForm).toHaveBeenCalledWith(
@@ -210,7 +212,29 @@ describe('useAudioTranscription', () => {
       'whisper-model',
       expect.any(AbortSignal),
       'my-subscription',
+      undefined,
     );
+  });
+
+  it('should send the MaaS tenant header with the transcription', async () => {
+    const xhrMock = { abort: jest.fn() } as unknown as XMLHttpRequest;
+    mockUploadMediaFile.mockReturnValue({
+      promise: Promise.resolve({ data: { id: 'file-123' } }),
+      xhr: xhrMock,
+    });
+    mockTranscribeAudio.mockResolvedValue({ text: 'With tenant' });
+
+    const { result } = renderHook(() => useAudioTranscription(), {
+      wrapper: createTrackingWrapper(trackEvent, T2TenantProvider),
+    });
+    act(() => {
+      result.current.startUpload(createMockFile(), 'whisper-model', 'test-ns');
+    });
+
+    await waitFor(() => {
+      expect(result.current.state.phase).toBe('ready');
+    });
+    expect(mockTranscribeAudio.mock.calls[0][5]).toEqual(T2_TENANT_OPTIONS.headers);
   });
 
   it('should transition to ready after successful transcription', async () => {

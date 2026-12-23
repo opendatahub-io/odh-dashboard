@@ -1,5 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { T2_TENANT_OPTIONS, T2TenantProvider } from '~/__tests__/unit/testUtils/T2TenantProvider';
 import { createTrackingWrapper } from '~/__tests__/unit/testUtils/TrackingProvider';
 import useGenerateMaaSToken from '~/app/hooks/useGenerateMaaSToken';
 import { useGenAiAPI } from '~/app/hooks/useGenAiAPI';
@@ -83,7 +84,7 @@ describe('useGenerateMaaSToken - Event Tracking', () => {
       await result.current.generateToken(undefined, 'premium-sub');
 
       await waitFor(() => {
-        expect(mockGenerateMaaSToken).toHaveBeenCalledWith({ subscription: 'premium-sub' });
+        expect(mockGenerateMaaSToken).toHaveBeenCalledWith({ subscription: 'premium-sub' }, {});
       });
     });
 
@@ -96,10 +97,10 @@ describe('useGenerateMaaSToken - Event Tracking', () => {
       await result.current.generateToken('2025-06-30', 'basic-sub');
 
       await waitFor(() => {
-        expect(mockGenerateMaaSToken).toHaveBeenCalledWith({
-          expiresIn: '2025-06-30',
-          subscription: 'basic-sub',
-        });
+        expect(mockGenerateMaaSToken).toHaveBeenCalledWith(
+          { expiresIn: '2025-06-30', subscription: 'basic-sub' },
+          {},
+        );
       });
     });
 
@@ -112,7 +113,20 @@ describe('useGenerateMaaSToken - Event Tracking', () => {
       await result.current.generateToken();
 
       await waitFor(() => {
-        expect(mockGenerateMaaSToken).toHaveBeenCalledWith({});
+        expect(mockGenerateMaaSToken).toHaveBeenCalledWith({}, {});
+      });
+    });
+
+    it('should send the MaaS tenant header', async () => {
+      mockGenerateMaaSToken.mockResolvedValue({ key: 'token-789' });
+      const { result } = renderHook(() => useGenerateMaaSToken(), {
+        wrapper: createTrackingWrapper(trackEvent, T2TenantProvider),
+      });
+
+      await result.current.generateToken();
+
+      await waitFor(() => {
+        expect(mockGenerateMaaSToken).toHaveBeenCalledWith({}, T2_TENANT_OPTIONS);
       });
     });
 

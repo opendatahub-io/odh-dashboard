@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { AgentDeploymentCreateResponse, AgentDeploymentSummary } from '~/app/agentProfile/types';
+import { useMaaSTenant } from '~/app/context/MaaSTenantContext';
 import { useGenAiAPI } from '~/app/hooks/useGenAiAPI';
 import { useNotification } from '~/app/hooks/useNotification';
 import { isApiError } from '~/app/types';
@@ -29,6 +30,7 @@ const errorMessage = (error: unknown, fallback: string): string =>
 
 const useAgentDeploymentPolling = (): UseAgentDeploymentPollingReturn => {
   const { api, apiAvailable } = useGenAiAPI();
+  const { requestOptions: tenantOptions } = useMaaSTenant();
   const notification = useNotification();
   const [isDeploying, setIsDeploying] = React.useState(false);
   const timeoutIdsRef = React.useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -63,11 +65,14 @@ const useAgentDeploymentPolling = (): UseAgentDeploymentPollingReturn => {
       setIsDeploying(true);
       let deployment: AgentDeploymentCreateResponse;
       try {
-        deployment = await api.createAgentDeployment({
-          name,
-          agentProfileId,
-          ...(mcpServerAuth ? { mcpServerAuth } : {}),
-        });
+        deployment = await api.createAgentDeployment(
+          {
+            name,
+            agentProfileId,
+            ...(mcpServerAuth ? { mcpServerAuth } : {}),
+          },
+          tenantOptions,
+        );
       } catch (error) {
         notification.error(
           `Unable to deploy ${name}`,
@@ -153,7 +158,7 @@ const useAgentDeploymentPolling = (): UseAgentDeploymentPollingReturn => {
 
       await poll(1, false);
     },
-    [api, apiAvailable, notification],
+    [api, apiAvailable, notification, tenantOptions],
   );
 
   const resetDeploymentLoading = React.useCallback(() => {

@@ -3,6 +3,7 @@ import * as React from 'react';
 import { NotReadyError } from 'mod-arch-core';
 import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTracking/errorTrackingUtils';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
+import { useMaaSTenant } from '~/app/context/MaaSTenantContext';
 import { MaaSTokenRequest, MaaSTokenResponse } from '~/app/types';
 import { useGenAiAPI } from './useGenAiAPI';
 
@@ -20,6 +21,7 @@ const useGenerateMaaSToken = (): UseGenerateMaaSTokenReturn => {
   const [tokenData, setTokenData] = React.useState<MaaSTokenResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const { api, apiAvailable } = useGenAiAPI();
+  const { requestOptions: tenantOptions } = useMaaSTenant();
 
   const generateToken = React.useCallback(
     async (expiration?: string, subscription?: string) => {
@@ -39,7 +41,7 @@ const useGenerateMaaSToken = (): UseGenerateMaaSTokenReturn => {
         if (subscription) {
           request.subscription = subscription;
         }
-        const response = await api.generateMaaSToken(request);
+        const response = await api.generateMaaSToken(request, tenantOptions);
         setTokenData(response);
         try {
           trackEvent('Available Endpoints MaaS Token Generated', {
@@ -69,7 +71,7 @@ const useGenerateMaaSToken = (): UseGenerateMaaSTokenReturn => {
         setIsGenerating(false);
       }
     },
-    [api, apiAvailable, trackEvent],
+    [api, apiAvailable, tenantOptions, trackEvent],
   );
 
   const resetToken = React.useCallback(() => {

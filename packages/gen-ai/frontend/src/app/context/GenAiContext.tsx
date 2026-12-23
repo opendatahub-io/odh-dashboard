@@ -5,6 +5,7 @@ import useSyncPreferredNamespace from '~/app/hooks/useSyncPreferredNamespace';
 import useGenAiAPIState, { GenAiAPIState } from '~/app/hooks/useGenAiAPIState';
 import { API_URL_PREFIX } from '~/app/utilities';
 import { GenAiAPIs } from '~/app/types';
+import { MaaSTenantProvider } from './MaaSTenantContext';
 
 type GenAiContextProps = {
   namespace: Namespace | undefined;
@@ -46,7 +47,9 @@ export const GenAiContextProvider: React.FC<GenAiContextProviderProps> = ({
 
   return (
     <GenAiContext.Provider value={contextValue}>
-      <BrowserStorageContextProvider>{children}</BrowserStorageContextProvider>
+      <MaaSTenantProvider>
+        <BrowserStorageContextProvider>{children}</BrowserStorageContextProvider>
+      </MaaSTenantProvider>
     </GenAiContext.Provider>
   );
 };

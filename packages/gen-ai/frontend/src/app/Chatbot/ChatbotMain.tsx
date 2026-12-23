@@ -9,6 +9,7 @@ import { PLAYGROUND_AGENT_EVENTS } from '~/app/tracking/playgroundAgentTrackingC
 import { ChatbotContext } from '~/app/context/ChatbotContext';
 import ChatbotEmptyState from '~/app/EmptyStates/NoData';
 import { GenAiContext } from '~/app/context/GenAiContext';
+import { useMaaSTenant } from '~/app/context/MaaSTenantContext';
 import {
   convertMaaSModelToAIModel,
   isLlamaModelEnabled,
@@ -107,6 +108,7 @@ const ChatbotMain: React.FunctionComponent = () => {
     modelsError,
   } = React.useContext(ChatbotContext);
   const { namespace } = React.useContext(GenAiContext);
+  const { settled: tenantSettled } = useMaaSTenant();
   const {
     data: mcpServers = [],
     configMapName: mcpConfigMapName,
@@ -706,7 +708,8 @@ const ChatbotMain: React.FunctionComponent = () => {
         }
         loadError={lsdStatusError || aiModelsError || profileLoadError}
         headerAction={
-          hasNoModelsOrSelectedModelDisabled ? undefined : (
+          // Configure and deploy send the tenant header, and this shows before the page has loaded.
+          hasNoModelsOrSelectedModelDisabled || !tenantSettled ? undefined : (
             <ChatbotHeaderActions
               onSave={handleOpenSave}
               onSaveAs={handleOpenSaveAs}

@@ -4,6 +4,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { ApplicationsPage } from 'mod-arch-shared';
 import { mockGenAiContextValue } from '~/__mocks__/mockGenAiContext';
 import { GenAiContext } from '~/app/context/GenAiContext';
+import { MaaSTenantContext } from '~/app/context/MaaSTenantContext';
 import useFetchAIModels, { isValidAAModel } from '~/app/hooks/useFetchAIModels';
 import { useGenAiAPI } from '~/app/hooks/useGenAiAPI';
 import useGenAiDashboardConfig from '~/app/hooks/useGenAiDashboardConfig';
@@ -185,6 +186,39 @@ describe('useFetchAIModels config refresh', () => {
       expect(hook).toHaveBeenCalledTimes(3);
     },
   );
+
+  it('should not request models before the MaaS tenant is known, then send its header', async () => {
+    let tenant: React.ContextType<typeof MaaSTenantContext> = {
+      settled: false,
+      requestOptions: {},
+    };
+    const { result, rerender } = renderHook(() => useFetchAIModels(), {
+      wrapper: ({ children }: React.PropsWithChildren) => (
+        <MaaSTenantContext.Provider value={tenant}>
+          {wrapper({ children })}
+        </MaaSTenantContext.Provider>
+      ),
+    });
+    await act(async () => undefined);
+    expect(getAAModels).not.toHaveBeenCalled();
+    expect(result.current.loaded).toBe(false);
+    expect(result.current.error).toBeUndefined();
+
+    tenant = { settled: true, requestOptions: { headers: { 'x-maas-tenant': 'T2' } } };
+    rerender();
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(getAAModels).toHaveBeenCalledTimes(1);
+    expect(getAAModels).toHaveBeenCalledWith(
+      {},
+      { signal: expect.any(AbortSignal), headers: { 'x-maas-tenant': 'T2' } },
+    );
+  });
+
+  it('should request models without a tenant header when there is no tenant provider', async () => {
+    const { result } = renderHook(() => useFetchAIModels(), { wrapper });
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(getAAModels).toHaveBeenCalledWith({}, { signal: expect.any(AbortSignal) });
+  });
 
   it('should treat missing and empty cluster domains as equivalent', async () => {
     jest.mocked(useGenAiDashboardConfig).mockReturnValue(undefined);
