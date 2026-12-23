@@ -69,7 +69,7 @@ func (app *App) EnableCORS(next http.Handler) http.Handler {
 		AllowedOrigins:     app.config.AllowedOrigins,
 		AllowCredentials:   true,
 		AllowedMethods:     []string{"GET", "PUT", "POST", "PATCH", "DELETE"},
-		AllowedHeaders:     []string{constants.KubeflowUserIDHeader, constants.KubeflowUserGroupsIdHeader, constants.MaaSTenantHeader},
+		AllowedHeaders:     []string{"Content-Type", constants.KubeflowUserIDHeader, constants.KubeflowUserGroupsIdHeader, constants.MaaSTenantHeader},
 		Debug:              app.config.LogLevel == slog.LevelDebug,
 		OptionsPassthrough: false,
 	})
