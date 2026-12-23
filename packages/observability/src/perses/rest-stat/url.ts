@@ -37,6 +37,22 @@ type BuildRequestUrlOptions = {
   query?: Record<string, string>;
 };
 
+const hasTraversalSegment = (path: string): boolean => {
+  let decodedPath = path;
+  for (let i = 0; i < 5; i += 1) {
+    try {
+      const nextPath = decodeURIComponent(decodedPath);
+      if (nextPath === decodedPath) {
+        break;
+      }
+      decodedPath = nextPath;
+    } catch {
+      return true;
+    }
+  }
+  return decodedPath.split(/[\\/]/).some((segment) => segment === '.' || segment === '..');
+};
+
 /**
  * Builds a same-origin URL through the Perses proxy. `path` is expected to contain
  * the Perses proxy route and the upstream endpoint, as in the RestStatQuery POC.
@@ -48,10 +64,20 @@ export const buildRestStatRequestUrl = ({ path, query }: BuildRequestUrlOptions)
 
   const basePath = getPersesApiBasePath().replace(/\/+$/, '');
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  if (hasTraversalSegment(normalizedPath)) {
+    throw new Error('RestStatQuery path must stay under the Perses datasource proxy path.');
+  }
   const url = new URL(`${basePath}${normalizedPath}`, window.location.origin);
+  const proxyPathPrefix = `${new URL(`${basePath}/`, window.location.origin).pathname.replace(
+    /\/+$/,
+    '',
+  )}/proxy/`;
 
   if (url.origin !== window.location.origin) {
     throw new Error('RestStatQuery path must stay on the dashboard origin.');
+  }
+  if (!url.pathname.startsWith(proxyPathPrefix)) {
+    throw new Error('RestStatQuery path must stay under the Perses datasource proxy path.');
   }
 
   for (const [key, value] of Object.entries(query ?? {})) {

@@ -25,4 +25,7 @@ spec: close({
 	seriesName?: string
 	unit?:       "bu" | "percent" | "count"
 	emptyText?:  string | *"no data"
-})
+}) & matchN(>=1, [
+	{value!: strings.MinRunes(1)},
+	{jsonataExpression!: strings.MinRunes(1)},
+])

@@ -3,6 +3,7 @@ import { getPluginModuleCompoundKey, remotePluginLoader } from '@perses-dev/plug
 
 import { PERSES_PROXY_BASE_PATH } from './perses-client';
 import { REST_STAT_PLUGIN_MODULE_NAME } from './rest-stat/constants';
+import { getPluginModule as getRestStatPluginModule } from './rest-stat/getPluginModule';
 
 declare global {
   interface Window {
@@ -49,6 +50,9 @@ const createDefaultBundledOverrideLoaders = (): Map<string, () => Promise<Bundle
 
 // Bundled plugin modules that the Perses server does not report as installed.
 const additionalBundledPluginModules = [REST_STAT_PLUGIN_MODULE_NAME];
+const additionalPluginModuleFallbacks = new Map<string, () => PluginModuleResource>([
+  [REST_STAT_PLUGIN_MODULE_NAME, getRestStatPluginModule],
+]);
 
 /**
  * Locally bundled plugins that replace the matching remote module.
@@ -93,6 +97,20 @@ export const loadBundledOverride = (name: string): Promise<BundledPluginModule> 
   return pending;
 };
 
+const loadAdditionalModule = async (name: string): Promise<PluginModuleResource | undefined> => {
+  if (!bundledOverrideLoaders.has(name)) {
+    return undefined;
+  }
+  try {
+    const module = await loadBundledOverride(name);
+    return module?.getPluginModule();
+  } catch {
+    // Keep remote plugins discoverable. Return fallback metadata so a panel that
+    // needs this module retries the import and surfaces the chunk-load failure.
+    return additionalPluginModuleFallbacks.get(name)?.();
+  }
+};
+
 /** Clears loader caches and proxy configuration for tests, optionally replacing bundled loaders. */
 export const resetBundledOverridesForTests = (
   loaders?: Map<string, () => Promise<BundledPluginModule>>,
@@ -121,7 +139,7 @@ export const createPluginLoader = (basePath: string = PERSES_PROXY_BASE_PATH): P
     getInstalledPlugins: async () => {
       const [remotePlugins, additionalModules] = await Promise.all([
         remoteLoader.getInstalledPlugins(),
-        Promise.all(additionalBundledPluginModules.map((name) => loadBundledOverride(name))),
+        Promise.all(additionalBundledPluginModules.map((name) => loadAdditionalModule(name))),
       ]);
       const installedPlugins = await Promise.all(
         remotePlugins.map(async (resource) => {
@@ -131,8 +149,7 @@ export const createPluginLoader = (basePath: string = PERSES_PROXY_BASE_PATH): P
       );
       const installedNames = new Set(installedPlugins.map((resource) => resource.metadata.name));
       const localPlugins = additionalModules
-        .filter((module): module is BundledPluginModule => module !== undefined)
-        .map((module) => module.getPluginModule())
+        .filter((resource): resource is PluginModuleResource => resource !== undefined)
         .filter((resource) => !installedNames.has(resource.metadata.name));
 
       return [...installedPlugins, ...localPlugins];

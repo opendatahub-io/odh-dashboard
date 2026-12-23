@@ -79,4 +79,17 @@ describe('buildRestStatRequestUrl', () => {
       'same-origin Perses proxy path',
     );
   });
+
+  it.each([
+    '/proxy/../v1/projects',
+    '/proxy/%2e%2e/v1/projects',
+    '/proxy/%2E%2E/v1/projects',
+    '/proxy/%2e%2e%2fv1/projects',
+    '/proxy/%252e%252e%252fv1/projects',
+    '/proxy/projects/../../../v1/projects',
+  ])('should reject paths that escape the datasource proxy: %s', (path) => {
+    expect(() => buildRestStatRequestUrl({ path })).toThrow(
+      'must stay under the Perses datasource proxy path',
+    );
+  });
 });

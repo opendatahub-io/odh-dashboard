@@ -251,6 +251,26 @@ describe('bundled RestStatQuery module', () => {
     expect(remoteLoader.importPluginModule).not.toHaveBeenCalled();
   });
 
+  it('should keep remote plugins discoverable when the local module fails to load', async () => {
+    resetBundledOverridesForTests(
+      new Map([
+        [
+          REST_STAT_PLUGIN_MODULE_NAME,
+          jest.fn().mockRejectedValue(new Error('RestStatQuery chunk failed')),
+        ],
+      ]),
+    );
+    const remoteOther = createRemoteResource('TimeSeriesChart');
+    remoteLoader.getInstalledPlugins.mockResolvedValue([remoteOther]);
+
+    const installed = await pluginLoader.getInstalledPlugins();
+
+    expect(installed).toEqual([remoteOther, getRestStatPluginModule()]);
+    await expect(pluginLoader.importPluginModule(getRestStatPluginModule())).rejects.toThrow(
+      'RestStatQuery chunk failed',
+    );
+  });
+
   it('should use the local module name as the bundled loader key', () => {
     expect(REST_STAT_PLUGIN_MODULE_NAME).toBe('@odh-dashboard/observability-rest-stat');
   });

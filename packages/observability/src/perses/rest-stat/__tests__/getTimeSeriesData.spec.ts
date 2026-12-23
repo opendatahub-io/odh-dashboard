@@ -91,6 +91,20 @@ describe('getTimeSeriesData', () => {
     });
   });
 
+  it('should fall back to jsonataExpression when value is empty', async () => {
+    jest
+      .mocked(globalThis.fetch)
+      .mockResolvedValue(jsonResponse({ items: [{ utilization: 0.5 }] }));
+
+    const result = await runQuery({
+      path: '/proxy/metering/api/v1/my/utilization',
+      value: '',
+      jsonataExpression: 'items[0].utilization',
+    });
+
+    expect(result.series[0].values).toEqual([[end.getTime(), 0.5]]);
+  });
+
   it('should map JSONata labels to the series', async () => {
     jest
       .mocked(globalThis.fetch)
@@ -164,22 +178,56 @@ describe('getTimeSeriesData', () => {
     expect(url.searchParams.get('range')).toBe('30d');
   });
 
-  it('should send a JSON body for POST requests', async () => {
+  it('should send a JSON body with substituted variables for POST requests', async () => {
     jest.mocked(globalThis.fetch).mockResolvedValue(jsonResponse({ value: 1 }));
 
-    await runQuery({
-      path: '/proxy/metering/api/v1/query',
-      method: 'POST',
-      body: '{"tenant":"${tenant}"}',
-      value: 'value',
-    });
+    await runQuery(
+      {
+        path: '/proxy/metering/api/v1/query',
+        method: 'POST',
+        body: '{"tenant":"${tenant}"}',
+        value: 'value',
+      },
+      {
+        ...createContext(),
+        variableState: {
+          tenant: { value: 'team-a', loading: false, error: undefined },
+        },
+      },
+    );
 
     const [, requestInit] = jest.mocked(globalThis.fetch).mock.calls[0];
     expect(requestInit).toMatchObject({
       method: 'POST',
-      body: '{"tenant":"${tenant}"}',
+      body: '{"tenant":"team-a"}',
       headers: { 'Content-Type': 'application/json' },
     });
+  });
+
+  it('should throw emptyText when labels and values have different lengths', async () => {
+    jest.mocked(globalThis.fetch).mockResolvedValue(
+      jsonResponse({
+        values: [1, 2],
+        labels: [{ budget: 'team-a' }],
+      }),
+    );
+
+    await expect(
+      runQuery({ path: '/proxy/metering', value: 'values', labels: 'labels' }),
+    ).rejects.toThrow('no data');
+  });
+
+  it('should throw emptyText when labels are not label maps', async () => {
+    jest.mocked(globalThis.fetch).mockResolvedValue(
+      jsonResponse({
+        value: 1,
+        labels: ['not-a-map'],
+      }),
+    );
+
+    await expect(
+      runQuery({ path: '/proxy/metering', value: 'value', labels: 'labels' }),
+    ).rejects.toThrow('no data');
   });
 
   it('should throw emptyText for non-2xx responses', async () => {
@@ -206,5 +254,20 @@ describe('getTimeSeriesData', () => {
     jest.mocked(globalThis.fetch).mockResolvedValue(jsonResponse({ values: [] }));
 
     await expect(runQuery({ path: '/proxy/metering', value: 'values' })).rejects.toThrow('no data');
+  });
+
+  it('should rethrow abort errors', async () => {
+    const abortError = new Error('aborted');
+    abortError.name = 'AbortError';
+    jest.mocked(globalThis.fetch).mockRejectedValue(abortError);
+    const abortController = new AbortController();
+
+    await expect(
+      getTimeSeriesData(
+        { path: '/proxy/metering', value: 'value' },
+        createContext(),
+        abortController.signal,
+      ),
+    ).rejects.toBe(abortError);
   });
 });

@@ -59,7 +59,7 @@ const buildSeries = async (
   response: unknown,
   context: TimeSeriesQueryContext,
 ): Promise<TimeSeriesData['series']> => {
-  const valueExpression = spec.value ?? spec.jsonataExpression;
+  const valueExpression = spec.value || spec.jsonataExpression;
   if (!valueExpression) {
     throw new Error('RestStatQuery requires a JSONata value expression.');
   }
