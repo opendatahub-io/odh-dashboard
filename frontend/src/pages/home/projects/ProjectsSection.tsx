@@ -14,14 +14,17 @@ import {
 import { Link, useNavigate } from 'react-router-dom';
 import useDimensions from 'react-cool-dimensions';
 import { ExclamationCircleIcon } from '@patternfly/react-icons';
-import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
+import type { AccessReviewResourceAttributes, ProjectKind } from '@odh-dashboard/k8s-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
+import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
 import ManageProjectModal from '#~/pages/projects/screens/projects/ManageProjectModal';
 import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
 import EvenlySpacedGallery from '#~/components/EvenlySpacedGallery';
 import { isAiProject } from '#~/concepts/projects/utils';
+import ProjectChangeConfirmation from '#~/pages/projects/screens/projects/ProjectChangeConfirmation';
 import ProjectsSectionHeader from './ProjectsSectionHeader';
 import EmptyProjectsCard from './EmptyProjectsCard';
 import ProjectsLoading from './ProjectsLoading';
@@ -44,9 +47,11 @@ const ProjectsSection: React.FC = () => {
   const { status: unifiedProjectSelectorEnabled } = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   );
+  const { activeProject } = useWorkingProject();
   const { projects: allProjects, loaded, loadError } = React.useContext(ProjectsContext);
   const [allowCreate, rbacLoaded] = useAccessReview(accessReviewResource);
   const [createProjectOpen, setCreateProjectOpen] = React.useState<boolean>(false);
+  const [pendingProjectNavigation, setPendingProjectNavigation] = React.useState<ProjectKind>();
   const [visibleCardCount, setVisibleCardCount] = React.useState<number>(5);
 
   const { observe } = useDimensions({
@@ -70,93 +75,134 @@ const ProjectsSection: React.FC = () => {
   const showCreateCard = projects.length < visibleCardCount;
 
   const onCreateProject = () => setCreateProjectOpen(true);
+  const onProjectClick = (project: ProjectKind) => {
+    const projectName = project.metadata.name;
+    if (
+      !projectName ||
+      !unifiedProjectSelectorEnabled ||
+      !activeProject ||
+      projectName === activeProject.name
+    ) {
+      if (projectName) {
+        navigate(`/projects/${projectName}`);
+      }
+      return;
+    }
+    setPendingProjectNavigation(project);
+  };
 
   return (
-    <PageSection variant="secondary" hasBodyWrapper={false} data-testid="landing-page-projects">
-      <Stack hasGutter>
-        <StackItem>
-          <ProjectsSectionHeader
-            showCreate={!showCreateCard}
-            allowCreate={allowCreate}
-            onCreateProject={onCreateProject}
-          />
-        </StackItem>
-        <StackItem>
-          {loadError ? (
-            <EmptyState
-              headingLevel="h3"
-              icon={ExclamationCircleIcon}
-              titleText="Error loading projects"
-              variant={EmptyStateVariant.lg}
-              data-id="error-empty-state"
-              data-testid="error-empty-state"
-            >
-              <EmptyStateBody>{loadError.message}</EmptyStateBody>
-            </EmptyState>
-          ) : !rbacLoaded || !loaded ? (
-            <ProjectsLoading />
-          ) : !projects.length ? (
-            <EmptyProjectsCard allowCreate={allowCreate} onCreateProject={onCreateProject} />
-          ) : (
-            <div ref={observe}>
-              <EvenlySpacedGallery hasGutter itemCount={numCards}>
-                {shownProjects.map((project) => (
-                  <ProjectCard key={project.metadata.name} project={project} />
-                ))}
-                {showCreateCard ? (
-                  <CreateProjectCard allowCreate={allowCreate} onCreateProject={onCreateProject} />
-                ) : null}
-              </EvenlySpacedGallery>
-            </div>
-          )}
-        </StackItem>
-        <StackItem>
-          <Flex gap={{ default: 'gapMd' }} alignItems={{ default: 'alignItemsCenter' }}>
-            <FlexItem>
-              {shownProjects.length ? (
-                <Content>
-                  <Content component="small">
-                    {shownProjects.length < projects.length
-                      ? `${shownProjects.length} of ${projects.length} AI projects`
-                      : 'Showing all AI projects'}
-                  </Content>
-                </Content>
-              ) : null}
-            </FlexItem>
-            <FlexItem>
-              <Button
-                data-testid="goto-projects-link"
-                variant="link"
-                isInline
-                component={(props: React.ComponentProps<'a'>) => <Link {...props} to="/projects" />}
+    <>
+      <ProjectChangeConfirmation
+        project={
+          pendingProjectNavigation
+            ? {
+                name: pendingProjectNavigation.metadata.name || '',
+                displayName: getDisplayNameFromK8sResource(pendingProjectNavigation),
+              }
+            : undefined
+        }
+        onConfirm={(project) => {
+          navigate(`/projects/${project.name}`);
+          setPendingProjectNavigation(undefined);
+        }}
+        onCancel={() => setPendingProjectNavigation(undefined)}
+      />
+      <PageSection variant="secondary" hasBodyWrapper={false} data-testid="landing-page-projects">
+        <Stack hasGutter>
+          <StackItem>
+            <ProjectsSectionHeader
+              showCreate={!showCreateCard}
+              allowCreate={allowCreate}
+              onCreateProject={onCreateProject}
+            />
+          </StackItem>
+          <StackItem>
+            {loadError ? (
+              <EmptyState
+                headingLevel="h3"
+                icon={ExclamationCircleIcon}
+                titleText="Error loading projects"
+                variant={EmptyStateVariant.lg}
+                data-id="error-empty-state"
+                data-testid="error-empty-state"
               >
-                Go to <b>Projects</b>
-              </Button>
-            </FlexItem>
-          </Flex>
-        </StackItem>
-      </Stack>
-      {createProjectOpen && (
-        <ManageProjectModal
-          onClose={(newProjectName) => {
-            if (newProjectName) {
-              if (unifiedProjectSelectorEnabled) {
-                window.dispatchEvent(
-                  new CustomEvent(WORKING_PROJECT_REVIEW_EVENT, {
-                    detail: { projectName: newProjectName },
-                  }),
-                );
-              } else {
-                navigate(`/projects/${newProjectName}`);
+                <EmptyStateBody>{loadError.message}</EmptyStateBody>
+              </EmptyState>
+            ) : !rbacLoaded || !loaded ? (
+              <ProjectsLoading />
+            ) : !projects.length ? (
+              <EmptyProjectsCard allowCreate={allowCreate} onCreateProject={onCreateProject} />
+            ) : (
+              <div ref={observe}>
+                <EvenlySpacedGallery hasGutter itemCount={numCards}>
+                  {shownProjects.map((project) => (
+                    <ProjectCard
+                      key={project.metadata.name}
+                      project={project}
+                      onProjectClick={onProjectClick}
+                    />
+                  ))}
+                  {showCreateCard ? (
+                    <CreateProjectCard
+                      allowCreate={allowCreate}
+                      onCreateProject={onCreateProject}
+                    />
+                  ) : null}
+                </EvenlySpacedGallery>
+              </div>
+            )}
+          </StackItem>
+          <StackItem>
+            <Flex gap={{ default: 'gapMd' }} alignItems={{ default: 'alignItemsCenter' }}>
+              <FlexItem>
+                {shownProjects.length ? (
+                  <Content>
+                    <Content component="small">
+                      {shownProjects.length < projects.length
+                        ? `${shownProjects.length} of ${projects.length} AI projects`
+                        : 'Showing all AI projects'}
+                    </Content>
+                  </Content>
+                ) : null}
+              </FlexItem>
+              <FlexItem>
+                <Button
+                  data-testid="goto-projects-link"
+                  variant="link"
+                  isInline
+                  component={(props: React.ComponentProps<'a'>) => (
+                    <Link {...props} to="/projects" />
+                  )}
+                >
+                  Go to <b>Projects</b>
+                </Button>
+              </FlexItem>
+            </Flex>
+          </StackItem>
+        </Stack>
+        {createProjectOpen && (
+          <ManageProjectModal
+            onClose={(newProjectName) => {
+              if (newProjectName) {
+                if (unifiedProjectSelectorEnabled) {
+                  window.dispatchEvent(
+                    new CustomEvent(WORKING_PROJECT_REVIEW_EVENT, {
+                      detail: { projectName: newProjectName },
+                    }),
+                  );
+                } else {
+                  navigate(`/projects/${newProjectName}`);
+                }
+                setCreateProjectOpen(false);
+                return;
               }
               setCreateProjectOpen(false);
-              return;
-            }
-            setCreateProjectOpen(false);
-          }}
-        />
-      )}
-    </PageSection>
+            }}
+          />
+        )}
+      </PageSection>
+    </>
   );
 };
 
