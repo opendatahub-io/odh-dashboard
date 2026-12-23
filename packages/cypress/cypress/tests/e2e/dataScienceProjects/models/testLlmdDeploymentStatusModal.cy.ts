@@ -17,7 +17,7 @@ const eventMessage = 'e2e-epp-scheduler-event';
 const project = `cy-serving-epp-${globalThis.crypto.randomUUID().slice(0, 12)}`;
 const selector = `app.kubernetes.io/name=${model},app.kubernetes.io/component=llminferenceservice`;
 
-// Take a message near the end of the snapshot, where the virtualized viewer opens.
+// Prefer recent output in case older lines fall out of the downloaded snapshot.
 // The simulator uses quoted klog messages and EPP emits JSON with a body field.
 const distinguishingMessage = (text: string, otherText: string): string => {
   const message = text
@@ -110,19 +110,7 @@ describe('llm-d deployment status modal', () => {
           );
         })
         .then(({ workload, scheduler, workloadLine, schedulerLine }) => {
-          cy.step('Switch between workload and EPP and check which Pod supplies the logs');
-          serving.findDeploymentLogsTab().click();
-          serving.findDeploymentLogPod().click();
-          serving.findDeploymentLogOption(workload.uid).click();
-          serving.scrollToDeploymentLogLine(workloadLine).should('be.visible');
-          serving.findDeploymentLogPod().click();
-          serving
-            .findDeploymentLogOption(scheduler.uid)
-            .should('contain.text', expectedSchedulerLabel)
-            .click();
-          serving.scrollToDeploymentLogLine(schedulerLine).should('be.visible');
-
-          cy.step('Verify the complete EPP snapshot does not contain the workload marker');
+          // Capture the filename once per click without preventing the browser download.
           let filename: string | undefined;
           cy.window().then((win) => {
             const { click } = win.HTMLAnchorElement.prototype;
@@ -135,19 +123,46 @@ describe('llm-d deployment status modal', () => {
               click.call(this);
             });
           });
-          serving.findDeploymentLogDownload().click();
-          cy.then(() => {
-            if (
-              !filename ||
-              !filename.startsWith(`${scheduler.name}-${scheduler.container}-current-`) ||
-              !filename.endsWith('.log')
-            ) {
-              throw new Error('Expected a Current snapshot filename for the selected EPP pod');
-            }
-            cy.readFile(`${Cypress.config('downloadsFolder')}/${filename}`)
-              .should('contain', schedulerLine)
-              .and('not.contain', workloadLine);
-          });
+          const expectSnapshot = (
+            pod: typeof workload,
+            expectedLine: string,
+            unexpectedLine: string,
+          ) => {
+            cy.then(() => {
+              filename = undefined;
+            });
+            serving.findDeploymentLogDownload().should('not.have.attr', 'aria-disabled', 'true');
+            serving.findDeploymentLogDownload().click();
+            return cy.then(() => {
+              if (
+                !filename ||
+                !filename.startsWith(`${pod.name}-${pod.container}-current-`) ||
+                !filename.endsWith('.log')
+              ) {
+                throw new Error(
+                  `Expected a Current snapshot download for ${pod.name}/${pod.container}`,
+                );
+              }
+              return cy
+                .readFile(`${Cypress.config('downloadsFolder')}/${filename}`)
+                .should('contain', expectedLine)
+                .and('not.contain', unexpectedLine);
+            });
+          };
+
+          cy.step('Verify the workload pod snapshot');
+          serving.findDeploymentLogsTab().click();
+          serving.findDeploymentLogPod().click();
+          serving.findDeploymentLogOption(workload.uid).click();
+          expectSnapshot(workload, workloadLine, schedulerLine);
+
+          cy.step('Switch to EPP and verify its snapshot');
+          serving.findDeploymentLogPod().click();
+          serving
+            .findDeploymentLogOption(scheduler.uid)
+            .should('contain.text', expectedSchedulerLabel)
+            .click();
+          return expectSnapshot(scheduler, schedulerLine, workloadLine);
         });
     },
   );

@@ -63,55 +63,6 @@ class DeploymentStatusModal {
     return this.findDeploymentStatusModal().findByTestId('deployment-log-pane');
   }
 
-  findDeploymentLogLine(text: string) {
-    return this.findDeploymentLogPane().contains(text);
-  }
-
-  scrollToDeploymentLogLine(text: string): Cypress.Chainable<JQuery<HTMLElement>> {
-    const container = '.pf-v6-c-log-viewer__scroll-container';
-    const row = '.pf-v6-c-log-viewer__list-item';
-    const scan = (start = true): Cypress.Chainable<JQuery<HTMLElement>> =>
-      this.findDeploymentLogPane()
-        .find(container)
-        .should(($viewer) => {
-          const viewer = $viewer[0];
-          const rows = Array.from(viewer.querySelectorAll<HTMLElement>(row));
-          // Wait for react-window to render the rows corresponding to the scroll offset.
-          expect(
-            rows.some(
-              (item) =>
-                item.offsetTop <= viewer.scrollTop &&
-                item.offsetTop + item.offsetHeight > viewer.scrollTop,
-            ),
-            'virtual rows rendered at scroll position',
-          ).to.equal(true);
-        })
-        .then(($viewer) => {
-          const viewer = $viewer[0];
-          const viewport = viewer.getBoundingClientRect();
-          const match = Array.from(viewer.querySelectorAll<HTMLElement>(row)).find((item) => {
-            const bounds = item.getBoundingClientRect();
-            return (
-              item.textContent.includes(text) &&
-              bounds.top < viewport.bottom &&
-              bounds.bottom > viewport.top
-            );
-          });
-          if (match) {
-            return cy.wrap(match);
-          }
-          if (!start && viewer.scrollTop <= 0) {
-            throw new Error(`Log line not found after scanning the viewer: ${text}`);
-          }
-          const next = start
-            ? Math.max(0, viewer.scrollHeight - viewer.clientHeight)
-            : Math.max(0, viewer.scrollTop - Math.max(1, Math.floor(viewer.clientHeight / 2)));
-          cy.wrap($viewer).scrollTo(0, next);
-          return cy.then(() => scan(false));
-        });
-    return scan();
-  }
-
   findDeploymentLogPod() {
     return this.findDeploymentStatusModal().findByTestId('deployment-log-pod');
   }
