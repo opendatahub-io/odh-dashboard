@@ -23,7 +23,12 @@ import type {
   WizardStateOverrides,
 } from '@odh-dashboard/model-serving/shared/types/form-data';
 import { isLLMInferenceServiceActive } from '@odh-dashboard/llmd-serving/formUtils';
-import { ModelDeploymentMode } from '~/app/types/event-tracking';
+import {
+  MaaSEvents,
+  ModelDeploymentMode,
+  PublishedAsMaasSource,
+  type ModelAccessAudienceSelectedProperties,
+} from '~/app/types/event-tracking';
 import { MAAS_DEFAULT_GATEWAY } from './maasDeploymentTransformer';
 import { useMaaSAudiencePermission } from './useMaaSAudiencePermission';
 import {
@@ -86,12 +91,15 @@ const useMaaSPublishTrackingSession = (
   const mode = isEditing ? ModelDeploymentMode.EDIT : ModelDeploymentMode.CREATE;
   const addedAsMaas = dependencies?.addedAsMaas ?? false;
   const isAccessEditor = !!dependencies?.accessEditorDeployment;
+  const source = isAccessEditor
+    ? PublishedAsMaasSource.USER_ACCESS_EDITOR
+    : PublishedAsMaasSource.MODEL_DEPLOYMENT_WIZARD;
 
   // Repeated starts update the session without resetting completion state.
   // Changing the tracking callback must not end the session.
   React.useEffect(() => {
-    startMaaSPublishTrackingSession(mode, trackEvent);
-  }, [mode, trackEvent]);
+    startMaaSPublishTrackingSession(mode, trackEvent, source);
+  }, [mode, trackEvent, source]);
 
   React.useEffect(() => {
     updateMaaSPublishTrackingSession(addedAsMaas);
@@ -135,7 +143,7 @@ const audienceOptions = [
       'Available as a service (MaaS) to users with an admin-assigned subscription and authorization policy.',
     isMaaS: true,
   },
-];
+] as const;
 
 const MaaSField: React.FC<MaaSFieldProps> = ({
   id,
@@ -145,6 +153,10 @@ const MaaSField: React.FC<MaaSFieldProps> = ({
   onChange,
   isDisabled,
 }) => {
+  const trackEvent = useTrackEvent();
+  const source = dependencies?.accessEditorDeployment
+    ? PublishedAsMaasSource.USER_ACCESS_EDITOR
+    : PublishedAsMaasSource.MODEL_DEPLOYMENT_WIZARD;
   const groupId = React.useId();
   const isCurrentlySubscribed = initialValue?.isChecked ?? false;
   const permission = useMaaSAudiencePermission(
@@ -166,12 +178,13 @@ const MaaSField: React.FC<MaaSFieldProps> = ({
           const titleId = `${radioId}-title`;
           const descriptionId = `${radioId}-description`;
           const disabled = isDisabled || (isMaaS !== isCurrentlySubscribed && !permission.allowed);
+          const isSelected = Boolean(value?.isChecked) === isMaaS;
 
           return (
             <GridItem key={key}>
               <Card
                 isSelectable
-                isSelected={Boolean(value?.isChecked) === isMaaS}
+                isSelected={isSelected}
                 isDisabled={disabled}
                 isFullHeight
                 data-testid={`${key}-card`}
@@ -186,6 +199,12 @@ const MaaSField: React.FC<MaaSFieldProps> = ({
                     onChange: () => {
                       if (!disabled) {
                         onChange({ isChecked: isMaaS });
+                        if (!isSelected) {
+                          trackEvent(MaaSEvents.MODEL_ACCESS_AUDIENCE_SELECTED, {
+                            audience: key,
+                            source,
+                          } satisfies ModelAccessAudienceSelectedProperties);
+                        }
                       }
                     },
                     selectableActionProps: {

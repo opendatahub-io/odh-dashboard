@@ -191,6 +191,46 @@ describe('DeploymentsTableRow', () => {
     expect(screen.queryByRole('menuitem', { name: 'User access' })).not.toBeInTheDocument();
   });
 
+  it('should distinguish the pencil and the row menu when opening user access', () => {
+    const editor = {
+      model: { apiGroup: 'serving.kserve.io', plural: 'llminferenceservices' },
+    };
+    const deployment = mockDeployment();
+    const onEditUserAccess = jest.fn();
+    mockAvailabilityEditor.mockReturnValue({ properties: editor });
+    jest.mocked(useAccessReview).mockReturnValue([true, true]);
+
+    renderWithRouter(
+      <table>
+        <tbody>
+          <DeploymentRow
+            deployment={deployment}
+            platformColumns={[]}
+            onDelete={onDelete}
+            rowIndex={0}
+            showUserAccess
+            onEditUserAccess={onEditUserAccess}
+          />
+        </tbody>
+      </table>,
+    );
+
+    fireEvent.click(screen.getByTestId('edit-model-user-access'));
+    expect(onEditUserAccess).toHaveBeenNthCalledWith(1, {
+      deployment,
+      editor,
+      entryPoint: 'pencil',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kebab toggle' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'User access' }));
+    expect(onEditUserAccess).toHaveBeenNthCalledWith(2, {
+      deployment,
+      editor,
+      entryPoint: 'row_menu',
+    });
+  });
+
   it('should render the row with a status', () => {
     renderWithRouter(
       <table>
