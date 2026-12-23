@@ -52,7 +52,8 @@ const NewProjectButton: React.FC<NewProjectButtonProps> = ({
             if (newProjectName) {
               if (onProjectCreated) {
                 onProjectCreated(newProjectName);
-              } else if (closeOnCreate) {
+              }
+              if (closeOnCreate || onProjectCreated) {
                 setOpen(false);
               }
               return;

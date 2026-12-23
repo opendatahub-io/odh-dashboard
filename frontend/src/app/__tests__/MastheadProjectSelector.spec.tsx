@@ -1,11 +1,12 @@
 import * as React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import type { ProjectIdentity } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import useNotification from '#~/utilities/useNotification';
 import MastheadProjectSelector from '#~/app/MastheadProjectSelector';
+import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
 
 jest.mock('@odh-dashboard/plugin-core/host-api', () => ({ useAccessReview: jest.fn() }));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
@@ -238,6 +239,20 @@ describe('MastheadProjectSelector', () => {
 
     expect(success).toHaveBeenCalledTimes(1);
     expect(success).toHaveBeenCalledWith('Project created', expect.anything());
+  });
+
+  it('should open project review when another component requests review', () => {
+    render(<MastheadProjectSelector />);
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(WORKING_PROJECT_REVIEW_EVENT, {
+          detail: { projectName: 'requested-project' },
+        }),
+      );
+    });
+
+    expect(screen.getByTestId('project-to-review')).toHaveTextContent('requested-project');
   });
 
   it('should notify again when a project with the same name is created later', () => {

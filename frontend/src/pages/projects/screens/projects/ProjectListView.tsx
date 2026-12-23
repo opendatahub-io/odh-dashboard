@@ -107,7 +107,9 @@ const ProjectListView: React.FC<ProjectListViewProps> = ({ allowCreate }) => {
           navigate(`/projects/${project.name}`);
           setPendingProjectNavigation(undefined);
         }}
-        onCancel={() => setPendingProjectNavigation(undefined)}
+        onCancel={() => {
+          setPendingProjectNavigation(undefined);
+        }}
       />
       <Table
         enablePagination
