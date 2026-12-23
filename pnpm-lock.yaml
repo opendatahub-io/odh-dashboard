@@ -37,7 +37,7 @@ overrides:
   '@types/ws': ^8.18.1
   dompurify: ^3.4.17
   '@types/tar': ^6.1.13
-  jsonpath-plus: ^10.4.0
+  jsonpath-plus: '>=11.0.1'
   tough-cookie: ^4.1.4
   '@kubernetes/client-node>tar': ^7.5.24
   redux: ^4.2.1
@@ -111,8 +111,8 @@ importers:
         specifier: ^6.1.13
         version: 6.1.13
       jsonpath-plus:
-        specifier: ^10.4.0
-        version: 10.4.0
+        specifier: '>=11.0.1'
+        version: 11.3.0
       tar:
         specifier: ^7.5.24
         version: 7.5.24
@@ -14282,9 +14282,9 @@ packages:
   jsonfile@6.2.1:
     resolution: {integrity: sha512-zwOTdL3rFQ/lRdBnntKVOX6k5cKJwEc1HdilT71BWEu7J41gXIB2MRp+vxduPSwZJPWBxEzv4yH1wYLJGUHX4Q==}
 
-  jsonpath-plus@10.4.0:
-    resolution: {integrity: sha512-T92WWatJXmhBbKsgH/0hl+jxjdXrifi5IKeMY02DWggRxX0UElcbVzPlmgLTbvsPeW1PasQ6xE2Q75stkhGbsA==}
-    engines: {node: '>=18.0.0'}
+  jsonpath-plus@11.3.0:
+    resolution: {integrity: sha512-l7zpg7itqXMNbyVXrPWvR0976Rx2cirJ1Stqt3Xf/2VYPlMMefgnAGJ7WQNMkvO5nxhTspZdlGE/p5SH3cW8mw==}
+    engines: {node: '>=22.0.0'}
     hasBin: true
 
   jsprim@1.4.2:
@@ -20085,7 +20085,7 @@ snapshots:
       byline: 5.0.0
       isomorphic-ws: 5.0.0(ws@8.23.4)
       js-yaml: 4.3.2
-      jsonpath-plus: 10.4.0
+      jsonpath-plus: 11.3.0
       request: 2.88.2
       rfc4648: 1.5.4
       stream-buffers: 3.0.3
@@ -28331,7 +28331,7 @@ snapshots:
     optionalDependencies:
       graceful-fs: 4.2.11
 
-  jsonpath-plus@10.4.0:
+  jsonpath-plus@11.3.0:
     dependencies:
       '@jsep-plugin/assignment': 1.4.0(jsep@1.6.0)
       '@jsep-plugin/regex': 1.1.0(jsep@1.6.0)

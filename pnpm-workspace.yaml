@@ -85,7 +85,7 @@ overrides:
   '@types/ws': '^8.18.1'
   dompurify: '^3.4.17'
   '@types/tar': '^6.1.13'
-  jsonpath-plus: '^10.4.0'
+  jsonpath-plus: '>=11.0.1'
   tough-cookie: '^4.1.4'
   # @kubernetes/client-node@0.12.3 declares tar@^6, but main requires this patched major.
   '@kubernetes/client-node>tar': '^7.5.24'
