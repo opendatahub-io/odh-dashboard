@@ -78,8 +78,8 @@ describe('ProjectsSection', () => {
     jest.mocked(useNavigate).mockReturnValue(navigate);
     jest.mocked(useAccessReview).mockReturnValue([true, true]);
     jest.mocked(useWorkingProject).mockReturnValue({
-      activeProject: null,
-      projects: [],
+      activeProject: { name: 'existing-project' },
+      projects: [{ name: 'existing-project' }],
       status: 'listed',
       selectProject: jest.fn(),
     });
@@ -150,7 +150,7 @@ describe('ProjectsSection', () => {
     }));
     jest.mocked(useWorkingProject).mockReturnValue({
       activeProject: { name: 'new-project' },
-      projects: [],
+      projects: [{ name: 'new-project' }],
       status: 'listed',
       selectProject: jest.fn(),
     });

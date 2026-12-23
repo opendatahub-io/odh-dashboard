@@ -52,8 +52,8 @@ describe('ProjectsToolbar', () => {
     jest.clearAllMocks();
     jest.mocked(useNavigate).mockReturnValue(navigate);
     jest.mocked(useWorkingProject).mockReturnValue({
-      activeProject: null,
-      projects: [],
+      activeProject: { name: 'existing-project' },
+      projects: [{ name: 'existing-project' }],
       status: 'listed',
       selectProject: jest.fn(),
     });
