@@ -134,7 +134,7 @@ export const getDefaultEnabledStorageClass = (): Cypress.Chainable<string> =>
         );
       }
       cy.log(`Resolved keep-enabled storage class: ${keepName}`);
-      return keepName;
+      return cy.wrap(keepName);
     }),
   );
 
