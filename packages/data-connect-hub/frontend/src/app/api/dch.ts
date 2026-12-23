@@ -126,11 +126,14 @@ export const getConnections =
   async (
     opts: APIOptions,
     namespace: string,
-    options?: { resolveConnectionTypes: boolean },
+    options?: { resolveConnectionTypes?: boolean; global?: boolean },
   ): Promise<Connection[]> => {
     const searchParams = new URLSearchParams({ namespace });
     if (options?.resolveConnectionTypes) {
       searchParams.set('resolve_connection_types', 'true');
+    }
+    if (options?.global !== undefined) {
+      searchParams.set('global', String(options.global));
     }
     const response = await fetch(
       `${hostPath}${URL_PREFIX}/api/${BFF_API_VERSION}/connections?${searchParams.toString()}`,

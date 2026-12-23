@@ -12,11 +12,18 @@ import {
   MenuToggle,
   SearchInput,
   Spinner,
+  Switch,
   onToggleArrowKeydownDefault,
 } from '@patternfly/react-core';
 import { APIOptions, useFetchState } from 'mod-arch-core';
 import { getConnections } from '~/app/api/dch';
 import type { EmbeddableConnectionSelectorProps } from '~/types';
+
+const LOCAL_FEATURE_FLAGS: Record<'GLOBAL_CONNECTIONS', boolean> = {
+  GLOBAL_CONNECTIONS: false,
+};
+
+const menuMaxWidth = 'calc(100dvw - 2 * var(--pf-t--global--spacer--md))';
 
 type ConnectionSelectorMenuProps = Pick<
   EmbeddableConnectionSelectorProps,
@@ -30,12 +37,18 @@ const ConnectionSelectorMenu: React.FC<ConnectionSelectorMenuProps> = ({
 }) => {
   const [search, setSearch] = React.useState('');
   const [isOpen, setIsOpen] = React.useState(false);
+  const [showGlobal, setShowGlobal] = React.useState(false);
   const toggleRef = React.useRef<HTMLButtonElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
   const searchRef = React.useRef<HTMLInputElement>(null);
   const fetchConnections = React.useCallback(
-    (opts: APIOptions) => getConnections('')(opts, namespace),
-    [namespace],
+    (opts: APIOptions) =>
+      getConnections('')(
+        opts,
+        namespace,
+        LOCAL_FEATURE_FLAGS.GLOBAL_CONNECTIONS ? { global: showGlobal } : undefined,
+      ),
+    [namespace, showGlobal],
   );
   const [connections, loaded, error] = useFetchState(fetchConnections, []);
   const filteredConnections = connections.filter((connection) =>
@@ -62,7 +75,12 @@ const ConnectionSelectorMenu: React.FC<ConnectionSelectorMenuProps> = ({
       menuRef={menuRef}
       toggleRef={toggleRef}
       onOpenChange={closeMenu}
-      popperProps={{ appendTo: 'inline' }}
+      popperProps={{
+        appendTo: 'inline',
+        minWidth: `min(44rem, ${menuMaxWidth})`,
+        maxWidth: menuMaxWidth,
+        preventOverflow: true,
+      }}
       toggle={
         <MenuToggle
           ref={toggleRef}
@@ -97,7 +115,17 @@ const ConnectionSelectorMenu: React.FC<ConnectionSelectorMenuProps> = ({
           }}
         >
           <MenuSearch>
-            <MenuSearchInput>
+            <MenuSearchInput
+              onKeyDown={(event) => {
+                if (
+                  LOCAL_FEATURE_FLAGS.GLOBAL_CONNECTIONS &&
+                  event.key === 'Tab' &&
+                  !event.shiftKey
+                ) {
+                  event.stopPropagation();
+                }
+              }}
+            >
               <SearchInput
                 ref={searchRef}
                 aria-label="Search connections"
@@ -114,6 +142,21 @@ const ConnectionSelectorMenu: React.FC<ConnectionSelectorMenuProps> = ({
                 }}
               />
             </MenuSearchInput>
+
+            {LOCAL_FEATURE_FLAGS.GLOBAL_CONNECTIONS ? (
+              <Switch
+                className="pf-v6-u-mt-sm"
+                label="Show global"
+                isChecked={showGlobal}
+                onChange={(_event, checked) => setShowGlobal(checked)}
+                data-testid="connection-selector-show-global"
+                onKeyDown={(event) => {
+                  if (event.key === 'Tab' && event.shiftKey) {
+                    event.stopPropagation();
+                  }
+                }}
+              />
+            ) : null}
           </MenuSearch>
           <Divider />
           <MenuContent>
