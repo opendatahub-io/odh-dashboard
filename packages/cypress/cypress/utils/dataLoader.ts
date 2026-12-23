@@ -322,8 +322,6 @@ export const resolveFixture = (fixturePath: string): Cypress.Chainable<string> =
   const fileMapping = Cypress.env('FILEMAPPING') as FileMapping | undefined;
   const mappedPath = fileMapping?.[fixturePath];
 
-  cy.log(`Original fixture=${fixturePath}`);
-
   // Nothing to remap, so skip the cluster architecture lookup
   if (!mappedPath) {
     return cy.wrap(fixturePath);
