@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -165,56 +166,16 @@ func (app *App) GenAIProxyNSChatCompletionsHandler(w http.ResponseWriter, r *htt
 		return
 	}
 	defer resp.Body.Close()
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 
-	// Copy upstream response headers, excluding hop-by-hop headers (RFC 7230 §6.1)
-	// and framing headers invalidated by buffering.
-	hopByHop := map[string]bool{
-		"connection":          true,
-		"keep-alive":          true,
-		"proxy-authenticate":  true,
-		"proxy-authorization": true,
-		"te":                  true,
-		"trailer":             true,
-		"transfer-encoding":   true,
-		"upgrade":             true,
-		"content-length":      true,
-	}
-	for key, values := range resp.Header {
-		if hopByHop[strings.ToLower(key)] {
-			continue
-		}
-		for _, v := range values {
-			w.Header().Add(key, v)
-		}
-	}
-	if isStreaming {
-		w.WriteHeader(resp.StatusCode)
-		flusher, canFlush := w.(http.Flusher)
-		buf := make([]byte, 4096)
-		for {
-			n, readErr := resp.Body.Read(buf)
-			if n > 0 {
-				if _, writeErr := w.Write(buf[:n]); writeErr != nil {
-					return
-				}
-				if canFlush {
-					flusher.Flush()
-				}
-			}
-			if readErr != nil {
-				if !errors.Is(readErr, io.EOF) {
-					app.logger.Warn("Upstream stream read failed", "model", reqBody.Model, "error", readErr)
-				}
-				break
-			}
-		}
-	} else {
-		// Forward the upstream response unchanged (transparent proxy).
-		// Limit read to 10MB to prevent memory exhaustion from malicious/faulty upstreams.
-		// If the response exceeds the limit, return 502 instead of silently truncating.
+	var respBody []byte
+	if !isStreaming {
+		// Read the body before setting upstream headers so BFF-generated errors
+		// do not inherit upstream metadata. Reject oversized responses rather
+		// than silently truncating them.
 		const maxResponseBytes int64 = 10 * 1024 * 1024
 		limitedReader := io.LimitReader(resp.Body, maxResponseBytes+1)
-		respBody, err := io.ReadAll(limitedReader)
+		respBody, err = io.ReadAll(limitedReader)
 		if err != nil {
 			app.serverErrorResponse(w, r, fmt.Errorf("failed to read upstream response: %w", err))
 			return
@@ -229,8 +190,62 @@ func (app *App) GenAIProxyNSChatCompletionsHandler(w http.ResponseWriter, r *htt
 			})
 			return
 		}
-		w.WriteHeader(resp.StatusCode)
+	}
+
+	// Forward only safe upstream response headers. Rather than copying all
+	// headers (denylist), use an allowlist: the upstream Content-Type is
+	// untrusted — a compromised or misconfigured model endpoint could return
+	// text/html containing script, which the browser would execute in the
+	// dashboard's origin (stored/reflected XSS, CWE-79, RHAI-58068). The BFF
+	// instead always pins the Content-Type itself and adds nosniff so the
+	// browser cannot sniff a different type. Set-Cookie is likewise untrusted
+	// and dropped.
+	//
+	// For streaming requests, pin text/event-stream only on success: OpenAI-
+	// compatible upstreams return application/json error envelopes for failures
+	// (400/401/429/…) even when stream:true was requested, and mislabeling
+	// those bodies breaks content-type-based structured error decoding.
+	if isStreaming && resp.StatusCode/100 == 2 {
+		w.Header().Set("Content-Type", "text/event-stream")
+		// Disable reverse-proxy buffering (e.g. nginx) so SSE chunks reach the
+		// client as the handler flushes them. Set by the BFF as a fixed value —
+		// never copied from the upstream — matching lsd_responses_passthrough_handler.
+		w.Header().Set("X-Accel-Buffering", "no")
+	} else {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	// Retry-After is safe protocol metadata (never interpreted as content), so
+	// forward it for upstream 429/503 — but only when well-formed, so a hostile
+	// upstream cannot smuggle arbitrary values through the allowlist. Headers
+	// nominated by the upstream Connection header are connection-specific
+	// (RFC 9110 §7.6.1) and must never be forwarded.
+	if ra := resp.Header.Get("Retry-After"); ra != "" && isValidRetryAfter(ra) && !isConnectionNominated(resp, "Retry-After") {
+		w.Header().Set("Retry-After", ra)
+	}
+	w.WriteHeader(resp.StatusCode)
+	if !isStreaming {
 		_, _ = w.Write(respBody)
+		return
+	}
+
+	flusher, canFlush := w.(http.Flusher)
+	buf := make([]byte, 4096)
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return
+			}
+			if canFlush {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			if !errors.Is(readErr, io.EOF) {
+				app.logger.Warn("Upstream stream read failed", "model", reqBody.Model, "error", readErr)
+			}
+			break
+		}
 	}
 }
 
@@ -331,4 +346,61 @@ func isProxyInfraError(err error) bool {
 		return true
 	}
 	return strings.Contains(err.Error(), "failed to get Kubernetes client")
+}
+
+const httpTimeOfDayPattern = `[0-9]{2}:[0-9]{2}:[0-9]{2}`
+
+// Validate the wire format before using time.Parse for calendar validation.
+// time.Parse allows fractional seconds, extra spaces, and case-insensitive names.
+var retryAfterDateFormats = [...]struct {
+	wireFormat *regexp.Regexp
+	layout     string
+}{
+	{regexp.MustCompile(`^[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} ` + httpTimeOfDayPattern + ` GMT$`), http.TimeFormat},
+	{regexp.MustCompile(`^[A-Z][a-z]+, [0-9]{2}-[A-Z][a-z]{2}-[0-9]{2} ` + httpTimeOfDayPattern + ` GMT$`), "Monday, 02-Jan-06 15:04:05 GMT"},
+	{regexp.MustCompile(`^[A-Z][a-z]{2} [A-Z][a-z]{2} (?:[0-9]{2}| [0-9]) ` + httpTimeOfDayPattern + ` [0-9]{4}$`), time.ANSIC},
+}
+
+// isValidRetryAfter reports whether a Retry-After value is well-formed per
+// RFC 9110 §10.2.3: either delay-seconds (1*DIGIT — unsigned, so "+30" and
+// "-0" are rejected) or an HTTP-date. Per RFC 9110 §5.6.7, recipients must
+// accept IMF-fixdate, obsolete RFC 850, and asctime formats. The first two
+// require a literal GMT timezone; asctime implicitly uses UTC.
+func isValidRetryAfter(v string) bool {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return false
+	}
+	digits := true
+	for _, r := range v {
+		if r < '0' || r > '9' {
+			digits = false
+			break
+		}
+	}
+	if digits {
+		return true
+	}
+	for _, format := range retryAfterDateFormats {
+		if format.wireFormat.MatchString(v) {
+			_, err := time.Parse(format.layout, v)
+			return err == nil
+		}
+	}
+	return false
+}
+
+// isConnectionNominated reports whether name appears as a token in any of the
+// upstream Connection header values (case-insensitive, comma-separated). Per
+// RFC 9110 §7.6.1, headers nominated there are connection-specific and must
+// not be forwarded beyond the immediate connection.
+func isConnectionNominated(resp *http.Response, name string) bool {
+	for _, connValue := range resp.Header.Values("Connection") {
+		for _, tok := range strings.Split(connValue, ",") {
+			if strings.EqualFold(strings.TrimSpace(tok), name) {
+				return true
+			}
+		}
+	}
+	return false
 }

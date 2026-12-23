@@ -54,21 +54,16 @@ const OdhExploreCard: React.FC<OdhExploreCardProps> = ({
     >
       <CardHeader
         className="pf-m-no-offset"
-        {...(!dashboardConfig.spec.dashboardConfig.disableISVBadges && {
-          actions: {
-            hasNoOffset: true,
-            actions: null,
-          },
-          selectableActions: {
-            selectableActionId: `${odhApp.metadata.name}-selectable-card-id`,
-            selectableActionAriaLabelledby: odhApp.metadata.name,
-            name: `odh-explore-selectable-card`,
-            variant: 'single',
-            isChecked: isSelected,
-            onChange: () => !disabled && onSelect(),
-            isHidden: true,
-          },
-        })}
+        actions={{ hasNoOffset: true, actions: null }}
+        selectableActions={{
+          selectableActionId: `${odhApp.metadata.name}-selectable-card-id`,
+          selectableActionAriaLabelledby: odhApp.metadata.name,
+          name: `odh-explore-selectable-card`,
+          variant: 'single',
+          isChecked: isSelected,
+          onChange: () => !disabled && onSelect(),
+          isHidden: true,
+        }}
       >
         <Flex
           alignItems={{ default: 'alignItemsCenter' }}
@@ -85,11 +80,13 @@ const OdhExploreCard: React.FC<OdhExploreCardProps> = ({
             {odhApp.spec.comingSoon && (
               <FlexItem className="odh-card__coming-soon">Coming soon</FlexItem>
             )}
-            {!odhApp.spec.comingSoon && odhApp.spec.category && (
-              <FlexItem className={badgeClasses} onClick={disabled ? undefined : onSelect}>
-                <OdhExploreCardTypeBadge isDisabled={disabled} category={odhApp.spec.category} />
-              </FlexItem>
-            )}
+            {!dashboardConfig.spec.dashboardConfig.disableISVBadges &&
+              !odhApp.spec.comingSoon &&
+              odhApp.spec.category && (
+                <FlexItem className={badgeClasses} onClick={disabled ? undefined : onSelect}>
+                  <OdhExploreCardTypeBadge isDisabled={disabled} category={odhApp.spec.category} />
+                </FlexItem>
+              )}
             {odhApp.spec.beta && (
               <FlexItem className="odh-card__partner-badge odh-m-beta">
                 <Label className={disabled ? 'pf-m-disabled' : undefined} color="yellow">

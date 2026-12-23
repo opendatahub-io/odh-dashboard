@@ -46,11 +46,13 @@ func (app *App) WriteJSON(w http.ResponseWriter, status int, data any, headers h
 }
 
 func (app *App) ReadJSON(w http.ResponseWriter, r *http.Request, dst any) error {
-
 	maxBytes := 1_048_576
 	r.Body = http.MaxBytesReader(w, r.Body, int64(maxBytes))
+	return decodeJSON(r.Body, dst)
+}
 
-	dec := json.NewDecoder(r.Body)
+func decodeJSON(body io.Reader, dst any) error {
+	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 
 	err := dec.Decode(dst)

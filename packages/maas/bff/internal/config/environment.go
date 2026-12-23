@@ -128,3 +128,13 @@ type EnvConfig struct {
 	// PersesNamespace is the namespace containing the approved MaaS usage dashboards.
 	PersesNamespace string
 }
+
+// Validate enforces configuration combinations that would weaken production
+// transport security.
+func (c EnvConfig) Validate() error {
+	if c.InsecureSkipVerify && !c.DevMode {
+		return fmt.Errorf("insecure-skip-verify can only be enabled in development mode")
+	}
+
+	return nil
+}

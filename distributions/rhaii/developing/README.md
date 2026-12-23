@@ -11,7 +11,7 @@ Run the RHAII dashboard against a local [Kind](https://kind.sigs.k8s.io/) cluste
 | `kubectl` | — | Cluster setup and API access |
 | `tilt` | >= 0.33.0 | Live-reload dev loop |
 | `curl` | — | Used by setup scripts |
-| `go` | — | Builds `cloud-provider-kind` |
+| `go` | — | Builds `cloud-provider-kind` and runs the opt-in Segment receiver |
 
 Running the [runtime audit](../docs/runtime-audit.md) locally requires Node.js and pnpm on the host.
 
@@ -47,6 +47,7 @@ export DOCKER_BUILDKIT=0
 ```
 tilt-up
 ├── check-tilt                # verifies tilt is on PATH
+├── check-local-segment       # checks the opt-in receiver prerequisites
 ├── setup-kserve
 │   └── setup-kind            # creates/reuses the rhaii-tilt cluster
 ├── setup-hardware-profiles
@@ -56,6 +57,20 @@ tilt-up
 ```
 
 Tilt builds and deploys the RHAII image with statically bundled Model Serving and LLM-d extensions. It forwards `localhost:4000` to the Dashboard pod.
+
+### Local Segment testing
+
+Telemetry is off by default. To start a local Segment receiver and viewer alongside RHAII, run this from the repository root:
+
+```bash
+RHAII_TILT_SEGMENT=true make -C distributions/rhaii/developing tilt-up
+```
+
+Open [RHAII](http://localhost:4000) and [Segment events](http://127.0.0.1:4011/). The Tilt UI also links to the viewer from the `local-segment` resource. Navigate to another page or open and discard the deployment wizard to see Page and Track events. Sign in with a test identity that has a user ID to see Identify events. Open an event to inspect its JSON payload.
+
+This opt-in requires a local dashboard image build. The build uses the synthetic key `rhaii-tilt-dev` and sends Segment settings and events to the loopback receiver. No account, credentials, Kubernetes telemetry configuration, or hosted Segment service is needed.
+
+The receiver keeps the most recent 200 events in memory. Stop Tilt to stop the receiver and clear its events. Start plain `make tilt-up` and reload open app tabs to go back to the default-off build.
 
 ## Available targets
 

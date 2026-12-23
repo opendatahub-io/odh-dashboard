@@ -60,6 +60,18 @@ ENABLE_MAAS_PORTAL_E2E: false
 # Optional pre-created namespace watched by the Keycloak Operator. When set,
 # the test cleans up its generated resources and leaves this namespace intact.
 # MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE: keycloak-operator
+# Our realm on a Keycloak outside the test clusters (scripts/realms/README.md). Nothing reads these yet.
+# Keep each secret on one line with no comment after it: the PR CI log mask reads it that way.
+# MAAS_PORTAL_KEYCLOAK:
+#   ISSUER_URL: https://keycloak.example.com/realms/openshift-ai-maas-portal
+#   CLIENT_ID: maas-consumer-portal
+#   CLIENT_SECRET: your-client-secret
+#   ADMIN_USER:
+#     USERNAME: grid_admin
+#     PASSWORD: your-admin-password
+#   PORTAL_USER:
+#     USERNAME: grid_non_admin
+#     PASSWORD: your-user-password
 # Optional groups for MaaSSubscription and MaaSAuthPolicy fixtures in other MaaS specs.
 # MAAS_OWNER_GROUPS:
 #   - rhods-admins

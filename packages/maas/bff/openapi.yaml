@@ -156,6 +156,89 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
 
+  /api/v1/tenants:
+    get:
+      tags:
+        - tenants
+      summary: List tenants visible to the caller
+      operationId: listTenants
+      description: >
+        Proxies MaaS tenant discovery GET /v1/tenants using the authenticated
+        caller's bearer token. The BFF does not cache or re-filter the
+        server-filtered tenant list.
+      responses:
+        '200':
+          description: Tenants visible to the caller
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantsListResponse'
+              example:
+                data:
+                  tenants:
+                    - name: models-as-a-service
+                      gateway:
+                        name: maas-default-gateway
+                        namespace: openshift-ingress
+                        protocol: https
+                        externalUrl: https://maas.apps.example.com
+                        port: 443
+        '401':
+          description: The caller is not authenticated or tenant discovery rejected the caller token
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_unauthorized
+                  message: Tenant discovery rejected the caller token
+        '403':
+          description: Tenant discovery denied the caller access to the tenant list
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_discovery_forbidden
+                  message: Caller is not allowed to list tenants
+        '502':
+          description: Tenant discovery returned a malformed response
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_discovery_malformed
+                  message: Tenant discovery returned an invalid tenant response
+        '503':
+          description: Tenant discovery is unavailable or returned an upstream failure
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_discovery_unavailable
+                  message: Tenant discovery is unavailable
+
   /api/v1/usage-dashboards:
     get:
       summary: Get MaaS usage dashboards
@@ -2294,6 +2377,14 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  headers:
+    CacheControlNoStore:
+      description: Prevents shared caches from storing caller-specific tenant responses.
+      required: true
+      schema:
+        type: string
+        enum: [no-store]
+      example: no-store
   schemas:
     UsageDashboard:
       type: object
@@ -2436,6 +2527,101 @@ components:
           type: string
           description: The caller's organization name (the token's org_name claim); only for an organization-scoped identity.
           example: Grid Tenant 1
+
+    TenantsListResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/TenantsResponse'
+      example:
+        data:
+          tenants:
+            - name: models-as-a-service
+              gateway:
+                name: maas-default-gateway
+                namespace: openshift-ingress
+                protocol: https
+                externalUrl: https://maas.apps.example.com
+                port: 443
+
+    TenantsResponse:
+      type: object
+      required:
+        - tenants
+      properties:
+        tenants:
+          type: array
+          items:
+            $ref: '#/components/schemas/TenantInfo'
+      example:
+        tenants:
+          - name: models-as-a-service
+            gateway:
+              name: maas-default-gateway
+              namespace: openshift-ingress
+              protocol: https
+              externalUrl: https://maas.apps.example.com
+              port: 443
+
+    TenantInfo:
+      type: object
+      required:
+        - name
+        - gateway
+      properties:
+        name:
+          type: string
+          description: Tenant identifier
+          example: models-as-a-service
+        gateway:
+          $ref: '#/components/schemas/GatewayMetadata'
+      example:
+        name: models-as-a-service
+        gateway:
+          name: maas-default-gateway
+          namespace: openshift-ingress
+          protocol: https
+          externalUrl: https://maas.apps.example.com
+          port: 443
+
+    GatewayMetadata:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: Gateway name
+          example: maas-default-gateway
+        namespace:
+          type: string
+          description: Gateway namespace
+          example: openshift-ingress
+        protocol:
+          type: string
+          description: Gateway protocol
+          example: https
+        externalUrl:
+          description: Externally reachable gateway route host; may be omitted or an empty string
+          oneOf:
+            - type: string
+              format: uri
+            - type: string
+              enum:
+                - ''
+          example: https://maas.apps.example.com
+        port:
+          type: integer
+          description: Gateway port
+          example: 443
+      example:
+        name: maas-default-gateway
+        namespace: openshift-ingress
+        protocol: https
+        externalUrl: https://maas.apps.example.com
+        port: 443
 
     Namespace:
       type: object

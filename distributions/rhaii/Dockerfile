@@ -63,6 +63,9 @@ RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --prefer-offline
 WORKDIR /usr/src/workspace/distributions/rhaii
 ARG RHAII_TILT_FIXTURES=false
 ENV RHAII_TILT_FIXTURES=${RHAII_TILT_FIXTURES}
+ARG RHAII_TILT_BUILD=false
+ARG RHAII_TILT_SEGMENT_URL
+ARG RHAII_TILT_SEGMENT_KEY
 RUN pnpm run build
 
 # ── Stage 2: BFF Builder ─────────────────────────────────────────────────────

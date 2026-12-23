@@ -98,8 +98,9 @@ Define these in a `.env.local` file in the `packages/maas/` directory.
 
 ### `MAAS_API_INTERNAL_URL`
 
-- **Description**: Internal `maas-api` Service base URL used only for `/v1/tenants` gateway discovery (not for passthrough). Overrides namespace-based auto-detection.
+- **Description**: Internal `maas-api` Service base URL used for `/v1/tenants` gateway discovery and the caller-token `GET /api/v1/tenants` proxy (not for MaaS API passthrough). Overrides namespace-based auto-detection.
 - **Default**: _(none)_ — when unset, the BFF lists the cluster `DataScienceCluster` and maps `status.release.name` to the infra namespace (`Open Data Hub` → `odh-ai-gateway-infra`; `OpenShift AI Self-Managed` / `OpenShift AI Cloud Service` → `redhat-ai-gateway-infra`). Falls back to `redhat-ai-gateway-infra` unless `MAAS_API_NAMESPACE` is set.
+- **Validation**: Must use HTTPS, except HTTP is allowed only for loopback development and test endpoints. Plain HTTP on a non-loopback host is rejected. When `MAAS_API_URL` is unset, this failure also prevents external MaaS API discovery, so MaaS API passthrough routes remain unavailable.
 - **Example**: `MAAS_API_INTERNAL_URL=https://maas-api.odh-ai-gateway-infra.svc.cluster.local:8443`
 
 ### `MAAS_API_NAMESPACE`
