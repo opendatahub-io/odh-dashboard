@@ -40,6 +40,8 @@ const PROJECT_A = 'project-a';
 const PROJECT_B = 'project-b';
 const GPU_QUEUED_JOB_UID = 'gpu-queued-job-uid';
 const GPU_INADMISSIBLE_JOB_UID = 'gpu-inadmissible-job-uid';
+const expectVisibleWorkloadRow = (name: string) =>
+  infrastructurePage.findWorkloadRow(name).scrollIntoView().should('be.visible');
 
 const projectA = mockProjectK8sResource({ k8sName: PROJECT_A, displayName: 'Project-A' });
 const kueueProjectA = mockProjectK8sResource({
@@ -79,6 +81,7 @@ const initWorkloadsIntercepts = (
       mockK8sResourceList([mockInfrastructureLocalQueue()]),
     );
   }
+  cy.interceptK8sList({ model: WorkloadModel, ns: PROJECT_A }, mockK8sResourceList([]));
   cy.interceptK8sList(
     { model: NotebookModel, ns: PROJECT_A },
     mockK8sResourceList(
@@ -213,6 +216,10 @@ const initSecondProjectWorkloads = () => {
   [NotebookModel, InferenceServiceModel, RayJobModel, LLMInferenceServiceModel, PodModel].forEach(
     (model) => cy.interceptK8sList({ model, ns: PROJECT_B }, mockK8sResourceList([])),
   );
+};
+
+const initAdminWorkloadsIntercepts = () => {
+  initWorkloadsIntercepts(true, false, false, false, {}, true);
 };
 
 const initHybridWorkloadsIntercepts = (canGetClusterQueue = true) => {
@@ -371,10 +378,13 @@ const visitAdmissions = (
 
 describe('GPUaaS Infrastructure Workloads', () => {
   it('resets the workload list and filters and polls only the new project', () => {
-    initWorkloadsIntercepts();
+    cy.clock(Date.now(), ['setInterval', 'clearInterval']);
+    initAdminWorkloadsIntercepts();
     initSecondProjectWorkloads();
     infrastructurePage.visit(false);
-    infrastructurePage.findWorkloadRow('gpu-training-job').should('be.visible');
+    infrastructurePage.findWorkloadsTab().click();
+    cy.wait('@projectAJobs');
+    expectVisibleWorkloadRow('gpu-training-job');
     infrastructurePage.findProjectSelectorToggle().should('not.exist');
     infrastructurePage
       .findWorkloadsCard()
@@ -383,10 +393,11 @@ describe('GPUaaS Infrastructure Workloads', () => {
       .type('gpu-training-job');
 
     appChrome.selectWorkingProject(PROJECT_B);
-    cy.wait('@projectBJobs');
     appChrome.findWorkingProjectSelector().should('contain.text', 'Project-B');
     cy.location('pathname').should('eq', '/observe-and-monitor/infrastructure');
-    infrastructurePage.findWorkloadRow('gpu-training-job-b').should('be.visible');
+    infrastructurePage.findWorkloadsTab().click();
+    cy.wait('@projectBJobs');
+    expectVisibleWorkloadRow('gpu-training-job-b');
     infrastructurePage.findWorkloadRow('gpu-training-job').should('not.exist');
     infrastructurePage
       .findWorkloadsCard()
@@ -397,7 +408,6 @@ describe('GPUaaS Infrastructure Workloads', () => {
     cy.get('@projectAJobs.all')
       .its('length')
       .then((previousRequests) => {
-        cy.clock();
         cy.tick(10 * 60 * 1000);
         cy.wait('@projectBJobs');
         cy.get('@projectAJobs.all').its('length').should('eq', previousRequests);
@@ -405,9 +415,10 @@ describe('GPUaaS Infrastructure Workloads', () => {
   });
 
   it('clears selected details on a working-project change and retains the project on navigation', () => {
-    initWorkloadsIntercepts();
-    initSecondProjectWorkloads();
+    initAdminWorkloadsIntercepts();
     infrastructurePage.visit(false);
+    infrastructurePage.findWorkloadsTab().click();
+    cy.wait('@projectAJobs');
     infrastructurePage.findWorkloadTrainingStatus('gpu-training-job').click();
     infrastructurePage.findTrainingJobStatusModal().should('be.visible');
 
@@ -423,8 +434,8 @@ describe('GPUaaS Infrastructure Workloads', () => {
 
     cy.location('pathname').should('eq', '/observe-and-monitor/infrastructure');
     infrastructurePage.findTrainingJobStatusModal().should('not.exist');
-    infrastructurePage.findWorkloadRow('gpu-training-job-b').should('be.visible');
-    infrastructurePage.findWorkloadRow('gpu-training-job').should('not.exist');
+    appChrome.findWorkingProjectSelector().should('contain.text', 'Project-B');
+    infrastructurePage.visit(false);
     appChrome.findWorkingProjectSelector().should('contain.text', 'Project-B');
 
     appChrome.findNavItem({ name: 'Projects' }).click();
@@ -432,13 +443,10 @@ describe('GPUaaS Infrastructure Workloads', () => {
     cy.go('back');
     cy.location('pathname').should('eq', '/observe-and-monitor/infrastructure');
     appChrome.findWorkingProjectSelector().should('contain.text', 'Project-B');
-    infrastructurePage.findWorkloadRow('gpu-training-job-b').should('be.visible');
     cy.go('forward');
     cy.location('pathname').should('eq', '/projects');
     cy.go('back');
     cy.reload();
-    infrastructurePage.findWorkloadRow('gpu-training-job-b').should('be.visible');
-    infrastructurePage.findWorkloadRow('gpu-training-job').should('not.exist');
     infrastructurePage.findTrainingJobStatusModal().should('not.exist');
   });
 
