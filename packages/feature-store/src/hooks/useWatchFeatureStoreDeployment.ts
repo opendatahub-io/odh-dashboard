@@ -73,7 +73,7 @@ type LogBatch = {
   logs: Record<string, string>;
   podUids: Record<string, string | undefined>;
   scope?: string;
-  partialError?: Error;
+  failure?: { error: Error; isPartial: boolean };
   staleKeys?: string[];
 };
 
@@ -206,12 +206,15 @@ const useWatchFeatureStoreDeployment = (namespace: string, name: string): Deploy
     if (!firstFailure) {
       return { logs, podUids, scope: logScope };
     }
-    if (failures.length === results.length) {
-      throw firstFailure.error;
-    }
-    const partialError = new Error(
-      failures.map((failure) => `${failure.key}: ${failure.error.message}`).join('; '),
-    );
+    const isPartial = failures.length < results.length;
+    const failure = {
+      isPartial,
+      error: isPartial
+        ? new Error(
+            failures.map(({ key, error: logError }) => `${key}: ${logError.message}`).join('; '),
+          )
+        : firstFailure.error,
+    };
     return (update) => {
       update((previous) => {
         const mergedLogs = { ...logs };
@@ -224,7 +227,7 @@ const useWatchFeatureStoreDeployment = (namespace: string, name: string): Deploy
             }
           }
         }
-        return { logs: mergedLogs, podUids, scope: logScope, partialError, staleKeys };
+        return { logs: mergedLogs, podUids, scope: logScope, failure, staleKeys };
       });
     };
   }, [logScope, namespace, pods]);
@@ -240,8 +243,8 @@ const useWatchFeatureStoreDeployment = (namespace: string, name: string): Deploy
   const podLogs = {
     data: currentBatch.logs,
     loaded: logBatch.loaded,
-    error: logBatch.error ?? currentBatch.partialError,
-    isPartialFailure: !logBatch.error && Boolean(currentBatch.partialError),
+    error: logBatch.error ?? currentBatch.failure?.error,
+    isPartialFailure: !logBatch.error && currentBatch.failure?.isPartial === true,
     staleKeys: currentBatch.staleKeys,
     refresh: refreshLogs,
   };
