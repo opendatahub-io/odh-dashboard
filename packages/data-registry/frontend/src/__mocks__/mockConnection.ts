@@ -1,4 +1,5 @@
 /* eslint-disable camelcase */
+// eslint-disable-next-line no-relative-import-paths/no-relative-import-paths
 import type { DchConnectionRef, RhaiConnectionRef } from '../app/types';
 
 export const mockDchConnection = (overrides: Partial<DchConnectionRef> = {}): DchConnectionRef => ({
