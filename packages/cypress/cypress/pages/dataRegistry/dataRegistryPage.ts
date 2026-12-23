@@ -1,4 +1,5 @@
 import type { UserAuthConfig } from '../../types';
+import { appChrome } from '../appChrome';
 
 const PROJECT_SELECTOR_TIMEOUT_MS = 60000;
 
@@ -6,7 +7,9 @@ class DataRegistryPage {
   navigate(project?: string, credentials?: UserAuthConfig) {
     const projectQuery = project ? `?project=${encodeURIComponent(project)}` : '';
     cy.visitWithLogin(`/ai-hub/data/browse${projectQuery}`, credentials);
-    this.findProjectSelector(PROJECT_SELECTOR_TIMEOUT_MS).should('be.visible');
+    cy.findByTestId('working-project-selector', { timeout: PROJECT_SELECTOR_TIMEOUT_MS }).should(
+      'be.visible',
+    );
   }
 
   navigateToCollection(project: string, collection: string, credentials?: UserAuthConfig) {
@@ -27,18 +30,28 @@ class DataRegistryPage {
     return cy.findByTestId('project-selector-toggle', { timeout });
   }
 
-  findProjectOption(project: string) {
-    return cy.findByRole('menuitem', { name: project });
-  }
-
   selectProject(project: string) {
-    this.findProjectSelector().click();
-    this.findProjectOption(project).click();
-    this.findProjectSelector().should('contain.text', project);
+    appChrome.findWorkingProjectSelector().click();
+    appChrome.findProjectSelectorDialog().then(($dialog) => {
+      const projectHref = `/projects/${encodeURIComponent(project)}`;
+      if ($dialog.find(`a[href="${projectHref}"]`).length > 0) {
+        appChrome.findProjectSelectorDialog().findByTestId('modal-cancel-button').click();
+        return;
+      }
+
+      appChrome.findWorkingProjectOption(project).click();
+      appChrome.findWorkingProjectSubmitButton().click();
+    });
+    appChrome.findProjectSelectorDialog().should('not.exist');
+    cy.location('search').should('eq', `?project=${encodeURIComponent(project)}`);
   }
 
   findRegistryTable(timeout = Cypress.config('defaultCommandTimeout')) {
     return cy.findByTestId('registry-table', { timeout });
+  }
+
+  findAssetSearchInput() {
+    return cy.findByTestId('asset-search').find('input');
   }
 
   findRegisterDataButton() {
@@ -75,6 +88,20 @@ class DataRegistryPage {
     this.findRegistryActions().click();
     this.findManageCollectionsAction().click();
     this.findManageCollectionsModal().should('be.visible');
+  }
+
+  findManageLabelsAction() {
+    return cy.findByTestId('manage-labels-action');
+  }
+
+  openManageLabels() {
+    this.findRegistryActions().click();
+    this.findManageLabelsAction().click();
+    this.findManageLabelsModal().should('be.visible');
+  }
+
+  findManageLabelsModal() {
+    return cy.findByTestId('manage-labels-modal');
   }
 
   findManageCollectionsModal() {
@@ -344,7 +371,7 @@ class DataRegistryPage {
 
   shouldDisableManageLabelsAction() {
     this.ensureRegistryActionsOpen();
-    cy.findByTestId('manage-labels-action').should('have.attr', 'aria-disabled', 'true');
+    this.findManageLabelsAction().should('have.attr', 'aria-disabled', 'true');
   }
 
   clickRetryButton() {
