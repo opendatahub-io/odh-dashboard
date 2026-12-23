@@ -25,6 +25,21 @@ class AutomlExperimentsPage {
     cy.testA11y();
   }
 
+  findNextRunsPageButton() {
+    return appChrome
+      .findMainContent()
+      .findByRole('navigation', { name: 'top pagination' })
+      .findByRole('button', { name: 'Go to next page' });
+  }
+
+  findPageProjectSelector() {
+    return appChrome.findMainContent().findByTestId('project-selector-toggle');
+  }
+
+  findInvalidProjectHeading() {
+    return cy.findByRole('heading', { name: 'Project not found' });
+  }
+
   findNavItem() {
     return appChrome.findNavItem({ name: 'AutoML', rootSection: 'Develop & train' });
   }
