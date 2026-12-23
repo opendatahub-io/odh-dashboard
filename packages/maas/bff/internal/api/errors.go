@@ -18,6 +18,8 @@ type HTTPError struct {
 type ErrorPayload struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Field is the JSON name of the invalid request field, when the error is about one field.
+	Field string `json:"field,omitempty"`
 }
 
 func (app *App) LogError(r *http.Request, err error) {

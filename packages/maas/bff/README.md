@@ -81,6 +81,7 @@ Most API groups live under `/api/v1/`. Health is unprefixed.
 | API keys        | `POST /api/v1/api-keys`, `GET /api/v1/api-keys`, `DELETE /api/v1/api-keys/:id`                                                                                                        |
 | Subscriptions   | `GET /api/v1/all-subscriptions`, `GET /api/v1/subscription-info/:name`, `POST /api/v1/new-subscription`, `PUT /api/v1/update-subscription/:name`, `DELETE /api/v1/subscription/:name` |
 | Auth policies   | `GET /api/v1/all-policies`, `GET /api/v1/view-policy/:name`                                                                                                                           |
+| Templates       | `GET/POST /api/v1/service-templates`, `GET/PUT/DELETE /api/v1/service-templates/:id` (mock data, only with `MOCK_HTTP_CLIENT=true`)                                                   |
 
 See [`openapi.yaml`](./openapi.yaml) for full request/response shapes and [`CONSUMERS.md`](./CONSUMERS.md) for the stable inter-BFF contract.
 
