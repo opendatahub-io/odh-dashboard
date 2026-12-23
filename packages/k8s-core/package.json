@@ -26,6 +26,7 @@
     "./api/accessReview": "./src/api/accessReview.ts",
     "./api/podLogs": "./src/api/podLogs.ts",
     "./api/apiResource": "./src/api/apiResource.ts",
+    "./api/maasTenants": "./src/api/maasTenants.ts",
     "./api/operatorSubscriptionStatus": "./src/api/operatorSubscriptionStatus.ts",
     "./api/secrets": "./src/api/secrets.ts",
     "./api/serviceAccounts": "./src/api/serviceAccounts.ts",
