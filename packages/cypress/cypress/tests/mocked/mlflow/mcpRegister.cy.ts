@@ -265,7 +265,7 @@ describe('MCP Register from Catalog', () => {
     mcpRegisterModal.waitForRegister();
 
     toastNotifications
-      .findToastNotification(0)
+      .findToastNotificationList()
       .should('contain.text', `Registered as ${TEST_REGISTRY_NAME} v1.0.0`);
     mcpRegisterPage.shouldBeOnRegistryDetails('kubernetes%2Fmcp-server', OTHER_PROJECT);
   });
