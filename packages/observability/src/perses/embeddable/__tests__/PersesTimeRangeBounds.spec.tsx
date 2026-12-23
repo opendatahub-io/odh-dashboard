@@ -75,6 +75,7 @@ describe('PersesProvider time range bounds', () => {
 
     renderProvider('/', requested, { maxAbsoluteRange: '30d', onTimeRangeAdjusted: onAdjusted });
     await waitFor(() => expect(screen.getByTestId('time-range').textContent).toContain('30m'));
+    expect(onAdjusted).not.toHaveBeenCalled();
 
     act(() => screen.getByTestId('select-range').click());
 
@@ -149,6 +150,47 @@ describe('PersesProvider time range bounds', () => {
     expect(screen.getByTestId('absolute-range').textContent).toBe(
       `${new Date('2026-09-23T23:30:00Z').toISOString()} / ${NOW.toISOString()}`,
     );
+  });
+
+  it('reports an overlong URL range after mounting', async () => {
+    const onAdjusted = jest.fn();
+    const startMs = new Date('2026-05-01T00:00:00Z').getTime();
+    const endMs = NOW.getTime();
+
+    renderProvider(
+      `/?start=${startMs}&end=${endMs}`,
+      { pastDuration: '1h' },
+      {
+        maxAbsoluteRange: '30d',
+        onTimeRangeAdjusted: onAdjusted,
+      },
+    );
+
+    const requested = { start: new Date(startMs), end: new Date(endMs) };
+    const adjusted = { start: new Date('2026-08-25T00:00:00Z'), end: NOW };
+    await waitFor(() => expect(onAdjusted).toHaveBeenCalledWith(requested, adjusted, 'too-long'));
+    expect(onAdjusted).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports an invalid URL range after mounting', async () => {
+    const onRejected = jest.fn();
+
+    renderProvider(
+      '/?start=1000&end=0',
+      { pastDuration: '1h' },
+      {
+        maxAbsoluteRange: '30d',
+        onTimeRangeRejected: onRejected,
+      },
+    );
+
+    await waitFor(() =>
+      expect(onRejected).toHaveBeenCalledWith(
+        { start: new Date(1000), end: new Date(0) },
+        'invalid-range',
+      ),
+    );
+    expect(onRejected).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to the default duration when the URL carries an unparsable range', async () => {

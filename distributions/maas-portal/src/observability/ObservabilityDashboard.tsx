@@ -32,13 +32,6 @@ const DASHBOARD_TITLE = 'Observability';
 const DASHBOARD_DESCRIPTION =
   'Monitor the health, performance, and resource usage of your AI workloads, cluster, and models.';
 
-/** In-app path for a dashboard tab, preserving the current query string. */
-const buildDashboardPath = (name: string, searchParams: URLSearchParams): string => {
-  const params = new URLSearchParams(searchParams);
-  params.set('dashboard', name);
-  return `${DASHBOARD_PATH}?${params.toString()}`;
-};
-
 const ObservabilityUnavailable: React.FC = () => (
   <PageSection hasBodyWrapper={false} isFilled>
     <EmptyState
@@ -85,14 +78,6 @@ const TimeControls: React.FC = () => (
 const RANGE_ADJUSTED_MESSAGE =
   'The selected time range is longer than the usage data keeps available. Showing a shorter window instead.';
 
-/**
- * Only same-origin paths may become a tab href. The portal base path is a
- * constant that starts with "/", and the dashboard name is percent-encoded by
- * URLSearchParams, so this can never resolve to a `javascript:` URL.
- */
-const isSafeHref = (href: string): boolean =>
-  href.startsWith('/') || href.startsWith('http://') || href.startsWith('https://');
-
 const ObservabilityDashboard: React.FC = () => {
   const { dashboards, dashboardsLoaded, dashboardsError } = useObservabilityDashboardData();
   const navigate = useNavigate();
@@ -124,23 +109,6 @@ const ObservabilityDashboard: React.FC = () => {
     [dashboards, selectedDashboardName],
   );
   const activeDashboardName = dashboards.length > 0 ? activeDashboard.metadata.name : '';
-
-  // Build every tab href up front. The JSX below never assembles a URL from
-  // BFF-provided data, and isSafeHref keeps the value a same-origin path.
-  const dashboardTabs = React.useMemo(
-    () =>
-      dashboards.map((dashboard) => {
-        const path = `${PORTAL_BASE_PATH}${buildDashboardPath(
-          dashboard.metadata.name,
-          searchParams,
-        )}`;
-        return {
-          dashboard,
-          href: isSafeHref(path) ? path : PORTAL_BASE_PATH,
-        };
-      }),
-    [dashboards, searchParams],
-  );
 
   // Re-assert `dashboard=` after Perses syncToUrl drops it, so refresh keeps the
   // tab. setSearchParams only — a full navigate() here would loop and wipe the
@@ -207,7 +175,11 @@ const ObservabilityDashboard: React.FC = () => {
     );
   }
 
-  const dashboardUrl = (name: string): string => buildDashboardPath(name, searchParams);
+  const dashboardUrl = (name: string): string => {
+    const params = new URLSearchParams(searchParams);
+    params.set('dashboard', name);
+    return `${DASHBOARD_PATH}?${params.toString()}`;
+  };
   const handleTabSelect = (
     event: React.MouseEvent<HTMLElement>,
     eventKey: string | number,
@@ -244,7 +216,7 @@ const ObservabilityDashboard: React.FC = () => {
           mountOnEnter
           unmountOnExit
         >
-          {dashboardTabs.map(({ dashboard, href }) => (
+          {dashboards.map((dashboard) => (
             <Tab
               key={dashboard.metadata.name}
               eventKey={dashboard.metadata.name}
@@ -253,7 +225,7 @@ const ObservabilityDashboard: React.FC = () => {
                   {dashboard.spec.display?.name || dashboard.metadata.name}
                 </TabTitleText>
               }
-              href={href}
+              href={`${PORTAL_BASE_PATH}${dashboardUrl(dashboard.metadata.name)}`}
             >
               <PageSection hasBodyWrapper={false} isFilled>
                 {rangeAdjusted && (

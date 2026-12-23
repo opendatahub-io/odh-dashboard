@@ -142,10 +142,35 @@ const PersesProviderCore: React.FC<PersesProviderCoreProps> = ({
   // `start`, longer than the datasource accepts). Perses turns such a range into
   // an error alert on every panel and keeps it until the provider remounts, so
   // fall back to the dashboard default instead of letting the page break.
-  const safeInitialTimeRange = useMemo(() => {
-    const result = normalizeTimeRange(initialTimeRange, { maxAbsoluteRange, clampFutureEnd });
-    return result.outcome === 'rejected' ? { pastDuration: defaultDuration } : result.value;
-  }, [initialTimeRange, maxAbsoluteRange, clampFutureEnd, defaultDuration]);
+  const initialNormalization = useMemo(
+    () => normalizeTimeRange(initialTimeRange, { maxAbsoluteRange, clampFutureEnd }),
+    [initialTimeRange, maxAbsoluteRange, clampFutureEnd],
+  );
+  const safeInitialTimeRange =
+    initialNormalization.outcome === 'rejected'
+      ? { pastDuration: defaultDuration }
+      : initialNormalization.value;
+
+  // Report the initial URL normalization after commit. Later changes go through
+  // TimeRangeBounds, which invokes the same callbacks from its guarded setter;
+  // the ref keeps this mount-only notification from firing a second time.
+  const didReportInitialNormalization = React.useRef(false);
+  React.useEffect(() => {
+    if (didReportInitialNormalization.current) {
+      return;
+    }
+    didReportInitialNormalization.current = true;
+
+    if (initialNormalization.outcome === 'adjusted') {
+      onTimeRangeAdjusted?.(
+        initialTimeRange,
+        initialNormalization.value,
+        initialNormalization.reason,
+      );
+    } else if (initialNormalization.outcome === 'rejected') {
+      onTimeRangeRejected?.(initialTimeRange, initialNormalization.reason);
+    }
+  }, [initialNormalization, initialTimeRange, onTimeRangeAdjusted, onTimeRangeRejected]);
 
   const datasourceApi = useMemo(
     () => new CachedDatasourceAPI(new OdhDatasourceApi(persesProxyBasePath)),

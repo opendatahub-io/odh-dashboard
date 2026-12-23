@@ -102,6 +102,13 @@ export const normalizeTimeRange = (
     }
   }
 
+  // Clamping can invalidate a range that was valid on input (for example a
+  // wholly future range whose end is pulled back to now). Never hand Perses an
+  // empty or inverted range after having promised to guard it.
+  if (adjustedEnd.getTime() <= adjustedStart.getTime()) {
+    return { outcome: 'rejected', reason: 'invalid-range' };
+  }
+
   if (!reason) {
     return { outcome: 'unchanged', value };
   }

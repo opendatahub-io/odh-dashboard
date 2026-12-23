@@ -74,6 +74,30 @@ describe('normalizeTimeRange', () => {
     expect(result.value).toEqual({ start: new Date('2026-09-24T00:00:00Z'), end: NOW });
   });
 
+  it('should reject a wholly future range after clamping its end to now', () => {
+    const range = absolute('2026-09-25T00:00:00Z', '2026-09-26T00:00:00Z');
+
+    expect(
+      normalizeTimeRange(range, {
+        maxAbsoluteRange: '30d',
+        clampFutureEnd: true,
+        now: NOW,
+      }),
+    ).toEqual({ outcome: 'rejected', reason: 'invalid-range' });
+  });
+
+  it('should reject a future range whose start equals now after clamping', () => {
+    const range = absolute('2026-09-24T12:00:00Z', '2026-09-26T00:00:00Z');
+
+    expect(
+      normalizeTimeRange(range, {
+        maxAbsoluteRange: '30d',
+        clampFutureEnd: true,
+        now: NOW,
+      }),
+    ).toEqual({ outcome: 'rejected', reason: 'invalid-range' });
+  });
+
   it('should reject an unparsable range restored from the URL', () => {
     expect(
       normalizeTimeRange({ start: new Date('nope'), end: new Date('2026-09-24T00:00:00Z') }),

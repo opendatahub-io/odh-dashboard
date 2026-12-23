@@ -444,6 +444,14 @@ MUI button corners follow PatternFly's live `--pf-t--global--border--radius--con
 | `defaultDuration` | `string` | `'30m'` | Initial time range duration |
 | `defaultRefreshInterval` | `string` | `'60s'` | Initial refresh interval |
 | `syncToUrl` | `boolean` | `false` | Sync time range and variables to URL query params |
+| `maxAbsoluteRange` | `DurationString` | unset | Longest absolute range to pass to Perses. Longer ranges are shortened to this window; leave unset for datasources without a read-range cap |
+| `clampFutureEnd` | `boolean` | `false` | Clamp an absolute range whose end is in the future back to the current time |
+| `onTimeRangeAdjusted` | `(requested, adjusted, reason) => void` | unset | Called after mount for a normalized URL range, and whenever a later range is shortened. `reason` is `'too-long'` or `'end-in-future'` |
+| `onTimeRangeRejected` | `(requested, reason) => void` | unset | Called when a requested range is unqueryable and is ignored. Currently the only reason is `'invalid-range'` |
+
+On initial load, `PersesProvider` normalizes URL-restored absolute ranges before they reach Perses. Unparsable dates, `end <= start`, and ranges that become empty after clamping fall back to `defaultDuration` and trigger `onTimeRangeRejected`. Ranges longer than `maxAbsoluteRange` are shortened while keeping the requested end, and trigger `onTimeRangeAdjusted`. Callbacks are not fired for unchanged ranges.
+
+Failed panel queries are retried once, except for HTTP 4xx responses, which are not retried because repeating the same request cannot succeed.
 
 ### Rspack and Module Federation changes
 
@@ -455,7 +463,7 @@ When embedding Perses in a federated package, additional rspack configuration is
 
 Add `@odh-dashboard/observability` and its peer dependencies to the `shared` section of your package's `moduleFederation.js`:
 
-```js
+```text
 // packages/<your-package>/frontend/config/moduleFederation.js
 shared: {
   // ...existing shared deps (react, react-dom, react-router, @patternfly/react-core, etc.)...
@@ -473,7 +481,7 @@ The observability package ships CSS from Perses component libraries. Your rspack
 
 In both `rspack.dev.js` and `rspack.prod.js`, add the observability path to the CSS rule's `include` array:
 
-```js
+```text
 // rspack.dev.js
 {
   test: /\.css$/,
@@ -489,7 +497,7 @@ In both `rspack.dev.js` and `rspack.prod.js`, add the observability path to the 
 }
 ```
 
-```js
+```text
 // rspack.prod.js
 {
   test: /\.css$/,
