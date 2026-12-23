@@ -15,6 +15,12 @@ Anything added to this CR will be "semi-permanent" -- as in we will not be able 
 
 It is the *initial* state on install, and then it becomes **Unmanaged** and the user may adjust it to their desires.
 
+## Connection Verification in RHOAI 3.6
+
+Starting in RHOAI 3.6, the dashboard always enables connection verification for supported connection types. The CRD accepts the deprecated `spec.dashboardConfig.connectionTest` boolean for compatibility with existing manifests. Either value has the same effect.
+
+Remove `spec.dashboardConfig.connectionTest` from GitOps manifests when upgrading from 3.5. RHOAI 3.6.0 GA prunes this field, so a manifest that still declares it can keep an Argo CD application `OutOfSync`.
+
 ## Things to Avoid
 
 * **Never** state a feature flag as disabled (aka setting a `disable<Flag Name>` or `hide<Flag Name>` to `true`)

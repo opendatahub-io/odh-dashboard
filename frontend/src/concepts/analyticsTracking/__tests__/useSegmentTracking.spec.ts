@@ -9,7 +9,10 @@ let mockState: { user: string | undefined; clusterID: string | undefined };
 let mockUserLoaded = true;
 const mockUser = { userID: 'user-1', isAdmin: false, canCreateProjects: true };
 
-jest.mock('@odh-dashboard/analytics', () => ({ useSegmentSetup: jest.fn() }));
+jest.mock('@odh-dashboard/analytics', () => ({
+  ...jest.requireActual('@odh-dashboard/analytics'),
+  useSegmentSetup: jest.fn(),
+}));
 jest.mock('#~/concepts/analyticsTracking/segmentIOUtils', () => ({
   fireIdentifyEvent: jest.fn(),
   firePageEvent: jest.fn(),

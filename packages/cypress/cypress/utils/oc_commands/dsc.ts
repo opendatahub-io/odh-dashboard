@@ -314,6 +314,36 @@ export const isTrainerManaged = (): Cypress.Chainable<boolean> =>
   });
 
 /**
+ * Check if the MaaS Portal is set to Managed in the DataScienceCluster.
+ * Fails when there is no DataScienceCluster or it cannot be read, so neither case looks like a disabled Portal.
+ * @returns A Cypress chainable that resolves to true if the MaaS Portal is Managed, false otherwise.
+ */
+export const isMaaSPortalManaged = (): Cypress.Chainable<boolean> =>
+  getDSC().then((rawDsc) => {
+    const dsc = rawDsc as DscResource | null;
+    if (!dsc?.spec) {
+      throw new Error(
+        'No DataScienceCluster was found or it could not be read, so the MaaS Portal state is unknown.',
+      );
+    }
+
+    const managementState = dsc.spec.components?.dashboard?.maasPortal?.managementState as
+      | string
+      | undefined;
+    const isManaged = managementState === 'Managed';
+
+    if (isManaged) {
+      cy.log('MaaS Portal is set to Managed in the DSC.');
+    } else {
+      cy.log(
+        `MaaS Portal managementState is '${managementState || 'undefined'}', expected 'Managed'.`,
+      );
+    }
+
+    return cy.wrap(isManaged);
+  });
+
+/**
  * Refuse to switch the DSC unless the cluster carries the portal-only lane marker,
  * so the cluster-wide change cannot run on a shared cluster by a flag alone.
  */

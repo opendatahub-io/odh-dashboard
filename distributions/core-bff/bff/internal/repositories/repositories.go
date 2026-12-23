@@ -70,6 +70,7 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 	components.clients = clients
 	clusterSettings := NewClusterSettingsRepository(cfg.SAClientset)
 	clusterSettings.clients = clients
+	clusterSettings.platform = cfg.Platform
 	connectionType := NewConnectionTypeRepository(cfg.SAClientset)
 	connectionType.clients = clients
 	servingRuntime := NewServingRuntimeRepository(cfg.SADynClient)

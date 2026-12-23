@@ -2,19 +2,16 @@ package helper
 
 import (
 	"context"
-	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas/tenantdiscovery"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -118,15 +115,49 @@ func ResolveMaasApiInternalURL(cfg config.EnvConfig) (string, error) {
 	return fmt.Sprintf("https://%s.%s.svc.cluster.local:%d", maasAPIServiceName, namespace, maasAPIServicePort), nil
 }
 
-// DiscoverMaasApiURL calls GET /v1/tenants on the internal maas-api Service and returns
-// the external gateway URL with /maas-api suffix for passthrough calls.
-func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (string, error) {
+// NewTenantDiscoveryClient creates the tenant discovery client used to proxy
+// caller-token tenant-list requests. It resolves the maas-api namespace using
+// the same rules as MaaS API URL discovery.
+func NewTenantDiscoveryClient(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (tenantdiscovery.APIClient, error) {
+	if cfg.MaasApiInternalUrl == "" && cfg.MaasApiNamespace == "" && cfg.MaasApiUrl != "" {
+		return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(cfg.MaasApiUrl, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
+	}
+
+	if cfg.MaasApiInternalUrl == "" && cfg.MaasApiNamespace == "" {
+		restCfg, err := clientRest.InClusterConfig()
+		if err != nil {
+			return nil, fmt.Errorf("load in-cluster config for maas-api namespace resolution: %w", err)
+		}
+
+		dynClient, dynErr := dynamic.NewForConfig(restCfg)
+		if dynErr != nil {
+			logger.Warn("Failed to create dynamic client for DSC product type; falling back to RHOAI infra namespace",
+				"error", dynErr,
+				"namespace", infraNamespaceRHOAI)
+			cfg.MaasApiNamespace = ResolveMaasApiNamespace(ctx, cfg, logger, nil)
+		} else {
+			cfg.MaasApiNamespace = ResolveMaasApiNamespace(ctx, cfg, logger, dynClient)
+		}
+	}
+
+	internalURL, err := ResolveMaasApiInternalURL(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
+}
+
+// DiscoverMaasApiURL calls GET /v1/tenants on the internal maas-api Service. It returns
+// the external gateway URL for passthrough calls and the internal URL used for
+// caller-token tenant discovery.
+func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (MaasApiDiscoveryResult, error) {
 	restCfg, err := clientRest.InClusterConfig()
 	if err != nil {
-		return "", fmt.Errorf("load in-cluster config for maas-api tenant discovery: %w", err)
+		return MaasApiDiscoveryResult{}, fmt.Errorf("load in-cluster config for maas-api tenant discovery: %w", err)
 	}
 	if restCfg.BearerToken == "" {
-		return "", fmt.Errorf("in-cluster config has no bearer token for maas-api tenant discovery")
+		return MaasApiDiscoveryResult{}, fmt.Errorf("in-cluster config has no bearer token for maas-api tenant discovery")
 	}
 
 	// When internal URL/namespace are not overridden, resolve infra NS from DSC product type.
@@ -147,61 +178,28 @@ func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.
 
 // discoverMaasApiURLWithToken performs /v1/tenants discovery using an explicit bearer token.
 // Separated from DiscoverMaasApiURL so unit tests can exercise the HTTP path without in-cluster config.
-func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool, bearerToken string) (string, error) {
+func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool, bearerToken string) (MaasApiDiscoveryResult, error) {
 	internalURL, err := ResolveMaasApiInternalURL(cfg)
 	if err != nil {
-		return "", err
+		return MaasApiDiscoveryResult{}, err
 	}
+	discoveryResult := MaasApiDiscoveryResult{TenantDiscoveryURL: internalURL}
 
-	tenantsURL, err := url.JoinPath(internalURL, "v1", "tenants")
+	tenantClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
 	if err != nil {
-		return "", fmt.Errorf("build tenants discovery URL: %w", err)
+		return MaasApiDiscoveryResult{}, err
 	}
-
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			RootCAs:            rootCAs,
-			InsecureSkipVerify: cfg.InsecureSkipVerify,
-			MinVersion:         tls.VersionTLS12,
-		},
-	}
-	client := &http.Client{
-		Timeout:   10 * time.Second,
-		Transport: transport,
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tenantsURL, nil)
-	if err != nil {
-		return "", fmt.Errorf("create tenants discovery request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+bearerToken)
-	req.Header.Set("Accept", "application/json")
 
 	logger.Info("Discovering MaaS API URL via /v1/tenants", "internalURL", internalURL)
 
-	resp, err := client.Do(req)
+	tenantsResp, err := tenantClient.GetTenants(ctx, bearerToken)
 	if err != nil {
-		return "", fmt.Errorf("call maas-api GET /v1/tenants at %s: %w", tenantsURL, err)
+		return discoveryResult, err
 	}
-	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	tenant, maasApiURL, err := MaasApiURLFromTenantsResponse(models.TenantsResponse{Tenants: tenantsResp.Tenants})
 	if err != nil {
-		return "", fmt.Errorf("read maas-api /v1/tenants response: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("maas-api GET /v1/tenants returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-
-	var tenantsResp models.TenantsResponse
-	if err := json.Unmarshal(body, &tenantsResp); err != nil {
-		return "", fmt.Errorf("parse maas-api /v1/tenants response: %w", err)
-	}
-
-	tenant, maasApiURL, err := MaasApiURLFromTenantsResponse(tenantsResp)
-	if err != nil {
-		return "", err
+		return discoveryResult, err
 	}
 
 	logger.Info("Discovered MaaS API URL from /v1/tenants",
@@ -209,7 +207,8 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		"gateway", tenant.Gateway.Name,
 		"url", maasApiURL)
 
-	return maasApiURL, nil
+	discoveryResult.MaasApiURL = maasApiURL
+	return discoveryResult, nil
 }
 
 // MaasApiURLFromTenantsResponse finds the maas-default-gateway tenant and builds the passthrough MaaS API base URL.

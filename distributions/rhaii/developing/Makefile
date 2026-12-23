@@ -18,6 +18,13 @@ check-tilt:
 		exit 1; \
 	fi
 
+# Local Segment is compiled into the Tilt image.
+.PHONY: check-local-segment
+check-local-segment:
+	@if [ "$$RHAII_TILT_SEGMENT" = true ] && [ -n "$$RHAII_IMAGE" ]; then \
+		echo "ERROR: RHAII_TILT_SEGMENT=true requires a local build. Unset RHAII_IMAGE."; exit 1; \
+	fi
+
 .PHONY: setup-kind
 setup-kind: ## Create Kind cluster (idempotent)
 	@./scripts/setup-kind.sh
@@ -38,9 +45,9 @@ UNAME_S := $(shell uname -s)
 # concurrently after setup-kind (tolerable, but the documented order holds
 # only for serial invocation).
 ifdef RHAII_IMAGE
-tilt-up-deps = check-tilt setup-kserve setup-hardware-profiles load-image
+tilt-up-deps = check-tilt check-local-segment setup-kserve setup-hardware-profiles load-image
 else
-tilt-up-deps = check-tilt setup-kserve setup-hardware-profiles
+tilt-up-deps = check-tilt check-local-segment setup-kserve setup-hardware-profiles
 endif
 
 .PHONY: tilt-up
