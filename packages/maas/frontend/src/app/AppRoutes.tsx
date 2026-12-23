@@ -13,6 +13,7 @@ import ViewMySubscriptionPage from './pages/keys-and-subs/mySubscriptions/ViewMy
 import { MaaSGovernanceProvider } from './context/MaaSGovernanceContext';
 import MaaSGovernancePage from './pages/maas-governance/MaaSGovernancePage';
 import { KeysAndSubsProvider } from './context/KeysAndSubsContext';
+import { MaaSTenantProvider } from './context/MaaSTenantContext';
 
 const AppRoutes: React.FC = () => {
   const { pathname } = useLocation();
@@ -38,24 +39,28 @@ const AppRoutes: React.FC = () => {
   }
   if (isKeysAndSubs) {
     return (
-      <KeysAndSubsProvider>
-        <Routes>
-          <Route path="/" element={<ApiKeysAndSubscriptionsPage />} />
-          <Route path="/:tab" element={<ApiKeysAndSubscriptionsPage />} />
-          <Route path="/subscriptions/:subscriptionName" element={<ViewMySubscriptionPage />} />
-          <Route path="*" element={<Navigate to={`${URL_PREFIX}/keys-and-subs`} replace />} />
-        </Routes>
-      </KeysAndSubsProvider>
+      <MaaSTenantProvider>
+        <KeysAndSubsProvider>
+          <Routes>
+            <Route path="/" element={<ApiKeysAndSubscriptionsPage />} />
+            <Route path="/:tab" element={<ApiKeysAndSubscriptionsPage />} />
+            <Route path="/subscriptions/:subscriptionName" element={<ViewMySubscriptionPage />} />
+            <Route path="*" element={<Navigate to={`${URL_PREFIX}/keys-and-subs`} replace />} />
+          </Routes>
+        </KeysAndSubsProvider>
+      </MaaSTenantProvider>
     );
   }
 
   return (
-    <KeysAndSubsProvider>
-      <Routes>
-        <Route path="/" element={<ApiKeysAndSubscriptionsPage />} />
-        <Route path="*" element={<Navigate to={`${URL_PREFIX}/tokens`} replace />} />
-      </Routes>
-    </KeysAndSubsProvider>
+    <MaaSTenantProvider>
+      <KeysAndSubsProvider>
+        <Routes>
+          <Route path="/" element={<ApiKeysAndSubscriptionsPage />} />
+          <Route path="*" element={<Navigate to={`${URL_PREFIX}/tokens`} replace />} />
+        </Routes>
+      </KeysAndSubsProvider>
+    </MaaSTenantProvider>
   );
 };
 

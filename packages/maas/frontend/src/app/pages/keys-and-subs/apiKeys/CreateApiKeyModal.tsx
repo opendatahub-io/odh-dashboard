@@ -102,6 +102,7 @@ import {
   MaaSEvents,
 } from '~/app/types/event-tracking';
 import { useKeysAndSubsContext } from '~/app/context/KeysAndSubsContext';
+import { useMaaSTenantOptions } from '~/app/context/MaaSTenantContext';
 import CopyableDisabledField from '~/app/shared/CopyableDisabledField';
 import SubscriptionInfoPopover from './SubscriptionInfoPopover';
 
@@ -184,6 +185,7 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
   );
 
   const { subscriptions, subscriptionsLoaded, subscriptionsError } = useKeysAndSubsContext();
+  const tenantOptions = useMaaSTenantOptions();
 
   const [formData, setFormData] = React.useState<CreateApiKeyFormData>({
     name: '',
@@ -398,9 +400,9 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
       if (!createdToken) {
         return Promise.resolve([]);
       }
-      return getMaaSModelsList()(opts);
+      return getMaaSModelsList()({ ...opts, ...tenantOptions });
     },
-    [createdToken],
+    [createdToken, tenantOptions],
   );
   const [maasModels] = useFetchState(modelsCallback, []);
 
@@ -463,15 +465,12 @@ const CreateApiKeyModal: React.FC<CreateApiKeyModalProps> = ({
     setError(undefined);
 
     try {
-      const response = await createApiKey()(
-        {},
-        {
-          name: formData.name.trim(),
-          description: formData.description?.trim() || undefined,
-          expiresIn: getExpiresIn(),
-          subscription: formData.subscription,
-        },
-      );
+      const response = await createApiKey()(tenantOptions, {
+        name: formData.name.trim(),
+        description: formData.description?.trim() || undefined,
+        expiresIn: getExpiresIn(),
+        subscription: formData.subscription,
+      });
 
       trackEvent(MaaSEvents.API_KEY_CREATED, getCreateTrackingProps(TrackingOutcome.submit, true));
       setCreatedToken(response.key);

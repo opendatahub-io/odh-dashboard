@@ -1,11 +1,12 @@
 /* eslint-disable camelcase */
 import React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { bulkRevokeApiKeys, searchApiKeysForCurrentHost } from '~/app/api/api-keys';
 import type { APIKey } from '~/app/types/api-key';
 import AdminRevokeAllApiKeysModal from '~/app/pages/keys-and-subs/apiKeys/AdminRevokeAllApiKeysModal';
+import { T2_TENANT_OPTIONS, T2TenantProvider } from '~/__tests__/unit/testUtils/T2TenantProvider';
 import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 
 jest.mock('~/app/api/api-keys');
@@ -48,5 +49,36 @@ describe('AdminRevokeAllApiKeysModal', () => {
     );
     expect(JSON.stringify(trackEvent.mock.calls)).not.toContain(message);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('should search and revoke the keys with the MaaS tenant header', async () => {
+    const apiKey: APIKey = {
+      id: 'test-key-id',
+      name: 'test-key',
+      status: 'active',
+      creationDate: '2026-01-01T00:00:00Z',
+    };
+    const search = jest.fn().mockResolvedValue({ data: [apiKey] });
+    const revoke = jest.fn().mockResolvedValue({ revokedCount: 1 });
+    jest.mocked(searchApiKeysForCurrentHost).mockReturnValue(search);
+    jest.mocked(bulkRevokeApiKeys).mockReturnValue(revoke);
+    const onClose = jest.fn();
+    const user = userEvent.setup();
+
+    render(
+      <TrackingProvider trackEvent={jest.fn()}>
+        <AdminRevokeAllApiKeysModal onClose={onClose} />
+      </TrackingProvider>,
+      { wrapper: T2TenantProvider },
+    );
+    await user.type(screen.getByTestId('admin-revoke-username-input'), 'test-user');
+    await user.click(screen.getByTestId('admin-revoke-search-button'));
+    await user.click(await screen.findByTestId('admin-revoke-keys-button'));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(search.mock.calls).toEqual([
+      [T2_TENANT_OPTIONS, { filters: { username: 'test-user' } }],
+    ]);
+    expect(revoke.mock.calls).toEqual([[T2_TENANT_OPTIONS, 'test-user']]);
   });
 });

@@ -35,3 +35,25 @@ export const setupPortalMocks = ({ isMaaSAdmin = false }: { isMaaSAdmin?: boolea
   cy.intercept('GET', portalPath('/gen-ai/api/v1/aaa/vectorstores*'), { data: [] });
   cy.intercept('GET', portalPath('/gen-ai/api/v1/lsd/vectorstores*'), { data: [] });
 };
+
+/** Records every BFF request of the portal, without changing the mocks. */
+export const recordApiRequests = (): { path: string; tenant: string | string[] | undefined }[] => {
+  const requests: ReturnType<typeof recordApiRequests> = [];
+  cy.intercept({ url: '**/api/v1/**', middleware: true }, (request) => {
+    requests.push({
+      path: new URL(request.url).pathname,
+      tenant: request.headers['x-maas-tenant'],
+    });
+  });
+  return requests;
+};
+
+/** The route sets the tenant in the portal: its pages neither look it up nor send the header. */
+export const checkNoTenantFromBrowser = (
+  requests: ReturnType<typeof recordApiRequests>,
+  expectedPath: string,
+): void => {
+  expect(requests.map(({ path }) => path)).to.include(expectedPath);
+  expect(requests.filter(({ path }) => path.endsWith('/tenants'))).to.deep.equal([]);
+  expect(requests.filter(({ tenant }) => tenant !== undefined)).to.deep.equal([]);
+};

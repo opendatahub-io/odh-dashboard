@@ -36,6 +36,7 @@ import { MaaSModel } from '~/app/types/maas-model';
 import { APIKey } from '~/app/types/api-key';
 import { ModelRefInfo, UserSubscription } from '~/app/types/subscriptions';
 import { useKeysAndSubsContext } from '~/app/context/KeysAndSubsContext';
+import { useMaaSTenantOptions } from '~/app/context/MaaSTenantContext';
 import {
   ApiKeyAccessDetailCopiedField,
   ApiKeyAccessDetailCopiedProperties,
@@ -97,6 +98,7 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
 }) => {
   const trackEvent = useTrackEvent();
   const { subscriptions, subscriptionsLoaded } = useKeysAndSubsContext();
+  const tenantOptions = useMaaSTenantOptions();
   const [isModelSelectOpen, setIsModelSelectOpen] = React.useState(false);
   const [selectedModel, setSelectedModel] = React.useState<string | undefined>(undefined);
   const [copied, setCopied] = React.useState(false);
@@ -176,9 +178,9 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
       if (subscriptionProp || contextSubscription || !apiKey.subscription) {
         return Promise.reject(new NotReadyError('Subscription already resolved or unknown'));
       }
-      return getUserSubscription()(apiKey.subscription)(opts);
+      return getUserSubscription()(apiKey.subscription)({ ...opts, ...tenantOptions });
     },
-    [subscriptionProp, contextSubscription, apiKey.subscription],
+    [subscriptionProp, contextSubscription, apiKey.subscription, tenantOptions],
   );
   const [fetchedSubscription, , fetchedSubscriptionError] = useFetchState(
     fetchSubscriptionCallback,
@@ -228,8 +230,8 @@ const AccessDetailsModal: React.FC<AccessDetailsModalProps> = ({
   );
 
   const modelsCallback = React.useCallback<FetchStateCallbackPromise<MaaSModel[]>>(
-    (opts: APIOptions) => getMaaSModelsList()(opts),
-    [],
+    (opts: APIOptions) => getMaaSModelsList()({ ...opts, ...tenantOptions }),
+    [tenantOptions],
   );
   const [maasModels, maasModelsLoaded, maasModelsError, refreshMaasModels] = useFetchState(
     modelsCallback,

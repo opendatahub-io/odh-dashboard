@@ -7,6 +7,7 @@ import type { MaaSModel } from '~/app/types/maas-model';
 import type { APIKey } from '~/app/types/api-key';
 import type { UserSubscription } from '~/app/types/subscriptions';
 import AccessDetailsModal from '~/app/pages/keys-and-subs/apiKeys/AccessDetailsModal';
+import { T2_TENANT_OPTIONS, T2TenantProvider } from '~/__tests__/unit/testUtils/T2TenantProvider';
 import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 import { ApiKeyAccessModalInitiatedFrom } from '~/app/types/event-tracking';
 
@@ -14,7 +15,7 @@ jest.mock('~/app/api/maas-models', () => ({
   getMaaSModelsList: () => mockGetMaaSModelsList,
 }));
 
-let mockGetMaaSModelsList: () => Promise<MaaSModel[]>;
+let mockGetMaaSModelsList: (opts?: unknown) => Promise<MaaSModel[]>;
 
 let mockSubscriptionsLoaded = true;
 
@@ -27,8 +28,13 @@ jest.mock('~/app/context/KeysAndSubsContext', () => ({
 }));
 
 jest.mock('~/app/api/subscriptions', () => ({
-  getUserSubscription: () => (id: string) => () => Promise.resolve(mockGetUserSubscription(id)),
+  getUserSubscription: () => (id: string) => (opts: unknown) => {
+    mockSubscriptionRequest(opts);
+    return Promise.resolve(mockGetUserSubscription(id));
+  },
 }));
+
+const mockSubscriptionRequest = jest.fn();
 
 const mockGetUserSubscription = jest.fn((id: string) => {
   if (id === 'external-subscription') {
@@ -138,6 +144,7 @@ const renderModal = (
   apiKey: APIKey = mockApiKey,
   onClose = jest.fn(),
   subscription?: UserSubscription,
+  wrapper?: typeof T2TenantProvider,
 ) => {
   render(
     <TrackingProvider>
@@ -148,6 +155,7 @@ const renderModal = (
         initiatedFrom={ApiKeyAccessModalInitiatedFrom.ACCESS_COLUMN}
       />
     </TrackingProvider>,
+    { wrapper },
   );
   return onClose;
 };
@@ -243,6 +251,21 @@ describe('AccessDetailsModal', () => {
       'External Subscription',
     );
     expect(screen.getByLabelText('Subscription ID')).toHaveValue('external-subscription');
+  });
+
+  it('requests the subscription and the models with the MaaS tenant header', async () => {
+    mockGetMaaSModelsList = jest.fn().mockResolvedValue(mockMaaSModels);
+    mockSubscriptionRequest.mockClear();
+    renderModal(
+      { ...mockApiKey, subscription: 'external-subscription' },
+      undefined,
+      undefined,
+      T2TenantProvider,
+    );
+    expect(await screen.findByText('External Subscription')).toBeVisible();
+    const withTenant = { ...T2_TENANT_OPTIONS, signal: expect.any(AbortSignal) };
+    expect(mockSubscriptionRequest.mock.calls).toEqual([[withTenant]]);
+    expect(jest.mocked(mockGetMaaSModelsList).mock.calls).toEqual([[withTenant]]);
   });
 
   it('shows a members-only notice when the subscription fetch fails for a non-member', async () => {

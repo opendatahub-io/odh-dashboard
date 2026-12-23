@@ -23,6 +23,7 @@ import {
   mockCreateAPIKeyResponse,
   mockSubscriptionListItems,
   mockSubscriptions,
+  recordMaasRequests,
 } from '../../../utils/maasUtils';
 
 describe('API Keys Page', () => {
@@ -1091,5 +1092,96 @@ describe('API Keys Page', () => {
     createApiKeyModal.findNoSubscriptionsAlert().should('be.visible');
     createApiKeyModal.findNameInput().type('my-key');
     createApiKeyModal.findSubmitButton().should('be.disabled');
+  });
+});
+
+describe('API Keys Page MaaS tenant', () => {
+  const PAGE_REQUESTS = [
+    'POST /maas/api/v1/api-keys/search',
+    'GET /maas/api/v1/subscriptions',
+    'GET /maas/api/v1/api-keys-config',
+    'POST /maas/api/v1/api-keys',
+  ];
+  const TENANTS_REQUEST = 'GET /maas/api/v1/tenants';
+
+  beforeEach(() => {
+    asClusterAdminUser();
+    cy.interceptOdh('GET /api/config', mockDashboardConfig({ modelAsService: true }));
+    cy.interceptOdh('GET /maas/api/v1/whoami', { data: { sub: 'test-user', isAdmin: true } });
+    cy.interceptOdh('GET /maas/api/v1/is-maas-admin', { data: { allowed: true } });
+    cy.interceptOdh('GET /maas/api/v1/user', {
+      data: { userId: 'test-user', clusterAdmin: false },
+    });
+    cy.interceptOdh('GET /maas/api/v1/namespaces', { data: [] });
+    cy.interceptOdh(
+      'GET /api/dsc/status',
+      mockDscStatus({
+        conditions: [{ type: MODELS_AS_A_SERVICE_READY, status: 'True', reason: 'Ready' }],
+      }),
+    );
+    cy.interceptOdh(
+      'POST /maas/api/v1/api-keys/search',
+      mockSearchResponse(mockAPIKeys(), mockSubscriptionDetails),
+    );
+    cy.interceptOdh('GET /maas/api/v1/subscriptions', { data: mockSubscriptionListItems() });
+    cy.interceptOdh('GET /maas/api/v1/api-keys-config', {
+      // eslint-disable-next-line camelcase
+      data: { max_expiration_days: 365, ephemeral_max_expiration: '1h' },
+    });
+    cy.interceptOdh('GET /maas/api/v1/gateway-url', {
+      data: { url: 'https://api.example.com/maas-api' },
+    });
+    cy.interceptOdh('POST /maas/api/v1/api-keys', { data: mockCreateAPIKeyResponse() }).as(
+      'createApiKey',
+    );
+  });
+
+  // Loads the page and creates a key, then checks every tenant-bound request of the page.
+  const checkTenantOfAllRequests = (expectedTenant: string | undefined) => {
+    const requests = recordMaasRequests();
+    apiKeysPage.visit();
+    apiKeysPage.findTable().should('exist');
+    apiKeysPage.findCreateApiKeyButton().click();
+    createApiKeyModal.findSubscriptionToggle().click();
+    createApiKeyModal.findSubscriptionOption('premium-team-sub').click();
+    createApiKeyModal.findNameInput().type('tenant-key');
+    createApiKeyModal.findSubmitButton().click();
+    cy.wait('@createApiKey').then(() => {
+      const sent = requests.filter(({ request }) => PAGE_REQUESTS.includes(request));
+      expect([...new Set(sent.map(({ request }) => request))]).to.have.members(PAGE_REQUESTS);
+      // A header set twice would arrive as "T2, T2".
+      expect([...new Set(sent.map(({ tenant }) => tenant))]).to.deep.equal([expectedTenant]);
+      const discovery = requests.filter(({ request }) => request === TENANTS_REQUEST);
+      expect(discovery).to.deep.equal([{ request: TENANTS_REQUEST, tenant: undefined }]);
+    });
+  };
+
+  it('should send the only tenant once with every request', () => {
+    cy.interceptOdh('GET /maas/api/v1/tenants', { data: { tenants: [{ name: 'T2' }] } });
+    checkTenantOfAllRequests('T2');
+  });
+
+  it('should send the tenant flagged as default', () => {
+    cy.interceptOdh('GET /maas/api/v1/tenants', {
+      data: { tenants: [{ name: 'T1' }, { name: 'T2', default: true }] },
+    });
+    checkTenantOfAllRequests('T2');
+  });
+
+  it('should send the first tenant when none is flagged as default', () => {
+    cy.interceptOdh('GET /maas/api/v1/tenants', {
+      data: { tenants: [{ name: 'T1' }, { name: 'T2' }] },
+    });
+    checkTenantOfAllRequests('T1');
+  });
+
+  it('should load without a tenant header when there are no tenants', () => {
+    cy.interceptOdh('GET /maas/api/v1/tenants', { data: { tenants: [] } });
+    checkTenantOfAllRequests(undefined);
+  });
+
+  it('should load without a tenant header when tenant discovery fails', () => {
+    cy.intercept('GET', '/maas/api/v1/tenants', { statusCode: 500, body: { error: {} } });
+    checkTenantOfAllRequests(undefined);
   });
 });

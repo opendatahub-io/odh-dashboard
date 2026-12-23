@@ -1,11 +1,12 @@
 /* eslint-disable camelcase */
 import React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { bulkRevokeApiKeys } from '~/app/api/api-keys';
 
 import RevokeAllApiKeysModal from '~/app/pages/keys-and-subs/apiKeys/RevokeAllApiKeysModal';
+import { T2_TENANT_OPTIONS, T2TenantProvider } from '~/__tests__/unit/testUtils/T2TenantProvider';
 import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 
 jest.mock('~/app/api/api-keys');
@@ -41,5 +42,24 @@ describe('RevokeAllApiKeysModal', () => {
     );
     expect(JSON.stringify(trackEvent.mock.calls)).not.toContain(message);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('should revoke the keys with the MaaS tenant header', async () => {
+    const request = jest.fn().mockResolvedValue({ revokedCount: 1 });
+    jest.mocked(bulkRevokeApiKeys).mockReturnValue(request);
+    const onClose = jest.fn();
+    const user = userEvent.setup();
+
+    render(
+      <TrackingProvider trackEvent={jest.fn()}>
+        <RevokeAllApiKeysModal onClose={onClose} keyCount={1} />
+      </TrackingProvider>,
+      { wrapper: T2TenantProvider },
+    );
+    await user.type(screen.getByTestId('revoke-confirmation-input'), 'test-user');
+    await user.click(screen.getByTestId('revoke-keys-button'));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(request.mock.calls).toEqual([[T2_TENANT_OPTIONS, 'test-user']]);
   });
 });

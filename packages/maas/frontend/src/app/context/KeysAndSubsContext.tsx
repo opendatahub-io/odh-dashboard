@@ -5,6 +5,7 @@ import { listUserSubscriptions } from '~/app/api/subscriptions';
 import { getIsMaasAdmin } from '~/app/api/k8s';
 import { searchApiKeysForCurrentHost } from '~/app/api/api-keys';
 import { useAppContext } from '~/app/context/AppContext';
+import { useMaaSTenantOptions } from '~/app/context/MaaSTenantContext';
 import { useApiKeyConfig } from '~/app/hooks/useApiKeyConfig';
 import { useMaaSGatewayUrl } from '~/app/hooks/useMaaSGatewayUrl';
 import { isMaaSPortalHost } from '~/app/utilities/maasGovernanceNavigation';
@@ -37,10 +38,11 @@ type KeysAndSubsProviderProps = {
 
 export const KeysAndSubsProvider: React.FC<KeysAndSubsProviderProps> = ({ children }) => {
   const { user } = useAppContext();
+  const tenantOptions = useMaaSTenantOptions();
 
   const subscriptionsCallback = React.useCallback<FetchStateCallbackPromise<UserSubscription[]>>(
-    (opts: APIOptions) => listUserSubscriptions()(opts),
-    [],
+    (opts: APIOptions) => listUserSubscriptions()({ ...opts, ...tenantOptions }),
+    [tenantOptions],
   );
 
   const isMaasAdminCallback = React.useCallback<FetchStateCallbackPromise<boolean>>(
@@ -53,10 +55,11 @@ export const KeysAndSubsProvider: React.FC<KeysAndSubsProviderProps> = ({ childr
 
   const hasAnyApiKeysCallback = React.useCallback<FetchStateCallbackPromise<boolean>>(
     (opts: APIOptions) =>
-      searchApiKeysForCurrentHost()(opts, {
-        pagination: { limit: 1 },
-      }).then((result) => result.data.length > 0),
-    [],
+      searchApiKeysForCurrentHost()(
+        { ...opts, ...tenantOptions },
+        { pagination: { limit: 1 } },
+      ).then((result) => result.data.length > 0),
+    [tenantOptions],
   );
 
   const [subscriptions, subscriptionsLoaded, subscriptionsError, refreshSubscriptions] =

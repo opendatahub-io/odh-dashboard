@@ -6,6 +6,7 @@ import {
   useFetchState,
 } from 'mod-arch-core';
 import { getApiKeyConfig } from '~/app/api/api-keys';
+import { useMaaSTenantOptions } from '~/app/context/MaaSTenantContext';
 import type { APIKeyConfig } from '~/app/types/api-key';
 
 const EMPTY_CONFIG: APIKeyConfig = {
@@ -16,9 +17,10 @@ const EMPTY_CONFIG: APIKeyConfig = {
 };
 
 export const useApiKeyConfig = (): FetchState<APIKeyConfig> => {
+  const tenantOptions = useMaaSTenantOptions();
   const callback = React.useCallback<FetchStateCallbackPromise<APIKeyConfig>>(
-    (opts: APIOptions) => getApiKeyConfig()(opts),
-    [],
+    (opts: APIOptions) => getApiKeyConfig()({ ...opts, ...tenantOptions }),
+    [tenantOptions],
   );
 
   return useFetchState<APIKeyConfig>(callback, EMPTY_CONFIG);

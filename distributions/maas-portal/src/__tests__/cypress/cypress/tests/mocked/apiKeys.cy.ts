@@ -11,7 +11,13 @@ import {
   mockCreateAPIKeyResponse,
 } from '@odh-dashboard/cypress/cypress/__mocks__/maasFixtures';
 import { portal } from '../../pages/portal';
-import { maasApi, portalPath, setupPortalMocks } from '../../support/portal';
+import {
+  checkNoTenantFromBrowser,
+  maasApi,
+  portalPath,
+  recordApiRequests,
+  setupPortalMocks,
+} from '../../support/portal';
 
 const mockTenantSearchByUsername = (): void => {
   cy.intercept('POST', maasApi('/api-keys/search/tenant'), (request) => {
@@ -75,6 +81,15 @@ describe('MaaS portal composition', () => {
 
 describe('Portal API keys', () => {
   beforeEach(() => setupPortalMocks());
+
+  it('leaves the tenant to the portal route', () => {
+    const requests = recordApiRequests();
+    portal.visit('/maas/keys-and-subs');
+    apiKeysPage.findTable().should('exist');
+    cy.wait('@searchKeys').then(() =>
+      checkNoTenantFromBrowser(requests, maasApi('/api-keys/search/tenant')),
+    );
+  });
 
   it('renders shared MaaS fixtures through the portal and passes accessibility checks', () => {
     portal.visit('/maas/keys-and-subs');

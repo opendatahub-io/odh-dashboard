@@ -25,6 +25,7 @@ import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTracking/errorTrackingUtils';
 import { searchApiKeysForCurrentHost, bulkRevokeApiKeys } from '~/app/api/api-keys';
+import { useMaaSTenantOptions } from '~/app/context/MaaSTenantContext';
 import { useNotification } from '~/app/hooks/useNotification';
 import { isKeyInactive } from '~/app/utilities/apiKeys';
 import type { APIKey, SubscriptionDetail } from '~/app/types/api-key';
@@ -51,6 +52,7 @@ type AdminRevokeAllApiKeysModalProps = {
 const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({ onClose }) => {
   const trackEvent = useTrackEvent();
   const notification = useNotification();
+  const tenantOptions = useMaaSTenantOptions();
   const [username, setUsername] = React.useState('');
   const [searchedUsername, setSearchedUsername] = React.useState('');
   const [apiKeys, setApiKeys] = React.useState<APIKey[]>([]);
@@ -96,7 +98,9 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
     setHasSearched(true);
 
     try {
-      const response = await searchApiKeysForCurrentHost()({}, { filters: { username: trimmed } });
+      const response = await searchApiKeysForCurrentHost()(tenantOptions, {
+        filters: { username: trimmed },
+      });
       setApiKeys(response.data);
       setSubscriptionDetails(response.subscriptionDetails);
     } catch (err) {
@@ -106,14 +110,14 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
     } finally {
       setSearching(false);
     }
-  }, [username]);
+  }, [username, tenantOptions]);
 
   const handleRevoke = React.useCallback(async () => {
     setRevoking(true);
     setRevokeError(undefined);
 
     try {
-      await bulkRevokeApiKeys()({}, searchedUsername);
+      await bulkRevokeApiKeys()(tenantOptions, searchedUsername);
       trackEvent(MaaSEvents.API_KEYS_BULK_REVOKED, {
         outcome: TrackingOutcome.submit,
         success: true,
@@ -136,7 +140,7 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
       setRevokeError(err instanceof Error ? err : new Error(message));
       setRevoking(false);
     }
-  }, [notification, onClose, searchedUsername, activeKeys.length, trackEvent]);
+  }, [notification, onClose, searchedUsername, activeKeys.length, trackEvent, tenantOptions]);
 
   return (
     <Modal

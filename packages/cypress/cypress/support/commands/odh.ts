@@ -1322,6 +1322,10 @@ declare global {
           response: OdhResponse<{ data: { url: string } }>,
         ) => Cypress.Chainable<null>) &
         ((
+          type: 'GET /maas/api/v1/tenants',
+          response: OdhResponse<{ data: { tenants: { name: string; default?: boolean }[] } }>,
+        ) => Cypress.Chainable<null>) &
+        ((
           type: 'GET /maas/api/v1/models',
           response: OdhResponse<{
             data: {

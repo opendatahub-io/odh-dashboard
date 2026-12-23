@@ -13,6 +13,9 @@ import {
   editSubscriptionPage,
   subscriptionsPage,
   viewSubscriptionPage,
+  authPoliciesPage,
+  policyPage,
+  viewAuthPolicyPage,
   maasGovernancePage,
   phaseModal,
   inferencePriorityStatusModal,
@@ -25,6 +28,9 @@ import {
   mockCreateSubscriptionResponse,
   mockModelRefSummaries,
   mockSubscriptionFormData,
+  mockAuthPolicies,
+  mockPolicyInfo,
+  recordMaasRequests,
 } from '../../../utils/maasUtils';
 import type { CapturedDownload } from '../../../utils/downloadUtils';
 import { getDownloadedContent, stubDownload } from '../../../utils/downloadUtils';
@@ -1059,5 +1065,68 @@ describe('Edit Subscription Page', () => {
     editSubscriptionPage.visit(subscriptionName);
     editSubscriptionPage.findCancelButton().click();
     cy.url().should('include', '/maas/maas-governance/subscriptions');
+  });
+});
+
+describe('MaaS Governance tenant', () => {
+  it('should not look up tenants or send a tenant header from any Governance page', () => {
+    const subscription = 'premium-team-sub';
+    const policy = mockAuthPolicies()[0].name;
+    setupCommonIntercepts();
+    cy.interceptOdh('GET /maas/api/v1/all-subscriptions', { data: mockSubscriptions() });
+    cy.interceptOdh('GET /maas/api/v1/all-policies', { data: mockAuthPolicies() }).as('policies');
+    cy.interceptOdh(
+      'GET /maas/api/v1/subscription-info/:name',
+      { path: { name: subscription } },
+      { data: mockSubscriptionInfo(subscription) },
+    ).as('subscriptionInfo');
+    cy.interceptOdh(
+      'GET /maas/api/v1/view-policy/:name',
+      { path: { name: policy } },
+      { data: mockPolicyInfo(policy) },
+    ).as('policyInfo');
+    cy.interceptOdh('POST /maas/api/v1/new-subscription', {
+      data: mockCreateSubscriptionResponse(),
+    }).as('createSubscription');
+    cy.interceptOdh('GET /maas/api/v1/tenants', { data: { tenants: [{ name: 'T2' }] } });
+    const requests = recordMaasRequests();
+
+    maasGovernancePage.visit();
+    cy.wait('@policies');
+    subscriptionsPage.visit();
+    subscriptionsPage.findTable().should('exist');
+    viewSubscriptionPage.visit(subscription);
+    cy.wait('@subscriptionInfo');
+    editSubscriptionPage.visit(subscription);
+    cy.wait('@subscriptionInfo');
+    authPoliciesPage.visit();
+    authPoliciesPage.findTable().should('exist');
+    viewAuthPolicyPage.visit(policy);
+    cy.wait('@policyInfo');
+    policyPage.visit(policy);
+    cy.wait('@policyInfo');
+    policyPage.visit();
+    policyPage.findAddModelsButton().should('exist');
+    createSubscriptionPage.visit();
+    createSubscriptionPage.findDisplayNameInput().type('Test Subscription');
+    createSubscriptionPage.selectGroup('premium-users');
+    createSubscriptionPage.findAddModelsButton().click();
+    addModelsToSubscriptionModal
+      .findToggleModelButton('granite-3-8b-instruct', 'maas-models')
+      .click();
+    addModelsToSubscriptionModal.findConfirmButton().click();
+    createSubscriptionPage.findCreateButton().click();
+    cy.wait('@createSubscription').then(() => {
+      const seen = requests.map(({ request }) => request);
+      expect(seen).to.include.members([
+        'GET /maas/api/v1/all-subscriptions',
+        'GET /maas/api/v1/all-policies',
+        `GET /maas/api/v1/subscription-info/${subscription}`,
+        `GET /maas/api/v1/view-policy/${policy}`,
+        'POST /maas/api/v1/new-subscription',
+      ]);
+      expect(seen).not.to.include('GET /maas/api/v1/tenants');
+      expect(requests.filter(({ tenant }) => tenant !== undefined)).to.deep.equal([]);
+    });
   });
 });

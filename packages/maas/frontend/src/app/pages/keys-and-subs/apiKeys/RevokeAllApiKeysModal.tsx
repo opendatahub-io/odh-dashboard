@@ -16,6 +16,7 @@ import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTracking/errorTrackingUtils';
 import { bulkRevokeApiKeys } from '~/app/api/api-keys';
+import { useMaaSTenantOptions } from '~/app/context/MaaSTenantContext';
 import useUser from '~/app/hooks/useUser';
 import {
   ApiKeyBulkRevokeMode,
@@ -31,6 +32,7 @@ type RevokeAllApiKeysModalProps = {
 const RevokeAllApiKeysModal: React.FC<RevokeAllApiKeysModalProps> = ({ onClose, keyCount }) => {
   const trackEvent = useTrackEvent();
   const { userId } = useUser();
+  const tenantOptions = useMaaSTenantOptions();
   const [revoking, setRevoking] = React.useState(false);
   const [error, setError] = React.useState<Error | undefined>();
   const [value, setValue] = React.useState('');
@@ -42,7 +44,7 @@ const RevokeAllApiKeysModal: React.FC<RevokeAllApiKeysModalProps> = ({ onClose, 
     setError(undefined);
 
     try {
-      await bulkRevokeApiKeys()({}, userId);
+      await bulkRevokeApiKeys()(tenantOptions, userId);
       trackEvent(MaaSEvents.API_KEYS_BULK_REVOKED, {
         outcome: TrackingOutcome.submit,
         success: true,
@@ -64,7 +66,7 @@ const RevokeAllApiKeysModal: React.FC<RevokeAllApiKeysModalProps> = ({ onClose, 
       setError(err instanceof Error ? err : new Error(message));
       setRevoking(false);
     }
-  }, [onClose, userId, keyCount, trackEvent]);
+  }, [onClose, userId, keyCount, trackEvent, tenantOptions]);
 
   const onBeforeClose = (revoked: boolean) => {
     if (revoked) {
