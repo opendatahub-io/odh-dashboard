@@ -6,7 +6,9 @@ import {
 } from '../maasPortalExistingKeycloak';
 
 const issuerUrl = 'https://keycloak.example.com/realms/openshift-ai-maas-portal';
-const portalUrl = 'https://portal.example.com/maas-portal/';
+const ingressDomain = 'apps.example.com';
+const readIngressDomain = (): string => ingressDomain;
+const portalUrl = `https://portal.${ingressDomain}/maas-portal/`;
 const variables: MaaSPortalKeycloakVariables = {
   ISSUER_URL: issuerUrl,
   CLIENT_ID: 'maas-consumer-portal',
@@ -43,7 +45,9 @@ const errorOf = (...args: Parameters<typeof decideExistingKeycloak>): string => 
 
 describe('decideExistingKeycloak', () => {
   it('runs with the values from the variables when the realm is set up', () => {
-    assert(decideExistingKeycloak(buildTenant(issuerUrl), true, variables)).toEqual({
+    assert(
+      decideExistingKeycloak(buildTenant(issuerUrl), true, variables, readIngressDomain),
+    ).toEqual({
       portalUrl,
       keycloak: {
         issuerUrl,
@@ -60,7 +64,10 @@ describe('decideExistingKeycloak', () => {
     ['the AITenant has no issuer', buildTenant(undefined)],
     ['the AITenant has another issuer', buildTenant('https://other.example.com/realms/tenant-a')],
   ])('skips without the client Secret when %s', (_, tenant) => {
-    assert(decideExistingKeycloak(tenant, false, variables)).toEqual({
+    const unreadableDomain = (): string => {
+      throw new Error('The ingress domain must not be read');
+    };
+    assert(decideExistingKeycloak(tenant, false, variables, unreadableDomain)).toEqual({
       skipReason: assert.any(String),
     });
   });
@@ -143,8 +150,36 @@ describe('decideExistingKeycloak', () => {
       'condition ConsumerPortalProxyReady',
     ],
   ])('fails when %s, without printing a value', (_, tenant, secretExists, values, message) => {
-    const error = errorOf(tenant, secretExists, values);
+    const error = errorOf(tenant, secretExists, values, readIngressDomain);
     assert(error).toContain(message);
     assert(error).not.toMatch(/example\.com|test-only/);
+  });
+
+  it.each([
+    ['is malformed', 'https://'],
+    ['is not HTTPS', 'http://portal.apps.example.com/maas-portal/'],
+    ['has a user', 'https://user:test-only@portal.apps.example.com/maas-portal/'],
+    ['is on another host', 'https://portal.other.example.com/maas-portal/'],
+    ['is on a look-alike domain', 'https://evil-apps.example.com/maas-portal/'],
+    ['is the ingress domain itself', 'https://apps.example.com/maas-portal/'],
+    ['has another path', 'https://portal.apps.example.com/maas-portal-x/'],
+    ['has a port', 'https://portal.apps.example.com:8443/maas-portal/'],
+    ['has the default port', 'https://portal.apps.example.com:443/maas-portal/'],
+    ['has a query', 'https://portal.apps.example.com/maas-portal/?a=b'],
+    ['has a hash', 'https://portal.apps.example.com/maas-portal/#a'],
+  ])('fails when the Portal URL %s, without printing it', (_, url) => {
+    const tenant = buildTenant(issuerUrl, { consumerPortal: { authMode: 'OIDC', url } });
+    const error = errorOf(tenant, true, variables, readIngressDomain);
+    assert(error).toContain('status.consumerPortal.url of the AITenant');
+    assert(error).not.toMatch(/example\.com|test-only/);
+  });
+
+  it('fails when the ingress domain is empty', () => {
+    const tenant = buildTenant(issuerUrl, {
+      consumerPortal: { authMode: 'OIDC', url: 'https://portal./maas-portal/' },
+    });
+    assert(errorOf(tenant, true, variables, () => '')).toContain(
+      'spec.domain of the cluster Ingress config is empty',
+    );
   });
 });

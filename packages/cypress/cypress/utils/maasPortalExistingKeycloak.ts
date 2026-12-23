@@ -4,6 +4,8 @@
  * check them on their own.
  */
 
+import { isMaaSPortalUrl } from './maasPortalUrl';
+
 /** Client Secret in the tenant namespace. It exists only where the realm was set up. */
 export const MAAS_PORTAL_REALM_MARKER = 'maas-portal-e2e-oidc';
 
@@ -70,13 +72,32 @@ const readKeycloakVariables = (
 };
 
 /**
+ * The cleanup sends a bearer token to the origin of this URL, so it must be exactly
+ * `https://<host in the ingress domain>/maas-portal/...`, without user, port, query or hash.
+ */
+const isPortalUrlInDomain = (portalUrl: string, ingressDomain: string): boolean => {
+  try {
+    const { hostname, pathname } = new URL(portalUrl);
+    return (
+      portalUrl === `https://${hostname}${pathname}` &&
+      hostname.endsWith(`.${ingressDomain}`) &&
+      isMaaSPortalUrl(portalUrl)
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Skip where the realm was never set up, and throw where it was set up but does not work.
  * Messages name the wrong field, never its value: the issuer holds the Keycloak hostname.
+ * The ingress domain is read only after the skip decision, so that read cannot fail a skipped cluster.
  */
 export const decideExistingKeycloak = (
   tenant: PortalTenant | null,
   clientSecretExists: boolean,
   variables: MaaSPortalKeycloakVariables | undefined,
+  readIngressDomain: () => string,
 ): ExistingKeycloakDecision => {
   if (!tenant) {
     return { skipReason: 'The cluster has no default MaaS AITenant.' };
@@ -119,8 +140,13 @@ export const decideExistingKeycloak = (
     problems.push('status.consumerPortal.authMode of the AITenant is not OIDC');
   }
   const portalUrl = tenant.status.consumerPortal?.url ?? '';
-  if (!portalUrl.startsWith('https://')) {
-    problems.push('status.consumerPortal.url of the AITenant is not an HTTPS URL');
+  const ingressDomain = readIngressDomain();
+  if (!ingressDomain) {
+    problems.push('spec.domain of the cluster Ingress config is empty');
+  } else if (!isPortalUrlInDomain(portalUrl, ingressDomain)) {
+    problems.push(
+      'status.consumerPortal.url of the AITenant is not an HTTPS MaaS Portal URL in the cluster ingress domain',
+    );
   }
 
   if (problems.length > 0) {

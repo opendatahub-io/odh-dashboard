@@ -240,6 +240,12 @@ export const prepareExistingMaaSPortal = async ({
       tenant,
       clientSecretExists,
       variables.MAAS_PORTAL_KEYCLOAK,
+      () =>
+        oc(
+          'oc',
+          ['get', 'ingresses.config.openshift.io', 'cluster', '-o', 'jsonpath={.spec.domain}'],
+          environment,
+        ),
     );
     if ('skipReason' in decision) {
       cleanup();

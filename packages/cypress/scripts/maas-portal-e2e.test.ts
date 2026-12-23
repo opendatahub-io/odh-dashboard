@@ -40,6 +40,7 @@ describe('checkIssuer', () => {
 });
 
 describe('readDefaultTenant', () => {
+  const readIngressDomain = () => 'apps.example.test';
   const failWith = (message: string) => (): string => {
     throw new Error(message);
   };
@@ -51,7 +52,9 @@ describe('readDefaultTenant', () => {
       failWith('oc get failed: error: the server doesn\'t have a resource type "aitenant"'),
     );
     expect(tenant).toBeNull();
-    expect(decideExistingKeycloak(tenant, false, undefined)).toHaveProperty('skipReason');
+    expect(decideExistingKeycloak(tenant, false, undefined, readIngressDomain)).toHaveProperty(
+      'skipReason',
+    );
   });
 
   test('passes on any other oc error', () => {
@@ -64,7 +67,7 @@ describe('readDefaultTenant', () => {
     const tenant = readDefaultTenant('ai-tenants', {}, () =>
       JSON.stringify({ metadata: { generation: 1 }, spec: {}, status: {} }),
     );
-    expect(() => decideExistingKeycloak(tenant, false, undefined)).toThrow(
+    expect(() => decideExistingKeycloak(tenant, false, undefined, readIngressDomain)).toThrow(
       'has no status.tenantNamespace',
     );
   });
@@ -72,15 +75,20 @@ describe('readDefaultTenant', () => {
 
 describe('prepareExistingMaaSPortal', () => {
   const realmIssuerUrl = 'https://issuer.example.test/realms/openshift-ai-maas-portal';
-  const portalUrl = 'https://portal.example.test/maas-portal/';
+  const portalUrl = 'https://portal.apps.example.test/maas-portal/';
+  const unreadableDomain = (): string => {
+    throw new Error('oc get ingresses failed');
+  };
   let kubeconfig: string;
   let ocCalls: string[][];
+  let readIngressDomain: () => string;
 
   beforeEach(() => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'maas-portal-prepare-test-'));
     kubeconfig = path.join(directory, 'kubeconfig');
     fs.writeFileSync(kubeconfig, '');
     ocCalls = [];
+    readIngressDomain = () => 'apps.example.test';
   });
 
   afterEach(() => {
@@ -109,6 +117,9 @@ describe('prepareExistingMaaSPortal', () => {
         if (args[1] === 'configmap') {
           return 'test-ingress-ca';
         }
+        if (args[1] === 'ingresses.config.openshift.io') {
+          return readIngressDomain();
+        }
         return JSON.stringify({
           metadata: { generation: 1 },
           spec: { oidc: { issuerUrl: issuer } },
@@ -131,6 +142,7 @@ describe('prepareExistingMaaSPortal', () => {
     });
 
   test('removes the kubeconfig when the spec is skipped', async () => {
+    readIngressDomain = unreadableDomain;
     const prepared = await prepare(200, '', 'https://other.example.test/realms/other');
     expect(prepared).toEqual({ skipReason: expect.any(String) });
     expect(fs.existsSync(path.dirname(kubeconfig))).toBe(false);
@@ -138,6 +150,15 @@ describe('prepareExistingMaaSPortal', () => {
 
   test('removes the kubeconfig when a check fails', async () => {
     await expect(prepare(503, 'secret/test', realmIssuerUrl)).rejects.toThrow('HTTP 503');
+    expect(fs.existsSync(path.dirname(kubeconfig))).toBe(false);
+  });
+
+  test.each([
+    ['the Portal is on another domain', () => 'other.example.test', 'status.consumerPortal.url'],
+    ['the ingress domain cannot be read', unreadableDomain, 'oc get ingresses failed'],
+  ])('removes the kubeconfig when %s', async (_, readDomain, message) => {
+    readIngressDomain = readDomain;
+    await expect(prepare(200, 'secret/test', realmIssuerUrl)).rejects.toThrow(message);
     expect(fs.existsSync(path.dirname(kubeconfig))).toBe(false);
   });
 
