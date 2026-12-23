@@ -150,21 +150,24 @@ func (cache *TenantCache) Refresh(ctx context.Context) error {
 	return cache.refreshLocked(ctx)
 }
 
-func (cache *TenantCache) refreshForLookup(ctx context.Context, observedGeneration uint64) error {
+func (cache *TenantCache) refreshForLookup(ctx context.Context, observedGeneration uint64) (bool, error) {
 	cache.refreshMu.Lock()
 	defer cache.refreshMu.Unlock()
 
 	if cache.currentGeneration() != observedGeneration {
-		return nil
+		return false, nil
 	}
 
 	now := cache.now()
 	if !cache.lastLookupRefresh.IsZero() && now.Sub(cache.lastLookupRefresh) < cache.lookupRefreshInterval {
-		return nil
+		return false, nil
 	}
 	cache.lastLookupRefresh = now
 
-	return cache.refreshLocked(context.WithoutCancel(ctx))
+	if err := cache.refreshLocked(context.WithoutCancel(ctx)); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (cache *TenantCache) refreshLocked(ctx context.Context) error {
@@ -199,7 +202,8 @@ func (cache *TenantCache) logSuccess(message string, tenantCount int) {
 
 // Lookup returns a tenant from the warm cache. A missing cache, expired cache,
 // or missing tenant is refreshed once before resolving the lookup. Missing
-// tenants are negatively cached for TenantCacheNegativeTTL.
+// tenants are negatively cached for TenantCacheNegativeTTL only when a
+// lookup-triggered refresh ran.
 func (cache *TenantCache) Lookup(ctx context.Context, tenantName string) (models.TenantInfo, TenantCacheStatus, error) {
 	tenantName = canonicalTenantName(tenantName)
 	observedGeneration := cache.currentGeneration()
@@ -211,7 +215,8 @@ func (cache *TenantCache) Lookup(ctx context.Context, tenantName string) (models
 	if negativeActive {
 		return models.TenantInfo{}, TenantCacheNotFound, nil
 	}
-	if err := cache.refreshForLookup(ctx, observedGeneration); err != nil {
+	refreshed, err := cache.refreshForLookup(ctx, observedGeneration)
+	if err != nil {
 		return models.TenantInfo{}, TenantCacheUnavailable, err
 	}
 
@@ -220,6 +225,9 @@ func (cache *TenantCache) Lookup(ctx context.Context, tenantName string) (models
 		return tenant, TenantCacheFound, nil
 	}
 	if cache.cacheValid(now) {
+		if !refreshed {
+			return models.TenantInfo{}, TenantCacheNotFound, nil
+		}
 		cache.setNegative(tenantName, now)
 		return models.TenantInfo{}, TenantCacheNotFound, nil
 	}
