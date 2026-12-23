@@ -4,6 +4,7 @@ import '@testing-library/jest-dom';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import type { ProjectsContextType } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
 import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
@@ -17,6 +18,10 @@ jest.mock('@odh-dashboard/plugin-core/host-api', () => ({ useAccessReview: jest.
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   SupportedArea: { DS_PROJECTS_VIEW: 'ds-projects', UNIFIED_PROJECT_SELECTOR: 'ups' },
   useIsAreaAvailable: jest.fn(),
+}));
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn(),
+  useProjectChangeHandler: jest.fn(),
 }));
 jest.mock('react-cool-dimensions', () => ({
   __esModule: true,
@@ -72,6 +77,12 @@ describe('ProjectsSection', () => {
     jest.clearAllMocks();
     jest.mocked(useNavigate).mockReturnValue(navigate);
     jest.mocked(useAccessReview).mockReturnValue([true, true]);
+    jest.mocked(useWorkingProject).mockReturnValue({
+      activeProject: null,
+      projects: [],
+      status: 'listed',
+      selectProject: jest.fn(),
+    });
     jest.mocked(useIsAreaAvailable).mockImplementation((area) => ({
       status: area === 'ds-projects' || area === 'ups',
       devFlags: null,
@@ -120,6 +131,29 @@ describe('ProjectsSection', () => {
       requiredCapabilities: null,
       requiredComponents: null,
     }));
+    renderSection();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create project header' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish creating project' }));
+
+    expect(navigate).toHaveBeenCalledWith('/projects/new-project');
+  });
+
+  it('navigates directly when the created project is already active', () => {
+    jest.mocked(useIsAreaAvailable).mockImplementation((area) => ({
+      status: area === 'ds-projects' || area === 'ups',
+      devFlags: null,
+      featureFlags: null,
+      reliantAreas: null,
+      requiredCapabilities: null,
+      requiredComponents: null,
+    }));
+    jest.mocked(useWorkingProject).mockReturnValue({
+      activeProject: { name: 'new-project' },
+      projects: [],
+      status: 'listed',
+      selectProject: jest.fn(),
+    });
     renderSection();
 
     fireEvent.click(screen.getByRole('button', { name: 'Create project header' }));

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import {
   Alert,
   AlertActionCloseButton,
@@ -18,6 +18,7 @@ import {
 } from '@patternfly/react-core';
 import type { HardwareProfileKind } from '@odh-dashboard/k8s-core';
 import { useIsAreaAvailable, SupportedArea } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   getDisplayNameFromK8sResource,
   LimitNameResourceType,
@@ -27,9 +28,11 @@ import K8sNameDescriptionField, {
   useK8sNameDescriptionFieldData,
 } from '@odh-dashboard/ui-core/components/K8sNameDescriptionField';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { ImageStreamAndVersion } from '#~/types';
 import ExtendedButton from '#~/components/ExtendedButton';
 import GenericSidebar from '#~/components/GenericSidebar';
+import ProjectChangeGuard from '#~/components/ProjectChangeGuard';
 import { ProjectDetailsContext } from '#~/pages/projects/ProjectDetailsContext';
 import { NotebookKind } from '#~/k8sTypes';
 import useNotebookImageData from '#~/pages/projects/screens/detail/notebooks/useNotebookImageData';
@@ -81,6 +84,9 @@ import type { SelectedFeatureStoreConfig } from './featureStore/useWorkbenchFeat
 import { useWorkbenchFeatureStores } from './featureStore/useWorkbenchFeatureStores';
 import { getFeatureStoresFromNotebook } from './featureStore/utils';
 
+const getWorkbenchProjectLocation = (projectName: string, isEditing: boolean): string =>
+  isEditing ? `/projects/${projectName}?section=workbenches` : `/projects/${projectName}/spawner`;
+
 type SpawnerPageProps = {
   existingNotebook?: NotebookKind;
 };
@@ -100,6 +106,26 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
     localQueues: { data: localQueues, loaded: localQueuesLoaded },
   } = React.useContext(ProjectDetailsContext);
   const displayName = getDisplayNameFromK8sResource(currentProject);
+  const { namespace } = useParams<{ namespace: string }>();
+  const { activeProject, projects, selectProject, registerProjectRouteSync } = useWorkingProject();
+  const isEditing = Boolean(existingNotebook);
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+
+  useWorkingProjectRouteSync({
+    activeProjectName: activeProject?.name,
+    routeProjectName: namespace,
+    projects,
+    selectProject,
+    enabled: unifiedProjectSelectorEnabled,
+    getProjectLocation: (projectName) => {
+      const location = getWorkbenchProjectLocation(projectName, isEditing);
+      const [pathname, search = ''] = location.split('?');
+      return { pathname, search: search ? `?${search}` : '', hash: '' };
+    },
+    registerProjectRouteSync,
+  });
 
   const k8sNameDescriptionData = useK8sNameDescriptionFieldData({
     initialData: existingNotebook,
@@ -403,6 +429,14 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
         </Stack>
       }
     >
+      {unifiedProjectSelectorEnabled && (
+        <ProjectChangeGuard
+          enabled={isEditing}
+          description="Switching projects will discard your workbench changes."
+          reopenSelectorOnCancel={false}
+          getRedirectPath={(project) => getWorkbenchProjectLocation(project.name, isEditing)}
+        />
+      )}
       <PageSection hasBodyWrapper={false} isFilled aria-label="spawner-page-spawner-section">
         <GenericSidebar
           sections={sectionIDs}

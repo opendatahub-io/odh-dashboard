@@ -11,6 +11,7 @@ import {
 } from '@patternfly/react-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { K8sStatusError } from '@odh-dashboard/k8s-core';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { type FormTrackingEventProperties, TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import { createNotebook, mergePatchUpdateNotebook, restartNotebook, updateNotebook } from '#~/api';
@@ -93,6 +94,7 @@ const SpawnerFooter: React.FC<SpawnerFooterProps> = ({
   const editNotebook = existingNotebook ?? notebookState?.notebook;
   const { projectName } = startNotebookData;
   const navigate = useNavigate();
+  const { cancelProjectChange } = useWorkingProject();
   const [createInProgress, setCreateInProgress] = React.useState(false);
   const isHardwareProfileValid =
     startNotebookData.hardwareProfileOptions.validateHardwareProfileForm();
@@ -401,6 +403,7 @@ const SpawnerFooter: React.FC<SpawnerFooterProps> = ({
               id="cancel-button"
               data-testid="cancel-button"
               onClick={() => {
+                cancelProjectChange?.();
                 fireFormTrackingEvent(
                   editNotebook ? WorkbenchTrackingEvent.Updated : WorkbenchTrackingEvent.Created,
                   {

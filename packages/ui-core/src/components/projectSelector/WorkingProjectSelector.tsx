@@ -349,6 +349,8 @@ const WorkingProjectSelector: React.FC<Props> = (props) => {
     pendingProjectChange?.onCancel?.();
     if (pendingProjectChange?.reopenSelectorOnCancel ?? true) {
       setOpen(true);
+    } else {
+      setOpen(false);
     }
   };
   const handleProjectSelected = (project: ProjectIdentity) => {

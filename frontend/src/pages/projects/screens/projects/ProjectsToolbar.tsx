@@ -17,8 +17,9 @@ import { FilterIcon } from '@patternfly/react-icons';
 import { useNavigate } from 'react-router-dom';
 import FilterToolbar from '@odh-dashboard/ui-core/components/FilterToolbar';
 import { WhosMyAdministrator } from '@odh-dashboard/ui-core';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
+import { handleCreatedProject } from '#~/concepts/projects/utils';
 import {
   aiProjectFilterKey,
   allProjectFilterKey,
@@ -52,6 +53,7 @@ const ProjectsToolbar: React.FC<ProjectsToolbarProps> = ({
   setProjectFilter,
 }) => {
   const navigate = useNavigate();
+  const { activeProject } = useWorkingProject();
   const [isProjectTypeDropdownOpen, setIsProjectTypeDropdownOpen] = React.useState(false);
   const unifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
@@ -170,15 +172,12 @@ const ProjectsToolbar: React.FC<ProjectsToolbarProps> = ({
               <NewProjectButton
                 allowCreate
                 onProjectCreated={(projectName) => {
-                  if (unifiedProjectSelectorEnabled) {
-                    window.dispatchEvent(
-                      new CustomEvent(WORKING_PROJECT_REVIEW_EVENT, {
-                        detail: { projectName },
-                      }),
-                    );
-                  } else {
-                    navigate(`/projects/${projectName}`);
-                  }
+                  handleCreatedProject({
+                    projectName,
+                    unifiedProjectSelectorEnabled,
+                    activeProjectName: activeProject?.name,
+                    navigate,
+                  });
                 }}
               />
             ) : (

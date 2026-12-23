@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Navigate, Outlet, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type {
   HardwareProfileKind,
   PersistentVolumeClaimKind,
@@ -92,6 +92,7 @@ const ProjectDetailsContextProvider: React.FC = () => {
   const { projects } = React.useContext(ProjectsContext);
   const { activeProject } = useWorkingProject();
   const navigate = useNavigate();
+  const location = useLocation();
   const hasMountedRef = React.useRef(false);
   const project = projects.find(byName(namespace)) ?? null;
   const unifiedProjectSelectorEnabled = useIsAreaAvailable(
@@ -102,11 +103,25 @@ const ProjectDetailsContextProvider: React.FC = () => {
     if (!unifiedProjectSelectorEnabled || !activeProject) {
       return;
     }
-    if (hasMountedRef.current && activeProject.name !== project?.metadata.name) {
+    const isProjectDetailsOverview = Boolean(
+      namespace && location.pathname === `/projects/${namespace}`,
+    );
+    if (
+      isProjectDetailsOverview &&
+      hasMountedRef.current &&
+      activeProject.name !== project?.metadata.name
+    ) {
       navigate(`/projects/${activeProject.name}`, { replace: true });
     }
     hasMountedRef.current = true;
-  }, [activeProject, navigate, namespace, project?.metadata.name, unifiedProjectSelectorEnabled]);
+  }, [
+    activeProject,
+    location.pathname,
+    navigate,
+    namespace,
+    project?.metadata.name,
+    unifiedProjectSelectorEnabled,
+  ]);
   const notebooks = useProjectNotebookStates(namespace, { refreshRate: POLL_INTERVAL });
   const { kueueStatusByNotebookName: rawKueueStatus, isLoading: isKueueLoading } =
     useKueueStatusForNotebooks(notebooks.data, project ?? undefined);

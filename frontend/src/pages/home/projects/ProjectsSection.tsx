@@ -19,11 +19,10 @@ import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/ar
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
 import ManageProjectModal from '#~/pages/projects/screens/projects/ManageProjectModal';
 import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
 import EvenlySpacedGallery from '#~/components/EvenlySpacedGallery';
-import { isAiProject } from '#~/concepts/projects/utils';
+import { handleCreatedProject, isAiProject } from '#~/concepts/projects/utils';
 import ProjectChangeConfirmation from '#~/pages/projects/screens/projects/ProjectChangeConfirmation';
 import ProjectsSectionHeader from './ProjectsSectionHeader';
 import EmptyProjectsCard from './EmptyProjectsCard';
@@ -185,15 +184,12 @@ const ProjectsSection: React.FC = () => {
           <ManageProjectModal
             onClose={(newProjectName) => {
               if (newProjectName) {
-                if (unifiedProjectSelectorEnabled) {
-                  window.dispatchEvent(
-                    new CustomEvent(WORKING_PROJECT_REVIEW_EVENT, {
-                      detail: { projectName: newProjectName },
-                    }),
-                  );
-                } else {
-                  navigate(`/projects/${newProjectName}`);
-                }
+                handleCreatedProject({
+                  projectName: newProjectName,
+                  unifiedProjectSelectorEnabled,
+                  activeProjectName: activeProject?.name,
+                  navigate,
+                });
                 setCreateProjectOpen(false);
                 return;
               }
