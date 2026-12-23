@@ -64,7 +64,12 @@ type NavigateOptions<T extends AppRouteKey> = CommonNavigateOptions &
  * </Link>
  */
 export function buildPath<T extends AppRouteKey>(to: T, params?: RouteParamsMap[T]): string {
-  return generatePath(AppRoutePaths[to], params as RouteParamsMap[T]);
+  // Type safety is enforced at the call site through RouteParamsMap[T].
+  // Widening the path to `string` prevents react-router's GeneratePathParams
+  // template literal parser from creating an unresolvable generic constraint
+  // (changed in react-router >=7.18.8).
+  const path: string = AppRoutePaths[to];
+  return generatePath(path, params as Record<string, string> | undefined);
 }
 
 /**
