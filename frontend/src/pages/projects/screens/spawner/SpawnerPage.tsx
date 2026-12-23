@@ -83,6 +83,7 @@ import { FeatureStoreFormSection } from './featureStore/FeatureStoreFormSection'
 import type { SelectedFeatureStoreConfig } from './featureStore/useWorkbenchFeatureStores';
 import { useWorkbenchFeatureStores } from './featureStore/useWorkbenchFeatureStores';
 import { getFeatureStoresFromNotebook } from './featureStore/utils';
+import { isCreateWorkbenchFormDirty } from './spawnerUtils';
 
 const getWorkbenchProjectLocation = (projectName: string, isEditing: boolean): string =>
   isEditing ? `/projects/${projectName}?section=workbenches` : `/projects/${projectName}/spawner`;
@@ -93,7 +94,7 @@ type SpawnerPageProps = {
 
 const appendMenuToDocumentBody = () => document.body;
 
-const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
+const SpawnerPageContent: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
   const {
     currentProject,
     connections: {
@@ -216,6 +217,14 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
   const [selectedFeatureStores, setSelectedFeatureStores] = React.useState<
     SelectedFeatureStoreConfig[]
   >([]);
+  const isCreateFormDirty =
+    !isEditing &&
+    isCreateWorkbenchFormDirty({
+      name: k8sNameDescriptionData.data.name,
+      storageCount: storageData.length,
+      connectionCount: notebookConnections.length,
+      featureStoreCount: selectedFeatureStores.length,
+    });
   const hasUserInteractedRef = React.useRef<boolean>(false);
   const notebookIdRef = React.useRef<string | undefined>();
 
@@ -431,7 +440,7 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
     >
       {unifiedProjectSelectorEnabled && (
         <ProjectChangeGuard
-          enabled={isEditing}
+          enabled={isEditing || isCreateFormDirty}
           description="Switching projects will discard your workbench changes."
           reopenSelectorOnCancel={false}
           getRedirectPath={(project) => getWorkbenchProjectLocation(project.name, isEditing)}
@@ -625,6 +634,11 @@ const SpawnerPage: React.FC<SpawnerPageProps> = ({ existingNotebook }) => {
       )}
     </ApplicationsPage>
   );
+};
+
+const SpawnerPage: React.FC<SpawnerPageProps> = (props) => {
+  const { namespace } = useParams<{ namespace: string }>();
+  return <SpawnerPageContent key={namespace} {...props} />;
 };
 
 export default SpawnerPage;

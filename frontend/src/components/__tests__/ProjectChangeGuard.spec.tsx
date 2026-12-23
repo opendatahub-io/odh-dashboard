@@ -42,6 +42,33 @@ const TestProvider: React.FC<React.PropsWithChildren> = ({ children }) => {
   );
 };
 
+const DirtyCreateFormState: React.FC = () => {
+  const { activeProject } = useWorkingProject();
+  const [storageCount, setStorageCount] = React.useState(1);
+  const isDirty = storageCount > 1;
+
+  return (
+    <>
+      <output data-testid="form-project">{activeProject?.name}</output>
+      <output data-testid="storage-count">{storageCount}</output>
+      <button type="button" onClick={() => setStorageCount(2)}>
+        Select storage
+      </button>
+      <ProjectChangeGuard
+        enabled={isDirty}
+        description="Switching projects will discard your workbench changes."
+        reopenSelectorOnCancel={false}
+        getRedirectPath={(project) => `/projects/${project.name}/spawner`}
+      />
+    </>
+  );
+};
+
+const DirtyCreateForm: React.FC = () => {
+  const { activeProject } = useWorkingProject();
+  return <DirtyCreateFormState key={activeProject?.name} />;
+};
+
 const renderGuard = (props: React.ComponentProps<typeof ProjectChangeGuard>) => {
   render(
     <MemoryRouter initialEntries={['/projects/project-a/form']}>
@@ -124,5 +151,31 @@ describe('ProjectChangeGuard', () => {
 
     expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
     expect(screen.getByTestId('active-project')).toHaveTextContent('project-b');
+  });
+
+  it('should preserve dirty storage on cancel and reset it after confirmed same-tab switch', async () => {
+    render(
+      <MemoryRouter initialEntries={['/projects/project-a/spawner']}>
+        <TestProvider>
+          <DirtyCreateForm />
+          <Observer />
+        </TestProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select storage' }));
+    expect(screen.getByTestId('storage-count')).toHaveTextContent('2');
+
+    await requestProjectSwitch();
+    fireEvent.click(screen.getByTestId('cancel-project-switch'));
+
+    expect(screen.getByTestId('form-project')).toHaveTextContent('project-a');
+    expect(screen.getByTestId('storage-count')).toHaveTextContent('2');
+
+    await requestProjectSwitch();
+    fireEvent.click(screen.getByTestId('confirm-project-switch'));
+
+    await waitFor(() => expect(screen.getByTestId('form-project')).toHaveTextContent('project-b'));
+    expect(screen.getByTestId('storage-count')).toHaveTextContent('1');
   });
 });

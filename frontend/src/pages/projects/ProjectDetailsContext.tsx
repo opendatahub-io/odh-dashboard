@@ -86,6 +86,14 @@ export const ProjectDetailsContext = React.createContext<ProjectDetailsContextTy
   isKueueLoaded: false,
 });
 
+export const isProjectDetailsOverviewPath = (pathname: string, namespace?: string): boolean => {
+  if (!namespace) {
+    return false;
+  }
+  const normalizedPathname = pathname.replace(/\/+$/, '');
+  return normalizedPathname === `/projects/${namespace}`;
+};
+
 const ProjectDetailsContextProvider: React.FC = () => {
   const { dashboardNamespace } = useDashboardNamespace();
   const { namespace } = useParams<{ namespace: string }>();
@@ -103,9 +111,7 @@ const ProjectDetailsContextProvider: React.FC = () => {
     if (!unifiedProjectSelectorEnabled || !activeProject) {
       return;
     }
-    const isProjectDetailsOverview = Boolean(
-      namespace && location.pathname === `/projects/${namespace}`,
-    );
+    const isProjectDetailsOverview = isProjectDetailsOverviewPath(location.pathname, namespace);
     if (
       isProjectDetailsOverview &&
       hasMountedRef.current &&
