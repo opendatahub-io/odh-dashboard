@@ -83,7 +83,7 @@ overrides:
   react-router-dom: '^7.18.5'
   ws: '^8.23.0'
   '@types/ws': '^8.18.1'
-  dompurify: '^3.4.17'
+  dompurify: '^3.5.2'
   '@types/tar': '^6.1.13'
   jsonpath-plus: '>=11.0.1'
   tough-cookie: '^4.1.4'
@@ -91,7 +91,7 @@ overrides:
   '@kubernetes/client-node>tar': '^7.5.24'
   redux: '^4.2.1'
   form-data: '^4.0.5'
-  axios: '^1.17.0'
+  axios: '^1.21.0'
   shell-quote: '>=1.12.0 <2.0.0'
   webpack: '5.104.1'
   '@rspack/core': '2.2.4'
@@ -123,10 +123,10 @@ overrides:
   'handlebars@<4.7.10': '^4.7.10'
   'proxy-addr@<2.0.8': '^2.0.8'
   'qs@<6.16.1': '^6.16.1'
-  'undici@>=7.0.0 <7.30.2': '^7.30.2'
+  'undici@>=7.0.0 <7.30.4': '^7.30.4'
   'body-parser@<1.20.9': '^1.20.9'
   'fast-copy@>=3.0.0 <3.1.0': '^3.1.0'
-  'fastify@>=5.0.0 <5.12.6': '^5.12.6'
+  'fastify@>=5.0.0 <5.12.9': '^5.12.9'
   'follow-redirects@<1.16.2': '^1.16.2'
   'joi@>=17.1.1 <17.13.9': '^17.13.9'
   'launch-editor@<2.14.2': '^2.14.2'
@@ -144,6 +144,7 @@ overrides:
   'tar@>=7.0.0 <7.5.24': '^7.5.24'
   'terser@>=5.0.0 <5.51.3': '^5.51.3'
   'websocket-driver@>=0.7.0 <0.8.3': '^0.8.3'
+  'fflate@<=0.8.3': '>=0.8.4'
 
   # monaco-editor 0.56 breaks monaco-types and monaco-worker-manager
   # (via monaco-yaml) two ways: the package exports map mangles their
