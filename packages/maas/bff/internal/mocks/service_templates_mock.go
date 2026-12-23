@@ -13,6 +13,8 @@ const (
 	MockSecondTenant = "research-tenant"
 	// MockForbiddenTenant refuses every service template call.
 	MockForbiddenTenant = "restricted-tenant"
+	// MockServiceTemplateLastVersion is the highest ResourceVersion in GetMockServiceTemplates.
+	MockServiceTemplateLastVersion = 4
 )
 
 // GetMockServiceTemplates returns the initial service templates by tenant name.

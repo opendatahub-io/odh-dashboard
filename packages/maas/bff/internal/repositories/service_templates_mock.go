@@ -30,6 +30,8 @@ type MockServiceTemplatesRepository struct {
 	mu            sync.Mutex
 	// templates holds the service templates by tenant name.
 	templates map[string][]models.ServiceTemplate
+	// lastVersion is shared by all templates, so that a template created again never gets an old version.
+	lastVersion int
 }
 
 // NewMockServiceTemplatesRepository creates a new mock service templates repository.
@@ -41,6 +43,7 @@ func NewMockServiceTemplatesRepository(
 		logger:        logger,
 		modelRefsRepo: modelRefsRepo,
 		templates:     mocks.GetMockServiceTemplates(),
+		lastVersion:   mocks.MockServiceTemplateLastVersion,
 	}
 }
 
@@ -95,7 +98,7 @@ func (r *MockServiceTemplatesRepository) CreateServiceTemplate(ctx context.Conte
 		Description:       request.Description,
 		Models:            []models.ServiceTemplateModel{model},
 		InferencePriority: request.InferencePriority,
-		ResourceVersion:   "1",
+		ResourceVersion:   r.nextVersion(),
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
@@ -123,10 +126,6 @@ func (r *MockServiceTemplatesRepository) UpdateServiceTemplate(_ context.Context
 	if err := checkInferencePriority(model.Kind, request.InferencePriority); err != nil {
 		return nil, err
 	}
-	version, err := strconv.Atoi(template.ResourceVersion)
-	if err != nil {
-		return nil, fmt.Errorf("invalid mock resourceVersion %q: %w", template.ResourceVersion, err)
-	}
 
 	template.DisplayName = request.DisplayName
 	template.Description = request.Description
@@ -134,7 +133,7 @@ func (r *MockServiceTemplatesRepository) UpdateServiceTemplate(_ context.Context
 	model.TokenRateLimits = request.Models[0].TokenRateLimits
 	template.Models = []models.ServiceTemplateModel{model}
 	template.InferencePriority = request.InferencePriority
-	template.ResourceVersion = strconv.Itoa(version + 1)
+	template.ResourceVersion = r.nextVersion()
 	template.UpdatedAt = time.Now().UTC().Truncate(time.Second)
 	r.templates[tenant][index] = template
 	return &template, nil
@@ -176,6 +175,12 @@ func (r *MockServiceTemplatesRepository) findTemplate(tenant, id string) (int, e
 		return 0, ErrServiceTemplateNotFound
 	}
 	return index, nil
+}
+
+// nextVersion must be called with the lock held.
+func (r *MockServiceTemplatesRepository) nextVersion() string {
+	r.lastVersion++
+	return strconv.Itoa(r.lastVersion)
 }
 
 // newTemplateID derives a free ID from the display name. It must be called with the lock held.

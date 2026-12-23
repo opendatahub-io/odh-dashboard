@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -50,7 +51,7 @@ func callServiceTemplates(routes http.Handler, method, path, body string, tenant
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.Header.Set(constants.KubeflowUserIDHeader, "user@example.com")
 	for _, tenant := range tenants {
-		request.Header.Add(serviceTemplateTenantHeader, tenant)
+		request.Header.Add(constants.MaaSTenantHeader, tenant)
 	}
 	recorder := httptest.NewRecorder()
 	routes.ServeHTTP(recorder, request)
@@ -208,7 +209,7 @@ var _ = Describe("Service template handlers", func() {
 			TokenRateLimits: []models.TokenRateLimit{{Limit: 1000, Window: "1h"}},
 		}}))
 		Expect(*created.InferencePriority).To(Equal(int32(-3)))
-		Expect(created.ResourceVersion).To(Equal("1"))
+		Expect(created.ResourceVersion).NotTo(BeEmpty())
 		Expect(created.CreatedAt).NotTo(BeZero())
 		Expect(created.EnabledOrganizationCount).To(BeZero())
 
@@ -299,6 +300,27 @@ var _ = Describe("Service template handlers", func() {
 		expectServiceTemplateError(callServiceTemplates(routes, http.MethodPost, listPath, ""), http.StatusBadRequest, "service_template_invalid", "")
 	})
 
+	DescribeTable("checks what follows the JSON value in the body",
+		func(trailing string, valid bool) {
+			before := readServiceTemplateData[[]models.ServiceTemplate](callServiceTemplates(routes, http.MethodGet, listPath, ""), http.StatusOK)
+			created := callServiceTemplates(routes, http.MethodPost, listPath, `{"data":{"displayName":"New",`+graniteModel+`}}`+trailing)
+			updated := callServiceTemplates(routes, http.MethodPut, granitePath,
+				`{"data":{"displayName":"New","resourceVersion":"1",`+graniteModel+`}}`+trailing)
+			if valid {
+				Expect(created.Code).To(Equal(http.StatusCreated))
+				Expect(updated.Code).To(Equal(http.StatusOK))
+				return
+			}
+			expectServiceTemplateError(created, http.StatusBadRequest, "service_template_invalid", "")
+			expectServiceTemplateError(updated, http.StatusBadRequest, "service_template_invalid", "")
+			after := readServiceTemplateData[[]models.ServiceTemplate](callServiceTemplates(routes, http.MethodGet, listPath, ""), http.StatusOK)
+			Expect(after).To(Equal(before))
+		},
+		Entry("text", "garbage", false),
+		Entry("a second JSON value", `{"data":{}}`, false),
+		Entry("whitespace", " \n\t", true),
+	)
+
 	DescribeTable("checks the range of a token rate limit",
 		func(limit int64, window string, valid bool) {
 			err := validateServiceTemplateFields("New", []models.ServiceTemplateModel{{
@@ -335,7 +357,7 @@ var _ = Describe("Service template handlers", func() {
 		Expect(updated.DisplayName).To(Equal("Granite Unlimited"))
 		Expect(updated.Description).To(BeEmpty())
 		Expect(updated.InferencePriority).To(BeNil())
-		Expect(updated.ResourceVersion).To(Equal("2"))
+		Expect(updated.ResourceVersion).NotTo(Or(BeEmpty(), Equal(before.ResourceVersion)))
 		Expect(updated.UpdatedAt).NotTo(BeTemporally("==", before.UpdatedAt))
 		Expect(updated.ID).To(Equal(before.ID))
 		Expect(updated.Models).To(Equal([]models.ServiceTemplateModel{{
@@ -366,6 +388,31 @@ var _ = Describe("Service template handlers", func() {
 		body := `{"data":{"displayName":"New","resourceVersion":"1",` + graniteModel + `}}`
 		readServiceTemplateData[models.ServiceTemplate](callServiceTemplates(routes, http.MethodPut, granitePath, body), http.StatusOK)
 		expectServiceTemplateError(callServiceTemplates(routes, http.MethodPut, granitePath, body), http.StatusConflict, "service_template_conflict", "")
+	})
+
+	It("answers 409 for the version of a deleted template that was created again", func() {
+		createBody := `{"data":{"displayName":"New",` + graniteModel + `}}`
+		update := func(version string) *httptest.ResponseRecorder {
+			return callServiceTemplates(routes, http.MethodPut, listPath+"/new",
+				`{"data":{"displayName":"New","resourceVersion":"`+version+`",`+graniteModel+`}}`)
+		}
+		first := readServiceTemplateData[models.ServiceTemplate](callServiceTemplates(routes, http.MethodPost, listPath, createBody), http.StatusCreated)
+		Expect(callServiceTemplates(routes, http.MethodDelete, listPath+"/new", "").Code).To(Equal(http.StatusOK))
+		second := readServiceTemplateData[models.ServiceTemplate](callServiceTemplates(routes, http.MethodPost, listPath, createBody), http.StatusCreated)
+		Expect(second.ID).To(Equal(first.ID))
+
+		expectServiceTemplateError(update(first.ResourceVersion), http.StatusConflict, "service_template_conflict", "")
+		readServiceTemplateData[models.ServiceTemplate](update(second.ResourceVersion), http.StatusOK)
+	})
+
+	It("starts new versions above the ones of the mock templates", func() {
+		for tenant, templates := range mocks.GetMockServiceTemplates() {
+			for _, template := range templates {
+				version, err := strconv.Atoi(template.ResourceVersion)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(version).To(BeNumerically("<=", mocks.MockServiceTemplateLastVersion), tenant+"/"+template.ID)
+			}
+		}
 	})
 
 	DescribeTable("names the invalid field on update",

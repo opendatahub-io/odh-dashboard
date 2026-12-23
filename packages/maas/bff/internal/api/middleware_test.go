@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
+	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	k8s "github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes"
 )
 
@@ -71,5 +72,27 @@ func TestInjectRequestIdentityReturnsTenantUnauthorized(t *testing.T) {
 				t.Fatalf("error code = %q, want tenant_unauthorized", response.Error.Code)
 			}
 		})
+	}
+}
+
+func TestEnableCORSAllowsTenantHeader(t *testing.T) {
+	const origin = "https://dashboard.example.com"
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.EnvConfig{AuthMethod: config.AuthMethodInternal, AllowedOrigins: []string{origin}}
+	app := &App{config: cfg, logger: logger}
+
+	request := httptest.NewRequest(http.MethodOptions, "/api/v1/service-templates", nil)
+	request.Header.Set("Origin", origin)
+	request.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	request.Header.Set("Access-Control-Request-Headers", constants.MaaSTenantHeader)
+	recorder := httptest.NewRecorder()
+
+	app.Routes().ServeHTTP(recorder, request)
+
+	if got := recorder.Header().Get("Access-Control-Allow-Origin"); got != origin {
+		t.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, origin)
+	}
+	if got := recorder.Header().Get("Access-Control-Allow-Headers"); got != constants.MaaSTenantHeader {
+		t.Fatalf("Access-Control-Allow-Headers = %q, want %q", got, constants.MaaSTenantHeader)
 	}
 }

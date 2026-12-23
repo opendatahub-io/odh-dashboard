@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"slices"
@@ -18,7 +19,6 @@ import (
 )
 
 const (
-	serviceTemplateTenantHeader  = "x-maas-tenant"
 	serviceTemplateDefaultTenant = "models-as-a-service"
 
 	serviceTemplateMaxTokenLimit  = 1_000_000_000
@@ -166,7 +166,7 @@ func DeleteServiceTemplateHandler(app *App, w http.ResponseWriter, r *http.Reque
 // requireServiceTemplateTenant returns the selected tenant, or writes a 400 and returns false when
 // the header is invalid. Only a missing header selects the default tenant.
 func (app *App) requireServiceTemplateTenant(w http.ResponseWriter, r *http.Request) (string, bool) {
-	values := r.Header.Values(serviceTemplateTenantHeader)
+	values := r.Header.Values(constants.MaaSTenantHeader)
 	if len(values) == 0 {
 		return serviceTemplateDefaultTenant, true
 	}
@@ -183,8 +183,12 @@ func (app *App) requireServiceTemplateTenant(w http.ResponseWriter, r *http.Requ
 }
 
 func decodeServiceTemplateRequest(r *http.Request, request any) error {
-	err := json.NewDecoder(r.Body).Decode(request)
+	decoder := json.NewDecoder(r.Body)
+	err := decoder.Decode(request)
 	if err == nil {
+		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+			return &repositories.ServiceTemplateInvalidError{Message: "the request body must only contain a single JSON value"}
+		}
 		return nil
 	}
 	var typeErr *json.UnmarshalTypeError
