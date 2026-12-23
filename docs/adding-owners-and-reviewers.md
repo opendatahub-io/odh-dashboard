@@ -75,15 +75,17 @@ When adding a new package, distribution or Go module, copy the template above so
 
 ## Platform approvers
 
-Build infrastructure and shared tooling configs are not domain-specific and do not require the package team's approval. The `platform-approvers` alias can approve these files in every package:
+Build infrastructure and shared tooling configs are not domain-specific and do not require the package team's approval. The `platform-approvers` alias can approve these files in every package. The reasoning, the alternatives considered, and the limits of the grant are recorded in [ADR 0005](adr/0005-platform-approver-ownership-of-build-infrastructure.md).
 
 | Files | Who can approve |
 | --- | --- |
 | Build infrastructure files in `packages/<pkg>/` and `distributions/<name>/` — container definitions (`Dockerfile*`, `.dockerignore`), build scripts (`Makefile`), and shared tooling configs (ESLint, `tsconfig.json`, Jest, `.gitignore`) — at the package root or in a top-level `bff/`, `contract-tests/`, `cypress/`, `frontend/`, `services/` or `ui/` directory. The precise pattern lives in each OWNERS file. | the package team **or** `platform-approvers` |
-| Dependency manifests (`package.json`, `go.mod`, `go.sum`) in `packages/<pkg>/` and `distributions/<name>/` | the package team **or** `dependency-approvers` **or** `platform-approvers` |
+| Dependency manifests (`package.json`, `go.mod`, `go.sum`) in `packages/<pkg>/` and `distributions/<name>/` — at the package root or in a top-level `bff/`, `cypress/`, `frontend/` or `services/` directory | the package team **or** `dependency-approvers` **or** `platform-approvers` |
 | Everything else (feature code, extensions, `upstream/` trees) | the owning team only |
 
 `platform-approvers` is added alongside `dependency-approvers` on the manifest filter so an infrastructure PR that also bumps a dependency (for example a Dockerfile change bundled with a package version update) does not need the package team's sign-off.
+
+Both filters allow **at most one directory level**. A file nested deeper — `ui/nested/Makefile`, or a `tsconfig.json` under `frontend/src/` — falls through to the package team. That is deliberate: it keeps the grant on shared build infrastructure and out of source trees. The two filters also carry different directory lists (the infra filter adds `contract-tests/` and `ui/`) because no package currently keeps a dependency manifest in either; extend the manifest filter if that changes.
 
 ## Authorization Model
 

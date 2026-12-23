@@ -46,7 +46,9 @@ aliases:
   # root pnpm-lock.yaml / pnpm-workspace.yaml) in every package, so a
   # cross-package CVE bump needs one approval instead of one per package.
   # Code and workflows still need the owning team. Build infra files
-  # (Dockerfiles, Makefiles, tooling configs) are covered by platform-approvers.
+  # (Dockerfiles, Makefiles, tooling configs) are covered by platform-approvers,
+  # but only at the package root or one directory under bff/, contract-tests/,
+  # cypress/, frontend/, services/ or ui/ -- anything deeper needs the owning team.
   # See docs/adding-owners-and-reviewers.md#dependency-approvers
   dependency-approvers:
     - dpanshug
