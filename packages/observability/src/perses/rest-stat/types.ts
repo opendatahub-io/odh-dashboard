@@ -8,6 +8,7 @@ export type RestStatQuerySpec = {
   method?: RestStatQueryMethod;
   /** Query parameters. range=custom gets from/to from the Perses time range. */
   query?: Record<string, string>;
+  /** JSON template for POST requests; variables are interpolated into string values and keys. */
   body?: string;
   /** JSONata expression returning a number or an array of numbers. */
   value?: string;

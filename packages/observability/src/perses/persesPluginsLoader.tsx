@@ -49,10 +49,13 @@ const createDefaultBundledOverrideLoaders = (): Map<string, () => Promise<Bundle
   ]);
 
 // Bundled plugin modules that the Perses server does not report as installed.
-const additionalBundledPluginModules = [REST_STAT_PLUGIN_MODULE_NAME];
-const additionalPluginModuleFallbacks = new Map<string, () => PluginModuleResource>([
-  [REST_STAT_PLUGIN_MODULE_NAME, getRestStatPluginModule],
-]);
+// Metadata is static so discovery does not load the plugin implementation.
+const additionalBundledPluginModules = [
+  { name: REST_STAT_PLUGIN_MODULE_NAME, getPluginModule: getRestStatPluginModule },
+];
+
+const getPluginIdentities = (resource: PluginModuleResource): string[] =>
+  resource.spec.plugins.map(({ kind, spec }) => `${kind}:${spec.name}`);
 
 /**
  * Locally bundled plugins that replace the matching remote module.
@@ -97,20 +100,6 @@ export const loadBundledOverride = (name: string): Promise<BundledPluginModule> 
   return pending;
 };
 
-const loadAdditionalModule = async (name: string): Promise<PluginModuleResource | undefined> => {
-  if (!bundledOverrideLoaders.has(name)) {
-    return undefined;
-  }
-  try {
-    const module = await loadBundledOverride(name);
-    return module?.getPluginModule();
-  } catch {
-    // Keep remote plugins discoverable. Return fallback metadata so a panel that
-    // needs this module retries the import and surfaces the chunk-load failure.
-    return additionalPluginModuleFallbacks.get(name)?.();
-  }
-};
-
 /** Clears loader caches and proxy configuration for tests, optionally replacing bundled loaders. */
 export const resetBundledOverridesForTests = (
   loaders?: Map<string, () => Promise<BundledPluginModule>>,
@@ -137,20 +126,29 @@ export const createPluginLoader = (basePath: string = PERSES_PROXY_BASE_PATH): P
 
   return {
     getInstalledPlugins: async () => {
-      const [remotePlugins, additionalModules] = await Promise.all([
-        remoteLoader.getInstalledPlugins(),
-        Promise.all(additionalBundledPluginModules.map((name) => loadAdditionalModule(name))),
-      ]);
+      const remotePlugins = await remoteLoader.getInstalledPlugins();
       const installedPlugins = await Promise.all(
         remotePlugins.map(async (resource) => {
-          const override = await loadBundledOverride(resource.metadata.name);
-          return override ? override.getPluginModule() : resource;
+          try {
+            const override = await loadBundledOverride(resource.metadata.name);
+            return override ? override.getPluginModule() : resource;
+          } catch {
+            // Keep the server-provided resource discoverable. The import path
+            // will retry the bundled override and surface the failure if used.
+            return resource;
+          }
         }),
       );
       const installedNames = new Set(installedPlugins.map((resource) => resource.metadata.name));
-      const localPlugins = additionalModules
-        .filter((resource): resource is PluginModuleResource => resource !== undefined)
-        .filter((resource) => !installedNames.has(resource.metadata.name));
+      const installedIdentities = new Set(installedPlugins.flatMap(getPluginIdentities));
+      const localPlugins = additionalBundledPluginModules
+        .filter(({ name }) => bundledOverrideLoaders.has(name))
+        .map(({ getPluginModule }) => getPluginModule())
+        .filter(
+          (resource) =>
+            !installedNames.has(resource.metadata.name) &&
+            !getPluginIdentities(resource).some((identity) => installedIdentities.has(identity)),
+        );
 
       return [...installedPlugins, ...localPlugins];
     },
@@ -158,7 +156,7 @@ export const createPluginLoader = (basePath: string = PERSES_PROXY_BASE_PATH): P
     importPluginModule: async (resource: PluginModuleResource) => {
       const override = await loadBundledOverride(resource.metadata.name);
       if (override) {
-        if (additionalBundledPluginModules.includes(resource.metadata.name)) {
+        if (additionalBundledPluginModules.some(({ name }) => name === resource.metadata.name)) {
           configurePluginAssetPath(basePath);
         }
         const {

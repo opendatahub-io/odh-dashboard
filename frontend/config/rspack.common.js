@@ -204,6 +204,15 @@ module.exports = (env) => ({
           noErrorOnMissing: true,
         },
         {
+          // Ship the bundled Perses plugin schemas with the dashboard image.
+          from: path.resolve(
+            __dirname,
+            '../../packages/observability/src/perses/rest-stat/schemas',
+          ),
+          to: path.join(DIST_DIR, 'perses/rest-stat/schemas'),
+          noErrorOnMissing: true,
+        },
+        {
           from: path.join(SRC_DIR, 'favicons'),
           to: path.join(DIST_DIR, 'favicons'),
           noErrorOnMissing: true,

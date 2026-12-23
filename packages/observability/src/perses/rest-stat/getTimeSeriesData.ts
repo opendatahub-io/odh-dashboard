@@ -3,8 +3,11 @@ import type { TimeSeriesQueryContext, TimeSeriesQueryPlugin } from '@perses-dev/
 import { replaceVariables } from '@perses-dev/plugin-system';
 import jsonata from 'jsonata';
 import { DEFAULT_EMPTY_TEXT } from './constants';
+import { interpolateJsonBody } from './json';
 import type { RestStatQuerySpec } from './types';
 import { addTimeRangeQuery, buildRestStatRequestUrl } from './url';
+
+class EmptyDataError extends Error {}
 
 type LabelValue = string | number | boolean;
 type LabelMap = Record<string, string>;
@@ -67,7 +70,7 @@ const buildSeries = async (
   const rawValue = await evaluate(valueExpression, response);
   const rawValues = Array.isArray(rawValue) ? rawValue : [rawValue];
   if (rawValues.length === 0) {
-    throw new Error('empty');
+    throw new EmptyDataError();
   }
 
   const rawLabels = spec.labels ? await evaluate(spec.labels, response) : undefined;
@@ -81,7 +84,7 @@ const buildSeries = async (
 
   return rawValues.map((value, index) => {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new Error('empty');
+      throw new EmptyDataError();
     }
 
     const labels = normalizeLabels(labelSets ? labelSets[index] : rawLabels);
@@ -114,7 +117,7 @@ export const getTimeSeriesData: TimeSeriesQueryPlugin<RestStatQuerySpec>['getTim
       const method = spec.method ?? 'GET';
       const body =
         method === 'POST' && spec.body
-          ? replaceVariables(spec.body, context.variableState)
+          ? interpolateJsonBody(spec.body, context.variableState)
           : undefined;
 
       const response = await fetch(url, {
@@ -125,7 +128,7 @@ export const getTimeSeriesData: TimeSeriesQueryPlugin<RestStatQuerySpec>['getTim
       });
 
       if (!response.ok) {
-        throw new Error(`RestStatQuery request failed with status ${response.status}.`);
+        throw new EmptyDataError();
       }
 
       const data: unknown = await response.json();
@@ -137,6 +140,9 @@ export const getTimeSeriesData: TimeSeriesQueryPlugin<RestStatQuerySpec>['getTim
       if (abortSignal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
         throw error;
       }
-      throw new Error(emptyText);
+      if (error instanceof EmptyDataError) {
+        throw new Error(emptyText);
+      }
+      throw error;
     }
   };

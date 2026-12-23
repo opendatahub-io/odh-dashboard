@@ -43,12 +43,25 @@ const decodePercentEncodedAscii = (value: string): string =>
     return codePoint <= 0x7f ? String.fromCharCode(codePoint) : sequence;
   });
 
+const hasControlCharacters = (value: string): boolean => {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+};
+
 const hasTraversalSegment = (path: string): boolean => {
   // Decode once, matching the server's URL handling. Decoding repeatedly would
   // turn a correctly encoded literal percent sequence (for example %252e) into
   // a false traversal match.
   const decodedPath = decodePercentEncodedAscii(path);
-  return decodedPath.split(/[\\/]/).some((segment) => segment === '.' || segment === '..');
+  return (
+    hasControlCharacters(decodedPath) ||
+    decodedPath.split(/[\\/]/).some((segment) => segment === '.' || segment === '..')
+  );
 };
 
 /**
@@ -56,7 +69,7 @@ const hasTraversalSegment = (path: string): boolean => {
  * the Perses proxy route and the upstream endpoint, as in the RestStatQuery POC.
  */
 export const buildRestStatRequestUrl = ({ path, query }: BuildRequestUrlOptions): string => {
-  if (path.startsWith('//') || /^[a-z][a-z\d+.-]*:/i.test(path)) {
+  if (path.startsWith('//') || /^[a-z][a-z\d+.-]*:/i.test(path) || hasControlCharacters(path)) {
     throw new Error('RestStatQuery path must be a same-origin Perses proxy path.');
   }
 
@@ -74,7 +87,7 @@ export const buildRestStatRequestUrl = ({ path, query }: BuildRequestUrlOptions)
   if (url.origin !== window.location.origin) {
     throw new Error('RestStatQuery path must stay on the dashboard origin.');
   }
-  if (!url.pathname.startsWith(proxyPathPrefix)) {
+  if (!url.pathname.startsWith(proxyPathPrefix) || hasTraversalSegment(url.pathname)) {
     throw new Error('RestStatQuery path must stay under the Perses datasource proxy path.');
   }
 

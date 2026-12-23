@@ -204,7 +204,47 @@ describe('getTimeSeriesData', () => {
     });
   });
 
-  it('should throw emptyText when labels and values have different lengths', async () => {
+  it('should keep variable values from changing the JSON body structure', async () => {
+    jest.mocked(globalThis.fetch).mockResolvedValue(jsonResponse({ value: 1 }));
+    const tenant = 'x", "admin": true, "y":"';
+
+    await runQuery(
+      {
+        path: '/proxy/metering/api/v1/query',
+        method: 'POST',
+        body: '{"tenant":"${tenant}"}',
+        value: 'value',
+      },
+      {
+        ...createContext(),
+        variableState: {
+          tenant: { value: tenant, loading: false, error: undefined },
+        },
+      },
+    );
+
+    const [, requestInit] = jest.mocked(globalThis.fetch).mock.calls[0];
+    expect(JSON.parse(String(requestInit?.body))).toEqual({ tenant });
+  });
+
+  it('should reject a POST body with variables outside JSON strings', async () => {
+    await expect(
+      runQuery({
+        path: '/proxy/metering/api/v1/query',
+        method: 'POST',
+        body: '{"limit":${limit}}',
+        value: 'value',
+      }),
+    ).rejects.toThrow('valid JSON');
+  });
+
+  it('should surface path validation errors instead of emptyText', async () => {
+    await expect(runQuery({ path: '/api/v1/usage', value: 'value' })).rejects.toThrow(
+      'must stay under the Perses datasource proxy path',
+    );
+  });
+
+  it('should reject labels and values with different lengths', async () => {
     jest.mocked(globalThis.fetch).mockResolvedValue(
       jsonResponse({
         values: [1, 2],
@@ -214,10 +254,10 @@ describe('getTimeSeriesData', () => {
 
     await expect(
       runQuery({ path: '/proxy/metering', value: 'values', labels: 'labels' }),
-    ).rejects.toThrow('no data');
+    ).rejects.toThrow('labels and values must have the same length');
   });
 
-  it('should throw emptyText when labels are not label maps', async () => {
+  it('should reject labels that are not label maps', async () => {
     jest.mocked(globalThis.fetch).mockResolvedValue(
       jsonResponse({
         value: 1,
@@ -227,7 +267,7 @@ describe('getTimeSeriesData', () => {
 
     await expect(
       runQuery({ path: '/proxy/metering', value: 'value', labels: 'labels' }),
-    ).rejects.toThrow('no data');
+    ).rejects.toThrow('labels expression must return a label map');
   });
 
   it('should throw emptyText for non-2xx responses', async () => {

@@ -234,6 +234,65 @@ describe('bundled RestStatQuery module', () => {
     expect(installed).toEqual([localModule]);
   });
 
+  it('should not load the local implementation during discovery', async () => {
+    const loader = jest.fn().mockResolvedValue(RestStatModule);
+    resetBundledOverridesForTests(new Map([[REST_STAT_PLUGIN_MODULE_NAME, loader]]));
+    remoteLoader.getInstalledPlugins.mockResolvedValue([]);
+
+    const installed = await pluginLoader.getInstalledPlugins();
+
+    expect(installed).toContainEqual(getRestStatPluginModule());
+    expect(loader).not.toHaveBeenCalled();
+  });
+
+  it('should not duplicate a server plugin with a different module name', async () => {
+    const serverRestStat: PluginModuleResource = {
+      kind: 'PluginModule',
+      metadata: {
+        name: 'server-rest-stat',
+        version: '1.0.0',
+        registry: 'perses.dev',
+      },
+      spec: {
+        plugins: [
+          {
+            kind: 'TimeSeriesQuery',
+            spec: {
+              name: 'RestStatQuery',
+              display: { name: 'RestStatQuery' },
+            },
+          },
+        ],
+      },
+    };
+    remoteLoader.getInstalledPlugins.mockResolvedValue([serverRestStat]);
+
+    const installed = await pluginLoader.getInstalledPlugins();
+
+    expect(installed).toEqual([serverRestStat]);
+  });
+
+  it('should keep server RestStat metadata when the bundled import fails', async () => {
+    resetBundledOverridesForTests(
+      new Map([
+        [
+          REST_STAT_PLUGIN_MODULE_NAME,
+          jest.fn().mockRejectedValue(new Error('RestStatQuery chunk failed')),
+        ],
+      ]),
+    );
+    const serverRestStat = getRestStatPluginModule();
+    const remoteOther = createRemoteResource('TimeSeriesChart');
+    remoteLoader.getInstalledPlugins.mockResolvedValue([serverRestStat, remoteOther]);
+
+    const installed = await pluginLoader.getInstalledPlugins();
+
+    expect(installed).toEqual([serverRestStat, remoteOther]);
+    await expect(pluginLoader.importPluginModule(serverRestStat)).rejects.toThrow(
+      'RestStatQuery chunk failed',
+    );
+  });
+
   it('should import the local module exports', async () => {
     const resource = getRestStatPluginModule();
 
