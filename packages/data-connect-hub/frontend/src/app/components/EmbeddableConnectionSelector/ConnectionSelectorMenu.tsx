@@ -2,6 +2,8 @@ import React from 'react';
 import {
   Alert,
   Divider,
+  Flex,
+  FlexItem,
   Menu,
   MenuContainer,
   MenuContent,
@@ -20,7 +22,7 @@ import { getConnections } from '~/app/api/dch';
 import type { EmbeddableConnectionSelectorProps } from '~/types';
 
 const LOCAL_FEATURE_FLAGS: Record<'GLOBAL_CONNECTIONS', boolean> = {
-  GLOBAL_CONNECTIONS: false,
+  GLOBAL_CONNECTIONS: true,
 };
 
 const menuMaxWidth = 'calc(100dvw - 2 * var(--pf-t--global--spacer--md))';
@@ -115,48 +117,52 @@ const ConnectionSelectorMenu: React.FC<ConnectionSelectorMenuProps> = ({
           }}
         >
           <MenuSearch>
-            <MenuSearchInput
-              onKeyDown={(event) => {
-                if (
-                  LOCAL_FEATURE_FLAGS.GLOBAL_CONNECTIONS &&
-                  event.key === 'Tab' &&
-                  !event.shiftKey
-                ) {
-                  event.stopPropagation();
-                }
-              }}
-            >
-              <SearchInput
-                ref={searchRef}
-                aria-label="Search connections"
-                placeholder="Search connections"
-                value={search}
-                onChange={(_event, value) => setSearch(value)}
-                onClear={() => setSearch('')}
-                data-testid="connection-selector-search"
-                onKeyDown={(event) => {
-                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                    event.stopPropagation();
-                    onToggleArrowKeydownDefault(event.nativeEvent, menuRef);
-                  }
-                }}
-              />
-            </MenuSearchInput>
-
-            {LOCAL_FEATURE_FLAGS.GLOBAL_CONNECTIONS ? (
-              <Switch
-                className="pf-v6-u-mt-sm"
-                label="Show global"
-                isChecked={showGlobal}
-                onChange={(_event, checked) => setShowGlobal(checked)}
-                data-testid="connection-selector-show-global"
-                onKeyDown={(event) => {
-                  if (event.key === 'Tab' && event.shiftKey) {
-                    event.stopPropagation();
-                  }
-                }}
-              />
-            ) : null}
+            <Flex alignItems={{ default: 'alignItemsCenter' }}>
+              <FlexItem grow={{ default: 'grow' }}>
+                <MenuSearchInput
+                  onKeyDown={(event) => {
+                    if (
+                      LOCAL_FEATURE_FLAGS.GLOBAL_CONNECTIONS &&
+                      event.key === 'Tab' &&
+                      !event.shiftKey
+                    ) {
+                      event.stopPropagation();
+                    }
+                  }}
+                >
+                  <SearchInput
+                    ref={searchRef}
+                    aria-label="Search connections"
+                    placeholder="Search connections"
+                    value={search}
+                    onChange={(_event, value) => setSearch(value)}
+                    onClear={() => setSearch('')}
+                    data-testid="connection-selector-search"
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        event.stopPropagation();
+                        onToggleArrowKeydownDefault(event.nativeEvent, menuRef);
+                      }
+                    }}
+                  />
+                </MenuSearchInput>
+              </FlexItem>
+              {LOCAL_FEATURE_FLAGS.GLOBAL_CONNECTIONS && (
+                <FlexItem>
+                  <Switch
+                    label="Show global"
+                    isChecked={showGlobal}
+                    onChange={(_event, checked) => setShowGlobal(checked)}
+                    data-testid="connection-selector-show-global"
+                    onKeyDown={(event) => {
+                      if (event.key === 'Tab' && event.shiftKey) {
+                        event.stopPropagation();
+                      }
+                    }}
+                  />
+                </FlexItem>
+              )}
+            </Flex>
           </MenuSearch>
           <Divider />
           <MenuContent>
