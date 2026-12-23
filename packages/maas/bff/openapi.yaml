@@ -2648,10 +2648,12 @@ paths:
     put:
       tags:
         - service-templates
-      summary: Change the groups of an enabled service template
+      summary: Change the groups of a service template for the organization
       operationId: updateServiceTemplateGroups
       description: >
-        Replaces the full list of groups.
+        Replaces the full list of groups. Allowed when the status is Enabled or Failed, or Pending
+        while access is being set up. Refused when the template is disabled or access is being
+        removed.
 
         Mock data only: the route exists only when the BFF runs with the mock HTTP client.
       parameters:
@@ -2686,7 +2688,7 @@ paths:
         '404':
           $ref: '#/components/responses/ServiceTemplateNotFound'
         '409':
-          description: The service template is not enabled for the organization, or its access is being removed
+          description: The template is disabled or access is being removed
           content:
             application/json:
               schema:
