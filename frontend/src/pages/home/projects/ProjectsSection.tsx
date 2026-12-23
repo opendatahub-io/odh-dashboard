@@ -17,6 +17,7 @@ import { ExclamationCircleIcon } from '@patternfly/react-icons';
 import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
+import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
 import ManageProjectModal from '#~/pages/projects/screens/projects/ManageProjectModal';
 import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
 import EvenlySpacedGallery from '#~/components/EvenlySpacedGallery';
@@ -40,6 +41,9 @@ const ProjectsSection: React.FC = () => {
   const navigate = useNavigate();
 
   const { status: projectsAvailable } = useIsAreaAvailable(SupportedArea.DS_PROJECTS_VIEW);
+  const { status: unifiedProjectSelectorEnabled } = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  );
   const { projects: allProjects, loaded, loadError } = React.useContext(ProjectsContext);
   const [allowCreate, rbacLoaded] = useAccessReview(accessReviewResource);
   const [createProjectOpen, setCreateProjectOpen] = React.useState<boolean>(false);
@@ -136,7 +140,16 @@ const ProjectsSection: React.FC = () => {
         <ManageProjectModal
           onClose={(newProjectName) => {
             if (newProjectName) {
-              navigate(`/projects/${newProjectName}`);
+              if (unifiedProjectSelectorEnabled) {
+                window.dispatchEvent(
+                  new CustomEvent(WORKING_PROJECT_REVIEW_EVENT, {
+                    detail: { projectName: newProjectName },
+                  }),
+                );
+              } else {
+                navigate(`/projects/${newProjectName}`);
+              }
+              setCreateProjectOpen(false);
               return;
             }
             setCreateProjectOpen(false);
