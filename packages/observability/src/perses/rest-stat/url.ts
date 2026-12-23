@@ -37,19 +37,17 @@ type BuildRequestUrlOptions = {
   query?: Record<string, string>;
 };
 
+const decodePercentEncodedAscii = (value: string): string =>
+  value.replace(/%([\dA-Fa-f]{2})/g, (sequence, hex: string) => {
+    const codePoint = Number.parseInt(hex, 16);
+    return codePoint <= 0x7f ? String.fromCharCode(codePoint) : sequence;
+  });
+
 const hasTraversalSegment = (path: string): boolean => {
-  let decodedPath = path;
-  for (let i = 0; i < 5; i += 1) {
-    try {
-      const nextPath = decodeURIComponent(decodedPath);
-      if (nextPath === decodedPath) {
-        break;
-      }
-      decodedPath = nextPath;
-    } catch {
-      return true;
-    }
-  }
+  // Decode once, matching the server's URL handling. Decoding repeatedly would
+  // turn a correctly encoded literal percent sequence (for example %252e) into
+  // a false traversal match.
+  const decodedPath = decodePercentEncodedAscii(path);
   return decodedPath.split(/[\\/]/).some((segment) => segment === '.' || segment === '..');
 };
 

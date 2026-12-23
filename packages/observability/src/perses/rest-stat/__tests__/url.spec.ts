@@ -85,11 +85,19 @@ describe('buildRestStatRequestUrl', () => {
     '/proxy/%2e%2e/v1/projects',
     '/proxy/%2E%2E/v1/projects',
     '/proxy/%2e%2e%2fv1/projects',
-    '/proxy/%252e%252e%252fv1/projects',
     '/proxy/projects/../../../v1/projects',
   ])('should reject paths that escape the datasource proxy: %s', (path) => {
     expect(() => buildRestStatRequestUrl({ path })).toThrow(
       'must stay under the Perses datasource proxy path',
     );
+  });
+
+  it.each([
+    '/proxy/projects/default/datasources/metering/api/v1/items/discount%25',
+    '/proxy/projects/default/datasources/metering/api/v1/items/literal%252e',
+  ])('should preserve correctly encoded percent sequences: %s', (path) => {
+    const url = new URL(buildRestStatRequestUrl({ path }), window.location.origin);
+
+    expect(url.pathname).toBe(`/perses/api${path}`);
   });
 });
