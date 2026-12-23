@@ -7,7 +7,7 @@ import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/ar
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import EmbeddableConnectionSelector from '~/app/components/EmbeddableConnectionSelector/EmbeddableConnectionSelector';
 import EmbeddableConnectionSelectorRemote from '~/app/components/EmbeddableConnectionSelector/EmbeddableConnectionSelectorRemote';
-import type { DchConnection } from '~/types';
+import type { DchConnection, EmbeddableConnectionSelectorProps } from '~/types';
 
 jest.mock('@module-federation/runtime', () => ({
   getInstance: jest.fn(),
@@ -46,6 +46,13 @@ const mockConnectionsResponse = (connections: DchConnection[]): Response =>
 
 const openMenu = async () => {
   await userEvent.setup().click(await screen.findByTestId('connection-selector-toggle'));
+};
+
+const NamespaceSensitiveSelector: React.FC<EmbeddableConnectionSelectorProps> = (props) => {
+  if (props.namespace === 'first-project') {
+    throw new Error('Selector failed in first-project');
+  }
+  return <EmbeddableConnectionSelectorRemote {...props} />;
 };
 
 describe('EmbeddableConnectionSelector', () => {
@@ -289,22 +296,40 @@ describe('EmbeddableConnectionSelector', () => {
     );
   });
 
-  it('should prompt for a project without fetching when the namespace is empty', () => {
-    render(<EmbeddableConnectionSelectorRemote namespace="" />);
-    expect(screen.getByText('Select a project to view connections')).toBeInTheDocument();
+  it('should prompt for a project and stay checking when the namespace is empty and the remote loads', async () => {
+    const onAvailabilityChange = jest.fn();
+    render(
+      <EmbeddableConnectionSelector namespace="" onAvailabilityChange={onAvailabilityChange} />,
+    );
+    expect(await screen.findByText('Select a project to view connections')).toBeInTheDocument();
+    expect(onAvailabilityChange).toHaveBeenLastCalledWith({ status: 'checking' });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('should not load a remote when the feature is disabled', async () => {
-    mockUseIsAreaAvailable.mockReturnValue({
-      ...mockUseIsAreaAvailable(SupportedArea.PLUGIN_DATA_CONNECT_HUB),
-      status: false,
-    });
-    render(<EmbeddableConnectionSelector namespace="test-project" />);
-    expect(await screen.findByTestId('connection-selector-unavailable')).toBeInTheDocument();
-    expect(mockLoadRemote).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
+  it.each(['test-project', ''])(
+    'should report a disabled feature for namespace "%s" without loading the remote',
+    async (namespace) => {
+      mockUseIsAreaAvailable.mockReturnValue({
+        ...mockUseIsAreaAvailable(SupportedArea.PLUGIN_DATA_CONNECT_HUB),
+        status: false,
+      });
+      const onAvailabilityChange = jest.fn();
+      render(
+        <EmbeddableConnectionSelector
+          namespace={namespace}
+          onAvailabilityChange={onAvailabilityChange}
+        />,
+      );
+      expect(await screen.findByTestId('connection-selector-unavailable')).toBeInTheDocument();
+      expect(screen.queryByText('Select a project to view connections')).not.toBeInTheDocument();
+      expect(onAvailabilityChange).toHaveBeenLastCalledWith({
+        status: 'unavailable',
+        reason: 'feature-flag',
+      });
+      expect(mockLoadRemote).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('should wait for access checks before fetching', () => {
     mockUseAccessReview.mockReturnValue([false, false]);
@@ -347,21 +372,63 @@ describe('EmbeddableConnectionSelector', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('should use the host fallback when the remote fails', async () => {
-    mockLoadRemote.mockRejectedValue(new Error('Remote unavailable'));
+  it.each(['test-project', ''])(
+    'should use the host fallback when the remote fails for namespace "%s"',
+    async (namespace) => {
+      mockLoadRemote.mockRejectedValue(new Error('Remote unavailable'));
+      const onAvailabilityChange = jest.fn();
+      render(
+        <EmbeddableConnectionSelector
+          namespace={namespace}
+          unavailableFallback={<span>Choose a different connection source</span>}
+          onAvailabilityChange={onAvailabilityChange}
+        />,
+      );
+      expect(await screen.findByText('Choose a different connection source')).toBeInTheDocument();
+      expect(screen.queryByText('Select a project to view connections')).not.toBeInTheDocument();
+      expect(onAvailabilityChange).toHaveBeenLastCalledWith({
+        status: 'unavailable',
+        reason: 'remote',
+      });
+    },
+  );
+
+  it('should recover from a remote render error when switching namespaces without reloading the module', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockLoadRemote.mockResolvedValue({ default: NamespaceSensitiveSelector });
     const onAvailabilityChange = jest.fn();
-    render(
-      <EmbeddableConnectionSelector
-        namespace="test-project"
-        unavailableFallback={<span>Choose a different connection source</span>}
-        onAvailabilityChange={onAvailabilityChange}
-      />,
-    );
-    expect(await screen.findByText('Choose a different connection source')).toBeInTheDocument();
-    expect(onAvailabilityChange).toHaveBeenLastCalledWith({
-      status: 'unavailable',
-      reason: 'remote',
-    });
+
+    try {
+      const { rerender } = render(
+        <EmbeddableConnectionSelector
+          namespace="first-project"
+          onAvailabilityChange={onAvailabilityChange}
+        />,
+      );
+      expect(await screen.findByTestId('connection-selector-unavailable')).toBeInTheDocument();
+      expect(onAvailabilityChange).toHaveBeenLastCalledWith({
+        status: 'unavailable',
+        reason: 'remote',
+      });
+
+      rerender(
+        <EmbeddableConnectionSelector
+          namespace="second-project"
+          onAvailabilityChange={onAvailabilityChange}
+        />,
+      );
+      await openMenu();
+      expect(await screen.findByTestId('connection-selector-item-warehouse')).toBeInTheDocument();
+      expect(screen.queryByTestId('connection-selector-unavailable')).not.toBeInTheDocument();
+      expect(onAvailabilityChange).toHaveBeenLastCalledWith({ status: 'available' });
+      expect(mockLoadRemote).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/data-connect-hub/api/v1/connections?namespace=second-project',
+        expect.objectContaining({ method: 'GET' }),
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it('should discard pending connection data after switching projects', async () => {

@@ -171,6 +171,7 @@ const EmbeddableConnectionSelector: React.FC<EmbeddableConnectionSelectorProps> 
   const Selector = remoteComponent;
   return (
     <RemoteConnectionSelectorErrorBoundary
+      key={namespace}
       resetSession={remoteRenderSession}
       unavailableFallback={unavailableFallback}
       onAvailabilityChange={onAvailabilityChange}

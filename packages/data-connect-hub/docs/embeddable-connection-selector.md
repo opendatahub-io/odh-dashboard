@@ -45,13 +45,13 @@ The component owns its toggle, menu, and open state. Consumers do not provide a 
 
 Import `EmbeddableConnectionSelectorProps`, `ConnectionSelectorAvailability`, and `DchConnection` from `@odh-dashboard/data-connect-hub/types`.
 
-| Prop                   | Type                                                     | Default             | Description                                                                                                                 |
-| ---------------------- | -------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `namespace`            | `string`                                                 | Required            | Namespace from which to list connections. An empty string displays a project-selection prompt without fetching connections. |
-| `selectedConnectionId` | `string`                                                 | `undefined`         | Marks the matching connection ID as selected. Selection is controlled by the consumer.                                      |
-| `onSelect`             | `(connection: DchConnection, namespace: string) => void` | `undefined`         | Receives the selected connection and its namespace. The selector does not await the callback or handle callback errors.     |
-| `unavailableFallback`  | `ReactNode`                                              | Inline danger alert | Replaces the selector when feature, remote, permission, or backend availability checks fail.                                |
-| `onAvailabilityChange` | `(availability: ConnectionSelectorAvailability) => void` | `undefined`         | Receives availability updates while the selector is mounted.                                                                |
+| Prop                   | Type                                                     | Default             | Description                                                                                                                                                                                                                                                    |
+| ---------------------- | -------------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `namespace`            | `string`                                                 | Required            | Namespace from which to list connections. When the feature is enabled and the remote loads successfully, an empty string displays a project-selection prompt without fetching connections. Feature or remote failures render the unavailable fallback instead. |
+| `selectedConnectionId` | `string`                                                 | `undefined`         | Marks the matching connection ID as selected. Selection is controlled by the consumer.                                                                                                                                                                         |
+| `onSelect`             | `(connection: DchConnection, namespace: string) => void` | `undefined`         | Receives the selected connection and its namespace. The selector does not await the callback or handle callback errors.                                                                                                                                        |
+| `unavailableFallback`  | `ReactNode`                                              | Inline danger alert | Replaces the selector when feature, remote, permission, or backend availability checks fail.                                                                                                                                                                   |
+| `onAvailabilityChange` | `(availability: ConnectionSelectorAvailability) => void` | `undefined`         | Receives availability updates while the selector is mounted.                                                                                                                                                                                                   |
 
 ## Availability and Fallbacks
 
@@ -75,7 +75,9 @@ type ConnectionSelectorAvailability =
     };
 ```
 
-`available` means the availability checks passed. The connections request has its own loading and error states; a failure of that request displays an error inside the menu rather than changing availability or rendering the fallback. With an empty namespace, availability remains `checking` until a project is supplied.
+`available` means the availability checks passed. The connections request has its own loading and error states; a failure of that request displays an error inside the menu rather than changing availability or rendering the fallback.
+
+With an empty namespace, availability remains `checking` and the project-selection prompt is shown only when the feature is enabled and the remote loads successfully. A disabled feature or a remote loading or rendering failure reports `unavailable` with reason `feature-flag` or `remote` and renders the unavailable fallback instead.
 
 ## Connections and Search
 
