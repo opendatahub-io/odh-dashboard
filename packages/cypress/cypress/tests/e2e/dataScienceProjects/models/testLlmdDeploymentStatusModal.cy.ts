@@ -114,14 +114,40 @@ describe('llm-d deployment status modal', () => {
           serving.findDeploymentLogsTab().click();
           serving.findDeploymentLogPod().click();
           serving.findDeploymentLogOption(workload.uid).click();
-          serving.findDeploymentLogLine(workloadLine).should('exist');
+          serving.scrollToDeploymentLogLine(workloadLine).should('be.visible');
           serving.findDeploymentLogPod().click();
           serving
             .findDeploymentLogOption(scheduler.uid)
             .should('contain.text', expectedSchedulerLabel)
             .click();
-          serving.findDeploymentLogLine(schedulerLine).should('exist');
-          serving.findDeploymentLogLine(workloadLine).should('not.exist');
+          serving.scrollToDeploymentLogLine(schedulerLine).should('be.visible');
+
+          cy.step('Verify the complete EPP snapshot does not contain the workload marker');
+          let filename: string | undefined;
+          cy.window().then((win) => {
+            const { click } = win.HTMLAnchorElement.prototype;
+            cy.stub(win.HTMLAnchorElement.prototype, 'click').callsFake(function captureName(
+              this: HTMLAnchorElement,
+            ) {
+              if (this.download) {
+                filename = this.download;
+              }
+              click.call(this);
+            });
+          });
+          serving.findDeploymentLogDownload().click();
+          cy.then(() => {
+            if (
+              !filename ||
+              !filename.startsWith(`${scheduler.name}-${scheduler.container}-current-`) ||
+              !filename.endsWith('.log')
+            ) {
+              throw new Error('Expected a Current snapshot filename for the selected EPP pod');
+            }
+            cy.readFile(`${Cypress.config('downloadsFolder')}/${filename}`)
+              .should('contain', schedulerLine)
+              .and('not.contain', workloadLine);
+          });
         });
     },
   );
