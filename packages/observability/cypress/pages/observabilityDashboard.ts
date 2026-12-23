@@ -35,6 +35,14 @@ class ObservabilityDashboardPage {
     return cy.findByRole('tab', { name });
   }
 
+  findPanelTitle(title: string) {
+    return cy.findByRole('region', { name: title }).findByText(title);
+  }
+
+  findTooltip() {
+    return cy.findByRole('tooltip');
+  }
+
   findAllTabs() {
     return this.findTabs().find('[role="tab"]');
   }
