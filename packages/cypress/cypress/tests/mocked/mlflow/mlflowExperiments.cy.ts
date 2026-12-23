@@ -67,16 +67,15 @@ describe('MLflow Experiments page wrapper', () => {
   });
 
   describe('Project selector', () => {
-    it('should switch workspace when selecting a different project', () => {
+    it('should follow project changes from the Dashboard masthead', () => {
       mlflowExperiments.visit(PROJECT_A);
-      mlflowExperiments.findProjectSelector().should('contain', PROJECT_A);
+      appChrome.findWorkingProjectSelector().should('contain.text', `Project: ${PROJECT_A}`);
+      mlflowExperiments.findProjectSelector().should('not.exist');
 
-      mlflowExperiments.findProjectSelector().click();
-      mlflowExperiments.findProjectInDropdown(PROJECT_B).click();
+      appChrome.selectWorkingProject(PROJECT_B);
       mlflowExperiments.shouldHaveWorkspace(PROJECT_B);
 
-      mlflowExperiments.findProjectSelector().click();
-      mlflowExperiments.findProjectInDropdown(PROJECT_A).click();
+      appChrome.selectWorkingProject(PROJECT_A);
       mlflowExperiments.shouldHaveWorkspace(PROJECT_A);
     });
   });

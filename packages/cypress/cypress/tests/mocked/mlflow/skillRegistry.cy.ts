@@ -14,6 +14,7 @@ import {
   interceptMlflowStatus,
   interceptMlflowStatusError,
 } from '../../../utils/mlflowUtils';
+import { appChrome } from '../../../pages/appChrome';
 import { skillRegistry } from '../../../pages/skillRegistry';
 import { homePage } from '../../../pages/home/home';
 
@@ -140,11 +141,11 @@ describe('Skills page', () => {
   });
 
   describe('Project selector', () => {
-    it('should stay on Skills when switching projects', () => {
+    it('should stay on Skills when switching projects from the Dashboard masthead', () => {
       skillRegistry.visit(PROJECT_A);
-      skillRegistry.projectDropdown.findToggleButton().should('contain', PROJECT_A);
+      appChrome.findWorkingProjectSelector().should('contain.text', `Project: ${PROJECT_A}`);
 
-      skillRegistry.projectDropdown.openAndSelectItem(PROJECT_B, true);
+      appChrome.selectWorkingProject(PROJECT_B);
       skillRegistry.shouldHaveWorkspace(PROJECT_B);
     });
   });
