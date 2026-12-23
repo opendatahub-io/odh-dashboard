@@ -71,11 +71,11 @@ A multi-package CVE PR that only changes manifests and lockfiles therefore needs
 
 When adding a new package, distribution or Go module, copy the template above so its manifests stay approvable by `dependency-approvers`. A missing filter is not a security risk; the package team's approval is simply required again. Keep the regex anchored (`^...$`) so it never reaches code or `upstream/` trees.
 
-`dependency-approvers` is intentionally **not** in the `OWNERS_ALIASES` approvers filter, so its members cannot approve alias changes. Membership changes follow the same review as any other alias edit; reviewers should treat additions to this group like granting approval rights across every package.
+Every team alias is listed in the `OWNERS_ALIASES` filter so teams can self-manage their own membership — add or remove members, promote reviewers, update usernames — without needing outside approval. The intent is to enable self-management; reviewers should treat additions to `dependency-approvers` with extra care, since membership there grants approval rights across every package.
 
 ## Platform approvers
 
-Build infrastructure and shared tooling configs are not domain-specific and do not require the package team's approval. The `platform-approvers` alias can approve these files in every package. The reasoning, the alternatives considered, and the limits of the grant are recorded in [ADR 0005](adr/0005-platform-approver-ownership-of-build-infrastructure.md).
+Build infrastructure and shared tooling configs are not domain-specific and do not require the package team's approval. The `platform-approvers` alias can approve these files in every package and distribution that carries the filter — every one except `packages/cypress` (see below). The reasoning, the alternatives considered, and the limits of the grant are recorded in [ADR 0005](adr/0005-platform-approver-ownership-of-build-infrastructure.md).
 
 | Files | Who can approve |
 | --- | --- |
@@ -84,6 +84,8 @@ Build infrastructure and shared tooling configs are not domain-specific and do n
 | Everything else (feature code, extensions, `upstream/` trees) | the owning team only |
 
 `platform-approvers` is added alongside `dependency-approvers` on the manifest filter so an infrastructure PR that also bumps a dependency (for example a Dockerfile change bundled with a package version update) does not need the package team's sign-off.
+
+**`packages/cypress` is the one exception.** It uses the top-level `approvers:` form, so Prow ignores `filters:` there entirely and neither grant applies — its build and tooling files still need `quality-e2e-testing` approval. Do not request a platform approval for them expecting it to satisfy Prow.
 
 Both filters allow **at most one directory level**. A file nested deeper — `ui/nested/Makefile`, or a `tsconfig.json` under `frontend/src/` — falls through to the package team. That is deliberate: it keeps the grant on shared build infrastructure and out of source trees. The two filters also carry different directory lists (the infra filter adds `contract-tests/` and `ui/`) because no package currently keeps a dependency manifest in either; extend the manifest filter if that changes.
 

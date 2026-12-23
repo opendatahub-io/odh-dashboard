@@ -30,6 +30,7 @@ filters:
       - distributions-approvers
       - ai-grid-approvers
       - observability-approvers
+      - dependency-approvers
 
   # Catchall for shared/root files and any path without a more specific owner.
   '.*':
