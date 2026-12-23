@@ -4,12 +4,73 @@ import {
 } from '@odh-dashboard/k8s-core';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import {
+  handleCreatedProject,
   isAvailableProject,
   getProjectOwner,
   getProjectCreationTime,
 } from '#~/concepts/projects/utils';
+import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
 
 const mockDashboardNamespace = 'mock-opendatahub';
+
+describe('handleCreatedProject', () => {
+  const navigate = jest.fn();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('should navigate directly when UPS is disabled', () => {
+    handleCreatedProject({
+      projectName: 'new-project',
+      unifiedProjectSelectorEnabled: false,
+      navigate,
+    });
+
+    expect(navigate).toHaveBeenCalledWith('/projects/new-project');
+  });
+
+  it('should navigate directly when created project is already active', () => {
+    handleCreatedProject({
+      projectName: 'new-project',
+      unifiedProjectSelectorEnabled: true,
+      activeProjectName: 'new-project',
+      navigate,
+    });
+
+    expect(navigate).toHaveBeenCalledWith('/projects/new-project');
+  });
+
+  it('should navigate directly when no project is active', () => {
+    handleCreatedProject({
+      projectName: 'new-project',
+      unifiedProjectSelectorEnabled: true,
+      navigate,
+    });
+
+    expect(navigate).toHaveBeenCalledWith('/projects/new-project');
+  });
+
+  it('should dispatch project review when another project is active', () => {
+    const dispatchSpy = jest.spyOn(window, 'dispatchEvent');
+
+    handleCreatedProject({
+      projectName: 'new-project',
+      unifiedProjectSelectorEnabled: true,
+      activeProjectName: 'existing-project',
+      navigate,
+    });
+
+    expect(dispatchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: WORKING_PROJECT_REVIEW_EVENT,
+        detail: { projectName: 'new-project' },
+      }),
+    );
+    expect(navigate).not.toHaveBeenCalled();
+    dispatchSpy.mockRestore();
+  });
+});
 
 describe('isAvailableProject', () => {
   it('should be false when the project starts with "openshift-"', () => {

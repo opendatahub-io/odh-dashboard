@@ -5,6 +5,7 @@ import {
   formatContainerResourcesForTracking,
   getVersion,
   isEnvVariableDataValid,
+  isCreateWorkbenchFormDirty,
 } from '#~/pages/projects/screens/spawner/spawnerUtils';
 import { mockImageStreamK8sResource } from '#~/__mocks__/mockImageStreamK8sResource';
 import { IMAGE_ANNOTATIONS } from '#~/pages/projects/screens/spawner/const';
@@ -14,6 +15,47 @@ import {
   SecretCategory,
   ConfigMapCategory,
 } from '#~/pages/projects/types';
+
+describe('isCreateWorkbenchFormDirty', () => {
+  it('should be clean when create form has only default state', () => {
+    expect(
+      isCreateWorkbenchFormDirty({
+        name: '',
+        storageCount: 1,
+        connectionCount: 0,
+        featureStoreCount: 0,
+      }),
+    ).toBe(false);
+  });
+
+  it.each([
+    ['a workbench name', { name: 'workbench-a' }],
+    ['additional storage', { storageCount: 2 }],
+    ['a connection', { connectionCount: 1 }],
+    ['a feature store', { featureStoreCount: 1 }],
+  ])('should be dirty when create form contains %s', (_, change) => {
+    expect(
+      isCreateWorkbenchFormDirty({
+        name: '',
+        storageCount: 1,
+        connectionCount: 0,
+        featureStoreCount: 0,
+        ...change,
+      }),
+    ).toBe(true);
+  });
+
+  it('should be dirty when a user selects additional storage', () => {
+    expect(
+      isCreateWorkbenchFormDirty({
+        name: '',
+        storageCount: 2,
+        connectionCount: 0,
+        featureStoreCount: 0,
+      }),
+    ).toBe(true);
+  });
+});
 
 describe('getExistingVersionsForImageStream', () => {
   it('should handle no image tags', () => {

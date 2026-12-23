@@ -21,6 +21,18 @@ import { FAILED_PHASES, PENDING_PHASES, IMAGE_ANNOTATIONS } from './const';
 import { detectExistingSecretKeyCollisions } from './environmentVariables/existingSecretCollisions';
 
 /******************* Common utils *******************/
+export const isCreateWorkbenchFormDirty = ({
+  name,
+  storageCount,
+  connectionCount,
+  featureStoreCount,
+}: {
+  name: string;
+  storageCount: number;
+  connectionCount: number;
+  featureStoreCount: number;
+}): boolean => name !== '' || storageCount > 1 || connectionCount > 0 || featureStoreCount > 0;
+
 export const getVersion = (version?: string | number, prefix?: string): string => {
   if (!version) {
     return '';
