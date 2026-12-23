@@ -356,6 +356,7 @@ const mapPatterflyThemeToMUI = (theme: PatternFlyTheme, currentYear: number): Th
           tooltip: {
             // Use PatternFly inverse colors for tooltip
             backgroundColor: 'var(--pf-t--global--background--color--inverse--default)',
+            color: 'var(--pf-t--global--text--color--inverse)',
             // Override Typography color inside tooltip
             '& .MuiTypography-root': {
               color: 'var(--pf-t--global--text--color--inverse)',

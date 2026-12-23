@@ -9,6 +9,26 @@
         "externalUrl": "https://maas.apps.cluster.example.com",
         "port": 443
       }
+    },
+    {
+      "name": "research-tenant",
+      "gateway": {
+        "name": "maas-research-gateway",
+        "namespace": "openshift-ingress",
+        "protocol": "https",
+        "externalUrl": "https://maas-research.apps.cluster.example.com",
+        "port": 443
+      }
+    },
+    {
+      "name": "restricted-tenant",
+      "gateway": {
+        "name": "maas-restricted-gateway",
+        "namespace": "openshift-ingress",
+        "protocol": "https",
+        "externalUrl": "https://maas-restricted.apps.cluster.example.com",
+        "port": 443
+      }
     }
   ]
 }

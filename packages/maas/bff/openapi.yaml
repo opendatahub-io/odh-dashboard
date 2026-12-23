@@ -2371,7 +2371,276 @@ paths:
         '201':
           description: Secret created
 
+  # ── Service Templates ─────────────────────────────────────────────────
+
+  /api/v1/service-templates:
+    get:
+      tags:
+        - service-templates
+      summary: List service templates
+      operationId: listServiceTemplates
+      description: >
+        Lists the service templates of the selected tenant for the MaaS admin.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      parameters:
+        - $ref: '#/components/parameters/ServiceTemplateTenant'
+      responses:
+        '200':
+          description: Service templates of the tenant
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceTemplate'
+                required:
+                  - data
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+    post:
+      tags:
+        - service-templates
+      summary: Create a service template
+      operationId: createServiceTemplate
+      description: >
+        Creates a service template in the selected tenant. The server sets the id. The model must
+        exist as a MaaSModelRef, in any phase.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      parameters:
+        - $ref: '#/components/parameters/ServiceTemplateTenant'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/CreateServiceTemplateRequest'
+              required:
+                - data
+      responses:
+        '201':
+          description: The created service template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceTemplateEnvelope'
+        '400':
+          $ref: '#/components/responses/ServiceTemplateInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+
+  /api/v1/service-templates/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ServiceTemplateID'
+      - $ref: '#/components/parameters/ServiceTemplateTenant'
+    get:
+      tags:
+        - service-templates
+      summary: Get a service template
+      operationId: getServiceTemplate
+      description: >
+        Returns one service template of the selected tenant, with the same fields as in the list.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      responses:
+        '200':
+          description: The service template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceTemplateEnvelope'
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+    put:
+      tags:
+        - service-templates
+      summary: Update a service template
+      operationId: updateServiceTemplate
+      description: >
+        Replaces the editable fields of a service template. An optional field that is left out is
+        cleared. The model cannot change.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/UpdateServiceTemplateRequest'
+              required:
+                - data
+      responses:
+        '200':
+          description: The updated service template with its new resourceVersion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceTemplateEnvelope'
+        '400':
+          $ref: '#/components/responses/ServiceTemplateInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '409':
+          description: The service template changed since the client loaded it (stale resourceVersion)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: service_template_conflict
+                  message: This service template was modified by someone else. Refresh the page and try again.
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+    delete:
+      tags:
+        - service-templates
+      summary: Delete a service template
+      operationId: deleteServiceTemplate
+      description: >
+        Deletes a service template of the selected tenant.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      responses:
+        '200':
+          description: The service template was deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    nullable: true
+              example:
+                data: null
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+
 components:
+  parameters:
+    ServiceTemplateTenant:
+      name: x-maas-tenant
+      in: header
+      required: false
+      description: >
+        The selected tenant. Without the header, the default tenant models-as-a-service is used.
+        An unknown or malformed value is an error and never selects the default tenant.
+      schema:
+        type: string
+      example: research-tenant
+    ServiceTemplateID:
+      name: id
+      in: path
+      required: true
+      description: ID of the service template
+      schema:
+        type: string
+      example: premium-granite-3-8b
+  responses:
+    TenantHeaderInvalid:
+      description: >
+        The tenant header is malformed or was sent more than once, or the request has no caller
+        identity (code "400").
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: tenant_header_invalid
+              message: The x-maas-tenant header must contain one valid tenant identifier
+    ServiceTemplateInvalid:
+      description: >
+        The request body or the tenant header is invalid, or the request has no caller identity
+        (code "400"). For a request field, `field` names it.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            invalid_field:
+              value:
+                error:
+                  code: service_template_invalid
+                  message: displayName is required
+                  field: displayName
+            invalid_tenant:
+              value:
+                error:
+                  code: tenant_header_invalid
+                  message: The x-maas-tenant header must contain one valid tenant identifier
+    ServiceTemplateServerError:
+      description: Internal Server Error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: '500'
+              message: failed to list MaaSModelRefs
+    ServiceTemplateForbidden:
+      description: The caller may not use the service templates of this tenant
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: service_template_forbidden
+              message: You do not have access to the service templates of this tenant
+    ServiceTemplateNotFound:
+      description: The tenant, or the service template in this tenant, does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            template:
+              value:
+                error:
+                  code: service_template_not_found
+                  message: The requested service template was not found
+            tenant:
+              value:
+                error:
+                  code: tenant_not_found
+                  message: The requested tenant was not found
   securitySchemes:
     bearerAuth:
       type: http
@@ -2457,6 +2726,9 @@ components:
               type: string
               description: Human-readable error message
               example: This subscription was modified by someone else. Refresh the page and try again.
+            field:
+              type: string
+              description: JSON name of the invalid request field. Only set when the error is about one field.
           required:
             - code
             - message
@@ -4128,3 +4400,186 @@ components:
           type: string
       required:
         - name
+
+    ServiceTemplateModel:
+      type: object
+      description: >
+        The model a service template gives access to, with its token limits. Either `unlimited` is
+        true and `tokenRateLimits` is left out or empty, or there is at least one limit.
+      properties:
+        name:
+          type: string
+          example: granite-3-8b-instruct
+        namespace:
+          type: string
+          example: maas-models
+        displayName:
+          type: string
+          readOnly: true
+          example: Granite 3 8B Instruct
+        kind:
+          type: string
+          readOnly: true
+          enum: [LLMInferenceService, ExternalModel]
+          example: LLMInferenceService
+        unlimited:
+          type: boolean
+          default: false
+        tokenRateLimits:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceTemplateTokenRateLimit'
+      required:
+        - name
+        - namespace
+      anyOf:
+        - required:
+            - tokenRateLimits
+          properties:
+            unlimited:
+              type: boolean
+              enum: [false]
+            tokenRateLimits:
+              minItems: 1
+        - required:
+            - unlimited
+          properties:
+            unlimited:
+              type: boolean
+              enum: [true]
+            tokenRateLimits:
+              maxItems: 0
+
+    ServiceTemplateTokenRateLimit:
+      type: object
+      properties:
+        limit:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000
+          example: 1000000
+        window:
+          type: string
+          description: 1 to 9999 seconds, minutes or hours. Hours are at most 8784.
+          pattern: '^([1-9][0-9]{0,3}[sm]|([1-9][0-9]{0,2}|[1-7][0-9]{3}|8[0-6][0-9]{2}|87[0-7][0-9]|878[0-4])h)$'
+          example: 1h
+      required:
+        - limit
+        - window
+
+    CreateServiceTemplateRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          example: Granite Premium
+        description:
+          type: string
+          example: High token limit and high priority for production workloads.
+        models:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ServiceTemplateModel'
+        inferencePriority:
+          type: integer
+          format: int32
+          description: >
+            Optional inference priority (signed int32, as for subscriptions). Only allowed for a
+            model of kind LLMInferenceService.
+          example: 10
+      required:
+        - displayName
+        - models
+
+    UpdateServiceTemplateRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          example: Granite Premium
+        description:
+          type: string
+          example: High token limit and high priority for production workloads.
+        models:
+          type: array
+          minItems: 1
+          maxItems: 1
+          description: The current model with its new limits. Another name or namespace is an error.
+          items:
+            $ref: '#/components/schemas/ServiceTemplateModel'
+        inferencePriority:
+          type: integer
+          format: int32
+          description: >
+            Optional inference priority (signed int32, as for subscriptions). Only allowed for a
+            model of kind LLMInferenceService.
+          example: 10
+        resourceVersion:
+          type: string
+          description: >
+            resourceVersion from when the client loaded the service template. Clients must send it
+            back unchanged and not read a meaning into it.
+          example: '1'
+      required:
+        - displayName
+        - models
+        - resourceVersion
+
+    ServiceTemplate:
+      type: object
+      properties:
+        id:
+          type: string
+          example: premium-granite-3-8b
+        displayName:
+          type: string
+          example: Granite Premium
+        description:
+          type: string
+          example: High token limit and high priority for production workloads.
+        models:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ServiceTemplateModel'
+        inferencePriority:
+          type: integer
+          format: int32
+          description: Signed int32, as for subscriptions
+          example: 10
+        resourceVersion:
+          type: string
+          description: Changes with every update. Clients must treat it as an opaque string.
+          example: '1'
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T10:00:00Z'
+        updatedAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T10:00:00Z'
+        enabledOrganizationCount:
+          type: integer
+          description: Number of organizations that enabled this service template
+          example: 3
+      required:
+        - id
+        - displayName
+        - models
+        - resourceVersion
+        - createdAt
+        - updatedAt
+        - enabledOrganizationCount
+
+    ServiceTemplateEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: '#/components/schemas/ServiceTemplate'
+      required:
+        - data

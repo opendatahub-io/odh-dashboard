@@ -6,6 +6,7 @@ import { applyOpenShiftYaml } from './baseCommands';
 import type { CommandLineResult } from '../../types';
 import { replacePlaceholdersInYaml } from '../yaml_files';
 import { maskSensitiveInfo } from '../maskSensitiveInfo';
+import { resolveFixture } from '../dataLoader';
 
 /**
  * Get the model registry namespace based on the environment
@@ -229,8 +230,8 @@ export const createPostgresDatabaseViaYAML = (
 
       // Database doesn't exist, create it
       cy.log(`PostgreSQL database '${databaseName}' does not exist, proceeding with creation`);
-      return cy
-        .fixture('resources/yaml/model_registry_postgres_database.yaml')
+      return resolveFixture('resources/yaml/model_registry_postgres_database.yaml')
+        .then((fixturePath) => cy.fixture(fixturePath))
         .then((databaseYamlContent) => {
           const modifiedDatabaseYaml = replacePlaceholdersInYaml(
             databaseYamlContent,
