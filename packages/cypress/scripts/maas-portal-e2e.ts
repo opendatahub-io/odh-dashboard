@@ -3,9 +3,21 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import YAML from 'yaml';
+import {
+  authenticatePortalUser,
+  portalApiDependencies,
+  type ExistingKeycloak,
+} from './maas-portal-cleanup';
+import type { MaaSPortalSetupResult } from '../cypress/types';
+import {
+  decideExistingKeycloak,
+  MAAS_PORTAL_REALM_MARKER,
+  type MaaSPortalKeycloakVariables,
+  type PortalTenant,
+} from '../cypress/utils/maasPortalExistingKeycloak';
 
 type Credentials = {
   USERNAME?: string;
@@ -15,18 +27,16 @@ type TestVariables = {
   OCP_API_URL?: string;
   OCP_ADMIN_USER?: Credentials;
   OCP_ADMIN_TOKEN?: string;
-  MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE?: string;
+  MAAS_PORTAL_KEYCLOAK?: MaaSPortalKeycloakVariables;
 };
 
-const sharedEnvironmentScript = path.join(__dirname, 'maas-portal-shared-environment.sh');
-const upstreamTenantARealm = path.join(__dirname, 'realms', 'tenant-a-realm.json');
-// Keep this default aligned with TENANT_NAMESPACE in the shared environment script.
+const existingRealm = path.join(__dirname, 'realms', 'openshift-ai-maas-portal-realm.json');
 const defaultTenantControlPlaneNamespace = 'ai-tenants';
-// Keep this prefix aligned with the temporary-issuer guard in the shared environment script.
-const keycloakNamePrefix = 'maas-e2e-kc-';
+const defaultTenantName = 'models-as-a-service';
 
-const upstreamPortalIdentity = (): { organizationId: string; userGroups: string[] } => {
-  const realm = JSON.parse(fs.readFileSync(upstreamTenantARealm, 'utf8')) as {
+/** The organization of the realm's two users, and the group they are both in. */
+export const existingPortalIdentity = (): { organizationId: string; userGroups: string[] } => {
+  const realm = JSON.parse(fs.readFileSync(existingRealm, 'utf8')) as {
     users?: Array<{
       username?: string;
       groups?: string[];
@@ -44,14 +54,12 @@ const upstreamPortalIdentity = (): { organizationId: string; userGroups: string[
     !regular?.attributes?.maasOrganizationRoles?.includes('users')
   ) {
     return fail(
-      'The vendored tenant-a realm must contain grid_admin and grid_non_admin in the same organization with their expected roles.',
+      `${path.basename(
+        existingRealm,
+      )} must contain grid_admin and grid_non_admin in the same organization with their expected roles.`,
     );
   }
-  return {
-    organizationId,
-    // The Portal test subscription is intentionally restricted to its dedicated group.
-    userGroups: [`${organizationId}/portal-e2e-users`],
-  };
+  return { organizationId, userGroups: [`${organizationId}/ai-grid-admins`] };
 };
 
 const fail = (message: string): never => {
@@ -62,8 +70,8 @@ const run = (command: string, args: string[], environment: NodeJS.ProcessEnv): s
   const result = spawnSync(command, args, {
     encoding: 'utf8',
     env: environment,
-    // Keep setup stderr captured so prerequisite failures are returned to the
-    // Cypress task instead of being reduced to "setup script failed".
+    // Keep stderr captured so prerequisite failures are returned to the
+    // Cypress task instead of being lost in the console.
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -97,26 +105,6 @@ const readTestVariables = (): TestVariables => {
   }
 
   return (YAML.parse(fs.readFileSync(absolutePath, 'utf8')) as TestVariables | undefined) ?? {};
-};
-
-const runEnvironmentScript = (environment: NodeJS.ProcessEnv, args: string[] = []): string => {
-  if (!fs.existsSync(sharedEnvironmentScript)) {
-    fail(`Environment script does not exist: ${sharedEnvironmentScript}`);
-  }
-  console.log(`[MaaS Portal E2E setup] Running ${sharedEnvironmentScript}`);
-  return run('bash', [sharedEnvironmentScript, ...args], environment);
-};
-
-const parsePortalUrl = (output: string): string => {
-  const portalUrl = output.trim();
-  try {
-    if (new URL(portalUrl).protocol === 'https:') {
-      return portalUrl;
-    }
-  } catch {
-    fail('The setup script must print only the generated HTTPS Portal URL to stdout.');
-  }
-  return fail(`The setup script must print an HTTPS Portal URL; received ${portalUrl}`);
 };
 
 const setupClusterAccess = (variables: TestVariables): NodeJS.ProcessEnv => {
@@ -173,123 +161,136 @@ const setupClusterAccess = (variables: TestVariables): NodeJS.ProcessEnv => {
   }
 };
 
-export const setupMaaSPortalE2E = (): {
-  environment: NodeJS.ProcessEnv;
-  kubeconfig: string;
-  portalUrl: string;
-  tenantName: string;
-  tenantControlPlaneNamespace: string;
-  tenantNamespace: string;
-  apiGatewayName: string;
-  apiGatewayNamespace: string;
-  cleanup: () => void;
-} => {
-  const variables = readTestVariables();
-  const configuredKeycloakNamespace =
-    process.env.MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE?.trim() ||
-    variables.MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE?.trim() ||
-    '';
-  if (
-    configuredKeycloakNamespace &&
-    (configuredKeycloakNamespace.length > 63 ||
-      !/^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/.test(configuredKeycloakNamespace))
-  ) {
-    fail('MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE must be a valid Kubernetes namespace name.');
+/** Check the issuer over a verified connection before the browser sends it a password. */
+export const checkIssuer = async (
+  issuerUrl: string,
+  request = portalApiDependencies.request,
+): Promise<void> => {
+  const { status, body } = await request(`${issuerUrl}/.well-known/openid-configuration`, 'GET');
+  if (status !== 200 || (body as { issuer?: string } | null)?.issuer !== issuerUrl) {
+    fail(`The Keycloak issuer did not return its own OIDC configuration (HTTP ${status}).`);
   }
-  const environment = setupClusterAccess(variables);
-  const kubeconfig = environment.KUBECONFIG ?? fail('The temporary KUBECONFIG was not created.');
-  const kubeconfigDirectory = path.dirname(kubeconfig);
-  const setupStateFile = path.join(kubeconfigDirectory, 'keycloak-state.json');
-  const suffix = randomBytes(4).toString('hex');
-  const tenantControlPlaneNamespace =
-    environment.MAAS_PORTAL_E2E_TENANT_NAMESPACE || defaultTenantControlPlaneNamespace;
-  environment.MAAS_PORTAL_E2E_NAMESPACE = configuredKeycloakNamespace || `maas-e2e-${suffix}`;
-  if (configuredKeycloakNamespace) {
-    environment.MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE = configuredKeycloakNamespace;
-  } else {
-    delete environment.MAAS_PORTAL_E2E_KEYCLOAK_NAMESPACE;
-  }
-  environment.MAAS_PORTAL_E2E_API_GATEWAY_NAME = 'maas-default-gateway';
-  environment.MAAS_PORTAL_E2E_TENANT_NAME = 'models-as-a-service';
-  environment.MAAS_PORTAL_E2E_TENANT_NAMESPACE = tenantControlPlaneNamespace;
-  environment.MAAS_PORTAL_E2E_KEYCLOAK_NAME = `${keycloakNamePrefix}${suffix}`;
-  environment.MAAS_PORTAL_E2E_OIDC_CLIENT_SECRET_NAME = `maas-e2e-oidc-${suffix}`;
+};
 
-  const cleanupKubeconfig = (): void => {
-    fs.rmSync(kubeconfigDirectory, { recursive: true, force: true });
+export const readDefaultTenant = (
+  namespace: string,
+  environment: NodeJS.ProcessEnv,
+  oc = run,
+): PortalTenant | null => {
+  try {
+    const output = oc(
+      'oc',
+      ['get', 'aitenant', defaultTenantName, '-n', namespace, '--ignore-not-found', '-o', 'json'],
+      environment,
+    );
+    return output ? (JSON.parse(output) as PortalTenant) : null;
+  } catch (error) {
+    // A cluster without MaaS does not have the AITenant CRD.
+    if (error instanceof Error && error.message.includes("doesn't have a resource type")) {
+      return null;
+    }
+    throw error;
+  }
+};
+
+/**
+ * Sign in through the realm the default AITenant already uses. This changes nothing on the
+ * cluster, and its cleanup only removes the temporary kubeconfig.
+ */
+export const prepareExistingMaaSPortal = async ({
+  readVariables = readTestVariables,
+  accessCluster = setupClusterAccess,
+  oc = run,
+  request = portalApiDependencies.request,
+} = {}): Promise<
+  | { skipReason: string }
+  | { details: MaaSPortalSetupResult; keycloak: ExistingKeycloak; cleanup: () => void }
+> => {
+  const variables = readVariables();
+  const environment = accessCluster(variables);
+  const kubeconfig = environment.KUBECONFIG ?? fail('The temporary KUBECONFIG was not created.');
+  const cleanup = (): void => {
+    fs.rmSync(path.dirname(kubeconfig), { recursive: true, force: true });
   };
 
   try {
-    // Use the deployed Portal and temporarily change the default AITenant's
-    // OIDC configuration, restoring it during cleanup.
-    const generatedPassword = (): string => randomBytes(24).toString('base64url');
-    const portalAdminUsername = 'grid_admin';
-    const portalAdminPassword = generatedPassword();
-    const portalUserUsername = 'grid_non_admin';
-    const portalUserPassword = generatedPassword();
-    environment.MAAS_PORTAL_ADMIN_USER_USERNAME = portalAdminUsername;
-    environment.MAAS_PORTAL_ADMIN_USER_PASSWORD = portalAdminPassword;
-    environment.MAAS_PORTAL_USER_USERNAME = portalUserUsername;
-    environment.MAAS_PORTAL_USER_PASSWORD = portalUserPassword;
-    const upstreamIdentity = upstreamPortalIdentity();
-    const { organizationId, userGroups } = upstreamIdentity;
-    environment.MAAS_PORTAL_ORGANIZATION_ID = organizationId;
-    environment.MAAS_PORTAL_USER_GROUPS = userGroups.join(',');
-    environment.MAAS_PORTAL_E2E_STATE_FILE = setupStateFile;
+    const tenant = readDefaultTenant(
+      environment.MAAS_PORTAL_E2E_TENANT_NAMESPACE || defaultTenantControlPlaneNamespace,
+      environment,
+      oc,
+    );
+    const tenantNamespace = tenant?.status?.tenantNamespace ?? '';
+    const clientSecretExists =
+      !!tenantNamespace &&
+      !!oc(
+        'oc',
+        [
+          'get',
+          'secret',
+          MAAS_PORTAL_REALM_MARKER,
+          '-n',
+          tenantNamespace,
+          '--ignore-not-found',
+          '-o',
+          'name',
+        ],
+        environment,
+      );
+    const decision = decideExistingKeycloak(
+      tenant,
+      clientSecretExists,
+      variables.MAAS_PORTAL_KEYCLOAK,
+      () =>
+        oc(
+          'oc',
+          ['get', 'ingresses.config.openshift.io', 'cluster', '-o', 'jsonpath={.spec.domain}'],
+          environment,
+        ),
+    );
+    if ('skipReason' in decision) {
+      cleanup();
+      return decision;
+    }
 
-    const portalUrl = parsePortalUrl(runEnvironmentScript(environment));
-    const tenantNamespace = run(
+    const { keycloak, portalUrl } = decision;
+    await checkIssuer(keycloak.issuerUrl, request);
+    // Without this, a wrong client ID or secret would show up only in the API-key cleanup.
+    await authenticatePortalUser(keycloak, request);
+    const ingressCa = oc(
       'oc',
       [
         'get',
-        'aitenant',
-        environment.MAAS_PORTAL_E2E_TENANT_NAME,
+        'configmap',
+        'default-ingress-cert',
         '-n',
-        tenantControlPlaneNamespace,
+        'openshift-config-managed',
         '-o',
-        'jsonpath={.status.tenantNamespace}',
+        'jsonpath={.data.ca-bundle\\.crt}',
       ],
       environment,
     );
-    if (!tenantNamespace) {
-      fail('The selected MaaS AITenant did not report its tenant namespace.');
+    if (!ingressCa) {
+      fail('ConfigMap openshift-config-managed/default-ingress-cert has no ca-bundle.crt.');
     }
+
+    const { adminUser, portalUser } = keycloak;
     return {
-      environment,
-      kubeconfig,
-      portalUrl,
-      tenantName: environment.MAAS_PORTAL_E2E_TENANT_NAME,
-      tenantControlPlaneNamespace,
-      tenantNamespace,
-      apiGatewayName: environment.MAAS_PORTAL_E2E_API_GATEWAY_NAME,
-      apiGatewayNamespace: environment.MAAS_PORTAL_E2E_GATEWAY_NAMESPACE || 'openshift-ingress',
-      cleanup: () => {
-        try {
-          runEnvironmentScript(environment, ['cleanup']);
-          cleanupKubeconfig();
-        } catch (error) {
-          console.error(
-            `[MaaS Portal E2E setup] Cleanup failed. Recovery state remains in ${kubeconfigDirectory}.`,
-          );
-          throw error;
-        }
+      details: {
+        kubeconfig,
+        portalUrl,
+        tenantNamespace,
+        // The fallbacks are the defaults of these fields in the AITenant CRD.
+        apiGatewayName: tenant?.status?.gatewayRef?.name || 'maas-default-gateway',
+        apiGatewayNamespace: tenant?.status?.gatewayRef?.namespace || 'openshift-ingress',
+        ...existingPortalIdentity(),
+        adminUser: { AUTH_TYPE: '', USERNAME: adminUser.username, PASSWORD: adminUser.password },
+        portalUser: { AUTH_TYPE: '', USERNAME: portalUser.username, PASSWORD: portalUser.password },
       },
+      keycloak: { ...keycloak, clusterCa: [...tls.getCACertificates('default'), ingressCa] },
+      cleanup,
     };
   } catch (error) {
-    try {
-      if (fs.existsSync(setupStateFile)) {
-        runEnvironmentScript(environment, ['cleanup']);
-      }
-    } catch (cleanupError) {
-      console.error(
-        `[MaaS Portal E2E setup] Cleanup failed. Recovery state remains in ${kubeconfigDirectory}.`,
-      );
-      throw cleanupError;
-    } finally {
-      if (!fs.existsSync(setupStateFile)) {
-        cleanupKubeconfig();
-      }
-    }
+    cleanup();
     throw error;
   }
 };
