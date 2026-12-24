@@ -126,15 +126,15 @@ describe('Skills page', () => {
       skillRegistry.shouldHaveWorkspace(PROJECT_A);
     });
 
-    it('should keep the requested skill when picking a project from the project not found state', () => {
+    it('should open the Skills list when picking a project from the project not found state', () => {
       const invalidWorkspace = 'nonexistent-project';
       skillRegistry.visitSkill('@acme/code-review', { version: '2', workspace: invalidWorkspace });
       skillRegistry.findErrorEmptyState().should('be.visible').should('contain', invalidWorkspace);
 
       skillRegistry.selectProjectFromNotFoundState(PROJECT_B);
 
-      skillRegistry.shouldHaveSkillPath('@acme/code-review');
-      skillRegistry.shouldHaveQueryParam('version', '2');
+      skillRegistry.shouldHaveSkillListPath();
+      skillRegistry.shouldNotHaveQueryParam('version');
       skillRegistry.shouldHaveWorkspace(PROJECT_B);
     });
   });

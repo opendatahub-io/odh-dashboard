@@ -52,8 +52,16 @@ class SkillRegistry {
     cy.location('pathname').should('eq', `${SKILL_REGISTRY_PATH}/${skillPath}`);
   }
 
+  shouldHaveSkillListPath() {
+    cy.location('pathname').should('eq', SKILL_REGISTRY_PATH);
+  }
+
   shouldHaveQueryParam(name: string, value: string) {
     cy.location('search').should('include', `${name}=${value}`);
+  }
+
+  shouldNotHaveQueryParam(name: string) {
+    cy.location('search').should('not.include', `${name}=`);
   }
 
   findNavItem() {

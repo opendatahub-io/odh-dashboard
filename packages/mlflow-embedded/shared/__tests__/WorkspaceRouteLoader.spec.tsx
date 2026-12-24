@@ -59,14 +59,23 @@ jest.mock('@odh-dashboard/internal/pages/pipelines/global/PipelineCoreProjectSel
   __esModule: true,
   default: () => null,
 }));
+type CapturedInvalidProjectProps = {
+  namespace?: string;
+  getRedirectPath: (namespace: string) => string;
+};
+let capturedInvalidProjectProps: CapturedInvalidProjectProps | undefined;
 jest.mock('@odh-dashboard/ui-core/components/InvalidProject', () => ({
   __esModule: true,
-  default: ({ namespace }: { namespace?: string }) => (
-    <div data-testid="invalid-project">
-      <h2>Project not found</h2>
-      <p>{`${namespace ? `Project ${namespace}` : 'The project'} was not found.`}</p>
-    </div>
-  ),
+  default: (props: CapturedInvalidProjectProps) => {
+    capturedInvalidProjectProps = props;
+    const { namespace } = props;
+    return (
+      <div data-testid="invalid-project">
+        <h2>Project not found</h2>
+        <p>{`${namespace ? `Project ${namespace}` : 'The project'} was not found.`}</p>
+      </div>
+    );
+  },
 }));
 
 const mockUseIsMlflowCRAvailable = jest.mocked(useIsMlflowCRAvailable);
@@ -78,7 +87,7 @@ const renderLoader = (
   projects: ProjectKind[],
   props: Pick<
     React.ComponentProps<typeof WorkspaceRouteLoader>,
-    'getRedirectPath' | 'getNoProjectsRedirectPath'
+    'getRedirectPath' | 'getNoProjectsRedirectPath' | 'getWorkspaceRedirectPath'
   >,
   PageComponent: React.ComponentType = () => null,
   initialEntry = '/ai-hub/skills/@acme/code-review?version=2',
@@ -131,6 +140,7 @@ describe('WorkspaceRouteLoader', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     capturedNoProjectsProps = undefined;
+    capturedInvalidProjectProps = undefined;
     mockUseIsMlflowCRAvailable.mockReturnValue({ available: true, loaded: true, error: false });
     mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
       typeof useIsAreaAvailable
@@ -230,6 +240,24 @@ describe('WorkspaceRouteLoader', () => {
       );
       expect(screen.queryByTestId('no-projects')).not.toBeInTheDocument();
       expect(screen.queryByTestId('page')).not.toBeInTheDocument();
+    });
+
+    it('should use the listing route when picking a project from the invalid-project state', () => {
+      renderLoader(
+        projects,
+        {
+          getRedirectPath,
+          getWorkspaceRedirectPath: (projectName, location) =>
+            `${location.pathname}?workspace=${projectName}`,
+        },
+        () => <div data-testid="page" />,
+        '/ai-hub/skills/@acme/code-review?version=2&workspace=stale-project',
+      );
+
+      expect(capturedInvalidProjectProps?.namespace).toBe('stale-project');
+      expect(capturedInvalidProjectProps?.getRedirectPath('project-b')).toBe(
+        '/agent-traces?workspace=project-b',
+      );
     });
 
     it('should show the no-projects state for a stale workspace when no projects are accessible', () => {
