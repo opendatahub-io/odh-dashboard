@@ -98,6 +98,21 @@ describe('useModelDeploymentNotification', () => {
       signal: new AbortController().signal,
     };
   };
+  const Starter: React.FC<{ deployment?: Deployment }> = ({ deployment: savedDeployment }) => {
+    const { watchDeployment: start } = useModelDeploymentNotification(model);
+    React.useEffect(() => start(savedDeployment), [savedDeployment, start]);
+    return null;
+  };
+  const App: React.FC<{ showStarter: boolean; deployment?: Deployment }> = ({
+    showStarter,
+    deployment,
+  }) => (
+    <NotificationContext.Provider value={notifications}>
+      <NotificationWatcherContextProvider>
+        {showStarter ? <Starter deployment={deployment} /> : null}
+      </NotificationWatcherContextProvider>
+    </NotificationContext.Provider>
+  );
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -279,18 +294,6 @@ describe('useModelDeploymentNotification', () => {
     'should keep polling after %s away from the list (queued: %s, running: %s)',
     async (status, queued, running) => {
       jest.useFakeTimers();
-      const Starter: React.FC = () => {
-        const { watchDeployment: start } = useModelDeploymentNotification(model);
-        React.useEffect(() => start(), [start]);
-        return null;
-      };
-      const App: React.FC<{ showStarter: boolean }> = ({ showStarter }) => (
-        <NotificationContext.Provider value={notifications}>
-          <NotificationWatcherContextProvider>
-            {showStarter ? <Starter /> : null}
-          </NotificationWatcherContextProvider>
-        </NotificationContext.Provider>
-      );
       fetch
         .mockReset()
         .mockResolvedValueOnce(snapshot(status))
@@ -332,6 +335,107 @@ describe('useModelDeploymentNotification', () => {
       }
     },
   );
+
+  it.each([
+    { name: 'fail after navigation', staleLoaded: false, terminal: 'failed', requests: 3 },
+    { name: 'complete successfully', staleLoaded: true, terminal: 'loaded', requests: 5 },
+  ] as const)(
+    'should $name for an edited loaded deployment',
+    async ({ staleLoaded, terminal, requests }) => {
+      jest.useFakeTimers();
+      const loaded = {
+        ...model,
+        status: {
+          state: ModelDeploymentState.LOADED,
+          stoppedStates: { isRunning: true, isStarting: false, isStopped: false },
+        },
+      };
+      const pending = {
+        ...loaded,
+        status: {
+          state: ModelDeploymentState.PENDING,
+          stoppedStates: { isRunning: false, isStarting: true, isStopped: false },
+        },
+      };
+      const failed = {
+        ...pending,
+        status: {
+          state: ModelDeploymentState.FAILED_TO_LOAD,
+          message: 'Failed after update',
+          stoppedStates: { isRunning: false, isStarting: false, isStopped: false },
+        },
+      };
+      model = loaded;
+      fetch.mockReset().mockResolvedValueOnce(loaded);
+      if (staleLoaded) fetch.mockResolvedValueOnce(loaded);
+      fetch
+        .mockResolvedValueOnce(pending)
+        .mockResolvedValue(terminal === 'failed' ? failed : loaded);
+      const app = render(<App showStarter deployment={loaded} />);
+      try {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        app.rerender(<App showStarter={false} />);
+        for (let index = 1; index < requests; index++) {
+          await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL));
+        }
+        expect(fetch).toHaveBeenCalledTimes(requests);
+        if (terminal === 'failed') {
+          expect(error).toHaveBeenCalledTimes(1);
+          expect(error).toHaveBeenCalledWith(
+            'Model deployment failed',
+            'Failed after update',
+            expect.anything(),
+          );
+        } else {
+          expect(error).not.toHaveBeenCalled();
+        }
+        const calls = fetch.mock.calls.length;
+        await act(async () => jest.advanceTimersByTimeAsync(FAST_POLL_INTERVAL));
+        expect(fetch).toHaveBeenCalledTimes(calls);
+      } finally {
+        app.unmount();
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it('should stop stale loaded responses at the retry deadline', async () => {
+    jest.useFakeTimers();
+    try {
+      model = {
+        ...model,
+        status: {
+          state: ModelDeploymentState.LOADED,
+          stoppedStates: { isRunning: true, isStarting: false, isStopped: false },
+        },
+      };
+      fetch.mockReset().mockResolvedValue(model);
+      const { callback, signal } = watchDeployment();
+      expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.REPOLL });
+      jest.advanceTimersByTime(10 * 60 * 1000);
+      expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.STOP });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('should not replay an unchanged generic failure', async () => {
+    model = {
+      ...model,
+      status: {
+        state: ModelDeploymentState.FAILED_TO_LOAD,
+        message: 'Previous failure',
+        stoppedStates: { isRunning: false, isStarting: false, isStopped: false },
+      },
+    };
+    fetch.mockReset().mockResolvedValue(model);
+    const { callback, signal } = watchDeployment();
+    expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.STOP });
+    expect(error).not.toHaveBeenCalled();
+  });
 
   it('should notify a new inadmissible episode after poll-only recovery', async () => {
     const inadmissible = snapshot(KueueWorkloadStatus.Inadmissible);

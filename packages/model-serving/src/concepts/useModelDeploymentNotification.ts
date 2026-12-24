@@ -70,6 +70,7 @@ export const useModelDeploymentNotification = (
         : undefined;
     let previousKueueStatus = existingDeployment?.status?.kueueStatus?.status;
     let lastState = existingDeployment?.status?.state;
+    const waitingForRollout = existingDeployment?.status?.state === ModelDeploymentState.LOADED;
     let attemptStarted = !existingDeployment;
     const active = (signal: AbortSignal): boolean =>
       !signal.aborted && activeWatchers.get(key)?.id === id && Date.now() < deadline;
@@ -160,6 +161,12 @@ export const useModelDeploymentNotification = (
           const isFailedState = deploymentState === ModelDeploymentState.FAILED_TO_LOAD;
 
           if (previousState === ModelDeploymentState.FAILED_TO_LOAD && !isFailedState) {
+            attemptStarted = true;
+          }
+          if (waitingForRollout && !attemptStarted) {
+            if (deploymentState === ModelDeploymentState.LOADED) {
+              return repoll(signal, kueuePollDelay);
+            }
             attemptStarted = true;
           }
           const isFailed =
