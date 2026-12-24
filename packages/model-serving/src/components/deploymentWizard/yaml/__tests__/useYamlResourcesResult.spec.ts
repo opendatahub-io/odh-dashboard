@@ -3,7 +3,12 @@ import { testHook } from '@odh-dashboard/jest-config/hooks';
 import { stringify } from 'yaml';
 import { mockCustomSecretK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import type { WizardFormData } from '../../../../shared/types/form-data';
-import type { Deployment, ModelResourceType } from '../../../../../extension-points';
+import type {
+  Deployment,
+  ModelLocationState,
+  ModelResourceType,
+} from '../../../../../extension-points';
+import { ModelLocationType } from '../../../../shared/types/form-data';
 import {
   DeploymentAssemblyResources,
   UncheckedAssemblyResources,
@@ -103,6 +108,33 @@ describe('useFormYamlResources', () => {
     });
 
     expect(renderResult.result.current.yaml).toEqual({ yaml: stringify(mockModel) });
+  });
+
+  it('should preserve model-location state through a YAML edit', () => {
+    const modelLocation: ModelLocationState = {
+      form: {
+        type: ModelLocationType.EXISTING,
+        connection: 'existing-s3',
+        fieldValues: {},
+        additionalFields: { modelPath: 'existing/path' },
+      },
+      entryIdentity: 'existing:existing-s3',
+    };
+    const deploymentWithLocation: Deployment = { ...mockDeployment, modelLocation };
+    const renderResult = testHook(useFormYamlResources)({
+      existingDeployment: deploymentWithLocation,
+    });
+    const editedModel = { ...mockModel, metadata: { ...mockModel.metadata, name: 'edited' } };
+
+    act(() => {
+      renderResult.result.current.setYaml({ yaml: stringify(editedModel) });
+    });
+
+    expect(renderResult.result.current.resources).toStrictEqual({
+      model: editedModel,
+      server: undefined,
+      modelLocation,
+    });
   });
 
   it('should return yaml-parsed resources after setYaml is called', () => {
@@ -534,10 +566,25 @@ describe('useFormToResourcesTransformer', () => {
     });
   });
 
-  it('should keep the token secrets of the assembled deployment next to the model', () => {
+  it('should return model-location state and token secrets assembled by the platform', () => {
     const authTokenSecrets = [
       mockCustomSecretK8sResource({ name: 'token-test-model-sa', namespace: 'test-ns', data: {} }),
     ];
+    const modelLocation: ModelLocationState = {
+      form: {
+        type: ModelLocationType.NEW,
+        fieldValues: { AWS_S3_BUCKET: 'test-bucket' },
+        additionalFields: { modelPath: 'test/path' },
+      },
+      entryIdentity: 'new-s3',
+    };
+    const deploymentWithLocation: Deployment = {
+      ...mockDeployment,
+      authTokenSecrets,
+      modelLocation,
+    };
+    const mockAssembleDeployment = jest.fn().mockReturnValue(deploymentWithLocation);
+
     mockExtensions([
       {
         type: 'model-serving.deployment/assemble-model-resource',
@@ -546,7 +593,7 @@ describe('useFormToResourcesTransformer', () => {
         properties: {
           platform: 'test-platform',
           isActive: true,
-          assemble: () => ({ ...mockDeployment, authTokenSecrets }),
+          assemble: mockAssembleDeployment,
         },
       },
     ]);
@@ -561,6 +608,7 @@ describe('useFormToResourcesTransformer', () => {
     expect(renderResult.result.current.resources).toStrictEqual({
       model: mockDeployment.model,
       authTokenSecrets,
+      modelLocation,
     });
   });
 

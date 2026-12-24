@@ -1,4 +1,5 @@
-import type { ConnectionTypeConfigMapObj, SecretKind } from '@odh-dashboard/k8s-core';
+import type { Connection, ConnectionTypeConfigMapObj, SecretKind } from '@odh-dashboard/k8s-core';
+import { isGeneratedSecretName } from '@odh-dashboard/k8s-core';
 import type { SecretOps } from '@odh-dashboard/plugin-core';
 import type { CreateConnectionData } from '../../components/deploymentWizard/fields/CreateConnectionInputFields';
 import { ModelLocationType, type ModelLocationData } from '../../shared/types/form-data';
@@ -120,11 +121,124 @@ describe('handleConnectionCreation', () => {
     expect(ops.createSecret).not.toHaveBeenCalled();
   });
 
+  it('should use the wizard-reserved generated name', async () => {
+    const modelLocationData: ModelLocationData = {
+      type: ModelLocationType.NEW,
+      connectionTypeObject: makeConnectionType('uri-v1'),
+      fieldValues: { URI: 'https://test.io/model' },
+      additionalFields: {},
+    };
+
+    const secret = await handleConnectionCreation(
+      ops,
+      createConnectionData,
+      'test-project',
+      modelLocationData,
+      'secret-abc123',
+    );
+
+    expect(secret?.metadata.name).toBe('secret-abc123');
+    expect(ops.createSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: expect.objectContaining({ name: 'secret-abc123' }) }),
+    );
+  });
+
+  it('should use the generated name stored in connection data when no explicit name is passed', async () => {
+    const modelLocationData: ModelLocationData = {
+      type: ModelLocationType.NEW,
+      connectionTypeObject: makeConnectionType('uri-v1'),
+      fieldValues: { URI: 'https://test.io/model' },
+      additionalFields: {},
+    };
+
+    const secret = await handleConnectionCreation(
+      ops,
+      { saveConnection: false, generatedConnectionName: 'secret-abc123' },
+      'test-project',
+      modelLocationData,
+    );
+
+    expect(secret?.metadata.name).toBe('secret-abc123');
+  });
+
+  it('should accept the reserved name during a dry run when replacing that generated connection', async () => {
+    const modelLocationData: ModelLocationData = {
+      type: ModelLocationType.NEW,
+      connectionTypeObject: makeConnectionType('uri-v1'),
+      connection: 'secret-abc123',
+      fieldValues: { URI: 'https://test.io/model' },
+      additionalFields: {},
+    };
+    const selectedConnection = makeSecret('secret-abc123') as Connection;
+
+    const secret = await handleConnectionCreation(
+      ops,
+      createConnectionData,
+      'test-project',
+      modelLocationData,
+      'secret-abc123',
+      true,
+      selectedConnection,
+    );
+
+    expect(secret?.metadata.name).toBe('secret-abc123');
+    expect(ops.getSecret).toHaveBeenCalledWith('test-project', 'secret-abc123');
+    expect(ops.createSecret).not.toHaveBeenCalled();
+  });
+
+  it('should replace an existing generated connection that keeps the same reserved name', async () => {
+    const modelLocationData: ModelLocationData = {
+      type: ModelLocationType.NEW,
+      connectionTypeObject: makeConnectionType('uri-v1'),
+      fieldValues: { URI: 'https://test.io/model' },
+      additionalFields: {},
+    };
+    const selectedConnection = makeSecret('secret-abc123') as Connection;
+
+    const secret = await handleConnectionCreation(
+      ops,
+      createConnectionData,
+      'test-project',
+      modelLocationData,
+      'secret-abc123',
+      false,
+      selectedConnection,
+    );
+
+    expect(isGeneratedSecretName(secret?.metadata.name ?? '')).toBe(true);
+    expect(ops.deleteSecret).toHaveBeenCalledWith('test-project', 'secret-abc123');
+    expect(ops.createSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: expect.objectContaining({ name: 'secret-abc123' }) }),
+    );
+  });
+
   it('should not create a secret when there is no model location at all', async () => {
     const secret = await handleConnectionCreation(ops, createConnectionData, 'test-project');
 
     expect(secret).toBeUndefined();
     expect(ops.createSecret).not.toHaveBeenCalled();
+  });
+
+  it('should remove a leftover generated Secret before retrying an unsaved connection', async () => {
+    const modelLocationData: ModelLocationData = {
+      type: ModelLocationType.NEW,
+      connectionTypeObject: makeConnectionType('uri-v1'),
+      fieldValues: { URI: 'https://test.io/model' },
+      additionalFields: {},
+    };
+
+    await handleConnectionCreation(
+      ops,
+      { saveConnection: false, generatedConnectionName: 'secret-abc123' },
+      'test-project',
+      modelLocationData,
+    );
+
+    expect(ops.getSecret).toHaveBeenCalledWith('test-project', 'secret-abc123');
+    expect(ops.deleteSecret).toHaveBeenCalledWith('test-project', 'secret-abc123');
+    expect(ops.createSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: expect.objectContaining({ name: 'secret-abc123' }) }),
+    );
   });
 
   it('should not create a secret for an existing connection', async () => {

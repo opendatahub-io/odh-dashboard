@@ -6,12 +6,18 @@ import { DashboardPopupIconButton } from '@odh-dashboard/ui-core';
 import K8sNameDescriptionField, {
   useK8sNameDescriptionFieldData,
 } from '@odh-dashboard/ui-core/components/K8sNameDescriptionField';
-import { isGeneratedSecretName, translateDisplayNameForK8s } from '@odh-dashboard/k8s-core';
+import {
+  getGeneratedSecretName,
+  isGeneratedSecretName,
+  translateDisplayNameForK8s,
+} from '@odh-dashboard/k8s-core';
 import type { K8sNameDescriptionFieldData } from '@odh-dashboard/k8s-core';
 import { ModelLocationData, ModelLocationType } from '../../../shared/types/form-data';
 
 export type CreateConnectionData = {
   saveConnection?: boolean;
+  /** Stable name reserved for an unsaved, generated connection. */
+  generatedConnectionName?: string;
   nameDesc?: K8sNameDescriptionFieldData;
   hideFields?: boolean;
 };
@@ -35,6 +41,23 @@ export const useCreateConnectionData = (
     existingData?.saveConnection,
   );
 
+  // Reserve one generated name for the wizard instance. Generating in render or during assembly
+  // would change the YAML every time an unrelated field changed.
+  const [generatedConnectionName] = React.useState<string>(() => {
+    if (existingData?.generatedConnectionName) {
+      return existingData.generatedConnectionName;
+    }
+    const existingGeneratedName = modelLocationData?.connection;
+    if (
+      modelLocationData?.type === ModelLocationType.NEW &&
+      existingGeneratedName !== undefined &&
+      isGeneratedSecretName(existingGeneratedName)
+    ) {
+      return existingGeneratedName;
+    }
+    return getGeneratedSecretName();
+  });
+
   const defaultSaveConnection = !(
     modelLocationData?.type === ModelLocationType.NEW &&
     !!modelLocationData.connection &&
@@ -43,9 +66,12 @@ export const useCreateConnectionData = (
 
   const saveConnection = userSaveConnection ?? defaultSaveConnection;
 
-  const connectionData = React.useMemo(
-    () => ({ ...createConnectionData, saveConnection }),
-    [createConnectionData, saveConnection],
+  const connectionData = React.useMemo<CreateConnectionData>(
+    () =>
+      saveConnection
+        ? { ...createConnectionData, saveConnection }
+        : { ...createConnectionData, saveConnection, generatedConnectionName },
+    [createConnectionData, generatedConnectionName, saveConnection],
   );
 
   const setData = React.useCallback((data: CreateConnectionData) => {
