@@ -11,6 +11,88 @@ const DEACTIVATED_REGEX = /deactivat/i;
 const ADMISSION_CHECK_REGEX = /admission\s*check/i;
 const PERMANENT_INADMISSIBLE_MESSAGE_REGEX = /> maximum capacity|unavailable in clusterqueue/i;
 
+type QuotaResource = 'cpu' | 'memory' | 'nvidia.com/gpu' | 'amd.com/gpu';
+
+const formatKueueTimestamp = (timestamp?: string): string => {
+  const date = timestamp ? new Date(timestamp) : undefined;
+  return date && !Number.isNaN(date.getTime())
+    ? ` at ${date.toLocaleString(undefined, {
+        timeZone: 'UTC',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZoneName: 'short',
+      })}`
+    : '';
+};
+
+const getModelDeploymentPreemptionMessage = (subject: string, timestamp?: string): string =>
+  `${subject} was preempted${formatKueueTimestamp(timestamp)}. It has reentered the queue.`;
+
+/** Extracts complete quota capacity messages; leaves unfamiliar or combined-pod-set reasons intact. */
+const getModelDeploymentQuotaCapacity = (
+  rawMessage?: string,
+): { requested: string; maximum: string } | undefined => {
+  const message = rawMessage?.trim();
+  if (!message) return undefined;
+  const quota =
+    /^Requested resources \(([^()\r\n]+)\) exceed (?:the maximum )?queue quota \(([^()\r\n]+)\)\.?$/i.exec(
+      message,
+    );
+  if (quota) return { requested: quota[1], maximum: quota[2] };
+  const capacityMessage = /^couldn't assign flavors to pod set [^:]+: (.+)$/.exec(message);
+  const capacities = capacityMessage?.[1]
+    .split(/, (?=insufficient quota for )/)
+    .map((part) =>
+      /^insufficient quota for (cpu|memory|nvidia\.com\/gpu|amd\.com\/gpu) in flavor ([^,]+), previously considered podsets requests \(0\) \+ current podset request \(([^()\s]+)\) > maximum capacity \(([^()\s]+)\)\.?$/.exec(
+        part,
+      ),
+    );
+  if (
+    !capacities?.every(
+      (capacity): capacity is RegExpExecArray & { 1: QuotaResource } => capacity !== null,
+    )
+  )
+    return undefined;
+  if (new Set(capacities.map((capacity) => capacity[2])).size > 1) return undefined;
+  const resourceLabel = (resource: QuotaResource): string => {
+    if (resource === 'cpu') return 'CPU';
+    if (resource === 'memory') return 'memory';
+    return 'GPUs';
+  };
+  return {
+    requested: capacities.map((c) => `${c[3]} ${resourceLabel(c[1])}`).join(', '),
+    maximum: capacities.map((c) => `${c[4]} ${resourceLabel(c[1])}`).join(', '),
+  };
+};
+
+export const getModelDeploymentAlertMessage = (
+  name: string,
+  info: KueueWorkloadStatusWithMessage,
+): { title: string; message: string } => {
+  if (info.status === KueueWorkloadStatus.Preempted) {
+    return {
+      title: 'Model deployment preempted',
+      message: getModelDeploymentPreemptionMessage(`The ${name} model deployment`, info.timestamp),
+    };
+  }
+  const inadmissible = info.status === KueueWorkloadStatus.Inadmissible;
+  const summary = `The ${name} model deployment ${inadmissible ? 'is inadmissible' : 'failed'}`;
+  const message = info.message?.trim();
+  const capacity = getModelDeploymentQuotaCapacity(message);
+  return {
+    title: inadmissible ? 'Model deployment is inadmissible' : 'Model deployment failed',
+    message: capacity
+      ? `${summary} because its requested resources (${capacity.requested}) ${
+          inadmissible ? 'exceed' : 'exceeded'
+        } the maximum queue quota (${capacity.maximum}).`
+      : `${summary}. ${message || 'View details for more information.'}`,
+  };
+};
+
 /** Determines if a workload condition is an inadmissible quota condition.
  * Permanent quota blocks — distinct from temporary `insufficient unused quota` blocks.
  */
@@ -215,6 +297,9 @@ export const getModelDeploymentKueueDetailMessage = (
   kueueStatus: KueueWorkloadStatusWithMessage,
 ): string => {
   const { queuePosition, queueName, status, message } = kueueStatus;
+  if (status === KueueWorkloadStatus.Preempted) {
+    return getModelDeploymentPreemptionMessage('The model deployment', kueueStatus.timestamp);
+  }
   const isPendingWithPosition =
     queuePosition != null && queueName && PENDING_QUEUE_POSITION_STATUSES.includes(status);
 
@@ -229,7 +314,10 @@ export const getModelDeploymentKueueDetailMessage = (
     (QUOTA_REGEX.test(rawMessage) || FLAVOR_REGEX.test(rawMessage));
 
   if (isQuotaShaped) {
-    return rawMessage;
+    const capacity = getModelDeploymentQuotaCapacity(rawMessage);
+    return capacity
+      ? `Requested resources (${capacity.requested}) exceed the maximum queue quota (${capacity.maximum}).`
+      : rawMessage;
   }
   const isQueueNotFound =
     (status === KueueWorkloadStatus.Failed || status === KueueWorkloadStatus.Inadmissible) &&

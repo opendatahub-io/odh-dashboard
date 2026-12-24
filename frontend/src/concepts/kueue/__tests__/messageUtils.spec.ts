@@ -4,6 +4,7 @@ import {
 } from '@odh-dashboard/k8s-core/kueue/types';
 import {
   getHumanReadableKueueMessage,
+  getModelDeploymentAlertMessage,
   getKueueSubStepInfo,
   getQueuePosition,
   isQueuePositionStatus,
@@ -356,6 +357,35 @@ describe('formatQueuePosition', () => {
 });
 
 describe('getModelDeploymentKueueDetailMessage', () => {
+  it.each([
+    [
+      'Requested resources (8 GPUs) exceed queue quota (4 GPUs).',
+      'Requested resources (8 GPUs) exceed the maximum queue quota (4 GPUs).',
+    ],
+    [
+      "couldn't assign flavors to pod set main: insufficient quota for nvidia.com/gpu in flavor default, previously considered podsets requests (0) + current podset request (8) > maximum capacity (4)",
+      'Requested resources (8 GPUs) exceed the maximum queue quota (4 GPUs).',
+    ],
+    [
+      "couldn't assign flavors to pod set main: insufficient quota for cpu in flavor default, previously considered podsets requests (0) + current podset request (2100m) > maximum capacity (0), insufficient quota for memory in flavor default, previously considered podsets requests (0) + current podset request (4Gi) > maximum capacity (0)",
+      'Requested resources (2100m CPU, 4Gi memory) exceed the maximum queue quota (0 CPU, 0 memory).',
+    ],
+  ])('should format quota capacity consistently for %s', (message, expected) => {
+    [KueueWorkloadStatus.Failed, KueueWorkloadStatus.Inadmissible].forEach((status) => {
+      expect(getModelDeploymentKueueDetailMessage({ status, message })).toBe(expected);
+    });
+  });
+
+  it.each([
+    'insufficient unused quota for nvidia.com/gpu',
+    "couldn't assign flavors to pod set main: insufficient quota for cpu in flavor default, previously considered podsets requests (2) + current podset request (8) > maximum capacity (4)",
+    "couldn't assign flavors to pod set main: insufficient quota for cpu in flavor default, previously considered podsets requests (0) + current podset request (8) > maximum capacity (4), another scheduling restriction",
+  ])('should preserve unparsed quota reasons: %s', (message) => {
+    expect(
+      getModelDeploymentKueueDetailMessage({ status: KueueWorkloadStatus.Inadmissible, message }),
+    ).toBe(message);
+  });
+
   it('returns position only for Queued when queuePosition is set', () => {
     const result = getModelDeploymentKueueDetailMessage({
       status: KueueWorkloadStatus.Queued,
@@ -733,5 +763,54 @@ describe('getKueueAnalyticsSubState', () => {
     ['evicted as none', status(KueueWorkloadStatus.Evicted), 'none'],
   ] as const)('%s', (_label, input, expected) => {
     expect(getKueueAnalyticsSubState(input)).toBe(expected);
+  });
+});
+
+describe('getModelDeploymentAlertMessage', () => {
+  it.each([
+    ['Unknown queue error', 'Unknown queue error'],
+    [undefined, 'View details for more information.'],
+  ])('should preserve fallback copy for %s', (message, expected) => {
+    expect(
+      getModelDeploymentAlertMessage('model', {
+        status: KueueWorkloadStatus.Failed,
+        message,
+      }).message,
+    ).toBe(`The model model deployment failed. ${expected}`);
+  });
+
+  const multiFlavorQuotaMessage = (secondMaximum: string) =>
+    `couldn't assign flavors to pod set main: insufficient quota for cpu in flavor a, previously considered podsets requests (0) + current podset request (8) > maximum capacity (4), insufficient quota for cpu in flavor b, previously considered podsets requests (0) + current podset request (8) > maximum capacity (${secondMaximum})`;
+
+  it.each([
+    [KueueWorkloadStatus.Inadmissible, '4', 'is inadmissible'],
+    [KueueWorkloadStatus.Failed, '6', 'failed'],
+  ] as const)('should preserve multi-flavor quota text for %s', (status, maximum, summary) => {
+    const message = multiFlavorQuotaMessage(maximum);
+    expect(getModelDeploymentAlertMessage('model', { status, message }).message).toBe(
+      `The model model deployment ${summary}. ${message}`,
+    );
+    expect(getModelDeploymentKueueDetailMessage({ status, message })).toBe(message);
+  });
+
+  it.each([undefined, 'not-a-timestamp'])(
+    'should omit an invalid preemption timestamp (%s)',
+    (timestamp) => {
+      expect(
+        getModelDeploymentAlertMessage('model', {
+          status: KueueWorkloadStatus.Preempted,
+          timestamp,
+        }).message,
+      ).toBe('The model model deployment was preempted. It has reentered the queue.');
+    },
+  );
+
+  it('should use the same neutral preemption wording in deployment details', () => {
+    expect(
+      getModelDeploymentKueueDetailMessage({
+        status: KueueWorkloadStatus.Preempted,
+        timestamp: '2026-02-16T08:00:00Z',
+      }),
+    ).toContain('The model deployment was preempted at');
   });
 });

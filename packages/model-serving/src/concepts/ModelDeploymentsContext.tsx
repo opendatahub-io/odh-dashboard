@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
+import { useKueueDeploymentAlerts } from '../hooks/useKueueDeploymentAlerts';
 import {
   Deployment,
   isModelServingPlatformWatchDeployments,
@@ -47,6 +48,7 @@ const PlatformDeploymentWatcher: React.FC<PlatformDeploymentWatcherProps> = ({
 
   // Scope the call to the single project
   const [deployments, loaded, errors] = useWatchDeployments(project, labelSelectors, filterFn);
+  useKueueDeploymentAlerts(deployments, loaded && !errors?.length, [project]);
 
   React.useEffect(() => {
     onStateChange(platformId, { deployments, loaded, errors });

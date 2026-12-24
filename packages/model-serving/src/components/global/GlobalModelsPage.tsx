@@ -28,8 +28,8 @@ import {
   isExternalDeploymentsPath,
   DEPLOYMENTS_BASE_PATH,
   DEPLOYMENTS_EXTERNAL_SEGMENT,
-  DEPLOYMENTS_INTERNAL_SEGMENT,
 } from './deploymentsPaths';
+import ModelDeploymentNotificationAction from '../../shared/kueue/ModelDeploymentNotificationAction';
 import { ModelDeploymentsProvider } from '../../concepts/ModelDeploymentsContext';
 import { resolveMultiProjectPlatformOverride } from '../../concepts/resolvePlatformOverride';
 import {
@@ -137,11 +137,11 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
 
       return selectedProject ? [selectedProject] : [];
     }
-    if (preferredProject) {
-      return [preferredProject];
-    }
     if (namespace) {
       return projects.filter((project) => project.metadata.name === namespace);
+    }
+    if (preferredProject) {
+      return [preferredProject];
     }
     return projects;
   }, [
@@ -205,21 +205,22 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
     );
   }
 
+  const deploymentsLoaded =
+    (projectsLoaded || isWorkingProjectSourceError) &&
+    !isRouteProjectSelectionPending &&
+    !(
+      isUnifiedProjectSelectorEnabled && workingProjectStatus === WorkingProjectStatusValue.Loading
+    );
+
   return (
     <ModelDeploymentsProvider
       key={projectsToShow.map((project) => project.metadata.name).join(',')}
       projects={projectsToShow}
     >
+      <ModelDeploymentNotificationAction projectsLoaded={deploymentsLoaded} />
       <GlobalDeploymentsView
         projects={projectsToShow}
-        projectsLoaded={
-          (projectsLoaded || isWorkingProjectSourceError) &&
-          !isRouteProjectSelectionPending &&
-          !(
-            isUnifiedProjectSelectorEnabled &&
-            workingProjectStatus === WorkingProjectStatusValue.Loading
-          )
-        }
+        projectsLoaded={deploymentsLoaded}
         hidePageDescription={hidePageDescription}
         useSubTabPaths={hasDeploymentSubTabs}
       />
@@ -251,7 +252,9 @@ const GlobalModelsPage: React.FC = () => {
     if (hasDeploymentSubTabs) {
       const legacyNamespace = getLegacyNamespaceFromPath(location.pathname);
       if (legacyNamespace) {
-        navigate(deploymentsInternalPath(legacyNamespace), { replace: true });
+        navigate(`${deploymentsInternalPath(legacyNamespace)}${location.search}`, {
+          replace: true,
+        });
         return;
       }
 
@@ -261,21 +264,13 @@ const GlobalModelsPage: React.FC = () => {
       return;
     }
 
-    const subTabInternalMatch = location.pathname.match(
-      new RegExp(`^${DEPLOYMENTS_BASE_PATH}/${DEPLOYMENTS_INTERNAL_SEGMENT}(?:/([^/]+))?$`),
-    );
-    if (subTabInternalMatch) {
-      navigate(deploymentsLegacyPath(subTabInternalMatch[1]), { replace: true });
-      return;
-    }
-
     const subTabExternalMatch = location.pathname.match(
       new RegExp(`^${DEPLOYMENTS_BASE_PATH}/${DEPLOYMENTS_EXTERNAL_SEGMENT}(?:/([^/]+))?$`),
     );
     if (subTabExternalMatch) {
       navigate(deploymentsLegacyPath(subTabExternalMatch[1]), { replace: true });
     }
-  }, [hasDeploymentSubTabs, location.pathname, namespace, navigate]);
+  }, [hasDeploymentSubTabs, location.pathname, location.search, namespace, navigate]);
 
   const onSelect = React.useCallback(
     (tabKey: string, options?: { replace?: boolean }) => {
