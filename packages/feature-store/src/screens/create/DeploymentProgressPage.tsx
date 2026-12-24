@@ -95,6 +95,12 @@ const DeploymentProgressPage: React.FC = () => {
   const isComplete = operatorComplete;
   const isFailed = operatorFailed || conditionsFailed;
   const config = phaseConfig[effectivePhase];
+  const logEntries = Object.entries(podLogs.data);
+  const logWarningTitle = podLogs.isPartialFailure
+    ? 'Some Pod logs are unavailable'
+    : logEntries.length > 0
+    ? 'Could not refresh Pod logs'
+    : 'Pod logs are unavailable';
 
   if (error && !loaded) {
     return (
@@ -280,7 +286,7 @@ const DeploymentProgressPage: React.FC = () => {
             <Alert
               variant="warning"
               isInline
-              title="Pod logs are unavailable"
+              title={logWarningTitle}
               data-testid="deployment-pod-logs-error"
               actionLinks={
                 <Button variant="link" isInline onClick={podLogs.refresh}>
@@ -288,20 +294,30 @@ const DeploymentProgressPage: React.FC = () => {
                 </Button>
               }
             >
+              {logEntries.length > 0 && !podLogs.isPartialFailure && (
+                <p>Showing the last available logs.</p>
+              )}
               {podLogs.error.message}
             </Alert>
           </StackItem>
         )}
 
-        {Object.keys(podLogs.data).length > 0 && (
+        {logEntries.length > 0 && (
           <StackItem>
             <Card data-testid="deployment-logs-card">
               <CardTitle>Pod logs</CardTitle>
               <CardBody>
                 <Stack hasGutter>
-                  {Object.entries(podLogs.data).map(([key, logText]) => (
+                  {logEntries.map(([key, logText]) => (
                     <StackItem key={key}>
-                      <ExpandableSection toggleText={key} isIndented>
+                      <ExpandableSection
+                        toggleText={
+                          podLogs.isPartialFailure && podLogs.staleKeys?.includes(key)
+                            ? `${key} (last available)`
+                            : key
+                        }
+                        isIndented
+                      >
                         <CodeBlock>
                           <CodeBlockCode>{logText}</CodeBlockCode>
                         </CodeBlock>

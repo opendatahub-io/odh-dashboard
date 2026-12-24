@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { PodKind } from '@odh-dashboard/k8s-core';
 import { getPodContainerLogText } from '@odh-dashboard/internal/api/k8s/pods';
 import { FeatureStoreKind } from '../../k8sTypes';
@@ -38,9 +38,14 @@ const makeFS = (phase?: string): FeatureStoreKind =>
     ...(phase !== undefined ? { status: { phase } } : {}),
   } as FeatureStoreKind);
 
-const makePod = (name: string, containers: string[], initContainers?: string[]): PodKind =>
+const makePod = (
+  name: string,
+  containers: string[],
+  initContainers?: string[],
+  uid?: string,
+): PodKind =>
   ({
-    metadata: { name },
+    metadata: { name, uid },
     spec: {
       containers: containers.map((c) => ({ name: c })),
       initContainers: initContainers?.map((c) => ({ name: c })),
@@ -370,7 +375,171 @@ describe('useWatchFeatureStoreDeployment', () => {
     expect(getPodContainerLogTextMock).toHaveBeenCalledTimes(15);
   });
 
-  it('should propagate hard log errors from init containers', async () => {
+  it('should retain the last snapshot but not report partial success when refresh fails for every container', async () => {
+    getFeatureStoreMock.mockResolvedValue(makeFS('Ready'));
+    getPodsForFeatureStoreMock.mockResolvedValue([makePod('pod-1', ['main'], ['init-1'])]);
+    getPodContainerLogTextMock.mockImplementation(async (_namespace, _pod, container) => {
+      if (container === 'init-1') {
+        throw new Error('init log unavailable');
+      }
+      return 'main output';
+    });
+    const { result } = renderHook(() => useWatchFeatureStoreDeployment('ns', 'test'));
+    await waitFor(() =>
+      expect(result.current.podLogs.error?.message).toContain('init log unavailable'),
+    );
+    expect(result.current.podLogs.isPartialFailure).toBe(true);
+
+    getPodContainerLogTextMock.mockRejectedValue(new Error('Pod not found'));
+    await act(async () => {
+      await result.current.podLogs.refresh();
+    });
+
+    expect(result.current.podLogs.error?.message).toBe('Pod not found');
+    expect(result.current.podLogs.isPartialFailure).toBe(false);
+    expect(result.current.podLogs.data).toEqual({ 'pod-1/main': 'main output' });
+  });
+
+  it.each([
+    { uid: 'uid-1', expectedLogs: { 'pod-1/main': 'main snapshot' } },
+    { uid: 'uid-2', expectedLogs: {} },
+  ])(
+    'should retain only current Pod and container logs on total failure ($uid)',
+    async ({ uid, expectedLogs }) => {
+      getFeatureStoreMock.mockResolvedValue(makeFS('Ready'));
+      getPodsForFeatureStoreMock.mockResolvedValue([
+        makePod('pod-1', ['main', 'removed'], undefined, 'uid-1'),
+      ]);
+      getPodContainerLogTextMock.mockImplementation(
+        async (_ns, _pod, container) => `${container} snapshot`,
+      );
+      const { result } = renderHook(() => useWatchFeatureStoreDeployment('ns', 'test'));
+      await waitFor(() =>
+        expect(result.current.podLogs.data).toEqual({
+          'pod-1/main': 'main snapshot',
+          'pod-1/removed': 'removed snapshot',
+        }),
+      );
+
+      getPodsForFeatureStoreMock.mockResolvedValue([
+        makePod('pod-1', ['main', 'sidecar'], undefined, uid),
+      ]);
+      getPodContainerLogTextMock.mockRejectedValue(new Error('Pod logs unavailable'));
+      await act(async () => {
+        await result.current.refresh();
+      });
+
+      await waitFor(() =>
+        expect(result.current.podLogs.error?.message).toBe('Pod logs unavailable'),
+      );
+      expect(result.current.podLogs.isPartialFailure).toBe(false);
+      expect(result.current.podLogs.data).toEqual(expectedLogs);
+    },
+  );
+
+  it('should retain failed container logs and remove no-longer-requested logs on a partial refresh', async () => {
+    getFeatureStoreMock.mockResolvedValue(makeFS('Ready'));
+    getPodsForFeatureStoreMock.mockResolvedValue([
+      makePod('pod-1', ['old', 'main', 'sidecar'], undefined, 'uid-1'),
+    ]);
+    getPodContainerLogTextMock.mockImplementation(
+      async (_ns, _pod, container) => `${container} old`,
+    );
+    const { result } = renderHook(() => useWatchFeatureStoreDeployment('ns', 'test'));
+    await waitFor(() =>
+      expect(result.current.podLogs.data).toEqual({
+        'pod-1/old': 'old old',
+        'pod-1/main': 'main old',
+        'pod-1/sidecar': 'sidecar old',
+      }),
+    );
+
+    getPodsForFeatureStoreMock.mockResolvedValue([
+      makePod('pod-1', ['main', 'sidecar'], undefined, 'uid-1'),
+    ]);
+    getPodContainerLogTextMock.mockImplementation(async (_ns, _pod, container) => {
+      if (container === 'sidecar') {
+        throw new Error('Pod logs unavailable');
+      }
+      return 'main fresh';
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(result.current.podLogs.isPartialFailure).toBe(true));
+    expect(result.current.podLogs.data).toEqual({
+      'pod-1/main': 'main fresh',
+      'pod-1/sidecar': 'sidecar old',
+    });
+    expect(result.current.podLogs.staleKeys).toEqual(['pod-1/sidecar']);
+
+    getPodContainerLogTextMock.mockResolvedValue('fresh');
+    await act(async () => {
+      await result.current.podLogs.refresh();
+    });
+    expect(result.current.podLogs.data['pod-1/sidecar']).toBe('fresh');
+    expect(result.current.podLogs.staleKeys).toBeUndefined();
+    expect(result.current.podLogs.error).toBeUndefined();
+  });
+
+  it('should not retain logs for a replacement Pod with the same name on partial refresh', async () => {
+    getFeatureStoreMock.mockResolvedValue(makeFS('Ready'));
+    getPodsForFeatureStoreMock.mockResolvedValue([
+      makePod('pod-1', ['main', 'sidecar'], undefined, 'uid-1'),
+    ]);
+    getPodContainerLogTextMock.mockImplementation(
+      async (_ns, _pod, container) => `${container} old`,
+    );
+    const { result } = renderHook(() => useWatchFeatureStoreDeployment('ns', 'test'));
+    await waitFor(() =>
+      expect(result.current.podLogs.data).toEqual({
+        'pod-1/main': 'main old',
+        'pod-1/sidecar': 'sidecar old',
+      }),
+    );
+
+    getPodsForFeatureStoreMock.mockResolvedValue([
+      makePod('pod-1', ['main', 'sidecar'], undefined, 'uid-2'),
+    ]);
+    getPodContainerLogTextMock.mockImplementation(async (_ns, _pod, container) => {
+      if (container === 'sidecar') {
+        throw new Error('Pod logs unavailable');
+      }
+      return 'main from replacement';
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    await waitFor(() => expect(result.current.podLogs.isPartialFailure).toBe(true));
+    expect(result.current.podLogs.data).toEqual({ 'pod-1/main': 'main from replacement' });
+    expect(result.current.podLogs.staleKeys).toEqual([]);
+  });
+
+  it('should retain init logs when another Pod disappears before logs are fetched', async () => {
+    getFeatureStoreMock.mockResolvedValue(makeFS('Installing'));
+    getPodsForFeatureStoreMock.mockResolvedValue([
+      makePod('live-pod', ['main'], ['init-1']),
+      makePod('deleted-pod', ['main']),
+    ]);
+    getPodContainerLogTextMock.mockImplementation(async (_ns, pod, container) => {
+      if (pod === 'deleted-pod') {
+        throw new Error('Pod not found');
+      }
+      return container === 'init-1' ? 'init log' : 'main log';
+    });
+
+    const { result } = renderHook(() => useWatchFeatureStoreDeployment('ns', 'test'));
+
+    await waitFor(() => expect(result.current.podLogs.error?.message).toContain('Pod not found'));
+    expect(result.current.podLogs.error?.message).toContain('deleted-pod/main');
+    expect(result.current.podLogs.data).toEqual({
+      'live-pod/init:init-1': 'init log',
+      'live-pod/main': 'main log',
+    });
+  });
+
+  it('should retain regular logs when the init log request fails', async () => {
     const pod = makePod('pod-1', ['main'], ['init-1']);
     getFeatureStoreMock.mockResolvedValue(makeFS('Installing'));
     getPodsForFeatureStoreMock.mockResolvedValue([pod]);
@@ -387,6 +556,7 @@ describe('useWatchFeatureStoreDeployment', () => {
       expect(result.current.podLogs.error).toBeDefined();
     });
 
-    expect(result.current.podLogs.error?.message).toBe('forbidden: init RBAC denied');
+    expect(result.current.podLogs.error?.message).toContain('forbidden: init RBAC denied');
+    expect(result.current.podLogs.data).toEqual({ 'pod-1/main': 'main log' });
   });
 });

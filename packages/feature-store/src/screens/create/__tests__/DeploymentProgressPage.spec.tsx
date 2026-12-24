@@ -309,6 +309,47 @@ describe('DeploymentProgressPage', () => {
     expect(logRefreshMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [true, 'Some Pod logs are unavailable'],
+    [false, 'Could not refresh Pod logs'],
+  ])(
+    'shows the appropriate warning alongside available logs (partial failure: %s)',
+    (isPartialFailure, title) => {
+      const useWatchMock = jest.requireMock(
+        '../../../hooks/useWatchFeatureStoreDeployment',
+      ).default;
+      useWatchMock.mockReturnValue({
+        ...mockDeploymentStatus,
+        pods: [{ metadata: { name: 'feast-pod-abc' }, status: { phase: 'Running' } }],
+        podLogs: {
+          data: { 'feast-pod-abc/main': 'Listening on port 6566' },
+          loaded: true,
+          error: new Error('deleted-pod/main: Pod not found'),
+          isPartialFailure,
+          staleKeys: ['feast-pod-abc/main'],
+          refresh: jest.fn(),
+        },
+      });
+      renderPage();
+      const warning = screen.getByTestId('deployment-pod-logs-error');
+      expect(warning).toHaveTextContent(title);
+      expect(warning).toHaveTextContent('deleted-pod/main: Pod not found');
+      expect(screen.getByTestId('deployment-logs-card')).toHaveTextContent(
+        'Listening on port 6566',
+      );
+      const retainedLogLabel = { name: 'feast-pod-abc/main (last available)' };
+      const staleNotice = 'Showing the last available logs.';
+      if (isPartialFailure) {
+        expect(screen.getByRole('button', retainedLogLabel)).toBeVisible();
+        expect(within(warning).queryByText(staleNotice)).not.toBeInTheDocument();
+      } else {
+        expect(within(warning).getByText(staleNotice)).toBeVisible();
+        expect(screen.queryByRole('button', retainedLogLabel)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'feast-pod-abc/main' })).toBeVisible();
+      }
+    },
+  );
+
   it('does not show pod-log error when no pods exist yet', () => {
     const useWatchMock = jest.requireMock('../../../hooks/useWatchFeatureStoreDeployment').default;
     useWatchMock.mockReturnValue({
