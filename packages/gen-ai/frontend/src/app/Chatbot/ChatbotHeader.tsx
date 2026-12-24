@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { genAiChatPlaygroundRoute } from '~/app/utilities/routes';
 import GenAiCoreHeader from '~/app/GenAiCoreHeader';
+import { genAiChatPlaygroundRoute } from '~/app/utilities/routes';
 import PlaygroundIcon from '~/app/images/icons/PlaygroundIcon';
 
 const ChatbotHeader: React.FC = () => (

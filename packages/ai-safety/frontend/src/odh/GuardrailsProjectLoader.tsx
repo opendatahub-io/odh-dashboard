@@ -1,7 +1,6 @@
 import React from 'react';
 import { EmptyState, EmptyStateBody } from '@patternfly/react-core';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   updateProjectQueryParam,
   useWorkingProjectRouteSync,
@@ -95,9 +94,8 @@ const UnifiedProjectRoute: React.FC<React.PropsWithChildren> = ({ children }) =>
   return <React.Fragment key={project}>{children}</React.Fragment>;
 };
 
-const GuardrailsProjectLoader: React.FC<React.PropsWithChildren> = ({ children }) => {
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  return enabled ? <UnifiedProjectRoute>{children}</UnifiedProjectRoute> : <>{children}</>;
-};
+const GuardrailsProjectLoader: React.FC<React.PropsWithChildren> = ({ children }) => (
+  <UnifiedProjectRoute>{children}</UnifiedProjectRoute>
+);
 
 export default GuardrailsProjectLoader;

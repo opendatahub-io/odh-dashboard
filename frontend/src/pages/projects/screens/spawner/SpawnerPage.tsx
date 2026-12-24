@@ -110,16 +110,13 @@ const SpawnerPageContent: React.FC<SpawnerPageProps> = ({ existingNotebook }) =>
   const { namespace } = useParams<{ namespace: string }>();
   const { activeProject, projects, selectProject, registerProjectRouteSync } = useWorkingProject();
   const isEditing = Boolean(existingNotebook);
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
 
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: namespace,
     projects,
     selectProject,
-    enabled: unifiedProjectSelectorEnabled,
+    enabled: true,
     getProjectLocation: (projectName) => {
       const location = getWorkbenchProjectLocation(projectName, isEditing);
       const [pathname, search = ''] = location.split('?');
@@ -438,14 +435,12 @@ const SpawnerPageContent: React.FC<SpawnerPageProps> = ({ existingNotebook }) =>
         </Stack>
       }
     >
-      {unifiedProjectSelectorEnabled && (
-        <ProjectChangeGuard
-          enabled={isEditing || isCreateFormDirty}
-          description="Switching projects will discard your workbench changes."
-          reopenSelectorOnCancel={false}
-          getRedirectPath={(project) => getWorkbenchProjectLocation(project.name, isEditing)}
-        />
-      )}
+      <ProjectChangeGuard
+        enabled={isEditing || isCreateFormDirty}
+        description="Switching projects will discard your workbench changes."
+        reopenSelectorOnCancel={false}
+        getRedirectPath={(project) => getWorkbenchProjectLocation(project.name, isEditing)}
+      />
       <PageSection hasBodyWrapper={false} isFilled aria-label="spawner-page-spawner-section">
         <GenericSidebar
           sections={sectionIDs}

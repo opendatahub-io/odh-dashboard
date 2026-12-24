@@ -24,6 +24,10 @@ const getMetricOptionTestId = (value: string): string => {
 };
 
 class AutoragConfigurePage {
+  findProjectBreadcrumb() {
+    return cy.findByTestId('experiment-breadcrumb-home');
+  }
+
   visit(namespace: string) {
     cy.visitWithLogin(`/gen-ai-studio/autorag/configure/${namespace}`);
     this.wait();
@@ -86,6 +90,10 @@ class AutoragConfigurePage {
   // Step 2 - Documents panel
   findSecretSelector() {
     return cy.findByTestId('aws-secret-selector');
+  }
+
+  findSecretSelectorInput() {
+    return cy.findByTestId('aws-secret-selector-input');
   }
 
   findSelectFileToggle() {

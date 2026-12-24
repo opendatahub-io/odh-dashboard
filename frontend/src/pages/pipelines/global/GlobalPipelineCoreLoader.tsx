@@ -1,21 +1,16 @@
 import * as React from 'react';
 import { Navigate, Outlet, useParams } from 'react-router-dom';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
-import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
 import EmptyStateErrorMessage from '@odh-dashboard/ui-core/components/EmptyStateErrorMessage';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   requiresWorkingProjectSelection,
   useWorkingProject,
   WorkingProjectStatusValue,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
 import PipelineCoreNoProjects from '#~/pages/pipelines/global/PipelineCoreNoProjects';
 import { PipelineContextProvider } from '#~/concepts/pipelines/context';
-import { ProjectObjectType } from '#~/concepts/design/utils';
-import PipelineCoreProjectSelector from './PipelineCoreProjectSelector';
 
 type ApplicationPageProps = React.ComponentProps<typeof ApplicationsPage>;
 type EmptyStateProps = 'emptyStatePage' | 'empty';
@@ -23,7 +18,6 @@ type EmptyStateProps = 'emptyStatePage' | 'empty';
 type GlobalPipelineCoreLoaderProps = {
   strict?: boolean;
   getInvalidRedirectPath: (namespace: string) => string;
-  objectType?: ProjectObjectType;
 } & Omit<
   ApplicationPageProps,
   'loaded' | 'headerContent' | 'provideChildrenPadding' | EmptyStateProps
@@ -34,15 +28,9 @@ type ApplicationPageRenderState = Pick<ApplicationPageProps, EmptyStateProps>;
 const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
   strict = false,
   getInvalidRedirectPath,
-  objectType,
   ...applicationPageProps
 }) => {
   const { namespace } = useParams<{ namespace: string }>();
-  const { projects, preferredProject } = React.useContext(ProjectsContext);
-  const storedProject = getStoredPreferredProject(projects);
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const {
     activeProject,
     projects: workingProjects,
@@ -51,13 +39,11 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
     status: workingProjectStatus,
   } = useWorkingProject();
   // The header switches the working project, so a route may only name a project from that list.
-  const routeProjects = isUnifiedProjectSelectorEnabled
-    ? workingProjects
-    : projects.map(({ metadata }) => ({ name: metadata.name }));
+  const routeProjects = workingProjects;
   // Strict pages own their namespace, so a masthead switch must not move their route: it navigates
   // to the section base route and remounts ModelCustomizationForm, dropping its unsaved input. That
   // form also seeds its initial values from location.state (ModelCustomizationForm.tsx:64).
-  const routeSyncEnabled = isUnifiedProjectSelectorEnabled && !strict;
+  const routeSyncEnabled = !strict;
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: namespace,
@@ -72,14 +58,11 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
   });
 
   let renderStateProps: ApplicationPageRenderState & { children?: React.ReactNode };
-  const requiresProjectSelection =
-    isUnifiedProjectSelectorEnabled && requiresWorkingProjectSelection(workingProjectStatus);
+  const requiresProjectSelection = requiresWorkingProjectSelection(workingProjectStatus);
   // The working project source is judged before the route namespace: a deep link cannot name a
   // project the source has not reported yet.
-  const isLoadingWorkingProjects =
-    isUnifiedProjectSelectorEnabled && workingProjectStatus === WorkingProjectStatusValue.Loading;
+  const isLoadingWorkingProjects = workingProjectStatus === WorkingProjectStatusValue.Loading;
   const isWorkingProjectSourceUnavailable =
-    isUnifiedProjectSelectorEnabled &&
     workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError;
 
   if (isWorkingProjectSourceUnavailable) {
@@ -102,15 +85,15 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
     if (foundProject) {
       // Render the content
       return (
-        // Only the unified selector switches the project without a route remount, and pipeline
-        // state (runs, artifacts, definitions) belongs to one project, so the gate off keeps the
-        // existing provider instance. RhoaiWorkingProjectAdapter writes the preferred project
+        // The unified selector switches the project without a route remount, and pipeline state
+        // (runs, artifacts, definitions) belongs to one project, so the provider instance is keyed
+        // by namespace. RhoaiWorkingProjectAdapter writes the preferred project
         // (RhoaiWorkingProjectAdapter.tsx:139-150, :209-212) and the route sync only calls
-        // selectProject, so the provider steps aside only on non-strict pages with the gate on.
+        // selectProject, so the provider steps aside only on non-strict pages.
         <PipelineContextProvider
           namespace={namespace}
-          key={isUnifiedProjectSelectorEnabled ? namespace : undefined}
-          syncPreferredProject={!isUnifiedProjectSelectorEnabled || strict}
+          key={namespace}
+          syncPreferredProject={strict}
         >
           <Outlet />
         </PipelineContextProvider>
@@ -136,9 +119,7 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
       ),
     };
   } else {
-    const redirectProjectName = isUnifiedProjectSelectorEnabled
-      ? activeProject?.name
-      : (storedProject ?? preferredProject ?? projects[0]).metadata.name;
+    const redirectProjectName = activeProject?.name;
 
     if (!strict && redirectProjectName) {
       // Redirect the namespace suffix into the URL
@@ -158,15 +139,6 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
       {...applicationPageProps}
       {...renderStateProps}
       loaded={!isLoadingWorkingProjects}
-      headerContent={
-        !strict &&
-        !isUnifiedProjectSelectorEnabled && (
-          <PipelineCoreProjectSelector
-            getRedirectPath={getInvalidRedirectPath}
-            objectType={objectType}
-          />
-        )
-      }
       provideChildrenPadding
     />
   );

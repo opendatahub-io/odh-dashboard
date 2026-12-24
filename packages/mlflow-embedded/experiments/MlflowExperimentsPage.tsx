@@ -6,15 +6,12 @@
  * Adapted from the old MLFlowExperimentsPage.tsx (iframe version).
  */
 import React, { useMemo } from 'react';
-import { Bullseye, Flex, FlexItem, PageSection, Spinner } from '@patternfly/react-core';
+import { Bullseye, PageSection, Spinner } from '@patternfly/react-core';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { loadRemote } from '@module-federation/runtime';
 import { LazyCodeRefComponent } from '@odh-dashboard/plugin-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 
-// eslint-disable-next-line @odh-dashboard/no-restricted-imports
-import PipelineCoreProjectSelector from '@odh-dashboard/internal/pages/pipelines/global/PipelineCoreProjectSelector';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 // eslint-disable-next-line @odh-dashboard/no-restricted-imports
 import { MlflowTrackingEvents } from '@odh-dashboard/internal/concepts/mlflow/const';
@@ -75,11 +72,8 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const routeWorkspace = searchParams.get(WORKSPACE_QUERY_PARAM) ?? '';
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const { activeProject } = useWorkingProject();
-  const workspace = isUnifiedProjectSelectorEnabled ? activeProject?.name ?? '' : routeWorkspace;
+  const workspace = activeProject?.name ?? '';
   const getProjectSwitchProperties = React.useCallback(
     (projectName: string) => ({ projectName }),
     [],
@@ -94,7 +88,7 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
   useTrackWorkingProjectChange({
     projectName: activeProject?.name,
     routeProjectName: routeWorkspace || undefined,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: true,
     trackEvent,
     eventName: MlflowTrackingEvents.PROJECT_SWITCHED,
     getEventProperties: getProjectSwitchProperties,
@@ -160,37 +154,8 @@ const MlflowExperimentsPage: React.FC<MlflowExperimentsPageProps> = ({
           <MlflowBreadcrumbs basePath={basePath} workspace={workspace} breadcrumbs={breadcrumbs} />
         ) : undefined
       }
-      headerContent={
-        !isUnifiedProjectSelectorEnabled ? (
-          <Flex
-            alignItems={{ default: 'alignItemsCenter' }}
-            justifyContent={{ default: 'justifyContentSpaceBetween' }}
-          >
-            <FlexItem>
-              <PipelineCoreProjectSelector
-                getRedirectPath={getRedirectPath}
-                queryParamNamespace={WORKSPACE_QUERY_PARAM}
-                onProjectChange={(projectName) =>
-                  trackEvent(MlflowTrackingEvents.PROJECT_SWITCHED, {
-                    projectName,
-                  })
-                }
-              />
-            </FlexItem>
-            {mlflowAvailable && (
-              <FlexItem>
-                <LaunchMlflowButton
-                  testId="mlflow-embedded-jump-link"
-                  section={launchSection}
-                  workspace={workspace}
-                />
-              </FlexItem>
-            )}
-          </Flex>
-        ) : undefined
-      }
       headerAction={
-        isUnifiedProjectSelectorEnabled && mlflowAvailable ? (
+        mlflowAvailable ? (
           <LaunchMlflowButton
             testId="mlflow-embedded-jump-link"
             section={launchSection}

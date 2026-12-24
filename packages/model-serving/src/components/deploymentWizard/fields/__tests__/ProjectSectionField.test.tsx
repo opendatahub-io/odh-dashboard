@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, renderHook, fireEvent, act } from '@testing-library/react';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import ProjectSection, {
   isValidProjectName,
   EXPLICIT_PROJECT_HELPER_TEXT,
@@ -11,12 +11,19 @@ import ProjectSection, {
   useProjectSection,
 } from '../ProjectSection';
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
+  useWorkingProject: jest.fn(),
 }));
 
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
+const mockUseWorkingProject = jest.mocked(useWorkingProject);
+const mockWorkingProjectState = (status: 'listed' | 'provider-absent') =>
+  mockUseWorkingProject.mockReturnValue({
+    status,
+    projects: [],
+    activeProject: null,
+    selectProject: jest.fn(),
+  });
 
 const mockProject = mockProjectK8sResource({
   k8sName: 'test-project',
@@ -46,9 +53,7 @@ describe('ProjectSection', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+    mockWorkingProjectState('listed');
   });
 
   describe('isValidProject', () => {
@@ -111,10 +116,8 @@ describe('ProjectSection', () => {
   });
 
   describe('Component without initial project', () => {
-    it('should render ProjectSelector when no initial project', () => {
-      mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-        typeof useIsAreaAvailable
-      >);
+    it('should render ProjectSelector without a working-project provider', () => {
+      mockWorkingProjectState('provider-absent');
 
       render(
         <ProjectSection
@@ -129,9 +132,7 @@ describe('ProjectSection', () => {
       expect(screen.getByText('Select target project')).toBeInTheDocument();
     });
     it('should call setProject when ProjectSelector calls setSelectedProject', async () => {
-      mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-        typeof useIsAreaAvailable
-      >);
+      mockWorkingProjectState('provider-absent');
 
       render(
         <ProjectSection
@@ -154,7 +155,7 @@ describe('ProjectSection', () => {
       expect(mockSetProject).toHaveBeenCalledWith(mockProject.metadata.name);
     });
 
-    it('should render the project name as content when unified project selector is enabled', () => {
+    it('should render the project name as content without a feature flag', () => {
       render(
         <ProjectSection
           initialProjectName={undefined}
@@ -184,10 +185,8 @@ describe('ProjectSection', () => {
       expect(screen.getByText(EXPLICIT_PROJECT_HELPER_TEXT)).toBeInTheDocument();
     });
 
-    it('should not render masthead guidance when unified project selector is disabled', () => {
-      mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-        typeof useIsAreaAvailable
-      >);
+    it('should not render masthead guidance without a working-project provider', () => {
+      mockWorkingProjectState('provider-absent');
 
       render(
         <ProjectSection

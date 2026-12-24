@@ -8,8 +8,8 @@ import {
   TextInput,
 } from '@patternfly/react-core';
 import { InfoCircleIcon } from '@patternfly/react-icons';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ProjectsContext, ProjectSelector, useWorkingProject } from '@odh-dashboard/ui-core';
+import { WorkingProjectStatusValue } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { byName } from '@odh-dashboard/k8s-core';
 
 export type ProjectSectionType = {
@@ -78,12 +78,10 @@ const ProjectSection: React.FC<ProjectSectionType> = ({
   showHelperText = false,
   displayInitialProjectAsContent = false,
 }) => {
-  const { activeProject } = useWorkingProject();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
+  const { activeProject, status } = useWorkingProject();
+  const hasWorkingProjectProvider = status !== WorkingProjectStatusValue.ProviderAbsent;
 
-  if (!initialProjectName && !isUnifiedProjectSelectorEnabled) {
+  if (!initialProjectName && !hasWorkingProjectProvider) {
     return (
       <FormGroup label="Project" fieldId={fieldId} isRequired={isRequired} labelHelp={labelHelp}>
         <ProjectSelector
@@ -98,7 +96,7 @@ const ProjectSection: React.FC<ProjectSectionType> = ({
 
   return (
     <FormGroup label={<>Project</>} fieldId={fieldId} isRequired={isRequired} labelHelp={labelHelp}>
-      {isUnifiedProjectSelectorEnabled || displayInitialProjectAsContent ? (
+      {hasWorkingProjectProvider || displayInitialProjectAsContent ? (
         <Content component="p" data-testid={projectNameTestId}>
           {projectName}
         </Content>
@@ -110,7 +108,7 @@ const ProjectSection: React.FC<ProjectSectionType> = ({
           data-testid={projectNameTestId}
         />
       )}
-      {(isUnifiedProjectSelectorEnabled || showHelperText) && (
+      {(hasWorkingProjectProvider || showHelperText) && (
         <HelperText>
           <HelperTextItem>
             <Icon status="info" data-testid={projectInfoTestId}>

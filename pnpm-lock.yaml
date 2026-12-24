@@ -3133,9 +3133,15 @@ importers:
       '@odh-dashboard/app-config':
         specifier: workspace:*
         version: link:../app-config
+      '@odh-dashboard/data-registry':
+        specifier: workspace:*
+        version: link:../data-registry
       '@odh-dashboard/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
+      '@odh-dashboard/eval-hub':
+        specifier: workspace:*
+        version: link:../eval-hub
       '@odh-dashboard/feature-store':
         specifier: workspace:*
         version: link:../feature-store

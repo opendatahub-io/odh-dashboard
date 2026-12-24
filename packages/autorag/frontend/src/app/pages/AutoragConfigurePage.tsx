@@ -1,5 +1,4 @@
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   ActionList,
@@ -106,9 +105,6 @@ function AutoragConfigurePage({
   sourceRunName,
 }: AutoragConfigurePageProps): React.JSX.Element {
   const trackEvent = useTrackEvent();
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const navigate = useNavigate();
   const notification = useNotification();
   const location = useLocation();
@@ -537,9 +533,7 @@ function AutoragConfigurePage({
       loaded={namespacesLoaded}
     >
       <FormProvider {...form}>
-        {unifiedProjectSelectorEnabled && form.formState.isDirty && (
-          <AutoragConfigureProjectChangeGuard />
-        )}
+        {form.formState.isDirty && <AutoragConfigureProjectChangeGuard />}
         <RunTriggeredTrackingContext.Provider value={runTriggeredTrackingContextValue}>
           <Stack
             component="form"

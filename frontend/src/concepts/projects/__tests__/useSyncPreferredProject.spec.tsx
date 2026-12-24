@@ -3,17 +3,11 @@ import { act, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   ProjectsContext,
   type ProjectsContextType,
 } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import useSyncPreferredProject from '#~/concepts/projects/useSyncPreferredProject';
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
 
 const a = mockProjectK8sResource({ k8sName: 'a' });
 const b = mockProjectK8sResource({ k8sName: 'b' });
@@ -21,10 +15,10 @@ let updateWorkingProject: (project: ProjectKind | null) => void;
 
 const RouteConsumer: React.FC<{
   routeProject: ProjectKind | null;
-  skipWhenUnifiedProjectSelectorEnabled?: boolean;
+  skipRouteSync?: boolean;
   hasNestedPipeline?: boolean;
-}> = ({ routeProject, skipWhenUnifiedProjectSelectorEnabled, hasNestedPipeline }) => {
-  useSyncPreferredProject(routeProject, skipWhenUnifiedProjectSelectorEnabled);
+}> = ({ routeProject, skipRouteSync, hasNestedPipeline }) => {
+  useSyncPreferredProject(routeProject, skipRouteSync);
   return (
     <>
       {hasNestedPipeline && <NestedPipelineConsumer routeProject={routeProject} />}
@@ -49,15 +43,9 @@ const Harness: React.FC<{
   routeProject: ProjectKind | null;
   onUpdate: jest.Mock;
   initialPreferred?: ProjectKind | null;
-  skipWhenUnifiedProjectSelectorEnabled?: boolean;
+  skipRouteSync?: boolean;
   hasNestedPipeline?: boolean;
-}> = ({
-  routeProject,
-  onUpdate,
-  initialPreferred = null,
-  skipWhenUnifiedProjectSelectorEnabled,
-  hasNestedPipeline,
-}) => {
+}> = ({ routeProject, onUpdate, initialPreferred = null, skipRouteSync, hasNestedPipeline }) => {
   const [preferred, setPreferred] = React.useState<ProjectKind | null>(initialPreferred);
   updateWorkingProject = React.useCallback(
     (project: ProjectKind | null) => {
@@ -83,7 +71,7 @@ const Harness: React.FC<{
     <ProjectsContext.Provider value={context}>
       <RouteConsumer
         routeProject={routeProject}
-        skipWhenUnifiedProjectSelectorEnabled={skipWhenUnifiedProjectSelectorEnabled}
+        skipRouteSync={skipRouteSync}
         hasNestedPipeline={hasNestedPipeline}
       />
     </ProjectsContext.Provider>
@@ -91,13 +79,8 @@ const Harness: React.FC<{
 };
 
 describe('useSyncPreferredProject', () => {
-  const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseIsAreaAvailable.mockImplementation((area) => {
-      expect(area).toBe(SupportedArea.UNIFIED_PROJECT_SELECTOR);
-      return { status: true } as ReturnType<typeof useIsAreaAvailable>;
-    });
   });
 
   it('should preserve a different working project while viewing project details with a nested pipeline', () => {
@@ -107,7 +90,7 @@ describe('useSyncPreferredProject', () => {
         routeProject={routeProject}
         onUpdate={onUpdate}
         initialPreferred={b}
-        skipWhenUnifiedProjectSelectorEnabled
+        skipRouteSync
         hasNestedPipeline
       />
     );
@@ -135,7 +118,7 @@ describe('useSyncPreferredProject', () => {
         routeProject={a}
         initialPreferred={a}
         onUpdate={onUpdate}
-        skipWhenUnifiedProjectSelectorEnabled
+        skipRouteSync
         hasNestedPipeline
       />,
     );
@@ -144,20 +127,9 @@ describe('useSyncPreferredProject', () => {
     expect(onUpdate).toHaveBeenCalledTimes(1);
   });
 
-  it('should keep non-projects routes synchronized with their project even when UPS is enabled', () => {
+  it('should keep non-projects routes synchronized with their project', () => {
     const onUpdate = jest.fn();
     render(<Harness routeProject={a} onUpdate={onUpdate} />);
-    act(() => updateWorkingProject(b));
-    expect(screen.getByTestId('working-project-name')).toHaveTextContent('a');
-    expect(onUpdate).toHaveBeenCalledTimes(3);
-  });
-
-  it('should retain legacy route-preferred synchronization when the gate is off', () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
-    const onUpdate = jest.fn();
-    render(<Harness routeProject={a} onUpdate={onUpdate} skipWhenUnifiedProjectSelectorEnabled />);
     act(() => updateWorkingProject(b));
     expect(screen.getByTestId('working-project-name')).toHaveTextContent('a');
     expect(onUpdate).toHaveBeenCalledTimes(3);

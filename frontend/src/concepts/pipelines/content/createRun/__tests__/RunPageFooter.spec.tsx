@@ -4,7 +4,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import useIsMlflowPipelinesAvailable from '#~/concepts/mlflow/hooks/useIsMlflowPipelinesAvailable';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import RunPageFooter from '#~/concepts/pipelines/content/createRun/RunPageFooter';
@@ -16,11 +15,6 @@ import {
 } from '#~/concepts/pipelines/content/createRun/types';
 import { getDefaultMlflowFormData } from '#~/concepts/pipelines/content/createRun/utils';
 import { buildMockExperimentKF, buildMockPipeline, buildMockPipelineVersion } from '#~/__mocks__';
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
 
 jest.mock('#~/concepts/pipelines/context', () => ({
   usePipelinesAPI: jest.fn(),
@@ -39,7 +33,6 @@ jest.mock('#~/concepts/analyticsTracking/segmentIOUtils', () => ({
   fireFormTrackingEvent: jest.fn(),
 }));
 
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUsePipelinesAPI = jest.mocked(usePipelinesAPI);
 const mockUseIsMlflowPipelinesAvailable = jest.mocked(useIsMlflowPipelinesAvailable);
 const mockHandleSubmit = jest.mocked(handleSubmit);
@@ -107,12 +100,6 @@ const flushPromises = async (): Promise<void> => {
 
 describe('RunPageFooter submit after unmount', () => {
   beforeEach(() => {
-    mockUseIsAreaAvailable.mockImplementation(
-      (area) =>
-        ({
-          status: area === SupportedArea.UNIFIED_PROJECT_SELECTOR,
-        } as ReturnType<typeof useIsAreaAvailable>),
-    );
     mockUseIsMlflowPipelinesAvailable.mockReturnValue({
       available: false,
       loaded: true,
@@ -158,32 +145,6 @@ describe('RunPageFooter submit after unmount', () => {
 
     expect(screen.getByTestId('current-path')).toHaveTextContent(createPath);
     expect(screen.queryByTestId('run-details-page')).not.toBeInTheDocument();
-  });
-
-  it('navigates when the submit resolves after the footer unmounted without the feature gate', async () => {
-    mockUseIsAreaAvailable.mockImplementation(
-      () => ({ status: false } as ReturnType<typeof useIsAreaAvailable>),
-    );
-    let resolveSubmit: (run: { run_id: string }) => void = () => undefined;
-    mockHandleSubmit.mockReturnValue(
-      new Promise((resolve) => {
-        resolveSubmit = resolve;
-      }) as never,
-    );
-
-    renderFooter();
-    fireEvent.click(screen.getByTestId('run-page-submit-button'));
-    expect(mockHandleSubmit).toHaveBeenCalledTimes(1);
-
-    act(() => unmountFooter());
-    expect(screen.queryByTestId('run-page-submit-button')).not.toBeInTheDocument();
-
-    resolveSubmit({ run_id: 'run-1' });
-    await flushPromises();
-
-    // Without the gate there is no stale-result guard, so the legacy navigation still happens.
-    expect(screen.getByTestId('current-path')).toHaveTextContent('/pipelines/project-a/runs/run-1');
-    expect(screen.getByTestId('run-details-page')).toBeInTheDocument();
   });
 
   it('does not navigate when the project changes while the submit is still pending', async () => {

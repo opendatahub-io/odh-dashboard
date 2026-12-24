@@ -6,12 +6,7 @@ import {
   Button,
   Flex,
   FlexItem,
-  MenuToggle,
-  MenuToggleElement,
   Popover,
-  Select,
-  SelectList,
-  SelectOption,
   Stack,
   StackItem,
   TextInput,
@@ -20,7 +15,6 @@ import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
 
 import { ApplicationsPage, DashboardPopupIconButton } from '@odh-dashboard/ui-core';
 import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   updateProjectQueryParam,
   useWorkingProjectRouteSync,
@@ -34,7 +28,6 @@ import {
   type MlflowExperiment,
   type MlflowSelectorStatus,
 } from '@odh-dashboard/internal/concepts/mlflow';
-import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
 import { WORKSPACE_PARAM } from '~/app/utilities/const';
 
 const BffConnectionAlert: React.FC<{ selectorStatus: MlflowSelectorStatus }> = ({
@@ -54,7 +47,6 @@ const BffConnectionAlert: React.FC<{ selectorStatus: MlflowSelectorStatus }> = (
 };
 
 const MainPage: React.FC = () => {
-  const [isOpen, setIsOpen] = useState(false);
   const [selectedExperiment, setSelectedExperiment] = useState<MlflowExperiment | undefined>();
   const [selectorStatus, setSelectorStatus] = useState<MlflowSelectorStatus>({
     loaded: false,
@@ -63,9 +55,6 @@ const MainPage: React.FC = () => {
   const [appliedFilter, setAppliedFilter] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const {
     activeProject,
     projects: workingProjects,
@@ -73,21 +62,9 @@ const MainPage: React.FC = () => {
     selectProject,
     registerProjectRouteSync,
   } = useWorkingProject();
-  const { namespaces, preferredNamespace, updatePreferredNamespace, namespacesLoaded } =
-    useNamespaceSelectorWithPersistence();
-
-  const excludedNames = new Set(['default', 'system', 'openshift', 'opendatahub']);
-  const filteredNamespaces = namespaces.filter(
-    (ns) =>
-      !ns.name.startsWith('openshift-') &&
-      !ns.name.startsWith('kube-') &&
-      !excludedNames.has(ns.name),
-  );
 
   const routeWorkspace = searchParams.get(WORKSPACE_PARAM) ?? undefined;
-  const workspace = isUnifiedProjectSelectorEnabled
-    ? routeWorkspace || activeProject?.name
-    : routeWorkspace || preferredNamespace?.name || filteredNamespaces[0]?.name || '';
+  const workspace = routeWorkspace || activeProject?.name || '';
   const getProjectPath = React.useCallback(() => location.pathname, [location.pathname]);
 
   useWorkingProjectRouteSync({
@@ -95,19 +72,17 @@ const MainPage: React.FC = () => {
     routeProjectName: routeWorkspace,
     projects: workingProjects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
-    getProjectPath: isUnifiedProjectSelectorEnabled ? getProjectPath : undefined,
-    projectQueryParam: isUnifiedProjectSelectorEnabled ? WORKSPACE_PARAM : undefined,
+    enabled: true,
+    getProjectPath,
+    projectQueryParam: WORKSPACE_PARAM,
     registerProjectRouteSync,
   });
 
   const hasInvalidWorkspace =
-    isUnifiedProjectSelectorEnabled &&
     workingProjectStatus !== WorkingProjectStatusValue.Loading &&
     routeWorkspace &&
     !workingProjects.some(({ name }) => name === routeWorkspace);
-  const workingProjectsLoading =
-    isUnifiedProjectSelectorEnabled && workingProjectStatus === WorkingProjectStatusValue.Loading;
+  const workingProjectsLoading = workingProjectStatus === WorkingProjectStatusValue.Loading;
   const filter = appliedFilter || undefined;
   const setWorkspaceSearchParam = React.useCallback(
     (value: string) => {
@@ -135,36 +110,6 @@ const MainPage: React.FC = () => {
     setSelectorStatus({ loaded: false, error: undefined });
   }, [workspace, appliedFilter]);
 
-  const projectToggle = React.useCallback(
-    (toggleRef: React.Ref<MenuToggleElement>) => (
-      <MenuToggle
-        ref={toggleRef}
-        onClick={() => setIsOpen((prev) => !prev)}
-        isExpanded={isOpen}
-        isDisabled={!namespacesLoaded || filteredNamespaces.length === 0}
-        style={{ minWidth: '250px' }}
-      >
-        {workspace || 'Select project'}
-      </MenuToggle>
-    ),
-    [isOpen, namespacesLoaded, filteredNamespaces.length, workspace],
-  );
-
-  const onProjectSelect = (
-    _event: React.MouseEvent<Element> | undefined,
-    value: string | number | undefined,
-  ) => {
-    if (value) {
-      const selected = String(value);
-      const match = filteredNamespaces.find((n) => n.name === selected);
-      if (match) {
-        updatePreferredNamespace(match);
-      }
-      setWorkspaceSearchParam(selected);
-    }
-    setIsOpen(false);
-  };
-
   return (
     <ApplicationsPage
       title="MLflow"
@@ -187,44 +132,14 @@ const MainPage: React.FC = () => {
       removeChildrenTopPadding
     >
       <Stack hasGutter>
-        {isUnifiedProjectSelectorEnabled ? (
-          <StackItem>
-            <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-              <FlexItem>Project</FlexItem>
-              <FlexItem data-testid="mlflow-working-project">
-                {activeProject?.displayName || activeProject?.name || 'No project selected'}
-              </FlexItem>
-            </Flex>
-          </StackItem>
-        ) : (
-          <StackItem>
-            <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-              <FlexItem>Project</FlexItem>
-              <FlexItem>
-                <Select
-                  isOpen={isOpen}
-                  selected={workspace}
-                  onSelect={onProjectSelect}
-                  onOpenChange={(open) => setIsOpen(open)}
-                  isScrollable
-                  toggle={projectToggle}
-                >
-                  <SelectList>
-                    {filteredNamespaces.map((ns) => (
-                      <SelectOption
-                        key={ns.name}
-                        value={ns.name}
-                        isSelected={ns.name === workspace}
-                      >
-                        {ns.name}
-                      </SelectOption>
-                    ))}
-                  </SelectList>
-                </Select>
-              </FlexItem>
-            </Flex>
-          </StackItem>
-        )}
+        <StackItem>
+          <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
+            <FlexItem>Project</FlexItem>
+            <FlexItem data-testid="mlflow-working-project">
+              {activeProject?.displayName || activeProject?.name || 'No project selected'}
+            </FlexItem>
+          </Flex>
+        </StackItem>
         {workspace && (
           <>
             <StackItem>

@@ -73,7 +73,8 @@ describe('Verify that a pipeline can be scheduled to run', { testIsolation: fals
 
       cy.step('Schedule the pipeline from Runs page');
       pipelineRunsGlobal.navigate();
-      pipelineRunsGlobal.selectProjectByName(projectName);
+      pipelineRunsGlobal.findWorkingProjectSelector().should('contain.text', projectName);
+      cy.location('pathname').should('eq', `/develop-train/pipelines/runs/${projectName}`);
       pipelineRunsGlobal.findSchedulesTab().click();
       pipelineRunsGlobal.findScheduleRunButton().click();
 

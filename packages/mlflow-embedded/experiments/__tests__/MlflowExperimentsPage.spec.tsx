@@ -1,7 +1,6 @@
 import * as React from 'react';
-import { fireEvent, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import useIsMlflowCRAvailable from '@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { renderWithTracking as render } from '../../shared/__tests__/TrackingProvider';
 import MlflowExperimentsPage, {
@@ -32,11 +31,6 @@ jest.mock('@odh-dashboard/plugin-core', () => ({
     capturedWrapperProps = props;
     return null;
   },
-}));
-
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
 }));
 
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
@@ -71,15 +65,6 @@ jest.mock('@odh-dashboard/ui-core', () => ({
   ).ProjectObjectType,
 }));
 
-jest.mock('@odh-dashboard/internal/pages/pipelines/global/PipelineCoreProjectSelector', () => ({
-  __esModule: true,
-  default: ({ onProjectChange }: { onProjectChange: (projectName: string) => void }) => (
-    <button data-testid="project-selector" onClick={() => onProjectChange('other-project')}>
-      Switch project
-    </button>
-  ),
-}));
-
 jest.mock('@odh-dashboard/internal/concepts/mlflow/hooks/useIsMlflowCRAvailable', () => ({
   __esModule: true,
   default: jest.fn(),
@@ -93,7 +78,6 @@ jest.mock('../../shared/MLflowNotConfigured', () => ({
 }));
 
 const mockUseIsMlflowCRAvailable = jest.mocked(useIsMlflowCRAvailable);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 const reportUnsupportedTab = (info: UnsupportedTabInfo) => {
@@ -110,9 +94,6 @@ describe('MlflowExperimentsPage', () => {
     capturedWrapperProps = undefined;
     capturedPageProps = undefined;
     mockUseIsMlflowCRAvailable.mockReturnValue({ available: true, loaded: true, error: false });
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({ activeProject: null } as ReturnType<
       typeof useWorkingProject
     >);
@@ -154,29 +135,8 @@ describe('MlflowExperimentsPage', () => {
     expect(screen.queryByTestId('mlflow-embedded-jump-link')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['experiments', MlflowExperimentsPage],
-    ['agent traces', MlflowAgentObservabilityPage],
-  ])('should report one project selection event from %s', (_page, Page) => {
+  it('should track active project changes', () => {
     const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
-    const { rerender } = render(<Page />, tracking);
-    rerender(<Page />);
-    expect(tracking.trackEvent).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByTestId('project-selector'));
-
-    expect(tracking.trackEvent.mock.calls).toStrictEqual([
-      ['MLflow Project Switched', { projectName: 'other-project' }],
-    ]);
-    expect(tracking.trackPageEvent).not.toHaveBeenCalled();
-    expect(mockNavigate).not.toHaveBeenCalled();
-  });
-
-  it('should track UPS active project changes', () => {
-    const tracking = { trackEvent: jest.fn(), trackPageEvent: jest.fn() };
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({ activeProject: { name: 'my-project' } } as ReturnType<
       typeof useWorkingProject
     >);
@@ -201,10 +161,7 @@ describe('MlflowExperimentsPage', () => {
     });
   });
 
-  it('should render the Launch MLflow link as a header action when UPS is enabled', () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+  it('should render the Launch MLflow link as a header action', () => {
     mockUseWorkingProject.mockReturnValue({
       activeProject: { name: 'my-project' },
     } as ReturnType<typeof useWorkingProject>);
@@ -212,11 +169,16 @@ describe('MlflowExperimentsPage', () => {
     render(<MlflowExperimentsPage />);
 
     expect(screen.getByTestId('mlflow-embedded-jump-link')).toBeInTheDocument();
-    expect(capturedPageProps?.headerContent).toBeUndefined();
     expect(capturedPageProps?.headerAction).toBeDefined();
   });
 
   describe('onUnsupportedTab', () => {
+    beforeEach(() => {
+      mockUseWorkingProject.mockReturnValue({
+        activeProject: { name: 'my-project' },
+      } as ReturnType<typeof useWorkingProject>);
+    });
+
     it('should redirect the top-level prompts list to prompt management with the workspace', () => {
       render(<MlflowExperimentsPage />);
 

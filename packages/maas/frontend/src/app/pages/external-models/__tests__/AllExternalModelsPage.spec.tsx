@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useExternalModelsContext } from '~/app/context/ExternalModelsContext';
 import { useExternalModelsNamespace } from '~/app/hooks/useExternalModelsNamespace';
 // eslint-disable-next-line no-relative-import-paths/no-relative-import-paths
@@ -11,9 +11,9 @@ import { getExternalModelsPageLoaded } from '../utils';
 
 jest.mock('~/app/context/ExternalModelsContext');
 jest.mock('~/app/hooks/useExternalModelsNamespace');
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
+jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
+  useWorkingProject: jest.fn(),
+  WorkingProjectStatusValue: { ProviderAbsent: 'provider-absent' },
 }));
 jest.mock('@odh-dashboard/analytics/react', () => ({ useTrackEvent: () => jest.fn() }));
 jest.mock('@odh-dashboard/ui-core', () => ({
@@ -22,7 +22,10 @@ jest.mock('@odh-dashboard/ui-core', () => ({
 }));
 jest.mock('../ExternalModelsTable', () => ({ ExternalModelsTable: () => null }));
 jest.mock('../ExternalModelsToolBar', () => () => null);
-jest.mock('../MaaSExternalResourcesProjectSelector', () => () => null);
+jest.mock('../MaaSExternalResourcesProjectSelector', () => ({
+  __esModule: true,
+  default: () => <div data-testid="standalone-project-selector" />,
+}));
 jest.mock('../DeleteExternalModelModal', () => () => null);
 jest.mock('../EmptyExternalModelsPage', () => () => null);
 jest.mock('../NoProjectsPage', () => () => null);
@@ -32,7 +35,6 @@ jest.mock('~/odh/modelServingExtensions/MaaSPublishedPostDeployAlert', () => ({
 
 const mockUseExternalModelsContext = jest.mocked(useExternalModelsContext);
 const mockUseExternalModelsNamespace = jest.mocked(useExternalModelsNamespace);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 
 const LocationObserver = () => {
   const location = useLocation();
@@ -71,9 +73,12 @@ describe('getExternalModelsPageLoaded', () => {
 describe('AllExternalModelsPage routing', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+    jest.mocked(useWorkingProject).mockReturnValue({
+      activeProject: { name: 'active-project' },
+      projects: [{ name: 'active-project' }],
+      selectProject: jest.fn(),
+      status: 'listed',
+    });
     mockUseExternalModelsContext.mockReturnValue({
       externalModels: [],
       externalModelsLoaded: true,
@@ -119,4 +124,36 @@ describe('AllExternalModelsPage routing', () => {
       '/ai-hub/models/deployments/external/ups-project',
     );
   });
+
+  it.each(['listed', 'provider-absent'] as const)(
+    'should show a page-level selector only without the working-project provider (%s)',
+    (status) => {
+      jest.mocked(useWorkingProject).mockReturnValue({
+        activeProject: null,
+        projects: [],
+        selectProject: jest.fn(),
+        status,
+      });
+      mockUseExternalModelsNamespace.mockReturnValue({
+        urlNamespace: 'active-project',
+        resolvedNamespace: 'active-project',
+        shouldRedirect: false,
+        namespacesLoaded: true,
+        namespacesLoadError: undefined,
+        noProjects: false,
+        noProjectSelected: false,
+        isRouteInvalid: false,
+      });
+
+      render(
+        <MemoryRouter>
+          <AllExternalModelsPage />
+        </MemoryRouter>,
+      );
+
+      expect(screen.queryByTestId('standalone-project-selector') !== null).toBe(
+        status === 'provider-absent',
+      );
+    },
+  );
 });

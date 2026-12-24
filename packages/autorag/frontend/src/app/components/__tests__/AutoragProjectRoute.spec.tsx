@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { NoopAnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useForm } from 'react-hook-form';
 import {
   useWorkingProject,
@@ -32,10 +31,6 @@ jest.mock('~/app/pages/AutoragReconfigureLoader', () => ({
 }));
 jest.mock('~/app/pages/AutoragResultsPage', () => ({ __esModule: true, default: () => <Page /> }));
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
   useWorkingProject: jest.fn(),
@@ -66,11 +61,10 @@ const Page = () => {
 };
 const ConfigurePage = () => {
   const { register, formState } = useForm({ defaultValues: { name: '' } });
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
   const [selected, setSelected] = React.useState(false);
   return (
     <>
-      {enabled && formState.isDirty && <AutoragConfigureProjectChangeGuard />}
+      {formState.isDirty && <AutoragConfigureProjectChangeGuard />}
       <input aria-label="Draft name" {...register('name')} />
       <button onClick={() => setSelected(true)}>{selected ? 'Selected' : 'Select run'}</button>
     </>
@@ -107,9 +101,6 @@ const tree = (path: string, selector = false) => (
 describe('AutoragProjectRoute', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
     jest.mocked(useWorkingProject).mockReturnValue({
       status: WorkingProjectStatusValue.Listed,
       projects: [{ name: 'project-a' }, { name: 'project-b' }],
@@ -326,7 +317,6 @@ describe('AutoragProjectRoute', () => {
   it.each([
     WorkingProjectStatusValue.ListingUnavailable,
     WorkingProjectStatusValue.ProjectSourceError,
-    WorkingProjectStatusValue.ProviderAbsent,
   ])('should show a loading error instead of not found when projects are %s', (status) => {
     jest.mocked(useWorkingProject).mockReturnValue({
       ...useWorkingProject(),
@@ -344,6 +334,23 @@ describe('AutoragProjectRoute', () => {
     expect(screen.queryByRole('heading', { name: 'Project not found' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select run' })).not.toBeInTheDocument();
     expect(location.pathname).toBe(path);
+    expect(useWorkingProject().selectProject).not.toHaveBeenCalled();
+  });
+
+  it('should render standalone routes without host project synchronization', () => {
+    jest.mocked(useWorkingProject).mockReturnValue({
+      ...useWorkingProject(),
+      status: WorkingProjectStatusValue.ProviderAbsent,
+      projects: [],
+      activeProject: null,
+    });
+
+    render(tree(`${prefix}/experiments/unverified-project`));
+
+    expect(screen.getByRole('button', { name: 'Select run' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Error loading components' }),
+    ).not.toBeInTheDocument();
     expect(useWorkingProject().selectProject).not.toHaveBeenCalled();
   });
 
@@ -371,24 +378,6 @@ describe('AutoragProjectRoute', () => {
     expect(screen.getByRole('button', { name: 'Select run' })).toBeInTheDocument();
     expect(location.pathname).toBe(path);
     expect(ready.selectProject).toHaveBeenCalledWith({ name: 'project-b' });
-  });
-
-  it('should preserve legacy routes when UPS is disabled', () => {
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-    const path = `${prefix}/results/project-a/run-a?tab=runs`;
-    const view = render(tree(path));
-    jest
-      .mocked(useWorkingProject)
-      .mockReturnValue({ ...useWorkingProject(), activeProject: { name: 'project-b' } });
-    view.rerender(tree(path));
-    expect(location.pathname).toBe(`${prefix}/results/project-a/run-a`);
-    expect(location.search).toBe('?tab=runs');
-    expect(location.hash).toBe('#details');
-    expect(location.state).toEqual({ run: 'old-run' });
-    expect(useWorkingProject().selectProject).not.toHaveBeenCalled();
-    expect(useWorkingProject().registerProjectRouteSync).not.toHaveBeenCalled();
   });
 
   describe('shared project-switch confirmation', () => {
@@ -620,18 +609,6 @@ describe('AutoragProjectRoute', () => {
 
       await waitFor(() => expect(location.pathname).toBe(`${prefix}/experiments/project-b`));
       expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
-    });
-
-    it('should not register a confirmation handler when UPS is disabled', async () => {
-      jest
-        .mocked(useIsAreaAvailable)
-        .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-      renderProjectRoute('configure/project-a');
-      await requestSwitch();
-
-      expect(onProjectChange).toHaveBeenCalledWith({ name: 'project-b' });
-      expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
-      expect(location.pathname).toBe(`${prefix}/configure/project-a`);
     });
   });
 });

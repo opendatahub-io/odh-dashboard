@@ -1,7 +1,6 @@
 import React from 'react';
 import { renderHook } from '@testing-library/react';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useNamespaceSelector } from 'mod-arch-core';
 import { useParams } from 'react-router-dom';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
@@ -17,10 +16,6 @@ jest.mock('react-router-dom', () => ({
   useParams: jest.fn(),
 }));
 jest.mock('mod-arch-core', () => ({ useNamespaceSelector: jest.fn() }));
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
   requiresWorkingProjectSelection: (status: WorkingProjectStatus) =>
@@ -40,7 +35,6 @@ jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
 const mockUseParams = jest.mocked(useParams);
 const mockUseNamespaceSelector = jest.mocked(useNamespaceSelector);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 
 const project = (name: string) => ({ metadata: { name } });
 
@@ -82,9 +76,6 @@ describe('useExternalModelsNamespace', () => {
       preferredNamespace: { name: 'mod-arch-project' },
       namespacesLoadError: undefined,
     } as ReturnType<typeof useNamespaceSelector>);
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     setWorkingProjectState(WorkingProjectStatusValue.Listed);
   });
 
@@ -205,9 +196,7 @@ describe('useExternalModelsNamespace', () => {
   it('uses legacy host projects and redirects to the resolved project', () => {
     mockUseParams.mockReturnValue({ namespace: undefined });
 
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+    setWorkingProjectState(WorkingProjectStatusValue.ProviderAbsent, [], null);
     const { result } = renderHook(() => useExternalModelsNamespace(), { wrapper });
 
     expect(result.current).toMatchObject({
@@ -241,9 +230,7 @@ describe('useExternalModelsNamespace', () => {
       </ProjectsContext.Provider>
     );
 
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+    setWorkingProjectState(WorkingProjectStatusValue.ProviderAbsent, [], null);
     const { result } = renderHook(() => useExternalModelsNamespace(), {
       wrapper: hostUnavailableWrapper,
     });

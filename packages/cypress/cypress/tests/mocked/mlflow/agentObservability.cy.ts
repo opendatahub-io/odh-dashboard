@@ -10,6 +10,7 @@ import {
   asProjectEditUser,
 } from '../../../utils/mockUsers';
 import { interceptMlflowStatus, interceptMlflowStatusError } from '../../../utils/mlflowUtils';
+import { appChrome } from '../../../pages/appChrome';
 import { agentObservability } from '../../../pages/agentObservability';
 import { homePage } from '../../../pages/home/home';
 
@@ -75,11 +76,11 @@ describe('Agent traces page', () => {
   });
 
   describe('Project selector', () => {
-    it('should stay on Agent traces when switching projects', () => {
+    it('should stay on Agent traces when switching projects from the Dashboard masthead', () => {
       agentObservability.visit(PROJECT_A);
-      agentObservability.projectDropdown.findToggleButton().should('contain', PROJECT_A);
+      appChrome.findWorkingProjectSelector().should('contain.text', `Project: ${PROJECT_A}`);
 
-      agentObservability.projectDropdown.openAndSelectItem(PROJECT_B, true);
+      appChrome.selectWorkingProject(PROJECT_B);
       agentObservability.shouldHaveWorkspace(PROJECT_B);
     });
   });

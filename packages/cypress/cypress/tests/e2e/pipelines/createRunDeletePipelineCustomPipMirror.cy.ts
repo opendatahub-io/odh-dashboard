@@ -90,7 +90,8 @@ describe('An admin user can import and run a pipeline', { testIsolation: false }
 
           cy.step(`Create a ${testData.pipelineName} pipeline run from the Runs view`);
           pipelineRunsGlobal.navigate();
-          pipelineRunsGlobal.selectProjectByName(projectName);
+          pipelineRunsGlobal.findWorkingProjectSelector().should('contain.text', projectName);
+          cy.location('pathname').should('eq', `/develop-train/pipelines/runs/${projectName}`);
           pipelineRunsGlobal.findCreateRunButton().click();
 
           cy.step('Run the pipeline from the Runs view');

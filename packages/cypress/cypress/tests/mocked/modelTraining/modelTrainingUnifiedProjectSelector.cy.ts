@@ -1,4 +1,5 @@
-/* eslint-disable camelcase */
+import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
+import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import {
   initIntercepts,
   mockAllProjectsRayJobs,
@@ -11,10 +12,11 @@ import {
 } from './modelTrainingTestUtils';
 import { asClusterAdminUser, asProjectEditUser } from '../../../utils/mockUsers';
 import { modelTrainingGlobal } from '../../../pages/modelTraining';
+import { ProjectModel } from '../../../utils/models';
 
 const switchToOtherProjectWithMastheadSelector = () => {
   initIntercepts({ allProjects: true });
-  modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+  modelTrainingGlobal.visit(projectName, false);
   modelTrainingGlobal.findTrainingJobTable().should('contain.text', mockTrainJobs[0].metadata.name);
 
   modelTrainingGlobal.selectWorkingProject(otherProjectName);
@@ -35,9 +37,9 @@ describe('Model Training unified project selector', () => {
     asClusterAdminUser();
   });
 
-  it('should keep an admin on the selected project when the flag is enabled', () => {
+  it('should keep an admin on the selected project', () => {
     initIntercepts({ allProjects: true });
-    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+    modelTrainingGlobal.visit(projectName, false);
     cy.testA11y();
 
     modelTrainingGlobal
@@ -53,12 +55,10 @@ describe('Model Training unified project selector', () => {
 
   it('should redirect a legacy allProjects URL to the selected project for an admin', () => {
     initIntercepts({ allProjects: true });
-    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+    modelTrainingGlobal.visit(projectName, false);
     modelTrainingGlobal.findTrainingJobTable().should('be.visible');
 
-    cy.visitWithLogin(
-      '/develop-train/training-jobs?allProjects=true&devFeatureFlags=unifiedProjectSelector=true',
-    );
+    cy.visitWithLogin('/develop-train/training-jobs?allProjects=true');
 
     cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
     cy.location('search').should('not.contain', 'allProjects');
@@ -73,12 +73,10 @@ describe('Model Training unified project selector', () => {
   it('should redirect a legacy allProjects URL to the selected project for a non-admin', () => {
     asProjectEditUser({ projects: [projectName] });
     initIntercepts({ allProjects: true });
-    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
+    modelTrainingGlobal.visit(projectName, false);
     modelTrainingGlobal.findTrainingJobTable().should('be.visible');
 
-    cy.visitWithLogin(
-      '/develop-train/training-jobs?allProjects=true&devFeatureFlags=unifiedProjectSelector=true',
-    );
+    cy.visitWithLogin('/develop-train/training-jobs?allProjects=true');
 
     cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
     modelTrainingGlobal
@@ -98,28 +96,52 @@ describe('Model Training unified project selector', () => {
     switchToOtherProjectWithMastheadSelector();
   });
 
-  it('should preserve the legacy project selector when the flag is disabled', () => {
+  it('keeps the training jobs visible when selecting the already active project', () => {
     initIntercepts();
-    modelTrainingGlobal.visit(projectName);
+    modelTrainingGlobal.visit(projectName, false);
+    modelTrainingGlobal.findWorkingProjectSelector().should('contain.text', projectDisplayName);
 
-    modelTrainingGlobal.findProjectSelectorToggle().should('be.visible');
+    modelTrainingGlobal.selectProject(projectName);
+
+    modelTrainingGlobal
+      .findTrainingJobTable()
+      .should('contain.text', mockTrainJobs[0].metadata.name);
   });
 
-  it('should fall back to the normal selector when the unified selector flag is disabled', () => {
+  it('uses the project in the URL instead of the saved working project', () => {
     initIntercepts();
-    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=false']);
 
-    modelTrainingGlobal.findProjectSelectorToggle().should('be.visible').click();
-    modelTrainingGlobal.findProjectMenuItem(projectDisplayName).should('be.visible');
-  });
+    cy.visit(`/develop-train/training-jobs/${projectName}`, {
+      onBeforeLoad: (win) => {
+        win.localStorage.setItem('mod-arch.namespace.lastUsed', JSON.stringify(otherProjectName));
+      },
+    });
 
-  it('should keep a non-admin on the selected project when the flag is enabled', () => {
-    asProjectEditUser({ projects: [projectName] });
-    initIntercepts({ allProjects: true });
-
-    modelTrainingGlobal.visit(projectName, false, ['unifiedProjectSelector=true']);
-
-    modelTrainingGlobal.findProjectSelectorToggle().should('not.exist');
     cy.location('pathname').should('eq', `/develop-train/training-jobs/${projectName}`);
+    modelTrainingGlobal.findWorkingProjectSelector().should('contain.text', projectDisplayName);
+    modelTrainingGlobal
+      .findTrainingJobTable()
+      .should('contain.text', mockTrainJobs[0].metadata.name);
+  });
+
+  it('shows a project not found message when a regular user cannot access the URL project', () => {
+    asProjectEditUser({ projects: [projectName] });
+    initIntercepts();
+    cy.interceptK8sList(
+      ProjectModel,
+      mockK8sResourceList([
+        mockProjectK8sResource({ k8sName: projectName, displayName: projectDisplayName }),
+      ]),
+    );
+
+    modelTrainingGlobal.visit(otherProjectName, false);
+
+    cy.location('pathname').should('eq', `/develop-train/training-jobs/${otherProjectName}`);
+    modelTrainingGlobal
+      .findEmptyState()
+      .should('be.visible')
+      .and('contain.text', 'Project not found')
+      .and('contain.text', `Project ${otherProjectName} was not found.`);
+    modelTrainingGlobal.findTrainingJobTable().should('not.exist');
   });
 });

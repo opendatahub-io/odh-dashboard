@@ -1,11 +1,13 @@
 import { Button, Flex, FlexItem } from '@patternfly/react-core';
 import { NoProjects } from '@odh-dashboard/autox-core/ui/components/feature';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { ApplicationsPage } from 'mod-arch-shared';
 import React from 'react';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useNavigate, useParams } from 'react-router';
 import AutoragHeader from '~/app/components/common/AutoragHeader/AutoragHeader';
-import ProjectSelectorNavigator from '~/app/components/common/ProjectSelectorNavigator';
 import AutoragExperiments, {
   type AutoragExperimentsListStatus,
 } from '~/app/components/experiments/AutoragExperiments';
@@ -22,12 +24,13 @@ const LegacyProjectRedirect: React.FC = () => {
 
 function AutoragExperimentsPage(): React.JSX.Element {
   const navigate = useNavigate();
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const { namespace } = useParams();
+  const { status } = useWorkingProject();
   const { namespaces, namespacesLoaded, namespacesLoadError } =
     useNamespaceSelectorWithPersistence();
+
+  // Standalone keeps the legacy redirect; the host owns bare-route selection.
+  const isStandaloneMode = status === WorkingProjectStatusValue.ProviderAbsent;
 
   const noNamespaces = namespacesLoaded && namespaces.length === 0;
   const invalidNamespace =
@@ -61,15 +64,6 @@ function AutoragExperimentsPage(): React.JSX.Element {
       alignItems={{ default: 'alignItemsCenter' }}
       className="pf-v6-u-w-100"
     >
-      {!unifiedProjectSelectorEnabled && (
-        <FlexItem>
-          <ProjectSelectorNavigator
-            namespace={namespace}
-            getRedirectPath={getRedirectPath}
-            showTitle
-          />
-        </FlexItem>
-      )}
       {showHeaderCreateRunButton ? (
         <FlexItem align={{ default: 'alignRight' }}>
           <Button
@@ -90,7 +84,7 @@ function AutoragExperimentsPage(): React.JSX.Element {
 
   return (
     <>
-      {!unifiedProjectSelectorEnabled && <LegacyProjectRedirect />}
+      {isStandaloneMode ? <LegacyProjectRedirect /> : null}
       <ApplicationsPage
         title={<AutoragHeader />}
         headerContent={headerContent}

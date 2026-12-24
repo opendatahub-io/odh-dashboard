@@ -12,16 +12,14 @@ import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
 
 export const handleCreatedProject = ({
   projectName,
-  unifiedProjectSelectorEnabled,
   activeProjectName,
   navigate,
 }: {
   projectName: string;
-  unifiedProjectSelectorEnabled: boolean;
   activeProjectName?: string;
   navigate: (path: string) => void;
 }): void => {
-  if (!unifiedProjectSelectorEnabled || !activeProjectName || activeProjectName === projectName) {
+  if (!activeProjectName || activeProjectName === projectName) {
     navigate(`/projects/${projectName}`);
     return;
   }

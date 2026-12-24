@@ -1,6 +1,5 @@
 import { renderHook } from '@testing-library/react';
 import { useNamespaceSelector } from 'mod-arch-core';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
@@ -8,10 +7,6 @@ import {
 import { useNamespaceSelectorWithPersistence } from '~/app/hooks/useNamespaceSelectorWithPersistence';
 
 jest.mock('mod-arch-core', () => ({ useNamespaceSelector: jest.fn() }));
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  ...jest.requireActual('@odh-dashboard/plugin-core/areas'),
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
   useWorkingProject: jest.fn(),
@@ -20,9 +15,6 @@ jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
 describe('useNamespaceSelectorWithPersistence', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: true } as ReturnType<typeof useIsAreaAvailable>);
     jest.mocked(useNamespaceSelector).mockReturnValue({
       namespaces: [{ name: 'legacy-project', displayName: 'Legacy project' }],
       namespacesLoaded: false,
@@ -76,28 +68,19 @@ describe('useNamespaceSelectorWithPersistence', () => {
     ]);
   });
 
-  it('should switch namespace sources and persistence policy when the flag changes', () => {
-    const { result, rerender } = renderHook(() => useNamespaceSelectorWithPersistence());
-    expect(result.current.namespaces[0].name).toBe('validated-project');
-    expect(useNamespaceSelector).toHaveBeenLastCalledWith({ storeLastNamespace: false });
+  it('should keep the mod-arch-core namespace list and last-namespace persistence without a provider', () => {
+    jest.mocked(useWorkingProject).mockReturnValue({
+      status: WorkingProjectStatusValue.ProviderAbsent,
+      projects: [],
+      activeProject: null,
+      selectProject: jest.fn(),
+    });
 
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-    rerender();
-
-    expect(result.current.namespaces[0].name).toBe('legacy-project');
-    expect(result.current.namespacesLoadError?.message).toBe('Cannot list namespaces');
-    expect(useNamespaceSelector).toHaveBeenLastCalledWith({ storeLastNamespace: true });
-  });
-
-  it('should return the unchanged legacy contract when UPS is disabled', () => {
-    jest
-      .mocked(useIsAreaAvailable)
-      .mockReturnValue({ status: false } as ReturnType<typeof useIsAreaAvailable>);
-    const legacy = jest.mocked(useNamespaceSelector)();
     const { result } = renderHook(() => useNamespaceSelectorWithPersistence());
-    expect(result.current).toBe(legacy);
+
     expect(useNamespaceSelector).toHaveBeenLastCalledWith({ storeLastNamespace: true });
+    expect(result.current.namespaces).toEqual([
+      { name: 'legacy-project', displayName: 'Legacy project' },
+    ]);
   });
 });

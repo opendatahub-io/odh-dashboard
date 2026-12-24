@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { useExternalModelsNamespace } from '~/app/hooks/useExternalModelsNamespace';
 import { useExternalModelsContext } from '~/app/context/ExternalModelsContext';
 // eslint-disable-next-line no-relative-import-paths/no-relative-import-paths
@@ -10,10 +10,6 @@ import CreateExternalModelPage from '../CreateExternalModelPage';
 
 jest.mock('~/app/hooks/useExternalModelsNamespace');
 jest.mock('~/app/context/ExternalModelsContext');
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/plugin-core/routing', () => ({
   useWorkingProjectRouteSync: jest.fn(),
 }));
@@ -23,6 +19,7 @@ jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
     ['loading', 'project-source-error', 'no-project-selected'].includes(status),
   WorkingProjectStatusValue: {
     Loading: 'loading',
+    ProviderAbsent: 'provider-absent',
   },
 }));
 jest.mock('@odh-dashboard/ui-core', () => ({
@@ -66,7 +63,6 @@ jest.mock('~/app/components/ProjectChangeConfirmation', () => ({
 const mockUseExternalModelsNamespace = jest.mocked(useExternalModelsNamespace);
 const mockUseExternalModelsContext = jest.mocked(useExternalModelsContext);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 
 const renderPage = () =>
   render(
@@ -78,9 +74,6 @@ const renderPage = () =>
 describe('CreateExternalModelPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseExternalModelsContext.mockReturnValue({
       externalProvidersLoaded: true,
       externalProvidersError: undefined,
@@ -134,16 +127,13 @@ describe('CreateExternalModelPage', () => {
     expect(screen.queryByTestId('create-external-model-form')).toBeNull();
   });
 
-  it('should not use working-project selection state when UPS is disabled', () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+  it('should preserve standalone form behavior without a working-project provider', () => {
     mockUseWorkingProject.mockReturnValue({
       activeProject: null,
       projects: [],
       selectProject: jest.fn(),
       registerProjectRouteSync: jest.fn(),
-      status: 'no-project-selected',
+      status: 'provider-absent',
     } as ReturnType<typeof useWorkingProject>);
     mockUseExternalModelsNamespace.mockReturnValue({
       urlNamespace: 'legacy-project',
@@ -158,6 +148,29 @@ describe('CreateExternalModelPage', () => {
 
     renderPage();
 
+    expect(screen.getByTestId('create-external-model-form')).toBeTruthy();
+    expect(useWorkingProjectRouteSync).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: false }),
+    );
+  });
+
+  it('should synchronize the project route without a feature flag', () => {
+    mockUseExternalModelsNamespace.mockReturnValue({
+      urlNamespace: 'active-project',
+      resolvedNamespace: 'active-project',
+      namespacesLoaded: true,
+      namespacesLoadError: undefined,
+      shouldRedirect: false,
+      noProjects: false,
+      noProjectSelected: false,
+      isRouteInvalid: false,
+    });
+
+    renderPage();
+
+    expect(useWorkingProjectRouteSync).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: true, routeProjectName: 'active-project' }),
+    );
     expect(screen.getByTestId('create-external-model-form')).toBeTruthy();
   });
 });

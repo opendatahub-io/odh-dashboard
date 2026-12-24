@@ -37,6 +37,10 @@ jest.mock('#~/concepts/areas/const', () => {
   return {
     ...actual,
     definedFeatureFlags: [...actual.definedFeatureFlags, 'hideExample'],
+    SupportedAreasStateMap: {
+      ...actual.SupportedAreasStateMap,
+      TestDevFlagArea: { devFlags: ['testDevFlag'] },
+    },
   };
 });
 
@@ -119,7 +123,7 @@ const dashboardConfigFlagsAt = (value: boolean): Record<string, boolean> =>
 describe('useDevFlags', () => {
   it('should not offer guidedTour as a dev flag', () => {
     const renderResult = renderHook(() => useDevFlags(), renderOptions());
-    expect(renderResult.result.current).toContain('unifiedProjectSelector');
+    expect(renderResult.result.current).toContain('testDevFlag');
     expect(renderResult.result.current).not.toContain('guidedTour');
   });
 });
@@ -177,20 +181,20 @@ describe('useDevFeatureFlags', () => {
     });
   });
 
-  it('should recognize and override Unified Project Selector without changing configured flags', () => {
-    const { setSessionFn } = mockSession({ unifiedProjectSelector: true });
+  it('should recognize and override a dev-only flag without changing configured flags', () => {
+    const { setSessionFn } = mockSession({ testDevFlag: true });
     const dashboardConfig = {
       spec: { dashboardConfig: { disableAppLauncher: true } },
     } as DashboardConfigKind;
     const renderResult = renderHook(() => useDevFeatureFlags(dashboardConfig), renderOptions());
 
-    expect(renderResult.result.current.devFeatureFlags).toEqual({ unifiedProjectSelector: true });
+    expect(renderResult.result.current.devFeatureFlags).toEqual({ testDevFlag: true });
     expect(renderResult.result.current.dashboardConfig?.spec.dashboardConfig).toEqual(
       dashboardConfig.spec.dashboardConfig,
     );
 
-    act(() => renderResult.result.current.setDevFeatureFlag('unifiedProjectSelector', false));
-    expect(setSessionFn).toHaveBeenLastCalledWith({ unifiedProjectSelector: false });
+    act(() => renderResult.result.current.setDevFeatureFlag('testDevFlag', false));
+    expect(setSessionFn).toHaveBeenLastCalledWith({ testDevFlag: false });
   });
 
   it('should load flags from query string', () => {

@@ -5,6 +5,7 @@ import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatu
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { mockDsciStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDsciStatus';
 import { mockMcpServerCR } from '@odh-dashboard/model-registry/mocks/mockMcpDeployment';
+import { appChrome } from '../../../pages/appChrome';
 import { toastNotifications } from '../../../pages/components/ToastNotifications';
 import { mcpRegisterModal, mcpRegisterPage } from '../../../pages/mcpRegister';
 import { asProductAdminUser } from '../../../utils/mockUsers';
@@ -17,6 +18,7 @@ const MLFLOW_BFF_PREFIX = '/_bff/mlflow/api/v1';
 const MODEL_REGISTRY_API_VERSION = 'v1';
 const TEST_SERVER_ID = 'kubernetes-server-1';
 const TEST_PROJECT = 'test-project';
+const OTHER_PROJECT = 'test-project-b';
 const TEST_REGISTRY_NAME = 'kubernetes/mcp-server';
 
 const catalogServer = {
@@ -53,9 +55,11 @@ const catalogTools = {
 const initRegisterIntercepts = ({
   mcpRegistryEnabled = true,
   mlflowConfigured = true,
+  projects = [mockProjectK8sResource({ k8sName: TEST_PROJECT, displayName: 'Test Project' })],
 }: {
   mcpRegistryEnabled?: boolean;
   mlflowConfigured?: boolean;
+  projects?: ReturnType<typeof mockProjectK8sResource>[];
 } = {}) => {
   asProductAdminUser();
 
@@ -82,15 +86,10 @@ const initRegisterIntercepts = ({
   );
 
   cy.intercept('GET', `${BFF_PREFIX}/namespaces*`, {
-    body: { data: [{ name: TEST_PROJECT }] },
+    body: { data: projects.map(({ metadata }) => ({ name: metadata.name })) },
   });
 
-  cy.interceptK8sList(
-    ProjectModel,
-    mockK8sResourceList([
-      mockProjectK8sResource({ k8sName: TEST_PROJECT, displayName: 'Test Project' }),
-    ]),
-  );
+  cy.interceptK8sList(ProjectModel, mockK8sResourceList(projects));
 
   interceptMlflowStatus(mlflowConfigured);
 
@@ -184,7 +183,7 @@ describe('MCP Register from Catalog', () => {
     mcpRegisterPage.findTooltip().should('contain.text', 'MLflow is not available on this cluster');
   });
 
-  it('should open the register modal with catalog data and keep Register disabled until a project is selected', () => {
+  it('should open the register modal with catalog data and the read-only working project', () => {
     initRegisterIntercepts();
 
     mcpRegisterPage.visit(TEST_SERVER_ID);
@@ -201,16 +200,37 @@ describe('MCP Register from Catalog', () => {
     mcpRegisterModal.findSource().should('have.value', 'https://github.com/kubernetes/mcp-server');
     mcpRegisterModal.findTagKey().should('have.value', 'catalog.source.id');
     mcpRegisterModal.findTagValue().should('have.value', 'sample');
-    mcpRegisterModal.findSubmitButton().should('be.disabled');
+    appChrome.findWorkingProjectSelector().should('contain.text', 'Project: Test Project');
+    mcpRegisterModal.findWorkingProject().should('be.visible').and('have.text', TEST_PROJECT);
+    mcpRegisterModal.findProjectSelectorToggle().should('not.exist');
+    mcpRegisterModal.findWorkingProject().testA11y();
+    mcpRegisterModal.findSubmitButton().should('be.enabled');
     // The server.json editor uses the host's bundled Monaco, which must ship and run the JSON worker.
     shouldRunMonacoLanguageWorker('json');
   });
 
-  it('should register the server, toast success, and navigate to the registry details page', () => {
-    initRegisterIntercepts();
+  it('should keep registration disabled when there is no working project', () => {
+    initRegisterIntercepts({ projects: [] });
+
+    mcpRegisterPage.visit(TEST_SERVER_ID);
+
+    mcpRegisterPage.findBreadcrumbServerName().should('contain.text', 'Kubernetes MCP');
+    appChrome.findWorkingProjectSelector().should('contain.text', 'No projects');
+    mcpRegisterPage.findRegisterButtonSpinner().should('not.exist');
+    mcpRegisterPage.findRegisterButton().should('have.attr', 'aria-disabled', 'true').click();
+    mcpRegisterModal.find().should('not.exist');
+  });
+
+  it('should register in the new working project', () => {
+    initRegisterIntercepts({
+      projects: [
+        mockProjectK8sResource({ k8sName: TEST_PROJECT, displayName: 'Test Project' }),
+        mockProjectK8sResource({ k8sName: OTHER_PROJECT, displayName: 'Test Project B' }),
+      ],
+    });
 
     cy.intercept('POST', `${MLFLOW_BFF_PREFIX}/mcp-registry/register*`, (req) => {
-      expect(req.url).to.include(`workspace=${encodeURIComponent(TEST_PROJECT)}`);
+      expect(req.url).to.include(`workspace=${encodeURIComponent(OTHER_PROJECT)}`);
       const payload = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
       expect(payload).to.include({ name: TEST_REGISTRY_NAME });
       expect(payload.server_json).to.include({ name: TEST_REGISTRY_NAME, version: '1.0.0' });
@@ -229,19 +249,24 @@ describe('MCP Register from Catalog', () => {
 
     mcpRegisterPage.visit(TEST_SERVER_ID);
 
-    mcpRegisterPage
-      .findRegisterButton()
-      .should('be.visible')
-      .and('not.have.attr', 'aria-disabled', 'true')
-      .click();
-    mcpRegisterModal.shouldBeOpen();
-    mcpRegisterModal.selectProject('Test Project');
-    mcpRegisterModal.findSubmitButton().should('not.be.disabled').click();
+    appChrome.findWorkingProjectSelector().should('contain.text', 'Project: Test Project');
+    mcpRegisterPage.findRegisterButton().should('not.have.attr', 'aria-disabled', 'true').click();
+    mcpRegisterModal.findWorkingProject().should('have.text', TEST_PROJECT);
+    mcpRegisterModal.findCancelButton().click();
+    mcpRegisterModal.find().should('not.exist');
+
+    appChrome.selectWorkingProject(OTHER_PROJECT);
+    appChrome.findWorkingProjectSelector().should('contain.text', 'Project: Test Project B');
+    mcpRegisterPage.findRegisterButton().should('not.have.attr', 'aria-disabled', 'true').click();
+
+    mcpRegisterModal.findWorkingProject().should('have.text', OTHER_PROJECT);
+
+    mcpRegisterModal.findSubmitButton().should('be.enabled').click();
     mcpRegisterModal.waitForRegister();
 
     toastNotifications
-      .findToastNotification(0)
+      .findToastNotificationList()
       .should('contain.text', `Registered as ${TEST_REGISTRY_NAME} v1.0.0`);
-    mcpRegisterPage.shouldBeOnRegistryDetails('kubernetes%2Fmcp-server', TEST_PROJECT);
+    mcpRegisterPage.shouldBeOnRegistryDetails('kubernetes%2Fmcp-server', OTHER_PROJECT);
   });
 });

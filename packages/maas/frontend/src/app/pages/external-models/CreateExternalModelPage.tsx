@@ -2,7 +2,6 @@ import React from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Breadcrumb, BreadcrumbItem } from '@patternfly/react-core';
 import { ApplicationsPage, EmptyStateErrorMessage, InvalidProject } from '@odh-dashboard/ui-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import {
   requiresWorkingProjectSelection,
@@ -19,9 +18,6 @@ import { deploymentsExternalPath, getAddProviderReferenceSourceFromLocationState
 
 const CreateExternalModelPage: React.FC = () => {
   const location = useLocation();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const {
     activeProject,
     projects,
@@ -29,6 +25,7 @@ const CreateExternalModelPage: React.FC = () => {
     registerProjectRouteSync,
     status: workingProjectStatus,
   } = useWorkingProject();
+  const isStandaloneMode = workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent;
   const { externalProvidersLoaded, externalProvidersError } = useExternalModelsContext();
   const {
     resolvedNamespace,
@@ -46,7 +43,7 @@ const CreateExternalModelPage: React.FC = () => {
     routeProjectName: urlNamespace,
     projects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: !isStandaloneMode,
     getProjectPath: deploymentsExternalPath,
     registerProjectRouteSync,
   });
@@ -62,7 +59,6 @@ const CreateExternalModelPage: React.FC = () => {
   const returnTo = deploymentsExternalPath(resolvedNamespace ?? '');
   const hasTerminalProjectState = isRouteInvalid || noProjects || noProjectSelected;
   const hasProjectSelectionState =
-    isUnifiedProjectSelectorEnabled &&
     requiresWorkingProjectSelection(workingProjectStatus) &&
     workingProjectStatus !== WorkingProjectStatusValue.Loading;
   const loaded =

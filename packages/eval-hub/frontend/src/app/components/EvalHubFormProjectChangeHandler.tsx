@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useProjectChangeHandler,
   useWorkingProject,
@@ -46,9 +45,7 @@ const FormProjectChangeHandler: React.FC<
 };
 
 /** Form-owned registration; the shared working-project selector renders the confirmation dialog. */
-const EvalHubFormProjectChangeHandler: React.FC<EvalHubFormProjectChangeHandlerProps> = (props) => {
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  return enabled && props.isDirty ? <FormProjectChangeHandler onDiscard={props.onDiscard} /> : null;
-};
+const EvalHubFormProjectChangeHandler: React.FC<EvalHubFormProjectChangeHandlerProps> = (props) =>
+  props.isDirty ? <FormProjectChangeHandler onDiscard={props.onDiscard} /> : null;
 
 export default EvalHubFormProjectChangeHandler;

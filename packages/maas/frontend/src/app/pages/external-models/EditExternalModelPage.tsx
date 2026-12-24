@@ -2,9 +2,11 @@ import React from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { Breadcrumb, BreadcrumbItem } from '@patternfly/react-core';
 import { ApplicationsPage, EmptyStateErrorMessage, InvalidProject } from '@odh-dashboard/ui-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
-import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useExternalModelsContext } from '~/app/context/ExternalModelsContext';
 import { useExternalModelsNamespace } from '~/app/hooks/useExternalModelsNamespace';
 import ProjectChangeConfirmation from '~/app/components/ProjectChangeConfirmation';
@@ -14,10 +16,14 @@ import NoProjectsPage from './NoProjectsPage';
 
 const EditExternalModelPage: React.FC = () => {
   const { modelName = '' } = useParams<{ modelName: string }>();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
-  const { activeProject, projects, selectProject, registerProjectRouteSync } = useWorkingProject();
+  const {
+    activeProject,
+    projects,
+    selectProject,
+    registerProjectRouteSync,
+    status: workingProjectStatus,
+  } = useWorkingProject();
+  const isStandaloneMode = workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent;
   const { externalProvidersLoaded, externalProvidersError, externalModels, externalModelsLoaded } =
     useExternalModelsContext();
   const {
@@ -36,7 +42,7 @@ const EditExternalModelPage: React.FC = () => {
     routeProjectName: urlNamespace,
     projects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: !isStandaloneMode,
     getProjectPath: deploymentsExternalPath,
     registerProjectRouteSync,
   });

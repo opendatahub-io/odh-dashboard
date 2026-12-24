@@ -1,9 +1,11 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
-import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { byName } from '@odh-dashboard/k8s-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   Bullseye,
   Button,
@@ -53,13 +55,10 @@ export const ModelDeploymentWizardPage: React.FC = () => {
   const existingDeployment = location.state?.existingDeployment;
   const returnRoute = location.state?.returnRoute;
   const cancelReturnRoute = location.state?.cancelReturnRoute ?? returnRoute;
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
-  const { activeProject, projects: workingProjects } = useWorkingProject();
+  const { activeProject, projects: workingProjects, status } = useWorkingProject();
+  const hasWorkingProjectProvider = status !== WorkingProjectStatusValue.ProviderAbsent;
   const resolvedProjectName =
-    location.state?.projectName ??
-    (isUnifiedProjectSelectorEnabled ? activeProject?.name : undefined);
+    location.state?.projectName ?? (hasWorkingProjectProvider ? activeProject?.name : undefined);
   // refreshKey is used to force the wizard to re-mount when refreshing with updated deployment data
   const refreshKey: number | undefined = location.state?.refreshKey;
 
@@ -69,17 +68,17 @@ export const ModelDeploymentWizardPage: React.FC = () => {
       return undefined;
     }
 
-    if (isUnifiedProjectSelectorEnabled) {
+    if (hasWorkingProjectProvider) {
       return workingProjects.find(({ name }) => name === resolvedProjectName)?.project;
     }
 
     return projects.find(byName(resolvedProjectName));
-  }, [isUnifiedProjectSelectorEnabled, projects, resolvedProjectName, workingProjects]);
+  }, [hasWorkingProjectProvider, projects, resolvedProjectName, workingProjects]);
 
   const { clusterPlatforms, clusterPlatformsLoaded, clusterPlatformsError } =
     useAvailableClusterPlatforms();
   const { activePlatform } = useProjectServingPlatform(currentProject, clusterPlatforms);
-  const projectsReady = isUnifiedProjectSelectorEnabled ? Boolean(currentProject) : projectsLoaded;
+  const projectsReady = hasWorkingProjectProvider ? Boolean(currentProject) : projectsLoaded;
 
   if (!projectsReady || !clusterPlatformsLoaded) {
     return (

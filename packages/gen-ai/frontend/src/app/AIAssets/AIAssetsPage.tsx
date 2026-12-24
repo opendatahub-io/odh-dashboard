@@ -39,8 +39,8 @@ export const AIAssetsPage: React.FC = () => {
       title={
         <GenAiCoreHeader
           title="AI asset endpoints"
-          getRedirectPath={genAiAiAssetsRoute}
           icon={AiAssetEndpointsIcon}
+          getRedirectPath={genAiAiAssetsRoute}
         />
       }
       description="Browse endpoints for models and MCP servers that are available as AI assets."

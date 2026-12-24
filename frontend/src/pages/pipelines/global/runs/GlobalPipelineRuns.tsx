@@ -31,7 +31,6 @@ const GlobalPipelineRuns: React.FC<GlobalPipelineRunsProps> = ({ tab }) => {
       }
       description={runGroupRunsPageDescription}
       headerAction={<PipelineServerActions isDisabled={!pipelinesAPI.pipelinesServer.installed} />}
-      getRedirectPath={pipelineRunsBaseRoute}
       overrideTimeout
       accessDomain="pipeline runs"
     >

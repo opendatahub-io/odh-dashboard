@@ -91,6 +91,14 @@ export class CreateRunPage {
     return this;
   }
 
+  shouldHaveReadOnlyProject(name: string): void {
+    this.find()
+      .find('#run-section-project')
+      .should('contain.text', name)
+      .find('input, select, button, [role="combobox"]')
+      .should('not.exist');
+  }
+
   findNameInput(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.find().findByTestId('run-name');
   }

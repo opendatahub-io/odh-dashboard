@@ -213,14 +213,20 @@ class InfrastructurePage {
     return cy.findByTestId('project-selector-toggle');
   }
 
-  findProjectSelectorSearch() {
-    return cy.findByTestId('project-selector-search').find('input');
-  }
-
   selectProjectByName(name: string) {
-    this.findProjectSelectorToggle().click();
-    this.findProjectSelectorSearch().fill(name);
-    cy.findByRole('menuitem', { name }).click();
+    appChrome.findWorkingProjectSelector().click();
+    appChrome.findProjectSelectorDialog().then(($dialog) => {
+      const projectHref = `/projects/${encodeURIComponent(name)}`;
+      if ($dialog.find(`a[href="${projectHref}"]`).length > 0) {
+        appChrome.findProjectSelectorDialog().findByTestId('modal-cancel-button').click();
+        return;
+      }
+
+      appChrome.findWorkingProjectOption(name).click();
+      appChrome.findWorkingProjectSubmitButton().click();
+    });
+    appChrome.findProjectSelectorDialog().should('not.exist');
+    cy.location('pathname').should('eq', '/observe-and-monitor/infrastructure');
   }
 
   switchToQuotaUsageTab() {

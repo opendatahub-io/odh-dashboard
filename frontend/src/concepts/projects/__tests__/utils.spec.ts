@@ -20,20 +20,9 @@ describe('handleCreatedProject', () => {
     jest.clearAllMocks();
   });
 
-  it('should navigate directly when UPS is disabled', () => {
-    handleCreatedProject({
-      projectName: 'new-project',
-      unifiedProjectSelectorEnabled: false,
-      navigate,
-    });
-
-    expect(navigate).toHaveBeenCalledWith('/projects/new-project');
-  });
-
   it('should navigate directly when created project is already active', () => {
     handleCreatedProject({
       projectName: 'new-project',
-      unifiedProjectSelectorEnabled: true,
       activeProjectName: 'new-project',
       navigate,
     });
@@ -44,7 +33,6 @@ describe('handleCreatedProject', () => {
   it('should navigate directly when no project is active', () => {
     handleCreatedProject({
       projectName: 'new-project',
-      unifiedProjectSelectorEnabled: true,
       navigate,
     });
 
@@ -56,7 +44,6 @@ describe('handleCreatedProject', () => {
 
     handleCreatedProject({
       projectName: 'new-project',
-      unifiedProjectSelectorEnabled: true,
       activeProjectName: 'existing-project',
       navigate,
     });

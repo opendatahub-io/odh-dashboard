@@ -43,9 +43,6 @@ const ProjectsSection: React.FC = () => {
   const navigate = useNavigate();
 
   const { status: projectsAvailable } = useIsAreaAvailable(SupportedArea.DS_PROJECTS_VIEW);
-  const { status: unifiedProjectSelectorEnabled } = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  );
   const { activeProject } = useWorkingProject();
   const { projects: allProjects, loaded, loadError } = React.useContext(ProjectsContext);
   const [allowCreate, rbacLoaded] = useAccessReview(accessReviewResource);
@@ -76,12 +73,7 @@ const ProjectsSection: React.FC = () => {
   const onCreateProject = () => setCreateProjectOpen(true);
   const onProjectClick = (project: ProjectKind) => {
     const projectName = project.metadata.name;
-    if (
-      !projectName ||
-      !unifiedProjectSelectorEnabled ||
-      !activeProject ||
-      projectName === activeProject.name
-    ) {
+    if (!projectName || !activeProject || projectName === activeProject.name) {
       if (projectName) {
         navigate(`/projects/${projectName}`);
       }
@@ -186,7 +178,6 @@ const ProjectsSection: React.FC = () => {
               if (newProjectName) {
                 handleCreatedProject({
                   projectName: newProjectName,
-                  unifiedProjectSelectorEnabled,
                   activeProjectName: activeProject?.name,
                   navigate,
                 });

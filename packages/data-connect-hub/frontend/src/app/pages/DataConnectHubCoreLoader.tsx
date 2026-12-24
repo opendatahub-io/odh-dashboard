@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ProjectObjectType, TitleWithIcon } from '@odh-dashboard/ui-core';
 import {
   updateProjectQueryParam,
@@ -18,29 +17,24 @@ import InvalidDataConnectHubProject from './InvalidDataConnectHubProject';
 const DataConnectHubCoreLoader: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const { activeProject, projects, selectProject, registerProjectRouteSync, status } =
     useWorkingProject();
   const { requestedProject, routeProjectName, getProjectLocation } = useDataConnectHubProjectRoute(
     activeProject?.name,
   );
-  const effectiveRouteProjectName = isUnifiedProjectSelectorEnabled ? routeProjectName : undefined;
 
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
-    routeProjectName: effectiveRouteProjectName,
+    routeProjectName,
     projects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: true,
     getProjectLocation,
     registerProjectRouteSync,
   });
 
   React.useEffect(() => {
     if (
-      !isUnifiedProjectSelectorEnabled ||
       !activeProject ||
       requestedProject ||
       status === WorkingProjectStatusValue.RouteInvalid ||
@@ -59,7 +53,6 @@ const DataConnectHubCoreLoader: React.FC = () => {
     );
   }, [
     activeProject,
-    isUnifiedProjectSelectorEnabled,
     location.hash,
     location.pathname,
     location.search,
@@ -69,7 +62,6 @@ const DataConnectHubCoreLoader: React.FC = () => {
   ]);
 
   if (
-    isUnifiedProjectSelectorEnabled &&
     requestedProject &&
     !requiresWorkingProjectSelection(status) &&
     !projects.some(({ name }) => name === requestedProject)
@@ -89,7 +81,7 @@ const DataConnectHubCoreLoader: React.FC = () => {
     );
   }
 
-  if (isUnifiedProjectSelectorEnabled && requiresWorkingProjectSelection(status)) {
+  if (requiresWorkingProjectSelection(status)) {
     const isLoading = status === WorkingProjectStatusValue.Loading;
     const hasError = status === WorkingProjectStatusValue.ProjectSourceError;
     const statusPageProps = {
@@ -114,7 +106,7 @@ const DataConnectHubCoreLoader: React.FC = () => {
   }
 
   // Remount project-scoped pages after a project switch so connection/detail state cannot leak.
-  return <Outlet key={effectiveRouteProjectName} />;
+  return <Outlet key={routeProjectName} />;
 };
 
 export default DataConnectHubCoreLoader;

@@ -1,4 +1,5 @@
-import { StructuredAssetResponse } from '~/app/types';
+// eslint-disable-next-line no-relative-import-paths/no-relative-import-paths
+import type { StructuredAssetResponse } from '../app/types';
 
 /* eslint-disable camelcase */
 export const mockAssetResponse = (

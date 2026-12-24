@@ -15,6 +15,7 @@ import {
   getClusterArchitecture,
   type ClusterArchitecture,
 } from '../../../../utils/oc_commands/baseCommands';
+import { appChrome } from '../../../../pages/appChrome';
 import { modelTrainingGlobal, trainingJobTable } from '../../../../pages/modelTraining';
 import { retryableBefore, wasSetupPerformed } from '../../../../utils/retryableHooks';
 import { generateTestUUID } from '../../../../utils/uuidGenerator';
@@ -162,9 +163,9 @@ describe('Verify project access for user types in Ray Jobs', () => {
       modelTrainingGlobal.navigate();
 
       cy.step('Verify regular user cannot access the project in the project selector');
-      modelTrainingGlobal.findProjectSelectorToggle().click();
-      modelTrainingGlobal.findProjectMenuItem(projectName).should('not.exist');
-      modelTrainingGlobal.findProjectSelectorToggle().click();
+      modelTrainingGlobal.findWorkingProjectSelector().click();
+      appChrome.findProjectSelectorDialog().should('be.visible');
+      modelTrainingGlobal.findWorkingProjectOption(projectName).should('not.exist');
 
       cy.step('Restore admin oc session before granting role');
       ensureAdminOcSession();

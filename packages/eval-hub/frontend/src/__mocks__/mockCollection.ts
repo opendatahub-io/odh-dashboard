@@ -1,10 +1,11 @@
 /* eslint-disable camelcase */
-import { Collection, CollectionsListResponse } from '~/app/types';
+// eslint-disable-next-line no-relative-import-paths/no-relative-import-paths -- Exported mocks cannot rely on Eval Hub's ~ alias.
+import { Collection, CollectionsListResponse } from '../app/types';
 
 export {
   mockBenchmarkSuiteCollections,
   mockCuratedBenchmarkSuiteCollections,
-} from '~/app/mockBenchmarkSuiteCollections';
+} from '../app/mockBenchmarkSuiteCollections';
 
 type MockCollectionOptions = Partial<{
   id: string;

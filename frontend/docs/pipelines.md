@@ -24,7 +24,7 @@
 | Project detail — Pipelines tab | `/projects/:namespace` (Pipelines tab) | same as above |
 
 - Global routes live under `develop-train`; each embeds `/:namespace`, resolved by `GlobalPipelineCoreLoader`.
-- If the URL has no namespace, `GlobalPipelineCoreLoader` resolves it to the shared active project, the one selected in the masthead. While the `unifiedProjectSelector` dev flag is off, the fallback is the stored project, then the preferred project, then the first project.
+- If the URL has no namespace, `GlobalPipelineCoreLoader` resolves it to the shared active project, the one selected in the masthead.
 - Gating uses `SupportedArea.DS_PIPELINES` (dashboard config + DSC).
 - From a project, the Pipelines section is rendered under `frontend/src/pages/projects/screens/detail/pipelines/PipelinesSection.tsx`.
 
@@ -76,5 +76,5 @@
 - **Import file size:** Client-side limit before upload (see `not-a-pipeline-2-megabytes.yaml` fixture).
 - **MLMD in dev:** With `DEV_MODE`, [grpc-web-devtools](https://github.com/SafetyCulture/grpc-web-devtools) helps inspect gRPC-web; otherwise network tab is opaque.
 - **DSPipeline spec:** Context checks `spec.dspVersion === 'v2'` for `hasCompatibleVersion`; older spec can warn even if reachable.
-- **Bookmarking:** With the `unifiedProjectSelector` dev flag on, a namespace-less `/develop-train/pipelines/...` resolves to the active project, the one selected in the masthead, so a bookmark without `/:namespace` can open a different project than the one selected when it was saved; a masthead project switch lands on the section base route.
-- **Model Customization (strict loader):** with the `unifiedProjectSelector` flag on, `/ai-hub/model-customization/fine-tune/:namespace` mounts the same loader with `strict`. A masthead project switch there asks for confirmation first: confirming navigates to the fine-tune route of the selected project and the form remounts with a fresh state for that project, while cancelling leaves the page untouched.
+- **Bookmarking:** A namespace-less `/develop-train/pipelines/...` resolves to the active project, the one selected in the masthead, so a bookmark without `/:namespace` can open a different project than the one selected when it was saved; a masthead project switch lands on the section base route.
+- **Model Customization (strict loader):** `/ai-hub/model-customization/fine-tune/:namespace` mounts the same loader with `strict`. A masthead project switch there asks for confirmation first: confirming navigates to the fine-tune route of the selected project and the form remounts with a fresh state for that project, while cancelling leaves the page untouched.

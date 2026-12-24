@@ -28,6 +28,10 @@ class PipelineRunsGlobal {
     cy.testA11y();
   }
 
+  findContent() {
+    return cy.findByRole('main');
+  }
+
   findProjectNavigatorLink() {
     return cy.findByTestId('project-navigator-link');
   }
@@ -112,13 +116,6 @@ class PipelineRunsGlobal {
 
   selectFilterByName(name: string) {
     cy.findByTestId('pipeline-filter-dropdown').findDropdownItem(name).click();
-  }
-
-  selectProjectByName(name: string) {
-    this.findProjectSelect().click();
-    cy.findByTestId('project-selector-search').find('input').fill(name);
-    cy.findByTestId('project-selector-menuList').contains('a', name).should('be.visible');
-    cy.findByTestId('project-selector-menuList').contains('a', name).click();
   }
 }
 

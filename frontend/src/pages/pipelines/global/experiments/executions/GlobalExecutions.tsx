@@ -6,7 +6,6 @@ import PipelineServerActions from '#~/concepts/pipelines/content/PipelineServerA
 import PipelineCoreApplicationPage from '#~/pages/pipelines/global/PipelineCoreApplicationPage';
 import EnsureAPIAvailability from '#~/concepts/pipelines/EnsureAPIAvailability';
 import EnsureCompatiblePipelineServer from '#~/concepts/pipelines/EnsureCompatiblePipelineServer';
-import { executionsBaseRoute } from '#~/routes/pipelines/executions';
 import {
   executionsPageDescription,
   executionsPageTitle,
@@ -27,7 +26,6 @@ const GlobalExecutions: React.FC = () => {
       }
       description={executionsPageDescription}
       headerAction={<PipelineServerActions isDisabled={!pipelinesAPI.pipelinesServer.installed} />}
-      getRedirectPath={executionsBaseRoute}
       overrideChildPadding
       overrideTimeout
       accessDomain="executions"

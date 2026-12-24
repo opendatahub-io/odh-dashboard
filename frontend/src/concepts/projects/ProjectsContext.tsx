@@ -1,15 +1,10 @@
 import * as React from 'react';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import { getDisplayNameFromK8sResource, byName } from '@odh-dashboard/k8s-core';
 import {
   ProjectsContext,
   type ProjectsContextType,
 } from '@odh-dashboard/ui-core/context/ProjectsContext';
-import {
-  getStoredPreferredProject,
-  PREFERRED_NAMESPACE_STORAGE_KEY,
-} from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import { persistWorkingProject } from '@odh-dashboard/ui-core/context/workingProjectStorage';
 import { getProjects, useProjects } from '#~/api';
 import { useDashboardNamespace } from '#~/redux/selectors';
@@ -35,12 +30,8 @@ type ProjectsProviderProps = {
 };
 
 const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) => {
-  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const [preferredProject, setPreferredProject] =
     React.useState<ProjectsContextType['preferredProject']>(null);
-  const initializedFromStorage = React.useRef(false);
   const [projectData, loaded, loadError] = useProjects();
   const { dashboardNamespace } = useDashboardNamespace();
 
@@ -177,41 +168,6 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
     [loaded, loadError, projects],
   );
 
-  const updateLegacyPreferredProject = React.useCallback((project: ProjectKind | null) => {
-    setPreferredProject(project);
-    try {
-      if (project?.metadata.name) {
-        localStorage.setItem(
-          PREFERRED_NAMESPACE_STORAGE_KEY,
-          JSON.stringify(project.metadata.name),
-        );
-      } else {
-        localStorage.removeItem(PREFERRED_NAMESPACE_STORAGE_KEY);
-      }
-    } catch {
-      // Persistence must not block in-memory selection or navigation.
-    }
-  }, []);
-  const updatePreferredProject = unifiedProjectSelectorEnabled
-    ? updateUnifiedPreferredProject
-    : updateLegacyPreferredProject;
-
-  React.useEffect(() => {
-    if (
-      unifiedProjectSelectorEnabled ||
-      !loaded ||
-      projects.length === 0 ||
-      initializedFromStorage.current
-    ) {
-      return;
-    }
-    initializedFromStorage.current = true;
-    const match = getStoredPreferredProject(projects);
-    if (match) {
-      setPreferredProject(match);
-    }
-  }, [loaded, projects, unifiedProjectSelectorEnabled]);
-
   const isMounted = React.useRef(true);
   React.useEffect(() => {
     isMounted.current = true;
@@ -309,12 +265,11 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
       projects: projects.toSorted(projectSorter),
       modelServingProjects: modelServingProjects.toSorted(projectSorter),
       nonActiveProjects: nonActiveProjects.toSorted(projectSorter),
-      preferredProject: unifiedProjectSelectorEnabled
-        ? loaded && !loadError
+      preferredProject:
+        loaded && !loadError
           ? projects.find(byName(preferredProject?.metadata.name)) ?? null
-          : null
-        : preferredProject,
-      updatePreferredProject,
+          : null,
+      updatePreferredProject: updateUnifiedPreferredProject,
       loaded,
       loadError,
       waitForProject,
@@ -324,8 +279,7 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
       modelServingProjects,
       nonActiveProjects,
       preferredProject,
-      unifiedProjectSelectorEnabled,
-      updatePreferredProject,
+      updateUnifiedPreferredProject,
       loaded,
       loadError,
       waitForProject,
@@ -334,11 +288,7 @@ const ProjectsContextProvider: React.FC<ProjectsProviderProps> = ({ children }) 
 
   return (
     <ProjectsContext.Provider value={contextValue}>
-      {unifiedProjectSelectorEnabled ? (
-        <RhoaiWorkingProjectAdapter>{children}</RhoaiWorkingProjectAdapter>
-      ) : (
-        children
-      )}
+      <RhoaiWorkingProjectAdapter>{children}</RhoaiWorkingProjectAdapter>
     </ProjectsContext.Provider>
   );
 };

@@ -4,7 +4,10 @@ import { ApplicationsPage, InvalidProject } from '@odh-dashboard/ui-core';
 import { EmptyState, EmptyStateBody } from '@patternfly/react-core';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { ExternalModel } from '~/app/types/external-models';
 import { useExternalModelsContext } from '~/app/context/ExternalModelsContext';
 import { useExternalModelsNamespace } from '~/app/hooks/useExternalModelsNamespace';
@@ -68,9 +71,8 @@ const AllExternalModelsPage: React.FC = () => {
     shouldRedirect,
     isRouteInvalid,
   } = useExternalModelsNamespace();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
+  const { status: workingProjectStatus } = useWorkingProject();
+  const isStandaloneMode = workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent;
   if (shouldRedirect && resolvedNamespace) {
     return <Navigate to={deploymentsExternalPath(resolvedNamespace)} replace />;
   }
@@ -99,7 +101,7 @@ const AllExternalModelsPage: React.FC = () => {
 
   return (
     <>
-      {resolvedNamespace && !isUnifiedProjectSelectorEnabled && (
+      {resolvedNamespace && isStandaloneMode && (
         <MaaSExternalResourcesProjectSelector
           namespace={resolvedNamespace}
           pathFunction={deploymentsExternalPath}

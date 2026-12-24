@@ -3,6 +3,40 @@ import { appChrome } from '../appChrome';
 const AUTORAG_DEV_FEATURE_FLAGS = 'devFeatureFlags=genAiStudio=true';
 
 class AutoragExperimentsPage {
+  visitHosted(path: string) {
+    cy.visitWithLogin(`/gen-ai-studio/autorag/${path}`);
+  }
+
+  findPageProjectSelector() {
+    return appChrome.findMainContent().findByTestId('project-selector-toggle');
+  }
+
+  findProjectError() {
+    return appChrome.findMainContent().findByText('Project not found');
+  }
+
+  selectWorkingProject(name: string) {
+    appChrome.findWorkingProjectSelector().click();
+    appChrome.findProjectSelectorDialog().findByTestId(`working-project-option-${name}`).click();
+    appChrome.findProjectSelectorDialog().findByTestId('modal-submit-button').click();
+    appChrome.findProjectSelectorDialog().should('not.exist');
+  }
+
+  findSwitchProjectModal() {
+    return cy.findByTestId('switch-project-modal');
+  }
+
+  confirmProjectSwitch() {
+    this.findSwitchProjectModal().findByTestId('confirm-project-switch').click();
+  }
+
+  cancelProjectSwitch() {
+    this.findSwitchProjectModal().findByTestId('cancel-project-switch').click();
+    this.findSwitchProjectModal().should('not.exist');
+    appChrome.findProjectSelectorDialog().findByTestId('modal-cancel-button').click();
+    appChrome.findProjectSelectorDialog().should('not.exist');
+  }
+
   pathWithDevFlags(): string {
     return `/?${AUTORAG_DEV_FEATURE_FLAGS}`;
   }

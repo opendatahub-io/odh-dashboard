@@ -1,6 +1,5 @@
 import { useNamespaceSelector } from 'mod-arch-core';
 import { useMemo } from 'react';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   useWorkingProject,
   WorkingProjectStatusValue,
@@ -11,25 +10,26 @@ import {
  * namespace-selection updates stay aligned.
  */
 export function useNamespaceSelectorWithPersistence(): ReturnType<typeof useNamespaceSelector> {
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
-  const legacy = useNamespaceSelector({ storeLastNamespace: !enabled });
   const { projects, activeProject, status } = useWorkingProject();
+  // Without a working-project provider the module is standalone and mod-arch-core owns both the
+  // namespace list and the stored preference.
+  const isStandaloneMode = status === WorkingProjectStatusValue.ProviderAbsent;
+  const selector = useNamespaceSelector({ storeLastNamespace: isStandaloneMode });
   const namespaces = useMemo(
-    () =>
-      enabled
-        ? projects.map(({ name, displayName }) => ({ name, displayName: displayName ?? name }))
-        : legacy.namespaces,
-    [enabled, legacy.namespaces, projects],
+    () => projects.map(({ name, displayName }) => ({ name, displayName: displayName ?? name })),
+    [projects],
   );
 
-  return enabled
-    ? {
-        ...legacy,
-        namespaces,
-        namespacesLoaded: status !== WorkingProjectStatusValue.Loading,
-        namespacesLoadError: undefined,
-        initializationError: undefined,
-        preferredNamespace: namespaces.find(({ name }) => name === activeProject?.name),
-      }
-    : legacy;
+  if (isStandaloneMode) {
+    return selector;
+  }
+
+  return {
+    ...selector,
+    namespaces,
+    namespacesLoaded: status !== WorkingProjectStatusValue.Loading,
+    namespacesLoadError: undefined,
+    initializationError: undefined,
+    preferredNamespace: namespaces.find(({ name }) => name === activeProject?.name),
+  };
 }

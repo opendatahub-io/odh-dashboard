@@ -96,6 +96,26 @@ class GenAiPlayground {
     return cy.findByTestId('empty-state');
   }
 
+  findPageLevelProjectSelector() {
+    return cy.findByTestId('project-selector-toggle');
+  }
+
+  findPageTitle() {
+    return cy.findByTestId('page-title');
+  }
+
+  findAssetsContent() {
+    return cy.get('[data-testid="empty-state"], [data-testid="ai-models-table"]');
+  }
+
+  findPlaygroundContent() {
+    return cy.get('[data-testid="empty-state"], [data-testid="create-playground-empty-state"]');
+  }
+
+  findProjectNotFoundTitle() {
+    return cy.findByText('Project not found');
+  }
+
   findAiModelsNameFilter() {
     return cy.findByTestId('models-table-toolbar').find('input');
   }

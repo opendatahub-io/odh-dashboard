@@ -1,7 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { useExternalModelsNamespace } from '~/app/hooks/useExternalModelsNamespace';
 import { useExternalModelsContext } from '~/app/context/ExternalModelsContext';
@@ -22,15 +21,12 @@ let projectChangeConfirmationProps: {
 
 jest.mock('~/app/hooks/useExternalModelsNamespace');
 jest.mock('~/app/context/ExternalModelsContext');
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/plugin-core/routing', () => ({
   useWorkingProjectRouteSync: jest.fn(),
 }));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
+  WorkingProjectStatusValue: { ProviderAbsent: 'provider-absent' },
 }));
 jest.mock('~/app/components/ProjectChangeConfirmation', () => ({
   __esModule: true,
@@ -79,16 +75,12 @@ jest.mock('../NoProjectsPage', () => ({
 
 const mockUseExternalModelsNamespace = jest.mocked(useExternalModelsNamespace);
 const mockUseExternalModelsContext = jest.mocked(useExternalModelsContext);
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 describe('EditExternalModelPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     projectChangeConfirmationProps = null;
-    mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
     mockUseWorkingProject.mockReturnValue({
       activeProject: { name: 'active-project' },
       projects: [{ name: 'claudia-kueue-test' }],
@@ -145,7 +137,7 @@ describe('EditExternalModelPage', () => {
     expect(screen.getByTestId('edit-external-model-form')).toBeTruthy();
   });
 
-  it('should synchronize the valid URL project when UPS is enabled', () => {
+  it('should synchronize the valid URL project without a feature flag', () => {
     render(
       <MemoryRouter
         initialEntries={['/ai-hub/models/deployments/external/claudia-kueue-test/test-model/edit']}
@@ -288,10 +280,13 @@ describe('EditExternalModelPage', () => {
     });
   });
 
-  it('should disable route synchronization when UPS is disabled', () => {
-    mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
-      typeof useIsAreaAvailable
-    >);
+  it('should disable route synchronization without a working-project provider', () => {
+    mockUseWorkingProject.mockReturnValue({
+      activeProject: null,
+      projects: [],
+      selectProject: jest.fn(),
+      status: 'provider-absent',
+    } as ReturnType<typeof useWorkingProject>);
 
     render(
       <MemoryRouter
