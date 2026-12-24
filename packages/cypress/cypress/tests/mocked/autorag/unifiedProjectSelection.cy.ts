@@ -93,6 +93,7 @@ describe('AutoRAG unified project selection', () => {
     cy.location('pathname').should('eq', `${autoragPath}/configure/${projectName}`);
     autoragConfigurePage.findConfigureStepSubtitle().should('contain.text', 'Project A draft');
     appChrome.findWorkingProjectSelector().should('contain.text', projectDisplayName);
+    autoragConfigurePage.findSecretSelectorInput().should('have.value', `${projectName}-storage`);
 
     autoragExperimentsPage.selectWorkingProject(otherProjectName);
     autoragExperimentsPage.confirmProjectSwitch();
