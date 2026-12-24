@@ -17,7 +17,7 @@ const eventMessage = 'e2e-epp-scheduler-event';
 const project = `cy-serving-epp-${globalThis.crypto.randomUUID().slice(0, 12)}`;
 const selector = `app.kubernetes.io/name=${model},app.kubernetes.io/component=llminferenceservice`;
 
-// Take a message near the end of the snapshot, where the virtualized viewer opens.
+// Prefer recent output in case older lines fall out of the downloaded snapshot.
 // The simulator uses quoted klog messages and EPP emits JSON with a body field.
 const distinguishingMessage = (text: string, otherText: string): string => {
   const message = text
@@ -110,18 +110,59 @@ describe('llm-d deployment status modal', () => {
           );
         })
         .then(({ workload, scheduler, workloadLine, schedulerLine }) => {
-          cy.step('Switch between workload and EPP and check which Pod supplies the logs');
+          // Capture the filename once per click without preventing the browser download.
+          let filename: string | undefined;
+          cy.window().then((win) => {
+            const { click } = win.HTMLAnchorElement.prototype;
+            cy.stub(win.HTMLAnchorElement.prototype, 'click').callsFake(function captureName(
+              this: HTMLAnchorElement,
+            ) {
+              if (this.download) {
+                filename = this.download;
+              }
+              click.call(this);
+            });
+          });
+          const expectSnapshot = (
+            pod: typeof workload,
+            expectedLine: string,
+            unexpectedLine: string,
+          ) => {
+            cy.then(() => {
+              filename = undefined;
+            });
+            serving.findDeploymentLogDownload().should('not.have.attr', 'aria-disabled', 'true');
+            serving.findDeploymentLogDownload().click();
+            return cy.then(() => {
+              if (
+                !filename ||
+                !filename.startsWith(`${pod.name}-${pod.container}-current-`) ||
+                !filename.endsWith('.log')
+              ) {
+                throw new Error(
+                  `Expected a Current snapshot download for ${pod.name}/${pod.container}`,
+                );
+              }
+              return cy
+                .readFile(`${Cypress.config('downloadsFolder')}/${filename}`)
+                .should('contain', expectedLine)
+                .and('not.contain', unexpectedLine);
+            });
+          };
+
+          cy.step('Verify the workload pod snapshot');
           serving.findDeploymentLogsTab().click();
           serving.findDeploymentLogPod().click();
           serving.findDeploymentLogOption(workload.uid).click();
-          serving.findDeploymentLogLine(workloadLine).should('exist');
+          expectSnapshot(workload, workloadLine, schedulerLine);
+
+          cy.step('Switch to EPP and verify its snapshot');
           serving.findDeploymentLogPod().click();
           serving
             .findDeploymentLogOption(scheduler.uid)
             .should('contain.text', expectedSchedulerLabel)
             .click();
-          serving.findDeploymentLogLine(schedulerLine).should('exist');
-          serving.findDeploymentLogLine(workloadLine).should('not.exist');
+          return expectSnapshot(scheduler, schedulerLine, workloadLine);
         });
     },
   );
