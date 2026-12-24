@@ -2,7 +2,6 @@ import * as React from 'react';
 import { useParams } from 'react-router-dom';
 import { useNamespaceSelector } from 'mod-arch-core';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   requiresWorkingProjectSelection,
   useWorkingProject,
@@ -164,16 +163,12 @@ function resolveNamespace(
 /**
  * Resolves the active external-models namespace.
  *
- * Prefers host {@link ProjectsContext} when provided (federated / ODH dashboard): that list is
- * K8s-watched, so creating a project updates `noProjects` without a full page reload.
- * Falls back to ModularArch `useNamespaceSelector` for standalone / when the host provider is absent.
+ * Uses the shared working project when its provider is mounted, including loading and error states.
+ * Without that provider, falls back to host ProjectsContext or ModularArch namespaces for standalone.
  */
 export function useExternalModelsNamespace(): UseExternalModelsNamespaceResult {
   const params = useParams<{ namespace?: string }>();
   const urlNamespace = params.namespace;
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
 
   const {
     projects,
@@ -194,23 +189,28 @@ export function useExternalModelsNamespace(): UseExternalModelsNamespaceResult {
     status: workingProjectStatus,
   } = useWorkingProject();
 
-  const state = isUnifiedProjectSelectorEnabled
-    ? getUnifiedNamespaceState({
-        urlNamespace,
-        activeProject,
-        workingProjects,
-        workingProjectStatus,
-      })
-    : getLegacyNamespaceState({
-        projects,
-        preferredProject,
-        projectsLoaded,
-        projectsLoadError,
-        namespaces,
-        modArchLoaded,
-        preferredNamespace,
-        modArchError,
-      });
+  const isStandaloneMode = workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent;
+
+  if (isStandaloneMode) {
+    const state = getLegacyNamespaceState({
+      projects,
+      preferredProject,
+      projectsLoaded,
+      projectsLoadError,
+      namespaces,
+      modArchLoaded,
+      preferredNamespace,
+      modArchError,
+    });
+    return { urlNamespace, ...resolveNamespace(urlNamespace, state) };
+  }
+
+  const state = getUnifiedNamespaceState({
+    urlNamespace,
+    activeProject,
+    workingProjects,
+    workingProjectStatus,
+  });
 
   return { urlNamespace, ...resolveNamespace(urlNamespace, state) };
 }

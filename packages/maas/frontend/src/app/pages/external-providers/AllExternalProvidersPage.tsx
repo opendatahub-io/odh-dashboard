@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { ApplicationsPage, EmptyStateErrorMessage, InvalidProject } from '@odh-dashboard/ui-core';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   requiresWorkingProjectSelection,
   useWorkingProject,
@@ -40,9 +39,6 @@ import ExternalProvidersToolBar from './ExternalProvidersToolbar';
 import { filterExternalProviders, hasActiveExternalProvidersFilters } from './utils';
 
 const AllExternalProvidersPage: React.FC = () => {
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const trackEvent = useTrackEvent();
   const {
     externalProviders,
@@ -115,9 +111,9 @@ const AllExternalProvidersPage: React.FC = () => {
     isRouteInvalid,
   } = useExternalModelsNamespace();
   const { status: workingProjectStatus } = useWorkingProject();
+  const isStandaloneMode = workingProjectStatus === WorkingProjectStatusValue.ProviderAbsent;
   const hasTerminalProjectState = isRouteInvalid || noProjects || noProjectSelected;
   const hasProjectSelectionState =
-    isUnifiedProjectSelectorEnabled &&
     requiresWorkingProjectSelection(workingProjectStatus) &&
     workingProjectStatus !== WorkingProjectStatusValue.Loading;
   if (shouldRedirect && resolvedNamespace) {
@@ -183,7 +179,7 @@ const AllExternalProvidersPage: React.FC = () => {
       >
         <Stack hasGutter data-testid="all-external-providers-page">
           <StackItem>
-            {!isUnifiedProjectSelectorEnabled && (
+            {isStandaloneMode && (
               <MaaSExternalResourcesProjectSelector
                 namespace={resolvedNamespace || ''}
                 pathFunction={externalProvidersManagementPath}

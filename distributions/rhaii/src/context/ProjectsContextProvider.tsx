@@ -113,7 +113,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       clearTimeout(timer);
       controller.abort();
     };
-  }, [unifiedProjectSelectorEnabled]);
+  }, []);
 
   const updatePreferredProject = React.useCallback(
     (project: ProjectKind | null) => {
