@@ -7,6 +7,10 @@ class EvaluationResultsPage {
     return cy.findByTestId('evaluation-results-content');
   }
 
+  findRunsBreadcrumb() {
+    return cy.findByTestId('runs-breadcrumb-link');
+  }
+
   findMetadata() {
     return cy.findByTestId('evaluation-metadata');
   }

@@ -1,3 +1,5 @@
+import { appChrome } from '../appChrome';
+
 class EvaluationsPage {
   pathWithLmEvalDevFlags(namespace: string): string {
     return `/evaluation/${namespace}?devFeatureFlags=disableLMEval=false`;
@@ -158,6 +160,47 @@ class EvaluationsPage {
 
   findStatusModalCloseButton(options?: Partial<Cypress.Timeoutable>) {
     return cy.findByTestId('status-modal-close-button', options);
+  }
+
+  selectWorkingProject(projectName: string) {
+    appChrome.findWorkingProjectSelector().click();
+    appChrome
+      .findProjectSelectorDialog()
+      .findByTestId(`working-project-option-${projectName}`)
+      .click();
+    appChrome.findProjectSelectorDialog().findByTestId('modal-submit-button').click();
+  }
+
+  cancelWorkingProjectSelection() {
+    appChrome.findProjectSelectorDialog().findByTestId('modal-cancel-button').click();
+  }
+
+  findSwitchProjectModal() {
+    return cy.findByTestId('switch-project-modal');
+  }
+
+  confirmProjectSwitch() {
+    cy.findByTestId('confirm-project-switch').click();
+  }
+
+  cancelProjectSwitch() {
+    cy.findByTestId('cancel-project-switch').click();
+  }
+
+  findProjectSelector() {
+    return cy.findByTestId('eval-hub-project-selector');
+  }
+
+  findInvalidProjectState() {
+    return cy.findByTestId('eval-hub-invalid-project');
+  }
+
+  findSelectAllRuns() {
+    return cy.findByTestId('select-all-evaluations-checkbox');
+  }
+
+  findCompareButton() {
+    return cy.findByTestId('compare-evaluations-button');
   }
 
   findRunsTabContent(options?: Partial<Cypress.Timeoutable>) {

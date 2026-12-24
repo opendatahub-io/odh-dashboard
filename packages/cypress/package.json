@@ -33,6 +33,7 @@
     "@odh-dashboard/app-config": "workspace:*",
     "@odh-dashboard/data-registry": "workspace:*",
     "@odh-dashboard/eslint-config": "workspace:*",
+    "@odh-dashboard/eval-hub": "workspace:*",
     "@odh-dashboard/feature-store": "workspace:*",
     "@odh-dashboard/hardware-profiles": "workspace:*",
     "@odh-dashboard/internal": "workspace:*",
