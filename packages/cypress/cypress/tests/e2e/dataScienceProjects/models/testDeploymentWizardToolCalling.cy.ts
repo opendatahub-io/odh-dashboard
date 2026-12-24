@@ -83,7 +83,7 @@ describe('Verify tool calling configuration in the deployment wizard', () => {
         .findCatalogDeployButton()
         .should('be.visible', { timeout: MODEL_CATALOG_UI_TIMEOUT })
         .and('not.have.attr', 'aria-disabled', 'true');
-      modelCatalog.clickDeployModelButtonWithRetry();
+      modelCatalog.clickDeployModelButton();
       modelServingWizard.findPreconfigureStep().should('be.enabled');
 
       cy.step('Verify the Tool calling card is selected on the wizard');

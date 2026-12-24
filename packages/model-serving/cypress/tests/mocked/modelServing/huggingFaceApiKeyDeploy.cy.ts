@@ -435,7 +435,7 @@ const initDeployIntercepts = () => {
 const openWizardFromCatalog = (hfAccessType?: HfAccessType) => {
   initBaseIntercepts(hfAccessType);
   modelDetailsPage.visit(SOURCE_ID, MODEL_NAME);
-  modelCatalog.clickDeployModelButtonWithRetry();
+  modelCatalog.clickDeployModelButton();
   modelServingWizard.findPreconfigureStep().should('be.enabled');
 };
 
