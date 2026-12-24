@@ -52,6 +52,8 @@ type PipelineRunTableRowProps = {
   hasRowActions?: boolean;
   runType?: PipelineRunType;
   onRunGroupClick?: (experiment: ExperimentKF) => void;
+  /** Model-registered status still comes from MLMD. Compare runs leaves it off until that lookup moves to REST. */
+  loadModelRegistration?: boolean;
 };
 
 const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
@@ -61,6 +63,7 @@ const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
   mlflow,
   nestedMlflowRuns,
   onDelete,
+  loadModelRegistration = true,
   onRunGroupClick,
   run,
   runType,
@@ -81,8 +84,10 @@ const PipelineRunTableRow: React.FC<PipelineRunTableRowProps> = ({
     useContextExperimentArchivedOrDeleted(experiment);
 
   const { status: modelRegistryAvailable } = useIsAreaAvailable(SupportedArea.MODEL_REGISTRY);
-  const [mlmdData] = useFetchRunArtifact(modelRegistryAvailable ? run.run_id : undefined); // Prevent API call when model registry is not available
-  const isRegistered = isPipelineRunRegistered(mlmdData);
+  const { data: runArtifacts } = useFetchRunArtifact(
+    loadModelRegistration && modelRegistryAvailable ? run.run_id : undefined,
+  );
+  const isRegistered = isPipelineRunRegistered(runArtifacts);
   const [searchParams] = useSearchParams();
   const handleRunGroupClick = React.useCallback(() => {
     if (!experiment) {

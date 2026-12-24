@@ -7,6 +7,7 @@ import { userEvent } from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { act } from 'react';
 import { PipelineTask } from '#~/concepts/pipelines/topology';
+import { PipelineArtifactTypeKF } from '#~/concepts/pipelines/kfTypes';
 import { Artifact, Value } from '#~/third_party/mlmd';
 import { ArtifactNodeDrawerContent } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/artifacts/ArtifactNodeDrawerContent';
 
@@ -261,6 +262,266 @@ describe('ArtifactNodeDrawerContent', () => {
     );
 
     expect(screen.queryByRole('tab', { name: 'Visualization' })).toBeNull();
+  });
+
+  it('renders artifact details and visualization tabs for a REST classification metric', async () => {
+    const user = userEvent.setup();
+    render(
+      <BrowserRouter>
+        <Drawer isExpanded>
+          <ArtifactNodeDrawerContent
+            task={{
+              type: 'artifact',
+              name: 'classification_metrics',
+              inputs: {
+                artifacts: [
+                  {
+                    label: 'classification_metrics',
+                    type: 'system.ClassificationMetrics (0.0.1)',
+                  },
+                ],
+              },
+              resource: {
+                // eslint-disable-next-line camelcase -- ArtifactKF field
+                artifact_id: 'artifact-uuid',
+                name: 'classification_metrics',
+                type: PipelineArtifactTypeKF.CLASSIFICATION_METRIC,
+                // eslint-disable-next-line camelcase -- ArtifactKF field
+                created_at: '2023-01-01T17:40:00.000Z',
+                metadata: {
+                  confusionMatrix: {
+                    annotationSpecs: [{ displayName: '0' }],
+                    rows: [{ row: [1] }],
+                  },
+                  evaluationDataset: 'validation',
+                },
+              },
+            }}
+            upstreamTaskName="record-confusion-matrix"
+            onClose={jest.fn()}
+          />
+        </Drawer>
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByRole('tab', { name: 'Artifact details' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    const artifactDetailsList = screen.getByTestId('artifact-details-description-list');
+    expect(within(artifactDetailsList).getByText('record-confusion-matrix')).toBeVisible();
+    expect(within(artifactDetailsList).getByText('classification_metrics')).toBeVisible();
+    expect(within(artifactDetailsList).getByText('system.ClassificationMetrics')).toBeVisible();
+    expect(within(artifactDetailsList).queryByText('confusionMatrix')).toBeNull();
+    expect(screen.getByText('evaluationDataset')).toBeVisible();
+    expect(screen.getByText('validation')).toBeVisible();
+    expect(
+      within(screen.getByTestId('artifact-uri-description-list')).getByText('-'),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole('tab', { name: 'Visualization' }));
+    expect(screen.getByRole('heading', { name: 'Confusion matrix metrics' })).toBeVisible();
+  });
+
+  it('renders accuracy and loss once in the REST scalar metrics tab', async () => {
+    const user = userEvent.setup();
+    render(
+      <BrowserRouter>
+        <Drawer isExpanded>
+          <ArtifactNodeDrawerContent
+            task={{
+              type: 'artifact',
+              name: 'metrics',
+              inputs: {
+                artifacts: [{ label: 'metrics', type: 'system.Metrics (0.0.1)' }],
+              },
+              resource: {
+                // eslint-disable-next-line camelcase -- ArtifactKF field
+                artifact_id: 'accuracy-id',
+                name: 'accuracy',
+                type: PipelineArtifactTypeKF.METRIC,
+                metadata: {
+                  accuracy: 0.91,
+                  loss: 0.09,
+                },
+              },
+            }}
+            upstreamTaskName="record-metrics"
+            onClose={jest.fn()}
+          />
+        </Drawer>
+      </BrowserRouter>,
+    );
+
+    const artifactDetailsList = screen.getByTestId('artifact-details-description-list');
+    expect(within(artifactDetailsList).getByRole('link', { name: 'metrics' })).toBeVisible();
+    expect(
+      within(screen.getByTestId('artifact-uri-description-list')).getByText('metrics'),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole('tab', { name: 'Visualization' }));
+    const table = screen.getByTestId('artifact-scalar-metrics-table');
+    expect(screen.getByRole('heading', { name: 'Scalar metrics' })).toBeVisible();
+    expect(within(table).getAllByText('accuracy')).toHaveLength(1);
+    expect(within(table).getByText('loss')).toBeVisible();
+    expect(within(table).getByText('0.91')).toBeVisible();
+    expect(within(table).getByText('0.09')).toBeVisible();
+  });
+
+  it('links each scalar when a metrics output produced more than one artifact', () => {
+    render(
+      <BrowserRouter>
+        <Drawer isExpanded>
+          <ArtifactNodeDrawerContent
+            task={{
+              type: 'artifact',
+              name: 'metrics',
+              inputs: {
+                artifacts: [{ label: 'metrics', type: 'system.Metrics (0.0.1)' }],
+              },
+              resource: {
+                // eslint-disable-next-line camelcase -- ArtifactKF field
+                artifact_id: 'accuracy-id',
+                name: 'accuracy',
+                type: PipelineArtifactTypeKF.METRIC,
+                metadata: { accuracy: 0.91, loss: 0.09 },
+              },
+              resources: [
+                {
+                  // eslint-disable-next-line camelcase -- ArtifactKF field
+                  artifact_id: 'accuracy-id',
+                  name: 'accuracy',
+                  type: PipelineArtifactTypeKF.METRIC,
+                },
+                {
+                  // eslint-disable-next-line camelcase -- ArtifactKF field
+                  artifact_id: 'loss-id',
+                  name: 'loss',
+                  type: PipelineArtifactTypeKF.METRIC,
+                },
+              ],
+            }}
+            upstreamTaskName="record-metrics"
+            onClose={jest.fn()}
+          />
+        </Drawer>
+      </BrowserRouter>,
+    );
+
+    const artifactDetailsList = screen.getByTestId('artifact-details-description-list');
+    expect(within(artifactDetailsList).getByText('metrics')).toBeVisible();
+    expect(
+      within(artifactDetailsList).queryByRole('link', { name: 'metrics' }),
+    ).not.toBeInTheDocument();
+    expect(within(artifactDetailsList).getByRole('link', { name: 'accuracy' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/accuracy-id'),
+    );
+    expect(within(artifactDetailsList).getByRole('link', { name: 'loss' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/loss-id'),
+    );
+  });
+
+  it('renders a visualization tab for a REST HTML artifact', async () => {
+    const user = userEvent.setup();
+    render(
+      <BrowserRouter>
+        <Drawer isExpanded>
+          <ArtifactNodeDrawerContent
+            task={{
+              type: 'artifact',
+              name: 'html_artifact',
+              inputs: {
+                artifacts: [{ label: 'html_artifact', type: 'system.HTML (0.0.1)' }],
+              },
+              resource: {
+                // eslint-disable-next-line camelcase -- ArtifactKF field
+                artifact_id: 'html-id',
+                name: 'html_artifact',
+                type: PipelineArtifactTypeKF.HTML,
+                uri: 's3://bucket/html_artifact',
+              },
+            }}
+            upstreamTaskName="record-html"
+            onClose={jest.fn()}
+          />
+        </Drawer>
+      </BrowserRouter>,
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Visualization' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('artifact-visualization')).toBeInTheDocument();
+    });
+  });
+
+  it('does not render a visualization tab for a REST dataset', () => {
+    render(
+      <BrowserRouter>
+        <Drawer isExpanded>
+          <ArtifactNodeDrawerContent
+            task={{
+              type: 'artifact',
+              name: 'dataset',
+              inputs: {
+                artifacts: [{ label: 'dataset', type: 'system.Dataset (0.0.1)' }],
+              },
+              resource: {
+                // eslint-disable-next-line camelcase -- ArtifactKF field
+                artifact_id: 'artifact-uuid',
+                name: 'dataset',
+                type: PipelineArtifactTypeKF.DATASET,
+                uri: 's3://bucket/dataset',
+              },
+            }}
+            upstreamTaskName="train"
+            onClose={jest.fn()}
+          />
+        </Drawer>
+      </BrowserRouter>,
+    );
+
+    expect(screen.queryByRole('tab', { name: 'Visualization' })).toBeNull();
+    expect(screen.getByTestId('artifact-resource-uri')).toHaveTextContent('s3://bucket/dataset');
+  });
+
+  it('shows sliced classification metadata on the details tab', () => {
+    render(
+      <BrowserRouter>
+        <Drawer isExpanded>
+          <ArtifactNodeDrawerContent
+            task={{
+              type: 'artifact',
+              name: 'sliced_metrics',
+              inputs: {
+                artifacts: [
+                  {
+                    label: 'sliced_metrics',
+                    type: 'system.SlicedClassificationMetrics (0.0.1)',
+                  },
+                ],
+              },
+              resource: {
+                // eslint-disable-next-line camelcase -- ArtifactKF field
+                artifact_id: 'sliced-id',
+                name: 'sliced_metrics',
+                type: PipelineArtifactTypeKF.SLICED_CLASSIFICATION_METRIC,
+                metadata: {
+                  evaluationSlices: [{ slice: 'age', metrics: { accuracy: 0.8 } }],
+                },
+              },
+            }}
+            upstreamTaskName="record-slices"
+            onClose={jest.fn()}
+          />
+        </Drawer>
+      </BrowserRouter>,
+    );
+
+    expect(screen.queryByRole('tab', { name: 'Visualization' })).toBeNull();
+    expect(screen.getByText('evaluationSlices')).toBeVisible();
+    expect(screen.getByTestId('artifact-resource-uri')).toHaveTextContent('-');
   });
 
   it('renders markdown visualization natively when fetch succeeds', async () => {

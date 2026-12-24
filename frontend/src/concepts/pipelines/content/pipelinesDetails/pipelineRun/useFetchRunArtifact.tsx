@@ -1,32 +1,25 @@
 import React from 'react';
-import useFetchState, {
-  FetchState,
+import useFetch, {
+  FetchStateCallbackPromise,
+  FetchStateObject,
   NotReadyError,
-} from '@odh-dashboard/ui-core/hooks/useFetchState';
-import { GetArtifactsRequest } from '#~/third_party/mlmd';
-import {
-  Artifact,
-  ListOperationOptions,
-} from '#~/third_party/mlmd/generated/ml_metadata/proto/metadata_store_pb';
+} from '@odh-dashboard/ui-core/hooks/useFetch';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
+import { ArtifactKF } from '#~/concepts/pipelines/kfTypes';
+import { listArtifactsForRun } from '#~/concepts/pipelines/apiHooks/useArtifactsForPipelineRun';
 
-export const useFetchRunArtifact = (runId?: string): FetchState<Artifact[]> => {
-  const { metadataStoreServiceClient } = usePipelinesAPI();
+export const useFetchRunArtifact = (runId?: string): FetchStateObject<ArtifactKF[]> => {
+  const { api } = usePipelinesAPI();
 
-  const fetchArtifacts = React.useCallback(async () => {
-    if (!runId) {
-      return Promise.reject(new NotReadyError('Run ID is required'));
-    }
+  const fetchArtifacts = React.useCallback<FetchStateCallbackPromise<ArtifactKF[]>>(
+    (opts) => {
+      if (!runId) {
+        return Promise.reject(new NotReadyError('Run ID is required'));
+      }
+      return listArtifactsForRun(api, opts, runId);
+    },
+    [api, runId],
+  );
 
-    const request = new GetArtifactsRequest();
-    const options = new ListOperationOptions();
-
-    options.setFilterQuery(`contexts_a.name = '${runId}'`);
-    request.setOptions(options);
-
-    const response = await metadataStoreServiceClient.getArtifacts(request);
-    return response.getArtifactsList();
-  }, [metadataStoreServiceClient, runId]);
-
-  return useFetchState(fetchArtifacts, []);
+  return useFetch(fetchArtifacts, [], { initialPromisePurity: true });
 };
