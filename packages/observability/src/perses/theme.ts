@@ -71,7 +71,8 @@ type PatternFlyTheme = 'light' | 'dark';
 const mapPatterflyThemeToMUI = (theme: PatternFlyTheme, currentYear: number): ThemeOptions => {
   const isDark = theme === 'dark';
   const primaryTextColor = isDark ? t_color_white.value : t_color_gray_95.value;
-  const primaryBackgroundColor = 'var(--pf-t--global--background--color--primary--default)';
+  // MUI color utilities need a concrete palette value, not a CSS variable.
+  const primaryBackgroundColor = isDark ? '#000000' : t_color_white.value;
   const { minDate, maxDate } = getCustomTimeRangeDateBounds(currentYear);
 
   return {
