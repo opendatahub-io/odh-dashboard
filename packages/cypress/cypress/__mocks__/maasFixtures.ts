@@ -605,8 +605,16 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
         phase: 'Active',
         groups: ['premium-users'],
       },
-      { name: 'failed-policy', phase: 'Failed', groups: ['system:authenticated'] },
-      { name: 'deleting-policy', phase: 'Active', groups: ['premium-users'] },
+      {
+        name: 'failed-policy',
+        phase: 'Failed',
+        groups: ['system:authenticated'],
+      },
+      {
+        name: 'deleting-policy',
+        phase: 'Active',
+        groups: ['premium-users'],
+      },
     ],
   },
   {
@@ -646,8 +654,16 @@ export const mockModelsOverview = (): ModelOverviewItem[] => [
       },
     ],
     authPolicies: [
-      { name: 'basic-team-policy', phase: 'Active', groups: ['system:authenticated'] },
-      { name: 'pending-policy', phase: 'Pending', groups: ['beta-testers'] },
+      {
+        name: 'basic-team-policy',
+        phase: 'Active',
+        groups: ['system:authenticated'],
+      },
+      {
+        name: 'pending-policy',
+        phase: 'Pending',
+        groups: ['beta-testers'],
+      },
     ],
   },
   {

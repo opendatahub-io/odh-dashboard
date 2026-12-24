@@ -36,6 +36,7 @@ const toOverviewSubscription = (
   groups,
   unlimited: modelRef?.unlimited,
   tokenRateLimits: modelRef ? [...modelRef.tokenRateLimits] : [],
+  deletionTimestamp: sub.deletionTimestamp,
 });
 
 const toOverviewPolicy = (
@@ -51,6 +52,7 @@ const toOverviewPolicy = (
   conditionType: policy.conditionType,
   lastTransitionTime: policy.lastTransitionTime,
   groups,
+  deletionTimestamp: policy.deletionTimestamp,
 });
 
 /**

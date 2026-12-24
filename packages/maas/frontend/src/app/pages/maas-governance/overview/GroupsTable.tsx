@@ -69,9 +69,11 @@ const GroupsTable: React.FC<GroupsTableProps> = ({ data, onClearFilters, hasNoGr
               <Td colSpan={groupColumns.length}>
                 <ExpandableRowContent>
                   <ExpandedModelContent
+                    modelId={row.name}
                     subscriptions={row.subscriptions}
                     policies={row.authPolicies}
                     returnTo={RETURN_TO}
+                    isExpanded={isExpanded}
                     subject="group"
                   />
                 </ExpandableRowContent>
