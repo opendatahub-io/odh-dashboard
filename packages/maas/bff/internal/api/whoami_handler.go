@@ -24,7 +24,7 @@ func GetWhoAmIHandler(app *App, w http.ResponseWriter, r *http.Request, _ httpro
 			var upstreamErr *maas.MaasUpstreamError
 			if errors.As(err, &upstreamErr) {
 				switch upstreamErr.StatusCode {
-				case http.StatusUnauthorized, http.StatusForbidden:
+				case http.StatusUnauthorized:
 					app.errorResponse(w, r, &HTTPError{
 						StatusCode: upstreamErr.StatusCode,
 						Error: ErrorPayload{
@@ -52,7 +52,7 @@ func GetWhoAmIHandler(app *App, w http.ResponseWriter, r *http.Request, _ httpro
 // /whoami and endpoints that authorize service-account reads. A caller that
 // grants access based on IsAdmin must reject a non-nil error.
 func resolveMaaSWhoAmI(app *App, r *http.Request) (*models.MaaSWhoAmI, error) {
-	upstream, err := app.repositories.APIKeys.GetWhoAmI(r.Context())
+	upstream, err := app.requestRepositories(r).APIKeys.GetWhoAmI(r.Context())
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func getMaaSAdminStatusFromWhoAmI(
 	if whoAmI.OrgID != "" {
 		return hasRole(whoAmI.Roles, "admins"), nil
 	}
-	subscriptions, err := app.repositories.APIKeys.ListSubscriptionsForApiKeys(r.Context())
+	subscriptions, err := app.requestRepositories(r).APIKeys.ListSubscriptionsForApiKeys(r.Context())
 	if err != nil {
 		return false, err
 	}

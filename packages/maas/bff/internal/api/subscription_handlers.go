@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,10 +29,21 @@ func handlerWithApp(app *App, handle AppHandler) httprouter.Handle {
 // Returns 503 while discovery is still in progress or maas-api is absent.
 func handlerWithMaasApi(app *App, handle AppHandler) httprouter.Handle {
 	return func(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
-		if !app.requireMaasApiReady(w, r) {
+		maasAPIURL, ok := app.resolveTenantMaaSAPIURL(w, r)
+		if !ok {
 			return
 		}
-		handle(app, w, r, p)
+		requestRepositories, repoErr := app.repositoriesForMaasAPIURL(maasAPIURL)
+		if repoErr != nil {
+			app.serverErrorResponse(w, r, repoErr)
+			return
+		}
+		if !maasRepositoriesReady(requestRepositories) {
+			app.serviceUnavailableResponse(w, r, "maas-api is not available")
+			return
+		}
+		ctx := context.WithValue(r.Context(), constants.RequestRepositoriesKey, requestRepositories)
+		handle(app, w, r.WithContext(ctx), p)
 	}
 }
 
@@ -66,7 +78,7 @@ func ListSubscriptionsHandler(app *App, w http.ResponseWriter, r *http.Request, 
 func ListAdminSubscriptionsHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
-	items, err := app.repositories.APIKeys.ListSubscriptionsForApiKeys(ctx)
+	items, err := app.requestRepositories(r).APIKeys.ListSubscriptionsForApiKeys(ctx)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return

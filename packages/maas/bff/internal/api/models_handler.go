@@ -13,6 +13,7 @@ var forwardedModelsHeaders = []string{"X-MaaS-Return-All-Models"}
 // Returns a list of available MaaS models
 func ListModelsHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
+
 	// Preserve Gen-AI model enrichment without forwarding gateway identity headers.
 	// The MaaS client derives Authorization from the authenticated context.
 	headers := make(http.Header)
@@ -21,7 +22,7 @@ func ListModelsHandler(app *App, w http.ResponseWriter, r *http.Request, _ httpr
 			headers.Add(h, value)
 		}
 	}
-	modelsList, err := app.repositories.Models.ListModels(ctx, headers)
+	modelsList, err := app.requestRepositories(r).Models.ListModels(ctx, headers)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return

@@ -108,6 +108,25 @@ func (c *MaasClient) SetBaseURL(baseURL string) error {
 	return nil
 }
 
+// CloneWithBaseURL returns a request-scoped client that shares the parent's
+// HTTP transport but targets the supplied MaaS API base URL. An empty base URL
+// returns the parent client so callers can preserve the default behavior.
+func (c *MaasClient) CloneWithBaseURL(baseURL string) (*MaasClient, error) {
+	if baseURL == "" {
+		return c, nil
+	}
+
+	clone := &MaasClient{
+		httpClient:      c.httpClient,
+		logger:          c.logger,
+		maxResponseSize: c.maxResponseSize,
+	}
+	if err := clone.SetBaseURL(baseURL); err != nil {
+		return nil, err
+	}
+	return clone, nil
+}
+
 // Ready reports whether a base URL has been configured.
 func (c *MaasClient) Ready() bool {
 	c.mu.RLock()
