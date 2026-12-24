@@ -8,7 +8,6 @@ import { useObservabilityDashboardData } from '../useObservabilityDashboardData'
 import { PORTAL_BASE_PATH } from '../../portalPaths';
 
 jest.mock('@odh-dashboard/observability/embeddable', () => ({
-  LOKI_MAX_QUERY_RANGE: '30d',
   PersesProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   PersesDashboard: () => null,
   PersesTimeControls: () => null,
