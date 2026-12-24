@@ -1,0 +1,130 @@
+name: WIP — package.json run targets + local dev smoke
+
+# WIP: deliberately NOT a required check yet — it is here to prove two things before it
+# gets wired into the required gates:
+#
+#   1. `run-targets`  every package.json run target (file paths, script refs, pnpm/turbo
+#                     filters, turbo tasks, pnpm exec bins, workspace names/deps/bin
+#                     entries) resolves. `pnpm run validate:package-scripts` locally.
+#   2. `local-dev-smoke` the real `pnpm run dev` stack boots and serves: backend health,
+#                     frontend SPA shell, compiled dev bundle, and the /api proxy to the
+#                     backend. `pnpm run test:local-dev-smoke` locally, with `pnpm run dev`
+#                     already running and KUBECONFIG set to the fixture.
+#
+# The backend needs a kube context to finish booting, and runners have none, so the smoke
+# job points KUBECONFIG at scripts/local-dev/kubeconfig.yaml — a credential-free fixture
+# whose API server is the discard port. Cluster calls fail fast and are already caught by
+# the backend; the app still serves.
+#
+# Manual run: Actions → this workflow → Run workflow.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '**/package.json'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - 'turbo.jsonc'
+      - 'scripts/**'
+      - 'frontend/config/**'
+      - 'frontend/.env'
+      - '.env'
+      - '.env.development'
+      - '.github/workflows/wip-package-json-run-targets.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/validate-package-scripts.js'
+      - 'scripts/__tests__/validate-package-scripts.test.js'
+      - 'scripts/__tests__/local-dev-smoke.test.js'
+      - '.github/workflows/wip-package-json-run-targets.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+  DO_NOT_TRACK: '1'
+
+jobs:
+  run-targets:
+    name: package.json run targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Setup pnpm and Node.js
+        uses: ./.github/actions/pnpm-setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          # The validator reads pnpm's workspace graph but never imports a dependency.
+          install-dependencies: 'false'
+      # Invoke node directly. `pnpm run` installs the workspace before the script when
+      # node_modules is missing, which downloads Cypress here and makes this job depend
+      # on an install the step above just declined. Exec bins are checked against
+      # declared dependency names when node_modules/.bin is absent.
+      - name: Test the run target validator
+        run: node --test scripts/__tests__/validate-package-scripts.test.js
+      - name: Validate every package.json run target
+        run: node scripts/validate-package-scripts.js
+
+  local-dev-smoke:
+    name: local dev smoke
+    needs: [run-targets]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Setup pnpm and install dependencies
+        uses: ./.github/actions/pnpm-setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Start local dev stack
+        env:
+          DEV_LOG: ${{ runner.temp }}/local-dev.log
+          DEV_PID: ${{ runner.temp }}/local-dev.pid
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$GITHUB_WORKSPACE/scripts/local-dev/kubeconfig.yaml"
+          pnpm run dev > "$DEV_LOG" 2>&1 &
+          echo $! > "$DEV_PID"
+
+          # Fail fast with logs instead of waiting out the smoke timeout when the stack
+          # cannot start at all (missing dependency, broken dev config, port conflict).
+          for _ in $(seq 1 30); do
+            if ! kill -0 "$(cat "$DEV_PID")" 2>/dev/null; then
+              echo "::error::pnpm run dev exited during startup"
+              tail -n 200 "$DEV_LOG"
+              exit 1
+            fi
+            sleep 1
+          done
+      - name: Run local dev smoke tests
+        env:
+          ODH_LOCAL_DEV_SMOKE: '1'
+          # Cold rspack dev compile is the long pole; keep headroom for a slow runner.
+          ODH_LOCAL_DEV_SMOKE_TIMEOUT_MS: '600000'
+        run: pnpm run test:local-dev-smoke
+      - name: Local dev logs
+        if: always()
+        env:
+          DEV_LOG: ${{ runner.temp }}/local-dev.log
+        run: |
+          if [[ -f "$DEV_LOG" ]]; then
+            echo "::group::pnpm run dev output"
+            tail -n 400 "$DEV_LOG"
+            echo "::endgroup::"
+          else
+            echo "no dev log was written"
+          fi
+      - name: Stop local dev stack
+        if: always()
+        run: |
+          pkill -f 'pnpm run dev' || true
+          pkill -f 'run-p -l dev:' || true
+          pkill -f 'rspack dev' || true
+          pkill -f 'tsx watch src/server.ts' || true
