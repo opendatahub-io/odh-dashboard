@@ -2335,6 +2335,12 @@ components:
                 error:
                   code: '404'
                   message: 'the requested resource could not be found'
+            pipeline-run-discovery-incomplete:
+              summary: Pipeline run ownership cannot be verified
+              value:
+                error:
+                  code: '404'
+                  message: 'pipeline run ownership could not be verified because managed pipeline discovery is incomplete'
       description: The specified resource was not found
     BadRequest:
       content:

@@ -9,7 +9,6 @@ class AutoragExperimentsPage {
 
   visit(namespace: string) {
     cy.visit(`/gen-ai-studio/autorag/experiments/${namespace}?${AUTORAG_DEV_FEATURE_FLAGS}`);
-    cy.reload();
     this.wait();
   }
 

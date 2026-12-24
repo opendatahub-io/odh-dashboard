@@ -304,6 +304,14 @@ func TestPipelineRunHandler(t *testing.T) {
 			wantBodySubstr: `"code": "404"`,
 		},
 		{
+			name:           "managed pipeline discovery incomplete",
+			runID:          "run-discovery-incomplete",
+			repoResult:     nil,
+			repoErr:        repositories.ErrPipelineRunDiscoveryIncomplete,
+			wantStatusCode: http.StatusNotFound,
+			wantBodySubstr: "pipeline run ownership could not be verified because managed pipeline discovery is incomplete",
+		},
+		{
 			name:           "repo server error",
 			runID:          "run-fail",
 			repoResult:     nil,

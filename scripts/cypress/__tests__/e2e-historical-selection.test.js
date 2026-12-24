@@ -29,7 +29,6 @@ const plan = (changes) =>
     ciTags,
     selectedTags: [DEFAULT_TAG],
   });
-const replay = (number) => plan(history.prs.find((pr) => pr.number === number).files);
 const selected = (result, spec) =>
   result.matrix.some((job) =>
     job.run_mode === 'spec'
@@ -39,6 +38,25 @@ const selected = (result, spec) =>
         ),
   );
 const e2e = 'packages/cypress/cypress/tests/e2e/';
+// PR #9783 predates the AutoRAG spec consolidation; replay its changed paths against
+// the current lifecycle spec so the historical scheduling regression remains meaningful.
+const historicalSpecReplacements = {
+  9783: {
+    [`${e2e}autorag/testAutoragExperimentsAndRunManagement.cy.ts`]: `${e2e}autorag/testAutoragConfigurationAndRunLifecycle.cy.ts`,
+    [`${e2e}autorag/testAutoragMetricVariations.cy.ts`]: `${e2e}autorag/testAutoragConfigurationAndRunLifecycle.cy.ts`,
+    [`${e2e}autorag/testAutoragOptimization.cy.ts`]: `${e2e}autorag/testAutoragConfigurationAndRunLifecycle.cy.ts`,
+  },
+};
+const replay = (number) => {
+  const replacements = historicalSpecReplacements[number] ?? {};
+  const files = history.prs
+    .find((pr) => pr.number === number)
+    .files.map((change) => {
+      const replacement = replacements[change.path];
+      return replacement ? { ...change, path: replacement } : change;
+    });
+  return plan(files);
+};
 
 it('replays #10016 without turning an upstream-only mock helper into broad E2E coverage', () => {
   const result = replay(10016);
@@ -115,9 +133,9 @@ it('replays #9945 and runs the new EvalHub Kueue spec without a CI tag', () => {
   );
 });
 
-it('replays #9783 and selects the CI-tagged AutoRAG metric-variation spec', () => {
+it('replays #9783 and selects the consolidated CI-tagged AutoRAG lifecycle spec', () => {
   const result = replay(9783);
-  const metricSpec = `${e2e}autorag/testAutoragMetricVariations.cy.ts`;
+  const lifecycleSpec = `${e2e}autorag/testAutoragConfigurationAndRunLifecycle.cy.ts`;
   assert.equal(result.valid, true, result.errors.join('\n'));
   assert.ok(result.summary.pathImpactTags.includes('@AutoRAGCI'));
   assert.ok(result.summary.selectedTags.includes('@AutoRAGCI'));
@@ -126,8 +144,10 @@ it('replays #9783 and selects the CI-tagged AutoRAG metric-variation spec', () =
       (job) => job.run_mode === 'tag' && job.tag.split(' ').includes('@AutoRAGCI'),
     ),
   );
-  assert.ok(inventory[metricSpec].executableTestTags.some((tags) => tags.includes('@AutoRAGCI')));
-  assert.ok(selected(result, metricSpec));
+  assert.ok(
+    inventory[lifecycleSpec].executableTestTags.some((tags) => tags.includes('@AutoRAGCI')),
+  );
+  assert.ok(selected(result, lifecycleSpec));
 });
 
 it('replays #9776 with regression and DataConnectHub coverage', () => {

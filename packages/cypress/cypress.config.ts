@@ -24,6 +24,7 @@ import { validateHttpsUrls } from './cypress/utils/urlValidator';
 import { logToConsole, LogLevel } from './cypress/utils/logger';
 import { getCypressTestPatterns } from './cypress/utils/discoverTestPatterns';
 import { setupDataRegistryTasks } from './cypress/utils/api/dataRegistryNodeTask';
+import { setupAutoragCleanupTasks } from './cypress/utils/oc_commands/autoragCleanupNodeTask';
 import { setupMaaSPortalE2E } from './scripts/maas-portal-e2e';
 import type { MaaSPortalSetupResult } from './cypress/types';
 
@@ -257,6 +258,7 @@ export default defineConfig({
       /* eslint-enable @typescript-eslint/consistent-type-assertions */
       setupWebsockets(on, config);
       setupDataRegistryTasks(on, config);
+      setupAutoragCleanupTasks(on);
 
       on('before:browser:launch', (browser, launchOptions) => {
         if (browser.family === 'chromium' && isCI) {
