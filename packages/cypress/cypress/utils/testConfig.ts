@@ -122,7 +122,6 @@ const HF_API_KEY = testConfig?.HF_API_KEY;
 
 // BYOIDC cluster authentication settings
 const CLUSTER_AUTH = testConfig?.CLUSTER_AUTH;
-const ENABLE_MAAS_PORTAL_E2E = testConfig?.ENABLE_MAAS_PORTAL_E2E;
 
 const { FILEMAPPING } = testConfig ?? {};
 
@@ -157,7 +156,6 @@ export const cypressEnv = {
   SHARED_E2E_MODEL_FIXTURE,
   SHARED_E2E_MODEL,
   CLUSTER_AUTH,
-  ENABLE_MAAS_PORTAL_E2E,
   FILEMAPPING,
 };
 
