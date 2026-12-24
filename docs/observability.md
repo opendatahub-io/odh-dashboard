@@ -254,7 +254,7 @@ resources:
 | No custom interactivity beyond time range and variable filtering | Tight integration with PatternFly components or existing page state |
 | Historical trends and aggregated views over time windows | Real-time streaming or event-driven updates |
 
-REST endpoints fronted by a Perses proxy datasource can be mapped to time-series data with the bundled `RestStatQuery` plugin; see `packages/observability/src/perses/rest-stat/README.md`. Use custom code when no Perses datasource exists.
+REST endpoints fronted by a Perses proxy datasource can be mapped to time-series data with the bundled `RestStatQuery` plugin; see `packages/observability/src/perses/rest-stat/README.md`. The Perses server must have the `rest-stat` plugin module installed in its plugin path before it can validate these dashboards. Use custom code when no Perses datasource exists.
 
 ---
 

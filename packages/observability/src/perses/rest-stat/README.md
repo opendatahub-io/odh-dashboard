@@ -29,6 +29,17 @@ spec:
 - `name` (or the POC alias `seriesName`) names a single series.
 - HTTP error responses, empty responses, and null/non-numeric values throw `emptyText` (default `no data`) rather than producing a silent zero. Configuration and request errors are surfaced directly.
 
-## CUE schema
+## CUE schema and Perses plugin module
 
-The schema lives in `schemas/queries/rest-stat-query/query.cue` with valid and invalid examples under `tests/`. The frontend build copies it to `perses/rest-stat/schemas` in the dashboard output so it ships in the dashboard image.
+The schema lives in `schemas/queries/rest-stat-query/query.cue` with valid and invalid examples under `tests/`. The `plugin/` directory contains the `package.json` and `mf-manifest.json` metadata Perses needs to discover the schema as a plugin module. The frontend build copies both into `perses/rest-stat` in the dashboard output:
+
+```text
+perses/rest-stat/
+├── package.json
+├── mf-manifest.json
+└── schemas/queries/rest-stat-query/query.cue
+```
+
+Perses 0.54 loads query schemas from plugin module directories under its configured plugin path (for example `/etc/perses/plugins/RestStatQuery`), not from the dashboard image directly. Install this module into the Perses server's plugin path before creating dashboards that use `RestStatQuery`. A plain `schemas.queries_path` mount is not sufficient for Perses 0.54.
+
+The schema's default branch and `schemaOnly` sentinel exist because Perses validates the schema value itself. They make the schema loadable while still rejecting concrete dashboards that omit both `value` and `jsonataExpression`.

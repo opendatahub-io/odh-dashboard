@@ -204,7 +204,14 @@ module.exports = (env) => ({
           noErrorOnMissing: true,
         },
         {
-          // Ship the bundled Perses plugin schemas with the dashboard image.
+          // Ship the Perses plugin module metadata (package.json, mf-manifest.json)
+          // alongside its CUE schemas so the dashboard image contains a loadable
+          // plugin module directory.
+          from: path.resolve(__dirname, '../../packages/observability/src/perses/rest-stat/plugin'),
+          to: path.join(DIST_DIR, 'perses/rest-stat'),
+          noErrorOnMissing: true,
+        },
+        {
           from: path.resolve(
             __dirname,
             '../../packages/observability/src/perses/rest-stat/schemas',

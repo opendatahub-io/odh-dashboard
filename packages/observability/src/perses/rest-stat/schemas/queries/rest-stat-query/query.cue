@@ -26,7 +26,18 @@ spec: close({
 	seriesName?: string
 	unit?:       "bu" | "percent" | "count"
 	emptyText?:  string | *"no data"
-}) & matchN(>=1, [
+	// Internal sentinel used by the default branch below.
+	schemaOnly?: string
+}) & (matchN(>=1, [
+	// The required-field marker (!) does not match the optional declaration
+	// above, so these patterns only match when the expression is present.
 	{value!: strings.MinRunes(1)},
 	{jsonataExpression!: strings.MinRunes(1)},
-])
+]) | *{
+	// Perses requires the schema value itself to be valid. This default
+	// branch provides that, while the required sentinel makes concrete
+	// instances that omit both expressions fail validation.
+	value?:             null
+	jsonataExpression?: null
+	schemaOnly:         string
+})

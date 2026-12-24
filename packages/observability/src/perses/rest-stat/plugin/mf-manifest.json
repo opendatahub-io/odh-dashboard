@@ -1,0 +1,10 @@
+{
+  "id": "@odh-dashboard/observability-rest-stat",
+  "name": "@odh-dashboard/observability-rest-stat",
+  "metaData": {
+    "buildInfo": {
+      "buildVersion": "0.0.0",
+      "buildName": "rest-stat"
+    }
+  }
+}
