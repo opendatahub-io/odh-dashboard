@@ -5,6 +5,11 @@ import type {
 } from '@odh-dashboard/plugin-core/extension-points';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 
+const GLOBAL_CONNECTIONS_PATH = '/settings/connections';
+const globalConnectionsFlags = {
+  required: [SupportedArea.PLUGIN_DATA_CONNECT_HUB, 'ADMIN_USER'],
+};
+
 const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
   {
     type: 'app.area',
@@ -36,6 +41,25 @@ const extensions: (NavExtension | RouteExtension | AreaExtension)[] = [
     properties: {
       path: '/ai-hub/connections/*',
       component: () => import('./DataConnectHubWrapper'),
+    },
+  },
+  {
+    type: 'app.navigation/href',
+    flags: globalConnectionsFlags,
+    properties: {
+      id: 'settings-global-connections',
+      title: 'Global connections',
+      href: GLOBAL_CONNECTIONS_PATH,
+      section: 'settings',
+      label: 'Tech Preview',
+    },
+  },
+  {
+    type: 'app.route',
+    flags: globalConnectionsFlags,
+    properties: {
+      path: GLOBAL_CONNECTIONS_PATH,
+      component: () => import('./GlobalConnectionsWrapper'),
     },
   },
 ];
