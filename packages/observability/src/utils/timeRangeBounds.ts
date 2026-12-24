@@ -20,14 +20,6 @@ const ONE_YEAR_IN_MS = 365 * ONE_DAY_IN_MS;
  */
 export const LOKI_MAX_QUERY_RANGE: DurationString = '30d';
 
-export type TimeRangeAdjustmentReason = 'too-long' | 'end-in-future';
-export type TimeRangeRejectionReason = 'invalid-range';
-
-export type TimeRangeNormalization =
-  | { outcome: 'unchanged'; value: TimeRangeValue }
-  | { outcome: 'adjusted'; value: TimeRangeValue; reason: TimeRangeAdjustmentReason }
-  | { outcome: 'rejected'; reason: TimeRangeRejectionReason };
-
 export type TimeRangeBounds = {
   /**
    * Longest absolute span a dashboard may request. Omit for no span limit, which
@@ -35,11 +27,11 @@ export type TimeRangeBounds = {
    * long lookbacks, and clamping them would silently drop user selections.
    */
   maxAbsoluteRange?: DurationString;
-  /** Clamp an absolute end that lies in the future back to now. */
-  clampFutureEnd?: boolean;
-  /** Injectable clock for tests. */
-  now?: Date;
 };
+
+export type TimeRangeNormalization =
+  | { outcome: 'unchanged'; value: TimeRangeValue }
+  | { outcome: 'adjusted'; value: TimeRangeValue };
 
 /** Converts a Perses duration string (`1h30m`, `30d`, ...) to milliseconds. */
 export const durationStringToMs = (duration: DurationString): number => {
@@ -54,68 +46,28 @@ export const durationStringToMs = (duration: DurationString): number => {
   );
 };
 
-const isUsableDate = (value: Date | null | undefined): value is Date =>
-  value instanceof Date && !Number.isNaN(value.getTime());
-
 /**
- * Makes a time range safe to hand to Perses.
- *
- * A range that cannot be queried (unparsable URL params, `end` before `start`)
- * turns every panel on the page into an error alert, and the dashboard only
- * recovers once the whole provider remounts. Rejecting such a range here lets
- * the caller fall back to the dashboard default instead, so a bad range can
- * never leave the page in a state that needs a reload.
- *
- * Relative durations are returned untouched: they are anchored to "now" and come
- * from a fixed preset list.
+ * Shortens an absolute range that exceeds the configured maximum, keeping the
+ * requested end so the most recent data stays visible. Relative ranges come
+ * from a fixed preset list and are returned untouched.
  */
 export const normalizeTimeRange = (
   value: TimeRangeValue,
-  { maxAbsoluteRange, clampFutureEnd = false, now = new Date() }: TimeRangeBounds = {},
+  { maxAbsoluteRange }: TimeRangeBounds = {},
 ): TimeRangeNormalization => {
-  if (isRelativeTimeRange(value)) {
+  if (isRelativeTimeRange(value) || !maxAbsoluteRange) {
     return { outcome: 'unchanged', value };
   }
 
   const { start, end } = value;
-  if (!isUsableDate(start) || !isUsableDate(end) || end.getTime() <= start.getTime()) {
-    return { outcome: 'rejected', reason: 'invalid-range' };
-  }
-
-  let adjustedStart = start;
-  let adjustedEnd = end;
-  let reason: TimeRangeAdjustmentReason | undefined;
-
-  if (clampFutureEnd && end.getTime() > now.getTime()) {
-    adjustedEnd = now;
-    reason = 'end-in-future';
-  }
-
-  if (maxAbsoluteRange) {
-    const maxSpanMs = durationStringToMs(maxAbsoluteRange);
-    const spanMs = adjustedEnd.getTime() - adjustedStart.getTime();
-    if (spanMs > maxSpanMs) {
-      // Keep the end the user asked for and move the start forward, so the most
-      // recent data stays visible.
-      adjustedStart = new Date(adjustedEnd.getTime() - maxSpanMs);
-      reason = 'too-long';
-    }
-  }
-
-  // Clamping can invalidate a range that was valid on input (for example a
-  // wholly future range whose end is pulled back to now). Never hand Perses an
-  // empty or inverted range after having promised to guard it.
-  if (adjustedEnd.getTime() <= adjustedStart.getTime()) {
-    return { outcome: 'rejected', reason: 'invalid-range' };
-  }
-
-  if (!reason) {
+  const maxSpanMs = durationStringToMs(maxAbsoluteRange);
+  const spanMs = end.getTime() - start.getTime();
+  if (!(spanMs > maxSpanMs)) {
     return { outcome: 'unchanged', value };
   }
 
   return {
     outcome: 'adjusted',
-    value: { start: adjustedStart, end: adjustedEnd },
-    reason,
+    value: { start: new Date(end.getTime() - maxSpanMs), end },
   };
 };

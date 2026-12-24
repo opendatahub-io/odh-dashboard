@@ -1,7 +1,6 @@
 import type { TimeRangeValue } from '@perses-dev/core';
 import { durationStringToMs, normalizeTimeRange } from '../timeRangeBounds';
 
-const NOW = new Date('2026-09-24T12:00:00Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const absolute = (startIso: string, endIso: string): TimeRangeValue => ({
@@ -30,91 +29,27 @@ describe('normalizeTimeRange', () => {
   it('should leave an absolute range untouched when no bound applies', () => {
     const range = absolute('2025-01-01T00:00:00Z', '2025-06-01T00:00:00Z');
 
-    expect(normalizeTimeRange(range, { now: NOW })).toEqual({ outcome: 'unchanged', value: range });
-  });
-
-  it('should shorten an absolute range longer than the bound from the start', () => {
-    const range = absolute('2026-06-01T00:00:00Z', '2026-09-24T00:00:00Z');
-
-    const result = normalizeTimeRange(range, { maxAbsoluteRange: '30d', now: NOW });
-
-    expect(result.outcome).toBe('adjusted');
-    if (result.outcome !== 'adjusted') {
-      throw new Error('expected an adjusted range');
-    }
-    expect(result.reason).toBe('too-long');
-    expect(result.value).toEqual({
-      start: new Date('2026-08-25T00:00:00Z'),
-      end: new Date('2026-09-24T00:00:00Z'),
-    });
+    expect(normalizeTimeRange(range)).toEqual({ outcome: 'unchanged', value: range });
   });
 
   it('should not shorten a range that fits the bound', () => {
     const range = absolute('2026-09-23T00:00:00Z', '2026-09-24T00:00:00Z');
 
-    expect(normalizeTimeRange(range, { maxAbsoluteRange: '30d', now: NOW }).outcome).toBe(
-      'unchanged',
-    );
-  });
-
-  it('should drop an end in the future back to now when asked to', () => {
-    const range = absolute('2026-09-24T00:00:00Z', '2027-01-01T00:00:00Z');
-
-    const result = normalizeTimeRange(range, {
-      maxAbsoluteRange: '30d',
-      clampFutureEnd: true,
-      now: NOW,
+    expect(normalizeTimeRange(range, { maxAbsoluteRange: '30d' })).toEqual({
+      outcome: 'unchanged',
+      value: range,
     });
-
-    expect(result.outcome).toBe('adjusted');
-    if (result.outcome !== 'adjusted') {
-      throw new Error('expected an adjusted range');
-    }
-    expect(result.reason).toBe('end-in-future');
-    expect(result.value).toEqual({ start: new Date('2026-09-24T00:00:00Z'), end: NOW });
   });
 
-  it('should reject a wholly future range after clamping its end to now', () => {
-    const range = absolute('2026-09-25T00:00:00Z', '2026-09-26T00:00:00Z');
+  it('should shorten an absolute range longer than the bound from the start', () => {
+    const range = absolute('2026-06-01T00:00:00Z', '2026-09-24T00:00:00Z');
 
-    expect(
-      normalizeTimeRange(range, {
-        maxAbsoluteRange: '30d',
-        clampFutureEnd: true,
-        now: NOW,
-      }),
-    ).toEqual({ outcome: 'rejected', reason: 'invalid-range' });
-  });
-
-  it('should reject a future range whose start equals now after clamping', () => {
-    const range = absolute('2026-09-24T12:00:00Z', '2026-09-26T00:00:00Z');
-
-    expect(
-      normalizeTimeRange(range, {
-        maxAbsoluteRange: '30d',
-        clampFutureEnd: true,
-        now: NOW,
-      }),
-    ).toEqual({ outcome: 'rejected', reason: 'invalid-range' });
-  });
-
-  it('should reject an unparsable range restored from the URL', () => {
-    expect(
-      normalizeTimeRange({ start: new Date('nope'), end: new Date('2026-09-24T00:00:00Z') }),
-    ).toEqual({ outcome: 'rejected', reason: 'invalid-range' });
-  });
-
-  it('should reject an empty or inverted range', () => {
-    const start = new Date('2026-09-24T00:00:00Z');
-    const end = new Date('2026-09-23T00:00:00Z');
-
-    expect(normalizeTimeRange({ start, end })).toEqual({
-      outcome: 'rejected',
-      reason: 'invalid-range',
-    });
-    expect(normalizeTimeRange({ start, end: start })).toEqual({
-      outcome: 'rejected',
-      reason: 'invalid-range',
+    expect(normalizeTimeRange(range, { maxAbsoluteRange: '30d' })).toEqual({
+      outcome: 'adjusted',
+      value: {
+        start: new Date('2026-08-25T00:00:00Z'),
+        end: new Date('2026-09-24T00:00:00Z'),
+      },
     });
   });
 });

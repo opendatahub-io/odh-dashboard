@@ -74,10 +74,6 @@ const TimeControls: React.FC = () => (
   </Flex>
 );
 
-/** Copy shown when a requested range had to be shortened to the supported window. */
-const RANGE_ADJUSTED_MESSAGE =
-  'The selected time range is longer than the usage data keeps available. Showing a shorter window instead.';
-
 const ObservabilityDashboard: React.FC = () => {
   const { dashboards, dashboardsLoaded, dashboardsError } = useObservabilityDashboardData();
   const navigate = useNavigate();
@@ -233,7 +229,7 @@ const ObservabilityDashboard: React.FC = () => {
                     isInline
                     isPlain
                     variant="warning"
-                    title={RANGE_ADJUSTED_MESSAGE}
+                    title="The selected time range is longer than the usage data keeps available. Showing a shorter window instead."
                     data-testid="portal-observability-range-adjusted"
                     actionClose={<AlertActionCloseButton onClose={() => setRangeAdjusted(false)} />}
                   />

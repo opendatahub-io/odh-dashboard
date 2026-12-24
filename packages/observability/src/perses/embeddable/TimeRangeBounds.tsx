@@ -1,28 +1,16 @@
 import * as React from 'react';
 import type { DurationString, TimeRangeValue } from '@perses-dev/core';
 import { TimeRangeContext, useTimeRangeContext, type TimeRange } from '@perses-dev/plugin-system';
-import {
-  normalizeTimeRange,
-  type TimeRangeAdjustmentReason,
-  type TimeRangeRejectionReason,
-} from '../../utils/timeRangeBounds';
+import { normalizeTimeRange } from '../../utils/timeRangeBounds';
 
-export type TimeRangeBoundsProps = {
+type TimeRangeBoundsProps = {
   /** Longest absolute span allowed; omit for no span limit. */
   maxAbsoluteRange?: DurationString;
-  /** Clamp an absolute end in the future back to now. */
-  clampFutureEnd?: boolean;
   /**
    * Called when a range had to be shortened before it reached Perses, so the
    * host can tell the user why the charts show a different window.
    */
-  onTimeRangeAdjusted?: (
-    requested: TimeRangeValue,
-    adjusted: TimeRangeValue,
-    reason: TimeRangeAdjustmentReason,
-  ) => void;
-  /** Called when a range could not be queried at all and was ignored. */
-  onTimeRangeRejected?: (requested: TimeRangeValue, reason: TimeRangeRejectionReason) => void;
+  onTimeRangeAdjusted?: (requested: TimeRangeValue, adjusted: TimeRangeValue) => void;
   children: React.ReactNode;
 };
 
@@ -37,31 +25,24 @@ export type TimeRangeBoundsProps = {
  *
  * Must be rendered inside a Perses `TimeRangeProvider`.
  */
-export const TimeRangeBounds: React.FC<TimeRangeBoundsProps> = ({
+const TimeRangeBounds: React.FC<TimeRangeBoundsProps> = ({
   maxAbsoluteRange,
-  clampFutureEnd = false,
   onTimeRangeAdjusted,
-  onTimeRangeRejected,
   children,
 }) => {
   const timeRangeContext = useTimeRangeContext();
 
   const handleSetTimeRange = React.useCallback(
     (requested: TimeRangeValue) => {
-      const result = normalizeTimeRange(requested, { maxAbsoluteRange, clampFutureEnd });
-
-      if (result.outcome === 'rejected') {
-        onTimeRangeRejected?.(requested, result.reason);
-        return;
-      }
+      const result = normalizeTimeRange(requested, { maxAbsoluteRange });
 
       if (result.outcome === 'adjusted') {
-        onTimeRangeAdjusted?.(requested, result.value, result.reason);
+        onTimeRangeAdjusted?.(requested, result.value);
       }
 
       timeRangeContext.setTimeRange(result.value);
     },
-    [clampFutureEnd, maxAbsoluteRange, onTimeRangeAdjusted, onTimeRangeRejected, timeRangeContext],
+    [maxAbsoluteRange, onTimeRangeAdjusted, timeRangeContext],
   );
 
   const value: TimeRange = React.useMemo(
