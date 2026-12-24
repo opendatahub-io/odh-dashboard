@@ -37,7 +37,26 @@ import {
 } from '~/app/pages/modelCatalog/utils/performanceFilterUtils';
 import { getEffectiveSortBy } from '~/app/pages/modelCatalog/utils/modelCatalogUtils';
 import useEmptyCategoryTracking from '~/app/hooks/useEmptyCategoryTracking';
+import {
+  appendOrClearPending,
+  removePendingByActionIds,
+  type PendingFilterAppliedTracking,
+  type PendingFilterAppliedTrackingPayload,
+  type PendingPerformanceFilterAppliedTracking,
+  type PendingPerformanceFilterAppliedTrackingPayload,
+  type PendingVramFilterAppliedTracking,
+  type PendingVramFilterAppliedTrackingPayload,
+} from '~/app/pages/modelCatalog/tracking';
 import { BFF_API_VERSION, URL_PREFIX } from '~/app/utilities/const';
+
+export type {
+  PendingFilterAppliedTracking,
+  PendingFilterAppliedTrackingPayload,
+  PendingPerformanceFilterAppliedTracking,
+  PendingPerformanceFilterAppliedTrackingPayload,
+  PendingVramFilterAppliedTracking,
+  PendingVramFilterAppliedTrackingPayload,
+};
 
 const MODEL_CATALOG_HOST_PATH = `${URL_PREFIX}/api/${BFF_API_VERSION}/model_catalog`;
 
@@ -85,6 +104,27 @@ type ModelCatalogExtension = {
   categoriesResolved: boolean;
   reportCategoryEmpty: (label: string, isEmpty: boolean) => void;
   setCategoryCount: (count: number) => void;
+  pendingFilterAppliedTracking: PendingFilterAppliedTracking[];
+  setPendingFilterAppliedTracking: (
+    pending: PendingFilterAppliedTrackingPayload | PendingFilterAppliedTrackingPayload[] | null,
+  ) => void;
+  settlePendingFilterAppliedTracking: (actionIds: readonly string[]) => void;
+  pendingVramFilterAppliedTracking: PendingVramFilterAppliedTracking[];
+  setPendingVramFilterAppliedTracking: (
+    pending:
+      | PendingVramFilterAppliedTrackingPayload
+      | PendingVramFilterAppliedTrackingPayload[]
+      | null,
+  ) => void;
+  settlePendingVramFilterAppliedTracking: (actionIds: readonly string[]) => void;
+  pendingPerformanceFilterAppliedTracking: PendingPerformanceFilterAppliedTracking[];
+  setPendingPerformanceFilterAppliedTracking: (
+    pending:
+      | PendingPerformanceFilterAppliedTrackingPayload
+      | PendingPerformanceFilterAppliedTrackingPayload[]
+      | null,
+  ) => void;
+  settlePendingPerformanceFilterAppliedTracking: (actionIds: readonly string[]) => void;
 };
 
 export type ModelCatalogContextType = CatalogContextValue<CatalogFilterOptionsList> &
@@ -109,11 +149,77 @@ function useModelCatalogSetup(providerState: CatalogProviderState) {
     React.useState(false);
   const [lastViewedModelName, setLastViewedModelName] = React.useState<string | null>(null);
   const [sortBy, setSortBy] = React.useState<ModelCatalogSortOption | null>(null);
+  const [pendingFilterAppliedTracking, setPendingFilterAppliedTrackingState] = React.useState<
+    PendingFilterAppliedTracking[]
+  >([]);
+  const [pendingVramFilterAppliedTracking, setPendingVramFilterAppliedTrackingState] =
+    React.useState<PendingVramFilterAppliedTracking[]>([]);
+  const [pendingPerformanceFilterAppliedTracking, setPendingPerformanceFilterAppliedTrackingState] =
+    React.useState<PendingPerformanceFilterAppliedTracking[]>([]);
   const { emptyCategoryLabels, categoriesResolved, reportCategoryEmpty, setCategoryCount } =
     useEmptyCategoryTracking();
 
   const location = useLocation();
   const isOnDetailsPage = location.pathname.includes(ModelDetailsTab.PERFORMANCE_INSIGHTS);
+
+  const setPendingFilterAppliedTracking = React.useCallback(
+    (
+      pending: PendingFilterAppliedTrackingPayload | PendingFilterAppliedTrackingPayload[] | null,
+    ) => {
+      setPendingFilterAppliedTrackingState((prev) => appendOrClearPending(prev, pending));
+    },
+    [],
+  );
+
+  const settlePendingFilterAppliedTracking = React.useCallback((actionIds: readonly string[]) => {
+    setPendingFilterAppliedTrackingState((prev) => removePendingByActionIds(prev, actionIds));
+  }, []);
+
+  const setPendingVramFilterAppliedTracking = React.useCallback(
+    (
+      pending:
+        | PendingVramFilterAppliedTrackingPayload
+        | PendingVramFilterAppliedTrackingPayload[]
+        | null,
+    ) => {
+      setPendingVramFilterAppliedTrackingState((prev) => appendOrClearPending(prev, pending));
+    },
+    [],
+  );
+
+  const settlePendingVramFilterAppliedTracking = React.useCallback(
+    (actionIds: readonly string[]) => {
+      setPendingVramFilterAppliedTrackingState((prev) => removePendingByActionIds(prev, actionIds));
+    },
+    [],
+  );
+
+  // Details Performance Insights must not queue catalog-grid performance filter events.
+  const setPendingPerformanceFilterAppliedTracking = React.useCallback(
+    (
+      pending:
+        | PendingPerformanceFilterAppliedTrackingPayload
+        | PendingPerformanceFilterAppliedTrackingPayload[]
+        | null,
+    ) => {
+      if (pending !== null && isOnDetailsPage) {
+        return;
+      }
+      setPendingPerformanceFilterAppliedTrackingState((prev) =>
+        appendOrClearPending(prev, pending),
+      );
+    },
+    [isOnDetailsPage],
+  );
+
+  const settlePendingPerformanceFilterAppliedTracking = React.useCallback(
+    (actionIds: readonly string[]) => {
+      setPendingPerformanceFilterAppliedTrackingState((prev) =>
+        removePendingByActionIds(prev, actionIds),
+      );
+    },
+    [],
+  );
 
   const applyNamedQueryDefaults = React.useCallback(
     (namedQuery: NamedQuery) => {
@@ -159,9 +265,18 @@ function useModelCatalogSetup(providerState: CatalogProviderState) {
   }, [baseSetFilterData]);
 
   const clearAllFilters = React.useCallback(() => {
+    setPendingFilterAppliedTracking(null);
+    setPendingVramFilterAppliedTracking(null);
+    setPendingPerformanceFilterAppliedTracking(null);
     clearBasicFilters();
     resetPerformanceFiltersToDefaults();
-  }, [clearBasicFilters, resetPerformanceFiltersToDefaults]);
+  }, [
+    clearBasicFilters,
+    resetPerformanceFiltersToDefaults,
+    setPendingFilterAppliedTracking,
+    setPendingVramFilterAppliedTracking,
+    setPendingPerformanceFilterAppliedTracking,
+  ]);
 
   const setPerformanceViewEnabled = React.useCallback(
     (enabled: boolean) => {
@@ -303,6 +418,15 @@ function useModelCatalogSetup(providerState: CatalogProviderState) {
       categoriesResolved,
       reportCategoryEmpty,
       setCategoryCount,
+      pendingFilterAppliedTracking,
+      setPendingFilterAppliedTracking,
+      settlePendingFilterAppliedTracking,
+      pendingVramFilterAppliedTracking,
+      setPendingVramFilterAppliedTracking,
+      settlePendingVramFilterAppliedTracking,
+      pendingPerformanceFilterAppliedTracking,
+      setPendingPerformanceFilterAppliedTracking,
+      settlePendingPerformanceFilterAppliedTracking,
     }),
     [
       selectedSource,
@@ -324,6 +448,15 @@ function useModelCatalogSetup(providerState: CatalogProviderState) {
       categoriesResolved,
       reportCategoryEmpty,
       setCategoryCount,
+      pendingFilterAppliedTracking,
+      setPendingFilterAppliedTracking,
+      settlePendingFilterAppliedTracking,
+      pendingVramFilterAppliedTracking,
+      setPendingVramFilterAppliedTracking,
+      settlePendingVramFilterAppliedTracking,
+      pendingPerformanceFilterAppliedTracking,
+      setPendingPerformanceFilterAppliedTracking,
+      settlePendingPerformanceFilterAppliedTracking,
     ],
   );
 
