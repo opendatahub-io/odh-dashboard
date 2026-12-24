@@ -1248,3 +1248,29 @@ export const mockPendingExternalProvider = (): ExternalProvider => ({
   conditionType: 'Ready',
   reason: 'pending',
 });
+
+export type MockMaaSWhoAmI = {
+  sub: string;
+  isAdmin: boolean;
+  email?: string;
+  name?: string;
+  orgId?: string;
+  orgName?: string;
+};
+
+export const mockMaaSWhoAmI = (overrides: Partial<MockMaaSWhoAmI> = {}): MockMaaSWhoAmI => ({
+  sub: 'test-user',
+  isAdmin: false,
+  ...overrides,
+});
+
+export type MockMaaSUser = {
+  userId: string;
+  clusterAdmin: boolean;
+};
+
+export const mockMaaSUser = (overrides: Partial<MockMaaSUser> = {}): MockMaaSUser => ({
+  userId: 'test-user',
+  clusterAdmin: false,
+  ...overrides,
+});

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { PageSection } from '@patternfly/react-core';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { MaaSGovernanceProvider } from '~/app/context/MaaSGovernanceContext';
 import SubscriptionsTab from '~/app/pages/maas-governance/SubscriptionsTab';
@@ -30,7 +31,9 @@ const ModelAccessPageContent: React.FC = () => (
     loaded
     empty={false}
   >
-    <SubscriptionsTab readOnly getSubscriptionDetailUrl={getModelAccessSubscriptionViewUrl} />
+    <PageSection isFilled hasBodyWrapper={false}>
+      <SubscriptionsTab readOnly getSubscriptionDetailUrl={getModelAccessSubscriptionViewUrl} />
+    </PageSection>
   </ApplicationsPage>
 );
 

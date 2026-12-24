@@ -4,7 +4,6 @@ import {
   EmptyState,
   EmptyStateBody,
   EmptyStateVariant,
-  PageSection,
   Spinner,
 } from '@patternfly/react-core';
 import { ExclamationCircleIcon } from '@patternfly/react-icons';
@@ -156,27 +155,23 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
 
   if (!loaded && !error) {
     return (
-      <PageSection isFilled>
-        <Bullseye>
-          <Spinner />
-        </Bullseye>
-      </PageSection>
+      <Bullseye>
+        <Spinner />
+      </Bullseye>
     );
   }
 
   if (error) {
     return (
-      <PageSection isFilled>
-        <EmptyState
-          headingLevel="h2"
-          icon={ExclamationCircleIcon}
-          titleText="Error loading subscriptions"
-          variant={EmptyStateVariant.lg}
-          data-testid="error-empty-state"
-        >
-          <EmptyStateBody data-testid="error-empty-state-body">{error.message}</EmptyStateBody>
-        </EmptyState>
-      </PageSection>
+      <EmptyState
+        headingLevel="h2"
+        icon={ExclamationCircleIcon}
+        titleText="Error loading subscriptions"
+        variant={EmptyStateVariant.lg}
+        data-testid="error-empty-state"
+      >
+        <EmptyStateBody data-testid="error-empty-state-body">{error.message}</EmptyStateBody>
+      </EmptyState>
     );
   }
 
@@ -195,28 +190,26 @@ const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
   return (
     <>
       {loaded && (
-        <PageSection isFilled>
-          <SubscriptionsTable
-            subscriptions={filteredSubscriptions}
-            onClearFilters={onClearFilters}
-            toolbarContent={
-              <SubscriptionsToolbar
-                filterData={filterData}
-                onFilterUpdate={onFilterUpdate}
-                subscriptions={subscriptions}
-                returnTo={returnTo}
-                showCreateButton={!readOnly}
-                testIdPrefix={readOnly ? 'model-access' : 'subscriptions'}
-              />
-            }
-            setDeleteSubscription={setDeleteSubscription}
-            returnTo={returnTo}
-            tokenLimitsLabel={tokenLimitsLabel}
-            showStatus={!readOnly}
-            showActions={!readOnly}
-            getSubscriptionDetailUrl={getSubscriptionDetailUrl}
-          />
-        </PageSection>
+        <SubscriptionsTable
+          subscriptions={filteredSubscriptions}
+          onClearFilters={onClearFilters}
+          toolbarContent={
+            <SubscriptionsToolbar
+              filterData={filterData}
+              onFilterUpdate={onFilterUpdate}
+              subscriptions={subscriptions}
+              returnTo={returnTo}
+              showCreateButton={!readOnly}
+              testIdPrefix={readOnly ? 'model-access' : 'subscriptions'}
+            />
+          }
+          setDeleteSubscription={setDeleteSubscription}
+          returnTo={returnTo}
+          tokenLimitsLabel={tokenLimitsLabel}
+          showStatus={!readOnly}
+          showActions={!readOnly}
+          getSubscriptionDetailUrl={getSubscriptionDetailUrl}
+        />
       )}
       {!readOnly && deleteSubscription && (
         <DeleteSubscriptionModal
