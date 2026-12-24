@@ -4,6 +4,8 @@ import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockPr
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import {
+  genAiAgentProfileDisplayName,
+  genAiAgentProfileId,
   genAiAssetsPath,
   genAiCustomEndpointModelName,
   genAiModelDisplayNameForProject,
@@ -14,6 +16,7 @@ import {
   genAiRequestNamespace,
   genAiVectorStoreId,
   genAiVectorStoreName,
+  initGenAiAgentProfileIntercepts,
   initGenAiIntercepts,
   initGenAiModelIntercepts,
 } from './genAiTestUtils';
@@ -137,6 +140,56 @@ describe('Gen AI Studio unified project selector', () => {
     appChrome.findWorkingProjectSelector().should('contain.text', genAiProjectB);
   });
 
+  it('keeps the playground project and route after a reload', () => {
+    visitPlayground(genAiProjectA);
+    appChrome.selectWorkingProject(genAiProjectB);
+    cy.location('pathname').should('eq', genAiPlaygroundPath(genAiProjectB));
+    genAiPlayground.findMessageInput({ timeout: 30000 }).should('be.visible');
+
+    // Cypress keeps intercepts across cy.reload(); compare against the pre-reload count so the
+    // assertion only passes when the remounted playground actually requests project B's models.
+    let modelRequestsBeforeReload = 0;
+    cy.get<InterceptedRequest[]>('@genAiLsdModels.all').then((interceptions) => {
+      modelRequestsBeforeReload = interceptions.length;
+    });
+
+    cy.reload();
+
+    cy.location('pathname').should('eq', genAiPlaygroundPath(genAiProjectB));
+    appChrome.findWorkingProjectSelector().should('contain.text', genAiProjectB);
+    cy.findByTestId('page-title').should('contain.text', 'Playground');
+    genAiPlayground.findMessageInput({ timeout: 30000 }).should('be.visible');
+    cy.get<InterceptedRequest[]>('@genAiLsdModels.all').should((interceptions) => {
+      expect(interceptions.length).to.be.greaterThan(modelRequestsBeforeReload);
+      expect(genAiRequestNamespace(interceptions[interceptions.length - 1].request.url)).to.eq(
+        genAiProjectB,
+      );
+    });
+  });
+
+  it('re-applies the playground project on browser back and forward', () => {
+    visitAssets(genAiProjectA);
+    // Navigate through the app instead of cy.visit so back/forward exercise the SPA's popstate
+    // handling. The root playground href redirects with replace, so this adds a single history entry.
+    appChrome.findNavItem({ name: 'Playground', rootSection: 'Gen AI studio' }).click();
+    cy.location('pathname').should('eq', genAiPlaygroundPath(genAiProjectA));
+    cy.findByTestId('page-title').should('contain.text', 'Playground');
+
+    appChrome.selectWorkingProject(genAiProjectB);
+    cy.location('pathname').should('eq', genAiPlaygroundPath(genAiProjectB));
+
+    cy.go('back');
+    cy.location('pathname').should('eq', genAiAssetsPath(genAiProjectA));
+    appChrome.findWorkingProjectSelector().should('contain.text', genAiProjectA);
+    cy.findByTestId('page-title').should('contain.text', 'AI asset endpoints');
+
+    cy.go('forward');
+    cy.location('pathname').should('eq', genAiPlaygroundPath(genAiProjectB));
+    appChrome.findWorkingProjectSelector().should('contain.text', genAiProjectB);
+    cy.findByTestId('page-title').should('contain.text', 'Playground');
+    genAiPlayground.findMessageInput({ timeout: 30000 }).should('be.visible');
+  });
+
   it('resets the playground model when the project changes', () => {
     const pickedModel = genAiModelDisplayNameForProject(genAiProjectA, 2);
 
@@ -224,6 +277,39 @@ describe('Gen AI Studio unified project selector', () => {
       expect(catalogIds).to.include(genAiModelIdForProject(genAiProjectB, 1));
       expect(catalogIds).not.to.include(genAiModelIdForProject(genAiProjectA, 2));
     });
+  });
+
+  it('clears the loaded agent profile and restores the default configuration when the project changes', () => {
+    initGenAiAgentProfileIntercepts();
+
+    cy.visitWithLogin(
+      `${genAiPlaygroundPath(genAiProjectA)}?agentProfileId=${genAiAgentProfileId}`,
+    );
+    cy.findByTestId('page-title').should('contain.text', 'Playground');
+    cy.wait('@getAgentProfile');
+    genAiPlayground
+      .findAgentNameTitle({ timeout: 30000 })
+      .should('contain.text', genAiAgentProfileDisplayName);
+    genAiPlayground.ensureSettingsPanelOpen();
+    genAiPlayground.verifyModelIsSelected(genAiModelDisplayNameForProject(genAiProjectA, 2));
+    // The profile must be clean before the switch, otherwise the SafeNavigationBlocker intercepts
+    // the navigation.
+    genAiPlayground.findAgentUnsavedIndicator().should('not.exist');
+
+    appChrome.selectWorkingProject(genAiProjectB);
+    // The pathname assertion below is the real proof that the navigation was not blocked.
+    cy.findByTestId('navigation-blocker-modal').should('not.exist');
+    cy.location('pathname').should('eq', genAiPlaygroundPath(genAiProjectB));
+    // preserveRouteState controls location.search, not location.state. Shared model ids keep
+    // RHAI-153430 from masking RHAI-153431.
+    cy.location('search').should('eq', '');
+    genAiPlayground.ensureSettingsPanelOpen();
+    genAiPlayground
+      .findModelToggleButton({ timeout: 30000 })
+      .should('be.visible')
+      .and('contain.text', genAiModelDisplayNameForProject(genAiProjectB, 1))
+      .and('not.contain.text', genAiModelDisplayNameForProject(genAiProjectB, 2));
+    genAiPlayground.findAgentNameTitle().should('not.exist');
   });
 
   it('resets the playground vector store when the project changes', () => {

@@ -8,6 +8,9 @@
 export const genAiProjectA = 'gen-ai-project-a';
 export const genAiProjectB = 'gen-ai-project-b';
 
+export const genAiAgentProfileId = 'project-a-profile';
+export const genAiAgentProfileDisplayName = 'Project A agent profile';
+
 export const genAiVectorStoreId = 'vs-gen-ai-shared';
 export const genAiVectorStoreName = 'Shared vector store';
 
@@ -172,4 +175,37 @@ export const initGenAiIntercepts = (): void => {
   cy.interceptOdh('GET /gen-ai/api/v1/lsd/vectorstores', { data: [externalVectorStore] });
   cy.interceptOdh('GET /gen-ai/api/v1/aaa/vectorstores', { data: [] });
   initGenAiModelIntercepts();
+};
+
+export const initGenAiAgentProfileIntercepts = (): void => {
+  cy.intercept(
+    {
+      method: 'GET',
+      pathname: genAiApiPath(`/agent-profiles/${genAiAgentProfileId}`),
+    },
+    {
+      data: {
+        apiVersion: 'genai.redhat.com/v1alpha1',
+        kind: 'AgentProfile',
+        metadata: {
+          name: `agent-profile-${genAiAgentProfileId}`,
+          resourceVersion: '1',
+        },
+        // This spec must mirror serializeToAgentProfileSpec(config): uri '', sourceType 'namespace',
+        // temperature 0.1, stream true, and no prompt/vectorStores/mcpServers/asr/guardrails.
+        // Any drift makes useIsProfileDirty return true and arms the SafeNavigationBlocker.
+        spec: {
+          displayName: genAiAgentProfileDisplayName,
+          description: 'Agent profile loaded from project A',
+          model: { id: genAiModelId(2), uri: '', sourceType: 'namespace' },
+          temperature: 0.1,
+          stream: true,
+        },
+      },
+    },
+  ).as('getAgentProfile');
+  cy.intercept(
+    { method: 'GET', pathname: genAiApiPath('/aaa/mcps') },
+    { data: { servers: [], config_map_info: null, total_count: 0 } },
+  );
 };
