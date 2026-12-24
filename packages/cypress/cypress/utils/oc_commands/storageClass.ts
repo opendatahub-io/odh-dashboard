@@ -165,7 +165,7 @@ export const getDefaultEnabledStorageClass = (): Cypress.Chainable<string> =>
  * @param yamlFilePath
  */
 export const updateStorageClass = (
-  storageClassReplacements: SCReplacements,
+  storageClassReplacements: Pick<SCReplacements, 'SC_NAME' | 'SC_IS_DEFAULT' | 'SC_IS_ENABLED'>,
 ): Cypress.Chainable<CommandLineResult> => {
   const resourceName = storageClassReplacements.SC_NAME;
 
