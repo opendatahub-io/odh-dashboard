@@ -148,6 +148,19 @@ func NewTenantDiscoveryClient(ctx context.Context, cfg config.EnvConfig, logger 
 	return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
 }
 
+// NewTenantDiscoveryCacheClient creates the internal client used by the
+// service-account-backed tenant cache. In production it never falls back to the
+// externally reachable MAAS_API_URL; development mode preserves that override so
+// the cache can be exercised against a locally selected gateway.
+func NewTenantDiscoveryCacheClient(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (tenantdiscovery.APIClient, error) {
+	if cfg.DevMode && cfg.MaasApiInternalUrl == "" && cfg.MaasApiNamespace == "" && cfg.MaasApiUrl != "" {
+		return NewTenantDiscoveryClient(ctx, cfg, logger, rootCAs)
+	}
+	cacheConfig := cfg
+	cacheConfig.MaasApiUrl = ""
+	return NewTenantDiscoveryClient(ctx, cacheConfig, logger, rootCAs)
+}
+
 // DiscoverMaasApiURL calls GET /v1/tenants on the internal maas-api Service. It returns
 // the external gateway URL for passthrough calls and the internal URL used for
 // caller-token tenant discovery.
@@ -174,6 +187,41 @@ func DiscoverMaasApiURL(ctx context.Context, cfg config.EnvConfig, logger *slog.
 	}
 
 	return discoverMaasApiURLWithToken(ctx, cfg, logger, rootCAs, restCfg.BearerToken)
+}
+
+// InClusterBearerToken returns the current dashboard service-account token.
+func InClusterBearerToken() (string, error) {
+	restCfg, err := clientRest.InClusterConfig()
+	if err != nil {
+		return "", fmt.Errorf("load in-cluster config for tenant discovery cache: %w", err)
+	}
+	if restCfg.BearerToken == "" {
+		return "", fmt.Errorf("in-cluster config has no bearer token for tenant discovery cache")
+	}
+	return restCfg.BearerToken, nil
+}
+
+// TenantDiscoveryBearerToken returns the dashboard service-account token in
+// production. Development mode may use the current kubeconfig token so the
+// shared cache can be exercised from a locally running BFF.
+func TenantDiscoveryBearerToken(devMode bool) (string, error) {
+	bearerToken, inClusterErr := InClusterBearerToken()
+	if inClusterErr == nil {
+		return bearerToken, nil
+	}
+	if !devMode {
+		return "", inClusterErr
+	}
+
+	kubeconfig, err := GetKubeconfig()
+	if err != nil {
+		return "", fmt.Errorf("load local kubeconfig for tenant discovery cache: %w", err)
+	}
+	if strings.TrimSpace(kubeconfig.BearerToken) == "" {
+		return "", fmt.Errorf("local kubeconfig has no bearer token for tenant discovery cache")
+	}
+
+	return kubeconfig.BearerToken, nil
 }
 
 // discoverMaasApiURLWithToken performs /v1/tenants discovery using an explicit bearer token.
@@ -208,6 +256,7 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		"url", maasApiURL)
 
 	discoveryResult.MaasApiURL = maasApiURL
+	discoveryResult.Tenants = tenantsResp.Tenants
 	return discoveryResult, nil
 }
 

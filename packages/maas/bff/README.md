@@ -76,7 +76,7 @@ Most API groups live under `/api/v1/`. Health is unprefixed.
 | User / identity | `GET /api/v1/user`, `GET /api/v1/whoami`                                                                                                                                              |
 | Namespaces      | `GET /api/v1/namespaces` (dev / mock mode only)                                                                                                                                       |
 | Models          | `GET /api/v1/models`                                                                                                                                                                  |
-| Gateway         | `GET /api/v1/gateway-url`                                                                                                                                                             |
+| Gateway         | `GET /api/v1/gateway-url` (optional `x-maas-tenant` header)                                                                                                                            |
 | Tenants         | `GET /api/v1/tenants`                                                                                                                                                                 |
 | API keys        | `POST /api/v1/api-keys`, `GET /api/v1/api-keys`, `DELETE /api/v1/api-keys/:id`                                                                                                        |
 | Subscriptions   | `GET /api/v1/all-subscriptions`, `GET /api/v1/subscription-info/:name`, `POST /api/v1/new-subscription`, `PUT /api/v1/update-subscription/:name`, `DELETE /api/v1/subscription/:name` |

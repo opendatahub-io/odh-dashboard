@@ -78,6 +78,12 @@ type App struct {
 	// tenantDiscoveryClient proxies caller-token tenant-list requests without caching.
 	tenantDiscoveryClientMu sync.RWMutex
 	tenantDiscoveryClient   tenantdiscovery.APIClient
+	// tenantCache is shared across requests and is populated with the
+	// dashboard SA token, never a caller token.
+	tenantCacheMu sync.RWMutex
+	tenantCache   *tenantdiscovery.TenantCache
+	// tenantCacheCancel stops the shared tenant cache polling loop.
+	tenantCacheCancel context.CancelFunc
 	// discoveryCancel stops the background maas-api discovery retry loop.
 	discoveryCancel context.CancelFunc
 }
@@ -107,7 +113,9 @@ func newApp(
 	startDiscoveryRetry := false
 	var tenantDiscoveryClient tenantdiscovery.APIClient
 	var tenantDiscoveryErr error
+	var tenantCacheClient tenantdiscovery.APIClient
 	tenantDiscoveryConfig := cfg
+	startupTenantFetch := tenantdiscovery.StartupTenantFetch{}
 
 	// Initialize CA pool if bundle paths are provided
 	if len(cfg.BundlePaths) > 0 {
@@ -170,15 +178,19 @@ func newApp(
 		cfg.MaasApiUrl = maasFakeServer.URL
 		maasApiURL.Set(cfg.MaasApiUrl)
 		tenantDiscoveryClient, tenantDiscoveryErr = tenantdiscovery.NewMaasTenantDiscoveryAPIClient(maasFakeServer.URL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
+		tenantCacheClient = tenantDiscoveryClient
 	} else if cfg.MaasApiUrl != "" {
 		maasApiURL.Set(cfg.MaasApiUrl)
 	} else {
 		discoverCtx, discoverCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
 		discovered, discoverErr := discoverMaasAPIURL(discoverCtx, cfg, logger, rootCAs)
 		discoverCancel()
+		startupTenantFetch.Attempted = true
 		if discovered.TenantDiscoveryURL != "" {
 			tenantDiscoveryConfig.MaasApiInternalUrl = discovered.TenantDiscoveryURL
 		}
+		startupTenantFetch.Tenants = discovered.Tenants
+		startupTenantFetch.Err = discoverErr
 		if discoverErr != nil {
 			logger.Warn("Failed to discover MaaS API URL via /v1/tenants; starting in degraded mode and retrying in background",
 				"error", discoverErr)
@@ -200,6 +212,27 @@ func newApp(
 		}
 	} else if tenantDiscoveryErr != nil {
 		return nil, fmt.Errorf("failed to create tenant discovery client: %w", tenantDiscoveryErr)
+	}
+
+	if !cfg.MockHTTPClient {
+		cacheClientCtx, cacheClientCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
+		cacheClient, cacheClientErr := helper.NewTenantDiscoveryCacheClient(cacheClientCtx, tenantDiscoveryConfig, logger, rootCAs)
+		cacheClientCancel()
+		if cacheClientErr != nil {
+			logger.Warn("Failed to initialize internal tenant discovery cache client; tenant-specific gateway resolution will use the default gateway",
+				"error", cacheClientErr)
+		} else {
+			tenantCacheClient = cacheClient
+		}
+	}
+
+	var tenantCache *tenantdiscovery.TenantCache
+	var tenantCacheCancel context.CancelFunc
+	if tenantCacheClient != nil {
+		tenantCache = tenantdiscovery.NewTenantCache(tenantCacheClient, tenantBearerTokenProvider(cfg), logger)
+		tenantCacheCtx, cancel := context.WithCancel(context.Background())
+		tenantCacheCancel = cancel
+		tenantCache.Start(tenantCacheCtx, startupTenantFetch)
 	}
 
 	if err != nil {
@@ -249,6 +282,8 @@ func newApp(
 		maasApiURL:              maasApiURL,
 		tenantDiscoveryClient:   tenantDiscoveryClient,
 		tenantDiscoveryConfig:   tenantDiscoveryConfig,
+		tenantCache:             tenantCache,
+		tenantCacheCancel:       tenantCacheCancel,
 	}
 
 	if startDiscoveryRetry {
@@ -297,6 +332,7 @@ func (app *App) wireMaasApiURL(discovery helper.MaasApiDiscoveryResult) error {
 func (app *App) wireTenantDiscoveryURL(tenantDiscoveryURL string) error {
 	clientCtx, cancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
 	defer cancel()
+	endpointChanged := strings.TrimSpace(app.tenantDiscoveryConfig.MaasApiInternalUrl) != strings.TrimSpace(tenantDiscoveryURL)
 	app.tenantDiscoveryConfig.MaasApiInternalUrl = tenantDiscoveryURL
 	recoveredClient, clientErr := helper.NewTenantDiscoveryClient(clientCtx, app.tenantDiscoveryConfig, app.logger, app.rootCAs)
 	if clientErr != nil {
@@ -304,7 +340,43 @@ func (app *App) wireTenantDiscoveryURL(tenantDiscoveryURL string) error {
 	}
 
 	app.setTenantDiscoveryClient(recoveredClient)
+	if !endpointChanged && app.getTenantCache() != nil {
+		return nil
+	}
+
+	cacheClient, cacheErr := helper.NewTenantDiscoveryCacheClient(clientCtx, app.tenantDiscoveryConfig, app.logger, app.rootCAs)
+	if cacheErr != nil {
+		return fmt.Errorf("wire tenant discovery cache client: %w", cacheErr)
+	}
+	if err := app.ensureTenantCache(cacheClient); err != nil {
+		return fmt.Errorf("wire tenant discovery cache: %w", err)
+	}
 	return nil
+}
+
+func (app *App) ensureTenantCache(client tenantdiscovery.APIClient) error {
+	if client == nil {
+		return nil
+	}
+	if cache := app.getTenantCache(); cache != nil {
+		cache.SetClient(client)
+		return nil
+	}
+
+	cache := tenantdiscovery.NewTenantCache(client, tenantBearerTokenProvider(app.config), app.logger)
+	cacheCtx, cancel := context.WithCancel(context.Background())
+	cache.Start(cacheCtx, tenantdiscovery.StartupTenantFetch{})
+	app.setTenantCache(cache, cancel)
+	return nil
+}
+
+func tenantBearerTokenProvider(cfg config.EnvConfig) func() (string, error) {
+	if cfg.MockHTTPClient {
+		return func() (string, error) { return "mock-sa-token", nil }
+	}
+	return func() (string, error) {
+		return helper.TenantDiscoveryBearerToken(cfg.DevMode)
+	}
 }
 
 func (app *App) getTenantDiscoveryClient() tenantdiscovery.APIClient {
@@ -317,6 +389,25 @@ func (app *App) setTenantDiscoveryClient(client tenantdiscovery.APIClient) {
 	app.tenantDiscoveryClientMu.Lock()
 	defer app.tenantDiscoveryClientMu.Unlock()
 	app.tenantDiscoveryClient = client
+}
+
+func (app *App) getTenantCache() *tenantdiscovery.TenantCache {
+	app.tenantCacheMu.RLock()
+	defer app.tenantCacheMu.RUnlock()
+	return app.tenantCache
+}
+
+func (app *App) setTenantCache(cache *tenantdiscovery.TenantCache, cancel context.CancelFunc) {
+	app.tenantCacheMu.Lock()
+	defer app.tenantCacheMu.Unlock()
+	app.tenantCache = cache
+	app.tenantCacheCancel = cancel
+}
+
+func (app *App) getTenantCacheCancel() context.CancelFunc {
+	app.tenantCacheMu.RLock()
+	defer app.tenantCacheMu.RUnlock()
+	return app.tenantCacheCancel
 }
 
 // requireMaasApiReady returns false and writes a 503 when maas-api clients are not yet configured.
@@ -336,6 +427,9 @@ func (app *App) Shutdown() error {
 	app.logger.Info("shutting down app...")
 	if app.discoveryCancel != nil {
 		app.discoveryCancel()
+	}
+	if tenantCacheCancel := app.getTenantCacheCancel(); tenantCacheCancel != nil {
+		tenantCacheCancel()
 	}
 	if app.testEnv != nil {
 		//shutdown the envtest control plane when we are in the mock mode.

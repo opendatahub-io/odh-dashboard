@@ -16,7 +16,7 @@ These paths represent the **standardized inter-BFF API** for all odh-dashboard p
 | `POST` | `/api/v1/api-keys/search` | Search API-key metadata for the authenticated user |
 | `GET`  | `/api/v1/models`   | List models using the authenticated request identity |
 | `GET`  | `/api/v1/subscriptions` | List subscriptions visible to the authenticated user |
-| `GET`  | `/api/v1/gateway-url` | Get the externally reachable MaaS API base URL   |
+| `GET`  | `/api/v1/gateway-url` | Get the externally reachable MaaS API base URL for the default or requested tenant   |
 
 ---
 
@@ -45,6 +45,8 @@ Keep this list current: **add a row in the same PR** that introduces or changes 
 
 Returns the externally reachable MaaS API base URL discovered from the `maas-default-gateway` tenant. The URL includes the `/maas-api` path and is appropriate for workload-to-MaaS calls such as `/v1/api-keys`.
 
+Send the optional `x-maas-tenant` header to resolve a tenant from the BFF's shared service-account-backed tenant cache. The BFF trims the value and matches it case-insensitively. Without the header, callers receive the current default MaaS gateway URL.
+
 **Success `200 OK`**
 
 ```json
@@ -56,6 +58,14 @@ Returns the externally reachable MaaS API base URL discovered from the `maas-def
 ```
 
 Returns **`503 Service Unavailable`** while MaaS gateway discovery has not completed.
+
+**Tenant-scoped errors**
+
+- **`400 Bad Request`** with `tenant_header_invalid`: the header is empty or contains more than one value.
+- **`404 Not Found`** with `tenant_not_found`: the requested tenant is absent from the tenant cache.
+- **`409 Conflict`** with `tenant_no_route_host`: the tenant exists but has no externally reachable gateway URL.
+
+If tenant discovery is temporarily unavailable while a tenant is requested, the BFF falls back to the current default MaaS gateway URL to preserve existing consumers.
 
 ---
 

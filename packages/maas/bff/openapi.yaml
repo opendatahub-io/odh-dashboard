@@ -406,7 +406,24 @@ paths:
       operationId: getMaaSGatewayURL
       description: >
         Returns the externally reachable MaaS API base URL discovered from the
-        maas-default-gateway tenant. The URL includes the /maas-api path.
+        maas-default-gateway tenant. The URL includes the /maas-api path. When
+        the optional x-maas-tenant header is present, the BFF resolves that
+        tenant from its shared service-account-backed cache; when the header is
+        absent, it returns the current default MaaS gateway URL.
+      parameters:
+        - in: header
+          name: x-maas-tenant
+          required: false
+          description: >
+            Tenant identifier to resolve. The value is trimmed and matched
+            case-insensitively. Send exactly one value. After trimming, the
+            identifier must be a DNS-1123 subdomain with a maximum length of
+            253 characters.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+            pattern: '^\s*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\s*$'
       responses:
         '200':
           description: MaaS gateway URL
@@ -422,6 +439,36 @@ paths:
               example:
                 data:
                   url: https://maas.apps.example.com/maas-api
+        '400':
+          description: The tenant header is empty, contains more than one value, or is not a valid DNS-1123 subdomain after trimming
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_header_invalid
+                  message: The x-maas-tenant header must contain one valid tenant identifier
+        '404':
+          description: The requested tenant is not present in the tenant cache
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_not_found
+                  message: The requested tenant was not found
+        '409':
+          description: The requested tenant has no externally reachable gateway URL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_no_route_host
+                  message: The requested tenant has no gateway route host
         '503':
           description: MaaS gateway discovery is not complete
           content:
