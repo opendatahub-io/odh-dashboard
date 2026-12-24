@@ -4,6 +4,18 @@ import { MetadataAnnotation } from '@odh-dashboard/k8s-core';
 import { applyOpenShiftYaml, patchOpenShiftResource } from './baseCommands';
 import type { SCReplacements, CommandLineResult } from '../../types';
 import { replacePlaceholdersInYaml } from '../yaml_files';
+import {
+  buildDisabledStorageClassConfig,
+  buildEnabledDefaultStorageClassConfig,
+  getEnabledStorageClassNamesFromInfo,
+  parseStorageClassConfig,
+  resolveKeepEnabledStorageClassName,
+  type ParsedStorageClassConfig,
+  type StorageClassConfigSnapshot,
+  type StorageClassSelectionInfo,
+} from '../storageClassSelection';
+
+export type { StorageClassConfigSnapshot } from '../storageClassSelection';
 
 /**
  * Create an Storage Class based on the storageClassReplacements config
@@ -106,52 +118,128 @@ export const getStorageClassNames = (): Cypress.Chainable<string[]> => {
 };
 
 /**
- * Get the display name of the default and enabled Storage Class
- * @returns The display name of the default and enabled storage class,
- *          or an error message if none is found
+ * Get the metadata name of the Storage Class that should remain enabled.
+ * Prefers a Dashboard default that is enabled; falls back to the OpenShift default.
  */
 export const getDefaultEnabledStorageClass = (): Cypress.Chainable<string> =>
-  getStorageClassNames().then((scNames: string[]) => {
-    const checkStorageClass = (index: number): Cypress.Chainable<string> => {
-      if (index >= scNames.length) {
-        return cy.wrap('No storage class found that is both default and enabled');
-      }
-
-      const command = `oc get storageclass ${scNames[index]} -o jsonpath='{.metadata.annotations.opendatahub\\.io/sc-config}'`;
-      cy.log(`Executing command: ${command}`);
-      return cy
-        .exec(command, { failOnNonZeroExit: false })
-        .then((result: Cypress.Exec) => {
-          if (result.exitCode !== 0) {
-            cy.log(`ERROR Getting ${scNames[index]} Storage Class Config
-                    stdout: ${result.stdout}
-                    stderr: ${result.stderr}`);
-            throw new Error(`Command failed with code ${result.exitCode}`);
-          }
-          return result.stdout;
-        })
-        .then((config: string) =>
-          cy.then(() => {
-            try {
-              const parsedConfig = JSON.parse(config);
-              if (parsedConfig.isDefault && parsedConfig.isEnabled) {
-                return parsedConfig.displayName;
-              }
-              return checkStorageClass(index + 1);
-            } catch (error) {
-              cy.log(
-                `Error parsing config for ${scNames[index]}: ${
-                  error instanceof Error ? error.toString() : 'unknown error'
-                }`,
-              );
-              return checkStorageClass(index + 1);
-            }
-          }),
+  getStorageClassSelectionInfo().then((classes) =>
+    getOpenshiftDefaultStorageClass().then((openshiftDefaultResult) => {
+      const keepName = resolveKeepEnabledStorageClassName(
+        classes,
+        openshiftDefaultResult.stdout.trim(),
+      );
+      if (!keepName) {
+        throw new Error(
+          'No Dashboard default+enabled storage class and no OpenShift default storage class found',
         );
+      }
+      cy.log(`Resolved keep-enabled storage class: ${keepName}`);
+      return cy.wrap(keepName);
+    }),
+  );
+
+const getStorageClassOdhConfigAnnotation = (scName: string): Cypress.Chainable<string> => {
+  const command = `oc get storageclass ${scName} -o jsonpath='{.metadata.annotations.opendatahub\\.io/sc-config}'`;
+  cy.log(`Executing command: ${command}`);
+  return cy.exec(command, { failOnNonZeroExit: false }).then((result: Cypress.Exec) => {
+    if (result.exitCode !== 0) {
+      cy.log(`ERROR Getting ${scName} Storage Class Config
+                stdout: ${result.stdout}
+                stderr: ${result.stderr}`);
+      throw new Error(`Command failed with code ${result.exitCode}`);
+    }
+    return result.stdout.trim();
+  });
+};
+
+export const getStorageClassSelectionInfo = (): Cypress.Chainable<StorageClassSelectionInfo[]> =>
+  getStorageClassNames().then((scNames: string[]) => {
+    const validNames = scNames.filter((name) => name.trim() !== '');
+    const infos: StorageClassSelectionInfo[] = [];
+
+    const loadNext = (index: number): Cypress.Chainable<StorageClassSelectionInfo[]> => {
+      if (index >= validNames.length) {
+        return cy.wrap(infos);
+      }
+      const name = validNames[index];
+      return getStorageClassOdhConfigAnnotation(name).then((raw) => {
+        infos.push({ name, config: parseStorageClassConfig(raw) });
+        return loadNext(index + 1);
+      });
     };
 
-    return checkStorageClass(0);
+    return loadNext(0);
   });
+
+export const snapshotStorageClassConfigs = (): Cypress.Chainable<StorageClassConfigSnapshot[]> =>
+  getStorageClassNames().then((scNames: string[]) => {
+    const validNames = scNames.filter((name) => name.trim() !== '');
+    const snapshots: StorageClassConfigSnapshot[] = [];
+
+    const loadNext = (index: number): Cypress.Chainable<StorageClassConfigSnapshot[]> => {
+      if (index >= validNames.length) {
+        return cy.wrap(snapshots);
+      }
+      const name = validNames[index];
+      return getStorageClassOdhConfigAnnotation(name).then((raw) => {
+        snapshots.push({ name, odhConfigAnnotation: raw });
+        return loadNext(index + 1);
+      });
+    };
+
+    return loadNext(0);
+  });
+
+const patchStorageClassOdhConfig = (
+  scName: string,
+  config: ParsedStorageClassConfig,
+): Cypress.Chainable<CommandLineResult> => {
+  const patchContent = JSON.stringify({
+    metadata: {
+      annotations: {
+        [MetadataAnnotation.OdhStorageClassConfig]: JSON.stringify(config),
+      },
+    },
+  });
+  return patchOpenShiftResource('storageclass', scName, patchContent);
+};
+
+export const restoreStorageClassConfigs = (
+  snapshots: StorageClassConfigSnapshot[],
+): Cypress.Chainable<null> => {
+  const restoreNext = (index: number): Cypress.Chainable<null> => {
+    if (index >= snapshots.length) {
+      return cy.wrap(null);
+    }
+
+    const snapshot = snapshots[index];
+    if (!snapshot.odhConfigAnnotation) {
+      cy.log(`Restoring ${snapshot.name}: removing opendatahub.io/sc-config annotation`);
+      return cy
+        .exec(`oc annotate storageclass ${snapshot.name} opendatahub.io/sc-config- --overwrite`, {
+          failOnNonZeroExit: false,
+        })
+        .then(() => restoreNext(index + 1));
+    }
+
+    cy.log(`Restoring ${snapshot.name}: writing prior opendatahub.io/sc-config`);
+    const patchContent = JSON.stringify({
+      metadata: {
+        annotations: {
+          [MetadataAnnotation.OdhStorageClassConfig]: snapshot.odhConfigAnnotation,
+        },
+      },
+    });
+    return patchOpenShiftResource('storageclass', snapshot.name, patchContent).then(() =>
+      restoreNext(index + 1),
+    );
+  };
+
+  return restoreNext(0);
+};
+
+export const getEnabledStorageClassNames = (): Cypress.Chainable<string[]> =>
+  getStorageClassSelectionInfo().then((classes) => getEnabledStorageClassNamesFromInfo(classes));
 
 /**
  * Patch an Storage Class based on the storageClassReplacements config
@@ -256,43 +344,64 @@ export const ensureOpenshiftDefaultStorageClass = (): Cypress.Chainable<string> 
   });
 
 /**
- * Disables all platform storage classes except for the default one.
- * Skips SCs created by other test specs (names ending in a 6-digit UUID
- * from generateTestUUID) to prevent cross-set contamination in parallel CI.
+ * Disables every storage class except the keep-enabled default (Dashboard default+enabled,
+ * else OpenShift default). Temporarily disables leftover test SCs too (e.g. `-######` names)
+ * so the Cluster Storage dropdown sees exactly one selectable class.
  *
- * @returns A Cypress.Chainable that resolves when all updates are complete
+ * For restore-safe usage, snapshot first, retain those snapshots for `after()`, then pass them
+ * here so a mid-disable failure still has pre-mutation state to restore.
+ *
+ * @param existingSnapshots Optional pre-captured configs; skips a second cluster-wide snapshot
+ * @returns Snapshots of prior `opendatahub.io/sc-config` values for restore
  */
-export const disableNonDefaultStorageClasses = (): Cypress.Chainable<void> => {
-  const testScPattern = /-\d{6}$/;
-  let defaultSCName: string;
+export const disableNonDefaultStorageClasses = (
+  existingSnapshots?: StorageClassConfigSnapshot[],
+): Cypress.Chainable<StorageClassConfigSnapshot[]> => {
+  let snapshots: StorageClassConfigSnapshot[] = existingSnapshots ?? [];
+  let keepEnabledName: string;
 
-  return cy
-    .wrap(null)
-    .then(() => getDefaultEnabledStorageClass())
+  const withSnapshots = existingSnapshots
+    ? cy.wrap(existingSnapshots)
+    : snapshotStorageClassConfigs();
+
+  return withSnapshots
+    .then((captured) => {
+      snapshots = captured;
+      return getDefaultEnabledStorageClass();
+    })
     .then((name: string) => {
-      defaultSCName = name;
-      return getStorageClassNames();
+      keepEnabledName = name;
+      return getStorageClassSelectionInfo();
     })
-    .then((scNames: string[]) => {
-      const updatePromises = scNames.map((scName) => {
-        if (scName !== defaultSCName && !testScPattern.test(scName)) {
-          const scReplacements: SCReplacements = {
-            SC_NAME: scName,
-            SC_IS_DEFAULT: 'false',
-            SC_IS_ENABLED: 'false',
-            SC_ACCESS_MODE: JSON.stringify({ ReadWriteOnce: true }),
-            SC_PROVISIONER: StorageProvisioner.CINDER_CSI,
-          };
-          return () => updateStorageClass(scReplacements);
-        }
-        return () => cy.wrap(null);
-      });
+    .then((classes: StorageClassSelectionInfo[]) => {
+      const keepInfo = classes.find((sc) => sc.name === keepEnabledName);
+      const others = classes.filter((sc) => sc.name !== keepEnabledName);
 
-      return updatePromises.reduce((chain, updateFn) => chain.then(updateFn), cy.wrap(null));
+      const ensureKeepEnabled = (): Cypress.Chainable<null> => {
+        if (keepInfo?.config?.isDefault && keepInfo.config.isEnabled) {
+          return cy.wrap(null);
+        }
+        cy.log(
+          `Ensuring ${keepEnabledName} is Dashboard default+enabled for the single-select assertion`,
+        );
+        return patchStorageClassOdhConfig(
+          keepEnabledName,
+          buildEnabledDefaultStorageClassConfig(keepEnabledName, keepInfo?.config ?? null),
+        ).then(() => cy.wrap(null));
+      };
+
+      const disableNext = (index: number): Cypress.Chainable<null> => {
+        if (index >= others.length) {
+          return cy.wrap(null);
+        }
+        const sc = others[index];
+        return patchStorageClassOdhConfig(
+          sc.name,
+          buildDisabledStorageClassConfig(sc.name, sc.config),
+        ).then(() => disableNext(index + 1));
+      };
+
+      return ensureKeepEnabled().then(() => disableNext(0));
     })
-    .then(
-      () =>
-        // This empty then() ensures the chain resolves to void
-        undefined,
-    ) as unknown as Cypress.Chainable<void>;
+    .then(() => snapshots);
 };
