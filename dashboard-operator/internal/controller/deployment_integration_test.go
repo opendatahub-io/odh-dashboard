@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -25,6 +26,102 @@ import (
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 	ctrlpkg "github.com/opendatahub-io/odh-dashboard/dashboard-operator/internal/controller"
 )
+
+type deploymentReadCountingClient struct {
+	client.Client
+	key   client.ObjectKey
+	reads int
+}
+
+func (c *deploymentReadCountingClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if key == c.key {
+		gvk, err := c.GroupVersionKindFor(obj)
+		if err == nil && gvk == appsv1.SchemeGroupVersion.WithKind("Deployment") {
+			c.reads++
+		}
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
+func TestIntegration_MigratesModuleEphemeralStorageLimit(t *testing.T) {
+	const migrationAnnotation = "dashboard.opendatahub.io/ephemeral-storage-limit-migrated"
+	manifests := createIntegrationManifests(t, []string{"maas", "gen-ai"})
+	legacyLimits := map[string]string{"maas": "10Mi", "gen-ai": "30Mi"}
+	for slug, limit := range legacyLimits {
+		path := filepath.Join(manifests, "modules", slug, "deployment.yaml")
+		fixture, err := os.ReadFile(path)
+		require.NoError(t, err)
+		legacy := strings.Replace(string(fixture), "        ports:", `        resources:
+          requests:
+            ephemeral-storage: 10Mi
+          limits:
+            memory: 192Mi
+            ephemeral-storage: `+limit+`
+        ports:`, 1)
+		require.NoError(t, os.WriteFile(path, []byte(legacy), 0644))
+	}
+
+	r := newManifestReconciler(manifests)
+	ctx := context.Background()
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		Gateway: &v1alpha1.GatewaySpec{Domain: "test.example.com"},
+		Modules: disableAllModulesExcept("maas", "genAi"),
+	})
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() {
+		deleteDashboard(t)
+		cleanupModuleResources(t)
+	})
+
+	reconcile(t, r)
+	reconcile(t, r)
+	for slug, limit := range legacyLimits {
+		path := filepath.Join(manifests, "modules", slug, "deployment.yaml")
+		fixture, err := os.ReadFile(path)
+		require.NoError(t, err)
+		fixed := strings.Replace(string(fixture), "            memory: 192Mi\n            ephemeral-storage: "+limit+"\n", "            memory: 192Mi\n", 1)
+		require.NoError(t, os.WriteFile(path, []byte(fixed), 0644))
+	}
+
+	deployments := listDeployments(t, "maas")
+	require.Len(t, deployments, 1)
+	maas := &deployments[0]
+	require.NotContains(t, maas.Annotations, migrationAnnotation)
+	originalUID := maas.UID
+	replicas := int32(2)
+	maas.Spec.Replicas = &replicas
+	maas.Spec.Template.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = resource.MustParse("256Mi")
+	require.NoError(t, k8sClient.Update(ctx, maas))
+
+	countingClient := &deploymentReadCountingClient{Client: k8sClient, key: client.ObjectKeyFromObject(maas)}
+	r.Client = countingClient
+	r.APIReader = countingClient
+	reconcile(t, r)
+	require.Equal(t, 1, countingClient.reads, "the deployer should reuse the migration read")
+	countingClient.reads = 0
+	reconcile(t, r)
+	require.Equal(t, 1, countingClient.reads, "a completed migration should need only the deployer's usual read")
+	require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Namespace: maas.Namespace, Name: maas.Name}, maas))
+	require.Equal(t, originalUID, maas.UID)
+	require.Equal(t, replicas, *maas.Spec.Replicas)
+	require.Equal(t, "true", maas.Annotations[migrationAnnotation])
+	resources := maas.Spec.Template.Spec.Containers[0].Resources
+	require.NotContains(t, resources.Limits, corev1.ResourceEphemeralStorage)
+	require.Equal(t, "10Mi", resources.Requests.Name(corev1.ResourceEphemeralStorage, resource.BinarySI).String())
+	require.Equal(t, "256Mi", resources.Limits.Memory().String())
+
+	customDeployments := listDeployments(t, "gen-ai")
+	require.Len(t, customDeployments, 1)
+	customLimits := customDeployments[0].Spec.Template.Spec.Containers[0].Resources.Limits
+	require.Equal(t, "30Mi", customLimits.Name(corev1.ResourceEphemeralStorage, resource.BinarySI).String())
+
+	// An administrator can explicitly choose 10Mi after the one-time migration.
+	resources.Limits[corev1.ResourceEphemeralStorage] = resource.MustParse("10Mi")
+	require.NoError(t, k8sClient.Update(ctx, maas))
+	reconcile(t, r)
+	require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Namespace: maas.Namespace, Name: maas.Name}, maas))
+	require.Equal(t, "10Mi", maas.Spec.Template.Spec.Containers[0].Resources.Limits.Name(corev1.ResourceEphemeralStorage, resource.BinarySI).String())
+}
 
 func TestIntegration_ManagedDashboardDeploymentRevertsResourceDrift(t *testing.T) {
 	ctx := context.Background()
