@@ -113,6 +113,8 @@ paths:
         Returns structured identity metadata about the authenticated caller from
         MaaS /v1/me. The BFF reduces organization and subscription authorization
         data to the isAdmin boolean.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       responses:
         '200':
           description: Caller identity and MaaS admin status
@@ -131,12 +133,18 @@ paths:
                   email: alex@grid-tenant-1.com
                   name: Alex Doe
                   isAdmin: true
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '403':
           description: Forbidden
           content:
@@ -249,6 +257,8 @@ paths:
         to MaaS administrators. Definitions are read with the MaaS BFF service
         account from the configured Perses namespace; callers cannot select a
         dashboard or namespace. Metrics requests retain the caller's identity.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       responses:
         '200':
           description: Authorized Perses dashboard resources
@@ -278,18 +288,24 @@ paths:
                       panels: {}
                       layouts: []
                       variables: []
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Caller is not authenticated
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '403':
           description: Caller is not a valid MaaS user
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Failed to load authorized dashboards
           content:
@@ -337,6 +353,7 @@ paths:
       summary: List MaaS Models
       operationId: listModels
       parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
         - name: X-MaaS-Return-All-Models
           in: header
           required: false
@@ -347,6 +364,7 @@ paths:
             API so enriched model results are returned for Gen-AI consumers.
       description: |
         Lists available large language models in OpenAI-compatible format.
+        The optional X-MaaS-Tenant header is consumed by the BFF to select a tenant-specific MaaS gateway and is not forwarded upstream.
         Only the optional X-MaaS-Return-All-Models header is forwarded to the upstream MaaS API, preserving enriched model results for Gen-AI consumers. Other incoming headers are not forwarded. The BFF sets Content-Type and derives Authorization from the authenticated request identity, as it does for API-key requests.
       responses:
         '200':
@@ -389,6 +407,12 @@ paths:
                       url: https://api.example.com/v1/models/llama-3-8b-instruct
         '401':
           description: Unauthorized
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
           content:
@@ -411,19 +435,7 @@ paths:
         tenant from its shared service-account-backed cache; when the header is
         absent, it returns the current default MaaS gateway URL.
       parameters:
-        - in: header
-          name: x-maas-tenant
-          required: false
-          description: >
-            Tenant identifier to resolve. The value is trimmed and matched
-            case-insensitively. Send exactly one value. After trimming, the
-            identifier must be a DNS-1123 subdomain with a maximum length of
-            253 characters.
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 255
-            pattern: '^\s*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\s*$'
+        - $ref: '#/components/parameters/MaaSTenant'
       responses:
         '200':
           description: MaaS gateway URL
@@ -440,35 +452,11 @@ paths:
                 data:
                   url: https://maas.apps.example.com/maas-api
         '400':
-          description: The tenant header is empty, contains more than one value, or is not a valid DNS-1123 subdomain after trimming
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPErrorResponse'
-              example:
-                error:
-                  code: tenant_header_invalid
-                  message: The x-maas-tenant header must contain one valid tenant identifier
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '404':
-          description: The requested tenant is not present in the tenant cache
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPErrorResponse'
-              example:
-                error:
-                  code: tenant_not_found
-                  message: The requested tenant was not found
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '409':
-          description: The requested tenant has no externally reachable gateway URL
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPErrorResponse'
-              example:
-                error:
-                  code: tenant_no_route_host
-                  message: The requested tenant has no gateway route host
+          $ref: '#/components/responses/TenantNoRouteHost'
         '503':
           description: MaaS gateway discovery is not complete
           content:
@@ -512,6 +500,12 @@ paths:
                       name: granite-3-8b-instruct
         '401':
           description: Unauthorized
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
           content:
@@ -526,6 +520,8 @@ paths:
       summary: List user subscriptions (passthrough)
       operationId: listSubscriptions
       description: Returns all MaaSSubscription resources the user has access to, in a sanitised format safe for basic users. Proxied from the maas-api /v1/subscriptions endpoint.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       responses:
         '200':
           description: List of subscriptions
@@ -580,6 +576,12 @@ paths:
                             window: 24h
         '401':
           description: Unauthorized
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
           content:
@@ -595,6 +597,7 @@ paths:
       operationId: getSubscription
       description: Returns the MaaSSubscription the authenticated user has access to for the given subscription_id_header. Returns 404 if the subscription does not exist or the user has no access to it.
       parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
         - name: id
           in: path
           required: true
@@ -632,11 +635,11 @@ paths:
         '401':
           description: Unauthorized
         '404':
-          description: Subscription not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
           content:
@@ -651,6 +654,8 @@ paths:
       summary: Create a new hash-based API key
       operationId: createApiKey
       description: Creates a new OpenAI-compatible API key (sk-oai-* format). Supports both permanent keys (no expiration) and expiring keys (with expiresIn parameter). The plaintext key is shown ONLY ONCE at creation time and cannot be retrieved again.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       requestBody:
         required: true
         content:
@@ -731,9 +736,13 @@ paths:
                         format: date-time
                         description: Expiration timestamp (RFC3339), omitted for permanent keys
         '400':
-          description: Bad Request response.
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Unauthorized response.
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
         '503':
@@ -745,6 +754,8 @@ paths:
         - api-keys
       summary: Get API key configuration limits
       operationId: getApiKeyConfig
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       description: >
         Returns the API key limits that apply when creating keys.
         Useful for clients that need to display valid ranges for expiration
@@ -769,6 +780,12 @@ paths:
                   ephemeral_max_expiration: '1h'
         '401':
           description: Unauthorized response.
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
 
@@ -779,6 +796,8 @@ paths:
       summary: Search and filter API keys
       operationId: searchApiKeys
       description: Search API keys with flexible filtering, sorting, and pagination. Supports filtering by username (admin-only), subscription name, status, sorting by multiple fields, and pagination.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       requestBody:
         required: false
         content:
@@ -871,13 +890,13 @@ paths:
                     status: active
                 has_more: true
         '400':
-          description: Bad Request. Invalid search parameters.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Unauthorized response.
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
 
@@ -888,6 +907,8 @@ paths:
       summary: Search caller-scoped API keys
       operationId: searchTenantApiKeys
       description: Search API keys for the authenticated caller using MaaS API data only. This endpoint does not perform Kubernetes-backed admin or subscription enrichment.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       requestBody:
         required: true
         content:
@@ -937,17 +958,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiKeyListEnvelope'
         '400':
-          description: Bad Request. Missing data envelope or invalid search parameters.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPErrorResponse'
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Unauthorized response.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
           content:
@@ -974,6 +995,8 @@ paths:
       summary: Bulk revoke API keys for a user
       operationId: bulkRevokeApiKeys
       description: Revokes all active API keys for a specific user. Regular users can only bulk revoke their own keys. Admins can bulk revoke any user's keys.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       requestBody:
         required: true
         content:
@@ -1013,11 +1036,7 @@ paths:
                 revokedCount: 5
                 message: 'Successfully revoked 5 active API key(s) for user alice'
         '400':
-          description: Bad Request. Invalid request.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Unauthorized response.
         '403':
@@ -1028,6 +1047,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
                 error: 'Access denied: you can only bulk revoke your own API keys'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
 
@@ -1039,6 +1062,7 @@ paths:
       operationId: getApiKey
       description: Returns metadata for a single API key by its ID.
       parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
         - in: path
           name: id
           schema:
@@ -1054,8 +1078,12 @@ paths:
                 $ref: '#/components/schemas/ApiKey'
         '401':
           description: Unauthorized response.
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '404':
-          description: Not Found. API key not found.
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
     delete:
@@ -1065,6 +1093,7 @@ paths:
       operationId: revokeApiKey
       description: Revokes a specific API key by changing its status to 'revoked'. The key will no longer be valid for authentication but remains visible in API key lists for audit purposes.
       parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
         - in: path
           name: id
           schema:
@@ -1085,10 +1114,14 @@ paths:
                 status: revoked
         '401':
           description: Unauthorized response.
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '403':
           description: Forbidden. User trying to revoke another user's key.
         '404':
-          description: Not Found. API key not found.
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
 
@@ -1149,6 +1182,8 @@ paths:
         - subscriptions
       summary: List subscriptions (admin view)
       operationId: listAdminSubscriptions
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       description: >
         Read-only listing of subscriptions for the MaaS Portal model access page.
         The response format is identical to `/api/v1/all-subscriptions`, and it is
@@ -1193,8 +1228,14 @@ paths:
                             window: 24h
         '401':
           description: Unauthorized
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '403':
           description: Forbidden. Insufficient permissions to list subscriptions.
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '503':
           description: maas-api is not available
           content:
@@ -2618,6 +2659,22 @@ components:
       schema:
         type: string
       example: premium-granite-3-8b
+    MaaSTenant:
+      name: X-MaaS-Tenant
+      in: header
+      required: false
+      description: >-
+        Tenant identifier used to select a tenant-specific MaaS gateway. The
+        BFF consumes this header and does not forward it to the upstream MaaS
+        API. Send exactly one valid DNS-1123 subdomain. Invalid headers return
+        400 tenant_header_invalid; unknown tenants return 404 tenant_not_found;
+        tenants without a route host return 409 tenant_no_route_host; and an
+        upstream gateway 403 is mapped to 404 tenant_forbidden_mapped.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: '^\s*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\s*$'
   responses:
     TenantHeaderInvalid:
       description: >
@@ -2631,6 +2688,33 @@ components:
             error:
               code: tenant_header_invalid
               message: The x-maas-tenant header must contain one valid tenant identifier
+    TenantNotFoundOrForbidden:
+      description: Requested resource or tenant not found; a selected tenant may also return an upstream 403 mapped to 404
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            tenantNotFound:
+              value:
+                error:
+                  code: tenant_not_found
+                  message: The requested tenant was not found
+            tenantForbiddenMapped:
+              value:
+                error:
+                  code: tenant_forbidden_mapped
+                  message: Access to the requested tenant resource is forbidden
+    TenantNoRouteHost:
+      description: Conflict; includes a tenant with no externally reachable gateway URL
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: tenant_no_route_host
+              message: The requested tenant has no gateway route host
     ServiceTemplateInvalid:
       description: >
         The request body or the tenant header is invalid, or the request has no caller identity

@@ -35,6 +35,7 @@ func TestGetUsageDashboardsHandler(t *testing.T) {
 		subscriptionCode int
 		subscriptionBody string
 		persesNS         string
+		tenantHeader     bool
 		wantStatus       int
 		wantNames        []string
 		wantOrganization bool
@@ -70,7 +71,12 @@ func TestGetUsageDashboardsHandler(t *testing.T) {
 		{
 			name: "upstream denies caller", identity: &kubernetes.RequestIdentity{Token: "denied-token"},
 			upstreamCode: http.StatusForbidden, upstreamBody: `{"error":"Forbidden"}`,
-			persesNS: "redhat-ods-monitoring", wantStatus: http.StatusForbidden,
+			persesNS: "redhat-ods-monitoring", wantStatus: http.StatusBadGateway,
+		},
+		{
+			name: "selected tenant upstream denies caller", identity: &kubernetes.RequestIdentity{Token: "denied-token"},
+			upstreamCode: http.StatusForbidden, upstreamBody: `{"error":"Forbidden"}`,
+			persesNS: "redhat-ods-monitoring", tenantHeader: true, wantStatus: http.StatusNotFound,
 		},
 		{
 			name: "invalid token is rejected before dashboard reads", identity: &kubernetes.RequestIdentity{Token: "invalid-token"},
@@ -154,6 +160,9 @@ func TestGetUsageDashboardsHandler(t *testing.T) {
 				kubernetesClientFactory: &kubernetes.TokenClientFactory{},
 			}
 			req := httptest.NewRequest(http.MethodGet, constants.UsageDashboardsPath, nil)
+			if tt.tenantHeader {
+				req.Header.Set(constants.MaaSTenantHeader, "tenant-a")
+			}
 			if tt.identity != nil {
 				req = req.WithContext(context.WithValue(req.Context(), constants.RequestIdentityKey, tt.identity))
 			}

@@ -6,35 +6,53 @@ import (
 	"strings"
 
 	"github.com/julienschmidt/httprouter"
+	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas/tenantdiscovery"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
-const maasTenantHeader = "x-maas-tenant"
-
 // GetMaaSGatewayURLHandler returns the externally reachable MaaS API base URL
 // for the requested tenant, defaulting to the maas-default-gateway tenant.
 func GetMaaSGatewayURLHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
-	tenantHeaders := r.Header.Values(maasTenantHeader)
-	if len(tenantHeaders) == 0 {
+	gatewayURL, ok := app.resolveTenantMaaSAPIURL(w, r)
+	if !ok {
+		return
+	}
+	if gatewayURL == "" {
 		app.writeDefaultMaaSGatewayURL(w, r)
 		return
 	}
+
+	response := Envelope[models.MaaSGatewayURLResponse, None]{
+		Data: models.MaaSGatewayURLResponse{URL: gatewayURL},
+	}
+	if err := app.WriteJSON(w, http.StatusOK, response, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+// resolveTenantMaaSAPIURL returns a tenant-specific MaaS API URL. An empty
+// string means no tenant was requested or discovery is temporarily unavailable,
+// so the caller should use the default MaaS gateway.
+func (app *App) resolveTenantMaaSAPIURL(w http.ResponseWriter, r *http.Request) (string, bool) {
+	tenantHeaders := r.Header.Values(constants.MaaSTenantHeader)
+	if len(tenantHeaders) == 0 {
+		return "", true
+	}
 	if len(tenantHeaders) > 1 {
 		app.tenantErrorResponse(w, r, http.StatusBadRequest, "tenant_header_invalid", "The x-maas-tenant header must contain exactly one value")
-		return
+		return "", false
 	}
 
 	tenantName := strings.ToLower(strings.TrimSpace(tenantHeaders[0]))
 	if len(validation.IsDNS1123Subdomain(tenantName)) != 0 {
 		app.tenantErrorResponse(w, r, http.StatusBadRequest, "tenant_header_invalid", "The x-maas-tenant header must contain one valid tenant identifier")
-		return
+		return "", false
 	}
 	tenantCache := app.getTenantCache()
 	if tenantCache == nil {
-		app.writeDefaultMaaSGatewayURL(w, r)
-		return
+		return "", true
 	}
 
 	tenant, status, lookupErr := tenantCache.Lookup(r.Context(), tenantName)
@@ -43,28 +61,27 @@ func GetMaaSGatewayURLHandler(app *App, w http.ResponseWriter, r *http.Request, 
 		externalURL := strings.TrimSpace(tenant.Gateway.ExternalURL)
 		if externalURL == "" {
 			app.tenantErrorResponse(w, r, http.StatusConflict, "tenant_no_route_host", "The requested tenant has no gateway route host")
-			return
+			return "", false
 		}
 		gatewayURL, joinErr := url.JoinPath(externalURL, "maas-api")
 		if joinErr != nil {
 			app.tenantErrorResponse(w, r, http.StatusConflict, "tenant_no_route_host", "The requested tenant has no valid gateway route host")
-			return
+			return "", false
 		}
-		response := Envelope[models.MaaSGatewayURLResponse, None]{
-			Data: models.MaaSGatewayURLResponse{URL: gatewayURL},
-		}
-		if err := app.WriteJSON(w, http.StatusOK, response, nil); err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
+		return gatewayURL, true
 	case tenantdiscovery.TenantCacheNotFound:
 		app.tenantErrorResponse(w, r, http.StatusNotFound, "tenant_not_found", "The requested tenant was not found")
+		return "", false
 	case tenantdiscovery.TenantCacheUnavailable:
 		if lookupErr != nil {
 			app.logger.Warn("Tenant cache lookup failed; falling back to default MaaS gateway",
 				"tenant", tenantName,
 				"error", lookupErr)
 		}
-		app.writeDefaultMaaSGatewayURL(w, r)
+		return "", true
+	default:
+		app.serviceUnavailableResponse(w, r, "maas-api is not available")
+		return "", false
 	}
 }
 

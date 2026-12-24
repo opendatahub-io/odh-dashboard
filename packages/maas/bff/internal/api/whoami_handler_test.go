@@ -23,6 +23,7 @@ func TestGetWhoAmIHandler(t *testing.T) {
 		upstreamBody        string
 		subscriptionsBody   string
 		closeUpstream       bool
+		tenantHeader        bool
 		wantStatus          int
 		wantCode            string
 		wantMessage         string
@@ -75,6 +76,25 @@ func TestGetWhoAmIHandler(t *testing.T) {
 			wantAdmin:           false,
 		},
 		{
+			name:                "subscription check forbidden preserves identity",
+			upstreamStatus:      http.StatusOK,
+			subscriptionsStatus: http.StatusForbidden,
+			upstreamBody:        `{"sub":"user-123"}`,
+			subscriptionsBody:   `{"error":"Forbidden"}`,
+			wantStatus:          http.StatusOK,
+			wantAdmin:           false,
+		},
+		{
+			name:                "subscription check forbidden preserves identity for selected tenant",
+			upstreamStatus:      http.StatusOK,
+			subscriptionsStatus: http.StatusForbidden,
+			upstreamBody:        `{"sub":"user-123"}`,
+			subscriptionsBody:   `{"error":"Forbidden"}`,
+			tenantHeader:        true,
+			wantStatus:          http.StatusOK,
+			wantAdmin:           false,
+		},
+		{
 			name:           "unauthorized",
 			upstreamStatus: http.StatusUnauthorized,
 			upstreamBody:   `{"error":"Unauthorized"}`,
@@ -93,8 +113,16 @@ func TestGetWhoAmIHandler(t *testing.T) {
 			name:           "forbidden",
 			upstreamStatus: http.StatusForbidden,
 			upstreamBody:   `{"error":"Forbidden"}`,
-			wantStatus:     http.StatusForbidden,
-			wantCode:       "403",
+			wantStatus:     http.StatusBadGateway,
+			wantCode:       "502",
+		},
+		{
+			name:           "selected tenant forbidden",
+			upstreamStatus: http.StatusForbidden,
+			upstreamBody:   `{"error":"Forbidden"}`,
+			tenantHeader:   true,
+			wantStatus:     http.StatusNotFound,
+			wantCode:       "tenant_forbidden_mapped",
 		},
 		{
 			name:           "upstream failure",
@@ -151,6 +179,9 @@ func TestGetWhoAmIHandler(t *testing.T) {
 
 			rr := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, constants.WhoAmIPath, nil)
+			if tt.tenantHeader {
+				req.Header.Set(constants.MaaSTenantHeader, "tenant-a")
+			}
 			handlerWithMaasApi(app, GetWhoAmIHandler)(rr, req, nil)
 
 			if rr.Code != tt.wantStatus {
