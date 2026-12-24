@@ -9,6 +9,27 @@ class AutomlConfigurePage {
     cy.testA11y();
   }
 
+  findCreateRunHeading() {
+    return cy.findByRole('heading', { name: 'Create AutoML optimization run' });
+  }
+
+  findProjectBreadcrumb() {
+    return cy.findByTestId('project-navigator-link-in-breadcrumb');
+  }
+
+  findSwitchProjectModal() {
+    return cy.findByTestId('switch-project-modal');
+  }
+
+  confirmProjectSwitch() {
+    this.findSwitchProjectModal().findByTestId('confirm-project-switch').click();
+  }
+
+  cancelProjectSwitch() {
+    this.findSwitchProjectModal().findByTestId('cancel-project-switch').click();
+    this.findSwitchProjectModal().should('not.exist');
+  }
+
   // Step 1 - Create
   findNameInput(timeout?: number) {
     return cy.findByTestId('automl-name-input', timeout ? { timeout } : undefined);
