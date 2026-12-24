@@ -157,8 +157,8 @@ github.com/opendatahub-io/odh-platform-utilities/framework v0.1.0 h1:jRKIPs6iOVN
 github.com/opendatahub-io/odh-platform-utilities/framework v0.1.0/go.mod h1:/nIqgY+gC69mclLgIK1Nu6aa3n4qNwuciySSKZx0A8E=
 github.com/opendatahub-io/operator-chaos v0.0.0-20261030150551-a836134115d8 h1:gHFFLYG1a6aqsPiwI6JeKBBnYfGTcD28kDVNxc/j/XQ=
 github.com/opendatahub-io/operator-chaos v0.0.0-20261030150551-a836134115d8/go.mod h1:74+H/z7ueaQpRCzlUkgKjjSpY8raGXaZHi3cjqAy9W8=
-github.com/opendatahub-io/operator-chaos/pkg/sdk/client v0.0.0-20260611152030-3b2d01010fcf h1:vXIgW3xbXYg4hlaVI4z746K+FqARgQIiBj0Za6O9+6M=
-github.com/opendatahub-io/operator-chaos/pkg/sdk/client v0.0.0-20260611152030-3b2d01010fcf/go.mod h1:kKx0QizAwCqMntBBC4lz4dglJH6NUJvpsi1uI3tLZXI=
+github.com/opendatahub-io/operator-chaos/pkg/sdk/client v0.0.0-20261030150551-a836134115d8 h1:NnhUa98PIhEZkJfkMlDobkgMkq982uQw27o5zq0YPko=
+github.com/opendatahub-io/operator-chaos/pkg/sdk/client v0.0.0-20261030150551-a836134115d8/go.mod h1:AOmb/pdYlbE0EAXWJUsP4xGF4S7aQMKLjOFuRAcRijs=
 github.com/openshift/api v3.9.0+incompatible h1:fJ/KsefYuZAjmrr3+5U9yZIZbTOpVkDDLDLFresAeYs=
 github.com/openshift/api v3.9.0+incompatible/go.mod h1:dh9o4Fs58gpFXGSYfnVxGR9PnV53I8TW84pQaJDdGiY=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
@@ -286,8 +286,8 @@ k8s.io/kube-openapi v0.0.0-20260603220949-865597e52e25 h1:mPMaPMpBij2V1Wv/fR+HW1
 k8s.io/kube-openapi v0.0.0-20260603220949-865597e52e25/go.mod h1:V/QaCUYDa+0QpcHhVVc5l99Uz56wEMEXBSj9oCDkNDY=
 k8s.io/streaming v0.36.2 h1:NSKthPPg9UFSKsRauVJUVGH2Dvn8fhKmY4qrMkw/p98=
 k8s.io/streaming v0.36.2/go.mod h1:z6fV3D+NVkoeqRMtWwlUZK6U17SY/LqNzOxWL6GyR/s=
-k8s.io/utils v0.0.0-20260707023825-cf1189d6abe3 h1:jVkFFVfXdXP74B/zbO3hM3hpSFD0xvhQ5U686DPurkE=
-k8s.io/utils v0.0.0-20260707023825-cf1189d6abe3/go.mod h1:M2s5JB1lIYP3jzZdorPLHXIPJzt9vv2muW5a6L9DtNM=
+k8s.io/utils v0.0.0-20261209134722-0fdc4ec4e9cd h1:3n5CYAudpjP/MsTxogR/suV8TSbrtPgDvh/hdaVfo+Q=
+k8s.io/utils v0.0.0-20261209134722-0fdc4ec4e9cd/go.mod h1:DdQ0BJxlQtuMlKDqdg7X5IMMQCXIk2b3d1/4M9OhUYo=
 oras.land/oras-go/v2 v2.6.2 h1:N04RXngAp1LJKTG6ifz3xHPipasEkWr+hFmInja5YKo=
 oras.land/oras-go/v2 v2.6.2/go.mod h1:PlTtg4JTDJkDe8yVHpM2wz7/YDc00GVas+i4jAW2TZ4=
 sigs.k8s.io/controller-runtime v0.24.1 h1:miPEwrmirImAvgME1L9qebGHrOnGJoVmVdtOU9fRfo4=
