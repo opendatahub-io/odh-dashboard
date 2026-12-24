@@ -668,7 +668,9 @@ paths:
                   properties:
                     name:
                       type: string
-                      description: Human-readable name for the API key
+                      minLength: 1
+                      maxLength: 128
+                      description: Human-readable name for the API key. After trim, 1-128 characters. ASCII control characters (U+0000-U+001F and U+007F) are rejected. Other printable characters, including spaces and non-ASCII, are allowed.
                     description:
                       type: string
                       description: Optional description

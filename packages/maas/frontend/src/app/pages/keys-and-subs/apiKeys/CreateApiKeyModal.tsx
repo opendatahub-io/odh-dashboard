@@ -110,10 +110,23 @@ const createApiKeySchema = (maxDays: number) =>
     .object({
       name: z
         .string()
+        .trim()
         .min(1, 'Name is required')
-        .refine((val) => /^[a-zA-Z0-9_-]+$/.test(val), {
-          message: 'Name can only contain letters, numbers, dashes, and underscores',
-        }),
+        .max(128, 'Name cannot exceed 128 characters')
+        .refine(
+          (val) => {
+            for (const char of val) {
+              const code = char.codePointAt(0) ?? 0;
+              if (code <= 0x1f || code === 0x7f) {
+                return false;
+              }
+            }
+            return true;
+          },
+          {
+            message: 'Name cannot contain control characters',
+          },
+        ),
       description: z.string().optional(),
       expirationMode: z.enum(EXPIRATION_MODE_VALUES),
       expirationDate: z.string(),
