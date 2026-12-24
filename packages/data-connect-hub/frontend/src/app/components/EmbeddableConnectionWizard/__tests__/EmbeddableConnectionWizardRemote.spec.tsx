@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
-import EmbeddableConnectionWizardRemote from '~/app/components/EmbeddableConnectionWizardRemote';
+import EmbeddableConnectionWizardRemote from '~/app/components/EmbeddableConnectionWizard/EmbeddableConnectionWizardRemote';
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
 import * as trackingUtilities from '~/app/utilities/tracking';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';

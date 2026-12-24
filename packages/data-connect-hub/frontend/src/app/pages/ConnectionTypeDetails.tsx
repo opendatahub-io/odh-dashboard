@@ -21,7 +21,7 @@ import {
   ConnectionTypeValues,
 } from '~/app/components/ConnectionType.tsx';
 import { createConnection } from '~/app/api/dch.ts';
-import CreateConnectionWizard from '~/app/components/CreateConnectionWizard.tsx';
+import CreateConnectionWizard from '~/app/components/CreateConnectionWizard/CreateConnectionWizard.tsx';
 import {
   DATA_CONNECT_HUB_EVENT_NAMES,
   fireDataConnectHubTrackEvent,

@@ -15,13 +15,13 @@ import {
   verifyConnection,
 } from '~/app/api/dch';
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType.tsx';
-import CreateConnectionWizard from '~/app/components/CreateConnectionWizard';
+import CreateConnectionWizard from '~/app/components/CreateConnectionWizard/CreateConnectionWizard';
 import EditConnectionWizard from '~/app/components/EditConnectionWizard';
 import type { CreateConnectionRequest } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnections');
 jest.mock('~/app/hooks/useConnectionAccess');
-jest.mock('~/app/components/CreateConnectionWizard', () => ({
+jest.mock('~/app/components/CreateConnectionWizard/CreateConnectionWizard', () => ({
   __esModule: true,
   default: jest.fn(() => null),
 }));

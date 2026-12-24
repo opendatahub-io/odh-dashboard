@@ -5,9 +5,9 @@ import userEvent from '@testing-library/user-event';
 import { getInstance, init, loadRemote, registerRemotes } from '@module-federation/runtime';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
-import moduleFederationConfig from '../../../../config/moduleFederation.js';
-import EmbeddableConnectionWizard from '~/app/components/EmbeddableConnectionWizard';
-import EmbeddableConnectionWizardRemote from '~/app/components/EmbeddableConnectionWizardRemote';
+import moduleFederationConfig from '../../../../../config/moduleFederation.js';
+import EmbeddableConnectionWizard from '~/app/components/EmbeddableConnectionWizard/EmbeddableConnectionWizard';
+import EmbeddableConnectionWizardRemote from '~/app/components/EmbeddableConnectionWizard/EmbeddableConnectionWizardRemote';
 import type { ConnectionWizardAvailability } from '~/types';
 
 jest.mock('@module-federation/runtime', () => ({
@@ -28,7 +28,7 @@ jest.mock('@odh-dashboard/plugin-core/host-api', () => ({
   useAccessReview: jest.fn(),
 }));
 
-jest.mock('~/app/components/CreateConnectionWizard', () => ({
+jest.mock('~/app/components/CreateConnectionWizard/CreateConnectionWizard', () => ({
   __esModule: true,
   default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => {
     const { useNotification } = jest.requireActual('~/app/hooks/useNotification');
@@ -96,9 +96,10 @@ describe('EmbeddableConnectionWizard', () => {
       './extensions',
       './extension-points',
       './EmbeddableConnectionWizard',
+      './EmbeddableConnectionSelector',
     ]);
     expect(exposes['./EmbeddableConnectionWizard']).toBe(
-      './src/app/components/EmbeddableConnectionWizardRemote',
+      './src/app/components/EmbeddableConnectionWizard/EmbeddableConnectionWizardRemote',
     );
   });
 
