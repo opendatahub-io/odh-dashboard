@@ -1,0 +1,14 @@
+{
+  "kind": "RestStatQuery",
+  "spec": {
+    "path": "/proxy/projects/default/datasources/metering/api/v1/usage",
+    "method": "GET",
+    "query": {
+      "range": "custom"
+    },
+    "value": "data[0].bu_cost",
+    "name": "Tenant spend",
+    "unit": "bu",
+    "emptyText": "no data"
+  }
+}

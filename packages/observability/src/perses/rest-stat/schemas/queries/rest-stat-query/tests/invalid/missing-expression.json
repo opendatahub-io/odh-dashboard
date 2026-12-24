@@ -1,0 +1,6 @@
+{
+  "kind": "RestStatQuery",
+  "spec": {
+    "path": "/proxy/projects/default/datasources/metering/api/v1/usage"
+  }
+}

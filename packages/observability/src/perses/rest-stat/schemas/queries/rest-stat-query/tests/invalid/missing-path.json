@@ -1,0 +1,6 @@
+{
+  "kind": "RestStatQuery",
+  "spec": {
+    "value": "data[0].bu_cost"
+  }
+}

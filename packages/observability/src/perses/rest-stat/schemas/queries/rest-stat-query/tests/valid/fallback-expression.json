@@ -1,0 +1,9 @@
+{
+  "kind": "RestStatQuery",
+  "spec": {
+    "path": "/proxy/projects/default/datasources/metering/api/v1/my/utilization",
+    "value": "",
+    "jsonataExpression": "items[0].utilization",
+    "name": "Budget utilization"
+  }
+}

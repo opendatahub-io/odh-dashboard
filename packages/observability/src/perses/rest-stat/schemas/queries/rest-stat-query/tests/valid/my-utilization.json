@@ -1,0 +1,10 @@
+{
+  "kind": "RestStatQuery",
+  "spec": {
+    "path": "/proxy/projects/default/datasources/metering/api/v1/my/utilization",
+    "jsonataExpression": "items^(>utilization)[0].utilization",
+    "labels": "{\"budget\": items^(>utilization)[0].budget_name}",
+    "seriesName": "Most constrained budget",
+    "unit": "percent"
+  }
+}

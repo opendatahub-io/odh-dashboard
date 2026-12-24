@@ -1,0 +1,7 @@
+{
+  "kind": "RestStatQuery",
+  "spec": {
+    "path": "/api/v1/usage",
+    "value": "data[0].bu_cost"
+  }
+}
