@@ -18,9 +18,9 @@ agents:
     - name: prioritize
       enabled: false
     # Code agent for the RHAI and RHOAIENG Jira pilot
-    # (fullsend-poll-jira.yaml). Only the Jira poller dispatches it: the shim
-    # routes no GitHub issue events, so GitHub /fs-code and ready-to-code stay
-    # inert.
+    # (fullsend-poll-jira.yaml). Only the Jira poller dispatches it: GitHub
+    # issues are turned off in this repository, so GitHub /fs-code and
+    # ready-to-code stay inert.
     - name: code
       source: harness/code.yaml
       runtime: pi
@@ -80,10 +80,26 @@ status_notifications:
     reaction:
         start: enabled
         completion: enabled
-# Who may start the code agent from Jira, by /fs-code or by adding
+# Where the Jira code poll (fullsend-poll-jira.yaml) looks for requests: open
+# dashboard Stories, Tasks, Bugs, Epics and Sub-tasks in RHAI (where new issues
+# go) or RHOAIENG (being retired), outside the jira-autofix flow, that have a
+# code request label. The poller adds the project filter, the 24-hour window and
+# the oldest-first order itself.
+connections:
+    jira:
+        kind: jira
+        base_url: https://redhat.atlassian.net
+entity_sources:
+    jira:
+        projects: [RHAI, RHOAIENG]
+        query: >-
+            component = "AI Core Dashboard"
+            AND issuetype in (Story, Task, Bug, Epic, Sub-task)
+            AND labels in ("fs:code:ready", "ready-to-code")
+            AND labels not in ("opt-in-autofix", "jira-autofix", "jira-autofix-pending", "jira-autofix-review")
+            AND statusCategory != Done
+# Who may start the code agent from Jira by adding fs:code:ready or
 # ready-to-code (labels: allowlist). Jira account IDs, from the profile URL.
-# Needs Fullsend v0.54.0 or later, which both the review shim and the Jira
-# pilot workflows run.
 authorization:
     - provider: jira
       write:
