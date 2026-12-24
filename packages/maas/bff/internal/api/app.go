@@ -113,6 +113,7 @@ func newApp(
 	startDiscoveryRetry := false
 	var tenantDiscoveryClient tenantdiscovery.APIClient
 	var tenantDiscoveryErr error
+	var tenantCacheClient tenantdiscovery.APIClient
 	tenantDiscoveryConfig := cfg
 	startupTenantFetch := tenantdiscovery.StartupTenantFetch{}
 
@@ -177,6 +178,7 @@ func newApp(
 		cfg.MaasApiUrl = maasFakeServer.URL
 		maasApiURL.Set(cfg.MaasApiUrl)
 		tenantDiscoveryClient, tenantDiscoveryErr = tenantdiscovery.NewMaasTenantDiscoveryAPIClient(maasFakeServer.URL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
+		tenantCacheClient = tenantDiscoveryClient
 	} else if cfg.MaasApiUrl != "" {
 		maasApiURL.Set(cfg.MaasApiUrl)
 	} else {
@@ -212,10 +214,22 @@ func newApp(
 		return nil, fmt.Errorf("failed to create tenant discovery client: %w", tenantDiscoveryErr)
 	}
 
+	if !cfg.MockHTTPClient {
+		cacheClientCtx, cacheClientCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
+		cacheClient, cacheClientErr := helper.NewTenantDiscoveryCacheClient(cacheClientCtx, tenantDiscoveryConfig, logger, rootCAs)
+		cacheClientCancel()
+		if cacheClientErr != nil {
+			logger.Warn("Failed to initialize internal tenant discovery cache client; tenant-specific gateway resolution will use the default gateway",
+				"error", cacheClientErr)
+		} else {
+			tenantCacheClient = cacheClient
+		}
+	}
+
 	var tenantCache *tenantdiscovery.TenantCache
 	var tenantCacheCancel context.CancelFunc
-	if tenantDiscoveryClient != nil {
-		tenantCache = tenantdiscovery.NewTenantCache(tenantDiscoveryClient, tenantBearerTokenProvider(cfg), logger)
+	if tenantCacheClient != nil {
+		tenantCache = tenantdiscovery.NewTenantCache(tenantCacheClient, tenantBearerTokenProvider(cfg), logger)
 		tenantCacheCtx, cancel := context.WithCancel(context.Background())
 		tenantCacheCancel = cancel
 		tenantCache.Start(tenantCacheCtx, startupTenantFetch)
@@ -318,6 +332,7 @@ func (app *App) wireMaasApiURL(discovery helper.MaasApiDiscoveryResult) error {
 func (app *App) wireTenantDiscoveryURL(tenantDiscoveryURL string) error {
 	clientCtx, cancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
 	defer cancel()
+	endpointChanged := strings.TrimSpace(app.tenantDiscoveryConfig.MaasApiInternalUrl) != strings.TrimSpace(tenantDiscoveryURL)
 	app.tenantDiscoveryConfig.MaasApiInternalUrl = tenantDiscoveryURL
 	recoveredClient, clientErr := helper.NewTenantDiscoveryClient(clientCtx, app.tenantDiscoveryConfig, app.logger, app.rootCAs)
 	if clientErr != nil {
@@ -325,7 +340,15 @@ func (app *App) wireTenantDiscoveryURL(tenantDiscoveryURL string) error {
 	}
 
 	app.setTenantDiscoveryClient(recoveredClient)
-	if err := app.ensureTenantCache(recoveredClient); err != nil {
+	if !endpointChanged && app.getTenantCache() != nil {
+		return nil
+	}
+
+	cacheClient, cacheErr := helper.NewTenantDiscoveryCacheClient(clientCtx, app.tenantDiscoveryConfig, app.logger, app.rootCAs)
+	if cacheErr != nil {
+		return fmt.Errorf("wire tenant discovery cache client: %w", cacheErr)
+	}
+	if err := app.ensureTenantCache(cacheClient); err != nil {
 		return fmt.Errorf("wire tenant discovery cache: %w", err)
 	}
 	return nil

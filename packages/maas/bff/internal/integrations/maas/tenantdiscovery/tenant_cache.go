@@ -123,6 +123,7 @@ func (cache *TenantCache) SetClient(client APIClient) {
 	cache.degraded = true
 	cache.expiry = time.Time{}
 	cache.negative = make(map[string]time.Time)
+	cache.lastLookupRefresh = time.Time{}
 	cache.generation++
 }
 
@@ -225,11 +226,11 @@ func (cache *TenantCache) Lookup(ctx context.Context, tenantName string) (models
 		return tenant, TenantCacheFound, nil
 	}
 	if cache.cacheValid(now) {
-		if !refreshed {
+		if refreshed {
+			cache.setNegative(tenantName, now)
 			return models.TenantInfo{}, TenantCacheNotFound, nil
 		}
-		cache.setNegative(tenantName, now)
-		return models.TenantInfo{}, TenantCacheNotFound, nil
+		return models.TenantInfo{}, TenantCacheUnavailable, fmt.Errorf("tenant lookup refresh is throttled; tenant existence is unconfirmed")
 	}
 
 	return models.TenantInfo{}, TenantCacheUnavailable, fmt.Errorf("tenant discovery cache has no valid tenant data")

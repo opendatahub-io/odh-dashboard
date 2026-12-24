@@ -375,6 +375,51 @@ func TestWireTenantDiscoveryURLCreatesAndReplacesTenantCacheClient(t *testing.T)
 	}
 }
 
+func TestWireTenantDiscoveryURLPreservesCacheWhenEndpointIsUnchanged(t *testing.T) {
+	serverCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		serverCalls++
+		_, _ = io.WriteString(w, `{"tenants":[{"name":"tenant-a","gateway":{"name":"gateway","externalUrl":"https://tenant-a.example.test"}}]}`)
+	}))
+	defer server.Close()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	app := &App{
+		config: config.EnvConfig{
+			AuthMethod:      config.AuthMethodUser,
+			AuthTokenHeader: config.DefaultAuthTokenHeader,
+			AuthTokenPrefix: config.DefaultAuthTokenPrefix,
+			MockHTTPClient:  true,
+		},
+		logger:     logger,
+		maasApiURL: helper.NewMaasApiURLHolder("https://default.example.test/maas-api"),
+	}
+
+	if err := app.wireTenantDiscoveryURL(server.URL); err != nil {
+		t.Fatalf("wire first tenant discovery URL: %v", err)
+	}
+	cache := app.getTenantCache()
+	if cache == nil {
+		t.Fatal("expected tenant cache to be created during recovery")
+	}
+	cache.Stop()
+
+	if err := app.wireTenantDiscoveryURL(server.URL); err != nil {
+		t.Fatalf("wire same tenant discovery URL: %v", err)
+	}
+	if app.getTenantCache() != cache {
+		t.Fatal("same-endpoint rewiring replaced the tenant cache")
+	}
+
+	tenant, status, err := cache.Lookup(context.Background(), "tenant-a")
+	if err != nil || status != tenantdiscovery.TenantCacheFound || tenant.Name != "tenant-a" {
+		t.Fatalf("lookup status = %v, tenant = %q, err = %v; want found tenant-a", status, tenant.Name, err)
+	}
+	if serverCalls != 1 {
+		t.Fatalf("server calls = %d, want 1", serverCalls)
+	}
+}
+
 func TestNewAppInitializesTenantDiscoveryWhenExternalGatewayURLIsMissing(t *testing.T) {
 	const upstreamBody = `{"tenants":[{"name":"models-as-a-service","gateway":{"name":"maas-default-gateway","externalUrl":""}}]}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

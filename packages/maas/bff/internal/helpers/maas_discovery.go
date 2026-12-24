@@ -148,6 +148,19 @@ func NewTenantDiscoveryClient(ctx context.Context, cfg config.EnvConfig, logger 
 	return tenantdiscovery.NewMaasTenantDiscoveryAPIClient(internalURL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
 }
 
+// NewTenantDiscoveryCacheClient creates the internal client used by the
+// service-account-backed tenant cache. In production it never falls back to the
+// externally reachable MAAS_API_URL; development mode preserves that override so
+// the cache can be exercised against a locally selected gateway.
+func NewTenantDiscoveryCacheClient(ctx context.Context, cfg config.EnvConfig, logger *slog.Logger, rootCAs *x509.CertPool) (tenantdiscovery.APIClient, error) {
+	if cfg.DevMode && cfg.MaasApiInternalUrl == "" && cfg.MaasApiNamespace == "" && cfg.MaasApiUrl != "" {
+		return NewTenantDiscoveryClient(ctx, cfg, logger, rootCAs)
+	}
+	cacheConfig := cfg
+	cacheConfig.MaasApiUrl = ""
+	return NewTenantDiscoveryClient(ctx, cacheConfig, logger, rootCAs)
+}
+
 // DiscoverMaasApiURL calls GET /v1/tenants on the internal maas-api Service. It returns
 // the external gateway URL for passthrough calls and the internal URL used for
 // caller-token tenant discovery.

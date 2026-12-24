@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -240,7 +241,7 @@ func TestTenantCacheClearsNegativeEntryWhenTenantAppears(t *testing.T) {
 	}
 }
 
-func TestTenantCacheSkipsNegativeCacheWhenLookupRefreshIsThrottled(t *testing.T) {
+func TestTenantCacheDoesNotConfirmMissWhenLookupRefreshIsThrottled(t *testing.T) {
 	discoveryClient := &fakeTenantDiscoveryClient{tenants: []models.TenantInfo{testTenant("known")}}
 	cache, currentTime := newTestTenantCache(discoveryClient)
 	cache.Start(context.Background(), StartupTenantFetch{
@@ -257,8 +258,11 @@ func TestTenantCacheSkipsNegativeCacheWhenLookupRefreshIsThrottled(t *testing.T)
 	discoveryClient.tenants = append(discoveryClient.tenants, testTenant("new-tenant"))
 	*currentTime = currentTime.Add(time.Second)
 	_, status, err = cache.Lookup(context.Background(), "new-tenant")
-	if err != nil || status != TenantCacheNotFound {
-		t.Fatalf("throttled lookup status = %v, err = %v; want not found, nil", status, err)
+	if err == nil || status != TenantCacheUnavailable {
+		t.Fatalf("throttled lookup status = %v, err = %v; want unavailable, error", status, err)
+	}
+	if !strings.Contains(err.Error(), "tenant existence is unconfirmed") {
+		t.Fatalf("throttled lookup error = %v, want unconfirmed existence", err)
 	}
 	if _, exists := cache.negative["new-tenant"]; exists {
 		t.Fatal("throttled lookup negatively cached tenant")
@@ -274,6 +278,32 @@ func TestTenantCacheSkipsNegativeCacheWhenLookupRefreshIsThrottled(t *testing.T)
 	}
 }
 
+func TestTenantCacheSetClientResetsLookupCooldown(t *testing.T) {
+	initialClient := &fakeTenantDiscoveryClient{tenants: []models.TenantInfo{testTenant("tenant-a")}}
+	recoveredClient := &fakeTenantDiscoveryClient{tenants: []models.TenantInfo{testTenant("tenant-b")}}
+	cache, currentTime := newTestTenantCache(initialClient)
+	cache.Start(context.Background(), StartupTenantFetch{
+		Attempted: true,
+		Tenants:   initialClient.tenants,
+	})
+	cache.Stop()
+	cache.lastLookupRefresh = *currentTime
+
+	cache.SetClient(recoveredClient)
+	if !cache.lastLookupRefresh.IsZero() {
+		t.Fatal("SetClient did not reset the lookup refresh cooldown")
+	}
+
+	tenant, status, err := cache.Lookup(context.Background(), "tenant-b")
+	if err != nil || status != TenantCacheFound || tenant.Name != "tenant-b" {
+		t.Fatalf("lookup status = %v, tenant = %q, err = %v; want found tenant-b", status, tenant.Name, err)
+	}
+	calls, _ := recoveredClient.snapshot()
+	if calls != 1 {
+		t.Fatalf("recovered client calls = %d, want 1", calls)
+	}
+}
+
 func TestTenantCacheBoundsDistinctUnknownTenantLookups(t *testing.T) {
 	discoveryClient := &fakeTenantDiscoveryClient{tenants: []models.TenantInfo{testTenant("known")}}
 	cache, currentTime := newTestTenantCache(discoveryClient)
@@ -283,10 +313,24 @@ func TestTenantCacheBoundsDistinctUnknownTenantLookups(t *testing.T) {
 	})
 	cache.Stop()
 
-	for _, tenantName := range []string{"missing-a", "missing-b", "missing-a"} {
-		_, status, err := cache.Lookup(context.Background(), tenantName)
-		if err != nil || status != TenantCacheNotFound {
-			t.Fatalf("%s lookup status = %v, err = %v; want not found, nil", tenantName, status, err)
+	tests := []struct {
+		tenantName string
+		status     TenantCacheStatus
+	}{
+		{tenantName: "missing-a", status: TenantCacheNotFound},
+		{tenantName: "missing-b", status: TenantCacheUnavailable},
+		{tenantName: "missing-a", status: TenantCacheNotFound},
+	}
+	for _, test := range tests {
+		_, status, err := cache.Lookup(context.Background(), test.tenantName)
+		if status != test.status {
+			t.Fatalf("%s lookup status = %v, want %v", test.tenantName, status, test.status)
+		}
+		if test.status == TenantCacheUnavailable && err == nil {
+			t.Fatalf("%s unconfirmed lookup returned no error", test.tenantName)
+		}
+		if test.status != TenantCacheUnavailable && err != nil {
+			t.Fatalf("%s lookup error = %v, want nil", test.tenantName, err)
 		}
 	}
 	if calls, _ := discoveryClient.snapshot(); calls != 1 {
