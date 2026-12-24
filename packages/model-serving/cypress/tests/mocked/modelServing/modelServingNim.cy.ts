@@ -5,7 +5,7 @@ import {
   mockNimProject,
   mockNimServingRuntime,
 } from '@odh-dashboard/model-serving/__mocks__/mockLegacyNimResource';
-import type { Volume } from '@odh-dashboard/k8s-core';
+import { IdentifierResourceType, type Volume } from '@odh-dashboard/k8s-core';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
 import {
   mock200Status,
@@ -591,6 +591,53 @@ describe('NIM Models Deployments', () => {
       });
       expect(interception.request.body.type).to.equal('kubernetes.io/service-account-token');
     });
+  });
+
+  it('should badge and prefer NVIDIA hardware profiles but not CPU profiles for NIM', () => {
+    initInterceptsToEnableNim({ nimWizard: true });
+    initInterceptsToDeployNimInWizard();
+    cy.interceptK8sList(
+      { model: HardwareProfileModel, ns: 'opendatahub' },
+      mockK8sResourceList([
+        mockDefaultHardwareProfile,
+        mockHardwareProfile({
+          name: 'nvidia-profile',
+          displayName: 'NVIDIA Profile',
+          identifiers: [
+            ...(mockDefaultHardwareProfile.spec.identifiers ?? []),
+            {
+              displayName: 'GPU',
+              identifier: 'nvidia.com/gpu',
+              minCount: 1,
+              maxCount: 2,
+              defaultCount: 1,
+              resourceType: IdentifierResourceType.ACCELERATOR,
+            },
+          ],
+        }),
+      ]),
+    );
+    cy.interceptK8sList(InferenceServiceModel, mockK8sResourceList([]));
+    cy.interceptK8sList(ServingRuntimeModel, mockK8sResourceList([]));
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.findDeployModelButton().click();
+    modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.NIM).click();
+    modelServingWizard.nim.selectImage('Snowflake Arctic Embed Large Embedding - 1.0.1');
+    modelServingWizard.findNextButton().should('be.enabled').click();
+
+    // Auto-selection still picks the first profile in the response; preference only reorders
+    // the options so the NVIDIA profile is listed first even though the CPU profile is first
+    // in the response.
+    hardwareProfileSection.findSelect().should('contain.text', 'default-profile').click();
+    cy.findAllByRole('option').first().should('contain.text', 'NVIDIA Profile');
+    hardwareProfileSection.findProfileOption(/NVIDIA Profile/).should('contain.text', 'Compatible');
+    hardwareProfileSection
+      .findProfileOption(/default-profile/)
+      .should('not.contain.text', 'Compatible');
+    hardwareProfileSection.findProfileOption(/NVIDIA Profile/).click();
+    hardwareProfileSection.findSelect().should('contain.text', 'NVIDIA Profile');
+    cy.testA11y();
   });
 
   it('should not offer DRA hardware profiles when the deployment method changes to NIM', () => {

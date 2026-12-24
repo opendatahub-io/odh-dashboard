@@ -16,10 +16,13 @@ import {
 } from '@odh-dashboard/k8s-core/__mocks__/mockSecretK8sResource';
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
-import { mockGlobalScopedHardwareProfiles } from '@odh-dashboard/hardware-profiles/__mocks__/mockHardwareProfile';
+import {
+  mockGlobalScopedHardwareProfiles,
+  mockHardwareProfile,
+} from '@odh-dashboard/hardware-profiles/__mocks__/mockHardwareProfile';
 import { mockStandardModelServingTemplateK8sResources } from '@odh-dashboard/model-serving/__mocks__/mockServingRuntimeTemplateK8sResource';
 import { mockConnectionTypeConfigMap } from '@odh-dashboard/k8s-core/__mocks__/mockConnectionType';
-import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
+import { IdentifierResourceType, MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import {
   RoleBindingModel,
@@ -600,6 +603,27 @@ describe('MaaS Deployment Wizard', () => {
 
   it('should create an LLMD deployment with MaaS enabled and create a MaaSModelRef', () => {
     initMaaSDeploymentIntercepts();
+    cy.interceptK8sList(
+      { model: HardwareProfileModel, ns: 'opendatahub' },
+      mockK8sResourceList([
+        mockGlobalScopedHardwareProfiles[0],
+        mockHardwareProfile({
+          name: 'nvidia-profile',
+          displayName: 'NVIDIA Profile',
+          identifiers: [
+            ...(mockGlobalScopedHardwareProfiles[0].spec.identifiers ?? []),
+            {
+              displayName: 'GPU',
+              identifier: 'nvidia.com/gpu',
+              minCount: 1,
+              maxCount: 2,
+              defaultCount: 1,
+              resourceType: IdentifierResourceType.ACCELERATOR,
+            },
+          ],
+        }),
+      ]),
+    );
 
     // Navigate to wizard and set up basic deployment
     modelServingGlobal.visit('test-project');
@@ -616,6 +640,14 @@ describe('MaaS Deployment Wizard', () => {
       .findModelDeploymentDescriptionInput()
       .type('Test LLM Inference Service Description');
     modelServingWizardEdit.selectDeploymentMethodByKey('llm-inference-service-llmd');
+    hardwareProfileSection.findSelect().click();
+    hardwareProfileSection
+      .findProfileOption(/Small Profile/)
+      .should('not.contain.text', 'Compatible');
+    hardwareProfileSection
+      .findProfileOption(/NVIDIA Profile/)
+      .should('not.contain.text', 'Compatible');
+    hardwareProfileSection.findSelect().click();
     modelServingWizard.findNextButton().click();
 
     // Focus on MaaS feature testing
@@ -726,7 +758,7 @@ describe('MaaS Deployment Wizard', () => {
     hardwareProfileSection.findSelect().should('exist');
     hardwareProfileSection.findSelect().should('contain.text', 'Small');
     hardwareProfileSection.selectProfile(
-      'Large Profile Compatible CPU: Default = 4 Cores, Max = 8 Cores; Memory: Default = 8 GiB, Max = 16 GiB',
+      'Large Profile CPU: Default = 4 Cores, Max = 8 Cores; Memory: Default = 8 GiB, Max = 16 GiB',
     );
     modelServingWizardEdit.findNextButton().should('be.enabled').click();
 
