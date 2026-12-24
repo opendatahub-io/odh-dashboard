@@ -21,6 +21,10 @@ class PipelineRunTableRow extends PipelineRunsRow {
     return cy.findByTestId('pipeline-run-table-row-actions').findByRole('menuitem', { name });
   }
 
+  findStatus() {
+    return this.find().find('[data-label=Status]');
+  }
+
   findModelRegisteredLabel() {
     return this.find().findByTestId('model-registered-label');
   }
