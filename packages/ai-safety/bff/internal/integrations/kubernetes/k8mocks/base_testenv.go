@@ -8,11 +8,14 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/opendatahub-io/ai-safety/bff/internal/constants"
 	kubernetes2 "github.com/opendatahub-io/ai-safety/bff/internal/integrations/kubernetes"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 )
 
@@ -67,6 +70,11 @@ func SetupEnvTest(input TestEnvInput) (*envtest.Environment, kubernetes.Interfac
 
 	testEnv := &envtest.Environment{
 		BinaryAssetsDirectory: binaryAssetsDir,
+		// The guardrails endpoints list NemoGuardrails CRs; without the CRD
+		// registered, the API server rejects the dynamic-client list and the
+		// mock BFF cannot stand in for a cluster running the
+		// trustyai-service-operator.
+		CRDs: []*apiextensionsv1.CustomResourceDefinition{nemoGuardrailsCRD()},
 	}
 
 	cfg, err := testEnv.Start()
@@ -92,6 +100,40 @@ func SetupEnvTest(input TestEnvInput) (*envtest.Environment, kubernetes.Interfac
 	}
 
 	return testEnv, clientset, nil
+}
+
+// nemoGuardrailsCRD is a minimal NemoGuardrails CRD matching the GVR the BFF
+// reads (trustyai.opendatahub.io/v1alpha1, plural nemoguardrails). The schema
+// preserves unknown fields so the mock accepts any CR shape the BFF writes.
+func nemoGuardrailsCRD() *apiextensionsv1.CustomResourceDefinition {
+	return &apiextensionsv1.CustomResourceDefinition{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: fmt.Sprintf("%s.%s", constants.NemoGuardrailsPlural, constants.NemoGuardrailsAPIGroup),
+		},
+		Spec: apiextensionsv1.CustomResourceDefinitionSpec{
+			Group: constants.NemoGuardrailsAPIGroup,
+			Names: apiextensionsv1.CustomResourceDefinitionNames{
+				Plural:   constants.NemoGuardrailsPlural,
+				Singular: constants.NemoGuardrailsPlural,
+				Kind:     "NemoGuardrails",
+				ListKind: "NemoGuardrailsList",
+			},
+			Scope: apiextensionsv1.NamespaceScoped,
+			Versions: []apiextensionsv1.CustomResourceDefinitionVersion{
+				{
+					Name:    constants.NemoGuardrailsAPIVersion,
+					Served:  true,
+					Storage: true,
+					Schema: &apiextensionsv1.CustomResourceValidation{
+						OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
+							Type:                   "object",
+							XPreserveUnknownFields: ptr.To(true),
+						},
+					},
+				},
+			},
+		},
+	}
 }
 
 func setupMock(mockK8sClient kubernetes.Interface, ctx context.Context) error {
