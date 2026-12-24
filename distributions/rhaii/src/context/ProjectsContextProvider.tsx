@@ -15,7 +15,9 @@ import { useRecentProjects } from '@odh-dashboard/ui-core/hooks/useRecentProject
 import {
   WorkingProjectProvider,
   type ProjectIdentity,
+  type WorkingProjectContextType,
 } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import type { RouteProjectInput } from '@odh-dashboard/foundation';
 import { useWorkingProjectSynchronization } from '@odh-dashboard/ui-core/hooks/useWorkingProjectSynchronization';
 import fetchNamespaces, {
   FETCH_TIMEOUT_MS,
@@ -55,6 +57,24 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   const [preferredProject, setPreferredProject] =
     React.useState<ProjectsContextType['preferredProject']>(null);
   const initializedFromStorage = React.useRef(false);
+  const routeSyncs = React.useRef(new Map<symbol, RouteProjectInput>());
+  const [, setRouteSyncVersion] = React.useState(0);
+
+  const registerProjectRouteSync = React.useCallback<
+    NonNullable<WorkingProjectContextType['registerProjectRouteSync']>
+  >((route) => {
+    const owner = Symbol('rhaii-project-route-sync');
+    if (route !== undefined) {
+      routeSyncs.current.set(owner, route);
+      setRouteSyncVersion((version) => version + 1);
+    }
+    return () => {
+      routeSyncs.current.delete(owner);
+      if (route !== undefined) {
+        setRouteSyncVersion((version) => version + 1);
+      }
+    };
+  }, []);
 
   // Fetch once on mount. The BFF exposes a REST endpoint (not a watch),
   // so there is no streaming refresh. waitForProject handles the case
@@ -75,13 +95,10 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       } catch (err) {
         if (!unmounted) {
           setProjectData([]);
-          setListingUnavailable(err instanceof NamespaceListUnavailableError);
+          const isListingUnavailable = err instanceof NamespaceListUnavailableError;
+          setListingUnavailable(isListingUnavailable);
           setLoadError(
-            err instanceof NamespaceListUnavailableError
-              ? undefined
-              : err instanceof Error
-              ? err
-              : new Error(String(err)),
+            isListingUnavailable ? undefined : err instanceof Error ? err : new Error(String(err)),
           );
         }
       } finally {
@@ -100,7 +117,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       clearTimeout(timer);
       controller.abort();
     };
-  }, []);
+  }, [unifiedProjectSelectorEnabled]);
 
   const updatePreferredProject = React.useCallback(
     (project: ProjectKind | null) => {
@@ -313,6 +330,7 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
   const identities = React.useMemo(
     () =>
       projects.map((project) => ({
+        project,
         name: project.metadata.name,
         displayName: getDisplayNameFromK8sResource(project),
       })),
@@ -322,6 +340,17 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
     (identity: { name: string }) => {
       const project = projects.find(byName(identity.name));
       if (project && !loadError && loaded) {
+        const routeEntry = Array.from(routeSyncs.current.entries()).at(-1);
+        const route = routeEntry?.[1];
+        if (route?.kind === 'invalid') {
+          if (routeEntry) {
+            routeSyncs.current.delete(routeEntry[0]);
+            setRouteSyncVersion((version) => version + 1);
+          }
+          updatePreferredProject(project);
+          route.recover?.(project.metadata.name);
+          return;
+        }
         updatePreferredProject(project);
       }
     },
@@ -367,10 +396,19 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       }
       return validateProject(identity.name).then((project) => {
         addProject(project);
-        updatePreferredProject(project);
+        const routeEntry = Array.from(routeSyncs.current.entries()).at(-1);
+        const route = routeEntry?.[1];
+        if (route?.kind === 'invalid' && routeEntry) {
+          routeSyncs.current.delete(routeEntry[0]);
+          setRouteSyncVersion((version) => version + 1);
+          updatePreferredProject(project);
+          route.recover?.(project.metadata.name);
+        } else {
+          updatePreferredProject(project);
+        }
       });
     },
-    [status, selectProject, validateProject, addProject, updatePreferredProject],
+    [status, validateProject, addProject, updatePreferredProject, selectProject],
   );
 
   const contextValue = React.useMemo<ProjectsContextType>(
@@ -406,11 +444,13 @@ const ProjectsContextProvider: React.FC<ProjectsContextProviderProps> = ({ child
       {unifiedProjectSelectorEnabled ? (
         <WorkingProjectProvider
           status={status}
+          sourceError={loadError}
           projects={identities}
           activeProject={preferredProject ? { name: preferredProject.metadata.name } : null}
           onProjectChange={changeWorkingProject}
           discoverProject={status === 'listing-unavailable' ? discoverProject : undefined}
           rememberProject={status === 'listing-unavailable' ? rememberProject : undefined}
+          registerProjectRouteSync={registerProjectRouteSync}
         >
           {children}
         </WorkingProjectProvider>

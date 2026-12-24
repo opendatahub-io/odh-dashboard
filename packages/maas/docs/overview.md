@@ -4,6 +4,8 @@
 
 - MaaS (Model as a Service) manages LLM endpoint access and API keys for external providers: operators configure providers and quotas; users list endpoints and create API tokens.
 - The MaaS governance **Overview** tab has a **Models** / **Groups** toggle. **Models** shows each registered model with its subscriptions and authorization policies; **Groups** aggregates those same subscriptions and policies by OpenShift group, showing per-group counts that expand to the group's resources and each model's token limits. The selected view is kept in the `view=groups` query parameter so links to a subscription or policy and the breadcrumb back return to the Groups view.
+- External model and provider pages support both legacy project selection and the Unified Project Selector (UPS). With UPS enabled, routes synchronize with the active working project, namespace-less routes resolve to that project, and invalid or unavailable project states render explicit guidance instead of silently using a different project. With UPS disabled, pages retain legacy namespace selection and fallback behavior.
+- Create and edit external model forms register project-change confirmation before switching projects, so users can cancel or confirm before unsaved form progress is discarded. Provider management follows the same project-scoped route behavior.
 - Ships a Go BFF and React frontend (Mod Arch pattern).
 
 ## Design Intent

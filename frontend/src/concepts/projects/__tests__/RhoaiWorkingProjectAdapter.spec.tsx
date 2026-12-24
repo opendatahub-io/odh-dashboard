@@ -27,6 +27,7 @@ const Consumer: React.FC<{ label: string }> = ({ label }) => {
     <>
       <span data-testid={label}>{selection.activeProject?.name ?? 'none'}</span>
       <span data-testid={`${label}-status`}>{selection.status}</span>
+      <span data-testid={`${label}-source-error`}>{selection.sourceError?.message ?? 'none'}</span>
     </>
   );
 };
@@ -159,8 +160,13 @@ describe('RHOAI working project adapter', () => {
 
   it('should map resource names and optional display names without changing source records', () => {
     const source = project('alpha', 'Alpha');
-    expect(toWorkingProjectIdentity(source)).toEqual({ name: 'alpha', displayName: 'Alpha' });
-    expect(toWorkingProjectIdentity(project('beta', ''))).toEqual({ name: 'beta' });
+    expect(toWorkingProjectIdentity(source)).toEqual({
+      name: 'alpha',
+      displayName: 'Alpha',
+      project: source,
+    });
+    const beta = project('beta', '');
+    expect(toWorkingProjectIdentity(beta)).toEqual({ name: 'beta', project: beta });
   });
 
   it('should resolve and update both consumers using the existing preferred source', () => {
@@ -208,7 +214,11 @@ describe('RHOAI working project adapter', () => {
     const { rerender } = render(<Harness source={source} onUpdate={update} />);
     expect(selection.activeProject?.displayName).toBe('Old label');
     rerender(<Harness source={[project('a', 'New label')]} onUpdate={update} />);
-    expect(selection.activeProject).toEqual({ name: 'a', displayName: 'New label' });
+    expect(selection.activeProject).toEqual({
+      name: 'a',
+      displayName: 'New label',
+      project: expect.objectContaining({ metadata: expect.objectContaining({ name: 'a' }) }),
+    });
     expect(update).toHaveBeenCalledTimes(1);
   });
 
@@ -321,6 +331,9 @@ describe('RHOAI working project adapter', () => {
       );
 
       expect(screen.getByTestId('masthead-status')).toHaveTextContent(expectedStatus);
+      expect(screen.getByTestId('masthead-source-error')).toHaveTextContent(
+        error?.message ?? 'none',
+      );
     },
   );
 

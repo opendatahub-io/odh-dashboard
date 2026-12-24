@@ -24,6 +24,11 @@ jest.mock('../ExternalDataLoader', () => ({
   isExternalDataReady: jest.fn(() => true),
 }));
 
+jest.mock('../ProjectChangeConfirmation', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 jest.mock('../useDeploymentWizard', () => ({
   useModelDeploymentWizard: jest.fn(() => ({
     state: {

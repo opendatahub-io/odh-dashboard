@@ -705,7 +705,11 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
     watch([refreshed]);
     rerender(tree());
     expect(context.preferredProject).toBe(refreshed);
-    expect(working.activeProject).toEqual({ name: 'a', displayName: 'Refreshed' });
+    expect(working.activeProject).toEqual({
+      name: 'a',
+      displayName: 'Refreshed',
+      project: refreshed,
+    });
   });
 
   it('should keep legacy and UPS selections aligned when the watch is temporarily unavailable', () => {
@@ -752,7 +756,9 @@ describe('RHOAI ProjectsContextProvider working-project flag', () => {
         <WorkingConsumer />
       </RouterProjectsContextProvider>,
     );
-    expect(working.projects).toEqual([{ name: 'accessible', displayName: 'Accessible' }]);
+    expect(working.projects).toEqual([
+      { name: 'accessible', displayName: 'Accessible', project: accessible },
+    ]);
     expect(working.activeProject?.name).toBe('accessible');
     act(() => working.selectProject({ name: 'terminating' }));
     expect(context.preferredProject).toBe(accessible);

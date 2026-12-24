@@ -1,7 +1,9 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { byName } from '@odh-dashboard/k8s-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   Bullseye,
   Button,
@@ -51,20 +53,35 @@ export const ModelDeploymentWizardPage: React.FC = () => {
   const existingDeployment = location.state?.existingDeployment;
   const returnRoute = location.state?.returnRoute;
   const cancelReturnRoute = location.state?.cancelReturnRoute ?? returnRoute;
-  const projectName = location.state?.projectName;
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
+  const { activeProject, projects: workingProjects } = useWorkingProject();
+  const resolvedProjectName =
+    location.state?.projectName ??
+    (isUnifiedProjectSelectorEnabled ? activeProject?.name : undefined);
   // refreshKey is used to force the wizard to re-mount when refreshing with updated deployment data
   const refreshKey: number | undefined = location.state?.refreshKey;
 
   const { projects, loaded: projectsLoaded } = React.useContext(ProjectsContext);
   const currentProject = React.useMemo(() => {
-    return projectName ? projects.find(byName(projectName)) : undefined;
-  }, [projects, projectName]);
+    if (!resolvedProjectName) {
+      return undefined;
+    }
+
+    if (isUnifiedProjectSelectorEnabled) {
+      return workingProjects.find(({ name }) => name === resolvedProjectName)?.project;
+    }
+
+    return projects.find(byName(resolvedProjectName));
+  }, [isUnifiedProjectSelectorEnabled, projects, resolvedProjectName, workingProjects]);
 
   const { clusterPlatforms, clusterPlatformsLoaded, clusterPlatformsError } =
     useAvailableClusterPlatforms();
   const { activePlatform } = useProjectServingPlatform(currentProject, clusterPlatforms);
+  const projectsReady = isUnifiedProjectSelectorEnabled ? Boolean(currentProject) : projectsLoaded;
 
-  if (!projectsLoaded || !clusterPlatformsLoaded) {
+  if (!projectsReady || !clusterPlatformsLoaded) {
     return (
       <Bullseye>
         <Spinner />
@@ -78,7 +95,7 @@ export const ModelDeploymentWizardPage: React.FC = () => {
         error={
           new Error(
             !currentProject
-              ? `Project ${projectName ?? ''} not found.`
+              ? `Project ${resolvedProjectName ?? ''} not found.`
               : !activePlatform
               ? 'No model serving platform is configured for this project.'
               : 'Unable to edit model deployment.',
@@ -91,7 +108,7 @@ export const ModelDeploymentWizardPage: React.FC = () => {
   return (
     <ModelDeploymentsProvider projects={currentProject ? [currentProject] : []}>
       <ModelDeploymentWizard
-        key={refreshKey}
+        key={`${resolvedProjectName ?? ''}-${refreshKey ?? ''}`}
         project={currentProject}
         title={existingDeployment ? 'Edit model deployment' : 'Deploy a model'}
         primaryButtonText={existingDeployment ? 'Update deployment' : 'Deploy model'}

@@ -141,6 +141,8 @@ export {
   WorkingProjectSelectorLabelValue,
   WorkingProjectStatusLabelValue,
   WorkingProjectStatusValue,
+  isInvalidWorkingProjectRoute,
+  isWorkingProjectRouteSelectionPending,
   requiresWorkingProjectSelection,
 } from './context/WorkingProjectContext';
 export type { WorkingProjectStatus } from './context/WorkingProjectContext';

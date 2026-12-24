@@ -639,7 +639,12 @@ describe('RHAII working project provider integration', () => {
         </ProjectsContextProvider>,
       );
       await waitFor(() => expect(loaded).toBe(true));
-      expect(mockFetchNamespaceByName).not.toHaveBeenCalled();
+      if (source === 'error') {
+        expect(screen.getByTestId('source-status')).toHaveTextContent('project-source-error');
+        expect(mockFetchNamespaceByName).not.toHaveBeenCalled();
+      } else {
+        expect(mockFetchNamespaceByName).not.toHaveBeenCalled();
+      }
       expect(screen.getByTestId('known-projects')).not.toHaveTextContent('remembered');
     },
   );

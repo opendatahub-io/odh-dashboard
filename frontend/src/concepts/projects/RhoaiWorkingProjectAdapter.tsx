@@ -232,6 +232,7 @@ const RhoaiWorkingProjectAdapter: React.FC<Props> = ({ children }) => {
   return (
     <WorkingProjectProvider
       status={workingProjectStatus}
+      sourceError={loadError}
       projects={resolution.orderedProjects}
       activeProject={resolution.activeProject}
       onProjectChange={selectProject}
