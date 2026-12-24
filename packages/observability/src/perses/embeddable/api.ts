@@ -8,4 +8,5 @@ export { default as PersesTimeControls } from './PersesTimeControls';
 export { usePersesDashboard } from './usePersesDashboard';
 export type { UsePersesDashboardOptions } from './usePersesDashboard';
 export type { PersesProviderProps } from './PersesProvider';
+export { LOKI_MAX_QUERY_RANGE } from '../../utils/timeRangeBounds';
 export type { DashboardResource } from '@perses-dev/core';
