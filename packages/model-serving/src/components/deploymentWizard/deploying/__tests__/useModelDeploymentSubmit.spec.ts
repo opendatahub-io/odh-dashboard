@@ -43,10 +43,11 @@ const mockDeploy = jest.fn(
   },
 );
 
-const configureReadiness = (pending?: string) => {
+const configureReadiness = (pending?: string, kueueEnabled = true) => {
   jest.mocked(useModelDeploymentNotification).mockReturnValue({
     watchDeployment,
     loaded: pending !== 'notification',
+    kueueEnabled,
   });
   jest.mocked(useDeployMethod).mockReturnValue({
     deployMethodLoaded: pending !== 'method',
@@ -134,6 +135,13 @@ describe('useModelDeploymentSubmit', () => {
     expect(result.current.submitError?.message).toBe('Deploy failed');
     expect(watchDeployment).not.toHaveBeenCalled();
     expect(exitWizard).not.toHaveBeenCalled();
+  });
+
+  it('should not watch a successful submission when Kueue is disabled or unmanaged', async () => {
+    configureReadiness(undefined, false);
+    const { result } = renderSubmit();
+    await act(async () => result.current.onSave());
+    expect(watchDeployment).not.toHaveBeenCalled();
   });
 
   it('should be ready when the method and all extensions are resolved', () => {

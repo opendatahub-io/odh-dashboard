@@ -14,7 +14,10 @@ import {
   type NotificationWatcherItem,
 } from '@odh-dashboard/ui-core/contexts/NotificationWatcherContext';
 import { FAST_POLL_INTERVAL, POLL_INTERVAL } from '@odh-dashboard/ui-core/utilities';
-import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
+import {
+  KueueWorkloadStatus,
+  type KueueWorkloadStatusWithMessage,
+} from '@odh-dashboard/k8s-core/kueue/types';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { ModelDeploymentState } from '../../shared';
 import {
@@ -22,7 +25,10 @@ import {
   isModelServingPlatformFetchDeploymentStatus,
 } from '../../../extension-points';
 import { mockInferenceServiceK8sResource } from '../../__mocks__/mockInferenceServiceK8sResource';
-import { clearAlertedKueueEvents } from '../../hooks/useKueueDeploymentAlerts';
+import {
+  clearAlertedKueueEvents,
+  notifyKueueDeploymentStatus,
+} from '../../hooks/useKueueDeploymentAlerts';
 import { useModelDeploymentNotification } from '../useModelDeploymentNotification';
 
 jest.mock('@odh-dashboard/hardware-profiles/shared/kueueUtils', () => ({
@@ -49,20 +55,25 @@ const enabledConfig = {
 describe('useModelDeploymentNotification', () => {
   const error = jest.fn();
   const warning = jest.fn();
+  const notifications = { error, warning, success: jest.fn(), info: jest.fn() };
   const fetch = jest.fn();
   const registerNotification = jest.fn<void, [NotificationWatcherItem]>();
   let model: Deployment;
   let kueueFailed: Deployment;
-  const snapshot = (status: KueueWorkloadStatus): Deployment => ({
+  const snapshot = (
+    status: KueueWorkloadStatus,
+    details: Pick<KueueWorkloadStatusWithMessage, 'timestamp' | 'workloadName'> = {},
+    includeStoppedStates = true,
+  ): Deployment => ({
     ...model,
     status: {
-      ...model.status,
+      ...(includeStoppedStates ? model.status : {}),
       state: ModelDeploymentState.PENDING,
-      kueueStatus: { status },
+      kueueStatus: { status, ...details },
     },
   });
   const wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
-    <NotificationContext.Provider value={{ error, warning, success: jest.fn(), info: jest.fn() }}>
+    <NotificationContext.Provider value={notifications}>
       <NotificationWatcherContext.Provider
         value={{ registerNotification, unregisterNotification: jest.fn() }}
       >
@@ -82,7 +93,8 @@ describe('useModelDeploymentNotification', () => {
     hook.result.current.watchDeployment(savedDeployment ? model : undefined);
     return {
       ...hook,
-      callback: registerNotification.mock.calls[0][0].callback,
+      callback:
+        registerNotification.mock.calls[registerNotification.mock.calls.length - 1][0].callback,
       signal: new AbortController().signal,
     };
   };
@@ -99,13 +111,11 @@ describe('useModelDeploymentNotification', () => {
         stoppedStates: { isStarting: true, isRunning: false, isStopped: false },
       },
     };
-    kueueFailed = {
-      ...model,
-      status: {
-        state: ModelDeploymentState.PENDING,
-        kueueStatus: { status: KueueWorkloadStatus.Failed, timestamp: '2026-11-23T12:00:00Z' },
-      },
-    };
+    kueueFailed = snapshot(
+      KueueWorkloadStatus.Failed,
+      { timestamp: '2026-11-23T12:00:00Z' },
+      false,
+    );
     fetch.mockReset().mockResolvedValueOnce(model).mockResolvedValue(kueueFailed);
     jest.mocked(useResolvedExtensions).mockReturnValue([
       [
@@ -148,8 +158,115 @@ describe('useModelDeploymentNotification', () => {
     });
     expect(error).not.toHaveBeenCalled();
     expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.REPOLL });
-    expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.STOP });
+    expect(await callback(signal)).toEqual({
+      status: NotificationResponseStatus.STOP,
+    });
     expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it('should report a first-fetch failure for a newly created deployment', async () => {
+    fetch.mockReset().mockResolvedValue({
+      ...model,
+      status: {
+        state: ModelDeploymentState.FAILED_TO_LOAD,
+        message: 'Failed to load',
+        stoppedStates: { isStarting: false, isRunning: false, isStopped: false },
+      },
+    });
+    const { callback, signal } = watchDeployment(true);
+    expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.STOP });
+    expect(error).toHaveBeenCalledWith(
+      'Model deployment failed',
+      'Failed to load',
+      expect.anything(),
+    );
+  });
+
+  it.each([false, true])(
+    'should not show a generic toast after a Kueue failure (deduplicated: %s)',
+    async (deduplicated) => {
+      if (deduplicated) {
+        notifyKueueDeploymentStatus(
+          model.model,
+          kueueFailed.status?.kueueStatus,
+          notifications,
+          jest.fn(),
+        );
+      }
+      fetch.mockReset().mockResolvedValue({
+        ...kueueFailed,
+        status: {
+          ...kueueFailed.status,
+          state: ModelDeploymentState.FAILED_TO_LOAD,
+        },
+      });
+      const { callback, signal } = watchDeployment(true);
+      expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.STOP });
+      expect(error).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([false, true])('ignores a superseded poller that later %s', async (reject) => {
+    let settle!: (value: Deployment) => void;
+    let rejectRequest!: (error: Error) => void;
+    fetch.mockReset().mockReturnValueOnce(
+      new Promise((resolve, rejectPromise) => {
+        settle = resolve;
+        rejectRequest = rejectPromise;
+      }),
+    );
+    const old = watchDeployment();
+    const pending = old.callback(old.signal);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const replacement = watchDeployment();
+    if (reject) rejectRequest(new Error('stale failure'));
+    else settle(model);
+    expect(await pending).toEqual({ status: NotificationResponseStatus.STOP });
+    expect(error).not.toHaveBeenCalled();
+    fetch.mockResolvedValueOnce(model);
+    expect(await replacement.callback(replacement.signal)).toEqual({
+      status: NotificationResponseStatus.REPOLL,
+    });
+  });
+
+  it('preserves errors from the active poller', async () => {
+    fetch.mockReset().mockRejectedValueOnce(new Error('network failure'));
+    const { callback, signal } = watchDeployment();
+    expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.STOP });
+    expect(error).toHaveBeenCalledWith('Error checking model deployment', 'network failure');
+  });
+
+  it('ignores a pending result after the retry deadline', async () => {
+    jest.useFakeTimers();
+    try {
+      let resolveRequest!: (deployment: Deployment) => void;
+      fetch.mockReset().mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveRequest = resolve;
+        }),
+      );
+      const { callback, signal } = watchDeployment();
+      const pending = callback(signal);
+      jest.advanceTimersByTime(10 * 60 * 1000);
+      resolveRequest(model);
+      expect(await pending).toEqual({ status: NotificationResponseStatus.STOP });
+      expect(error).not.toHaveBeenCalled();
+      expect(warning).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('should stop polling after the finite retry deadline', async () => {
+    jest.useFakeTimers();
+    try {
+      const { callback, signal } = watchDeployment();
+      jest.advanceTimersByTime(10 * 60 * 1000);
+      expect(await callback(signal)).toEqual({ status: NotificationResponseStatus.STOP });
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it.each([
@@ -167,7 +284,6 @@ describe('useModelDeploymentNotification', () => {
         React.useEffect(() => start(), [start]);
         return null;
       };
-      const notifications = { error, warning, success: jest.fn(), info: jest.fn() };
       const App: React.FC<{ showStarter: boolean }> = ({ showStarter }) => (
         <NotificationContext.Provider value={notifications}>
           <NotificationWatcherContextProvider>
@@ -224,7 +340,13 @@ describe('useModelDeploymentNotification', () => {
       .mockResolvedValueOnce(inadmissible)
       .mockResolvedValueOnce(model)
       .mockResolvedValueOnce(snapshot(KueueWorkloadStatus.Queued))
-      .mockResolvedValue(inadmissible);
+      .mockResolvedValue({
+        ...inadmissible,
+        status: {
+          ...inadmissible.status,
+          kueueStatus: { status: KueueWorkloadStatus.Inadmissible, workloadName: 'new-workload' },
+        },
+      });
     const { callback, signal } = watchDeployment();
     for (let index = 0; index < 4; index++) {
       expect(await callback(signal)).toEqual({

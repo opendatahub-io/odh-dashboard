@@ -113,6 +113,18 @@ export const countActiveModelDeploymentPods = (deploymentKey: string, pods: PodK
   return 0;
 };
 
+export const assembleKueueStatusForDeployment = (
+  deploymentKey: string,
+  workloads: WorkloadKind[],
+  pods: PodKind[],
+  queueName?: string,
+): KueueWorkloadStatusWithMessage | null => {
+  const aggregated = aggregateKueueStatusForModel(workloads, {
+    activePodCount: countActiveModelDeploymentPods(deploymentKey, pods),
+  });
+  return aggregated ? { ...aggregated, queueName } : null;
+};
+
 /**
  * One-shot Kueue status for a single InferenceService or LLMInferenceService startup poll.
  * Mirrors the aggregation in useKueueStatusForDeployments without a watch subscription.
@@ -137,16 +149,12 @@ export const resolveKueueStatusForInferenceService = async (
       kind === 'LLMInferenceService' ? [inferenceService] : [],
     );
     const isWorkloads = workloadMap[deploymentKey] ?? [];
-    const aggregated = aggregateKueueStatusForModel(isWorkloads, {
-      activePodCount: countActiveModelDeploymentPods(deploymentKey, pods),
-    });
-    if (!aggregated) {
-      return null;
-    }
-    return {
-      ...aggregated,
-      queueName: inferenceService.metadata.labels?.[KUEUE_QUEUE_LABEL],
-    };
+    return assembleKueueStatusForDeployment(
+      deploymentKey,
+      isWorkloads,
+      pods,
+      inferenceService.metadata.labels?.[KUEUE_QUEUE_LABEL],
+    );
   } catch {
     // RBAC denial or missing CRD — fall back to KServe-only status on the poll path.
     return null;

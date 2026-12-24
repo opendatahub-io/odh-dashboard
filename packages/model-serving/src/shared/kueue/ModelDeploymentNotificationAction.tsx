@@ -34,7 +34,7 @@ const ModelDeploymentNotificationAction: React.FC<{ projectsLoaded: boolean }> =
     },
     Boolean(redeploy && model),
   );
-  const ready = projectsLoaded && loaded && !errors?.length;
+  const ready = projectsLoaded && loaded;
   const authorizedModel = ready && redeploy && accessLoaded && canUpdate ? model : undefined;
   const started = React.useRef<string>();
   React.useEffect(() => {
@@ -45,6 +45,7 @@ const ModelDeploymentNotificationAction: React.FC<{ projectsLoaded: boolean }> =
   }, [authorizedModel, location.key, navigate]);
   if (!uid || !ready) return null;
   if (!deployment) {
+    if (errors?.length) return null;
     const dismiss = () => {
       const next = new URLSearchParams(params);
       next.delete('modelUID');

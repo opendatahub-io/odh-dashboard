@@ -13,6 +13,25 @@ const PERMANENT_INADMISSIBLE_MESSAGE_REGEX = /> maximum capacity|unavailable in 
 
 type QuotaResource = 'cpu' | 'memory' | 'nvidia.com/gpu' | 'amd.com/gpu';
 
+const formatKueueTimestamp = (timestamp?: string): string => {
+  const date = timestamp ? new Date(timestamp) : undefined;
+  return date && !Number.isNaN(date.getTime())
+    ? ` at ${date.toLocaleString(undefined, {
+        timeZone: 'UTC',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZoneName: 'short',
+      })}`
+    : '';
+};
+
+const getModelDeploymentPreemptionMessage = (subject: string, timestamp?: string): string =>
+  `${subject} was preempted${formatKueueTimestamp(timestamp)}. It has reentered the queue.`;
+
 /** Extracts complete quota capacity messages; leaves unfamiliar or combined-pod-set reasons intact. */
 const getModelDeploymentQuotaCapacity = (
   rawMessage?: string,
@@ -28,7 +47,7 @@ const getModelDeploymentQuotaCapacity = (
   const capacities = capacityMessage?.[1]
     .split(/, (?=insufficient quota for )/)
     .map((part) =>
-      /^insufficient quota for (cpu|memory|nvidia\.com\/gpu|amd\.com\/gpu) in flavor [^,]+, previously considered podsets requests \(0\) \+ current podset request \(([^()\s]+)\) > maximum capacity \(([^()\s]+)\)\.?$/.exec(
+      /^insufficient quota for (cpu|memory|nvidia\.com\/gpu|amd\.com\/gpu) in flavor ([^,]+), previously considered podsets requests \(0\) \+ current podset request \(([^()\s]+)\) > maximum capacity \(([^()\s]+)\)\.?$/.exec(
         part,
       ),
     );
@@ -38,14 +57,15 @@ const getModelDeploymentQuotaCapacity = (
     )
   )
     return undefined;
+  if (new Set(capacities.map((capacity) => capacity[2])).size > 1) return undefined;
   const resourceLabel = (resource: QuotaResource): string => {
     if (resource === 'cpu') return 'CPU';
     if (resource === 'memory') return 'memory';
     return 'GPUs';
   };
   return {
-    requested: capacities.map((c) => `${c[2]} ${resourceLabel(c[1])}`).join(', '),
-    maximum: capacities.map((c) => `${c[3]} ${resourceLabel(c[1])}`).join(', '),
+    requested: capacities.map((c) => `${c[3]} ${resourceLabel(c[1])}`).join(', '),
+    maximum: capacities.map((c) => `${c[4]} ${resourceLabel(c[1])}`).join(', '),
   };
 };
 
@@ -54,23 +74,9 @@ export const getModelDeploymentAlertMessage = (
   info: KueueWorkloadStatusWithMessage,
 ): { title: string; message: string } => {
   if (info.status === KueueWorkloadStatus.Preempted) {
-    const date = info.timestamp ? new Date(info.timestamp) : undefined;
-    const time =
-      date && !Number.isNaN(date.getTime())
-        ? ` at ${date.toLocaleString(undefined, {
-            timeZone: 'UTC',
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            hourCycle: 'h23',
-            timeZoneName: 'short',
-          })}`
-        : '';
     return {
       title: 'Model deployment preempted',
-      message: `The ${name} model deployment was preempted by a higher-priority job${time}. It has reentered the queue.`,
+      message: getModelDeploymentPreemptionMessage(`The ${name} model deployment`, info.timestamp),
     };
   }
   const inadmissible = info.status === KueueWorkloadStatus.Inadmissible;
@@ -291,6 +297,9 @@ export const getModelDeploymentKueueDetailMessage = (
   kueueStatus: KueueWorkloadStatusWithMessage,
 ): string => {
   const { queuePosition, queueName, status, message } = kueueStatus;
+  if (status === KueueWorkloadStatus.Preempted) {
+    return getModelDeploymentPreemptionMessage('The model deployment', kueueStatus.timestamp);
+  }
   const isPendingWithPosition =
     queuePosition != null && queueName && PENDING_QUEUE_POSITION_STATUSES.includes(status);
 

@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { useNavigate } from 'react-router-dom';
 import { useExtractFormDataFromDeployment } from '../useExtractFormDataFromDeployment';
 import { useNavigateToDeploymentWizard } from '../useNavigateToDeploymentWizard';
@@ -41,8 +41,37 @@ describe('useNavigateToDeploymentWizard', () => {
         replace: true,
       }),
     );
-    result.current('project');
+    act(() => result.current('project'));
 
     expect(navigate).toHaveBeenCalledWith('/wizard', expect.objectContaining({ replace: true }));
   });
+
+  it.each(['deleted', 'replacement'])(
+    'should cancel queued edit navigation when the target is %s',
+    (change) => {
+      const navigate = jest.fn();
+      jest.mocked(useNavigate).mockReturnValue(navigate);
+      jest
+        .mocked(useExtractFormDataFromDeployment)
+        .mockReturnValue({ formData: {}, loaded: false, errors: [] });
+      const replacement = {
+        ...deployment,
+        model: {
+          ...deployment.model,
+          metadata: { ...deployment.model.metadata, uid: 'replacement' },
+        },
+      };
+      const { result, rerender } = renderHook(
+        ({ target }: { target?: Deployment }) => useNavigateToDeploymentWizard(target),
+        { initialProps: { target: deployment } as { target?: Deployment } },
+      );
+      result.current('project');
+      jest
+        .mocked(useExtractFormDataFromDeployment)
+        .mockReturnValue({ formData: {}, loaded: true, errors: [] });
+      const target: Deployment | undefined = change === 'replacement' ? replacement : undefined;
+      act(() => rerender({ target }));
+      expect(navigate).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -17,6 +17,7 @@ import { getModelDeploymentStoppedStates } from '@odh-dashboard/model-serving/ut
 import { getKueueSchedulingSubStep } from '@odh-dashboard/ui-core/kueue/statusInfo';
 import { KUEUE_STATUSES_PAST_ADMISSION } from '@odh-dashboard/k8s-core/kueue/types';
 import type { KueueWorkloadStatusWithMessage } from '@odh-dashboard/k8s-core/kueue/types';
+import { LLMD_STATUS_POD_LABELS } from './podLabels';
 import {
   LLMdDeployment,
   LLMInferenceServiceKind,
@@ -39,7 +40,7 @@ export const useLLMInferenceServicePods = (
           namespace,
           selector: {
             matchLabels: {
-              'app.kubernetes.io/part-of': 'llminferenceservice',
+              [LLMD_STATUS_POD_LABELS.partOf.key]: LLMD_STATUS_POD_LABELS.partOf.value,
             },
           },
         }

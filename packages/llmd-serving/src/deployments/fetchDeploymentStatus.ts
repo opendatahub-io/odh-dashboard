@@ -5,6 +5,7 @@ import { PodModel } from '@odh-dashboard/k8s-core/api/models';
 import { resolveKueueStatusForInferenceService } from '@odh-dashboard/model-serving/shared/kueue/workloads';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { getLLMdDeploymentStatus } from './status';
+import { getLLMDStatusPodSelector, isLLMDStatusPod } from './podLabels';
 import {
   LLMInferenceServiceModel,
   type LLMInferenceServiceKind,
@@ -15,6 +16,7 @@ export const fetchDeploymentStatus = async (
   name: string,
   namespace: string,
   opts?: K8sAPIOptions,
+  config?: { includeKueueStatus?: boolean },
 ): Promise<LLMdDeployment> => {
   const [model, pods] = await Promise.all([
     k8sGetResource<LLMInferenceServiceKind>(
@@ -30,7 +32,7 @@ export const fetchDeploymentStatus = async (
           queryOptions: {
             ns: namespace,
             queryParams: {
-              labelSelector: `app.kubernetes.io/part-of=llminferenceservice,app.kubernetes.io/name=${name},app.kubernetes.io/component=llminferenceservice-workload`,
+              labelSelector: getLLMDStatusPodSelector(name),
             },
           },
         },
@@ -41,14 +43,14 @@ export const fetchDeploymentStatus = async (
       throw error;
     }),
   ]);
-  const kueueStatus = await resolveKueueStatusForInferenceService(
-    model,
-    pods,
-    'LLMInferenceService',
-  );
+  const statusPods = pods.filter((pod) => isLLMDStatusPod(pod, name));
+  const kueueStatus =
+    config?.includeKueueStatus !== false
+      ? await resolveKueueStatusForInferenceService(model, statusPods, 'LLMInferenceService')
+      : null;
   return {
     modelServingPlatformId: SupportedArea.LLMD_SERVING,
     model,
-    status: getLLMdDeploymentStatus(model, pods, kueueStatus),
+    status: getLLMdDeploymentStatus(model, statusPods, kueueStatus),
   };
 };

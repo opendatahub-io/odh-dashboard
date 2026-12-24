@@ -13,10 +13,10 @@ jest.mock('../../../components/deploymentWizard/useNavigateToDeploymentWizard', 
 }));
 const model = mockInferenceServiceK8sResource({ namespace: 'project' });
 const navigate = jest.fn();
-const content = (loaded = true, uid = model.metadata.uid) => (
+const content = (loaded = true, uid = model.metadata.uid, errors?: Error[]) => (
   <MemoryRouter key={uid} initialEntries={[`/?modelAction=redeploy&modelUID=${uid ?? ''}`]}>
     <ModelDeploymentsContext.Provider
-      value={{ deployments: [{ model, modelServingPlatformId: 'kserve' }], loaded }}
+      value={{ deployments: [{ model, modelServingPlatformId: 'kserve' }], loaded, errors }}
     >
       <ModelDeploymentNotificationAction projectsLoaded={loaded} />
     </ModelDeploymentsContext.Provider>
@@ -36,6 +36,12 @@ it.each([true, false])('should require update permission to redeploy (%s)', (all
     true,
   );
   if (!allowed) expect(screen.getByRole('heading', { name: /permission/ })).toBeInTheDocument();
+});
+
+it('should still resolve a target when another platform reports an error', () => {
+  render(content(true, model.metadata.uid, [new Error('unrelated platform failed')]));
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('heading', { name: /not found/ })).not.toBeInTheDocument();
 });
 it('should wait for loading and reject a replacement UID', () => {
   const { rerender } = render(content(false));

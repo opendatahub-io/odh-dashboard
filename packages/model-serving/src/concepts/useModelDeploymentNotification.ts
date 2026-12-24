@@ -11,11 +11,7 @@ import { FAST_POLL_INTERVAL, POLL_INTERVAL } from '@odh-dashboard/ui-core/utilit
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import { KueueWorkloadStatus } from '@odh-dashboard/k8s-core/kueue/types';
 import { ModelDeploymentState } from '@odh-dashboard/model-serving/shared';
-import {
-  ALERT_STATUSES,
-  notifyKueueDeploymentStatus,
-  resetKueueDeploymentAlerts,
-} from '../hooks/useKueueDeploymentAlerts';
+import { ALERT_STATUSES, notifyKueueDeploymentStatus } from '../hooks/useKueueDeploymentAlerts';
 import { deploymentsLegacyPath } from '../components/global/deploymentsPaths';
 import {
   Deployment,
@@ -26,7 +22,11 @@ import {
 type ModelDeploymentNotification = {
   watchDeployment: (savedDeployment?: Deployment) => void;
   loaded: boolean;
+  kueueEnabled: boolean;
 };
+
+const WATCH_DEADLINE_MS = 10 * 60 * 1000;
+const activeWatchers = new Map<string, { id: symbol; unregister: () => void }>();
 
 export const useModelDeploymentNotification = (
   existingDeployment?: Deployment,
@@ -36,9 +36,10 @@ export const useModelDeploymentNotification = (
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(
     projects.find((project) => project.metadata.name === namespace),
   );
+  const kueueEnabled = isKueueFeatureEnabled && isProjectKueueEnabled;
   // Registered poll callbacks must read the latest configuration after project loading.
   const kueueAlertsEnabled = React.useRef(false);
-  kueueAlertsEnabled.current = isKueueFeatureEnabled && isProjectKueueEnabled;
+  kueueAlertsEnabled.current = kueueEnabled;
 
   const resolvedFetchers = useResolvedExtensions<ModelServingPlatformFetchDeploymentStatus>(
     isModelServingPlatformFetchDeploymentStatus,
@@ -48,46 +49,80 @@ export const useModelDeploymentNotification = (
 
   const navigate = useNavigate();
   const notification = useNotification();
-  const { registerNotification } = React.useContext(NotificationWatcherContext);
-  // Holds initial deployment state when the notification is registered, and updates when the deployment state changes
-  const lastSeenState = React.useRef<ModelDeploymentState | null>(null);
+  const { registerNotification, unregisterNotification } = React.useContext(
+    NotificationWatcherContext,
+  );
 
   const registerDeployment = (savedDeployment?: Deployment): void => {
     const deployment = savedDeployment ?? existingDeployment;
     if (!deployment) return;
-    let previousFailure = existingDeployment?.status?.kueueStatus;
-    if (previousFailure?.status !== KueueWorkloadStatus.Failed) previousFailure = undefined;
+    const { uid } = deployment.model.metadata;
+    if (!uid) return;
+    const key = `${deployment.model.metadata.namespace}/${uid}`;
+    activeWatchers.get(key)?.unregister();
+    const id = Symbol(key);
+    const unregister = () => unregisterNotification(id);
+    activeWatchers.set(key, { id, unregister });
+    const deadline = Date.now() + WATCH_DEADLINE_MS;
+    let previousFailure =
+      existingDeployment?.status?.kueueStatus?.status === KueueWorkloadStatus.Failed
+        ? existingDeployment.status.kueueStatus
+        : undefined;
     let previousKueueStatus = existingDeployment?.status?.kueueStatus?.status;
+    let lastState = existingDeployment?.status?.state;
+    let attemptStarted = !existingDeployment;
+    const active = (signal: AbortSignal): boolean =>
+      !signal.aborted && activeWatchers.get(key)?.id === id && Date.now() < deadline;
+    const stop = (): { status: NotificationResponseStatus.STOP } => {
+      if (activeWatchers.get(key)?.id === id) activeWatchers.delete(key);
+      return { status: NotificationResponseStatus.STOP };
+    };
+    const repoll = (
+      signal: AbortSignal,
+      callbackDelay?: number,
+    ):
+      | { status: NotificationResponseStatus.REPOLL; callbackDelay?: number }
+      | { status: NotificationResponseStatus.STOP } => {
+      if (!active(signal)) return stop();
+      if (callbackDelay === undefined) return { status: NotificationResponseStatus.REPOLL };
+      return { status: NotificationResponseStatus.REPOLL, callbackDelay };
+    };
     registerNotification({
+      id,
       callbackDelay: FAST_POLL_INTERVAL,
-      callback: async () => {
+      callback: async (signal) => {
         try {
+          if (!active(signal)) return stop();
           const [extensions, loaded] = fetchers.current;
           if (!loaded) {
-            return { status: NotificationResponseStatus.REPOLL };
+            return repoll(signal);
           }
 
           const fetchDeploymentExtension = extensions.find(
             (extension) => extension.properties.platform === deployment.modelServingPlatformId,
           );
           if (!fetchDeploymentExtension) {
-            return { status: NotificationResponseStatus.STOP };
+            return stop();
           }
 
           const fetchedDeployment = await fetchDeploymentExtension.properties.fetch(
             deployment.model.metadata.name,
             deployment.model.metadata.namespace,
+            undefined,
+            { includeKueueStatus: kueueAlertsEnabled.current },
           );
+          if (!active(signal)) return stop();
           const currentStatus = fetchedDeployment?.status;
           if (
             !currentStatus ||
             fetchedDeployment.model.metadata.uid !== deployment.model.metadata.uid
           ) {
-            return { status: NotificationResponseStatus.STOP };
+            return stop();
           }
 
           // Kueue can reject or preempt the workload while the deployment itself remains Pending.
           const { kueueStatus } = currentStatus;
+          let kueuePollDelay: number | undefined;
           if (kueueAlertsEnabled.current && kueueStatus) {
             const isAlert = ALERT_STATUSES.has(kueueStatus.status);
             const isPreviousFailure =
@@ -96,26 +131,27 @@ export const useModelDeploymentNotification = (
               kueueStatus.workloadName === previousFailure.workloadName &&
               kueueStatus.timestamp === previousFailure.timestamp;
             if (isPreviousFailure) {
-              return { status: NotificationResponseStatus.REPOLL, callbackDelay: POLL_INTERVAL };
+              return repoll(signal, POLL_INTERVAL);
             }
-            if (
-              previousFailure ||
-              (previousKueueStatus && ALERT_STATUSES.has(previousKueueStatus) && !isAlert)
-            ) {
-              resetKueueDeploymentAlerts(deployment.model);
+            if (previousFailure && kueueStatus.status !== KueueWorkloadStatus.Failed) {
+              attemptStarted = true;
+              previousFailure = undefined;
             }
-            previousFailure = undefined;
+            if (previousKueueStatus && ALERT_STATUSES.has(previousKueueStatus) && !isAlert) {
+              attemptStarted = true;
+            }
             previousKueueStatus = kueueStatus.status;
             if (isAlert) {
               notifyKueueDeploymentStatus(deployment.model, kueueStatus, notification, navigate);
-              lastSeenState.current = currentStatus.state;
-              return kueueStatus.status === KueueWorkloadStatus.Failed
-                ? { status: NotificationResponseStatus.STOP }
-                : { status: NotificationResponseStatus.REPOLL, callbackDelay: POLL_INTERVAL };
+              if (kueueStatus.status === KueueWorkloadStatus.Failed) {
+                return stop();
+              }
+              kueuePollDelay = POLL_INTERVAL;
             }
           }
 
           const deploymentState = currentStatus.state;
+          const previousState = lastState;
           const {
             isStarting: isStartingState,
             isRunning: isRunningState,
@@ -123,23 +159,12 @@ export const useModelDeploymentNotification = (
           } = currentStatus.stoppedStates || {};
           const isFailedState = deploymentState === ModelDeploymentState.FAILED_TO_LOAD;
 
-          // Track previous state of the deployment
-          let lastState = lastSeenState.current;
-
-          // Reset lastState if we're transitioning from a failed state to a starting state
-          if (
-            lastState === ModelDeploymentState.FAILED_TO_LOAD &&
-            (deploymentState === ModelDeploymentState.UNKNOWN ||
-              deploymentState === ModelDeploymentState.PENDING)
-          ) {
-            lastSeenState.current = null;
-            lastState = null;
-          } else {
-            lastSeenState.current = deploymentState;
+          if (previousState === ModelDeploymentState.FAILED_TO_LOAD && !isFailedState) {
+            attemptStarted = true;
           }
-
-          // Only consider it failed if it's not stopped, the state is FAILED_TO_LOAD, and the last state was PENDING
-          const isFailed = isFailedState && lastState === ModelDeploymentState.PENDING;
+          const isFailed =
+            isFailedState && (attemptStarted || previousState === ModelDeploymentState.PENDING);
+          lastState = deploymentState;
 
           if (isFailed) {
             notification.error(
@@ -154,47 +179,45 @@ export const useModelDeploymentNotification = (
                 },
               ],
             );
-            return { status: NotificationResponseStatus.STOP };
+            return stop();
           }
 
-          if (isRunningState && lastState === ModelDeploymentState.LOADED) {
-            // Model is running, stop polling
-            return { status: NotificationResponseStatus.STOP };
+          if (isRunningState && previousState === ModelDeploymentState.LOADED) {
+            return stop();
           }
 
           if (isStoppedState) {
             // Model appears stopped, but let's continue polling for a bit to see if it's just in transition
             // Only stop if we've seen the same stopped state multiple times
-            if (lastState === ModelDeploymentState.UNKNOWN || lastState === null) {
+            if (previousState === ModelDeploymentState.UNKNOWN || previousState === undefined) {
               // First time seeing this state, continue polling
-              return { status: NotificationResponseStatus.REPOLL };
+              return repoll(signal, kueuePollDelay);
             }
             // Model is genuinely stopped, stop polling
-            return { status: NotificationResponseStatus.STOP };
+            return stop();
           }
 
           if (
             isStartingState ||
-            lastState === ModelDeploymentState.PENDING ||
-            lastState === ModelDeploymentState.LOADING
+            previousState === ModelDeploymentState.PENDING ||
+            previousState === ModelDeploymentState.LOADING
           ) {
             // Model is still starting/loading, continue polling
-            return { status: NotificationResponseStatus.REPOLL };
+            return repoll(signal, kueuePollDelay);
           }
 
-          return { status: NotificationResponseStatus.STOP };
+          return stop();
         } catch (error: unknown) {
+          if (!active(signal)) return stop();
           // If we can't fetch the inference service, it was probably deleted
           const errorMessage = error instanceof Error ? error.message : String(error);
           if (errorMessage.includes('404') || errorMessage.includes('not found')) {
             // Model was deleted, stop polling
-            return { status: NotificationResponseStatus.STOP };
+            return stop();
           }
 
           notification.error('Error checking model deployment', errorMessage);
-          return {
-            status: NotificationResponseStatus.STOP,
-          };
+          return stop();
         }
       },
     });
@@ -205,7 +228,8 @@ export const useModelDeploymentNotification = (
     existingDeployment,
     navigate,
     notification,
+    unregisterNotification,
   ]);
 
-  return { watchDeployment, loaded: resolvedFetchers[1] };
+  return { watchDeployment, loaded: resolvedFetchers[1], kueueEnabled };
 };

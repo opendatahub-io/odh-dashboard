@@ -778,4 +778,39 @@ describe('getModelDeploymentAlertMessage', () => {
       }).message,
     ).toBe(`The model model deployment failed. ${expected}`);
   });
+
+  const multiFlavorQuotaMessage = (secondMaximum: string) =>
+    `couldn't assign flavors to pod set main: insufficient quota for cpu in flavor a, previously considered podsets requests (0) + current podset request (8) > maximum capacity (4), insufficient quota for cpu in flavor b, previously considered podsets requests (0) + current podset request (8) > maximum capacity (${secondMaximum})`;
+
+  it.each([
+    [KueueWorkloadStatus.Inadmissible, '4', 'is inadmissible'],
+    [KueueWorkloadStatus.Failed, '6', 'failed'],
+  ] as const)('should preserve multi-flavor quota text for %s', (status, maximum, summary) => {
+    const message = multiFlavorQuotaMessage(maximum);
+    expect(getModelDeploymentAlertMessage('model', { status, message }).message).toBe(
+      `The model model deployment ${summary}. ${message}`,
+    );
+    expect(getModelDeploymentKueueDetailMessage({ status, message })).toBe(message);
+  });
+
+  it.each([undefined, 'not-a-timestamp'])(
+    'should omit an invalid preemption timestamp (%s)',
+    (timestamp) => {
+      expect(
+        getModelDeploymentAlertMessage('model', {
+          status: KueueWorkloadStatus.Preempted,
+          timestamp,
+        }).message,
+      ).toBe('The model model deployment was preempted. It has reentered the queue.');
+    },
+  );
+
+  it('should use the same neutral preemption wording in deployment details', () => {
+    expect(
+      getModelDeploymentKueueDetailMessage({
+        status: KueueWorkloadStatus.Preempted,
+        timestamp: '2026-02-16T08:00:00Z',
+      }),
+    ).toContain('The model deployment was preempted at');
+  });
 });

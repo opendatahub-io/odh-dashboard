@@ -1,6 +1,11 @@
 import React from 'react';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
-import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
+import { CurrentProjectContext } from '@odh-dashboard/ui-core/context/CurrentProjectContext';
+import { LocalQueuesContext } from '@odh-dashboard/ui-core/context/LocalQueuesContext';
+import {
+  computeLocalQueueNamesResult,
+  useKueueConfiguration,
+} from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import {
   HardwareProfileFormSection,
   MODEL_SERVING_VISIBILITY,
@@ -11,7 +16,6 @@ import type {
   PodSpecOptions,
 } from '@odh-dashboard/hardware-profiles/shared';
 import { SchedulingType, type HardwareProfileKind } from '@odh-dashboard/k8s-core';
-import useClusterQueueFromLocalQueue from '../../../shared/kueue/useClusterQueueFromLocalQueue';
 
 type ModelServingHardwareProfileSectionComponentProps = {
   hardwareProfileConfig: UseHardwareProfileConfigResult;
@@ -31,6 +35,8 @@ export const ModelServingHardwareProfileSection: React.FC<
   isHardwareProfilePreferred,
 }) => {
   const { projects } = React.useContext(ProjectsContext);
+  const { currentProject } = React.useContext(CurrentProjectContext);
+  const { localQueues } = React.useContext(LocalQueuesContext);
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(
     projects.find((item) => item.metadata.name === project),
   );
@@ -42,8 +48,21 @@ export const ModelServingHardwareProfileSection: React.FC<
     selectedProfile?.spec.scheduling?.type === SchedulingType.QUEUE
       ? selectedProfile.spec.scheduling.kueue?.localQueueName
       : undefined;
-  const { clusterQueueName, loaded, error } = useClusterQueueFromLocalQueue(queueName, project);
-  const isLocalQueueMissing = Boolean(queueName && loaded && !error && !clusterQueueName);
+  const queueDataMatchesProject =
+    localQueues.data.length === 0 ||
+    localQueues.data.some(({ metadata }) => metadata?.namespace === project);
+  const localQueueNames = computeLocalQueueNamesResult({
+    ...localQueues,
+    data: localQueues.data.filter(({ metadata }) => metadata?.namespace === project),
+    loaded:
+      localQueues.loaded &&
+      queueDataMatchesProject &&
+      (!currentProject.metadata.name || currentProject.metadata.name === project),
+  });
+  const isLocalQueueMissing =
+    queueName !== undefined &&
+    localQueueNames.status === 'ready' &&
+    !localQueueNames.names.has(queueName);
   const podSpecOptionsState: HardwarePodSpecOptionsState<PodSpecOptions> = React.useMemo(
     () => ({
       hardwareProfile: hardwareProfileConfig,

@@ -26,16 +26,23 @@ const mockNavigate = jest.fn();
 const notification = { error: jest.fn(), warning: jest.fn(), success: jest.fn(), info: jest.fn() };
 const model = mockInferenceServiceK8sResource({ namespace: 'project', displayName: 'model' });
 const projects = [mockProjectK8sResource({ k8sName: 'project', enableKueue: true })];
-const deployment = (status?: Status, timestamp = 'T1'): Deployment => ({
+const deployment = (status?: Status, timestamp = 'T1', workloadName?: string): Deployment => ({
   modelServingPlatformId: 'kserve',
   model,
   status: {
     state: ModelDeploymentState.PENDING,
-    kueueStatus: status ? { status, timestamp } : undefined,
+    kueueStatus: status ? { status, timestamp, workloadName } : undefined,
   },
 });
 const useAlerts = (items: Deployment[], loaded = true) =>
   useKueueDeploymentAlerts(items, loaded, projects);
+const withStatus = (status: KueueWorkloadStatusWithMessage, targetModel = model): Deployment => ({
+  ...deployment(),
+  model: targetModel,
+  status: { state: ModelDeploymentState.PENDING, kueueStatus: status },
+});
+const notifyStatus = (item: Deployment) =>
+  notifyKueueDeploymentStatus(item.model, item.status?.kueueStatus, notification, mockNavigate);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -47,7 +54,7 @@ beforeEach(() => {
 });
 
 it.each([Status.Failed, Status.Inadmissible, Status.Preempted])(
-  'should notify %s once, share startup deduplication, and reset after recovery',
+  'should notify %s once, share startup deduplication, and notify a distinct event after recovery',
   (status) => {
     const hook = testHook(useAlerts)([], true);
     const item = deployment(status);
@@ -61,12 +68,12 @@ it.each([Status.Failed, Status.Inadmissible, Status.Preempted])(
         ? 'Model deployment preempted'
         : 'Model deployment is inadmissible',
     );
-    notifyKueueDeploymentStatus(model, item.status?.kueueStatus, notification, mockNavigate);
+    notifyStatus(item);
     hook.rerender([deployment()], true);
     hook.rerender([item], true);
     expect(notify).toHaveBeenCalledTimes(1);
     hook.rerender([deployment(Status.Queued)], true);
-    hook.rerender([item], true);
+    hook.rerender([deployment(status, 'T1', 'new-workload')], true);
     expect(notify).toHaveBeenCalledTimes(2);
     hook.unmount();
     const remounted = testHook(useAlerts)([item], true);
@@ -79,8 +86,51 @@ it('should baseline history without suppressing the startup poller', () => {
   const item = deployment(Status.Failed);
   const hook = testHook(useAlerts)([item], true);
   expect(notification.error).not.toHaveBeenCalled();
-  notifyKueueDeploymentStatus(model, item.status?.kueueStatus, notification, mockNavigate);
+  notifyStatus(item);
   hook.rerender([item], true);
+  expect(notification.error).toHaveBeenCalledTimes(1);
+});
+
+it('should not replay list event A after startup event B and a stale list A', () => {
+  const eventA = deployment(Status.Preempted, 'T1');
+  const eventB = deployment(Status.Preempted, 'T2');
+  const hook = testHook(useAlerts)([eventA], true);
+  expect(notification.warning).not.toHaveBeenCalled();
+  notifyStatus(eventB);
+  hook.rerender([eventB], true);
+  hook.rerender([eventA], true);
+  expect(notification.warning).toHaveBeenCalledTimes(1);
+});
+
+it('should notify a genuinely new list event after a startup-only event', () => {
+  const hook = testHook(useAlerts)([], true);
+  notifyStatus(deployment(Status.Preempted, 'T1'));
+  hook.rerender([deployment(Status.Preempted, 'T2')], true);
+  expect(notification.warning).toHaveBeenCalledTimes(2);
+});
+
+it('should not replay a historical alert after Workload watch recovery', () => {
+  const hook = testHook(useAlerts)([deployment(Status.Failed)], false);
+  hook.rerender([deployment(Status.Failed)], true);
+  expect(notification.error).not.toHaveBeenCalled();
+});
+
+it('should preserve a startup failure across a stale queued list snapshot', () => {
+  const hook = testHook(useAlerts)([deployment(Status.Queued)], true);
+  const failure = withStatus({ status: Status.Failed, workloadName: 'workload-1' });
+  notifyStatus(failure);
+  hook.rerender([deployment(Status.Queued)], true);
+  hook.rerender([failure], true);
+  expect(notification.error).toHaveBeenCalledTimes(1);
+});
+
+it('should deduplicate the same event after independent recovery observations', () => {
+  const hook = testHook(useAlerts)([deployment(Status.Queued)], true);
+  const failure = withStatus({ status: Status.Failed, workloadName: 'workload-1' });
+  notifyStatus(failure);
+  hook.rerender([deployment(Status.Queued)], true);
+  notifyStatus(failure);
+  hook.rerender([failure], true);
   expect(notification.error).toHaveBeenCalledTimes(1);
 });
 
@@ -95,18 +145,6 @@ it.each([Status.Failed, Status.Inadmissible, Status.Preempted])(
   },
 );
 
-it('should preserve a startup-only alert when a stale list reports Queued', () => {
-  const hook = testHook(useAlerts)([deployment(Status.Queued)], true);
-  const info = { status: Status.Failed };
-  notifyKueueDeploymentStatus(model, info, notification, mockNavigate);
-  hook.rerender([deployment(Status.Queued)], true);
-  hook.rerender(
-    [{ ...deployment(), status: { state: ModelDeploymentState.PENDING, kueueStatus: info } }],
-    true,
-  );
-  expect(notification.error).toHaveBeenCalledTimes(1);
-});
-
 it('should keep replacement UIDs and namespaces independent', () => {
   const info: KueueWorkloadStatusWithMessage = { status: Status.Failed };
   for (const metadata of [
@@ -114,7 +152,7 @@ it('should keep replacement UIDs and namespaces independent', () => {
     { ...model.metadata, uid: 'replacement' },
     { ...model.metadata, namespace: 'another' },
   ]) {
-    notifyKueueDeploymentStatus({ ...model, metadata }, info, notification, mockNavigate);
+    notifyStatus(withStatus(info, { ...model, metadata }));
   }
   expect(notification.error).toHaveBeenCalledTimes(3);
 });

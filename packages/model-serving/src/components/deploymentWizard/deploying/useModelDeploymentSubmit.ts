@@ -65,7 +65,11 @@ export const useModelDeploymentSubmit = (
   const { runPreDeploy, preDeployExtensionsLoaded } = useWizardFieldPreDeploy(formState);
   const { runPostDeploy, postDeployExtensionsLoaded } = useWizardFieldPostDeploy(formState);
 
-  const { watchDeployment, loaded: notificationLoaded } = useModelDeploymentNotification(
+  const {
+    watchDeployment,
+    loaded: notificationLoaded,
+    kueueEnabled,
+  } = useModelDeploymentNotification(
     existingDeployment,
     formState.project.projectName || resources.model?.metadata.namespace,
   );
@@ -155,7 +159,7 @@ export const useModelDeploymentSubmit = (
           { shouldCreateConnection },
         );
 
-        watchDeployment(deployed);
+        if (kueueEnabled) watchDeployment(deployed);
 
         try {
           await fireModelDeployedTracking('submit', true);
@@ -194,6 +198,7 @@ export const useModelDeploymentSubmit = (
       runPostDeploy,
       exitWizardOnSubmit,
       watchDeployment,
+      kueueEnabled,
       fireModelDeployedTracking,
     ],
   );

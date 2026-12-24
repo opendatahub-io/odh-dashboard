@@ -87,7 +87,12 @@ export const useNavigateToDeploymentWizard = (
 
   // Track pending navigation requests while waiting for form data to load
   const [pendingNavigate, setPendingNavigate] = React.useState<
-    { projectName?: string } | undefined
+    | {
+        projectName?: string;
+        initialData?: InitialWizardFormData | null;
+        deploymentUid?: string | null;
+      }
+    | undefined
   >(undefined);
 
   // Extract the navigation logic into a reusable callback
@@ -158,11 +163,19 @@ export const useNavigateToDeploymentWizard = (
 
   // Execute pending navigation when form data finishes loading
   React.useEffect(() => {
-    if (pendingNavigate && loaded) {
-      executeNavigation(pendingNavigate.projectName);
+    if (!pendingNavigate || !loaded) return;
+    if (
+      pendingNavigate.deploymentUid !== undefined &&
+      deployment?.model.metadata.uid !== pendingNavigate.deploymentUid
+    ) {
+      setPendingNavigate(undefined);
+      return;
+    }
+    if (pendingNavigate.deploymentUid === undefined || deployment) {
+      executeNavigation(pendingNavigate.projectName, pendingNavigate.initialData);
       setPendingNavigate(undefined);
     }
-  }, [pendingNavigate, loaded, executeNavigation]);
+  }, [pendingNavigate, loaded, deployment, executeNavigation]);
 
   // Memoize the navigation function to prevent unnecessary re-renders
   return React.useCallback(
@@ -180,7 +193,11 @@ export const useNavigateToDeploymentWizard = (
         console.info(
           'useNavigateToDeploymentWizard: Form data is still loading, navigation queued',
         );
-        setPendingNavigate({ projectName });
+        setPendingNavigate({
+          projectName,
+          initialData: initialDataOnNavigate,
+          deploymentUid: deployment.model.metadata.uid ?? null,
+        });
         return;
       }
 

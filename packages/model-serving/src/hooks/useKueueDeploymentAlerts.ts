@@ -22,7 +22,7 @@ export const ALERT_STATUSES = new Set([
   KueueWorkloadStatus.Inadmissible,
   KueueWorkloadStatus.Preempted,
 ]);
-const events = new Map<string, { event: string; notified: boolean; observed: boolean }>();
+const events = new Map<string, Set<string>>();
 const modelKey = (model: K8sResourceCommon): string =>
   `${model.metadata?.namespace ?? ''}/${model.kind}/${model.metadata?.name ?? ''}/${
     model.metadata?.uid ?? ''
@@ -32,9 +32,6 @@ const eventKey = (info: KueueWorkloadStatusWithMessage): string =>
     info.status === KueueWorkloadStatus.Preempted ? info.timestamp ?? '' : ''
   }`;
 export const clearAlertedKueueEvents = (): void => events.clear();
-export const resetKueueDeploymentAlerts = (model: K8sResourceCommon): void => {
-  events.delete(modelKey(model));
-};
 
 export const notifyKueueDeploymentStatus = (
   model: K8sResourceCommon,
@@ -45,8 +42,9 @@ export const notifyKueueDeploymentStatus = (
   if (!info || !ALERT_STATUSES.has(info.status) || !isK8sDSGResource(model)) return;
   const key = modelKey(model);
   const event = eventKey(info);
-  const previous = events.get(key);
-  if (previous?.event === event && previous.notified) return;
+  // Failed and inadmissible Workloads without a new identity cannot be
+  // distinguished from a later occurrence of the same status.
+  if (events.get(key)?.has(event)) return;
   const { title, message } = getModelDeploymentAlertMessage(
     getDisplayNameFromK8sResource(model),
     info,
@@ -62,7 +60,9 @@ export const notifyKueueDeploymentStatus = (
   const failed = info.status === KueueWorkloadStatus.Failed;
   if (failed) actions.unshift({ title: 'Redeploy model', onClick: () => open(true) });
   notification[failed ? 'error' : 'warning'](title, message, actions);
-  events.set(key, { event, notified: true, observed: previous?.observed ?? false });
+  const modelEvents = events.get(key) ?? new Set<string>();
+  modelEvents.add(event);
+  events.set(key, modelEvents);
 };
 
 export const useKueueDeploymentAlerts = (
@@ -74,6 +74,7 @@ export const useKueueDeploymentAlerts = (
   const navigate = useNavigate();
   const enabled = useIsAreaAvailable(SupportedArea.KUEUE).status;
   const initialized = React.useRef(new Set<string>());
+  const observedEvents = React.useRef(new Map<string, Set<string>>());
   React.useEffect(() => {
     if (!enabled) {
       initialized.current.clear();
@@ -88,23 +89,17 @@ export const useKueueDeploymentAlerts = (
     for (const { model, status } of deployments) {
       const { namespace } = model.metadata;
       const info = status?.kueueStatus;
-      if (!namespaces.has(namespace) || !info) continue;
+      if (!namespaces.has(namespace)) continue;
       const key = modelKey(model);
-      const previous = events.get(key);
-      if (!ALERT_STATUSES.has(info.status)) {
-        // A stale list must not clear an event seen only by the startup poller.
-        if (previous?.observed) events.delete(key);
-        continue;
+      if (info && ALERT_STATUSES.has(info.status)) {
+        const event = eventKey(info);
+        const modelEvents = observedEvents.current.get(key) ?? new Set<string>();
+        if (initialized.current.has(namespace) && !modelEvents.has(event)) {
+          notifyKueueDeploymentStatus(model, info, notification, navigate);
+        }
+        modelEvents.add(event);
+        observedEvents.current.set(key, modelEvents);
       }
-      const event = eventKey(info);
-      if (initialized.current.has(namespace) && previous?.event !== event) {
-        notifyKueueDeploymentStatus(model, info, notification, navigate);
-      }
-      events.set(key, {
-        event,
-        notified: events.get(key)?.event === event && Boolean(events.get(key)?.notified),
-        observed: true,
-      });
     }
     namespaces.forEach((namespace) => initialized.current.add(namespace));
   }, [deployments, loaded, projects, enabled, notification, navigate]);
