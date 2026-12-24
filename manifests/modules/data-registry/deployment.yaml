@@ -168,6 +168,11 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            - name: DATA_REGISTRY_NAMESPACE
+              valueFrom:
+                configMapKeyRef:
+                  name: data-registry-config
+                  key: selectionNamespace
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true

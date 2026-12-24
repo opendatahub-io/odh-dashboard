@@ -33,6 +33,8 @@ type ProjectSelectorProps = {
   appendTo?: 'inline' | (() => HTMLElement) | HTMLElement;
   pinnedNamespace?: { name: string; label: string };
   isDisabled?: boolean;
+  /** Show the optional Namespace description as a secondary line and search field. */
+  showDescription?: boolean;
 };
 
 const ProjectSelector: React.FC<ProjectSelectorProps> = ({
@@ -52,6 +54,7 @@ const ProjectSelector: React.FC<ProjectSelectorProps> = ({
   appendTo,
   pinnedNamespace,
   isDisabled,
+  showDescription = false,
 }) => {
   const { projects } = React.useContext(ProjectsContext);
   const namespaces =
@@ -63,8 +66,12 @@ const ProjectSelector: React.FC<ProjectSelectorProps> = ({
   const selection = namespaces.find((n) => n.name === namespace);
   const [searchText, setSearchText] = React.useState('');
   const bySearchText = React.useCallback(
-    (n: Namespace) => matchesNameOrDisplayName(searchText, n.name, n.displayName),
-    [searchText],
+    (n: Namespace) =>
+      matchesNameOrDisplayName(searchText, n.name, n.displayName) ||
+      (showDescription &&
+        !!n.description?.trim() &&
+        n.description.toLocaleLowerCase().includes(searchText.toLocaleLowerCase())),
+    [searchText, showDescription],
   );
 
   const selectionDisplayName = selection
@@ -99,7 +106,10 @@ const ProjectSelector: React.FC<ProjectSelectorProps> = ({
           onSelection(n.name);
         }}
       >
-        <Truncate content={n.displayName ?? n.name}>{n.displayName ?? n.name}</Truncate>
+        <div>
+          <Truncate content={n.displayName ?? n.name}>{n.displayName ?? n.name}</Truncate>
+          {showDescription && n.description?.trim() ? <small>{n.description}</small> : null}
+        </div>
       </MenuItem>
     );
   };

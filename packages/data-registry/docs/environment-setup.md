@@ -52,6 +52,37 @@ the port-forward URL uses `127.0.0.1`, which does not match the service
 certificate's hostname. Operator-managed deployments use the service hostname
 and configured service CA with certificate verification enabled.
 
+Global-project discovery and Settings use the existing selection ConfigMap in the
+Data Registry namespace, `rhoai-data-registry`, alongside the FeatureStore. This
+matches the namespace where Feast manages the narrow admin Role and RoleBinding
+for `rhods-admins`. The module deployment reads `DATA_REGISTRY_NAMESPACE` from
+the `selectionNamespace` key in its `data-registry-config` ConfigMap. Kubernetes
+sets the environment variable when the BFF container starts, so changing the key
+requires a pod rollout to take effect.
+When running the BFF locally, set the flag to the namespace containing the
+FeatureStore and selection ConfigMap.
+
+Discovery authenticates the caller through the existing identity flow, then
+uses the BFF service account to read the saved project. Catalog viewers do not
+need direct `get` access to the selection ConfigMap, but their caller token must
+have the existing Data Registry read access in the source project. The module's
+current ClusterRole grants its service account ConfigMap `get`, `list`, and
+`watch`; discovery reads only the named selection ConfigMap, and this change
+adds no RBAC grant.
+
+The Settings dropdown uses the Dashboard's ProjectsContext. Settings reads and
+writes use the caller token: callers need `get` on the selection ConfigMap to
+view the saved value and `update`/`patch` to save. Before saving a nonempty
+selection, the BFF validates it by listing OpenShift Projects with the caller
+token, which requires `list` on the cluster-scoped Project resource
+(`projects.project.openshift.io`). The BFF does not fall back to its service
+account for project validation.
+
+The local `go run` command below is outside the cluster and has no in-cluster
+service-account identity, so discovery through the service-account read path
+requires a deployed BFF. Local proxy requests to Data Registry continue to use
+the caller token.
+
 ## 3. Start the Local Services
 
 Install dependencies from the dashboard repository root:
@@ -93,6 +124,7 @@ go run ./cmd \
   --dev-mode-client-port=9103 \
   --deployment-mode=federated \
   --insecure-skip-verify=true \
+  --data-registry-namespace=redhat-ods-applications \
   --data-registry-api-url=https://127.0.0.1:8443
 ```
 

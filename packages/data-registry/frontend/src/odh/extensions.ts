@@ -45,6 +45,41 @@ const extensions: Extension[] = [
       component: () => import('./DataRegistryWrapper'),
     },
   },
+  {
+    type: 'app.tab-route/tab',
+    flags: {
+      required: [PLUGIN_DATA_REGISTRY],
+    },
+    properties: {
+      pageId: 'data-tab-page',
+      id: 'global-data-assets',
+      title: 'Global data assets',
+      objectType: 'data-registry',
+      component: () => import('./GlobalDataAssetsWrapper'),
+    },
+  },
+  {
+    type: 'app.navigation/href',
+    flags: {
+      required: [PLUGIN_DATA_REGISTRY, 'ADMIN_USER'],
+    },
+    properties: {
+      id: 'settings-global-data-assets',
+      title: 'Global data assets',
+      href: '/settings/data-assets',
+      section: 'settings',
+    },
+  },
+  {
+    type: 'app.route',
+    flags: {
+      required: [PLUGIN_DATA_REGISTRY],
+    },
+    properties: {
+      path: '/settings/data-assets',
+      component: () => import('./GlobalProjectSettingsWrapper'),
+    },
+  },
 ];
 
 export default extensions;

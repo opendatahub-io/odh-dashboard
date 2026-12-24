@@ -9,9 +9,15 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+)
+
+const (
+	GlobalProjectSelectionConfigMapName = "data-registry-global-project-selection"
+	GlobalProjectSelectionDataKey       = "selection.json"
 )
 
 var openshiftProjectsGVR = schema.GroupVersionResource{
@@ -65,6 +71,41 @@ func (kc *SharedClientLogic) listNamespaces(ctx context.Context) ([]corev1.Names
 	}
 
 	return projects, nil
+}
+
+// ListProjects returns OpenShift Projects using the caller-token dynamic client. It deliberately
+// does not fall back to a service-account Namespace list, which would broaden the caller's view.
+func (kc *SharedClientLogic) ListProjects(ctx context.Context) ([]*unstructured.Unstructured, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	if kc.DynamicClient == nil {
+		return nil, fmt.Errorf("OpenShift Project client is unavailable")
+	}
+	projectList, err := kc.DynamicClient.Resource(openshiftProjectsGVR).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list OpenShift Projects: %w", err)
+	}
+	projects := make([]*unstructured.Unstructured, 0, len(projectList.Items))
+	for i := range projectList.Items {
+		project := projectList.Items[i].DeepCopy()
+		projects = append(projects, project)
+	}
+	return projects, nil
+}
+
+// GetGlobalProjectSelection reads the exact Settings ConfigMap using the client's identity.
+func (kc *SharedClientLogic) GetGlobalProjectSelection(ctx context.Context, namespace string) (*corev1.ConfigMap, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return kc.Client.CoreV1().ConfigMaps(namespace).Get(ctx, GlobalProjectSelectionConfigMapName, metav1.GetOptions{})
+}
+
+// UpdateGlobalProjectSelection writes the exact Settings ConfigMap with the caller token.
+func (kc *SharedClientLogic) UpdateGlobalProjectSelection(ctx context.Context, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return kc.Client.CoreV1().ConfigMaps(namespace).Update(ctx, configMap, metav1.UpdateOptions{})
 }
 
 func (kc *SharedClientLogic) GetConnections(ctx context.Context, namespace string) ([]corev1.Secret, error) {
