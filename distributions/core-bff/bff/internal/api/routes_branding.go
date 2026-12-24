@@ -46,6 +46,10 @@ func (app *App) registerBrandSettingsRoutes(r *httprouter.Router) {
 // registerPublicBrandRoutes mounts /branding/<file> without a token check, since the browser loads
 // these files as images and the favicon. It is mounted even with branding off, so /branding/ paths
 // answer 404 there instead of the SPA page.
+//
+// It also mounts /page-branding, which checks the peer address instead of a token. It is mounted
+// even with branding off, so Node gets 204 there instead of the SPA page.
 func (app *App) registerPublicBrandRoutes(mux *http.ServeMux) {
 	mux.Handle("/"+branding.URLPathSegment+"/", app.publicRouteFunc(app.BrandFileHandler))
+	mux.Handle(PageBrandingPath, app.publicRouteFunc(app.PageBrandingHandler))
 }

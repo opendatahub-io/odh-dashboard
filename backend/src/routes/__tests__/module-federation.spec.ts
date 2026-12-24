@@ -508,3 +508,238 @@ describe('core-bff API calls over loopback', () => {
     expect(local.requests).toHaveLength(0);
   });
 });
+
+describe('brand file pass-through registration', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  const brandingRegistered = () =>
+    jest.mocked(registerProxy).mock.calls.some(([, options]) => options.prefix === '/branding');
+
+  it('should send /branding to the core-bff in this pod for GET and HEAD only, with a 2 s limit', async () => {
+    jest.mocked(getModuleFederationConfigs).mockReturnValueOnce([coreBffConfig(8943)]);
+
+    await moduleFederation(createFastify());
+
+    expect(registeredOptions('/branding')).toEqual({
+      prefix: '/branding',
+      rewritePrefix: '/branding',
+      tls: true,
+      service: { ...CORE_BFF_SERVICE, port: 8943 },
+      local: undefined,
+      upstream: 'https://127.0.0.1:8943',
+      connect: { servername: CORE_BFF_SERVICE_HOSTNAME },
+      httpMethods: ['GET', 'HEAD'],
+      timeout: 2000,
+      onError: expect.any(Function),
+    });
+  });
+
+  it.each<[string, ModuleFederationConfigs]>([
+    ['without a module federation config', []],
+    ['without a core-bff entry', [persesConfig]],
+    [
+      'when only another entry has the core-bff API path',
+      [
+        {
+          name: 'otherModule',
+          proxyService: [
+            {
+              path: '/core-bff/api',
+              tls: true,
+              service: { name: 'other', namespace: 'opendatahub', port: 8443 },
+            },
+          ],
+        },
+      ],
+    ],
+  ])('should add no /branding route %s', async (_, configs) => {
+    jest.mocked(getModuleFederationConfigs).mockReturnValueOnce(configs);
+
+    await moduleFederation(createFastify());
+
+    expect(brandingRegistered()).toBe(false);
+  });
+});
+
+const BRAND_FILE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+const BRAND_FILE_HEADERS = {
+  'content-type': 'image/png',
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  'cross-origin-resource-policy': 'same-origin',
+  'cache-control': 'public, max-age=31536000, immutable',
+  'content-length': String(BRAND_FILE.length),
+};
+
+/** A hand-written SVG logo, served as core-bff serves an SVG, with a charset. */
+const SVG_FILE = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+);
+const SVG_FILE_HEADERS = {
+  'content-type': 'image/svg+xml; charset=utf-8',
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  'cross-origin-resource-policy': 'same-origin',
+  'cache-control': CACHE_CONTROL_NO_STORE,
+  'content-length': String(SVG_FILE.length),
+};
+
+const BRAND_FILES: Record<string, { body: Buffer; headers: Record<string, string> }> = {
+  '/branding/favicon.png': { body: BRAND_FILE, headers: BRAND_FILE_HEADERS },
+  '/branding/logo-light.svg': { body: SVG_FILE, headers: SVG_FILE_HEADERS },
+};
+
+/** Stub core-bff for this pod that serves the brand files above, or never answers. */
+const startBrandFileCoreBff = async (certificate: { key: string; cert: string }, answer = true) => {
+  const requests: UpstreamRequest[] = [];
+  const server = https.createServer(certificate, (request, response) => {
+    requests.push({ method: request.method, url: request.url, headers: request.headers, body: '' });
+    if (!answer) {
+      return;
+    }
+    const file = BRAND_FILES[(request.url ?? '').split('?')[0]];
+    if (!file) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    response.writeHead(200, file.headers);
+    response.end(request.method === 'HEAD' ? undefined : file.body);
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  return { server, port, requests };
+};
+
+describe('brand files over loopback', () => {
+  let trustedCa: Awaited<ReturnType<typeof createCertificateAuthority>>;
+  let upstream: Awaited<ReturnType<typeof startBrandFileCoreBff>> | undefined;
+  let app: FastifyInstance | undefined;
+
+  const start = async (answer = true, hostname = CORE_BFF_SERVICE_HOSTNAME) => {
+    const certificate = await createServerCertificate(trustedCa, hostname);
+    upstream = await startBrandFileCoreBff(
+      { key: certificate.private, cert: certificate.cert },
+      answer,
+    );
+    app = await createProxyApp([coreBffConfig(upstream.port)]);
+    return { app, upstream };
+  };
+
+  beforeAll(async () => {
+    trustedCa = await createCertificateAuthority('Test service CA');
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest
+      .mocked(registerProxy)
+      .mockImplementation(
+        jest.requireActual<typeof import('../../utils/proxy')>('../../utils/proxy').registerProxy,
+      );
+    jest
+      .mocked(getUndiciTLSOptions)
+      .mockReturnValue({ connect: { ca: [Buffer.from(trustedCa.cert)] } });
+  });
+
+  afterEach(async () => {
+    await app?.close();
+    await new Promise<void>((resolve) => {
+      if (!upstream) {
+        resolve();
+        return;
+      }
+      upstream.server.closeAllConnections();
+      upstream.server.close(() => resolve());
+    });
+    app = undefined;
+    upstream = undefined;
+    jest.mocked(registerProxy).mockReset();
+    jest.mocked(getUndiciTLSOptions).mockReset();
+  });
+
+  it('should pass a brand file through with its own headers and bytes', async () => {
+    const { app: proxyApp, upstream: local } = await start();
+
+    const response = await proxyApp.inject({ method: 'GET', url: '/branding/favicon.png?v=abc' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers).toMatchObject(BRAND_FILE_HEADERS);
+    expect(response.rawPayload).toEqual(BRAND_FILE);
+    expect(local.requests).toEqual([
+      expect.objectContaining({ method: 'GET', url: '/branding/favicon.png?v=abc' }),
+    ]);
+    expect(local.requests[0].headers.authorization).toBeUndefined();
+  });
+
+  it('should pass an SVG file through with its charset, CSP, cache policy and bytes unchanged', async () => {
+    const { app: proxyApp } = await start();
+
+    const response = await proxyApp.inject({
+      method: 'GET',
+      url: '/branding/logo-light.svg?v=old',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers).toMatchObject(SVG_FILE_HEADERS);
+    expect(response.rawPayload).toEqual(SVG_FILE);
+  });
+
+  it('should pass HEAD through with the same headers', async () => {
+    const { app: proxyApp } = await start();
+
+    const response = await proxyApp.inject({ method: 'HEAD', url: '/branding/favicon.png?v=abc' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers).toMatchObject(BRAND_FILE_HEADERS);
+    expect(response.rawPayload).toHaveLength(0);
+  });
+
+  it.each(['POST', 'PUT', 'DELETE'] as const)('should not pass %s through', async (method) => {
+    const { app: proxyApp, upstream: local } = await start();
+
+    const response = await proxyApp.inject({ method, url: '/branding/favicon.png' });
+
+    expect(response.statusCode).toBe(404);
+    expect(local.requests).toHaveLength(0);
+  });
+
+  it('should answer 503 without the TLS error text for a certificate issued for another name', async () => {
+    const { app: proxyApp, upstream: local } = await start(true, 'other-service.opendatahub.svc');
+    const logged = jest.spyOn(proxyApp.log, 'error');
+
+    const response = await proxyApp.inject({ method: 'GET', url: '/branding/favicon.png?v=abc' });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      error: 'Service Unavailable',
+      message: "Module federation service 'coreBff' is currently unavailable",
+      statusCode: 503,
+    });
+    expect(response.payload).not.toContain(CORE_BFF_SERVICE_HOSTNAME);
+    expect(local.requests).toHaveLength(0);
+    // The reason stays in the server log.
+    expect(logged).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining(
+          `Host: ${CORE_BFF_SERVICE_HOSTNAME}. is not in the cert's`,
+        ),
+      }),
+      "Brand files from module federation service 'coreBff' are unavailable",
+    );
+  });
+
+  it('should answer 504 when the core-bff in this pod does not answer within 2 s', async () => {
+    const { app: proxyApp } = await start(false);
+    const started = Date.now();
+
+    const response = await proxyApp.inject({ method: 'GET', url: '/branding/favicon.png?v=abc' });
+
+    expect(response.statusCode).toBe(504);
+    expect(Date.now() - started).toBeLessThan(4000);
+  });
+});

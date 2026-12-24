@@ -1064,6 +1064,54 @@ paths:
         '404':
           $ref: '#/components/responses/BFFNotFound'
 
+  /page-branding:
+    summary: Write the brand into a page
+    description: >-
+      For the Node backend in the same pod, which sends the dashboard page it rendered before it
+      fills in the CSP nonce. Only a loopback peer (127.0.0.1, ::1) gets an answer: the check reads
+      the connection's address, never X-Forwarded-For or Forwarded, and any other peer gets 404
+      whatever the method. No token check. It always exists; without --branding-ui, or with no
+      brand, a POST is 204.
+    post:
+      tags:
+        - Branding
+      operationId: postPageBranding
+      summary: Get the page back with the brand
+      description: >-
+        Writes the brand's title, tab icon link and branding-json data block into the page, all
+        escaped. The body is not read when there is no brand.
+      security: []
+      requestBody:
+        required: true
+        description: The HTML page, at most 4 MiB.
+        content:
+          text/html:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: >-
+            The page with the brand. Sent as text, with nosniff, Cache-Control no-store and
+            Content-Security-Policy default-src 'none'; sandbox.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '204':
+          description: There is no brand, or branding is off. The caller serves its own page.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '413':
+          description: The page is over 4 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/v1/branding/settings:
     summary: What the brand ConfigMap stores (admin)
     description: >-
