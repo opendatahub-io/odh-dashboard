@@ -9,6 +9,7 @@ import {
   ModelServerOption,
   ModelServerSelectFieldData,
   modelServerSelectFieldSchema,
+  resolveAutomaticSelection,
 } from '@odh-dashboard/model-serving/shared/wizard-fields';
 import { useDashboardNamespace } from '@odh-dashboard/plugin-core/host-api';
 import {
@@ -157,7 +158,13 @@ const LLMConfigOptionsField: LLMConfigOptionsFieldType['component'] = ({
       helperText="Select the hardware accelerator configuration for this deployment."
       modelServerState={{
         data: value?.data,
-        setData: (data: ModelServerSelectFieldData) => onChange({ data }),
+        setData: (data: ModelServerSelectFieldData) =>
+          onChange({
+            data: {
+              autoSelect: data.autoSelect,
+              selection: data.autoSelect ? undefined : data.selection,
+            },
+          }),
         options,
       }}
       isEditing={isEditing}
@@ -173,41 +180,31 @@ export const LLMConfigOptionsFieldWizardField: LLMConfigOptionsFieldType = {
   stateKey: 'modelServer',
   isActive: isSimpleLLMInferenceService,
   reducerFunctions: {
-    resolveDependencies: (formData) => ({
-      hardwareProfile: formData.hardwareProfileConfig.formData.selectedProfile,
+    resolveEffectiveDependencies: (formData) => ({
+      hardwareProfile: formData.hardwareProfileConfig?.formData.selectedProfile,
     }),
     setFieldData: (value: LLMConfigOptionsFieldValue) => value,
-    getInitialFieldData: (
-      existingFieldData?: LLMConfigOptionsFieldValue,
-      externalData?: LLMConfigOptionsData,
-      dependencies?: { hardwareProfile?: HardwareProfileKind },
-    ): LLMConfigOptionsFieldValue => {
-      if (existingFieldData) {
+    // Resolver fields bypass cached initialization; all selection policy lives below.
+    getInitialFieldData: (existingFieldData) => existingFieldData ?? {},
+    resolveEffectiveValue: ({ storedIntent, existingFieldData, dependencies, externalData }) => {
+      if (!storedIntent && existingFieldData?.data?.selection) {
         return existingFieldData;
       }
-
-      const suggestion = computeSuggestion(
-        externalData?.configs ?? [],
-        dependencies?.hardwareProfile,
-      );
-
-      if (suggestion) {
-        return {
-          data: {
-            selection: suggestion,
-            autoSelect: true,
-            suggestion,
-          },
-        };
-      }
-
-      return { data: { autoSelect: false } };
+      const suggestion = externalData?.loaded
+        ? computeSuggestion(externalData.data.configs, dependencies.hardwareProfile)
+        : undefined;
+      const intent =
+        storedIntent?.data?.autoSelect === false
+          ? { mode: 'manual' as const, selection: storedIntent.data.selection }
+          : undefined;
+      return { data: resolveAutomaticSelection(intent, suggestion) };
     },
     validationSchema: z.object({
       data: modelServerSelectFieldSchema,
     }),
   },
   component: LLMConfigOptionsField,
+  externalDataScope: () => ({}),
   externalDataHook: useLLMConfigOptions,
   getReviewSections,
 };
