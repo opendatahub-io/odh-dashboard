@@ -500,6 +500,26 @@ cy.wsK8s('MODIFIED', ProjectModel, projectResource);
 cy.wsK8s('DELETED', ProjectModel, projectResource);
 ```
 
+For a watch whose connection must be open before the test sends a frame, use
+`cy.wsSendWhenOpen(url, data)`. It matches the WebSocket pathname and all query parameters in the
+URL, waits up to five seconds for an open match, and fails if none opens. This avoids silently
+losing a frame sent before a watch connects. Use `wsWaitForClosed` after establishing a watch to
+wait up to five seconds for matching open sockets to close. It also succeeds immediately if none is
+open, so first prove that the expected watch was established.
+
+```ts
+const url = getK8sWebSocketResourceURL(EventModel, {
+  ns: 'test-project',
+  queryParams: { fieldSelector: 'involvedObject.uid=replica-set-uid' },
+});
+cy.wsSendWhenOpen(url, { type: 'ADDED', object: event });
+// Pause or close the UI that owns the watch, then verify it released the socket.
+cy.task('wsWaitForClosed', url);
+```
+
+Both helpers are for the Cypress mock WebSocket server. Existing `cy.wsSend()` and `cy.wsK8s()`
+remain fire-and-forget and do not wait for a matching socket.
+
 ### Test Considerations
 
 Always start a new test with a `visit` to the page being tested.
