@@ -3,16 +3,11 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ProjectsContext } from '@odh-dashboard/ui-core';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
-import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ModelDeploymentsContext } from '../../../concepts/ModelDeploymentsContext';
 import GlobalDeploymentsView, {
   shouldShowGlobalDeploymentsEmptyState,
 } from '../GlobalDeploymentsView';
 
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
-  useIsAreaAvailable: jest.fn(),
-}));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   ...jest.requireActual('@odh-dashboard/ui-core/context/WorkingProjectContext'),
   useWorkingProject: jest.fn(),
@@ -55,19 +50,15 @@ jest.mock('../../projectDetails/EmptyModelServingPlatform', () => ({
 jest.mock('../../../concepts/useModelServingDeployMethods', () => ({
   useModelServingDeployMethods: () => ({ hasDeployMethods: true, deployMethods: [] }),
 }));
-const mockUseIsAreaAvailable = jest.mocked(useIsAreaAvailable);
 const mockUseWorkingProject = jest.mocked(useWorkingProject);
 
 const mockProject = { metadata: { name: 'project-a' } } as never;
 
-const renderDeploymentsView = (isUnifiedProjectSelectorEnabled: boolean) => {
-  mockUseIsAreaAvailable.mockReturnValue({
-    status: isUnifiedProjectSelectorEnabled,
-  } as ReturnType<typeof useIsAreaAvailable>);
+const renderDeploymentsView = (hasWorkingProjectProvider: boolean) => {
   mockUseWorkingProject.mockReturnValue({
     activeProject: { name: 'project-a' },
     projects: [{ name: 'project-a' }],
-    status: 'listed',
+    status: hasWorkingProjectProvider ? 'listed' : 'provider-absent',
     selectProject: jest.fn(),
   } as ReturnType<typeof useWorkingProject>);
 
@@ -109,7 +100,7 @@ describe('shouldShowGlobalDeploymentsEmptyState', () => {
     expect(
       shouldShowGlobalDeploymentsEmptyState({
         ...baseOptions,
-        isUnifiedProjectSelectorEnabled: true,
+        hasWorkingProjectProvider: true,
         hasDeploymentErrors: true,
       }),
     ).toBe(false);
@@ -119,7 +110,7 @@ describe('shouldShowGlobalDeploymentsEmptyState', () => {
     expect(
       shouldShowGlobalDeploymentsEmptyState({
         ...baseOptions,
-        isUnifiedProjectSelectorEnabled: false,
+        hasWorkingProjectProvider: false,
         hasDeploymentErrors: true,
       }),
     ).toBe(true);
@@ -129,7 +120,7 @@ describe('shouldShowGlobalDeploymentsEmptyState', () => {
     expect(
       shouldShowGlobalDeploymentsEmptyState({
         ...baseOptions,
-        isUnifiedProjectSelectorEnabled: true,
+        hasWorkingProjectProvider: true,
         hasDeploymentErrors: false,
       }),
     ).toBe(true);

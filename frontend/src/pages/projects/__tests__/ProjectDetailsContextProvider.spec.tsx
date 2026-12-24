@@ -82,7 +82,7 @@ const projects = [
 describe('ProjectDetailsContextProvider route synchronization', () => {
   beforeEach(() => {
     jest.mocked(useIsAreaAvailable).mockImplementation((area) => ({
-      status: area === 'unified-project-selector' || area === 'ds-projects',
+      status: area === 'ds-projects',
       devFlags: null,
       featureFlags: null,
       reliantAreas: null,

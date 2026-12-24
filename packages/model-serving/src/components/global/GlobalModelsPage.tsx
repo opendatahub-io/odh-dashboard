@@ -13,7 +13,6 @@ import {
 import { LazyCodeRefComponent, useExtensions } from '@odh-dashboard/plugin-core';
 import { isDetailTabExtension } from '@odh-dashboard/plugin-core/extension-points';
 import { ExtensibleDetailTabs } from '@odh-dashboard/plugin-core/helpers/ui';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
 import { Bullseye, Spinner, PageSection, Content } from '@patternfly/react-core';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -53,9 +52,6 @@ type GlobalModelsPageContentProps = {
 const GlobalModelsProjectRouteSync: React.FC<{
   hasDeploymentSubTabs: boolean;
 }> = ({ hasDeploymentSubTabs }) => {
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const { namespace } = useParams();
   const location = useLocation();
   const {
@@ -63,6 +59,7 @@ const GlobalModelsProjectRouteSync: React.FC<{
     projects: workingProjects,
     selectProject,
     registerProjectRouteSync,
+    status,
   } = useWorkingProject();
 
   const getProjectPath = React.useCallback(
@@ -76,7 +73,7 @@ const GlobalModelsProjectRouteSync: React.FC<{
     routeProjectName: namespace,
     projects: workingProjects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: status !== WorkingProjectStatusValue.ProviderAbsent,
     getProjectPath,
     registerProjectRouteSync,
   });
@@ -89,9 +86,6 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
   hasDeploymentSubTabs = false,
   getProjectPath,
 }) => {
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const availablePlatforms = useExtensions(isModelServingPlatformExtension);
   const globalPageExtensions = useExtensions(isModelServingPlatformGlobalModelsPage);
   const { projects, loaded: projectsLoaded, preferredProject } = React.useContext(ProjectsContext);
@@ -100,28 +94,30 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
     projects: workingProjects,
     status: workingProjectStatus,
   } = useWorkingProject();
+  const hasWorkingProjectProvider =
+    workingProjectStatus !== WorkingProjectStatusValue.ProviderAbsent;
   const { namespace } = useParams();
   const navigate = useNavigate();
 
   const isRouteProjectSelectionPending = isWorkingProjectRouteSelectionPending(
-    isUnifiedProjectSelectorEnabled,
+    hasWorkingProjectProvider,
     namespace,
     activeProject?.name,
     workingProjectStatus,
   );
   const isWorkingProjectSourceError =
-    isUnifiedProjectSelectorEnabled &&
+    hasWorkingProjectProvider &&
     workingProjectStatus === WorkingProjectStatusValue.ProjectSourceError;
 
   const isInvalidProjectRoute =
-    isUnifiedProjectSelectorEnabled &&
+    hasWorkingProjectProvider &&
     isInvalidWorkingProjectRoute(workingProjectStatus, namespace, workingProjects);
 
   const projectsToShow = React.useMemo(() => {
     if (isRouteProjectSelectionPending) {
       return [];
     }
-    if (isUnifiedProjectSelectorEnabled) {
+    if (hasWorkingProjectProvider) {
       const selectedProjectName = namespace ?? activeProject?.name;
       const isKnownWorkingProject = workingProjects.some(
         (project) => project.name === selectedProjectName,
@@ -145,7 +141,7 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
     }
     return projects;
   }, [
-    isUnifiedProjectSelectorEnabled,
+    hasWorkingProjectProvider,
     isRouteProjectSelectionPending,
     activeProject,
     namespace,
@@ -159,7 +155,7 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
       return;
     }
 
-    const redirectProjectName = isUnifiedProjectSelectorEnabled
+    const redirectProjectName = hasWorkingProjectProvider
       ? activeProject?.name
       : preferredProject?.metadata.name;
 
@@ -170,7 +166,7 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
     activeProject,
     getProjectPath,
     hasDeploymentSubTabs,
-    isUnifiedProjectSelectorEnabled,
+    hasWorkingProjectProvider,
     namespace,
     preferredProject,
     navigate,
@@ -215,10 +211,7 @@ const GlobalModelsPageContent: React.FC<GlobalModelsPageContentProps> = ({
         projectsLoaded={
           (projectsLoaded || isWorkingProjectSourceError) &&
           !isRouteProjectSelectionPending &&
-          !(
-            isUnifiedProjectSelectorEnabled &&
-            workingProjectStatus === WorkingProjectStatusValue.Loading
-          )
+          !(hasWorkingProjectProvider && workingProjectStatus === WorkingProjectStatusValue.Loading)
         }
         hidePageDescription={hidePageDescription}
         useSubTabPaths={hasDeploymentSubTabs}

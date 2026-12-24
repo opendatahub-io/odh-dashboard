@@ -1,10 +1,12 @@
 import React from 'react';
 import { ApplicationsPage, ProjectObjectType, ProjectsContext } from '@odh-dashboard/ui-core';
-import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import TitleWithIcon from '@odh-dashboard/ui-core/design/TitleWithIcon';
 import { byName, type ProjectKind } from '@odh-dashboard/k8s-core';
 import { useNavigate, useParams } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { Alert, List, ListItem } from '@patternfly/react-core';
 import { GlobalNoModelsView } from './GlobalNoModelsView';
 import GlobalDeploymentsTable from './GlobalDeploymentsTable';
@@ -25,21 +27,21 @@ type GlobalDeploymentsViewProps = {
 };
 
 export const shouldShowGlobalDeploymentsEmptyState = ({
-  isUnifiedProjectSelectorEnabled,
+  hasWorkingProjectProvider,
   hasDeploymentErrors,
   availableProjectsCount,
   isLoading,
   hasDeployments,
   hasDeployMethods,
 }: {
-  isUnifiedProjectSelectorEnabled: boolean;
+  hasWorkingProjectProvider: boolean;
   hasDeploymentErrors: boolean;
   availableProjectsCount: number;
   isLoading: boolean;
   hasDeployments: boolean;
   hasDeployMethods: boolean;
 }): boolean => {
-  const shouldSuppressEmptyStateForErrors = isUnifiedProjectSelectorEnabled && hasDeploymentErrors;
+  const shouldSuppressEmptyStateForErrors = hasWorkingProjectProvider && hasDeploymentErrors;
 
   return (
     !shouldSuppressEmptyStateForErrors &&
@@ -58,14 +60,13 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
     activeProject,
     projects: workingProjects,
     sourceError: workingProjectSourceError,
+    status,
   } = useWorkingProject();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
-  const loadingDescription = isUnifiedProjectSelectorEnabled
+  const hasWorkingProjectProvider = status !== WorkingProjectStatusValue.ProviderAbsent;
+  const loadingDescription = hasWorkingProjectProvider
     ? 'Loading deployments for the selected project.'
     : 'Retrieving model data from all projects in the cluster. This can take a few minutes.';
-  const availableProjects = isUnifiedProjectSelectorEnabled ? workingProjects : projects;
+  const availableProjects = hasWorkingProjectProvider ? workingProjects : projects;
   const navigate = useNavigate();
 
   const { hasDeployMethods } = useModelServingDeployMethods();
@@ -76,10 +77,10 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
   } = React.useContext(ModelDeploymentsContext);
   const hasDeployments = deployments && deployments.length > 0;
   const isLoading = !deploymentsLoaded || !projectsLoaded;
-  const projectsLoadError = isUnifiedProjectSelectorEnabled ? workingProjectSourceError : undefined;
+  const projectsLoadError = hasWorkingProjectProvider ? workingProjectSourceError : undefined;
   const hasDeploymentErrors = Boolean(deploymentsErrors?.length);
   const isEmpty = shouldShowGlobalDeploymentsEmptyState({
-    isUnifiedProjectSelectorEnabled,
+    hasWorkingProjectProvider,
     hasDeploymentErrors,
     availableProjectsCount: availableProjects.length,
     isLoading,
@@ -119,7 +120,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
 
   return (
     <>
-      {useSubTabPaths && !isUnifiedProjectSelectorEnabled && (
+      {useSubTabPaths && !hasWorkingProjectProvider && (
         <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />
       )}
       {deploymentErrorsAlert}
@@ -130,7 +131,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
             title="Loading"
             description={loadingDescription}
             onCancel={() => {
-              const redirectProjectName = isUnifiedProjectSelectorEnabled
+              const redirectProjectName = hasWorkingProjectProvider
                 ? activeProject?.name
                 : preferredProject?.metadata.name ?? projects[0]?.metadata.name;
               if (redirectProjectName) {
@@ -155,7 +156,7 @@ const GlobalDeploymentsView: React.FC<GlobalDeploymentsViewProps> = ({
         noHeader={useSubTabPaths}
         title={<TitleWithIcon title="Deployments" objectType={ProjectObjectType.deployedModels} />}
         headerContent={
-          useSubTabPaths || isUnifiedProjectSelectorEnabled ? undefined : (
+          useSubTabPaths || hasWorkingProjectProvider ? undefined : (
             <ModelServingProjectSelection getRedirectPath={getDeploymentsPath} />
           )
         }

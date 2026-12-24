@@ -105,7 +105,7 @@ const ProjectDetailsContextProvider: React.FC = () => {
   const project = projects.find(byName(namespace)) ?? null;
   useSyncPreferredProject(project, true);
   React.useEffect(() => {
-    if (!unifiedProjectSelectorEnabled || !activeProject) {
+    if (!activeProject) {
       return;
     }
     const isProjectDetailsOverview = isProjectDetailsOverviewPath(location.pathname, namespace);
@@ -117,14 +117,7 @@ const ProjectDetailsContextProvider: React.FC = () => {
       navigate(`/projects/${activeProject.name}`, { replace: true });
     }
     hasMountedRef.current = true;
-  }, [
-    activeProject,
-    location.pathname,
-    navigate,
-    namespace,
-    project?.metadata.name,
-    unifiedProjectSelectorEnabled,
-  ]);
+  }, [activeProject, location.pathname, navigate, namespace, project?.metadata.name]);
   const notebooks = useProjectNotebookStates(namespace, { refreshRate: POLL_INTERVAL });
   const { kueueStatusByNotebookName: rawKueueStatus, isLoading: isKueueLoading } =
     useKueueStatusForNotebooks(notebooks.data, project ?? undefined);
@@ -259,12 +252,7 @@ const ProjectDetailsContextProvider: React.FC = () => {
     );
   }
 
-  if (
-    unifiedProjectSelectorEnabled &&
-    !hasMountedRef.current &&
-    activeProject &&
-    activeProject.name !== project.metadata.name
-  ) {
+  if (!hasMountedRef.current && activeProject && activeProject.name !== project.metadata.name) {
     return <Navigate to="/projects" replace />;
   }
 
