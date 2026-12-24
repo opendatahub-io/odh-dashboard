@@ -2,7 +2,6 @@ import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { useNavigate } from 'react-router-dom';
-import { useIsAreaAvailable, type IsAreaAvailableStatus } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import ProjectsToolbar from '#~/pages/projects/screens/projects/ProjectsToolbar';
 import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
@@ -10,10 +9,6 @@ import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useNavigate: jest.fn(),
-}));
-jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unifiedProjectSelector' },
-  useIsAreaAvailable: jest.fn(),
 }));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
   useWorkingProject: jest.fn(),
@@ -39,14 +34,6 @@ describe('ProjectsToolbar', () => {
     projectFilter: 'All',
     setProjectFilter: jest.fn(),
   };
-  const areaStatus = (status: boolean): IsAreaAvailableStatus => ({
-    status,
-    devFlags: null,
-    featureFlags: null,
-    reliantAreas: null,
-    requiredCapabilities: null,
-    requiredComponents: null,
-  });
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -59,8 +46,7 @@ describe('ProjectsToolbar', () => {
     });
   });
 
-  it('dispatches review request when UPS is enabled', () => {
-    jest.mocked(useIsAreaAvailable).mockReturnValue(areaStatus(true));
+  it('dispatches review request without a feature flag', () => {
     const dispatchSpy = jest.spyOn(window, 'dispatchEvent');
 
     render(<ProjectsToolbar {...props} />);
@@ -76,8 +62,13 @@ describe('ProjectsToolbar', () => {
     dispatchSpy.mockRestore();
   });
 
-  it('navigates directly when UPS is disabled', () => {
-    jest.mocked(useIsAreaAvailable).mockReturnValue(areaStatus(false));
+  it('navigates directly when no working project is selected', () => {
+    jest.mocked(useWorkingProject).mockReturnValue({
+      activeProject: null,
+      projects: [],
+      status: 'no-project-selected',
+      selectProject: jest.fn(),
+    });
 
     render(<ProjectsToolbar {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
@@ -86,7 +77,6 @@ describe('ProjectsToolbar', () => {
   });
 
   it('navigates directly when the created project is already active', () => {
-    jest.mocked(useIsAreaAvailable).mockReturnValue(areaStatus(true));
     jest.mocked(useWorkingProject).mockReturnValue({
       activeProject: { name: 'new-project' },
       projects: [],

@@ -64,7 +64,7 @@ describe('CurrentWorkingProject', () => {
     expect(screen.queryByTestId('current-working-project')).not.toBeInTheDocument();
   });
 
-  it('should render nothing when unified project selector is disabled', () => {
+  it('should render the active project without a feature flag', () => {
     mockUseIsAreaAvailable.mockReturnValue({ status: false } as ReturnType<
       typeof useIsAreaAvailable
     >);
@@ -81,6 +81,6 @@ describe('CurrentWorkingProject', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.queryByTestId('current-working-project')).not.toBeInTheDocument();
+    expect(screen.getByTestId('current-working-project')).toHaveTextContent('Project A');
   });
 });

@@ -2,16 +2,14 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { Flex, FlexItem, Popover, Title } from '@patternfly/react-core';
 import { OutlinedFolderIcon, OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { DashboardPopupIconButton } from '@odh-dashboard/ui-core';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import './CurrentWorkingProject.scss';
 
 const CurrentWorkingProject: React.FC = () => {
-  const enabled = useIsAreaAvailable(SupportedArea.UNIFIED_PROJECT_SELECTOR).status;
   const { activeProject } = useWorkingProject();
 
-  if (!enabled || !activeProject) {
+  if (!activeProject) {
     return null;
   }
 

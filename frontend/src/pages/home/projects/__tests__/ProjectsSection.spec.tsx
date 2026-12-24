@@ -6,6 +6,8 @@ import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import type { ProjectsContextType } from '@odh-dashboard/ui-core/context/ProjectsContext';
+import type { ProjectKind } from '@odh-dashboard/k8s-core';
+import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { ProjectsContext } from '#~/concepts/projects/ProjectsContext';
 import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
 import ProjectsSection from '#~/pages/home/projects/ProjectsSection';
@@ -16,7 +18,7 @@ jest.mock('react-router-dom', () => ({
 }));
 jest.mock('@odh-dashboard/plugin-core/host-api', () => ({ useAccessReview: jest.fn() }));
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
-  SupportedArea: { DS_PROJECTS_VIEW: 'ds-projects', UNIFIED_PROJECT_SELECTOR: 'ups' },
+  SupportedArea: { DS_PROJECTS_VIEW: 'ds-projects' },
   useIsAreaAvailable: jest.fn(),
 }));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
@@ -41,7 +43,17 @@ jest.mock('#~/pages/home/projects/ProjectsLoading', () => ({
 }));
 jest.mock('#~/pages/home/projects/ProjectCard', () => ({
   __esModule: true,
-  default: () => null,
+  default: ({
+    project,
+    onProjectClick,
+  }: {
+    project: ProjectKind;
+    onProjectClick: (project: ProjectKind) => void;
+  }) => (
+    <button type="button" onClick={() => onProjectClick(project)}>
+      {project.metadata.name}
+    </button>
+  ),
 }));
 jest.mock('#~/pages/home/projects/CreateProjectCard', () => ({
   default: ({ onCreateProject }: { onCreateProject: () => void }) => (
@@ -62,6 +74,7 @@ jest.mock('#~/pages/home/projects/ProjectsSectionHeader', () => ({
 
 describe('ProjectsSection', () => {
   const navigate = jest.fn();
+  const requestProjectChange = jest.fn();
   const projectsContext: ProjectsContextType = {
     projects: [],
     modelServingProjects: [],
@@ -82,9 +95,10 @@ describe('ProjectsSection', () => {
       projects: [{ name: 'existing-project' }],
       status: 'listed',
       selectProject: jest.fn(),
+      requestProjectChange,
     });
     jest.mocked(useIsAreaAvailable).mockImplementation((area) => ({
-      status: area === 'ds-projects' || area === 'ups',
+      status: area === 'ds-projects',
       devFlags: null,
       featureFlags: null,
       reliantAreas: null,
@@ -93,16 +107,53 @@ describe('ProjectsSection', () => {
     }));
   });
 
-  const renderSection = () =>
+  const renderSection = (projects: ProjectKind[] = []) =>
     render(
-      <ProjectsContext.Provider value={projectsContext as never}>
+      <ProjectsContext.Provider value={{ ...projectsContext, projects } as never}>
         <MemoryRouter>
           <ProjectsSection />
         </MemoryRouter>
       </ProjectsContext.Provider>,
     );
 
-  it('opens UPS review after creating a project when UPS is enabled', () => {
+  it('should request confirmation before navigating to a different working project', () => {
+    renderSection([mockProjectK8sResource({ k8sName: 'another-project' })]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'another-project' }));
+
+    expect(requestProjectChange).toHaveBeenCalledWith({
+      name: 'another-project',
+      displayName: 'Test Project',
+    });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('should navigate directly to the current working project', () => {
+    renderSection([mockProjectK8sResource({ k8sName: 'existing-project' })]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'existing-project' }));
+
+    expect(navigate).toHaveBeenCalledWith('/projects/existing-project');
+    expect(requestProjectChange).not.toHaveBeenCalled();
+  });
+
+  it('should navigate directly when no working project is selected', () => {
+    jest.mocked(useWorkingProject).mockReturnValue({
+      activeProject: null,
+      projects: [],
+      status: 'listed',
+      selectProject: jest.fn(),
+      requestProjectChange,
+    });
+    renderSection([mockProjectK8sResource({ k8sName: 'another-project' })]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'another-project' }));
+
+    expect(navigate).toHaveBeenCalledWith('/projects/another-project');
+    expect(requestProjectChange).not.toHaveBeenCalled();
+  });
+
+  it('should open working-project review after creating a different project', () => {
     const dispatchSpy = jest.spyOn(window, 'dispatchEvent');
     renderSection();
 
@@ -122,9 +173,9 @@ describe('ProjectsSection', () => {
     dispatchSpy.mockRestore();
   });
 
-  it('navigates directly after creating a project when UPS is disabled', () => {
-    jest.mocked(useIsAreaAvailable).mockImplementation((area) => ({
-      status: area === 'ds-projects',
+  it('should hide projects when the projects area is unavailable', () => {
+    jest.mocked(useIsAreaAvailable).mockImplementation(() => ({
+      status: false,
       devFlags: null,
       featureFlags: null,
       reliantAreas: null,
@@ -133,21 +184,10 @@ describe('ProjectsSection', () => {
     }));
     renderSection();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create project header' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Finish creating project' }));
-
-    expect(navigate).toHaveBeenCalledWith('/projects/new-project');
+    expect(screen.queryByTestId('landing-page-projects')).not.toBeInTheDocument();
   });
 
   it('navigates directly when the created project is already active', () => {
-    jest.mocked(useIsAreaAvailable).mockImplementation((area) => ({
-      status: area === 'ds-projects' || area === 'ups',
-      devFlags: null,
-      featureFlags: null,
-      reliantAreas: null,
-      requiredCapabilities: null,
-      requiredComponents: null,
-    }));
     jest.mocked(useWorkingProject).mockReturnValue({
       activeProject: { name: 'new-project' },
       projects: [{ name: 'new-project' }],
