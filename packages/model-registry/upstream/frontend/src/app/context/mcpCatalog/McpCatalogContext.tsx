@@ -19,7 +19,19 @@ import type {
   McpCatalogFiltersState,
   McpCatalogFilterOptionsList,
 } from '~/app/pages/mcpCatalog/types/mcpCatalogFilterOptions';
+import { MCP_FILTER_KEYS } from '~/app/pages/mcpCatalog/const';
 import { useMcpUrlSync } from '~/app/pages/mcpCatalog/hooks/useMcpUrlSync';
+
+function mcpFiltersEqual(a: McpCatalogFiltersState, b: McpCatalogFiltersState): boolean {
+  for (const key of MCP_FILTER_KEYS) {
+    const left = [...(a[key] ?? [])].toSorted().join(',');
+    const right = [...(b[key] ?? [])].toSorted().join(',');
+    if (left !== right) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export type {
   McpCatalogContextType,
@@ -54,7 +66,7 @@ function useMcpCatalogSetup(providerState: CatalogProviderState) {
   const [filterOptions, filterOptionsLoaded, filterOptionsLoadError] =
     useMcpServerFilterOptionListWithAPI(apiStateMcpCatalog);
 
-  const { initialState, syncToUrl } = useMcpUrlSync();
+  const { initialState, urlState, urlKey, syncToUrl } = useMcpUrlSync();
 
   const [filters, setFilters] = React.useState<McpCatalogFiltersState>(initialState.filters);
   const [searchQuery, setSearchQuery] = React.useState(initialState.searchQuery);
@@ -66,17 +78,42 @@ function useMcpCatalogSetup(providerState: CatalogProviderState) {
   const { emptyCategoryLabels, categoriesResolved, reportCategoryEmpty, setCategoryCount } =
     useEmptyCategoryTracking();
 
+  const prevUrlKeyRef = React.useRef(urlKey);
+
   React.useEffect(() => {
     setSelectedSourceLabel(initialState.selectedSourceLabel);
   }, [setSelectedSourceLabel, initialState.selectedSourceLabel]);
 
   React.useEffect(() => {
+    const urlChanged = urlKey !== prevUrlKeyRef.current;
+    prevUrlKeyRef.current = urlKey;
+
+    const stateMatchesUrl =
+      searchQuery === urlState.searchQuery &&
+      providerState.selectedSourceLabel === urlState.selectedSourceLabel &&
+      mcpFiltersEqual(filters, urlState.filters);
+
+    if (urlChanged && !stateMatchesUrl) {
+      setSearchQuery(urlState.searchQuery);
+      setFilters(urlState.filters);
+      setSelectedSourceLabel(urlState.selectedSourceLabel);
+      return;
+    }
+
     syncToUrl({
       searchQuery,
       filters,
       selectedSourceLabel: providerState.selectedSourceLabel,
     });
-  }, [searchQuery, filters, providerState.selectedSourceLabel, syncToUrl]);
+  }, [
+    urlKey,
+    urlState,
+    searchQuery,
+    filters,
+    providerState.selectedSourceLabel,
+    setSelectedSourceLabel,
+    syncToUrl,
+  ]);
 
   const setPage = React.useCallback((page: number) => {
     setPaginationState((prev) => ({ ...prev, page }));
