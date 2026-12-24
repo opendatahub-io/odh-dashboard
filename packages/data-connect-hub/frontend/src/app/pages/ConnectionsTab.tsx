@@ -397,6 +397,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                         {typeIds.map((id) => (
                           <DropdownItem
                             key={id}
+                            data-testid={`connections-type-filter-${id}`}
                             value={id}
                             hasCheckbox
                             isSelected={selectedTypeIds.includes(id)}
@@ -415,6 +416,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
               </ToolbarToggleGroup>
               <ToolbarItem>
                 <SearchInput
+                  data-testid="connections-name-filter"
                   aria-label="Filter by name"
                   placeholder="Filter by name..."
                   value={nameFilter}
@@ -528,6 +530,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({ namespace, isActive = t
                   <Tr key={connection.metadata.id}>
                     <Td dataLabel="Name">
                       <Link
+                        data-testid="connection-details-link"
                         className="pf-v6-u-font-weight-bold"
                         to={{ pathname: encodeURIComponent(connection.metadata.id), search }}
                       >

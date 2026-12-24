@@ -25,6 +25,58 @@ class DataConnectHubConnectionsPage {
     return cy.findByTestId(`tab-${tab}`);
   }
 
+  findProjectSelect() {
+    return cy.findByTestId('project-selector-toggle');
+  }
+
+  selectWorkingProject(namespace: string) {
+    appChrome.selectWorkingProject(namespace);
+  }
+
+  findConnectionNameFilter() {
+    return cy.findByTestId('connections-name-filter').find('input');
+  }
+
+  findConnectionTypeFilterToggle() {
+    return cy.findByTestId('connection-type-filter-toggle');
+  }
+
+  findConnectionTypeFilterOption(id: string) {
+    return cy.findByTestId(`connections-type-filter-${id}`);
+  }
+
+  findConnectionTypeFilterLabels() {
+    return cy.findByTestId('connections-type-filter-labels');
+  }
+
+  findConnectionTypeCard(id: string) {
+    return cy.findByTestId(`${id}--ConnectionTypeCard`);
+  }
+
+  findConnectionLink(name: string) {
+    return this.findConnectionTableRow(name).findByTestId('connection-details-link');
+  }
+
+  findWizardProjectSelect() {
+    return cy.findByTestId('connection-project-select');
+  }
+
+  findWizardCancelButton() {
+    return cy.findByTestId('cancel-connection-wizard-button');
+  }
+
+  findDiscardChangesButton() {
+    return cy.findByTestId('discard-connection-changes-button');
+  }
+
+  findConnectionTypeDetails() {
+    return cy.findByTestId('connection-type-details');
+  }
+
+  findConnectionTypeDetailsCreateButton() {
+    return cy.findByTestId('connection-type-details-create-connection');
+  }
+
   findPageTitle() {
     return cy.findByTestId('app-page-title');
   }
