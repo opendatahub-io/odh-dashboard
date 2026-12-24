@@ -17,12 +17,12 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/httpstream"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
+	"k8s.io/streaming/pkg/httpstream"
 )
 
 const portForwardStartupTimeout = 30 * time.Second
@@ -78,7 +78,7 @@ func (d *contextDialer) Dial(protocols ...string) (httpstream.Connection, string
 	if err != nil {
 		return nil, "", fmt.Errorf("creating port-forward request: %w", err)
 	}
-	return spdy.Negotiate(d.upgrader, d.client, req, protocols...)
+	return spdy.NegotiateStreaming(d.upgrader, d.client, req, protocols...)
 }
 
 // NewPortForwardManager creates a manager using the provided rest.Config and clientset.
@@ -324,7 +324,7 @@ func (m *PortForwardManager) createForward(ctx context.Context, namespace, podNa
 
 	ports := []string{fmt.Sprintf("0:%d", podPort)}
 
-	fw, err := portforward.New(dialer, ports, stopChan, readyChan, nil, nil)
+	fw, err := portforward.NewForStreaming(dialer, ports, stopChan, readyChan, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("creating port forwarder: %w", err)
 	}
