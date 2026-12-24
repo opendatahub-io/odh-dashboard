@@ -7,6 +7,16 @@ import {
   interceptDashboardConfigPatch,
 } from './customServingRuntimesUtils';
 
+const stubAnalytics = () => {
+  cy.window().then((win) => {
+    Object.defineProperty(win, 'analytics', {
+      value: { track: cy.stub().as('analyticsTrack') },
+      writable: true,
+      configurable: true,
+    });
+  });
+};
+
 describe('Custom serving runtimes — unsupported resource handling', () => {
   beforeEach(() => {
     asProductAdminUser();
@@ -50,6 +60,7 @@ describe('Custom serving runtimes — unsupported resource handling', () => {
   });
 
   it('should patch template annotation and enable when accept is clicked', () => {
+    stubAnalytics();
     interceptTemplatePatch('template-unsupported-unaccepted');
     interceptDashboardConfigPatch();
 
@@ -74,9 +85,28 @@ describe('Custom serving runtimes — unsupported resource handling', () => {
     });
     cy.wait('@patchDashboardConfig');
     unsupportedStatusAcceptanceModal.shouldNotExist();
+    cy.get('@analyticsTrack').should(
+      'be.calledWithMatch',
+      'Model Serving Unsupported Runtime Risk Accepted',
+      Cypress.sinon
+        .match({
+          runtimeResourceType: 'serving-runtime-template',
+          rhaiisVersion: '0.11.0+rhai5',
+          outcome: 'submit',
+          success: true,
+        })
+        .and(
+          Cypress.sinon.match((properties: Record<string, unknown>) =>
+            ['resourceId', 'resourceName', 'version', 'fastVersion', 'acceptanceSource'].every(
+              (key) => !Object.prototype.hasOwnProperty.call(properties, key),
+            ),
+          ),
+        ),
+    );
   });
 
   it('should toggle already-accepted unsupported template normally without modal', () => {
+    stubAnalytics();
     interceptDashboardConfigPatch();
     servingRuntimeTemplates.getRowById('template-unsupported-accepted').shouldBeEnabled(true);
 
@@ -84,6 +114,14 @@ describe('Custom serving runtimes — unsupported resource handling', () => {
 
     cy.wait('@patchDashboardConfig');
     unsupportedStatusAcceptanceModal.shouldNotExist();
+    cy.get('@analyticsTrack').should(
+      'be.calledWithMatch',
+      'Model Serving Serving Runtime Template Enablement Changed',
+    );
+    cy.get('@analyticsTrack').should(
+      'not.be.calledWithMatch',
+      'Model Serving Unsupported Runtime Risk Accepted',
+    );
   });
 
   it('should show limited support label on unsupported templates', () => {

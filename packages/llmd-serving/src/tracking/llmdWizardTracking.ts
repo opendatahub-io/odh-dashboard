@@ -1,4 +1,8 @@
 import type { WizardFormData } from '@odh-dashboard/model-serving/shared/types/form-data';
+import {
+  getRuntimeTelemetry,
+  type RuntimeTelemetryProperties,
+} from '@odh-dashboard/model-serving/shared/tracking/runtimeTelemetry';
 import { isGatewayOption, type GatewayOption } from '../api/gatewayDiscovery';
 import {
   ACCELERATOR_CONFIG_DEFAULT,
@@ -12,6 +16,10 @@ import {
 } from '../const';
 import { TopologyType, isTopologyTypeFieldData } from '../types';
 import type { GatewaySelectFieldData } from '../wizardFields/gateway/GatewaySelectField';
+import {
+  LLMD_DEPLOYMENT_METHOD_KEY,
+  SIMPLE_VLLM_DEPLOYMENT_METHOD_KEY,
+} from '../wizardFields/deploymentMethodField';
 
 /** Platform default gateways used for Segment default-vs-custom flags. */
 export const MAAS_DEFAULT_GATEWAY_REF = {
@@ -42,7 +50,7 @@ export type LlmdDeploymentConfigurationTrackingProperties = {
 
 /** Combined event properties. Gateway fields are optional because that wizard field may be absent. */
 export type LlmdDeploymentTrackingProperties = LlmdDeploymentConfigurationTrackingProperties &
-  Partial<LlmdGatewayTrackingProperties>;
+  Partial<LlmdGatewayTrackingProperties & RuntimeTelemetryProperties>;
 
 /** The topology extractor owns only these two configuration properties; retain their optionality. */
 type TopologyTrackingProperties = Pick<
@@ -184,6 +192,29 @@ const extractDeploymentConfigurationTrackingProperties = (
   };
 };
 
+const extractRuntimeTelemetry = (
+  state: WizardFormData['state'],
+): Partial<RuntimeTelemetryProperties> => {
+  const method = state.deploymentMethod?.method;
+  const accelerator = state[ACCELERATOR_CONFIG_FIELD_ID];
+  const resource =
+    method === SIMPLE_VLLM_DEPLOYMENT_METHOD_KEY
+      ? state.modelServer?.data?.selection?.template
+      : method === LLMD_DEPLOYMENT_METHOD_KEY && isRecord(accelerator)
+      ? accelerator.selectedConfig
+      : undefined;
+  return isRecord(resource) &&
+    resource.kind === 'LLMInferenceServiceConfig' &&
+    typeof resource.apiVersion === 'string' &&
+    isRecord(resource.metadata)
+    ? getRuntimeTelemetry({
+        apiVersion: resource.apiVersion,
+        kind: resource.kind,
+        metadata: resource.metadata,
+      })
+    : {};
+};
+
 /**
  * Per-platform properties merged into Model Deployed / Model Updated for llm-d by the shared
  * deployment tracking pipeline. This extractor does not fire an event itself.
@@ -197,4 +228,5 @@ export const extractLlmdDeploymentTrackingProperties = (
 ): LlmdDeploymentTrackingProperties => ({
   ...extractDeploymentConfigurationTrackingProperties(state),
   ...extractGatewayTrackingProperties(state),
+  ...extractRuntimeTelemetry(state),
 });

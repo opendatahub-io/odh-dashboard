@@ -35,6 +35,7 @@ export const useModelDeploymentSubmit = (
   initialWizardData?: InitialWizardFormData,
   existingDeployment?: Deployment,
   yamlErrors?: Error[],
+  submissionSource: 'form' | 'yaml' = 'form',
 ): {
   onSave: (overwrite?: boolean) => Promise<void>;
   onOverwrite?: () => Promise<void>;
@@ -56,6 +57,7 @@ export const useModelDeploymentSubmit = (
     !!existingDeployment,
     externalData,
     resources,
+    submissionSource,
   );
   const { applyAllFieldDataFn, applyExtensionsLoaded } = useWizardFieldApply(
     formState,
