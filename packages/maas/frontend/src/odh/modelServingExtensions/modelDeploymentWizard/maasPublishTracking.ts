@@ -12,6 +12,7 @@ const DEPLOYMENT_WIZARD_PATH = '/ai-hub/models/deployments/deploy';
 type MaaSPublishTrackingSession = {
   addedAsMaas: boolean;
   mode: ModelDeploymentMode;
+  source: PublishedAsMaasSource;
   completed: boolean;
   submitAttempted: boolean;
   trackEvent: TrackEvent;
@@ -25,18 +26,21 @@ export const isDeploymentWizardPath = (pathname: string): boolean =>
 export const startMaaSPublishTrackingSession = (
   mode: ModelDeploymentMode,
   trackEvent: TrackEvent,
+  source = PublishedAsMaasSource.MODEL_DEPLOYMENT_WIZARD,
 ): void => {
   if (!session) {
     session = {
       addedAsMaas: false,
       mode,
+      source,
       completed: false,
       submitAttempted: false,
       trackEvent,
     };
   } else {
-    // Repeated start updates mode and callback without resetting completion state.
+    // Keep completion state when the field's tracking dependencies change.
     session.mode = mode;
+    session.source = source;
     session.trackEvent = trackEvent;
   }
 };
@@ -64,14 +68,14 @@ const buildProperties = (
   return {
     outcome,
     success,
-    source: PublishedAsMaasSource.MODEL_DEPLOYMENT_WIZARD,
+    source: session.source,
     addedAsMaas: overrides?.addedAsMaas ?? session.addedAsMaas,
     mode: overrides?.mode ?? session.mode,
   };
 };
 
 /**
- * Fires the Model as Maas Published event once per wizard session when the
+ * Fires the Model as Maas Published event once per tracking session when the
  * Subscribed users field is active. Uses the callback stored in the active
  * session; with no session or an already-completed session, emits nothing.
  */

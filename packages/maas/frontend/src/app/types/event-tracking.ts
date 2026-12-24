@@ -29,6 +29,7 @@ export const MaaSEvents = {
   SUBSCRIPTION_TOKEN_LIMITS_CONFIGURED: 'Subscription Token Limits Configured',
   AUTH_POLICY_CREATED: 'Auth Policy Created',
   AUTH_POLICY_UPDATED: 'Auth Policy Updated',
+  MODEL_ACCESS_AUDIENCE_SELECTED: 'Model Access Audience Selected',
   MODEL_AS_MAAS_PUBLISHED: 'Model as Maas Published',
   // Consumer API keys hub / subscriptions tab
   API_KEY_CREATED: 'API Key Created',
@@ -257,7 +258,13 @@ export type ModelAsMaasPublishedProperties = {
 
 export enum PublishedAsMaasSource {
   MODEL_DEPLOYMENT_WIZARD = 'deployment_wizard',
+  USER_ACCESS_EDITOR = 'user_access_editor',
 }
+
+export type ModelAccessAudienceSelectedProperties = {
+  audience: 'project-members' | 'subscribed-users';
+  source: PublishedAsMaasSource;
+};
 
 export enum ModelDeploymentMode {
   CREATE = 'create',

@@ -4,9 +4,11 @@ import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { DeploymentRow } from './row/DeploymentsTableRow';
-import EditUsersAndAvailabilityModal from './EditUsersAndAvailabilityModal';
-import type { AvailabilityEditor } from './saveUsersAndAvailability';
+import EditUsersAndAvailabilityModal, {
+  type UserAccessEditSelection,
+} from './EditUsersAndAvailabilityModal';
 import { useDeploymentUserAccess } from './useDeploymentUserAccess';
+import { ModelServingTrackingEvent } from '../../shared/tracking/modelServingTrackingConstants';
 import {
   isDataHook,
   PlatformExtensionDataLoader,
@@ -90,10 +92,7 @@ const DeploymentsTable: React.FC<DeploymentsTableProps> = ({
 }) => {
   const trackEvent = useTrackEvent();
   const [deleteDeployment, setDeleteDeployment] = React.useState<Deployment | undefined>(undefined);
-  const [accessEdit, setAccessEdit] = React.useState<{
-    deployment: Deployment;
-    editor: AvailabilityEditor;
-  }>();
+  const [accessEdit, setAccessEdit] = React.useState<UserAccessEditSelection>();
   const isCapabilitiesEnabled = useIsAreaAvailable(SupportedArea.MODEL_CAPABILITIES).status;
   const { column: userAccessColumn, getUserAccess } = useDeploymentUserAccess();
   const allColumns: SortableData<Deployment>[] = React.useMemo(
@@ -159,7 +158,17 @@ const DeploymentsTable: React.FC<DeploymentsTableProps> = ({
         <EditUsersAndAvailabilityModal
           deployment={accessEdit.deployment}
           editor={accessEdit.editor}
-          onClose={() => setAccessEdit(undefined)}
+          onOutcome={(outcome, success) => {
+            if (success || outcome === TrackingOutcome.cancel) {
+              setAccessEdit(undefined);
+            }
+            trackEvent(ModelServingTrackingEvent.USER_ACCESS_UPDATED, {
+              source: 'user_access_editor',
+              entryPoint: accessEdit.entryPoint,
+              outcome,
+              success,
+            });
+          }}
         />
       )}
       {deleteDeployment && (
