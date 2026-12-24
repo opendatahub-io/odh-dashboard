@@ -1,6 +1,7 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { getModuleFederationConfigs, type ModuleFederationConfig } from '@odh-dashboard/app-config';
 import { registerProxy } from '../utils/proxy';
+import { CORE_BFF_FEDERATION_NAME, getPodLocalServiceAddress } from '../utils/podLocalService';
 import {
   rewriteNoStoreCacheHeaders,
   rewriteStaticProxyCacheHeaders,
@@ -9,6 +10,25 @@ import {
 import { KubeFastifyInstance } from '../types';
 import { DEV_MODE } from '../utils/constants';
 import { errorHandler } from '../utils';
+
+/**
+ * reply-from reports a refused connection as an internal server error whose `cause` is the socket
+ * error. A failed certificate check raises the same code with another cause, so the cause decides.
+ */
+const isConnectionRefused = (error: Error): boolean => {
+  if (
+    !('code' in error) ||
+    error.code !== 'FST_REPLY_FROM_INTERNAL_SERVER_ERROR' ||
+    !('cause' in error)
+  ) {
+    return false;
+  }
+  const { cause } = error;
+  // Not `instanceof Error`: the socket error can come from another realm (as under Jest).
+  return (
+    typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === 'ECONNREFUSED'
+  );
+};
 
 export default async (fastify: KubeFastifyInstance): Promise<void> => {
   let mfConfig: ModuleFederationConfig[] = [];
@@ -53,18 +73,44 @@ export default async (fastify: KubeFastifyInstance): Promise<void> => {
       }
 
       proxyService?.forEach((proxy) => {
+        const service = {
+          ...proxy.service,
+          namespace: proxy.service.namespace ?? process.env.OC_PROJECT,
+        };
         registerProxy(fastify, {
           prefix: proxy.path,
           rewritePrefix: proxy.pathRewrite,
           authorize: proxy.authorize,
           tls: proxy.tls,
-          service: {
-            ...proxy.service,
-            namespace: proxy.service.namespace ?? process.env.OC_PROJECT,
-          },
+          service,
           local: proxy.localService,
           headers: proxy.headers,
           rewriteHeaders: rewriteNoStoreCacheHeaders,
+          // Multiple replicas let the Service steer a write and the follow-up read to separate
+          // pods; this pod's core-bff handles both legs of that flow.
+          ...(name === CORE_BFF_FEDERATION_NAME
+            ? {
+                ...getPodLocalServiceAddress({
+                  tls: proxy.tls,
+                  service,
+                  local: proxy.localService,
+                }),
+                // While this pod's core-bff restarts, its port refuses connections: answer 503 as
+                // the module federation backends above do, not a generic 500.
+                onError: (reply: FastifyReply, { error }: { error: Error }) => {
+                  if (isConnectionRefused(error)) {
+                    fastify.log.error(`Module federation service '${name}' is unavailable`);
+                    reply.code(503).send({
+                      error: 'Service Unavailable',
+                      message: `Module federation service '${name}' is currently unavailable`,
+                      statusCode: 503,
+                    });
+                    return;
+                  }
+                  reply.send(error);
+                },
+              }
+            : {}),
         });
       });
     });

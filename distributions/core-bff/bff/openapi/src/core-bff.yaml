@@ -654,6 +654,23 @@ paths:
         '504':
           $ref: '#/components/responses/K8sTimeout'
 
+  /api/segment-key:
+    get:
+      tags:
+        - Status
+      operationId: getSegmentKey
+      summary: Get the browser Segment write key
+      description: >-
+        Requires authentication and returns 404 on unsupported platforms. Returns enabled
+        only when tracking is opted in and a browser write key is configured.
+      responses:
+        '200':
+          $ref: '#/components/responses/SegmentKeyResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+
   /api/status:
     get:
       tags:
@@ -857,6 +874,7 @@ paths:
         - ClusterSettings
       operationId: getClusterSettings
       summary: Get cluster settings (admin)
+      description: On xKS, userTrackingEnabled is omitted when the tracking flag cannot be read.
       responses:
         '200':
           description: Cluster settings
@@ -884,29 +902,42 @@ paths:
       operationId: updateClusterSettings
       summary: Update cluster settings (admin)
       description: >-
-        Always sends the OdhDashboardConfig patch; the culler and segment-key ConfigMap writes
-        and the notebook-controller rollout happen only when they change the stored values.
+        A full settings update sends the OdhDashboardConfig patch. The culler and segment-key
+        ConfigMap writes and the notebook-controller rollout happen only when they change the stored values.
         Every write is bound to the version the request read. A configuration or ConfigMap changed by another save after that read is a
         conflict, returned as 200 with success false and the reason in error; reload the settings
         and save again. Such a change is detected before the configuration patch where possible;
         a change in the short window after that check can leave the configuration patch applied
-        while a later ConfigMap write reports the conflict. Enabling user tracking without a provisioned segment-key ConfigMap, or while the
-        OdhDashboardConfig sets disableTracking, is also 200 with success false, before anything is written. If the notebook-controller
-        rollout itself fails after the settings were stored, the response is 200 with success
+        while a later ConfigMap write reports the conflict. Tracking uses the odh-segment-key-config ConfigMap on both platforms.
+        On xKS, send only userTrackingEnabled to update the tracking ConfigMap independently of
+        OdhDashboardConfig. Omit userTrackingEnabled to save other settings without reading the tracking flag.
+        A supplied value updates the flag when it differs and the caller can update the ConfigMap.
+        If the flag cannot be read, the request returns 200 with success false before any writes.
+        Enabling tracking requires that ConfigMap to exist. On OpenShift it also requires
+        disableTracking to be false in OdhDashboardConfig.
+        If the notebook-controller rollout fails after the settings were stored, the response is 200 with success
         false (or 403/401 under the caller policy when the rollout is denied) and a retry does not restart the controller (the stored settings already match);
         restart it once it can be patched. A notebook-controller Deployment that does not exist is
         nothing to restart, not a failure. Under the caller credential policy (xKS) every planned write is reviewed
         first, and a write the caller may not make is 403 before anything is written (decided by the review's
         allowed field, also when it carries an evaluationError). When a
         conflict and an authorization failure both occur, the authorization failure decides the
-        status. Under the caller policy, when no OdhDashboardConfig instance exists GET shows
-        the defaults but PUT returns 404: it does not write against a configuration it could not
-        read.
+        status. Under the caller policy, when no OdhDashboardConfig instance exists GET uses
+        defaults for DashboardConfig-backed fields and a full settings update returns 404.
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ClusterSettings'
+              oneOf:
+                - allOf:
+                    - $ref: '#/components/schemas/ClusterSettings'
+                    - type: object
+                      required: [pvcSize]
+                      properties:
+                        pvcSize:
+                          type: integer
+                          minimum: 1
+                - $ref: '#/components/schemas/XKSTrackingUpdate'
       responses:
         '200':
           description: Update result
@@ -1032,6 +1063,212 @@ paths:
           description: The headers of the brand file, without a body.
         '404':
           $ref: '#/components/responses/BFFNotFound'
+
+  /api/v1/branding/settings:
+    summary: What the brand ConfigMap stores (admin)
+    description: >-
+      The settings API behind Settings > Branding. It exists only on OpenShift, and only when
+      core-bff runs with --branding-ui=dashboard; elsewhere it answers 404. Only dashboard admins
+      may call it.
+    get:
+      tags:
+        - Branding
+      operationId: getBrandSettings
+      summary: Get the stored brand settings (admin)
+      description: >-
+        core-bff reads the brand ConfigMap with its own service account and returns the stored
+        values as stored, also when the brand is refused. When this core-bff has not read the
+        stored version yet, it reads it before it answers, so status is current for that version;
+        status is Loading while this core-bff has not read the returned version. Both reads share
+        one 10-second budget: 504 when the first read runs past it, 200 with status Loading when
+        this core-bff's own read does. resourceVersion is empty when the ConfigMap is missing. A
+        failed read of the ConfigMap answers with the status of the Kubernetes failure (429, 500,
+        502, 503 or 504). When core-bff's own service account
+        is refused (Forbidden or Unauthorized), the answer is 500 with the cause in core-bff's log:
+        403 is only for a caller who is not a dashboard admin.
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandSettingsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BFFForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+
+    put:
+      tags:
+        - Branding
+      operationId: saveBrandSettings
+      summary: Save the brand (admin)
+      description: >-
+        Saves the brand with one update of the brand ConfigMap, made with the caller's own token
+        (never core-bff's service account). When the ConfigMap is missing, core-bff first sends a
+        SelfSubjectAccessReview with the caller's token for update on the brand ConfigMap; only when
+        it allows does core-bff's service account create the ConfigMap empty, with only its name and
+        namespace and nothing from the request. Brand content is written only by the caller's
+        update. An existing ConfigMap gets no access review: the caller's update is the check. The
+        form sends the text fields, one
+        file per slot to replace and one remove part per slot to clear; a name or About text left
+        out is cleared, and stored files neither replaced nor removed are kept. The merged brand is
+        checked with the rules every read uses, and the text is saved as those rules normalise it.
+        The checks run in this order, and a refusal writes nothing, except that an update that
+        fails after an allowed access review and the create of a missing ConfigMap (a 403, or the
+        update failing or running out of time) leaves that ConfigMap empty unless another write or
+        a delete came first, which readers treat as the default look: the admin check (403), core-bff's
+        service-account read of the ConfigMap (a refused read is 500), the precondition (409; see
+        If-Match and If-None-Match), the body (413 over 1 MiB, with or without a stated length; 400
+        for a form that is not valid), the brand rules (400), and the write. For a missing ConfigMap
+        the write starts with the caller's access review (403 when it denies; 500 when the review
+        call fails or the caller's clients are unavailable, 502, 503 or 504 when the review call
+        cannot reach the API server or runs out of time, 401 when the caller's identity cannot
+        be resolved; none of these creates anything), then the create (409 when another writer created
+        it first, 500 when the service account is refused). Then the update (403 when the API server
+        refuses the caller's write; 409 when another write or a delete came first).
+        The API calls get two budgets of 10 seconds: one for the read of the ConfigMap, and one
+        for the access review, the create, the update and the reread that follow; reading the body
+        is not counted. The answering core-bff
+        serves the saved brand at once; the others follow within about 5 seconds. Refusals never
+        echo uploaded content or file names.
+      parameters:
+        - $ref: '#/components/parameters/BrandSettingsIfMatch'
+        - $ref: '#/components/parameters/BrandSettingsIfNoneMatch'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BrandSettingsSave'
+            encoding:
+              logoLight:
+                contentType: image/svg+xml, image/png
+              logoDark:
+                contentType: image/svg+xml, image/png
+              favicon:
+                contentType: image/svg+xml, image/png, image/x-icon
+              portalLogoLight:
+                contentType: image/svg+xml, image/png
+              portalLogoDark:
+                contentType: image/svg+xml, image/png
+              portalFavicon:
+                contentType: image/svg+xml, image/png, image/x-icon
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandSettingsResponse'
+        '400':
+          $ref: '#/components/responses/BrandSettingsInvalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BrandSettingsForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '409':
+          $ref: '#/components/responses/BrandSettingsConflict'
+        '413':
+          $ref: '#/components/responses/BrandSettingsTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+    delete:
+      tags:
+        - Branding
+      operationId: resetBrandSettings
+      summary: Reset to the default brand (admin)
+      description: >-
+        Empties data and binaryData of the brand ConfigMap with the caller's own token and keeps
+        the object, so both UIs show the default look. The checks run as for a save; the
+        precondition is checked before the "already empty" case, so a reset without one is 409 also
+        on an empty ConfigMap, and a reset of an empty ConfigMap writes and logs nothing. A reset of
+        a missing ConfigMap with If-None-Match: * answers 204 and creates nothing. The answering
+        core-bff serves the default look at once.
+      parameters:
+        - $ref: '#/components/parameters/BrandSettingsIfMatch'
+        - $ref: '#/components/parameters/BrandSettingsIfNoneMatch'
+      responses:
+        '204':
+          description: The brand is reset, or was already empty.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BrandSettingsForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '409':
+          $ref: '#/components/responses/BrandSettingsConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+
+  /api/v1/branding/settings/files/{slot}:
+    summary: One stored brand file (admin)
+    description: >-
+      The stored file of one slot, for the previews on Settings > Branding. It exists where the
+      settings API exists, for dashboard admins only.
+    get:
+      tags:
+        - Branding
+      operationId: getBrandSettingsFile
+      summary: Get a stored brand file (admin)
+      description: >-
+        The stored bytes with the safety headers of the public brand files, never cached. An
+        unknown or empty slot, or a missing ConfigMap, is 404. A failed read of the ConfigMap answers
+        as on the settings GET, including 500 when core-bff's own service account is refused.
+      parameters:
+        - name: slot
+          in: path
+          required: true
+          description: The slot's API name.
+          schema:
+            type: string
+            enum: [logoLight, logoDark, favicon, portalLogoLight, portalLogoDark, portalFavicon]
+            example: logoLight
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandSettingsFileResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BFFForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
 
   # =============================================================================
   # CONNECTION TYPE ENDPOINTS
@@ -1960,6 +2197,112 @@ components:
           type: string
           example: /branding/favicon.png?v=2c26b46b68ffc68f
 
+    BrandSettings:
+      type: object
+      description: >-
+        What the brand ConfigMap stores, as GET /api/v1/branding/settings returns it, and whether
+        this core-bff serves it.
+      required: [productName, portalName, aboutText, files, resourceVersion, changedAt, status]
+      properties:
+        productName:
+          type: string
+          example: Acme AI Cloud
+        portalName:
+          type: string
+          example: Acme Model Portal
+        aboutText:
+          type: string
+          example: Acme AI Cloud is the AI platform for Acme.
+        files:
+          type: object
+          description: The stored file of each slot that has one, by the slot's API name.
+          additionalProperties:
+            $ref: '#/components/schemas/BrandSettingsFile'
+          example:
+            logoLight:
+              key: logo-light.png
+              contentType: image/png
+              size: 4096
+              sha256: 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7
+        resourceVersion:
+          type: string
+          description: The ConfigMap's resourceVersion; empty when the ConfigMap is missing.
+          example: '123456'
+        changedAt:
+          type: string
+          description: >-
+            The time of the last save or reset from the settings API, in RFC 3339 UTC, from the
+            dashboard.opendatahub.io/branding-changed-at annotation; empty when there is none.
+          example: '2026-12-15T18:00:00Z'
+        status:
+          $ref: '#/components/schemas/BrandingStatus'
+
+    BrandSettingsSave:
+      type: object
+      description: >-
+        A save of the brand. Each text field at most once and at most 8 KiB; at most one file
+        per slot, named by the slot's API name, whose file name's extension picks the stored
+        key; any number of remove parts, each naming a slot. Any other field, a file and a
+        remove for one slot, or a file type the slot does not take is refused. The server goes
+        by the file name's extension, not by the part's Content-Type, which it does not read.
+      properties:
+        productName:
+          type: string
+          description: Required by the brand rules; an empty name is refused.
+        portalName:
+          type: string
+          description: Left out or empty, the portal shows productName.
+        aboutText:
+          type: string
+        logoLight:
+          type: string
+          format: binary
+        logoDark:
+          type: string
+          format: binary
+        favicon:
+          type: string
+          format: binary
+          description: The tab icon; also takes .ico.
+        portalLogoLight:
+          type: string
+          format: binary
+        portalLogoDark:
+          type: string
+          format: binary
+        portalFavicon:
+          type: string
+          format: binary
+          description: The portal's tab icon; also takes .ico.
+        remove:
+          type: array
+          description: Slots to clear.
+          items:
+            type: string
+            enum: [logoLight, logoDark, favicon, portalLogoLight, portalLogoDark, portalFavicon]
+      additionalProperties: false
+
+    BrandSettingsFile:
+      type: object
+      description: One stored brand file, without its bytes.
+      required: [key, contentType, size, sha256]
+      properties:
+        key:
+          type: string
+          description: The ConfigMap key the file is stored under.
+          example: logo-light.png
+        contentType:
+          type: string
+          example: image/png
+        size:
+          type: integer
+          description: The file's size in bytes.
+          example: 4096
+        sha256:
+          type: string
+          description: The hex SHA-256 of the stored bytes.
+          example: 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7
+
     HealthCheckResponse:
       type: object
       required:
@@ -2229,6 +2572,7 @@ components:
           type: string
         clusterID:
           type: string
+          description: Cluster identifier, or an empty string when unavailable. On xKS, the installer can supply the kube-system namespace UID.
         clusterBranding:
           type: string
         isAdmin:
@@ -2281,6 +2625,17 @@ components:
           type: boolean
         defaultDeploymentStrategy:
           type: string
+
+    XKSTrackingUpdate:
+      description: Telemetry-only update supported on xKS.
+      type: object
+      additionalProperties: false
+      required: [userTrackingEnabled]
+      properties:
+        userTrackingEnabled:
+          type: boolean
+      example:
+        userTrackingEnabled: false
 
     AllowedUser:
       type: object
@@ -2436,6 +2791,31 @@ components:
           success: true
           message: 'Connection to bucket my-bucket successful'
 
+  parameters:
+    BrandSettingsIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: >-
+        The resourceVersion the settings GET returned, as it is: no ETag is sent or honoured, so
+        a quoted or weak value never matches. A write sends exactly one of If-Match and
+        If-None-Match; neither or both is 409. If-Match that is not the stored version, or that
+        names a ConfigMap that is gone, is 409.
+      schema:
+        type: string
+        example: '123456'
+    BrandSettingsIfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: >-
+        `*` when the settings GET returned an empty resourceVersion (the ConfigMap was missing). A
+        save then creates the ConfigMap; a reset answers 204 and creates nothing. Another value is
+        409, and so is `*` when the ConfigMap exists.
+      schema:
+        type: string
+        enum: ['*']
+
   headers:
     RequestID:
       description: Fresh BFF UUIDv4; incoming identifiers are replaced.
@@ -2508,8 +2888,173 @@ components:
           schema:
             type: string
             example: nosniff
-      description: The bytes of the brand file.
+      description: The bytes of the brand file. An SVG file is sent with charset=utf-8, which wins over any encoding its XML declaration names.
       content:
+        'image/svg+xml; charset=utf-8':
+          schema:
+            type: string
+            format: binary
+        image/png:
+          schema:
+            type: string
+            format: binary
+        image/x-icon:
+          schema:
+            type: string
+            format: binary
+
+    BrandSettingsResponse:
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      description: What the brand ConfigMap stores and whether this core-bff serves it.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BrandSettings'
+          example:
+            productName: Acme AI Cloud
+            portalName: Acme Model Portal
+            aboutText: Acme AI Cloud is the AI platform for Acme.
+            files:
+              logoLight:
+                key: logo-light.png
+                contentType: image/png
+                size: 4096
+                sha256: 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7
+              favicon:
+                key: favicon.ico
+                contentType: image/x-icon
+                size: 1150
+                sha256: 2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae
+            resourceVersion: '123456'
+            changedAt: '2026-12-15T18:00:00Z'
+            status:
+              state: Live
+              message: ''
+
+    BrandSettingsInvalid:
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      description: >-
+        The save is refused before anything is written. The message is one of these, where
+        <slot> and <field> are the API names: a brand rule's text prefixed with the field
+        (docs/branding.md, Brand Rules), such as "productName: must not be empty" (also the
+        answer to a save with every field empty: a reset is a DELETE);
+        the rule text <slot>: there are two files, "<key>" and "<key>"; keep one (a slot the save
+        does not touch holds two stored files; an upload or a remove for the slot replaces or
+        clears them);
+        the rule text <slot>: must be under binaryData, not data (a slot the save does not touch
+        holds a PNG or ICO file under data; an upload or a remove for the slot clears it);
+        "the request is not valid multipart/form-data";
+        "<slot>: the file type is not allowed; use .svg, .png (tab icons add .ico)" (the list follows
+        the accepted types);
+        "<field>: the field is sent more than once; send it once";
+        "the form has a field that is not a branding setting";
+        "<slot>: the request uploads a file and removes it; send one or the other";
+        "<field>: the value is larger than 8 KiB";
+        "remove: the value is not a file slot".
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: 'BAD_REQUEST'
+              message: 'productName: must not be empty'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandSettingsForbidden:
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      description: >-
+        "insufficient permissions for this operation" when the caller is not a dashboard admin;
+        "your account is not allowed to change the brand settings" when the caller's access review
+        for a missing ConfigMap denies update on it (nothing is created), or when the API server
+        refuses the caller's update of the ConfigMap. No brand content is written with another
+        identity; when the update is refused after an allowed review and the create, the empty
+        ConfigMap stays.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: 'FORBIDDEN'
+              message: 'your account is not allowed to change the brand settings'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandSettingsConflict:
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      description: >-
+        The request's brand is not written. "send If-Match with the resourceVersion you loaded,
+        or If-None-Match: * when it was empty; reload the branding settings and try again" when
+        neither precondition header is sent, both are, or If-None-Match is not `*`;
+        "the branding settings were changed since they were loaded; reload them and try again"
+        when the precondition does not hold (If-Match is not the stored resourceVersion, a quoted
+        or weak value never is, or the ConfigMap is gone; If-None-Match: * and the ConfigMap
+        exists), or another write, create or delete came between the read and the write.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: 'CONFLICT'
+              message: 'the branding settings were changed since they were loaded; reload them and try again'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandSettingsTooLarge:
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      description: The request is over 1 MiB, with or without a stated length. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: 'REQUEST_ENTITY_TOO_LARGE'
+              message: 'the request is larger than 1 MiB'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandSettingsFileResponse:
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        Content-Length:
+          description: The size of the stored file in bytes.
+          schema:
+            type: integer
+            example: 4096
+        Cache-Control:
+          description: Always no-store.
+          schema:
+            type: string
+            example: no-cache, no-store, private, max-age=0, must-revalidate
+        Content-Security-Policy:
+          schema:
+            type: string
+            example: "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        Cross-Origin-Resource-Policy:
+          schema:
+            type: string
+            example: same-origin
+        X-Content-Type-Options:
+          schema:
+            type: string
+            example: nosniff
+      description: The stored bytes of the slot's file. An SVG file is sent with charset=utf-8, which wins over any encoding its XML declaration names.
+      content:
+        'image/svg+xml; charset=utf-8':
+          schema:
+            type: string
+            format: binary
         image/png:
           schema:
             type: string
@@ -2632,6 +3177,46 @@ components:
               code: 'SERVICE_UNAVAILABLE'
               message: 'the upstream service is temporarily unavailable'
               requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    SegmentKeyResponse:
+      description: Browser tracking configuration
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+          example: no-store
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - type: object
+                required:
+                  - enabled
+                additionalProperties: false
+                properties:
+                  enabled:
+                    type: boolean
+                    enum: [false]
+              - type: object
+                required:
+                  - enabled
+                  - segmentKey
+                properties:
+                  enabled:
+                    type: boolean
+                    enum: [true]
+                  segmentKey:
+                    type: string
+                    minLength: 1
+                    description: Browser write key for the configured Segment source.
+          examples:
+            disabled:
+              value:
+                enabled: false
+            enabled:
+              value:
+                enabled: true
+                segmentKey: example-browser-write-key
 
     StatusResponse:
       headers:

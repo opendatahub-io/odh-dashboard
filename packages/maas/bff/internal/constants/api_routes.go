@@ -20,6 +20,7 @@ const (
 
 	// Gateway discovery
 	MaaSGatewayURLPath = ApiPathPrefix + "/gateway-url"
+	TenantsPath        = ApiPathPrefix + "/tenants"
 
 	// Subscriptions passthrough (maas-api /v1/subscriptions)
 	SubscriptionsPassthroughPath    = ApiPathPrefix + "/subscriptions"
@@ -67,4 +68,11 @@ const (
 	// Secret routes
 	SecretListPath   = ApiPathPrefix + "/secrets"
 	SecretCreatePath = ApiPathPrefix + "/secrets"
+
+	// Service template routes (mock HTTP mode only)
+	ServiceTemplateListPath   = ApiPathPrefix + "/service-templates"
+	ServiceTemplateGetPath    = ApiPathPrefix + "/service-templates/:id"
+	ServiceTemplateCreatePath = ApiPathPrefix + "/service-templates"
+	ServiceTemplateUpdatePath = ApiPathPrefix + "/service-templates/:id"
+	ServiceTemplateDeletePath = ApiPathPrefix + "/service-templates/:id"
 )

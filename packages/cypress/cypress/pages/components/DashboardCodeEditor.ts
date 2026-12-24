@@ -91,6 +91,19 @@ export class DashboardCodeEditor extends Contextual<HTMLElement> {
    * round-tripped the change back through its own state; assert on the model to wait for that.
    */
   shouldContainTextInModel(text: string): void {
+    this.shouldHaveModelValue((value) => expect(value).to.contain(text));
+  }
+
+  /**
+   * Waits until the editor model has content without the given text, for an edit that only
+   * removes text. The upload empties the editor before the new content lands, so empty doesn't
+   * count.
+   */
+  shouldNotContainTextInModel(text: string): void {
+    this.shouldHaveModelValue((value) => expect(value).to.not.be.empty.and.not.contain(text));
+  }
+
+  private shouldHaveModelValue(assert: (value: string) => void): void {
     this.waitForReady();
     this.find().then(($container) => {
       // Re-read the live models on each retry, so this only passes once the app has applied the edit
@@ -105,7 +118,7 @@ export class DashboardCodeEditor extends Contextual<HTMLElement> {
             return node !== null && $container[0].contains(node);
           });
           expect(editors, 'Monaco editor inside the requested code editor').to.have.length(1);
-          expect(editors[0].getModel()?.getValue() ?? '').to.contain(text);
+          assert(editors[0].getModel()?.getValue() ?? '');
         }),
       );
     });

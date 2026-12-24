@@ -113,6 +113,11 @@ func (s clientSource) typed(ctx context.Context) (kubernetes.Interface, error) {
 		}
 		return typed, nil
 	}
+	return s.serviceAccountTyped()
+}
+
+// serviceAccountTyped returns the service-account clientset regardless of the caller credential policy.
+func (s clientSource) serviceAccountTyped() (kubernetes.Interface, error) {
 	if s.saTyped == nil {
 		return nil, fmt.Errorf("service account clientset not available")
 	}

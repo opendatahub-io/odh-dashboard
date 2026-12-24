@@ -265,11 +265,11 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	t.Run("success", func(t *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/v1/tenants" {
-				t.Errorf("path = %q, want /v1/tenants", r.URL.Path)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+			if request.URL.Path != "/v1/tenants" {
+				t.Errorf("path = %q, want /v1/tenants", request.URL.Path)
 			}
-			if got := r.Header.Get("Authorization"); got != "Bearer "+token {
+			if got := request.Header.Get("Authorization"); got != "Bearer "+token {
 				t.Errorf("Authorization = %q", got)
 			}
 			_ = json.NewEncoder(w).Encode(models.TenantsResponse{
@@ -290,14 +290,16 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		want := "https://maas.apps.example.com/maas-api"
-		if got != want {
-			t.Fatalf("got %q, want %q", got, want)
+		if got.MaasApiURL != "https://maas.apps.example.com/maas-api" {
+			t.Fatalf("MaasApiURL = %q", got.MaasApiURL)
+		}
+		if got.TenantDiscoveryURL != server.URL {
+			t.Fatalf("TenantDiscoveryURL = %q, want %q", got.TenantDiscoveryURL, server.URL)
 		}
 	})
 
 	t.Run("non-200 status", func(t *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		}))
 		defer server.Close()
@@ -312,4 +314,70 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 			t.Fatalf("error %q should mention status 503", err)
 		}
 	})
+
+	t.Run("missing external URL preserves tenant discovery URL", func(t *testing.T) {
+		tests := []string{
+			`{"tenants":[{"name":"models-as-a-service","gateway":{"name":"maas-default-gateway","externalUrl":""}}]}`,
+			`{"tenants":[{"name":"models-as-a-service","gateway":{"name":"maas-default-gateway"}}]}`,
+		}
+
+		for _, body := range tests {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+
+			got, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+				MaasApiInternalUrl: server.URL,
+			}, logger, nil, token)
+			if err == nil {
+				t.Fatal("expected external gateway URL discovery error")
+			}
+			if !strings.Contains(err.Error(), "empty gateway.externalUrl") {
+				t.Fatalf("error %q should mention empty gateway.externalUrl", err)
+			}
+			if got.MaasApiURL != "" {
+				t.Fatalf("MaasApiURL = %q, want empty", got.MaasApiURL)
+			}
+			if got.TenantDiscoveryURL != server.URL {
+				t.Fatalf("TenantDiscoveryURL = %q, want %q", got.TenantDiscoveryURL, server.URL)
+			}
+		}
+	})
+}
+
+func TestNewTenantDiscoveryClientUsesConfiguredMaasApiURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/maas-api/v1/tenants" {
+			t.Errorf("path = %q, want /maas-api/v1/tenants", request.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(models.TenantsResponse{
+			Tenants: []models.TenantInfo{{
+				Name: "models-as-a-service",
+				Gateway: models.GatewayMetadata{
+					Name:        maasDefaultGatewayName,
+					ExternalURL: "https://maas.example.test",
+				},
+			}},
+		})
+	}))
+	defer server.Close()
+
+	client, err := NewTenantDiscoveryClient(
+		context.Background(),
+		config.EnvConfig{MaasApiUrl: server.URL + "/maas-api"},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("NewTenantDiscoveryClient: %v", err)
+	}
+
+	response, err := client.GetTenants(context.Background(), "caller-token")
+	if err != nil {
+		t.Fatalf("GetTenants: %v", err)
+	}
+	if len(response.Tenants) != 1 || response.Tenants[0].Name != "models-as-a-service" {
+		t.Fatalf("unexpected response: %+v", response)
+	}
 }

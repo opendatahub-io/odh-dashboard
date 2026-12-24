@@ -13,7 +13,21 @@ import { useExitDeploymentWizard } from '../exitModal/useExitDeploymentWizard';
 import type { DeploymentWizardViewModeToggle } from '../yaml/DeploymentWizardViewModeToggle';
 import type { Deployment, ModelResourceType } from '../../../../extension-points';
 import type { InitialWizardFormData } from '../../../shared/types/form-data';
+import { useRefreshWizardPage } from '../useRefreshWizardPage';
 
+const mockNavigate = jest.fn();
+const mockSelectProject = jest.fn();
+let projectChangeHandler:
+  | ((project: { name: string; displayName?: string }) => {
+      description: React.ReactNode;
+      onConfirm: () => void | Promise<void>;
+    })
+  | undefined;
+
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useNavigate: () => mockNavigate,
+}));
 jest.mock('@patternfly/react-core', () => ({
   ...jest.requireActual('@patternfly/react-core'),
   Wizard: ({ footer }: { footer: React.ReactNode }) => <div>{footer}</div>,
@@ -38,6 +52,10 @@ jest.mock('@odh-dashboard/ui-core', () => ({
       {headerAction}
     </div>
   ),
+  useProjectChangeHandler: (handler: typeof projectChangeHandler) => {
+    projectChangeHandler = handler;
+  },
+  useWorkingProject: () => ({ selectProject: mockSelectProject }),
 }));
 jest.mock('../ExternalDataLoader', () => ({
   ...jest.requireActual('../ExternalDataLoader'),
@@ -59,6 +77,30 @@ jest.mock('../exitModal/useExitDeploymentWizard');
 jest.mock('../useRefreshWizardPage');
 
 type ToggleProps = React.ComponentProps<typeof DeploymentWizardViewModeToggle>;
+
+type MockDeploymentWizardFormProps = {
+  initialData?: InitialWizardFormData;
+  latestResourcesFromYamlOrEdit?: unknown;
+  existingDeployment?: Deployment;
+  onReinitFromYaml?: (
+    initialDataFromYaml: InitialWizardFormData,
+    model: Deployment['model'],
+  ) => void;
+};
+
+let latestFormProps: MockDeploymentWizardFormProps | undefined;
+
+jest.mock('../DeploymentWizardForm', () => {
+  const actual = jest.requireActual('../DeploymentWizardForm');
+  return {
+    ...actual,
+    __esModule: true,
+    default: (props: MockDeploymentWizardFormProps) => {
+      latestFormProps = props;
+      return <actual.default {...props} />;
+    },
+  };
+});
 
 // The toggle renders inside the keyed form, so its mount count tracks form remounts
 const mockToggle: { props?: ToggleProps; mounts: number } = { mounts: 0 };
@@ -84,6 +126,8 @@ const mockSubmit = (loading: boolean, methodAvailable = true) => {
 describe('ModelDeploymentWizard submit readiness', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    projectChangeHandler = undefined;
+    latestFormProps = undefined;
     jest.mocked(useModelDeploymentWizard).mockReturnValue(mockDeploymentWizardState());
     jest.mocked(useModelDeploymentWizardValidation).mockReturnValue({
       isAllValid: true,
@@ -107,7 +151,35 @@ describe('ModelDeploymentWizard submit readiness', () => {
       resources: {},
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
+      hasImmutableIdentityError: false,
     });
+  });
+
+  it('should discard wizard progress and navigate to the selected project deployments page on confirmation', async () => {
+    const nextProject = { name: 'marketing-campaigns', displayName: 'Marketing campaigns' };
+    jest.mocked(useYamlViewSession).mockReturnValue({
+      viewMode: 'form',
+      isYAMLViewerEnabled: false,
+      isAutoFallback: false,
+      lastUpdatedSource: 'form',
+      setLastUpdatedSource: jest.fn(),
+      switchToForm: jest.fn(),
+      switchToYaml: jest.fn(),
+    });
+    mockSubmit(false);
+    render(<ModelDeploymentWizard title="Deploy" primaryButtonText="Deploy model" />);
+
+    const request = projectChangeHandler?.(nextProject);
+    expect(request?.description).toBe(
+      'Switching to Marketing campaigns will discard your progress in the model deployment wizard.',
+    );
+
+    await act(async () => {
+      await request?.onConfirm();
+    });
+
+    expect(mockSelectProject).toHaveBeenCalledWith(nextProject);
+    expect(mockNavigate).toHaveBeenCalledWith('/ai-hub/models/deployments/marketing-campaigns');
   });
 
   it.each<ModelDeploymentWizardViewMode>(['form', 'yaml-edit'])(
@@ -182,6 +254,7 @@ describe('ModelDeploymentWizard submit readiness', () => {
       resources: {},
       yamlSubmitErrors: [],
       yamlToFormErrors: [new Error('failed to load deployment secrets')],
+      hasImmutableIdentityError: false,
       initialData: {
         formData: undefined,
         loaded: true,
@@ -229,6 +302,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       initialData: { formData: formDataFromYaml, loaded: true, errors: [] },
       yamlSubmitErrors: [],
       yamlToFormErrors: [],
+      hasImmutableIdentityError: false,
       ...overrides,
     });
   };
@@ -251,6 +325,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockToggle.mounts = 0;
+    latestFormProps = undefined;
     jest.mocked(useModelDeploymentWizard).mockReturnValue(mockDeploymentWizardState());
     jest.mocked(useModelDeploymentWizardValidation).mockReturnValue({
       isAllValid: true,
@@ -358,7 +433,7 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
       renderWizard();
 
       expect(jest.mocked(useFormYamlResources)).toHaveBeenLastCalledWith({
-        existingDeployment: isAutoFallback ? existingDeployment : undefined,
+        existingDeployment,
         defaultNamespace: 'test-project',
       });
     },
@@ -398,5 +473,33 @@ describe('ModelDeploymentWizard re-init from YAML', () => {
     renderWizard();
 
     expect(mockToggle.props?.isDisabled).toBe(true);
+  });
+
+  it('should pass existing deployment to refresh hook', () => {
+    renderWizard();
+
+    expect(jest.mocked(useRefreshWizardPage)).toHaveBeenCalledWith(existingDeployment);
+  });
+
+  it('should pass navigation data and existing deployment to the form', () => {
+    renderWizard();
+
+    expect(latestFormProps?.initialData).toEqual(navData);
+    expect(latestFormProps?.latestResourcesFromYamlOrEdit).toEqual(existingDeployment);
+    expect(latestFormProps?.existingDeployment).toEqual(existingDeployment);
+  });
+
+  it('should update form data and merge base after YAML reinit', () => {
+    renderWizard();
+
+    act(() => {
+      latestFormProps?.onReinitFromYaml?.(formDataFromYaml, yamlModel);
+    });
+
+    expect(latestFormProps?.initialData).toEqual({ ...navData, ...formDataFromYaml });
+    expect(latestFormProps?.latestResourcesFromYamlOrEdit).toEqual({
+      ...existingDeployment,
+      model: yamlModel,
+    });
   });
 });

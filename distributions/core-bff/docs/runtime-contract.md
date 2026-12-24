@@ -71,6 +71,9 @@ core-bff refusing to start: invalid configuration (2 problems):
 | `--operator-namespace`    | `OPERATOR_NAMESPACE`                                 | _(empty)_              | Preferred subscription namespace (OpenShift).                                        |
 | `--dashboard-config-name` | `DASHBOARD_CONFIG_NAME`                              | `odh-dashboard-config` | OdhDashboardConfig CR name.                                                          |
 | `--enabled-apps-cm`       | `ENABLED_APPS_CM`                                    | _(empty)_              | ConfigMap tracking enabled applications.                                             |
+| — | `SEGMENT_KEY_FILE` | _(empty)_ | Optional path to the browser write key. Read at startup. A missing, blank, or unreadable file disables telemetry. |
+| — | `SEGMENT_KEY` | _(empty)_ | Browser write key used when `SEGMENT_KEY_FILE` is unset or empty. |
+| — | `CLUSTER_ID` | _(empty)_ | Optional installer-supplied cluster identifier. Platform startup determines whether this value is used. |
 | `--static-assets-dir`     | `STATIC_ASSETS_DIR`                                  | `./static`             | SPA asset root. Required.                                                            |
 | `--log-level`             | `LOG_LEVEL`                                          | `INFO`                 | `error`, `warn`, `info`, `debug`.                                                    |
 | `--mf-remotes-config`     | `MF_REMOTES_CONFIG`                                  | _(empty)_              | Module federation remotes file. Errors name the setting, never the path or contents. |

@@ -66,6 +66,18 @@ describe('createSegmentTracking', () => {
     ]);
   });
 
+  it('should omit cluster metadata when the host explicitly passes null', () => {
+    options.clusterID = null;
+    const tracking = createSegmentTracking(() => options);
+    tracking.trackEvent('custom-event', { count: 1 });
+    tracking.trackPageEvent();
+
+    expect(track.mock.calls).toStrictEqual([
+      ['custom-event', { count: 1 }, { app: { version: '1.0.0' } }],
+    ]);
+    expect(page.mock.calls).toStrictEqual([[undefined, {}, { app: { version: '1.0.0' } }]]);
+  });
+
   it('should preserve null, undefined, and readonly arrays through the shared contract', () => {
     const documentFileTypes: readonly string[] = Object.freeze(['text/plain']);
     const properties = { error: null, documentFileTypes, omitted: undefined };

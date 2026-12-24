@@ -37,3 +37,15 @@ export const getLegacyNamespaceFromPath = (pathname: string): string | undefined
   }
   return segment;
 };
+export const getDeploymentsProjectPath = (
+  projectName: string,
+  hasDeploymentSubTabs: boolean,
+  pathname: string,
+): string => {
+  if (hasDeploymentSubTabs) {
+    return isExternalDeploymentsPath(pathname)
+      ? deploymentsExternalPath(projectName)
+      : deploymentsInternalPath(projectName);
+  }
+  return deploymentsLegacyPath(projectName);
+};

@@ -224,25 +224,32 @@ access review (see the [error contract](./error-contract.md)): a review that is 
 before any write, even when it carries an `evaluationError`, because the RBAC authorizer reports one for
 an ordinary denial whenever a matching binding names a missing role.
 
-`GET /api/cluster-settings` and `PUT /api/cluster-settings` read the OdhDashboardConfig the same
+`GET /api/cluster-settings` and a full settings update read the OdhDashboardConfig the same
 way. Under `caller` that is the caller's own read, with no fallback on a denial: a caller who cannot read it
 gets the API server's `403`, never the defaults the service-account bootstrap read falls back to, so
 saving the form cannot write those defaults back. When no instance exists at all, `GET` shows the
-defaults, built directly with no second read by the service account, and `PUT` fails, because it
-does not write against a configuration it could not read.
+defaults, built directly with no second read by the service account, and a full settings update fails.
+On xKS, a `PUT` body containing only `userTrackingEnabled` updates the tracking flag independently
+of `OdhDashboardConfig`. Core BFF reads the ConfigMap as the service account and uses the caller's
+credentials to update it when the value changes.
 
-`PUT /api/cluster-settings` makes several separate writes: the OdhDashboardConfig patch, the culler
+A full `PUT /api/cluster-settings` makes several separate writes: the OdhDashboardConfig patch, the culler
 and segment-key ConfigMaps, and a notebook-controller rollout when needed. There is no transaction.
 The writes are planned once, from one read of the cluster, and only the planned writes run:
 
-- The stored values are read the same way for `GET` and for planning: culling is off unless the
-  culler ConfigMap has `ENABLE_CULLING: "true"` (in any case), and tracking is off unless the segment-key
-  ConfigMap has `segmentKeyEnabled: "true"`. When the OdhDashboardConfig sets `disableTracking`,
+- The stored values are read the same way for `GET` and for planning. Culling is off unless the
+  culler ConfigMap has `ENABLE_CULLING: "true"` (in any case), and tracking is off unless the
+  `odh-segment-key-config` ConfigMap has `segmentKeyEnabled: "true"`. On xKS, `GET` reads the flag as
+  the service account regardless of `disableTracking` and omits `userTrackingEnabled` when the read
+  fails. `PUT` skips the tracking read when that field is omitted. If the request supplies a value,
+  `PUT` reads the flag as the service account before any writes and returns `200 {"success": false}`
+  if the read fails. `PUT` uses the caller's credentials to write a changed value to the ConfigMap.
+  On OpenShift, when the OdhDashboardConfig sets `disableTracking`,
   `GET` does not read or show tracking and `PUT` neither reads nor writes the segment-key ConfigMap,
   so neither needs access to it; a save that enables tracking there fails (`200 {"success": false}`)
-  before anything is written instead of reporting success for a setting left off. Tracking can be enabled only when the segment-key ConfigMap is
-  provisioned; otherwise the save fails (`200 {"success": false}`) before anything is written. Under
-  `caller`, a failed read of either ConfigMap fails `GET` as it fails `PUT`. Under the
+  before anything is written. A save can enable tracking only when the Segment ConfigMap is
+  provisioned. Otherwise the save fails (`200 {"success": false}`) before any writes. On xKS,
+  a failed caller read of the culler ConfigMap fails `GET` and `PUT`. Under the
   service-account policy `GET` shows an unreadable segment-key ConfigMap as tracking off, as before,
   and a save that keeps tracking off leaves it alone; enabling tracking then fails.
 - A ConfigMap write is planned only when it would change the stored value. A ConfigMap whose stored
@@ -278,8 +285,8 @@ The writes are planned once, from one read of the cluster, and only the planned 
   nothing to restart: the save succeeds instead of reporting a failure after its writes. Under
   `caller` the planned rollout is still reviewed, so the caller needs `patch` on that Deployment.
 
-Under `caller` the request first reads the current OdhDashboardConfig with the caller's credentials
-(a failed read aborts the request), then runs a `SelfSubjectAccessReview` for every planned write,
+Under `caller` a full settings update first reads the current OdhDashboardConfig with the caller's
+credentials (a failed read aborts the request). Both update forms run a `SelfSubjectAccessReview` for every planned write
 and returns `403` before the first write if any is denied. This preflight is best-effort, not
 transactional: it stops the common case of a caller with partial permissions, but RBAC can change
 between the review and the write, and a write can still fail for other reasons (a conflict, an
@@ -291,10 +298,11 @@ API server counts as a denial, including one from an admission webhook or policy
 On xKS the caller therefore needs, on `odhdashboardconfigs` (`opendatahub.io`) in the dashboard
 namespace:
 
-- `GET /api/cluster-settings`: `get`, plus `get` on the culler and segment-key ConfigMaps.
-- `PUT /api/cluster-settings`: `get` and `patch`, plus `get` on the culler and segment-key
-  ConfigMaps (the plan and its re-check read them even when no write is planned), plus the ConfigMap
-  and Deployment verbs its planned writes need.
+- `GET /api/cluster-settings`: `get`, plus `get` on the culler ConfigMap.
+- Full `PUT /api/cluster-settings`: `get` and `patch`, plus `get` on the culler ConfigMap and the
+  ConfigMap and Deployment verbs its planned writes need.
+- A change to `userTrackingEnabled` requires `update` on `odh-segment-key-config`. A telemetry-only
+  update needs only that ConfigMap permission in addition to dashboard admin access.
 - `PATCH /api/config`: `get` and `patch`. The patch itself needs only `patch` (its response is built
   from the patched object), but the settings pages read the configuration before they save it.
 
@@ -311,9 +319,12 @@ the xKS profile the dashboard **service account** needs:
 | ---------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `odhdashboardconfigs` (`opendatahub.io`)       | `get`         | `/api/config`. Optional on confirmed xKS: absent or forbidden degrades to defaults.                                                                                                                                                                                                                                        |
 | `odhapplications` (`dashboard.opendatahub.io`) | `list`        | `/api/components`. **Always required**, also when the OdhApplication API is not installed: the API server authorizes a request before it resolves the resource, so without this rule an absent API is a 403. A forbidden list is an error. With the rule granted, an absent API or no instances degrades to an empty list. |
-| `configmaps` (core), dashboard namespace       | `get`, `list` | Connection-type templates (`GET /api/connection-types[/:name]`), filtered to the connection-type labels. Every authenticated user needs them to create a connection and is not granted ConfigMap access in the dashboard namespace. With `--branding-ui`, also `get` on the brand ConfigMap `dashboard-brand-default`. |
+| `configmaps` (core), dashboard namespace       | `get`, `list` | Connection-type templates (`GET /api/connection-types[/:name]`), filtered to the connection-type labels. Every authenticated user needs them to create a connection and is not granted ConfigMap access in the dashboard namespace. The RHAII bundle does not set `--branding-ui`, so on xKS core-bff does not read the brand ConfigMap `dashboard-brand-default`; the OpenShift service account's read of it is in [Branding: RBAC](../../../docs/branding.md#rbac). |
 | `tokenreviews` (`authentication.k8s.io`), cluster-wide | `create` | kube-rbac-proxy authentication of forwarded caller tokens. |
 | `subjectaccessreviews` (`authorization.k8s.io`), cluster-wide | `create` | kube-rbac-proxy authorization of the Dashboard access capability. |
+
+The dashboard also uses the namespaced ConfigMap `get` to read `odh-segment-key-config`
+for tracking and to verify explicitly supplied tracking values.
 
 The first three rules are namespaced BFF reads in the dashboard namespace
 (`NAMESPACE`); the last two are the proxy's narrowly scoped cluster-wide review

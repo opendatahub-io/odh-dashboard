@@ -62,6 +62,7 @@ flowchart TD
 | File | Why it is not a stock mechanism |
 | --- | --- |
 | [`harness/review.yaml`](harness/review.yaml) | The overlay itself: persona file overrides, three `host_files`, `env`, and the two host scripts. |
+| [`overrides/re-review.md`](overrides/re-review.md) | Stock re-review reference plus one rule: an earlier finding the orchestrator cannot settle stays `open` and never fails the review. Without it the orchestrator returned `failure` (`ambiguous-findings`) and dropped whole reviews, 16 times from Dec 3 to Dec 16, 2026. |
 | [`personas/challenger.md`](personas/challenger.md) | Stock challenger text plus PR `## Justifications` handling and the audit side file. The stock contract has no `justified` action and no record of removed findings for the host. |
 | [`personas/rating.md`](personas/rating.md) | Risk, confidence and the change summary. Stock risk assessment is switched off (`REVIEW_RISK_ASSESSMENT_ENABLED: "false"`); the verdict uses `rating-policy.json`. |
 | `personas/{style-review,rbac-review,product-ask-review,test-impact-review,pr-description-review}.md` | Thin wrappers that run the repository's own skills under `.claude/skills/` and map their output to the stock finding format or a side file. |
@@ -151,7 +152,8 @@ Layout, in order:
    actions a reader cannot get from the sections above, including the
    protected-path notice when a changed file matches `REVIEW_PROTECTED_PATHS`.
 7. Collapsed **Review details**: Producers, Challenger (counts and the removed
-   audit), Evidence inspected, Labels
+   audit), Evidence inspected, Disposition (the verdict reason and every
+   applicable blocker), Labels
 
 Finding bodies are producer text, so the host re-renders a small HTML
 whitelist instead of passing it through: a `<details><summary>…</summary>`
@@ -472,6 +474,17 @@ GitHub.
   checkpoint was written for, or when its merge base changed (main merged into
   the PR, or the base branch rewritten). Envelope `review.memory` records how the run was scoped;
   `review.scope_base` records the base of a scoped run.
+  A CodeRabbit run that fails quickly with no findings (a burst of reviews
+  can make the CLI fail with "An unexpected error occurred.") is retried
+  after 2, 5 and then 10 minutes (CodeRabbit counts its limits per hour, and
+  every review shares one key). A run that failed after two minutes or more is
+  not retried, and retries stop once fewer than five minutes of a 30-minute
+  budget would be left, so the adapter takes at most 30 minutes; envelope
+  `review.attempts` records a retried run. When it still fails, the review
+  writes the checkpoint it started from, carried to its own head
+  (`carried_to`), so the next run reviews every commit since the last head
+  CodeRabbit finished instead of the whole PR. A failed run with no earlier
+  checkpoint writes none, and the next run reviews in full.
 - **PR images.** [`fetch-pr-images.sh`](scripts/fetch-pr-images.sh) captures
   GitHub-hosted images referenced by the PR body and stages `pr-images.json`
   and `pr-images.tar.gz` for `test-impact-review`. PR issue comments are not
@@ -545,9 +558,13 @@ Move these together to the same release:
 3. The `fix` agent URL and `sha256` in [`config.yaml`](config.yaml).
 4. `scripts/stock/pre-review.sh`, `review-categories.json` and `SHA256SUMS`,
    with the command in [`scripts/stock/README.md`](scripts/stock/README.md).
-5. [`personas/challenger.md`](personas/challenger.md): replace everything above
-   the `BEGIN odh-dashboard additions` marker with the new stock challenger,
-   keeping `Write` in `tools:`.
+5. [`personas/challenger.md`](personas/challenger.md) and
+   [`overrides/re-review.md`](overrides/re-review.md) (stock
+   `references/re-review.md`): replace everything above the
+   `BEGIN odh-dashboard addition` marker with the new stock file (for the
+   challenger, keep `Write` in `tools:`).
+   [`personas/docs-currency.md`](personas/docs-currency.md) is the stock file
+   with one added `always: true` line: copy the new stock file and add it back.
 6. Check the stock persona list against `agents[].subagents` and the
    `sub-agents/` overrides: an added, renamed or removed stock persona needs
    the same change in `config.yaml`.

@@ -44,7 +44,7 @@ const ToastNotification: React.FC<ToastNotificationProps> = ({ notification }) =
     <Alert
       variant={asEnumMember(notification.status, AlertVariant) ?? undefined}
       data-testid="toast-notification-alert"
-      title={notification.title}
+      title={notification.title || undefined}
       actionClose={
         <AlertActionCloseButton onClose={() => dispatch(ackNotification(notification))} />
       }

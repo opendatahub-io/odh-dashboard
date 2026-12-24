@@ -344,9 +344,9 @@ const createExternalModelFromUI = (withSecondProvider: boolean): void => {
 
 const configureGovernanceAndVerifyInference = (): void => {
   const row = externalModelsPage.getRow(externalModelName);
-  cy.step('Verify the pending governance warning next to status (subscription and policy needed)');
-  row.findGovernanceWarning().should('exist').click();
-  row.findGovernanceWarningPopover().should('exist').and('be.visible');
+  cy.step('Verify that User access shows Pending until governance is configured');
+  row.findPendingAccess().should('exist').click();
+  row.findPendingAccessPopover().should('exist').and('be.visible');
 
   cy.step('Add Maas Governance Setup for the external model');
   createMaaSSubscription(subscriptionName, subscriptionDescription, projectName, externalModelName);
@@ -362,7 +362,7 @@ const configureGovernanceAndVerifyInference = (): void => {
   externalModelsPage.visitAsUser(LDAP_ADMIN_USER, {
     projectName,
   });
-  row.findGovernanceWarning().should('not.exist');
+  row.findPendingAccess().should('not.exist');
 
   cy.step(' Verify inference for the external model');
   apiKeysPage.visit();

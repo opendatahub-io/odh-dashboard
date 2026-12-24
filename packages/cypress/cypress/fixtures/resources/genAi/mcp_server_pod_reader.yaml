@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubernetes-mcp-server
+  namespace: '{{NAMESPACE}}'
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubernetes-mcp-server
+  namespace: '{{NAMESPACE}}'
+rules:
+  - apiGroups: ['']
+    resources: ['pods']
+    verbs: ['list']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubernetes-mcp-server
+  namespace: '{{NAMESPACE}}'
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubernetes-mcp-server
+subjects:
+  - kind: ServiceAccount
+    name: kubernetes-mcp-server
+    namespace: '{{NAMESPACE}}'
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubernetes-mcp-server
+  namespace: '{{NAMESPACE}}'
+data:
+  config.toml: |
+    read_only = true
+    toolsets = ["core"]
+    enabled_tools = ["pods_list_in_namespace"]
+    list_output = "table"
+    port = "8080"

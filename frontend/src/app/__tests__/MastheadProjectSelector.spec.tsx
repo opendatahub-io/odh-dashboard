@@ -1,11 +1,12 @@
 import * as React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import type { ProjectIdentity } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import useNotification from '#~/utilities/useNotification';
 import MastheadProjectSelector from '#~/app/MastheadProjectSelector';
+import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
 
 jest.mock('@odh-dashboard/plugin-core/host-api', () => ({ useAccessReview: jest.fn() }));
 jest.mock('@odh-dashboard/ui-core/context/WorkingProjectContext', () => ({
@@ -105,12 +106,7 @@ describe('MastheadProjectSelector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select project' }));
 
     expect(info).toHaveBeenCalledTimes(1);
-    expect(info).toHaveBeenCalledWith('Working project updated', expect.anything());
-    const message = info.mock.calls[0][1] as React.ReactNode;
-    render(<>{message}</>);
-    expect(screen.getByText('Project X')).toBeInTheDocument();
-    expect(screen.getByText('Project X').closest('strong')).toBeInTheDocument();
-    expect(screen.getByText(/You're now working in/)).toBeInTheDocument();
+    expect(info).toHaveBeenCalledWith('Now working in Project X');
   });
 
   it('should review an inactive created project and notify once after explicit selection', () => {
@@ -147,10 +143,7 @@ describe('MastheadProjectSelector', () => {
 
     expect(screen.getByTestId('project-to-review')).toBeEmptyDOMElement();
     expect(info).toHaveBeenCalledTimes(1);
-    expect(info).toHaveBeenCalledWith('Working project updated', expect.anything());
-    const message = info.mock.calls[0][1] as React.ReactNode;
-    render(<>{message}</>);
-    expect(screen.getByText('New Project')).toBeInTheDocument();
+    expect(info).toHaveBeenCalledWith('Now working in New Project');
 
     const project = { name: 'new-project', displayName: 'New Project' };
     setWorkingProjects([activeProject, project], project);
@@ -246,6 +239,20 @@ describe('MastheadProjectSelector', () => {
 
     expect(success).toHaveBeenCalledTimes(1);
     expect(success).toHaveBeenCalledWith('Project created', expect.anything());
+  });
+
+  it('should open project review when another component requests review', () => {
+    render(<MastheadProjectSelector />);
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(WORKING_PROJECT_REVIEW_EVENT, {
+          detail: { projectName: 'requested-project' },
+        }),
+      );
+    });
+
+    expect(screen.getByTestId('project-to-review')).toHaveTextContent('requested-project');
   });
 
   it('should notify again when a project with the same name is created later', () => {

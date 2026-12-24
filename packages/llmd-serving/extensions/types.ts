@@ -11,6 +11,7 @@ import type {
   WizardFieldExtension,
   WizardFieldApplyExtension,
   WizardFieldExtractorExtension,
+  ModelServingAvailabilityEditor,
   ModelServingDeploymentFormDataExtension,
   ModelServingDeploy,
   AssembleModelResourceExtension,
@@ -83,6 +84,7 @@ export type LLMDServingExtension =
   | ModelServingPlatformFetchDeploymentStatus<LLMdDeployment>
   | DeployedModelServingDetails<LLMdDeployment, FetchStateObject<LLMInferenceServiceConfigKind[]>>
   | ModelServingDeploymentFormDataExtension<LLMdDeployment>
+  | ModelServingAvailabilityEditor<LLMdDeployment>
   | ModelServingDeleteModal<LLMdDeployment>
   | ModelServingDeploy<LLMdDeployment>
   | AssembleModelResourceExtension<LLMdDeployment>

@@ -37,6 +37,16 @@ class MaaSWizardField {
   findSubscribedUsersCard() {
     return cy.findByTestId('subscribed-users-card');
   }
+
+  selectProjectMembers(): void {
+    this.findProjectMembersCard().click();
+    this.findProjectMembersRadio().should('be.checked');
+  }
+
+  selectSubscribedUsers(): void {
+    this.findSubscribedUsersCard().click();
+    this.findSubscribedUsersRadio().should('be.checked');
+  }
 }
 
 class APIKeysPage {
@@ -2233,6 +2243,10 @@ class ExternalModelsPage {
     return cy.findByTestId('external-models-table');
   }
 
+  findColumnHeaders(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findTable().children('thead').findAllByRole('columnheader');
+  }
+
   findRows(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findTable().findAllByTestId('external-model-row');
   }
@@ -2745,20 +2759,24 @@ class ExternalModelTableRow extends TableRow {
     return this.find().findByTestId('phase-label');
   }
 
-  findGovernanceWarning(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.find().findByTestId('external-model-governance-pairing-warning');
+  findUserAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('model-user-access');
   }
 
-  findGovernanceWarningPopover(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('external-model-governance-pairing-warning-popover');
+  findLabeledCells(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().children('td[data-label]');
   }
 
-  findMissingMaaSModelRefWarning(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return this.find().findByTestId('external-model-missing-maas-model-ref');
+  findKebabAfterUserAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findUserAccess().next().findKebab();
   }
 
-  findMissingMaaSModelRefWarningPopover(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('external-model-missing-maas-model-ref-popover');
+  findPendingAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findUserAccess().findByTestId('maas-access-pending');
+  }
+
+  findPendingAccessPopover(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('maas-access-pending-popover');
   }
 
   findDeletedProviderIcon(): Cypress.Chainable<JQuery<HTMLElement>> {

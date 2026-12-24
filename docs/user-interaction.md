@@ -130,7 +130,11 @@ The built-in library includes several segment tracking methods to help in the us
 
 ![Segment Implementation](meta/user-interaction.png)
 
-The current implementation is looking for a **segment write key**, in a Secret called `odh-segment-key` when the ConfigMap property `segment-key-enabled` is enabled.
+Store the Segment write key in `odh-segment-key` under `segmentKey` and set
+`data.segmentKeyEnabled` to `"true"` in the `odh-segment-key-config` ConfigMap.
+
+The examples use the `opendatahub` namespace. For RHAII, follow the
+[xKS dashboard telemetry setup](dashboard-operator-xks.md#dashboard-telemetry).
 
 ### segment-key-enabled.yaml
 

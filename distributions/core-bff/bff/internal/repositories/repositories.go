@@ -70,6 +70,7 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 	components.clients = clients
 	clusterSettings := NewClusterSettingsRepository(cfg.SAClientset)
 	clusterSettings.clients = clients
+	clusterSettings.platform = cfg.Platform
 	connectionType := NewConnectionTypeRepository(cfg.SAClientset)
 	connectionType.clients = clients
 	servingRuntime := NewServingRuntimeRepository(cfg.SADynClient)
@@ -93,6 +94,6 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 		Prometheus:                 NewPrometheusRepository(cfg.Prometheus),
 		OperatorSubscriptionStatus: NewOperatorSubscriptionStatusRepository(cfg.SADynClient, cfg.OperatorNamespace),
 		GatewayDiscovery:           &GatewayDiscoveryRepository{clients: clients},
-		Brand:                      NewBrandRepository(cfg.SAClientset, cfg.Namespace),
+		Brand:                      NewBrandRepository(cfg.SAClientset, cfg.CallerClients, cfg.Namespace),
 	}
 }

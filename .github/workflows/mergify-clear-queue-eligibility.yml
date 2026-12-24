@@ -1,5 +1,15 @@
 name: Clear Mergify queue eligibility on author push
 
+# This workflow intentionally keeps pull_request_target, and is listed by
+# workflow path in the repository Actions event policy that allows it.
+#
+# It must react within seconds to a push by the PR author, and most PRs in this
+# repository come from forks, where a pull_request run gets a read-only token
+# and cannot remove a label. pull_request_target is safe here because PR content
+# is never checked out or executed: the job is a single API call that removes
+# mergify-lgtm. Tracked in RHAI-139244; the allowlist entry must name this
+# file path, so renaming the workflow re-blocks it.
+
 on:
   pull_request_target:
     types: [synchronize]

@@ -120,10 +120,22 @@ describe('External Models Page', () => {
 
   describe('with external models', () => {
     beforeEach(() => {
+      const models = mockExternalModels().map((model) =>
+        model.name === 'gpt-4o-external'
+          ? {
+              ...model,
+              maaSModelRef: {
+                phase: 'Pending',
+                governanceAttached: false,
+                statusMessage: 'Awaiting governance pairing',
+              },
+            }
+          : model,
+      );
       cy.interceptOdh(
         'GET /maas/api/v1/externalmodel',
         { query: { namespace: TEST_PROJECT } },
-        { data: mockExternalModels() },
+        { data: models },
       );
       externalModelsPage.visit();
       externalModelsPage.findTable().should('exist');
@@ -131,14 +143,27 @@ describe('External Models Page', () => {
 
     it('should display table content with status popover and expanded provider details', () => {
       externalModelsPage.findRows().should('have.length', 4);
+      const columnLabels = ['Model', 'Status', 'Provider references', 'User access'];
+      externalModelsPage.findColumnHeaders().should(($headers) => {
+        expect(Array.from($headers, (header) => header.textContent.trim())).to.deep.equal(
+          columnLabels,
+        );
+      });
 
       const gptRow = externalModelsPage.getRow('GPT-4o External');
+      gptRow.findLabeledCells().should(($cells) => {
+        expect(Array.from($cells, (cell) => cell.getAttribute('data-label'))).to.deep.equal(
+          columnLabels,
+        );
+      });
+      gptRow.findKebabAfterUserAccess().should('exist');
       gptRow.findName().should('contain.text', 'GPT-4o External');
       gptRow
         .findDescription()
         .should('contain.text', 'External GPT-4o model routed through OpenAI provider.');
       gptRow.findProviderLabel('openai-prod').should('contain.text', 'OpenAI Production');
       gptRow.findPhaseLabel().should('contain.text', 'Ready');
+      gptRow.findPendingAccess().should('exist');
 
       gptRow.findExpandButton().click();
       gptRow.findExpandedProviderName('openai-prod').should('contain.text', 'OpenAI Production');
@@ -164,6 +189,8 @@ describe('External Models Page', () => {
       pathModal.findCloseButton().click();
 
       const splitRow = externalModelsPage.getRow('Claude A/B Split');
+      splitRow.findUserAccess().should('have.text', 'Subscribed Users (MaaS)');
+      splitRow.findPendingAccess().should('not.exist');
       splitRow.findExpandButton().click();
       splitRow
         .findExpandedProviderName('anthropic-dev')
@@ -209,19 +236,22 @@ describe('External Models Page', () => {
       phaseModal.findCloseButton().click();
       phaseModal.shouldBeOpen(false);
 
-      awaitingRow.findGovernanceWarning().should('exist').click();
+      awaitingRow.findUserAccess().should('contain.text', 'Subscribed Users (MaaS)');
+      awaitingRow.findUserAccess().findByTestId('edit-model-user-access').should('not.exist');
+      awaitingRow.findPendingAccess().should('exist').click();
       awaitingRow
-        .findGovernanceWarningPopover()
+        .findPendingAccessPopover()
         .should('exist')
-        .should('contain.text', 'Missing MaaS governance setup');
+        .should('contain.text', 'MaaS Governance');
+      awaitingRow.findPendingAccessPopover().findByRole('button', { name: /close/i }).click();
 
       const missingRefRow = externalModelsPage.getRow('Missing Ref Model');
       missingRefRow.findPhaseLabel().should('contain.text', 'Ready');
-      missingRefRow.findMissingMaaSModelRefWarning().should('exist').click();
+      missingRefRow.findPendingAccess().should('exist').click();
       missingRefRow
-        .findMissingMaaSModelRefWarningPopover()
+        .findPendingAccessPopover()
         .should('exist')
-        .should('contain.text', 'Missing MaaS governance setup');
+        .should('contain.text', 'A MaaSModelRef is required');
     });
 
     it('should show deleted provider indicators when a provider ref is missing', () => {

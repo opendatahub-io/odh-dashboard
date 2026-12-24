@@ -1,8 +1,12 @@
 import * as React from 'react';
+import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import type { RouteProjectInput, WorkingProjectIdentity } from '@odh-dashboard/foundation';
 
 /** The existing ui-core contract shares the platform-neutral identity with the resolution policy. */
-export type ProjectIdentity = WorkingProjectIdentity;
+export type ProjectIdentity = WorkingProjectIdentity & {
+  /** Host-provided full resource for consumers that need Kubernetes project data. */
+  project?: ProjectKind;
+};
 
 /** A mounted surface owns the destination URL for an externally synchronized selection. */
 export type WorkingProjectNavigationTransaction = {
@@ -16,7 +20,21 @@ export type WorkingProjectNavigation = (
 ) => void;
 
 export type WorkingProjectChangeRequest = {
+  /** Confirmation body. Required for every project-change request. */
   description: React.ReactNode;
+  /** Optional modal title. Defaults to `Switch projects?`. */
+  title?: React.ReactNode;
+  /** Optional primary action label. Defaults to `Continue`. */
+  confirmLabel?: string;
+  /** Whether modal title displays its warning icon. Defaults to true. */
+  showTitleIcon?: boolean;
+  /**
+   * Whether cancelling reopens the project selector. Defaults to true to preserve form discard
+   * behavior. Set false for flows that own their pending navigation outside the selector.
+   */
+  reopenSelectorOnCancel?: boolean;
+  /** Called after shared pending state is cancelled. Must not select another project. */
+  onCancel?: () => void;
   /**
    * Completes the feature-owned project change, including reset, selection, and navigation.
    * Clear or reset any dirty state before selecting the project or navigating so the navigation
@@ -79,6 +97,28 @@ const PROJECT_SELECTION_STATUSES = new Set<WorkingProjectStatus>([
 export const requiresWorkingProjectSelection = (status: WorkingProjectStatus): boolean =>
   PROJECT_SELECTION_STATUSES.has(status);
 
+export const isInvalidWorkingProjectRoute = (
+  status: WorkingProjectStatus,
+  routeProjectName: string | undefined,
+  projects: readonly ProjectIdentity[],
+): boolean =>
+  Boolean(routeProjectName) &&
+  (status === WorkingProjectStatusValue.Listed ||
+    status === WorkingProjectStatusValue.RouteInvalid) &&
+  !projects.some((project) => project.name === routeProjectName);
+
+export const isWorkingProjectRouteSelectionPending = (
+  enabled: boolean,
+  routeProjectName: string | undefined,
+  activeProjectName: string | undefined,
+  status: WorkingProjectStatus,
+): boolean =>
+  enabled &&
+  Boolean(routeProjectName) &&
+  activeProjectName !== routeProjectName &&
+  (status === WorkingProjectStatusValue.Loading ||
+    status === WorkingProjectStatusValue.NoProjectSelected);
+
 export const WorkingProjectStatusLabelValue: Record<WorkingProjectStatus, string> = {
   /** Displayed when no provider is mounted or the project source is unavailable. */
   [WorkingProjectStatusValue.ProviderAbsent]: 'Projects unavailable',
@@ -105,6 +145,8 @@ export const WorkingProjectSelectorLabelValue = {
 
 export type WorkingProjectContextType = {
   status: WorkingProjectStatus;
+  /** Error reported by the host project source, when available. */
+  sourceError?: Error;
   projects: readonly ProjectIdentity[];
   activeProject: ProjectIdentity | null;
   /**
@@ -147,6 +189,7 @@ export type WorkingProjectProviderProps = {
   projects: readonly ProjectIdentity[];
   activeProject: ProjectIdentity | null;
   onProjectChange: WorkingProjectContextType['selectProject'];
+  sourceError?: Error;
   discoverProject?: WorkingProjectContextType['discoverProject'];
   rememberProject?: WorkingProjectContextType['rememberProject'];
   registerProjectNavigation?: (navigate: WorkingProjectNavigation) => () => void;
@@ -159,6 +202,7 @@ export type WorkingProjectProviderProps = {
 
 export const WorkingProjectContext = React.createContext<WorkingProjectContextType>({
   status: WorkingProjectStatusValue.ProviderAbsent,
+  sourceError: undefined,
   projects: [],
   activeProject: null,
   selectProject: () => undefined,
@@ -190,6 +234,7 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
   projects,
   activeProject,
   onProjectChange,
+  sourceError,
   discoverProject,
   rememberProject,
   registerProjectNavigation,
@@ -317,6 +362,7 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
   const value = React.useMemo(
     () => ({
       status,
+      sourceError,
       projects: knownProjects,
       activeProject: knownActiveProject,
       selectProject,
@@ -337,6 +383,7 @@ export const WorkingProjectProvider: React.FC<WorkingProjectProviderProps> = ({
     }),
     [
       status,
+      sourceError,
       knownProjects,
       knownActiveProject,
       selectProject,
@@ -367,7 +414,10 @@ export const useWorkingProject = (): WorkingProjectContextType =>
  * Registers a project-change handler once while keeping the latest callback available to the
  * provider. This prevents callback dependency changes from cancelling an open confirmation.
  */
-export const useProjectChangeHandler = (handler: WorkingProjectChangeHandler): void => {
+export const useProjectChangeHandler = (
+  handler: WorkingProjectChangeHandler,
+  enabled = true,
+): void => {
   const { registerProjectChangeHandler } = useWorkingProject();
   const handlerRef = React.useRef(handler);
   handlerRef.current = handler;
@@ -377,7 +427,7 @@ export const useProjectChangeHandler = (handler: WorkingProjectChangeHandler): v
   );
 
   React.useLayoutEffect(
-    () => registerProjectChangeHandler?.(stableHandler),
-    [registerProjectChangeHandler, stableHandler],
+    () => (enabled ? registerProjectChangeHandler?.(stableHandler) : undefined),
+    [enabled, registerProjectChangeHandler, stableHandler],
   );
 };

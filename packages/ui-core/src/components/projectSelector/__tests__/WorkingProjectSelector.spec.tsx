@@ -677,6 +677,122 @@ describe('WorkingProjectSelector', () => {
     },
   );
 
+  describe('custom project-change request options', () => {
+    it('should render custom confirmation title and action label', () => {
+      const nextProject = { name: 'project-y', displayName: 'Project Y' };
+      const Handler: React.FC = () => {
+        const { registerProjectChangeHandler } = React.useContext(WorkingProjectContext);
+        React.useLayoutEffect(
+          () =>
+            registerProjectChangeHandler?.(() => ({
+              title: 'Switch working project?',
+              confirmLabel: 'Switch',
+              description: 'Switch to the selected project.',
+              onConfirm: jest.fn(),
+            })),
+          [registerProjectChangeHandler],
+        );
+        return null;
+      };
+
+      render(
+        <WorkingProjectProvider
+          projects={[project, nextProject]}
+          activeProject={project}
+          onProjectChange={jest.fn()}
+        >
+          <Handler />
+          <WorkingProjectSelector emptyListContent={<div>No projects</div>} />
+        </WorkingProjectProvider>,
+      );
+
+      fireEvent.click(screen.getByTestId('working-project-selector'));
+      fireEvent.click(screen.getByTestId(`working-project-option-${nextProject.name}`));
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+
+      expect(screen.getByTestId('switch-project-modal')).toHaveTextContent(
+        'Switch working project?',
+      );
+      expect(screen.getByTestId('confirm-project-switch')).toHaveTextContent('Switch');
+    });
+
+    it('should call onCancel and keep selector closed when reopening is disabled', async () => {
+      const onCancel = jest.fn();
+      const Handler: React.FC = () => {
+        const { registerProjectChangeHandler } = React.useContext(WorkingProjectContext);
+        React.useLayoutEffect(
+          () =>
+            registerProjectChangeHandler?.(() => ({
+              description: 'Switch to the selected project.',
+              reopenSelectorOnCancel: false,
+              onCancel,
+              onConfirm: jest.fn(),
+            })),
+          [registerProjectChangeHandler],
+        );
+        return null;
+      };
+
+      render(
+        <WorkingProjectProvider
+          projects={[project, { name: 'project-y', displayName: 'Project Y' }]}
+          activeProject={project}
+          onProjectChange={jest.fn()}
+        >
+          <Handler />
+          <WorkingProjectSelector emptyListContent={<div>No projects</div>} />
+        </WorkingProjectProvider>,
+      );
+
+      fireEvent.click(screen.getByTestId('working-project-selector'));
+      fireEvent.click(screen.getByTestId('working-project-option-project-y'));
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+      await waitFor(() => expect(screen.getByTestId('switch-project-modal')).toBeInTheDocument());
+
+      fireEvent.click(screen.getByTestId('cancel-project-switch'));
+
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Project selector' })).not.toBeInTheDocument();
+    });
+
+    it('should preserve default selector reopening when custom cancel behavior is omitted', async () => {
+      const Handler: React.FC = () => {
+        const { registerProjectChangeHandler } = React.useContext(WorkingProjectContext);
+        React.useLayoutEffect(
+          () =>
+            registerProjectChangeHandler?.(() => ({
+              description: 'Switch to the selected project.',
+              onConfirm: jest.fn(),
+            })),
+          [registerProjectChangeHandler],
+        );
+        return null;
+      };
+
+      render(
+        <WorkingProjectProvider
+          projects={[project, { name: 'project-y', displayName: 'Project Y' }]}
+          activeProject={project}
+          onProjectChange={jest.fn()}
+        >
+          <Handler />
+          <WorkingProjectSelector emptyListContent={<div>No projects</div>} />
+        </WorkingProjectProvider>,
+      );
+
+      fireEvent.click(screen.getByTestId('working-project-selector'));
+      fireEvent.click(screen.getByTestId('working-project-option-project-y'));
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+      await waitFor(() => expect(screen.getByTestId('switch-project-modal')).toBeInTheDocument());
+
+      fireEvent.click(screen.getByTestId('cancel-project-switch'));
+
+      expect(screen.getByRole('dialog', { name: 'Project selector' })).toBeInTheDocument();
+      expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
+    });
+  });
+
   it.each(['success', 'failure'])(
     'should await an immediate asynchronous project change and handle %s',
     async (outcome) => {
@@ -954,6 +1070,43 @@ describe('WorkingProjectSelector', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument(),
     );
+  });
+
+  it('should close confirmation without reopening selector when requested', async () => {
+    const Handler: React.FC = () => {
+      const { registerProjectChangeHandler } = React.useContext(WorkingProjectContext);
+      React.useLayoutEffect(
+        () =>
+          registerProjectChangeHandler?.(() => ({
+            description: 'Switching projects will discard your progress.',
+            reopenSelectorOnCancel: false,
+            onConfirm: jest.fn(),
+          })),
+        [registerProjectChangeHandler],
+      );
+      return null;
+    };
+
+    render(
+      <WorkingProjectProvider
+        projects={[project, { name: 'project-y', displayName: 'Project Y' }]}
+        activeProject={project}
+        onProjectChange={jest.fn()}
+      >
+        <Handler />
+        <WorkingProjectSelector emptyListContent={<div>No projects</div>} />
+      </WorkingProjectProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('working-project-selector'));
+    fireEvent.click(screen.getByTestId('working-project-option-project-y'));
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    await waitFor(() => expect(screen.getByTestId('switch-project-modal')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('cancel-project-switch'));
+
+    expect(screen.queryByTestId('switch-project-modal')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Project selector' })).not.toBeInTheDocument();
   });
 
   it('should show a confirmation error and allow retrying the project change', async () => {

@@ -356,6 +356,8 @@ func TestIntegration_MaaSPortalLifecycle(t *testing.T) {
 		{"gateway.networking.k8s.io/v1", "HTTPRoute", "maas-portal"},
 		{"rbac.authorization.k8s.io/v1", "ClusterRole", "maas-portal"},
 		{"rbac.authorization.k8s.io/v1", "ClusterRoleBinding", "maas-portal"},
+		{"rbac.authorization.k8s.io/v1", "Role", "maas-portal-dashboard-brand"},
+		{"rbac.authorization.k8s.io/v1", "RoleBinding", "maas-portal-dashboard-brand"},
 	} {
 		assert.NotNil(t, getPortalResource(t, resource.apiVersion, resource.kind, resource.name), "%s/%s should be deployed", resource.kind, resource.name)
 	}
@@ -543,6 +545,8 @@ func TestIntegration_MaaSPortalLifecycle(t *testing.T) {
 		{"gateway.networking.k8s.io/v1", "HTTPRoute", "maas-portal"},
 		{"rbac.authorization.k8s.io/v1", "ClusterRole", "maas-portal"},
 		{"rbac.authorization.k8s.io/v1", "ClusterRoleBinding", "maas-portal"},
+		{"rbac.authorization.k8s.io/v1", "Role", "maas-portal-dashboard-brand"},
+		{"rbac.authorization.k8s.io/v1", "RoleBinding", "maas-portal-dashboard-brand"},
 		{"v1", "Secret", "maas-portal-tls"},
 	} {
 		assert.Nil(t, getPortalResource(t, resource.apiVersion, resource.kind, resource.name), "%s/%s should be removed", resource.kind, resource.name)

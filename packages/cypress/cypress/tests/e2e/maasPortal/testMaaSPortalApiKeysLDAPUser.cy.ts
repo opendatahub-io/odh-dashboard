@@ -1,5 +1,6 @@
 // Uses TEST_USER_3 and discovers the Portal URL from Dashboard.status.maasPortalUrl.
 // By default the Portal must already be enabled; this spec does not mutate the DataScienceCluster.
+// It is skipped when the Portal is not Managed there.
 // When ENABLE_MAAS_PORTAL_ONLY_E2E is enabled, this spec temporarily configures the DSC
 // for portal-only operation and restores the captured state during cleanup.
 // The cluster needs MaaS, model serving, TEST_USER_3 in rhods-users, Dashboard.spec.gateway.domain,
@@ -28,6 +29,7 @@ import {
   captureMaaSPortalDscSnapshot,
   configureMaaSPortalOnly,
   getRequiredApplicationsNamespace,
+  isMaaSPortalManaged,
   restoreDsc,
   verifyMaaSPortalOnlyLaneMarker,
   waitForMaaSPortalOnlyInstall,
@@ -55,6 +57,10 @@ const modelName = `portal-oc-model-${suffix}`;
 const subscriptionName = `portal-oc-sub-${suffix}`;
 const policyName = `portal-oc-policy-${suffix}`;
 const apiKeyName = `portal-oc-key-${suffix}`;
+const ldapUserOwnerReplacements = {
+  OWNER_GROUPS: '[]',
+  OWNER_USERS: JSON.stringify([LDAP_CONTRIBUTOR_USER.USERNAME]),
+};
 const runPortalOnlyE2E =
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === true ||
   Cypress.env('ENABLE_MAAS_PORTAL_ONLY_E2E') === 'true';
@@ -63,6 +69,7 @@ const configuredClusterAuth = Cypress.env('CLUSTER_AUTH') as string | undefined;
 describe('MaaS Portal API keys with an LDAP OpenShift user', () => {
   let dscSnapshot: MaaSPortalDscSnapshot | undefined;
   let portalUrl: string;
+  let skipTest = false;
   before(() => {
     Cypress.env('CLUSTER_AUTH', 'openshift');
     if (runPortalOnlyE2E) {
@@ -85,39 +92,70 @@ describe('MaaS Portal API keys with an LDAP OpenShift user', () => {
     } else {
       cy.step('Verify the gateway MaaS Portal is already enabled and available');
       ensureAdminOcSession();
-      getEnabledOpenShiftMaaSPortalUrl().then((url) => {
-        portalUrl = url;
+      isMaaSPortalManaged().then((managed) => {
+        if (!managed) {
+          cy.step('MaaS Portal is not Managed in DSC, skipping the test.');
+          skipTest = true;
+        }
+      });
+      cy.then(() => {
+        if (skipTest) {
+          return;
+        }
+
+        getEnabledOpenShiftMaaSPortalUrl().then((url) => {
+          portalUrl = url;
+        });
       });
     }
 
-    cy.step('Create a temporary LLMInferenceService for the Portal test');
-    createAndVerifyProject(projectName);
-    addUserToProject(projectName, LDAP_CONTRIBUTOR_USER.USERNAME, 'admin');
-    createLLMInferenceServiceWithMaaSEnabled(
-      projectName,
-      modelName,
-      'resources/maas/llmInferenceServiceSimulatorPremium.yaml',
-    );
-    checkLLMInferenceServiceState(modelName, projectName, { checkReady: true });
-    createMaaSModelRef(projectName, modelName);
-    createMaaSSubscription(
-      subscriptionName,
-      'Cypress OpenShift MaaS Portal subscription',
-      projectName,
-      modelName,
-    );
-    createMaaSAuthPolicy(policyName, projectName, modelName);
-    checkMaaSSubscriptionState(subscriptionName, modelsAsAServiceNamespace, {
-      phase: 'Active',
-      models: [modelName],
+    cy.then(() => {
+      if (skipTest) {
+        return;
+      }
+
+      cy.step('Create a temporary LLMInferenceService for the Portal test');
+      createAndVerifyProject(projectName);
+      addUserToProject(projectName, LDAP_CONTRIBUTOR_USER.USERNAME, 'admin');
+      createLLMInferenceServiceWithMaaSEnabled(
+        projectName,
+        modelName,
+        'resources/maas/llmInferenceServiceSimulatorPremium.yaml',
+      );
+      checkLLMInferenceServiceState(modelName, projectName, { checkReady: true });
+      createMaaSModelRef(projectName, modelName);
+      createMaaSSubscription(
+        subscriptionName,
+        'Cypress OpenShift MaaS Portal subscription',
+        projectName,
+        modelName,
+        'resources/maas/MaaSSubscription.yaml',
+        ldapUserOwnerReplacements,
+      );
+      createMaaSAuthPolicy(
+        policyName,
+        projectName,
+        modelName,
+        'resources/maas/MaaSAuthPolicy.yaml',
+        ldapUserOwnerReplacements,
+      );
+      checkMaaSSubscriptionState(subscriptionName, modelsAsAServiceNamespace, {
+        phase: 'Active',
+        models: [modelName],
+      });
+      checkMaaSAuthPolicyState(policyName, modelsAsAServiceNamespace, { phase: 'Active' });
+      waitForMaaSModelReady(projectName, modelName);
     });
-    checkMaaSAuthPolicyState(policyName, modelsAsAServiceNamespace, { phase: 'Active' });
-    waitForMaaSModelReady(projectName, modelName);
   });
 
   after(() => {
     let restoreError: string | null = null;
     Cypress.env('CLUSTER_AUTH', configuredClusterAuth ?? '');
+    if (skipTest) {
+      cy.step('Skipping cleanup: the test was skipped');
+      return;
+    }
+
     ensureAdminOcSession();
     if (dscSnapshot) {
       cy.step('Restore the DSC dashboard state captured before the portal-only switch');
@@ -144,8 +182,12 @@ describe('MaaS Portal API keys with an LDAP OpenShift user', () => {
 
   it(
     'creates an API key as an LDAP contributor, gets HTTP 200, then revokes it and gets HTTP 403',
-    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain'] },
-    () => {
+    { tags: ['@Smoke', '@SmokeSet5', '@Dashboard', '@MaaS', '@MaaSPortal', '@MaaSCI'] },
+    function apiKeyLifecycleAsLdapContributor() {
+      if (skipTest) {
+        this.skip();
+      }
+
       cy.step('Sign in to the gateway MaaS Portal as the LDAP contributor');
       cy.then(() => maasPortalPage.visitWithOpenShiftLogin(portalUrl, LDAP_CONTRIBUTOR_USER));
 

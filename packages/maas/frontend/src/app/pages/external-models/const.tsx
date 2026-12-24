@@ -1,14 +1,5 @@
 import * as React from 'react';
-import { Popover, Button, Label } from '@patternfly/react-core';
-import { PendingIcon } from '@patternfly/react-icons';
-import { useTrackEvent } from '@odh-dashboard/analytics/react';
-import {
-  AddProviderReferenceSource,
-  ExternalModelsInfoPopoverLocation,
-  ExternalModelsInfoPopoverTarget,
-  ExternalModelsInfoPopoverViewedProperties,
-  MaaSEvents,
-} from '~/app/types/event-tracking';
+import { AddProviderReferenceSource } from '~/app/types/event-tracking';
 
 export type CreateExternalModelLocationState = {
   addProviderReferenceSource: AddProviderReferenceSource;
@@ -129,66 +120,3 @@ export const PROVIDER_REFS_ZERO_TOTAL_WEIGHT_MESSAGE =
 
 export const DISTRIBUTE_EQUALLY_POPOVER_CONTENT =
   'Resets all provider reference weights to 1, giving each provider an equal share of traffic. You can adjust individual weights afterwards.';
-
-const MISSING_MAAS_MODEL_REF_BODY = (
-  <div>
-    <p>
-      MaaS governance features (subscriptions, authorization policies, API keys) require a
-      MaaSModelRef resource that references this external model.
-    </p>
-  </div>
-);
-
-export const MissingMaaSModelRefWarning: React.FC = () => (
-  <Popover
-    headerContent="Missing MaaS governance setup"
-    bodyContent={MISSING_MAAS_MODEL_REF_BODY}
-    data-testid="external-model-missing-maas-model-ref-popover"
-  >
-    <Button
-      variant="plain"
-      data-testid="external-model-missing-maas-model-ref"
-      aria-label="Missing MaaS model reference"
-    >
-      <Label color="purple" isCompact>
-        <PendingIcon />
-      </Label>
-    </Button>
-  </Popover>
-);
-
-const GOVERNANCE_PAIRING_WARNING_BODY = (
-  <div>
-    <p>
-      Consumers can&apos;t access this model yet. A MaaS subscription and authorization policy must
-      be configured on the <strong>MaaS governance</strong> page.
-    </p>
-  </div>
-);
-
-export const GovernancePairingWarning: React.FC = () => {
-  const trackEvent = useTrackEvent();
-  return (
-    <Popover
-      headerContent="Missing MaaS governance setup"
-      bodyContent={GOVERNANCE_PAIRING_WARNING_BODY}
-      data-testid="external-model-governance-pairing-warning-popover"
-    >
-      <Button
-        variant="plain"
-        data-testid="external-model-governance-pairing-warning"
-        aria-label="Missing governance pairing"
-        onClick={() => {
-          trackEvent(MaaSEvents.EXTERNAL_MODELS_INFO_POPOVER_VIEWED, {
-            infoTarget: ExternalModelsInfoPopoverTarget.SECONDARY_STATUS,
-            location: ExternalModelsInfoPopoverLocation.TABLE_CELL,
-          } satisfies ExternalModelsInfoPopoverViewedProperties);
-        }}
-      >
-        <Label color="purple" isCompact>
-          <PendingIcon />
-        </Label>
-      </Button>
-    </Popover>
-  );
-};

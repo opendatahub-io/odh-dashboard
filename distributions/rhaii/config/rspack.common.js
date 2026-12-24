@@ -1,6 +1,5 @@
 const path = require('path');
 const { rspack } = require('@rspack/core');
-const { OdhFederationPlugin } = require('@odh-dashboard/app-config/rspack');
 const { merge } = require('rspack-merge');
 const createRspackCommon = require('../../base/config/rspack.common.js');
 const GenerateDistributionExtensionsPlugin = require('../../base/config/generateDistributionExtensionsPlugin.js');
@@ -10,8 +9,24 @@ const TITLE = 'RHAII';
 
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 
-module.exports = (overrides = {}) =>
-  merge(
+module.exports = (overrides = {}) => {
+  const tiltBuild = process.env.RHAII_TILT_BUILD || 'false';
+  const segmentURL = process.env.RHAII_TILT_SEGMENT_URL || '';
+  const segmentKey = process.env.RHAII_TILT_SEGMENT_KEY || '';
+  if (segmentURL || segmentKey) {
+    if (tiltBuild !== 'true' || !segmentURL || !segmentKey) {
+      throw new Error('Local Segment requires a Tilt build, a loopback URL, and a synthetic key.');
+    }
+    const url = new URL(segmentURL);
+    const isLoopbackHost = ['localhost', '127.0.0.1'].includes(url.hostname);
+    const isHttpProtocol = ['http:', 'https:'].includes(url.protocol);
+    const isOriginOnly = url.href === `${url.origin}/`;
+    if (!isLoopbackHost || !isHttpProtocol || !isOriginOnly) {
+      throw new Error('RHAII_TILT_SEGMENT_URL must be a loopback HTTP or HTTPS origin.');
+    }
+  }
+
+  return merge(
     createRspackCommon({
       distributionSrcDir: SRC_DIR,
       title: TITLE,
@@ -38,25 +53,15 @@ module.exports = (overrides = {}) =>
         ],
       },
       plugins: [
-        new OdhFederationPlugin({
-          name: 'host',
-          isHost: true,
-          remotes: process.env.MODEL_SERVING_REMOTE_ENTRY
-            ? {
-                modelServing: `modelServing@${process.env.MODEL_SERVING_REMOTE_ENTRY}`,
-              }
-            : undefined,
-          dts: false,
-        }),
         new rspack.DefinePlugin({
           'process.env.ODH_PRODUCT_NAME': JSON.stringify('RHAII'),
           'process.env.BACKEND_PORT': JSON.stringify('4000'),
-          'process.env.MODEL_SERVING_REMOTE_ENTRY': JSON.stringify(
-            process.env.MODEL_SERVING_REMOTE_ENTRY || '',
-          ),
           'process.env.RHAII_TILT_FIXTURES': JSON.stringify(
             process.env.RHAII_TILT_FIXTURES || 'false',
           ),
+          'process.env.RHAII_TILT_BUILD': JSON.stringify(tiltBuild),
+          'process.env.RHAII_TILT_SEGMENT_URL': JSON.stringify(segmentURL),
+          'process.env.RHAII_TILT_SEGMENT_KEY': JSON.stringify(segmentKey),
         }),
         new GenerateDistributionExtensionsPlugin({
           configPath: path.resolve(__dirname, '../distribution.yaml'),
@@ -65,3 +70,4 @@ module.exports = (overrides = {}) =>
       ],
     },
   );
+};

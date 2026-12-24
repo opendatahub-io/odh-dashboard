@@ -17,6 +17,9 @@ const (
 	KubeflowUserIDHeader       = "kubeflow-userid" // kubeflow-userid :contains the user's email address
 	KubeflowUserGroupsIdHeader = "kubeflow-groups" // kubeflow-groups : Holds a comma-separated list of user groups
 
+	// MaaSTenantHeader names the tenant that the user selected.
+	MaaSTenantHeader = "x-maas-tenant"
+
 	TraceIdKey     contextKey = "TraceIdKey"
 	TraceLoggerKey contextKey = "TraceLoggerKey"
 )

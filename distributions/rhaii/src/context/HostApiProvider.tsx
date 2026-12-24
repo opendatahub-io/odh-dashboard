@@ -1,4 +1,3 @@
-import { NoopAnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
 import * as React from 'react';
 import { k8sPatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import {
@@ -111,7 +110,7 @@ const createCoreApi = (dashboardNamespace: string): HostApiCoreServices => ({
       userTrackingEnabled: false,
       pvcSize: 0,
       cullerTimeout: 0,
-      modelServingPlatformEnabled: { kServe: true, LLMd: true },
+      modelServingPlatformEnabled: { kServe: false, LLMd: true },
     }),
   updateClusterSettings: () =>
     Promise.reject(new Error('Cluster settings are not configurable in the RHAII host.')),
@@ -152,21 +151,17 @@ type HostApiProviderProps = {
   children: React.ReactNode;
 };
 
-/** Minimal xKS host services needed by the federated model-serving UI. */
-// Tracking is intentionally disabled in RHAII until its Segment delivery integration is implemented.
-// Consumers still need a mounted provider.
+/** xKS host services used by the model-serving UI. */
 const HostApiProvider: React.FC<HostApiProviderProps> = ({ children }) => {
   const dashboardNamespace = React.useContext(DashboardNamespaceContext);
   const coreApi = React.useMemo(() => createCoreApi(dashboardNamespace), [dashboardNamespace]);
 
   return (
-    <NoopAnalyticsTrackingProvider>
-      <HostApiCoreContext.Provider value={coreApi}>
-        <HostApiInfraContext.Provider value={infraApi}>
-          <HostApiContext.Provider value={hostApi}>{children}</HostApiContext.Provider>
-        </HostApiInfraContext.Provider>
-      </HostApiCoreContext.Provider>
-    </NoopAnalyticsTrackingProvider>
+    <HostApiCoreContext.Provider value={coreApi}>
+      <HostApiInfraContext.Provider value={infraApi}>
+        <HostApiContext.Provider value={hostApi}>{children}</HostApiContext.Provider>
+      </HostApiInfraContext.Provider>
+    </HostApiCoreContext.Provider>
   );
 };
 

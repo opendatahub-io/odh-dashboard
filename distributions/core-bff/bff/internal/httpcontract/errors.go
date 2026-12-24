@@ -147,6 +147,19 @@ func isKubernetesProxyRequest(r *http.Request) bool {
 	return path == strings.TrimSuffix(constants.K8sProxyPrefix, "/") || strings.HasPrefix(path, constants.K8sProxyPrefix)
 }
 
+// WriteMessage writes a correlated BFF failure with the catalog code for status and a message the
+// handler chose. The message must be fixed server text (field names from a fixed list allowed),
+// never caller input or stored values.
+func WriteMessage(w http.ResponseWriter, r *http.Request, status int, message string) {
+	if status < http.StatusBadRequest || status > maxHTTPErrorStatus {
+		status = http.StatusInternalServerError
+	}
+	e := Local(status)
+	e.Error.Message = message
+	e.Error.RequestID = EnsureID(w, r)
+	writeJSON(w, r, e.StatusCode, e)
+}
+
 // WriteBFF preserves existing public domain codes while selecting fixed safe text.
 func WriteBFF(w http.ResponseWriter, r *http.Request, e *HTTPError) {
 	safe := Local(e.StatusCode)

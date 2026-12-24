@@ -98,7 +98,7 @@ describe('Pipeline run forms with the unified project selector', () => {
     verifyRelativeURL(`/develop-train/pipelines/runs/${secondProjectName}`);
     toastNotifications
       .findToastNotificationList()
-      .should('contain.text', 'Working project updated');
+      .should('contain.text', 'Now working in Second project');
   });
 
   it('keeps the create run page on the same project when the change is cancelled', () => {
