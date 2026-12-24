@@ -1,8 +1,10 @@
 import React from 'react';
 import { Route, Routes, useParams } from 'react-router-dom';
-import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useWorkingProjectRouteSync } from '@odh-dashboard/plugin-core/routing';
-import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import {
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import AllExternalProvidersPage from '~/app/pages/external-providers/AllExternalProvidersPage';
 import { ExternalModelsProvider } from '~/app/context/ExternalModelsContext';
 import { externalProvidersManagementPath } from '~/app/pages/external-providers/const';
@@ -10,22 +12,21 @@ import MaaSFederatedProviders from './MaaSFederatedProviders';
 
 const MaaSExternalProvidersCoreLoader: React.FC = () => {
   const { namespace } = useParams<{ namespace?: string }>();
-  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
-    SupportedArea.UNIFIED_PROJECT_SELECTOR,
-  ).status;
   const {
     activeProject,
     projects: workingProjects,
     selectProject,
     registerProjectRouteSync,
+    status,
   } = useWorkingProject();
+  const isStandaloneMode = status === WorkingProjectStatusValue.ProviderAbsent;
 
   useWorkingProjectRouteSync({
     activeProjectName: activeProject?.name,
     routeProjectName: namespace,
     projects: workingProjects,
     selectProject,
-    enabled: isUnifiedProjectSelectorEnabled,
+    enabled: !isStandaloneMode,
     getProjectPath: externalProvidersManagementPath,
     registerProjectRouteSync,
   });
@@ -34,7 +35,6 @@ const MaaSExternalProvidersCoreLoader: React.FC = () => {
   // project named by the URL. The host can initially resolve its persisted project before this
   // route's layout effect runs, which otherwise causes a visible project flicker.
   if (
-    isUnifiedProjectSelectorEnabled &&
     namespace &&
     workingProjects.some(({ name }) => name === namespace) &&
     activeProject?.name !== namespace
@@ -44,7 +44,7 @@ const MaaSExternalProvidersCoreLoader: React.FC = () => {
 
   return (
     <>
-      <ExternalModelsProvider key={isUnifiedProjectSelectorEnabled ? namespace : undefined}>
+      <ExternalModelsProvider key={namespace}>
         <AllExternalProvidersPage />
       </ExternalModelsProvider>
     </>
