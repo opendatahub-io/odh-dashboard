@@ -1,7 +1,5 @@
 import * as React from 'react';
 import {
-  Alert,
-  AlertActionCloseButton,
   EmptyState,
   EmptyStateBody,
   EmptyStateVariant,
@@ -78,12 +76,6 @@ const ObservabilityDashboard: React.FC = () => {
   const { dashboards, dashboardsLoaded, dashboardsError } = useObservabilityDashboardData();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [rangeAdjusted, setRangeAdjusted] = React.useState(false);
-
-  // These dashboards read Loki through the maas-api tenancy proxy, where a read
-  // range is capped by Loki's max_query_length. Say so when a range had to be
-  // shortened; otherwise the charts silently show a different window.
-  const handleTimeRangeAdjusted = React.useCallback(() => setRangeAdjusted(true), []);
 
   // Seed from window.location ONCE and keep a sticky selection: Perses syncToUrl
   // (time range) rewrites the query string and drops `dashboard=`, which would
@@ -195,7 +187,6 @@ const ObservabilityDashboard: React.FC = () => {
       syncToUrl
       persesProxyBasePath={PERSES_PROXY_BASE_PATH}
       maxAbsoluteRange={LOKI_MAX_QUERY_RANGE}
-      onTimeRangeAdjusted={handleTimeRangeAdjusted}
     >
       <ApplicationsPage
         title={DASHBOARD_TITLE}
@@ -224,16 +215,6 @@ const ObservabilityDashboard: React.FC = () => {
               href={`${PORTAL_BASE_PATH}${dashboardUrl(dashboard.metadata.name)}`}
             >
               <PageSection hasBodyWrapper={false} isFilled>
-                {rangeAdjusted && (
-                  <Alert
-                    isInline
-                    isPlain
-                    variant="warning"
-                    title="The selected time range is longer than the usage data keeps available. Showing a shorter window instead."
-                    data-testid="portal-observability-range-adjusted"
-                    actionClose={<AlertActionCloseButton onClose={() => setRangeAdjusted(false)} />}
-                  />
-                )}
                 <PersesVariables />
                 <PersesDashboard />
               </PageSection>

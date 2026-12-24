@@ -65,18 +65,12 @@ export type PersesProviderProps = {
    * shortened to this window instead of failing every panel on the page.
    */
   maxAbsoluteRange?: DurationString;
-  /** Called when a requested range was shortened before reaching Perses. */
-  onTimeRangeAdjusted?: (requested: TimeRangeValue, adjusted: TimeRangeValue) => void;
   children: React.ReactNode;
 };
 
-type PersesTimeRangeBoundsProps = Pick<
-  PersesProviderProps,
-  'maxAbsoluteRange' | 'onTimeRangeAdjusted'
->;
-
-type PersesProviderCoreProps = PersesTimeRangeBoundsProps & {
+type PersesProviderCoreProps = {
   dashboardResource: DashboardResource;
+  maxAbsoluteRange?: DurationString;
   initialTimeRange: TimeRangeValue;
   initialRefreshInterval: DurationString;
   syncToUrl: boolean;
@@ -90,7 +84,6 @@ const PersesProviderCore: React.FC<PersesProviderCoreProps> = ({
   initialTimeRange,
   initialRefreshInterval,
   maxAbsoluteRange,
-  onTimeRangeAdjusted,
   syncToUrl,
   persesProxyBasePath,
 }) => {
@@ -103,21 +96,6 @@ const PersesProviderCore: React.FC<PersesProviderCoreProps> = ({
     () => normalizeTimeRange(initialTimeRange, { maxAbsoluteRange }),
     [initialTimeRange, maxAbsoluteRange],
   );
-
-  // Report the initial URL normalization after commit. Later changes go through
-  // TimeRangeBounds, which invokes the same callback from its guarded setter;
-  // the ref keeps this mount-only notification from firing a second time.
-  const didReportInitialNormalization = React.useRef(false);
-  React.useEffect(() => {
-    if (didReportInitialNormalization.current) {
-      return;
-    }
-    didReportInitialNormalization.current = true;
-
-    if (initialNormalization.outcome === 'adjusted') {
-      onTimeRangeAdjusted?.(initialTimeRange, initialNormalization.value);
-    }
-  }, [initialNormalization, initialTimeRange, onTimeRangeAdjusted]);
 
   const datasourceApi = useMemo(
     () => new CachedDatasourceAPI(new OdhDatasourceApi(persesProxyBasePath)),
@@ -166,10 +144,7 @@ const PersesProviderCore: React.FC<PersesProviderCoreProps> = ({
               initialTimeRange={initialNormalization.value}
               initialRefreshInterval={initialRefreshInterval}
             >
-              <TimeRangeBounds
-                maxAbsoluteRange={maxAbsoluteRange}
-                onTimeRangeAdjusted={onTimeRangeAdjusted}
-              >
+              <TimeRangeBounds maxAbsoluteRange={maxAbsoluteRange}>
                 <VariablesProvider initialVariableDefinitions={dashboardResource.spec.variables}>
                   <DatasourceStoreProvider
                     dashboardResource={dashboardResource}

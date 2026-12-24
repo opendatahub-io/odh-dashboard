@@ -67,15 +67,13 @@ describe('PersesProvider time range bounds', () => {
   });
 
   it('should keep a custom range that fits the bound', async () => {
-    const onAdjusted = jest.fn();
     const requested = {
       start: new Date('2026-09-23T00:00:00Z'),
       end: new Date('2026-09-24T00:00:00Z'),
     };
 
-    renderProvider('/', requested, { maxAbsoluteRange: '30d', onTimeRangeAdjusted: onAdjusted });
+    renderProvider('/', requested, { maxAbsoluteRange: '30d' });
     await waitFor(() => expect(screen.getByTestId('time-range').textContent).toContain('30m'));
-    expect(onAdjusted).not.toHaveBeenCalled();
 
     act(() => screen.getByTestId('select-range').click());
 
@@ -85,15 +83,13 @@ describe('PersesProvider time range bounds', () => {
     expect(screen.getByTestId('location').textContent).toContain(
       `start=${new Date('2026-09-23T00:00:00Z').getTime()}`,
     );
-    expect(onAdjusted).not.toHaveBeenCalled();
   });
 
   it('should shorten a range longer than the bound before it can break the panels', async () => {
-    const onAdjusted = jest.fn();
     const requested = { start: FORTY_DAYS_AGO, end: NOW };
     const adjusted = { start: new Date('2026-08-25T00:00:00Z'), end: NOW };
 
-    renderProvider('/', requested, { maxAbsoluteRange: '30d', onTimeRangeAdjusted: onAdjusted });
+    renderProvider('/', requested, { maxAbsoluteRange: '30d' });
     await waitFor(() => expect(screen.getByTestId('time-range').textContent).toContain('30m'));
 
     act(() => screen.getByTestId('select-range').click());
@@ -108,7 +104,6 @@ describe('PersesProvider time range bounds', () => {
     expect(screen.getByTestId('location').textContent).toContain(
       `start=${adjusted.start.getTime()}`,
     );
-    expect(onAdjusted).toHaveBeenCalledWith(requested, adjusted);
   });
 
   it('should not shorten any range when no bound is configured', async () => {
@@ -126,11 +121,9 @@ describe('PersesProvider time range bounds', () => {
     );
   });
 
-  it('should clamp an overlong URL range and report it after mounting', async () => {
-    const onAdjusted = jest.fn();
+  it('should clamp an overlong URL range after mounting', async () => {
     const startMs = new Date('2026-05-01T00:00:00Z').getTime();
     const endMs = NOW.getTime();
-    const requested = { start: new Date(startMs), end: new Date(endMs) };
     const adjusted = { start: new Date('2026-08-25T00:00:00Z'), end: NOW };
 
     renderProvider(
@@ -138,7 +131,6 @@ describe('PersesProvider time range bounds', () => {
       { pastDuration: '1h' },
       {
         maxAbsoluteRange: '30d',
-        onTimeRangeAdjusted: onAdjusted,
       },
     );
 
@@ -147,7 +139,5 @@ describe('PersesProvider time range bounds', () => {
         `${adjusted.start.toISOString()} / ${NOW.toISOString()}`,
       ),
     );
-    expect(onAdjusted).toHaveBeenCalledWith(requested, adjusted);
-    expect(onAdjusted).toHaveBeenCalledTimes(1);
   });
 });

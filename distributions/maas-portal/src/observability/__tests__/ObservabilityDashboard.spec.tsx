@@ -1,6 +1,6 @@
 import * as React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useHref, useLocation, useNavigate } from 'react-router-dom';
 import type { DashboardResource } from '@perses-dev/core';
 import ObservabilityDashboard from '../ObservabilityDashboard';
@@ -9,18 +9,7 @@ import { PORTAL_BASE_PATH } from '../../portalPaths';
 
 jest.mock('@odh-dashboard/observability/embeddable', () => ({
   LOKI_MAX_QUERY_RANGE: '30d',
-  PersesProvider: ({
-    children,
-    onTimeRangeAdjusted,
-  }: {
-    children: React.ReactNode;
-    onTimeRangeAdjusted?: () => void;
-  }) => (
-    <>
-      <button onClick={() => onTimeRangeAdjusted?.()}>adjust range</button>
-      {children}
-    </>
-  ),
+  PersesProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   PersesDashboard: () => null,
   PersesTimeControls: () => null,
   PersesVariables: () => null,
@@ -134,25 +123,5 @@ describe('ObservabilityDashboard', () => {
     renderDashboard();
     expect(screen.queryByTestId('observability-dashboard-tabs')).not.toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toBeInTheDocument();
-  });
-
-  it('should explain when a selected time range had to be shortened', () => {
-    dataMock.mockReturnValue({
-      dashboards: [dashboard('dashboard-5-maas-usage-logs', 'My Usage')],
-      dashboardsLoaded: true,
-    });
-    renderDashboard();
-
-    expect(screen.queryByTestId('portal-observability-range-adjusted')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'adjust range' }));
-
-    expect(screen.getByTestId('portal-observability-range-adjusted')).toHaveTextContent(
-      'The selected time range is longer than the usage data keeps available.',
-    );
-    fireEvent.click(
-      within(screen.getByTestId('portal-observability-range-adjusted')).getByRole('button'),
-    );
-    expect(screen.queryByTestId('portal-observability-range-adjusted')).not.toBeInTheDocument();
   });
 });

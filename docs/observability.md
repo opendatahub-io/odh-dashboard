@@ -445,9 +445,8 @@ MUI button corners follow PatternFly's live `--pf-t--global--border--radius--con
 | `defaultRefreshInterval` | `string` | `'60s'` | Initial refresh interval |
 | `syncToUrl` | `boolean` | `false` | Sync time range and variables to URL query params |
 | `maxAbsoluteRange` | `DurationString` | unset | Longest absolute range to pass to Perses. Longer ranges are shortened to this window; leave unset for datasources without a read-range cap |
-| `onTimeRangeAdjusted` | `(requested, adjusted) => void` | unset | Called after mount when a URL range was shortened, and whenever a later range is shortened |
 
-On initial load, `PersesProvider` normalizes URL-restored absolute ranges before they reach Perses. Ranges longer than `maxAbsoluteRange` are shortened while keeping the requested end, and trigger `onTimeRangeAdjusted` after mount. Callbacks are not fired for unchanged ranges.
+On initial load, `PersesProvider` normalizes URL-restored absolute ranges before they reach Perses. Ranges longer than `maxAbsoluteRange` are shortened while keeping the requested end.
 
 ### Rspack and Module Federation changes
 

@@ -6,11 +6,6 @@ import { normalizeTimeRange } from '../../utils/timeRangeBounds';
 type TimeRangeBoundsProps = {
   /** Longest absolute span allowed; omit for no span limit. */
   maxAbsoluteRange?: DurationString;
-  /**
-   * Called when a range had to be shortened before it reached Perses, so the
-   * host can tell the user why the charts show a different window.
-   */
-  onTimeRangeAdjusted?: (requested: TimeRangeValue, adjusted: TimeRangeValue) => void;
   children: React.ReactNode;
 };
 
@@ -25,24 +20,15 @@ type TimeRangeBoundsProps = {
  *
  * Must be rendered inside a Perses `TimeRangeProvider`.
  */
-const TimeRangeBounds: React.FC<TimeRangeBoundsProps> = ({
-  maxAbsoluteRange,
-  onTimeRangeAdjusted,
-  children,
-}) => {
+const TimeRangeBounds: React.FC<TimeRangeBoundsProps> = ({ maxAbsoluteRange, children }) => {
   const timeRangeContext = useTimeRangeContext();
 
   const handleSetTimeRange = React.useCallback(
     (requested: TimeRangeValue) => {
       const result = normalizeTimeRange(requested, { maxAbsoluteRange });
-
-      if (result.outcome === 'adjusted') {
-        onTimeRangeAdjusted?.(requested, result.value);
-      }
-
       timeRangeContext.setTimeRange(result.value);
     },
-    [maxAbsoluteRange, onTimeRangeAdjusted, timeRangeContext],
+    [maxAbsoluteRange, timeRangeContext],
   );
 
   const value: TimeRange = React.useMemo(
