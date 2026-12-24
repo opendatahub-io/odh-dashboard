@@ -18,7 +18,6 @@ commands_restrictions:
 
 merge_queue:
   max_parallel_checks: 1
-  mode: serial
   status_comments: outcomes
   queue_controls_comment: false
 
