@@ -16,6 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
@@ -232,7 +233,7 @@ func (r *DashboardReconciler) deleteLegacyMaaSPortalKnownObject(ctx context.Cont
 	if _, isHTTPRoute := obj.(*gatewayv1.HTTPRoute); isHTTPRoute {
 		// A direct typed Get may not populate TypeMeta. Preserve the GVK for
 		// clients/interceptors that need it when issuing the delete.
-		obj.GetObjectKind().SetGroupVersionKind(gatewayv1.SchemeGroupVersion.WithKind("HTTPRoute"))
+		obj.GetObjectKind().SetGroupVersionKind(schema.GroupVersion(gatewayv1.GroupVersion).WithKind("HTTPRoute"))
 	}
 	return r.deleteLegacyMaaSPortalObject(ctx, obj)
 }

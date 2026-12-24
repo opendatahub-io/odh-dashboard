@@ -802,7 +802,7 @@ func (r *DashboardReconciler) teardownManagedResources(ctx context.Context, dash
 	// Remove ingress before its backend workloads. Gateway API is optional on
 	// supported platforms, so a missing HTTPRoute mapping must not block teardown.
 	httpRoutes := &unstructured.UnstructuredList{}
-	httpRoutes.SetGroupVersionKind(gatewayv1.SchemeGroupVersion.WithKind("HTTPRouteList"))
+	httpRoutes.SetGroupVersionKind(schema.GroupVersion(gatewayv1.GroupVersion).WithKind("HTTPRouteList"))
 	if err := deleteTyped(r.apiReader(), httpRoutes, "HTTPRoute", matchLabels, inNamespace); err != nil && !meta.IsNoMatchError(err) {
 		record(err)
 	}

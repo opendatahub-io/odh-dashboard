@@ -17,6 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
@@ -440,7 +441,7 @@ func (r *DashboardReconciler) deleteMaaSPortalResources(ctx context.Context) (ma
 	r.cleanupMaaSPortalObjects(ctx, &cleanup, certificate)
 
 	routes := &unstructured.UnstructuredList{}
-	routes.SetGroupVersionKind(gatewayv1.SchemeGroupVersion.WithKind("HTTPRouteList"))
+	routes.SetGroupVersionKind(schema.GroupVersion(gatewayv1.GroupVersion).WithKind("HTTPRouteList"))
 	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r.apiReader(), routes, inApplicationsNamespace)
 
 	return cleanup.maasPortalMigrationResult, errors.Join(cleanup.errs...)
