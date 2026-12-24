@@ -16,6 +16,8 @@ import { deleteConnection, getConnection, verifyConnection } from '~/app/api/dch
 import { mockConnectionType } from '~/__mocks__/mockConnectionType';
 import ConnectionDetails from '~/app/pages/ConnectionDetails';
 import { useConnection } from '~/app/hooks/useConnection';
+import { useConnectionAssets } from '~/app/hooks/useConnectionAssets';
+import { useDataRegistry } from '~/app/hooks/useDataRegistry';
 import { useConnectionType } from '~/app/hooks/useConnectionType';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
@@ -25,6 +27,8 @@ import * as snippets from '~/app/utilities/dchSnippets';
 import type { Connection } from '~/app/types';
 
 jest.mock('~/app/hooks/useConnection');
+jest.mock('~/app/hooks/useConnectionAssets');
+jest.mock('~/app/hooks/useDataRegistry');
 jest.mock('~/app/hooks/useConnectionType');
 jest.mock('~/app/hooks/useNamespaces');
 jest.mock('~/app/hooks/useConnectionAccess');
@@ -74,6 +78,8 @@ jest.mock('@odh-dashboard/ui-core', () => ({
 }));
 
 const mockUseConnection = jest.mocked(useConnection);
+const mockUseDataRegistry = jest.mocked(useDataRegistry);
+const mockUseConnectionAssets = jest.mocked(useConnectionAssets);
 const mockUseConnectionType = jest.mocked(useConnectionType);
 const mockUseNamespaces = jest.mocked(useNamespaces);
 const mockUseConnectionAccess = jest.mocked(useConnectionAccess);
@@ -176,6 +182,8 @@ describe('ConnectionDetails', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseDataRegistry.mockReturnValue(true);
+    mockUseConnectionAssets.mockReturnValue([[], true, undefined]);
     mockUseConnectionAccess.mockReturnValue({ isAllowed: true, loaded: true });
     mockUseConnectionCredentials.mockReturnValue([{ URI: 'postgres://example' }, true, undefined]);
     mockUseNamespaces.mockReturnValue([
@@ -224,6 +232,148 @@ describe('ConnectionDetails', () => {
     expect(screen.getByText('bucket')).toBeTruthy();
     expect(screen.getByText('warehouse-data')).toBeTruthy();
   });
+
+  it('should hide connected assets and disable the lookup when Data Registry is disabled', () => {
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+    mockUseDataRegistry.mockReturnValue(false);
+
+    renderDetails();
+
+    expect(screen.queryByTestId('connection-connected-assets-card')).toBeNull();
+    expect(mockUseConnectionAssets).toHaveBeenCalledWith(
+      'test-project',
+      connection.metadata.id,
+      false,
+    );
+    expect(screen.getByTestId('connection-details-card')).toBeTruthy();
+  });
+
+  it('should render connected assets with their count and Data Registry links', () => {
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+    mockUseConnectionAssets.mockReturnValue([
+      [
+        {
+          uuid: 'table-id',
+          name: 'sales/table',
+          display_name: 'Sales table',
+          owner: 'data-team',
+          asset_type: 'table',
+          format: 'parquet',
+          collection: 'sales & marketing',
+        },
+        {
+          uuid: 'volume-id',
+          name: 'documents',
+          display_name: '',
+          owner: 'data-team',
+          asset_type: 'volume',
+          format: 'documents',
+          collection: 'archive',
+        },
+      ],
+      true,
+      undefined,
+    ]);
+
+    renderDetails();
+
+    expect(mockUseConnectionAssets).toHaveBeenCalledWith(
+      'test-project',
+      connection.metadata.id,
+      true,
+    );
+    expect(screen.getByTestId('connection-connected-assets-count').textContent).toBe('2');
+    expect(screen.getByRole('link', { name: 'Sales table' }).getAttribute('href')).toBe(
+      '/ai-hub/data/browse/assets/table/test-project/sales%20%26%20marketing/sales%2Ftable',
+    );
+    expect(screen.getByRole('link', { name: 'documents' }).getAttribute('href')).toBe(
+      '/ai-hub/data/browse/assets/volume/test-project/archive/documents',
+    );
+  });
+
+  it('should show a loading state without an asset count while the lookup is pending', () => {
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+    mockUseConnectionAssets.mockReturnValue([[], false, undefined]);
+
+    renderDetails();
+
+    const card = within(screen.getByTestId('connection-connected-assets-card'));
+    expect(card.getByText('Loading connected assets')).toBeTruthy();
+    expect(card.queryByTestId('connection-connected-assets-count')).toBeNull();
+    expect(card.queryByText('No registered assets use this connection.')).toBeNull();
+  });
+
+  it('should show an empty state and zero count after a successful empty lookup', () => {
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+
+    renderDetails();
+
+    expect(screen.getByText('No registered assets use this connection.')).toBeTruthy();
+    expect(screen.getByTestId('connection-connected-assets-count').textContent).toBe('0');
+    expect(screen.getByTestId('connection-connected-assets-card').textContent).toMatch(
+      /No registered assets use this connection\.$/,
+    );
+  });
+
+  it.each([
+    {
+      name: 'unavailable registry',
+      error: new Error('Registry unavailable'),
+      message: 'This connection may still have linked data assets.',
+    },
+    {
+      name: 'forbidden lookup',
+      error: Object.assign(new Error('Access forbidden'), { status: 403 }),
+      message:
+        'You do not have permission to view linked Data Registry assets. Contact your administrator.',
+    },
+  ])('should show an $name warning without an empty state or asset count', ({ error, message }) => {
+    mockUseConnection.mockReturnValue([connection, true, undefined, refresh]);
+    mockUseConnectionAssets.mockReturnValue([
+      [
+        {
+          uuid: 'stale-id',
+          name: 'stale-asset',
+          display_name: 'Stale asset',
+          owner: 'data-team',
+          asset_type: 'table',
+          format: 'csv',
+          collection: 'default',
+        },
+      ],
+      false,
+      error,
+    ]);
+
+    renderDetails();
+
+    expect(screen.getByRole('alert').textContent).toContain(
+      `Unable to load connected assets. ${message}`,
+    );
+    expect(screen.queryByTestId('connection-connected-assets-count')).toBeNull();
+    expect(screen.queryByText('No registered assets use this connection.')).toBeNull();
+    expect(screen.queryByText('Stale asset')).toBeNull();
+    expect(screen.getByTestId('connection-details-card')).toBeTruthy();
+  });
+
+  it.each([
+    [null, false, undefined],
+    [null, true, undefined],
+    [null, false, new Error('Access denied')],
+  ] as const)(
+    'should defer asset lookup until a connection is available: %j',
+    (data, ready, error) => {
+      mockUseConnection.mockReturnValue([data, ready, error, refresh]);
+
+      renderDetails();
+
+      expect(mockUseConnectionAssets).toHaveBeenCalledWith(
+        'test-project',
+        connection.metadata.id,
+        false,
+      );
+    },
+  );
 
   it('should not render a description item when the connection has no description', () => {
     mockUseConnection.mockReturnValue([
@@ -539,6 +689,11 @@ describe('ConnectionDetails', () => {
       ),
     ).toBeNull();
     await user.click(deleteItem);
+    expect(mockUseConnectionAssets).toHaveBeenLastCalledWith(
+      'test-project',
+      connection.metadata.id,
+      false,
+    );
     expect(mockTrackEvent).toHaveBeenCalledWith('Connections Connection Delete Initiated', {
       project: 'test-project',
       connectionTypeProvider: 'postgresql',

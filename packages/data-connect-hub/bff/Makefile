@@ -10,6 +10,15 @@ AUTH_METHOD ?= user_token
 AUTH_TOKEN_HEADER ?= x-forwarded-access-token
 AUTH_TOKEN_PREFIX ?=
 INSECURE_SKIP_VERIFY ?= false
+# Data Registry BFF target used for connected-asset lookups. In production the
+# operator injects the service name. For local development, set DEV_URL in
+# .env.local or on the command line to enable the lookup; use
+# http://127.0.0.1:<port>/api/v1, or http://[::1]:4000/api/v1 when the dashboard
+# backend already owns 127.0.0.1:4000.
+BFF_DATA_REGISTRY_SERVICE_NAME ?=
+BFF_DATA_REGISTRY_DEV_URL ?=
+BFF_DATA_REGISTRY_AUTH_TOKEN_HEADER ?= x-forwarded-access-token
+BFF_DATA_REGISTRY_AUTH_TOKEN_PREFIX ?=
 #frontend static assets root directory
 STATIC_ASSETS_DIR ?= ./static
 # ENVTEST_K8S_VERSION refers to the version of kubebuilder assets to be downloaded by envtest binary.
@@ -63,7 +72,11 @@ endif
 run: fmt vet envtest ## Runs the project.
 	trap 'exit 0' INT; \
 	ENVTEST_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" \
-	go run ./cmd --port=$(PORT) --auth-method=${AUTH_METHOD} --auth-token-header=$(AUTH_TOKEN_HEADER) --auth-token-prefix="$(AUTH_TOKEN_PREFIX)" --static-assets-dir=$(STATIC_ASSETS_DIR) --mock-k8s-client=$(MOCK_K8S_CLIENT) --mock-http-client=$(MOCK_HTTP_CLIENT) --dev-mode=$(DEV_MODE) --dev-mode-client-port=$(DEV_MODE_CLIENT_PORT) --deployment-mode=$(DEPLOYMENT_MODE) --log-level=$(LOG_LEVEL) --allowed-origins=$(ALLOWED_ORIGINS) --insecure-skip-verify=$(INSECURE_SKIP_VERIFY)
+	go run ./cmd --port=$(PORT) --auth-method=${AUTH_METHOD} --auth-token-header=$(AUTH_TOKEN_HEADER) --auth-token-prefix="$(AUTH_TOKEN_PREFIX)" --static-assets-dir=$(STATIC_ASSETS_DIR) --mock-k8s-client=$(MOCK_K8S_CLIENT) --mock-http-client=$(MOCK_HTTP_CLIENT) --dev-mode=$(DEV_MODE) --dev-mode-client-port=$(DEV_MODE_CLIENT_PORT) --deployment-mode=$(DEPLOYMENT_MODE) --log-level=$(LOG_LEVEL) --allowed-origins=$(ALLOWED_ORIGINS) --insecure-skip-verify=$(INSECURE_SKIP_VERIFY) \
+		--bff-data-registry-service-name="$(BFF_DATA_REGISTRY_SERVICE_NAME)" \
+		--bff-data-registry-dev-url="$(BFF_DATA_REGISTRY_DEV_URL)" \
+		--bff-data-registry-auth-token-header="$(BFF_DATA_REGISTRY_AUTH_TOKEN_HEADER)" \
+		--bff-data-registry-auth-token-prefix="$(BFF_DATA_REGISTRY_AUTH_TOKEN_PREFIX)"
 
 ##@ Dependencies
 

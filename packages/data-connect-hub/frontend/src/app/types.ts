@@ -101,6 +101,22 @@ export type ConnectionCredentials = {
   credentials: Record<string, string>;
 };
 
+// Matches ConnectionAssetSummary in api/openapi/data-connect-hub.yaml.
+export type ConnectionAssetSummary = {
+  uuid: string;
+  name: string;
+  display_name: string;
+  description?: string | null;
+  owner: string;
+  asset_type: 'table' | 'volume';
+  format: string;
+  collection: string;
+};
+
+export type ConnectionAssets = {
+  assets: ConnectionAssetSummary[];
+};
+
 export type CreateConnectionRequest = {
   name: string;
   description?: string | null;

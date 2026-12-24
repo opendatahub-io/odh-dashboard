@@ -89,6 +89,7 @@ func mainDashboardDeploymentName(platform cluster.Platform) string {
 // --- Federation config hash for rolling restart ---
 
 const federationHashAnnotation = "dashboard.opendatahub.io/federation-config-hash"
+const interBFFHashAnnotation = "dashboard.opendatahub.io/inter-bff-config-hash"
 
 func computeFederationConfigHash(data string) string {
 	h := sha256.Sum256([]byte(data))
@@ -192,6 +193,12 @@ func (r *DashboardReconciler) deployModuleManifests(
 		}
 		if err := revertServicePortDrift(ctx, r.apiReader(), r.Client, rendered); err != nil {
 			return fmt.Errorf("repairing Service port drift for module %s: %w", name, err)
+		}
+		if len(mod.InterBFFDeps) > 0 {
+			hash := interBFFConfigHash(mod.InterBFFDeps, params)
+			if err := annotateModuleDeploymentInterBFFHash(rendered, hash); err != nil {
+				return fmt.Errorf("annotating inter-BFF config hash for module %s: %w", name, err)
+			}
 		}
 
 		deployer := deploy.NewDeployer(
@@ -355,21 +362,51 @@ func (r *DashboardReconciler) deleteModuleResources(
 
 // --- Inter-BFF env var params ---
 
+// interBFFConfigHash hashes only dependency coordinates so unrelated module params
+// do not restart consumers.
+func interBFFConfigHash(deps []interBFFDependency, params map[string]string) string {
+	var b strings.Builder
+	for _, dep := range deps {
+		fmt.Fprintf(&b, "%s=%s\n%s=%s\n", dep.EnvServiceName, params[dep.EnvServiceName], dep.EnvServicePort, params[dep.EnvServicePort])
+	}
+	return computeFederationConfigHash(b.String())
+}
+
+// annotateModuleDeploymentInterBFFHash stamps the rendered module Deployment pod
+// template so a change to operator-injected inter-BFF coordinates triggers a
+// rollout. The generated params ConfigMap has disableNameSuffixHash enabled, and
+// changing a ConfigMap key referenced through env does not update a running pod.
+func annotateModuleDeploymentInterBFFHash(resources []unstructured.Unstructured, hash string) error {
+	for i := range resources {
+		if resources[i].GetKind() != "Deployment" {
+			continue
+		}
+		annotations, _, err := unstructured.NestedStringMap(resources[i].Object, "spec", "template", "metadata", "annotations")
+		if err != nil {
+			return fmt.Errorf("reading pod template annotations: %w", err)
+		}
+		if annotations == nil {
+			annotations = map[string]string{}
+		}
+		annotations[interBFFHashAnnotation] = hash
+		if err := unstructured.SetNestedStringMap(resources[i].Object, annotations, "spec", "template", "metadata", "annotations"); err != nil {
+			return fmt.Errorf("setting pod template annotations: %w", err)
+		}
+	}
+	return nil
+}
+
 // addInterBFFParams writes each inter-BFF dependency's service coordinates into the
 // module's params.env (rendered into that module's generated <slug>-params ConfigMap).
 //
 // These BFF_*_SERVICE_NAME/PORT keys are operator-owned: the operator adds them only when
-// the target module is deployed and clears them when it is not, so their presence in the
-// ConfigMap is not stable across reconciles. A consuming module MUST therefore:
-//   - NOT ship static defaults for these keys in its own params.env (the operator overwrites
-//     or deletes them), and
-//   - consume them at runtime via envFrom on the generated <slug>-params ConfigMap, NOT via a
-//     build-time kustomize `replacement` sourcing one of these keys — a replacement referencing
-//     a key that has been cleared (dependency disabled) fails manifest rendering.
+// the target module is deployed or degraded and clears them when it is not. A consumer must:
+//   - NOT ship static defaults for these keys in its own params.env, and
+//   - read them at runtime through optional configMapKeyRef or envFrom, NOT through a
+//     build-time kustomize replacement, which fails when a dependency's key is cleared.
 //
-// gen-ai, the only current consumer, still hardcodes the maas coordinates in its Deployment, so
-// these keys are inert for it today; keeping the write/clear logic correct means the ConfigMap is
-// right whenever a module starts consuming it via envFrom.
+// DCH consumes optional ConfigMap keys. Gen-AI still hardcodes its MaaS coordinates;
+// these keys remain available when it switches to consuming the generated ConfigMap.
 func addInterBFFParams(params map[string]string, moduleName string, statuses map[string]v1alpha1.ModuleStatus, platform cluster.Platform) {
 	mod := moduleRegistry[moduleName]
 	if mod.InterBFFDeps == nil {
