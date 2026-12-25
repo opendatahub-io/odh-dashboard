@@ -38,6 +38,7 @@ func isolateEnv(t *testing.T) {
 		"SEGMENT_KEY", "SEGMENT_KEY_FILE",
 		"MF_REMOTES_CONFIG", "DEV_USER", "DEV_GROUPS", "MODEL_SERVING_HOST", "BRANDING_UI",
 		"PROMETHEUS_HOST", "PROMETHEUS_NAMESPACE", "PROMETHEUS_INSTANCE", "PROMETHEUS_PORT",
+		"NAMESPACE_CANDIDATES",
 	} {
 		t.Setenv(name, "")
 		require.NoError(t, os.Unsetenv(name))

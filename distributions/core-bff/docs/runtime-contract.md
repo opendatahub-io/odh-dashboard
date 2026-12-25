@@ -60,24 +60,25 @@ core-bff refusing to start: invalid configuration (2 problems):
 
 ### Core
 
-| Flag                      | Environment                                          | Default                | Notes                                                                                |
-| ------------------------- | ---------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------ |
-| `--port`                  | `PORT`                                               | `4000`                 | Must be an integer 1–65535. A malformed explicit `PORT` is refused.                  |
-| `--deployment-mode`       | `DEPLOYMENT_MODE`                                    | `standalone`           | `standalone` or `federated`.                                                         |
-| `--platform-type`         | `ODH_PLATFORM_TYPE`                                  | _(auto-detect)_        | `OpenShift`, `XKS`, or empty. Explicit always wins over detection.                   |
-| `--admission-mode`        | `ADMISSION_MODE`                                     | _(from platform)_      | `auth-resource` or `authenticated`. See the bootstrap contract.                      |
-| `--namespace`             | `NAMESPACE`, else `POD_NAMESPACE`, else `OC_PROJECT` | `opendatahub`          | Dashboard namespace. Required. The RHOAI and ODH overlays set `POD_NAMESPACE` only.  |
-| `--workbench-namespace`   | `WORKBENCH_NAMESPACE`                                | _(= namespace)_        | Namespace allowlist entry.                                                           |
-| `--operator-namespace`    | `OPERATOR_NAMESPACE`                                 | _(empty)_              | Preferred subscription namespace (OpenShift).                                        |
-| `--dashboard-config-name` | `DASHBOARD_CONFIG_NAME`                              | `odh-dashboard-config` | OdhDashboardConfig CR name.                                                          |
-| `--enabled-apps-cm`       | `ENABLED_APPS_CM`                                    | _(empty)_              | ConfigMap tracking enabled applications.                                             |
+| Flag                      | Environment                                          | Default                | Notes                                                                                            |
+| ------------------------- | ---------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `--port`                  | `PORT`                                               | `4000`                 | Must be an integer 1–65535. A malformed explicit `PORT` is refused.                              |
+| `--deployment-mode`       | `DEPLOYMENT_MODE`                                    | `standalone`           | `standalone` or `federated`.                                                                     |
+| `--platform-type`         | `ODH_PLATFORM_TYPE`                                  | _(auto-detect)_        | `OpenShift`, `XKS`, or empty. Explicit always wins over detection.                               |
+| `--admission-mode`        | `ADMISSION_MODE`                                     | _(from platform)_      | `auth-resource` or `authenticated`. See the bootstrap contract.                                  |
+| `--namespace`             | `NAMESPACE`, else `POD_NAMESPACE`, else `OC_PROJECT` | `opendatahub`          | Dashboard namespace. Required. The RHOAI and ODH overlays set `POD_NAMESPACE` only.              |
+| `--workbench-namespace`   | `WORKBENCH_NAMESPACE`                                | _(= namespace)_        | Namespace allowlist entry.                                                                       |
+| `--operator-namespace`    | `OPERATOR_NAMESPACE`                                 | _(empty)_              | Preferred subscription namespace (OpenShift).                                                    |
+| `--dashboard-config-name` | `DASHBOARD_CONFIG_NAME`                              | `odh-dashboard-config` | OdhDashboardConfig CR name.                                                                      |
+| `--enabled-apps-cm`       | `ENABLED_APPS_CM`                                    | _(empty)_              | ConfigMap tracking enabled applications.                                                         |
 | — | `SEGMENT_KEY_FILE` | _(empty)_ | Optional path to the browser write key. Read at startup. A missing, blank, or unreadable file disables telemetry. |
 | — | `SEGMENT_KEY` | _(empty)_ | Browser write key used when `SEGMENT_KEY_FILE` is unset or empty. |
 | — | `CLUSTER_ID` | _(empty)_ | Optional installer-supplied cluster identifier. Platform startup determines whether this value is used. |
-| `--static-assets-dir`     | `STATIC_ASSETS_DIR`                                  | `./static`             | SPA asset root. Required.                                                            |
-| `--log-level`             | `LOG_LEVEL`                                          | `INFO`                 | `error`, `warn`, `info`, `debug`.                                                    |
-| `--mf-remotes-config`     | `MF_REMOTES_CONFIG`                                  | _(empty)_              | Module federation remotes file. Errors name the setting, never the path or contents. |
-| `--branding-ui`           | `BRANDING_UI`                                        | _(empty)_              | Which UI's brand to serve: `dashboard`, `portal`, or empty for none.                 |
+| `--static-assets-dir`     | `STATIC_ASSETS_DIR`                                  | `./static`             | SPA asset root. Required.                                                                        |
+| `--log-level`             | `LOG_LEVEL`                                          | `INFO`                 | `error`, `warn`, `info`, `debug`.                                                                |
+| `--mf-remotes-config`     | `MF_REMOTES_CONFIG`                                  | _(empty)_              | Module federation remotes file. Errors name the setting, never the path or contents.             |
+| `--branding-ui`           | `BRANDING_UI`                                        | _(empty)_              | Which UI's brand to serve: `dashboard`, `portal`, or empty for none.                             |
+| `--namespace-candidates`  | `NAMESPACE_CANDIDATES`                               | _(empty)_              | xKS discovery candidates, comma-separated. Grants nothing. See the namespace discovery contract. |
 
 ### Authentication
 
@@ -480,5 +481,6 @@ real clients next to them keep every production check.
 
 - [bootstrap-contract.md](./bootstrap-contract.md) — `/api/status`, admission and UI capability
 - [error-contract.md](./error-contract.md) — error envelope and request correlation
+- [namespace-discovery-contract.md](./namespace-discovery-contract.md) — xKS authorized namespaces and RHAII permissions
 - `bff/internal/config/validate.go` — the enforced rules
 - `bff/cmd/startup_test.go` — the tests that drive the real parser
