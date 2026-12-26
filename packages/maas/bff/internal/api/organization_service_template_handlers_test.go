@@ -294,6 +294,17 @@ var _ = Describe("Organization service template handlers", func() {
 		Entry("whitespace", " \n\t", true),
 	)
 
+	DescribeTable("limits the size of the body",
+		func(body string) {
+			before := list()
+			expectServiceTemplateBodyTooLarge(callServiceTemplates(routes, http.MethodPost, listPath+"/"+disabledID+"/enable", body))
+			expectServiceTemplateBodyTooLarge(callServiceTemplates(routes, http.MethodPut, listPath+"/"+enabledID+"/groups", body))
+			Expect(list()).To(Equal(before))
+		},
+		Entry("a large JSON value", `{"data":{"groups":["`+strings.Repeat("a", 1_048_576)+`"]}}`),
+		Entry("whitespace after the JSON value", groupsBody+strings.Repeat(" ", 1_048_576)),
+	)
+
 	It("keeps valid group names exactly as they were sent", func() {
 		groups := []string{
 			" padded ", "system:authenticated", "/org/Team A", "IAM#group_1.x-y", strings.Repeat("a", 256),

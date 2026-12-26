@@ -36,7 +36,7 @@ func EnableServiceTemplateHandler(app *App, w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	groups, err := readServiceTemplateGroups(r)
+	groups, err := readServiceTemplateGroups(w, r)
 	if err != nil {
 		app.serviceTemplateErrorResponse(w, r, err)
 		return
@@ -52,7 +52,7 @@ func UpdateServiceTemplateGroupsHandler(app *App, w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	groups, err := readServiceTemplateGroups(r)
+	groups, err := readServiceTemplateGroups(w, r)
 	if err != nil {
 		app.serviceTemplateErrorResponse(w, r, err)
 		return
@@ -87,9 +87,9 @@ var (
 	serviceTemplateOrganizationPrefix = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/`)
 )
 
-func readServiceTemplateGroups(r *http.Request) ([]string, error) {
+func readServiceTemplateGroups(w http.ResponseWriter, r *http.Request) ([]string, error) {
 	var request Envelope[models.ServiceTemplateGroupsRequest, None]
-	if err := decodeServiceTemplateRequest(r, &request); err != nil {
+	if err := decodeServiceTemplateRequest(w, r, &request); err != nil {
 		return nil, err
 	}
 	if len(request.Data.Groups) == 0 {
