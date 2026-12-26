@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"html"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -259,4 +260,23 @@ func TestRenderPageIconLink(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, page, out)
 	})
+}
+
+func TestRenderPageManyIconLinks(t *testing.T) {
+	// A copy of the page per link takes over 1000 times the page's size here, and about a minute of CPU
+	// on a page at the route's size limit. Bytes are counted, not time, so a slow machine cannot fail this.
+	b := &Brand{Name: "Acme", Favicon: &Asset{Name: "favicon.png", Hash: "abc"}, ui: UIDashboard}
+	const links = 2000
+	page := []byte(`<head><title>x</title>` + strings.Repeat(`<link rel="icon" href="/a.png"><meta name="k">`, links) + `</head>`)
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	out, err := RenderPage(page, b)
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+
+	want := `<head><title>Acme</title><script id="branding-json" type="application/json">{"appName":"Acme","favicon":"/branding/favicon.png?v=abc"}</script>` +
+		`<link rel="icon" href="/branding/favicon.png?v=abc">` + strings.Repeat(`<meta name="k">`, links) + `</head>`
+	assert.True(t, want == string(out), "the first link is replaced, the others go, everything between them stays")
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(50*len(page)), "the page is not copied once per link")
 }

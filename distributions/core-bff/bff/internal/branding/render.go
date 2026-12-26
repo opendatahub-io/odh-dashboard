@@ -56,16 +56,20 @@ func RenderPage(page []byte, b *Brand) ([]byte, error) {
 		return out, nil
 	}
 	icon := []byte(`<link rel="icon" href="` + html.EscapeString(b.PageData().Favicon) + `">`)
-	links := iconLink.FindAllIndex(out, -1)
-	if len(links) == 0 {
+	// One pass over the page, however many icon links it holds: the first is replaced, the others go.
+	replaced := false
+	out = iconLink.ReplaceAllFunc(out, func([]byte) []byte {
+		if replaced {
+			return nil
+		}
+		replaced = true
+		return icon
+	})
+	if !replaced {
 		at := bytes.Index(out, block) + len(block)
-		return splice(out, at, at, icon), nil
+		out = splice(out, at, at, icon)
 	}
-	// Remove from the last match backwards so the earlier offsets stay valid; the first is replaced.
-	for i := len(links) - 1; i > 0; i-- {
-		out = splice(out, links[i][0], links[i][1], nil)
-	}
-	return splice(out, links[0][0], links[0][1], icon), nil
+	return out, nil
 }
 
 // withoutNoncePlaceholder rewrites the leading underscore of each CSP nonce placeholder in text using
