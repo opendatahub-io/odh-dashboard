@@ -76,6 +76,12 @@ func expectServiceTemplateError(recorder *httptest.ResponseRecorder, status int,
 	Expect(response.Error.Field).To(Equal(field))
 }
 
+func expectServiceTemplateBodyTooLarge(recorder *httptest.ResponseRecorder) {
+	GinkgoHelper()
+	expectServiceTemplateError(recorder, http.StatusBadRequest, "service_template_invalid", "")
+	Expect(recorder.Body.String()).To(ContainSubstring("the request body must not be larger than 1048576 bytes"))
+}
+
 func serviceTemplateIDs(templates []models.ServiceTemplate) []string {
 	ids := make([]string, 0, len(templates))
 	for _, template := range templates {
@@ -319,6 +325,19 @@ var _ = Describe("Service template handlers", func() {
 		Entry("text", "garbage", false),
 		Entry("a second JSON value", `{"data":{}}`, false),
 		Entry("whitespace", " \n\t", true),
+	)
+
+	DescribeTable("limits the size of the body",
+		func(description, trailing string) {
+			before := readServiceTemplateData[[]models.ServiceTemplate](callServiceTemplates(routes, http.MethodGet, listPath, ""), http.StatusOK)
+			fields := `"displayName":"New","description":"` + description + `",` + graniteModel
+			expectServiceTemplateBodyTooLarge(callServiceTemplates(routes, http.MethodPost, listPath, `{"data":{`+fields+`}}`+trailing))
+			expectServiceTemplateBodyTooLarge(callServiceTemplates(routes, http.MethodPut, granitePath, `{"data":{"resourceVersion":"1",`+fields+`}}`+trailing))
+			after := readServiceTemplateData[[]models.ServiceTemplate](callServiceTemplates(routes, http.MethodGet, listPath, ""), http.StatusOK)
+			Expect(after).To(Equal(before))
+		},
+		Entry("a large JSON value", strings.Repeat("a", 1_048_576), ""),
+		Entry("whitespace after the JSON value", "", strings.Repeat(" ", 1_048_576)),
 	)
 
 	DescribeTable("checks the range of a token rate limit",
