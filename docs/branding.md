@@ -197,6 +197,10 @@ the Content-Security-Policy uses to allow the page's own scripts):
   the next read reach the same pod. TLS verification stays on; the certificate is checked against the
   core-bff Service name. The proxy keeps its headers, authorization and `no-store` rewrite, and every
   other proxy keeps its Service upstream.
+- Local development shows no brand. The page at `http://localhost:4010` comes from the dashboard's frontend
+  dev server, not from Node, so it never goes through `/page-branding`, and that server does not proxy
+  `/branding`. For a page Node does serve in `DEV_MODE`, Node calls port 9112, where the core-bff frontend
+  dev server answers `/page-branding` with 404 `text/html`, so that page stays unbranded too, with no log.
 
 In the browser:
 
