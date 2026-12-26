@@ -117,7 +117,7 @@ const renderDashboardPage = (data: { mfRemotesJson?: string }): string => {
   expect(template).toContain(`nonce="${CSP_NONCE_PLACEHOLDER}"`);
   const built = template
     .replace('<%= htmlRspackPlugin.options.title %>', 'Red Hat OpenShift AI')
-    .replace('</head>', '<link rel="icon" href="/favicon.svg"></head>');
+    .replace('</head>', '<link href="/odh-favicon.svg" rel="icon"></head>');
   return ejs.render(built, data, { delimiter: '?' });
 };
 

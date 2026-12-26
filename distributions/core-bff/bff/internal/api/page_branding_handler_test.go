@@ -27,7 +27,7 @@ import (
 const (
 	dashboardPageTemplate = "frontend/src/index.html"
 	portalPageTemplate    = "distributions/maas-portal/src/index.html"
-	builtFaviconLink      = `<link rel="icon" href="/favicon.svg">`
+	builtFaviconLink      = `<link href="/odh-favicon.svg" rel="icon">`
 )
 
 func filledPage(t *testing.T, template, title string) []byte {
