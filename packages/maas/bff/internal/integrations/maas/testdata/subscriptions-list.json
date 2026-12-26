@@ -53,5 +53,77 @@
         "unlimited": true
       }
     ]
+  },
+  {
+    "subscription_id_header": "llama-team-sub",
+    "roles": ["user", "admin"],
+    "owner": {
+      "groups": [
+        { "name": "42c3e46f-2477-44d7-a85b-d3b43f6b31fa/data-science" }
+      ]
+    },
+    "subscription_description": "Llama Team Subscription",
+    "display_name": "Llama Team",
+    "model_refs": [
+      {
+        "name": "llama-3-70b-instruct",
+        "display_name": "Llama 3 70B Instruct",
+        "source": "Internal",
+        "description": "Llama 3 70B Instruct is a large language model that is used for advanced tasks.",
+        "namespace": "maas-models",
+        "token_rate_limits": [
+          { "limit": 200000, "window": "24h" }
+        ]
+      }
+    ]
+  },
+  {
+    "subscription_id_header": "example-organization-premium-granite-3-8b",
+    "roles": ["user", "admin"],
+    "owner": {
+      "groups": [
+        { "name": "42c3e46f-2477-44d7-a85b-d3b43f6b31fa/data-science" },
+        { "name": "42c3e46f-2477-44d7-a85b-d3b43f6b31fa/ml-engineers" }
+      ]
+    },
+    "subscription_description": "High token limit and high priority for production workloads.",
+    "display_name": "Granite Premium",
+    "inference_priority": 10,
+    "model_refs": [
+      {
+        "name": "granite-3-8b-instruct",
+        "display_name": "Granite 3 8B Instruct",
+        "source": "Internal",
+        "description": "Granite 3 8B Instruct is a large language model that is used for advanced tasks.",
+        "namespace": "maas-models",
+        "token_rate_limits": [
+          { "limit": 1000000, "window": "1h" }
+        ]
+      }
+    ]
+  },
+  {
+    "subscription_id_header": "example-organization-batch-gemma-7b",
+    "roles": ["user", "admin"],
+    "owner": {
+      "groups": [
+        { "name": "42c3e46f-2477-44d7-a85b-d3b43f6b31fa/data-science" }
+      ]
+    },
+    "subscription_description": "Low priority for batch jobs.",
+    "display_name": "Gemma Batch",
+    "inference_priority": -10,
+    "model_refs": [
+      {
+        "name": "gemma-7b-it",
+        "display_name": "Gemma 7B IT",
+        "source": "Internal",
+        "description": "Gemma 7B IT is a language model that is used for basic tasks.",
+        "namespace": "maas-models",
+        "token_rate_limits": [
+          { "limit": 2000000, "window": "24h" }
+        ]
+      }
+    ]
   }
 ]

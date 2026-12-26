@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -23,6 +24,8 @@ const (
 
 	serviceTemplateMaxTokenLimit  = 1_000_000_000
 	serviceTemplateMaxWindowHours = 8784
+
+	serviceTemplateMaxBodyBytes = 1_048_576
 )
 
 // serviceTemplateWindow matches 1 to 9999 seconds, minutes or hours.
@@ -39,6 +42,11 @@ func attachServiceTemplateHandlers(apiRouter *httprouter.Router, app *App) {
 	apiRouter.POST(constants.ServiceTemplateCreatePath, handlerWithApp(app, CreateServiceTemplateHandler))
 	apiRouter.PUT(constants.ServiceTemplateUpdatePath, handlerWithApp(app, UpdateServiceTemplateHandler))
 	apiRouter.DELETE(constants.ServiceTemplateDeletePath, handlerWithApp(app, DeleteServiceTemplateHandler))
+
+	apiRouter.GET(constants.OrganizationServiceTemplateListPath, handlerWithApp(app, ListOrganizationServiceTemplatesHandler))
+	apiRouter.POST(constants.OrganizationServiceTemplateEnablePath, handlerWithApp(app, EnableServiceTemplateHandler))
+	apiRouter.PUT(constants.OrganizationServiceTemplateGroupsPath, handlerWithApp(app, UpdateServiceTemplateGroupsHandler))
+	apiRouter.POST(constants.OrganizationServiceTemplateDisablePath, handlerWithApp(app, DisableServiceTemplateHandler))
 }
 
 // ListServiceTemplatesHandler handles GET /api/v1/service-templates
@@ -87,7 +95,7 @@ func CreateServiceTemplateHandler(app *App, w http.ResponseWriter, r *http.Reque
 	}
 
 	var request Envelope[models.CreateServiceTemplateRequest, None]
-	if err := decodeServiceTemplateRequest(r, &request); err != nil {
+	if err := decodeServiceTemplateRequest(w, r, &request); err != nil {
 		app.serviceTemplateErrorResponse(w, r, err)
 		return
 	}
@@ -117,7 +125,7 @@ func UpdateServiceTemplateHandler(app *App, w http.ResponseWriter, r *http.Reque
 	}
 
 	var request Envelope[models.UpdateServiceTemplateRequest, None]
-	if err := decodeServiceTemplateRequest(r, &request); err != nil {
+	if err := decodeServiceTemplateRequest(w, r, &request); err != nil {
 		app.serviceTemplateErrorResponse(w, r, err)
 		return
 	}
@@ -182,14 +190,24 @@ func (app *App) requireServiceTemplateTenant(w http.ResponseWriter, r *http.Requ
 	return tenant, true
 }
 
-func decodeServiceTemplateRequest(r *http.Request, request any) error {
+func decodeServiceTemplateRequest(w http.ResponseWriter, r *http.Request, request any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, serviceTemplateMaxBodyBytes)
 	decoder := json.NewDecoder(r.Body)
 	err := decoder.Decode(request)
-	if err == nil {
-		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			return &repositories.ServiceTemplateInvalidError{Message: "the request body must only contain a single JSON value"}
-		}
+	decoded := err == nil
+	if decoded {
+		err = decoder.Decode(&struct{}{})
+	}
+	var maxBytesErr *http.MaxBytesError
+	switch {
+	case decoded && errors.Is(err, io.EOF):
 		return nil
+	case errors.As(err, &maxBytesErr):
+		return &repositories.ServiceTemplateInvalidError{
+			Message: fmt.Sprintf("the request body must not be larger than %d bytes", maxBytesErr.Limit),
+		}
+	case decoded:
+		return &repositories.ServiceTemplateInvalidError{Message: "the request body must only contain a single JSON value"}
 	}
 	var typeErr *json.UnmarshalTypeError
 	if errors.As(err, &typeErr) {
@@ -259,6 +277,10 @@ func (app *App) serviceTemplateErrorResponse(w http.ResponseWriter, r *http.Requ
 		app.tenantErrorResponse(w, r, http.StatusNotFound, "service_template_not_found", "The requested service template was not found")
 	case errors.Is(err, repositories.ErrServiceTemplateConflict):
 		app.tenantErrorResponse(w, r, http.StatusConflict, "service_template_conflict", "This service template was modified by someone else. Refresh the page and try again.")
+	case errors.Is(err, repositories.ErrServiceTemplateBeingRemoved):
+		app.tenantErrorResponse(w, r, http.StatusConflict, "service_template_being_removed", "Access to this service template is still being removed. Try again when it is disabled.")
+	case errors.Is(err, repositories.ErrServiceTemplateNotEnabled):
+		app.tenantErrorResponse(w, r, http.StatusConflict, "service_template_not_enabled", "The service template is not enabled for your organization")
 	default:
 		app.serverErrorResponse(w, r, err)
 	}

@@ -2598,6 +2598,186 @@ paths:
         '500':
           $ref: '#/components/responses/ServiceTemplateServerError'
 
+  /api/v1/organization-service-templates:
+    get:
+      tags:
+        - service-templates
+      summary: List service templates for the caller's organization
+      operationId: listOrganizationServiceTemplates
+      description: >
+        Lists the service templates of the selected tenant with their status for the caller's
+        organization. The request does not name the organization.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      parameters:
+        - $ref: '#/components/parameters/ServiceTemplateTenant'
+      responses:
+        '200':
+          description: Service templates with their status for the organization
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OrganizationServiceTemplate'
+                required:
+                  - data
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+
+  /api/v1/organization-service-templates/{id}/enable:
+    post:
+      tags:
+        - service-templates
+      summary: Enable a service template for groups of the organization
+      operationId: enableServiceTemplate
+      description: >
+        Creates the organization's subscription for the service template. The status is Pending
+        first. When the template is already enabled, failed, or pending because of an earlier
+        enable, nothing changes and no second subscription is created. While access is being
+        removed, the call is refused.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      parameters:
+        - $ref: '#/components/parameters/ServiceTemplateID'
+        - $ref: '#/components/parameters/ServiceTemplateTenant'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/ServiceTemplateGroupsRequest'
+              required:
+                - data
+            example:
+              data:
+                groups:
+                  - data-science
+      responses:
+        '200':
+          description: The service template with its status for the organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationServiceTemplateEnvelope'
+        '400':
+          $ref: '#/components/responses/ServiceTemplateInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '409':
+          description: Access of the organization is still being removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: service_template_being_removed
+                  message: Access to this service template is still being removed. Try again when it is disabled.
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+
+  /api/v1/organization-service-templates/{id}/groups:
+    put:
+      tags:
+        - service-templates
+      summary: Change the groups of a service template for the organization
+      operationId: updateServiceTemplateGroups
+      description: >
+        Replaces the full list of groups. Allowed when the status is Enabled or Failed, or Pending
+        while access is being set up. Refused when the template is disabled or access is being
+        removed.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      parameters:
+        - $ref: '#/components/parameters/ServiceTemplateID'
+        - $ref: '#/components/parameters/ServiceTemplateTenant'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/ServiceTemplateGroupsRequest'
+              required:
+                - data
+            example:
+              data:
+                groups:
+                  - data-science
+      responses:
+        '200':
+          description: The service template with its new groups
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationServiceTemplateEnvelope'
+        '400':
+          $ref: '#/components/responses/ServiceTemplateInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '409':
+          description: The template is disabled or access is being removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: service_template_not_enabled
+                  message: The service template is not enabled for your organization
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+
+  /api/v1/organization-service-templates/{id}/disable:
+    post:
+      tags:
+        - service-templates
+      summary: Disable a service template for the organization
+      operationId: disableServiceTemplate
+      description: >
+        Removes the organization's subscription for the service template. The status is Pending
+        while access is being removed, then Disabled. When the template is already disabled,
+        nothing changes.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      parameters:
+        - $ref: '#/components/parameters/ServiceTemplateID'
+        - $ref: '#/components/parameters/ServiceTemplateTenant'
+      responses:
+        '200':
+          description: The service template with its status for the organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationServiceTemplateEnvelope'
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+
 components:
   parameters:
     ServiceTemplateTenant:
@@ -4628,5 +4808,103 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/ServiceTemplate'
+      required:
+        - data
+
+    ServiceTemplateGroupsRequest:
+      type: object
+      properties:
+        groups:
+          type: array
+          minItems: 1
+          description: >
+            The full list of plain group names, without an organization prefix. MaaS matches group
+            names exactly and adds the prefix only to the groups of the user's token, so the MaaS API
+            has to add it when it stores these groups. A name must not be blank or start with a
+            lowercase UUID and a slash.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 256
+            pattern: '^[A-Za-z0-9:#._/ -]+$'
+          example: [data-science]
+      required:
+        - groups
+
+    OrganizationServiceTemplate:
+      type: object
+      properties:
+        id:
+          type: string
+          example: premium-granite-3-8b
+        displayName:
+          type: string
+          example: Granite Premium
+        description:
+          type: string
+          example: High token limit and high priority for production workloads.
+        models:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ServiceTemplateModel'
+        inferencePriority:
+          type: integer
+          format: int32
+          example: 10
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T10:00:00Z'
+        updatedAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T10:00:00Z'
+        status:
+          type: string
+          enum: [Enabled, Pending, Disabled, Failed]
+          description: >
+            Status for the caller's organization. Enabled means that the groups can call the model.
+            Pending means that access is being set up or removed. Failed means that access does not
+            work and someone has to act. Disabled also covers a template that was never enabled.
+          example: Enabled
+        statusReason:
+          type: string
+          description: >
+            Set for Pending and Failed. Also set for Enabled when access works but something is
+            wrong, for example the inference priority could not be applied.
+          example: The subscription is being created
+        groups:
+          type: array
+          description: Empty when the status is Disabled
+          items:
+            type: string
+          example: [data-science]
+        subscriptionName:
+          type: string
+          description: >
+            Chosen by the server. Left out when the status is Disabled. It can be another name after
+            the template is disabled and enabled again.
+          example: example-organization-premium-granite-3-8b
+        hasOtherSubscription:
+          type: boolean
+          description: The organization already has another subscription for the same model
+          example: false
+      required:
+        - id
+        - displayName
+        - models
+        - createdAt
+        - updatedAt
+        - status
+        - groups
+        - hasOtherSubscription
+
+    OrganizationServiceTemplateEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: '#/components/schemas/OrganizationServiceTemplate'
       required:
         - data

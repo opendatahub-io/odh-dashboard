@@ -310,9 +310,17 @@ var _ = Describe("SubscriptionHandlers", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(rs.StatusCode).To(Equal(http.StatusOK))
 			Expect(adminSubscriptions.Data).NotTo(BeNil())
-			// Only premium has the admin role; basic is excluded.
-			Expect(adminSubscriptions.Data).To(HaveLen(1))
-			Expect(adminSubscriptions.Data[0].Name).To(Equal("premium-team-sub"))
+			names := make([]string, 0, len(adminSubscriptions.Data))
+			for _, subscription := range adminSubscriptions.Data {
+				names = append(names, subscription.Name)
+			}
+			// All but basic have the admin role; basic is excluded.
+			Expect(names).To(Equal([]string{
+				"premium-team-sub",
+				"llama-team-sub",
+				"example-organization-premium-granite-3-8b",
+				"example-organization-batch-gemma-7b",
+			}))
 
 			premium := adminSubscriptions.Data[0]
 			Expect(premium.DisplayName).To(Equal("Premium Team"))

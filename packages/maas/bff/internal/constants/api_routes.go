@@ -75,4 +75,10 @@ const (
 	ServiceTemplateCreatePath = ApiPathPrefix + "/service-templates"
 	ServiceTemplateUpdatePath = ApiPathPrefix + "/service-templates/:id"
 	ServiceTemplateDeletePath = ApiPathPrefix + "/service-templates/:id"
+
+	// Service template routes for the organization admin (mock HTTP mode only)
+	OrganizationServiceTemplateListPath    = ApiPathPrefix + "/organization-service-templates"
+	OrganizationServiceTemplateEnablePath  = ApiPathPrefix + "/organization-service-templates/:id/enable"
+	OrganizationServiceTemplateGroupsPath  = ApiPathPrefix + "/organization-service-templates/:id/groups"
+	OrganizationServiceTemplateDisablePath = ApiPathPrefix + "/organization-service-templates/:id/disable"
 )

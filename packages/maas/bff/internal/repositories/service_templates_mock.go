@@ -32,6 +32,10 @@ type MockServiceTemplatesRepository struct {
 	templates map[string][]models.ServiceTemplate
 	// lastVersion is shared by all templates, so that a template created again never gets an old version.
 	lastVersion int
+	// access holds what the mock organization has, by tenant name and service template ID.
+	access map[string]map[string]mockTemplateAccess
+	// enableCount makes every new subscription name different from the earlier ones.
+	enableCount int
 }
 
 // NewMockServiceTemplatesRepository creates a new mock service templates repository.
@@ -44,6 +48,7 @@ func NewMockServiceTemplatesRepository(
 		modelRefsRepo: modelRefsRepo,
 		templates:     mocks.GetMockServiceTemplates(),
 		lastVersion:   mocks.MockServiceTemplateLastVersion,
+		access:        newMockTemplateAccess(),
 	}
 }
 
@@ -149,6 +154,7 @@ func (r *MockServiceTemplatesRepository) DeleteServiceTemplate(_ context.Context
 		return err
 	}
 	r.templates[tenant] = slices.Delete(r.templates[tenant], index, index+1)
+	delete(r.access[tenant], id)
 	return nil
 }
 
