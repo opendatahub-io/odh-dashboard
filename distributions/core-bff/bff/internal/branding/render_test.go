@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -279,4 +280,65 @@ func TestRenderPageManyIconLinks(t *testing.T) {
 		`<link rel="icon" href="/branding/favicon.png?v=abc">` + strings.Repeat(`<meta name="k">`, links) + `</head>`
 	assert.True(t, want == string(out), "the first link is replaced, the others go, everything between them stays")
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(50*len(page)), "the page is not copied once per link")
+}
+
+func TestRenderPageSkipsCommentsScriptsAndStyles(t *testing.T) {
+	b := &Brand{Name: "Acme", Favicon: &Asset{Name: "favicon.png", Hash: "abc"}, ui: UIDashboard}
+	const head = `<title>Acme</title><script id="branding-json" type="application/json">{"appName":"Acme","favicon":"/branding/favicon.png?v=abc"}</script>`
+	const icon = `<link rel="icon" href="/branding/favicon.png?v=abc">`
+	for _, tc := range []struct {
+		name, page, want string
+	}{
+		{
+			"a title and an icon link in comments",
+			`<head><!-- <title>old</title> --><title>Actual</title> <!-- <link rel="icon" href="/old.ico"> --></head>`,
+			`<head><!-- <title>old</title> -->` + head + icon + ` <!-- <link rel="icon" href="/old.ico"> --></head>`,
+		},
+		{
+			"a commented icon link before the page's own",
+			`<head><title>x</title><!-- <link rel="icon" href="/old.ico"> --><link rel="icon" href="/a.ico"></head>`,
+			`<head>` + head + `<!-- <link rel="icon" href="/old.ico"> -->` + icon + `</head>`,
+		},
+		{
+			"a head end in a comment",
+			`<head><!-- </head> --><meta charset="utf-8"></head>`,
+			`<head><!-- </head> --><meta charset="utf-8">` + head + icon + `</head>`,
+		},
+		{
+			"a title and an icon link in a script that also opens a comment",
+			`<head><script nonce="__CSP_NONCE__">'<!--<title>s</title><link rel="icon">'</script><title>x</title></head>`,
+			`<head><script nonce="__CSP_NONCE__">'<!--<title>s</title><link rel="icon">'</script>` + head + icon + `</head>`,
+		},
+		{
+			"a title and an icon link in a style",
+			`<head><style>/* <title>s</title><link rel="icon"> */</style><title>x</title></head>`,
+			`<head><style>/* <title>s</title><link rel="icon"> */</style>` + head + icon + `</head>`,
+		},
+		{
+			"a comment after the title that never ends",
+			`<head><title>x</title><!-- <link rel="icon"></head>`,
+			`<head>` + head + icon + `<!-- <link rel="icon"></head>`,
+		},
+		{
+			"a comment before the title that never ends: the page has no title and comes back unchanged",
+			`<head><!-- <title>x</title></head>`,
+			`<head><!-- <title>x</title></head>`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, render(t, []byte(tc.page), b))
+		})
+	}
+}
+
+func TestRenderPageLargeUnendedParts(t *testing.T) {
+	// notMarkup must treat a part that never ends as running to the end of the page. Else the search for
+	// the end of the first script reads the whole page again after each comment. The page is at the
+	// route's 4 MiB limit, and the time limit leaves room for a slow machine.
+	const part = `<script <!-- -->`
+	rest := strings.Repeat(part, 4<<20/len(part))
+	started := time.Now()
+	out := render(t, []byte(`<title>x</title>`+rest), &Brand{Name: "Acme", ui: UIDashboard})
+	assert.Less(t, time.Since(started), time.Minute)
+	assert.True(t, strings.HasPrefix(out, `<title>Acme</title>`) && strings.HasSuffix(out, rest))
 }
