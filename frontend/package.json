@@ -163,7 +163,7 @@
     "ts-loader": "^8.0.5",
     "tslib": "^2.8.1",
     "url-loader": "^4.1.1",
-    "victory-area": "^37.3.6",
+    "victory-area": "^38.0.0",
     "victory-axis": "^37.3.6",
     "victory-bar": "^37.3.6",
     "victory-box-plot": "^37.3.6",
