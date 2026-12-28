@@ -124,6 +124,7 @@ type EnvConfig struct {
 	MaasApiUrl                string
 	MaasApiInternalUrl        string
 	MaasApiNamespace          string
+	ModelServingApiUrl        string
 	MaaSSubscriptionNamespace string
 	// PersesNamespace is the namespace containing the approved MaaS usage dashboards.
 	PersesNamespace string

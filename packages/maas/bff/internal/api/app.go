@@ -22,6 +22,7 @@ import (
 	k8mocks "github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes/k8mocks"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas/tenantdiscovery"
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/modelserving"
 
 	helper "github.com/opendatahub-io/maas-library/bff/internal/helpers"
 
@@ -83,7 +84,8 @@ type App struct {
 	tenantCacheMu sync.RWMutex
 	tenantCache   *tenantdiscovery.TenantCache
 	// tenantCacheCancel stops the shared tenant cache polling loop.
-	tenantCacheCancel context.CancelFunc
+	tenantCacheCancel  context.CancelFunc
+	modelServingClient modelserving.GatewayClient
 	// discoveryCancel stops the background maas-api discovery retry loop.
 	discoveryCancel context.CancelFunc
 }
@@ -114,6 +116,7 @@ func newApp(
 	var tenantDiscoveryClient tenantdiscovery.APIClient
 	var tenantDiscoveryErr error
 	var tenantCacheClient tenantdiscovery.APIClient
+	var modelServingClient modelserving.GatewayClient
 	tenantDiscoveryConfig := cfg
 	startupTenantFetch := tenantdiscovery.StartupTenantFetch{}
 
@@ -214,6 +217,21 @@ func newApp(
 		return nil, fmt.Errorf("failed to create tenant discovery client: %w", tenantDiscoveryErr)
 	}
 
+	modelServingURL := strings.TrimSpace(cfg.ModelServingApiUrl)
+	if modelServingURL == "" {
+		if namespace := strings.TrimSpace(os.Getenv("POD_NAMESPACE")); namespace != "" {
+			modelServingURL = "https://model-serving-api." + namespace + ".svc.cluster.local:443"
+		} else if cfg.DevMode {
+			modelServingURL = "https://localhost:8443"
+		}
+	}
+	if modelServingURL != "" {
+		modelServingClient, err = modelserving.NewHTTPGatewayClient(modelServingURL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create model-serving-api client: %w", err)
+		}
+	}
+
 	if !cfg.MockHTTPClient {
 		cacheClientCtx, cacheClientCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
 		cacheClient, cacheClientErr := helper.NewTenantDiscoveryCacheClient(cacheClientCtx, tenantDiscoveryConfig, logger, rootCAs)
@@ -284,6 +302,7 @@ func newApp(
 		tenantDiscoveryConfig:   tenantDiscoveryConfig,
 		tenantCache:             tenantCache,
 		tenantCacheCancel:       tenantCacheCancel,
+		modelServingClient:      modelServingClient,
 	}
 
 	if startDiscoveryRetry {
@@ -500,6 +519,7 @@ func (app *App) Routes() http.Handler {
 	attachYamlHandlers(apiRouter, app)
 	apiRouter.GET(constants.ApiPathPrefix+"/models", handlerWithMaasApi(app, ListModelsHandler))
 	apiRouter.GET(constants.MaaSGatewayURLPath, handlerWithApp(app, GetMaaSGatewayURLHandler))
+	apiRouter.GET(constants.GatewayListPath, handlerWithApp(app, GetGatewayListHandler))
 	apiRouter.GET(constants.TenantsPath, handlerWithApp(app, GetTenantsHandler))
 	apiRouter.GET(constants.IsMaasAdminPath, handlerWithApp(app, IsMaasAdminHandler))
 	apiRouter.GET(constants.WhoAmIPath, handlerWithMaasApi(app, GetWhoAmIHandler))

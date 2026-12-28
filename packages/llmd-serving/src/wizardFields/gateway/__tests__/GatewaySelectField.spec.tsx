@@ -112,6 +112,40 @@ describe('GatewaySelectFieldComponent', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('should show only MaaS gateways when requested', async () => {
+      const gateways = [
+        { ...makeGateway('maas-gateway', 'ns-1'), maas: true },
+        { ...makeGateway('project-gateway', 'ns-1'), maas: false },
+      ];
+
+      renderComponent({
+        value: { selections: [], onlyMaaSGateways: true },
+        externalData: { data: gateways, loaded: true },
+      });
+
+      await openDropdown();
+
+      expect(screen.getByTestId(optionTestId('maas-gateway | ns-1'))).toBeInTheDocument();
+      expect(screen.queryByTestId(optionTestId('project-gateway | ns-1'))).not.toBeInTheDocument();
+    });
+
+    it('should hide MaaS gateways for project members', async () => {
+      const gateways = [
+        { ...makeGateway('maas-gateway', 'ns-1'), maas: true },
+        { ...makeGateway('project-gateway', 'ns-1'), maas: false },
+      ];
+
+      renderComponent({
+        value: { selections: [], hideMaaSGateways: true },
+        externalData: { data: gateways, loaded: true },
+      });
+
+      await openDropdown();
+
+      expect(screen.queryByTestId(optionTestId('maas-gateway | ns-1'))).not.toBeInTheDocument();
+      expect(screen.getByTestId(optionTestId('project-gateway | ns-1'))).toBeInTheDocument();
+    });
+
     it('should show selected values as chips in the toggle', () => {
       const gateways = [makeGateway('gw-alpha', 'ns-1'), makeGateway('gw-beta', 'ns-2')];
 
@@ -368,6 +402,26 @@ describe('GatewaySelectFieldComponent', () => {
       });
 
       expect(screen.getByText(GATEWAY_MISSING_SELECTION_MESSAGE)).toBeInTheDocument();
+    });
+
+    it('should preserve a selected gateway filtered by audience as a missing selection', async () => {
+      const maasGateway = { ...makeGateway('maas-gateway', 'ns-1'), maas: true };
+      const projectGateway = { ...makeGateway('project-gateway', 'ns-1'), maas: false };
+
+      renderComponent({
+        value: { selections: [maasGateway], hideMaaSGateways: true },
+        initialValue: { selections: [maasGateway] },
+        externalData: { data: [maasGateway, projectGateway], loaded: true },
+      });
+
+      expect(screen.getByText(GATEWAY_MISSING_SELECTION_MESSAGE)).toBeInTheDocument();
+      expect(screen.getByText('maas-gateway | ns-1').closest('.pf-v6-c-label')).toHaveClass(
+        'pf-m-red',
+      );
+
+      await openDropdown();
+      expect(screen.getByTestId(optionTestId('project-gateway | ns-1'))).toBeInTheDocument();
+      expect(screen.getByTestId(optionTestId('maas-gateway | ns-1'))).toBeInTheDocument();
     });
 
     it('should show a plural warning when multiple selected values are missing', () => {

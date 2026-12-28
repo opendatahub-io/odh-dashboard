@@ -49,6 +49,9 @@ func (app *App) InjectRequestIdentity(next http.Handler) http.Handler {
 			case constants.TenantsPath, PathPrefix + constants.TenantsPath:
 				app.tenantErrorResponse(w, r, http.StatusUnauthorized, "tenant_unauthorized", "Authentication required")
 				return
+			case constants.GatewayListPath, PathPrefix + constants.GatewayListPath:
+				app.tenantErrorResponse(w, r, http.StatusUnauthorized, "gateway_unauthorized", "Authentication required")
+				return
 			}
 			app.badRequestResponse(w, r, error)
 			return

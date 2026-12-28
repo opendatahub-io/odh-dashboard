@@ -7,6 +7,39 @@ export type GatewayOption = {
   status?: 'Ready' | 'NotReady' | 'Unknown'; // Same deal as listener status ^
   displayName?: string;
   description?: string;
+  maas?: boolean;
+};
+
+const gatewayDiscoveryPaths = [
+  '/maas/api/v1/gateways',
+  '/api/service/model-serving/api/v1/gateways',
+] as const;
+
+const isAbortError = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError';
+
+const fetchGatewayResponse = async (query: string, request: RequestInit): Promise<Response> => {
+  for (const path of gatewayDiscoveryPaths) {
+    let response: Response;
+    try {
+      response = await fetch(`${path}${query}`, request);
+    } catch (error: unknown) {
+      if (isAbortError(error)) {
+        throw error;
+      }
+      continue;
+    }
+    if (response.ok) {
+      return response;
+    }
+    // A 404 means this deployment does not expose the MaaS route yet. Server
+    // errors can indicate that the optional MaaS BFF is unavailable. Do not
+    // hide authentication or validation failures behind the legacy endpoint.
+    if (response.status !== 404 && response.status < 500) {
+      throw new Error('Gateway discovery failed.');
+    }
+  }
+  throw new Error('Gateway discovery failed.');
 };
 
 export const isGatewayOption = (value: unknown): value is GatewayOption => {
@@ -23,6 +56,7 @@ export const isGatewayOption = (value: unknown): value is GatewayOption => {
     ['listener', 'displayName', 'description'].every(
       (key) => Reflect.get(value, key) === undefined || typeof Reflect.get(value, key) === 'string',
     ) &&
+    (!('maas' in value) || typeof value.maas === 'boolean') &&
     (!('status' in value) ||
       value.status === undefined ||
       (typeof value.status === 'string' && ['Ready', 'NotReady', 'Unknown'].includes(value.status)))
@@ -36,13 +70,9 @@ export const getGatewayOptions = async (
   if (!namespace.trim()) {
     throw new Error('Namespace is required for gateway discovery.');
   }
-  const httpResponse = await fetch(
-    `/api/service/model-serving/api/v1/gateways?${new URLSearchParams({ namespace }).toString()}`,
-    mergeRequestInit(opts, { method: 'GET' }),
-  );
-  if (!httpResponse.ok) {
-    throw new Error('Gateway discovery failed.');
-  }
+  const request = mergeRequestInit(opts, { method: 'GET' });
+  const query = `?${new URLSearchParams({ namespace }).toString()}`;
+  const httpResponse = await fetchGatewayResponse(query, request);
   const response: unknown = await httpResponse.json().catch((error: unknown) => {
     if (
       typeof error === 'object' &&

@@ -20,6 +20,7 @@ describe('isGatewayOption', () => {
     { name: 'gw', namespace: 'ns', description: [] },
     { name: 'gw', namespace: 'ns', status: 'Invalid' },
     { name: 'gw', namespace: 'ns', status: ['Ready'] },
+    { name: 'gw', namespace: 'ns', maas: 'yes' },
   ])('should reject malformed gateway fields: %p', (value) => {
     expect(isGatewayOption(value)).toBe(false);
   });
@@ -80,6 +81,13 @@ describe('getGatewayOptions', () => {
     expect(mockBody).not.toHaveBeenCalled();
   });
 
+  it('should not bypass MaaS authentication failures with the legacy endpoint', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 401 });
+
+    await expect(getGatewayOptions('ns')).rejects.toThrow('Gateway discovery failed.');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it.each([null, undefined, [], 'not an object'])(
     'should reject invalid payloads: %p',
     async (body) => {
@@ -115,7 +123,22 @@ describe('getGatewayOptions', () => {
 
     await getGatewayOptions('test-ns');
 
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenCalledWith('/maas/api/v1/gateways?namespace=test-ns', {
+      method: 'GET',
+    });
+  });
+
+  it('should fall back to model-serving-api when MaaS is unavailable', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ gateways: [{ name: 'gw-1', namespace: 'test-ns' }] }),
+    });
+
+    await expect(getGatewayOptions('test-ns')).resolves.toEqual([
+      { name: 'gw-1', namespace: 'test-ns' },
+    ]);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
       '/api/service/model-serving/api/v1/gateways?namespace=test-ns',
       { method: 'GET' },
     );
@@ -193,9 +216,9 @@ describe('getGatewayOptions', () => {
 
     await getGatewayOptions('ns', opts);
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/service/model-serving/api/v1/gateways?namespace=ns',
-      { method: 'GET', signal: opts.signal },
-    );
+    expect(fetchMock).toHaveBeenCalledWith('/maas/api/v1/gateways?namespace=ns', {
+      method: 'GET',
+      signal: opts.signal,
+    });
   });
 });

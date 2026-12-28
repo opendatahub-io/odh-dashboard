@@ -20,6 +20,7 @@ const (
 
 	// Gateway discovery
 	MaaSGatewayURLPath = ApiPathPrefix + "/gateway-url"
+	GatewayListPath    = ApiPathPrefix + "/gateways"
 	TenantsPath        = ApiPathPrefix + "/tenants"
 
 	// Subscriptions passthrough (maas-api /v1/subscriptions)

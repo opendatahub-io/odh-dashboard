@@ -259,6 +259,26 @@ func (cache *TenantCache) cacheValid(now time.Time) bool {
 	return cache.cacheValidLocked(now)
 }
 
+// GatewayKeys returns the gateways represented by the current service-account
+// cache. It returns nil when the cache has no valid tenant data.
+func (cache *TenantCache) GatewayKeys() map[string]struct{} {
+	now := cache.now()
+	cache.mu.RLock()
+	defer cache.mu.RUnlock()
+	if !cache.cacheValidLocked(now) {
+		return nil
+	}
+	keys := make(map[string]struct{}, len(cache.tenants))
+	for _, tenant := range cache.tenants {
+		name := strings.TrimSpace(tenant.Gateway.Name)
+		namespace := strings.TrimSpace(tenant.Gateway.Namespace)
+		if name != "" && namespace != "" {
+			keys[strings.ToLower(name)+"/"+strings.ToLower(namespace)] = struct{}{}
+		}
+	}
+	return keys
+}
+
 func (cache *TenantCache) currentGeneration() uint64 {
 	cache.mu.RLock()
 	defer cache.mu.RUnlock()

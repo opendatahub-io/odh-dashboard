@@ -1,0 +1,96 @@
+package modelserving
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/opendatahub-io/maas-library/bff/internal/models"
+)
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func newTestGatewayClient(roundTripper roundTripperFunc) *HTTPGatewayClient {
+	return &HTTPGatewayClient{
+		baseURL: "https://model-serving-api.example.test",
+		client:  &http.Client{Transport: roundTripper},
+	}
+}
+
+func TestHTTPGatewayClientListGatewaysForwardsIdentityAndNamespace(t *testing.T) {
+	client := newTestGatewayClient(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/api/v1/gateways" || r.URL.Query().Get("namespace") != "project" {
+			t.Errorf("request target = %s, want gateway path with project namespace", r.URL.String())
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer caller-token" {
+			t.Errorf("authorization = %q", got)
+		}
+		if got := r.Header.Get("kubeflow-userid"); got != "user@example.com" {
+			t.Errorf("user id = %q", got)
+		}
+		if got := r.Header.Get("kubeflow-groups"); got != "group-a,group-b" {
+			t.Errorf("groups = %q", got)
+		}
+		if got := r.Header.Get("X-Untrusted-Header"); got != "" {
+			t.Errorf("untrusted header was forwarded: %q", got)
+		}
+		body, _ := json.Marshal(models.GatewaysResponse{Gateways: []models.GatewayRef{{Name: "gateway", Namespace: "project"}}})
+		return &http.Response{
+			StatusCode:    http.StatusOK,
+			Body:          io.NopCloser(bytes.NewReader(body)),
+			Header:        http.Header{"Content-Type": {"application/json"}},
+			ContentLength: int64(len(body)),
+		}, nil
+	})
+
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer caller-token")
+	headers.Set("kubeflow-userid", "user@example.com")
+	headers.Set("kubeflow-groups", "group-a,group-b")
+	headers.Set("X-Untrusted-Header", "must-not-forward")
+	gateways, err := client.ListGateways(context.Background(), "project", headers)
+	if err != nil {
+		t.Fatalf("list gateways: %v", err)
+	}
+	if len(gateways) != 1 || gateways[0].Name != "gateway" {
+		t.Fatalf("gateways = %#v", gateways)
+	}
+}
+
+func TestHTTPGatewayClientReturnsUpstreamError(t *testing.T) {
+	client := newTestGatewayClient(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusForbidden, Body: http.NoBody}, nil
+	})
+	_, err := client.ListGateways(context.Background(), "project", nil)
+	if err == nil {
+		t.Fatal("expected upstream error")
+	}
+	upstreamErr, ok := err.(*UpstreamError)
+	if !ok || upstreamErr.StatusCode != http.StatusForbidden {
+		t.Fatalf("error = %T %#v, want UpstreamError(403)", err, err)
+	}
+}
+
+func TestHTTPGatewayClientRejectsMalformedResponse(t *testing.T) {
+	client := newTestGatewayClient(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"gateways":`)),
+		}, nil
+	})
+	_, err := client.ListGateways(context.Background(), "project", nil)
+	if err == nil {
+		t.Fatal("expected malformed response error")
+	}
+	if got := err.Error(); got != "decode gateway discovery response: unexpected end of JSON input" {
+		t.Fatalf("error = %q", got)
+	}
+}

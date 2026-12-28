@@ -416,6 +416,37 @@ paths:
               example:
                 error: Failed to retrieve LLM models
 
+  /api/v1/gateways:
+    get:
+      summary: List gateways with MaaS availability
+      operationId: listGatewaysWithMaaSAvailability
+      description: >
+        Calls model-serving-api gateway discovery for the caller and adds `maas: true`
+        when a gateway is associated with a tenant in the MaaS service-account tenant cache.
+      parameters:
+        - name: namespace
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+            maxLength: 63
+      responses:
+        '200':
+          description: Gateway list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewaysResponse'
+        '400':
+          description: Invalid namespace
+        '401':
+          description: Authentication required
+        '502':
+          description: Gateway discovery failed
+        '503':
+          description: Gateway discovery unavailable
+
   /api/v1/gateway-url:
     get:
       tags:
@@ -3383,6 +3414,29 @@ components:
           format: uri
           description: Externally reachable MaaS API base URL, including /maas-api.
           example: https://maas.apps.example.com/maas-api
+
+    GatewayRef:
+      type: object
+      required: [name, namespace, listener, status, maas]
+      properties:
+        name: { type: string }
+        namespace: { type: string }
+        listener: { type: string }
+        status: { type: string, enum: [Ready, NotReady, Unknown] }
+        displayName: { type: string }
+        description: { type: string }
+        maas:
+          type: boolean
+          description: Whether the gateway is associated with a MaaS tenant.
+
+    GatewaysResponse:
+      type: object
+      required: [gateways]
+      properties:
+        gateways:
+          type: array
+          items:
+            $ref: '#/components/schemas/GatewayRef'
 
     ModelDetails:
       type: object
