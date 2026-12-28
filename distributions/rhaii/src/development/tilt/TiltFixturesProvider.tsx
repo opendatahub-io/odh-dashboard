@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { HostApiContext, type HostApiServices } from '@odh-dashboard/plugin-core/host-api';
-import UriConnectionFormFields, { createTiltUriConnectionType } from './UriConnectionFixture';
+import { createTiltUriConnectionType } from './UriConnectionFixture';
+import UriConnectionFormFields from '../../components/UriConnectionFormFields';
 import { DashboardNamespaceContext } from '../../context/DashboardNamespaceContext';
 
 type TiltFixturesProviderProps = {

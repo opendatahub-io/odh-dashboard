@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { useK8sWatchResource } from '@openshift/dynamic-plugin-sdk-utils';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
-import { useWatchConnectionTypes } from '@odh-dashboard/plugin-core/host-api';
+import { useHostApi, useWatchConnectionTypes } from '@odh-dashboard/plugin-core/host-api';
 import { useTrackEvent, useTrackPageEvent } from '@odh-dashboard/analytics/react';
 import {
   NotificationResponseStatus,
@@ -14,7 +14,12 @@ import {
 } from '@odh-dashboard/ui-core';
 import { HardwareProfilesContext } from '@odh-dashboard/ui-core/context/HardwareProfilesContext';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
-import type { HardwareProfileKind } from '@odh-dashboard/k8s-core';
+import {
+  toConnectionTypeConfigMap,
+  type ConnectionTypeConfigMap,
+  type HardwareProfileKind,
+} from '@odh-dashboard/k8s-core';
+import { createTiltUriConnectionType } from '../../development/tilt/UriConnectionFixture';
 import RhaiiAppProviderComponent from '../RhaiiAppProvider';
 
 jest.mock('@openshift/dynamic-plugin-sdk-utils', () => ({
@@ -41,15 +46,19 @@ const RhaiiAppProvider: React.FC<React.PropsWithChildren> = ({ children }) => (
 );
 
 const ConnectionTypesConsumer: React.FC = () => {
-  const [connectionTypes] = useWatchConnectionTypes();
+  const [connectionTypes, loaded] = useWatchConnectionTypes();
+  const { ConnectionTypeFormFields } = useHostApi();
   const {
     globalHardwareProfiles: [profiles],
   } = React.useContext(HardwareProfilesContext);
   return (
     <>
-      <span data-testid="connection-type-names">
-        {connectionTypes.map((connectionType) => connectionType.metadata.name).join(',')}
-      </span>
+      {loaded ? (
+        <span data-testid="connection-type-names">
+          {connectionTypes.map((connectionType) => connectionType.metadata.name).join(',')}
+        </span>
+      ) : null}
+      <ConnectionTypeFormFields fields={connectionTypes[0]?.data?.fields} />
       <span data-testid="hardware-profile-names">
         {profiles.map((profile) => profile.metadata.name).join(',')}
       </span>
@@ -73,13 +82,22 @@ beforeEach(() => {
   mockBootstrap();
 });
 
-const mockBootstrap = (kube: { namespace?: string } = { namespace: 'opendatahub' }) => {
+const mockBootstrap = (
+  kube: { namespace?: string } = { namespace: 'opendatahub' },
+  uriConnectionType?: ConnectionTypeConfigMap,
+) => {
   globalThis.fetch = jest.fn(async (url) => {
     if (url === '/api/status') {
       return { ok: true, json: async () => ({ kube }) } as Response;
     }
     if (url === '/api/segment-key') {
       return { ok: true, json: async () => ({ enabled: false }) } as Response;
+    }
+    if (url === '/api/connection-types/uri-v1') {
+      if (uriConnectionType) {
+        return { ok: true, json: async () => uriConnectionType } as Response;
+      }
+      return { ok: false, status: 404 } as Response;
     }
     throw new Error(`Unexpected request: ${String(url)}`);
   });
@@ -145,7 +163,45 @@ describe('RhaiiAppProvider connections and hardware profiles', () => {
     );
 
     expect((await screen.findByTestId('connection-type-names')).textContent).toBe(expected);
+    if (enabled === 'true') {
+      expect(jest.mocked(globalThis.fetch).mock.calls.map(([url]) => url)).not.toContain(
+        '/api/connection-types/uri-v1',
+      );
+    }
     expect(screen.getByTestId('hardware-profile-names').textContent).toBe('default-profile');
+  });
+
+  it('should render the installed URI field with Tilt fixtures disabled', async () => {
+    mockBootstrap(undefined, toConnectionTypeConfigMap(createTiltUriConnectionType('opendatahub')));
+    render(
+      <RhaiiAppProvider>
+        <ConnectionTypesConsumer />
+      </RhaiiAppProvider>,
+    );
+
+    expect(await screen.findByTestId('connection-type-names')).toHaveTextContent('uri-v1');
+    expect(screen.getByRole('textbox', { name: 'URI' })).toBeRequired();
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/api/connection-types/uri-v1',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it('should omit the URI field when the installed connection type is disabled', async () => {
+    const connectionType = toConnectionTypeConfigMap(createTiltUriConnectionType('opendatahub'));
+    connectionType.metadata.annotations = {
+      ...connectionType.metadata.annotations,
+      'opendatahub.io/disabled': 'true',
+    };
+    mockBootstrap(undefined, connectionType);
+    render(
+      <RhaiiAppProvider>
+        <ConnectionTypesConsumer />
+      </RhaiiAppProvider>,
+    );
+
+    expect(await screen.findByTestId('connection-type-names')).toBeEmptyDOMElement();
+    expect(screen.queryByTestId('rhaii-model-uri')).not.toBeInTheDocument();
   });
 
   it('should watch the dashboard namespace resolved by the BFF', async () => {

@@ -19,6 +19,8 @@ import { SecretModel } from '@odh-dashboard/k8s-core/api/models';
 import type { K8sResourceCommon, SecretKind } from '@odh-dashboard/k8s-core';
 import { DashboardNamespaceContext } from './DashboardNamespaceContext';
 import { checkAccess } from './checkAccess';
+import { useRhaiiConnectionTypes } from './useRhaiiConnectionTypes';
+import UriConnectionFormFields from '../components/UriConnectionFormFields';
 
 const ProjectDetailsContext = React.createContext(null);
 const MODEL_SERVING_CONTEXT_VALUE = {
@@ -131,7 +133,7 @@ const infraApi: HostApiInfraServices = {
 const hostApi: HostApiServices = {
   useTemplates: () => [[], true, undefined],
   setProjectServingPlatform: (name) => Promise.resolve(name),
-  useWatchConnectionTypes: () => [[], true, undefined, () => Promise.resolve([])],
+  useWatchConnectionTypes: useRhaiiConnectionTypes,
   // Keep "Existing connection" hidden until the wizard clears the selection on project changes.
   // Otherwise, the saved name can point to a missing or different Secret in the new project.
   useServingConnections: () => [[], true, undefined, () => Promise.resolve([])],
@@ -139,7 +141,7 @@ const hostApi: HostApiServices = {
   getDashboardConfigTemplateDisablement: () => Promise.resolve([]),
   isProjectNIMSupported: () => false,
   createProject: unsupportedCreateProject,
-  ConnectionTypeFormFields: () => null,
+  ConnectionTypeFormFields: UriConnectionFormFields,
   contexts: {
     ProjectDetailsContext,
     ModelServingContext,

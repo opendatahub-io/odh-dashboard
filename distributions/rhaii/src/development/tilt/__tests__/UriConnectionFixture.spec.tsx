@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import UriConnectionFormFields, { createTiltUriConnectionType } from '../UriConnectionFixture';
+import UriConnectionFormFields from '../../../components/UriConnectionFormFields';
+import { createTiltUriConnectionType } from '../UriConnectionFixture';
 
 describe('UriConnectionFixture', () => {
   it('creates an enabled URI-compatible connection type in the dashboard namespace', () => {
@@ -30,7 +31,7 @@ describe('UriConnectionFixture', () => {
       />,
     );
 
-    fireEvent.change(screen.getByTestId('rhaii-tilt-model-uri'), {
+    fireEvent.change(screen.getByTestId('rhaii-model-uri'), {
       target: { value: 'oci://registry.example.test/model' },
     });
 
@@ -52,7 +53,7 @@ describe('UriConnectionFixture', () => {
       />,
     );
 
-    fireEvent.blur(screen.getByTestId('rhaii-tilt-model-uri'));
+    fireEvent.blur(screen.getByTestId('rhaii-model-uri'));
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({ envVar: 'URI' }),
