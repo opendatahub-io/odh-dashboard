@@ -1,8 +1,13 @@
 import { AxiosError, AxiosHeaders } from 'axios';
 import { mock403Error, mock404Error } from '../../__mocks__/mockK8sStatus';
+import { K8sStatusError } from '../../errorUtils';
 import { getGenericErrorCode } from '../errorUtils';
 
 describe('getGenericErrorCode', () => {
+  it('should return the status code of a K8sStatusError', () => {
+    expect(getGenericErrorCode(new K8sStatusError(mock404Error({})))).toBe(404);
+  });
+
   it('should read statusObject on an Error from another module', () => {
     const error = Object.assign(new Error('Not found'), { statusObject: mock404Error({}) });
 
@@ -25,6 +30,13 @@ describe('getGenericErrorCode', () => {
     });
 
     expect(getGenericErrorCode(error)).toBe(502);
+  });
+
+  it('should return undefined for an error without a Kubernetes status', () => {
+    expect(getGenericErrorCode(new Error('boom'))).toBeUndefined();
+    expect(
+      getGenericErrorCode(Object.assign(new Error('x'), { statusObject: {} })),
+    ).toBeUndefined();
   });
 
   it('should return undefined for a non-Error with a status payload', () => {

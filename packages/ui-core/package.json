@@ -121,6 +121,7 @@
   },
   "module-federation-shared": [
     "./context/HardwareProfilesContext",
+    "./context/ProjectsContext",
     "./context/WorkingProjectContext",
     "./contexts/NotificationContext",
     "./contexts/NotificationWatcherContext",
