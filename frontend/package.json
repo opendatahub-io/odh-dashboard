@@ -215,7 +215,7 @@
     "jest-environment-jsdom": "^29.7.0",
     "junit-report-merger": "^7.0.1",
     "mocha-junit-reporter": "^2.2.1",
-    "nyc": "^15.1.0",
+    "nyc": "^18.0.0",
     "serve": "^14.2.6",
     "soft-assert": "^0.2.7",
     "ts-jest": "^29.4.11"
