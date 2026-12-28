@@ -1,6 +1,7 @@
 /* eslint-disable prefer-destructuring */
 // We need to disable the prefer-destructuring rule here due to an issue with how environment variables are handled in the build process.
 import { FetchStateObject } from '@odh-dashboard/ui-core/hooks/useFetch';
+import { ODH_PRODUCT_NAME, PRODUCT_IDENTITY_NAME } from '@odh-dashboard/ui-core/utilities/const';
 import { CustomWatchK8sResult, ListWithNonDashboardPresence, OdhDocumentType } from '#~/types';
 
 const WS_HOSTNAME = window.WS_HOSTNAME ?? process.env.WS_HOSTNAME ?? location.host;
@@ -14,7 +15,6 @@ const COMMUNITY_LINK = process.env.COMMUNITY_LINK;
 const SUPPORT_LINK = process.env.SUPPORT_LINK;
 const ODH_LOGO = process.env.ODH_LOGO || 'odh-logo-light-theme.svg';
 const ODH_LOGO_DARK = process.env.ODH_LOGO_DARK || 'odh-logo-dark-theme.svg';
-const ODH_PRODUCT_NAME = process.env.ODH_PRODUCT_NAME ?? '';
 const DASHBOARD_CONFIG = process.env.DASHBOARD_CONFIG || 'odh-dashboard-config';
 const EXT_CLUSTER = process.env.EXT_CLUSTER;
 const INTERNAL_DASHBOARD_VERSION = process.env.INTERNAL_DASHBOARD_VERSION || '';
@@ -33,6 +33,7 @@ export {
   ODH_LOGO,
   ODH_LOGO_DARK,
   ODH_PRODUCT_NAME,
+  PRODUCT_IDENTITY_NAME,
   DASHBOARD_CONFIG,
   WS_HOSTNAME,
   EXT_CLUSTER,

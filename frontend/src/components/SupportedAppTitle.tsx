@@ -2,7 +2,7 @@ import React from 'react';
 import { Button, CardTitle, Tooltip } from '@patternfly/react-core';
 import type { OdhApplication } from '@odh-dashboard/k8s-core';
 import { isRedHatSupported } from '#~/utilities/utils';
-import { ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { PRODUCT_IDENTITY_NAME } from '#~/utilities/const';
 
 type SupportedAppTitleProps = {
   odhApp: OdhApplication;
@@ -13,14 +13,14 @@ const SupportedAppTitle: React.FC<SupportedAppTitleProps> = ({ odhApp, showProvi
   const title = odhApp.spec.displayName;
   const icon = (
     <span style={{ whiteSpace: 'nowrap' }}>
-      <Tooltip content={`${ODH_PRODUCT_NAME} certified and supported`}>
+      <Tooltip content={`${PRODUCT_IDENTITY_NAME} certified and supported`}>
         <Button
           icon={
             <img
               data-testid="tooltip-img"
               style={{ marginLeft: 'var(--pf-t--global--spacer--xs)' }}
               src="../images/CheckStar.svg"
-              alt={`${ODH_PRODUCT_NAME} certified and supported`}
+              alt={`${PRODUCT_IDENTITY_NAME} certified and supported`}
             />
           }
           variant="plain"

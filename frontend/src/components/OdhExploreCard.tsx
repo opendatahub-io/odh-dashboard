@@ -4,7 +4,7 @@ import { Card, CardBody, CardHeader, Flex, FlexItem, Label } from '@patternfly/r
 import type { OdhApplication } from '@odh-dashboard/k8s-core';
 import { makeCardVisible } from '#~/utilities/utils';
 import EnableModal from '#~/pages/exploreApplication/EnableModal';
-import { ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { PRODUCT_IDENTITY_NAME } from '#~/utilities/const';
 import { useAppContext } from '#~/app/AppContext';
 import BrandImage from './BrandImage';
 import SupportedAppTitle from './SupportedAppTitle';
@@ -38,7 +38,7 @@ const OdhExploreCard: React.FC<OdhExploreCardProps> = ({
   const disabled = odhApp.spec.comingSoon || disableInfo;
   const cardClasses = classNames('odh-card', { 'pf-m-disabled': disabled });
   const badgeClasses = classNames('odh-card__partner-badge', {
-    'm-hidden': odhApp.spec.support === ODH_PRODUCT_NAME,
+    'm-hidden': odhApp.spec.support === PRODUCT_IDENTITY_NAME,
     'odh-m-selectable': !disabled,
   });
 

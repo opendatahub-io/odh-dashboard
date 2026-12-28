@@ -1,3 +1,5 @@
+import { mockOdhApplication } from '@odh-dashboard/k8s-core/__mocks__/mockOdhApplication';
+import type { PageBranding } from '@odh-dashboard/ui-core/utilities/branding';
 import { safeExecute, isValidUrl, isValidHttpUrl } from '#~/utilities/utils';
 
 describe('safeExecute', () => {
@@ -96,5 +98,45 @@ describe('isValidHttpUrl', () => {
 
   it('should return false for a URL missing a scheme', () => {
     expect(isValidHttpUrl('example.com/pipeline.yaml')).toBe(false);
+  });
+});
+
+describe('isRedHatSupported', () => {
+  const originalEnv = process.env;
+
+  /** The check as it runs on a page with the brand, in a build named "build product". */
+  const isSupportedWithBrand = (support: string, brand?: PageBranding): boolean => {
+    process.env = { ...originalEnv, ODH_PRODUCT_NAME: 'build product' };
+    document.head.replaceChildren();
+    if (brand) {
+      const block = document.createElement('script');
+      block.id = 'branding-json';
+      block.type = 'application/json';
+      block.textContent = JSON.stringify(brand);
+      document.head.appendChild(block);
+    }
+    let supported: boolean | undefined;
+    jest.isolateModules(() => {
+      const utils = jest.requireActual<typeof import('#~/utilities/utils')>('#~/utilities/utils');
+      supported = utils.isRedHatSupported(mockOdhApplication({ support }));
+    });
+    return !!supported;
+  };
+
+  afterAll(() => {
+    process.env = originalEnv;
+    document.head.replaceChildren();
+  });
+
+  it.each([
+    { support: 'Red Hat', expected: true },
+    { support: 'redhat', expected: true },
+    { support: 'build product', expected: true },
+    { support: 'community', expected: false },
+    { support: '', expected: false },
+  ])('should be $expected for "$support" with and without a brand', ({ support, expected }) => {
+    expect(isSupportedWithBrand(support)).toBe(expected);
+    expect(isSupportedWithBrand(support, { appName: 'community' })).toBe(expected);
+    expect(isSupportedWithBrand(support, { logoLight: '/logo.svg' })).toBe(expected);
   });
 });
