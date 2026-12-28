@@ -97,6 +97,13 @@ const mockMaasExtensions: Extension[] = [
     },
   },
   {
+    type: 'app.area',
+    properties: {
+      id: 'maasServiceTemplates',
+      featureFlags: ['maasServiceTemplates'],
+    },
+  },
+  {
     type: 'app.navigation/href',
     flags: { required: ['modelAsService', 'ADMIN_USER'] },
     properties: {
@@ -177,6 +184,7 @@ describe('MaaS Portal extensions', () => {
     store.setFeatureFlags({
       modelAsService: true,
       mySubscriptions: true,
+      maasServiceTemplates: false,
       genAiStudio: true,
       'plugin-gen-ai': true,
       chatPlayground: true,
@@ -201,6 +209,20 @@ describe('MaaS Portal extensions', () => {
     expect(
       extensions.filter((e) => e.type === 'app.route' && e.properties.path === '/maas/models/*'),
     ).toHaveLength(1);
+  });
+
+  it('should register the MaaS service templates area with its feature flag', () => {
+    const store = new PluginStore(buildCatalog());
+    enablePortalFlags(store);
+
+    const serviceTemplatesArea = store
+      .getExtensions()
+      .find(
+        (extension) =>
+          extension.type === 'app.area' && extension.properties.id === 'maasServiceTemplates',
+      );
+
+    expect(serviceTemplatesArea?.properties.featureFlags).toEqual(['maasServiceTemplates']);
   });
 
   it('should preserve the Gen AI feature gate for AAE navigation', () => {

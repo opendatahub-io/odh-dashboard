@@ -74,6 +74,7 @@ type DashboardFeatureFlags struct {
 	GenAiTracing                     bool `json:"genAiTracing"`
 	Guardrails                       bool `json:"guardrails"`
 	AiSafety                         bool `json:"aiSafety"`
+	MaasServiceTemplates             bool `json:"maasServiceTemplates"`
 	Automl                           bool `json:"automl"`
 	Autorag                          bool `json:"autorag"`
 	ModelAsService                   bool `json:"modelAsService"`
