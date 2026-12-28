@@ -10,7 +10,10 @@ import type {
 } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { FetchState } from '@odh-dashboard/ui-core/hooks/useFetchState';
+import * as branding from '@odh-dashboard/ui-core/utilities/branding';
+import * as uiCoreConst from '@odh-dashboard/ui-core/utilities/const';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
+import { mockPageBranding } from '@odh-dashboard/ui-core/__mocks__/mockPageBranding';
 import { ClusterState, UserState } from '#~/redux/selectors/types';
 import { useUser, useClusterInfo } from '#~/redux/selectors';
 import { useAppContext } from '#~/app/AppContext';
@@ -247,6 +250,98 @@ describe('AboutDialog', () => {
       );
     },
   );
+
+  describe('brand', () => {
+    const renderWithBrand = (brand?: branding.PageBranding) => {
+      jest.replaceProperty(branding, 'PAGE_BRANDING', brand);
+      jest.replaceProperty(uiCoreConst, 'ODH_PRODUCT_NAME', brand?.appName ?? 'Build Product');
+      useAppContextMock.mockReturnValue(appContext);
+      useUserMock.mockReturnValue(userInfo);
+      useClusterInfoMock.mockReturnValue(clusterInfo);
+      useFetchDscStatusMock.mockReturnValue(dscFetchStatus);
+      useWatchOperatorSubscriptionStatusMock.mockReturnValue(operatorSubscriptionFetchStatus);
+      render(<AboutDialog onClose={jest.fn()} />);
+      return screen.getByRole('dialog');
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it("should show the brand's name and logo", () => {
+      const dialog = renderWithBrand(mockPageBranding());
+
+      expect(dialog).toHaveAccessibleName('Acme AI');
+      expect(screen.getByRole('heading', { name: 'Acme AI' })).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: 'Acme AI logo' })).toHaveAttribute(
+        'src',
+        '/branding/logo-light.svg?v=0123456789abcdef',
+      );
+    });
+
+    it('should show the About text as text, with its line breaks', () => {
+      const aboutText = 'Line one.\n\n<b>not bold</b> <img src=x onerror=alert(1)>';
+      renderWithBrand(mockPageBranding({ aboutText }));
+
+      const paragraph = screen.getByTestId('about-text');
+      expect(paragraph.textContent).toBe(aboutText);
+      expect(paragraph.childElementCount).toBe(0);
+      expect(paragraph).toHaveStyle({ whiteSpace: 'pre-line' });
+    });
+
+    it('should show the stock logo and About text for a brand with only a name', () => {
+      renderWithBrand({ appName: 'Acme AI' });
+
+      expect(screen.getByRole('img', { name: 'Acme AI logo' })).toHaveAttribute(
+        'src',
+        'http://localhost/images/odh-logo-light-theme.svg',
+      );
+      expect(screen.getByTestId('about-text')).toHaveTextContent(
+        /^Open Data Hub is an open source/,
+      );
+    });
+
+    it("should show the build's name for a brand with only a logo", () => {
+      expect(renderWithBrand({ logoDark: '/dark.svg' })).toHaveAccessibleName('Build Product');
+      expect(screen.getByRole('img', { name: 'Build Product logo' })).toHaveAttribute(
+        'src',
+        '/dark.svg',
+      );
+    });
+
+    it.each([undefined, mockPageBranding()])(
+      'should keep every label for the brand %j',
+      (brand) => {
+        renderWithBrand(brand);
+
+        expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual([
+          'Open Data Hub Operator version',
+          'Channel',
+          'API server',
+          'User type',
+          'Last updated',
+        ]);
+        expect(screen.getByRole('heading', { name: 'About' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Installed components' })).toBeInTheDocument();
+        expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+          'ODH component',
+          'Upstream component',
+          'Upstream version',
+        ]);
+      },
+    );
+
+    it('should show the stock name, logo and About text without a brand', () => {
+      expect(renderWithBrand()).toHaveAccessibleName('Build Product');
+      expect(screen.getByRole('img', { name: 'Build Product logo' })).toHaveAttribute(
+        'src',
+        'http://localhost/images/odh-logo-light-theme.svg',
+      );
+      expect(screen.getByTestId('about-text')).toHaveTextContent(
+        /^Open Data Hub is an open source/,
+      );
+    });
+  });
 
   it('should show subscription request failures', () => {
     const subscriptionError = new Error('subscription status unavailable');

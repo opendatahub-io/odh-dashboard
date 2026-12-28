@@ -48,6 +48,9 @@ body,
 
   &__brand {
     height: 36px;
+    // The masthead limits the logo's width: a wider logo gets smaller instead of losing its shape.
+    object-fit: contain;
+    object-position: left center;
   }
 }
 

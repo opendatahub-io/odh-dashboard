@@ -9,11 +9,13 @@ import {
   mockMLflowLink,
   mockOpenDataHubConsoleLink,
 } from '@odh-dashboard/internal/__mocks__/mockConsoleLinks';
+import { mockPageBranding } from '@odh-dashboard/ui-core/__mocks__/mockPageBranding';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { OdhPlatformType } from '@odh-dashboard/internal/types';
 import { appChrome } from '../../../pages/appChrome';
 import { asDisallowedUser, asProductAdminUser } from '../../../utils/mockUsers';
 import { aboutDialog } from '../../../pages/aboutDialog';
+import { interceptBrandLogos, interceptPageBranding } from '../../../utils/brandingUtils';
 import { interceptMlflowStatus } from '../../../utils/mlflowUtils';
 import { loginDialog } from '../../../pages/loginDialog';
 
@@ -261,5 +263,130 @@ describe('Application', () => {
 
     cy.findByRole('menuitem', { name: 'Documentation' }).should('exist');
     cy.findByRole('menuitem', { name: 'Community' }).should('exist');
+  });
+
+  describe('Brand', () => {
+    const logoLight = '/branding/logo-light.svg?v=0123456789abcdef';
+    const logoDark = '/branding/logo-dark.svg?v=fedcba9876543210';
+
+    const shouldShowLogo = (logo: Cypress.Chainable<JQuery<HTMLElement>>, src: string) => {
+      logo
+        .should('have.attr', 'src', src)
+        .and(($logo) => expect($logo).to.have.prop('tagName', 'IMG'))
+        .and(($logo) => expect($logo.prop('naturalWidth')).to.be.greaterThan(0));
+    };
+
+    const shouldBeUnbranded = () => {
+      const productName = Cypress.env('ODH_PRODUCT_NAME');
+      const { origin } = new URL(Cypress.config('baseUrl') ?? '');
+      appChrome.findLightThemeToggle().click();
+      shouldShowLogo(
+        appChrome.findMastheadLogo().should('have.attr', 'alt', productName),
+        `${origin}/images/odh-logo-light-theme.svg`,
+      );
+      appChrome.findDarkThemeToggle().click();
+      shouldShowLogo(
+        appChrome.findMastheadLogo().should('have.attr', 'alt', productName),
+        `${origin}/images/odh-logo-dark-theme.svg`,
+      );
+      aboutDialog.show();
+      aboutDialog.findHeading(productName).should('exist');
+      aboutDialog.findHeading('Installed components').should('exist');
+      aboutDialog.findText().should('contain.text', 'Open Data Hub is an open source AI platform');
+      shouldShowLogo(
+        aboutDialog.findLogo(`${productName} logo`),
+        `${origin}/images/odh-logo-dark-theme.svg`,
+      );
+    };
+
+    beforeEach(() => {
+      interceptBrandLogos();
+    });
+
+    it('should show the masthead logo of the current theme', () => {
+      interceptPageBranding(mockPageBranding({ logoLight, logoDark }));
+      appChrome.visit();
+
+      appChrome.findLightThemeToggle().click();
+      shouldShowLogo(appChrome.findMastheadLogo(), logoLight);
+      appChrome.findDarkThemeToggle().click();
+      shouldShowLogo(appChrome.findMastheadLogo(), logoDark);
+      appChrome.findMastheadLogo().should('have.attr', 'alt', 'Acme AI');
+    });
+
+    it('should use one logo alone in both themes', () => {
+      interceptPageBranding({ appName: 'Acme AI', logoDark });
+      appChrome.visit();
+
+      appChrome.findLightThemeToggle().click();
+      shouldShowLogo(appChrome.findMastheadLogo(), logoDark);
+      appChrome.findDarkThemeToggle().click();
+      shouldShowLogo(appChrome.findMastheadLogo(), logoDark);
+    });
+
+    it("should use the brand's logo alt text in the masthead", () => {
+      interceptPageBranding(mockPageBranding({ logoAltText: 'Acme home' }));
+      appChrome.visit();
+
+      appChrome.findMastheadLogo().should('have.attr', 'alt', 'Acme home');
+    });
+
+    it('should keep the shape of a logo that is wider than the masthead allows', () => {
+      interceptBrandLogos({ width: 600, height: 60 });
+      interceptPageBranding({ logoLight });
+      appChrome.visit();
+
+      shouldShowLogo(appChrome.findMastheadLogo(), logoLight);
+      appChrome
+        .findMastheadLogo()
+        .should('have.css', 'object-fit', 'contain')
+        .and(($logo) => expect($logo.width()).to.be.lessThan(600 * (36 / 60)));
+    });
+
+    it("should show the brand's name, logo and About text in the about modal", () => {
+      const aboutText = 'Acme AI is our platform.\nAsk your administrator for <b>access</b>.';
+      interceptPageBranding(mockPageBranding({ aboutText, logoLight }));
+      appChrome.visit();
+      appChrome.findLightThemeToggle().click();
+      aboutDialog.show();
+
+      aboutDialog.findHeading('Acme AI').should('be.visible');
+      shouldShowLogo(aboutDialog.findLogo('Acme AI logo'), logoLight);
+      // The rendered text has the line break, and the markup is text.
+      aboutDialog.findText().should(($text) => {
+        expect($text[0].innerText).to.equal(aboutText);
+        expect($text.children()).to.have.length(0);
+      });
+      aboutDialog.findHeading('Installed components').should('exist');
+    });
+
+    it("should show the brand's logo with the build's name when the brand has no name", () => {
+      const productName = Cypress.env('ODH_PRODUCT_NAME');
+      interceptPageBranding({ logoLight });
+      appChrome.visit();
+
+      shouldShowLogo(
+        appChrome.findMastheadLogo().should('have.attr', 'alt', productName),
+        logoLight,
+      );
+      aboutDialog.show();
+      aboutDialog.findHeading(productName).should('exist');
+      shouldShowLogo(aboutDialog.findLogo(`${productName} logo`), logoLight);
+    });
+
+    it('should be unbranded without a brand block', () => {
+      appChrome.visit();
+
+      appChrome.findPageBrandingBlock().should('not.exist');
+      shouldBeUnbranded();
+    });
+
+    it('should be unbranded with a broken brand block', () => {
+      interceptPageBranding('{"appName": "Acme AI",');
+      appChrome.visit();
+
+      appChrome.findPageBrandingBlock().should('exist');
+      shouldBeUnbranded();
+    });
   });
 });

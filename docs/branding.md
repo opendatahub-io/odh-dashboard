@@ -204,7 +204,9 @@ In the browser:
   the existing `app.masthead/brand` extension point. The shared shell does not read the brand; it only
   falls back to its default logo.
 - Masthead: the brand logo for the current theme (a missing logo of the pair falls back to the other in
-  the browser too, as a guard), else the stock logo. The alt text is the visible product name.
+  the browser too, as a guard), else the stock logo. A logo wider than the masthead allows gets smaller
+  and keeps its shape. The alt text is the block's `logoAltText` when there is one, else the visible
+  product name.
 - Portal logo alt text: the brand's name, else `MaaS Portal`, as a default: UX decides the portal's
   default alt text. UX also decides the portal logo's height cap (36 px is the value used so far). While
   the masthead extension loads: nothing when the page has a brand logo, else the shell's default logo.
@@ -215,7 +217,7 @@ In the browser:
 
 - `ODH_PRODUCT_NAME`, in the frontend and in ui-core, is the visible name: the brand's name when there is
   one, else the build's name.
-- A separate constant holds the build's name and is never branded. Code that decides behaviour must not
+- `PRODUCT_IDENTITY_NAME` holds the build's name and is never branded. Code that decides behaviour must not
   compare the visible name: a behaviour check (for example "is this app supported") gives the same answer
   with and without a brand. No product-name constant other than these two.
 - Lint rule: `no-restricted-syntax` on string literals, JSX text and template elements that match
