@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { Bullseye, Spinner } from '@patternfly/react-core';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   POLL_INTERVAL,
   useFetchState,
@@ -8,6 +10,8 @@ import {
 import { listAllGroups, listAllMaasModels, listSubscriptionsFrom } from '~/app/api/subscriptions';
 import type { SubscriptionsEndpoint } from '~/app/api/subscriptions';
 import { listAuthPolicies } from '~/app/api/auth-policies';
+import { listTenants, type MaaSTenant } from '~/app/api/tenants';
+import { isMaaSPortalHost } from '~/app/utilities/maasGovernanceNavigation';
 import type {
   MaaSAuthPolicy,
   MaaSModelRefSummary,
@@ -18,6 +22,10 @@ import { buildOverviewRows } from '~/app/utilities/buildOverviewRows';
 import { SYSTEM_AUTHENTICATED_GROUP } from '~/app/types/subscriptions';
 
 type MaaSGovernanceContextType = {
+  tenants: MaaSTenant[];
+  selectedTenant: MaaSTenant | undefined;
+  setSelectedTenant: (name: string) => void;
+  tenantRequestOptions: (opts: APIOptions) => APIOptions;
   subscriptions: MaaSSubscription[];
   policies: MaaSAuthPolicy[];
   modelRefs: MaaSModelRefSummary[];
@@ -43,8 +51,33 @@ type MaaSGovernanceContextType = {
   refresh: () => void;
 };
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-export const MaaSGovernanceContext = React.createContext({} as MaaSGovernanceContextType);
+const emptyTenants: MaaSTenant[] = [];
+
+export const MaaSGovernanceContext = React.createContext<MaaSGovernanceContextType>({
+  tenants: emptyTenants,
+  selectedTenant: undefined,
+  setSelectedTenant: () => undefined,
+  tenantRequestOptions: (opts) => opts,
+  subscriptions: [],
+  policies: [],
+  modelRefs: [],
+  groups: [],
+  overviewRows: [],
+  isEmpty: false,
+  loaded: false,
+  subscriptionsLoaded: false,
+  policiesLoaded: false,
+  modelRefsLoaded: false,
+  groupsLoaded: false,
+  overviewLoaded: false,
+  error: undefined,
+  overviewError: undefined,
+  subscriptionsError: undefined,
+  policiesError: undefined,
+  modelRefsError: undefined,
+  groupsError: undefined,
+  refresh: () => undefined,
+});
 
 type MaaSGovernanceProviderProps = {
   children: React.ReactNode;
@@ -63,22 +96,47 @@ type MaaSGovernanceProviderProps = {
   subscriptionsOnly?: boolean;
 };
 
-export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = ({
+type MaaSGovernanceDataProviderProps = MaaSGovernanceProviderProps & {
+  tenants: MaaSTenant[];
+  selectedTenant: MaaSTenant | undefined;
+  setSelectedTenant: (name: string) => void;
+};
+
+const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
   children,
   subscriptionsEndpoint = 'all-subscriptions',
   subscriptionsOnly = false,
+  tenants,
+  selectedTenant,
+  setSelectedTenant,
 }) => {
+  const tenantRequestOptions = React.useCallback(
+    (opts: APIOptions): APIOptions => {
+      if (!selectedTenant) {
+        return opts;
+      }
+      const headers = Object.fromEntries(
+        Object.entries(opts.headers ?? {}).filter(
+          ([name]) => name.toLowerCase() !== 'x-maas-tenant',
+        ),
+      );
+      return { ...opts, headers: { ...headers, 'x-maas-tenant': selectedTenant.name } };
+    },
+    [selectedTenant],
+  );
   const subscriptionsCallback = React.useCallback<FetchStateCallbackPromise<MaaSSubscription[]>>(
-    (opts: APIOptions) => listSubscriptionsFrom(subscriptionsEndpoint)(opts),
-    [subscriptionsEndpoint],
+    (opts: APIOptions) => listSubscriptionsFrom(subscriptionsEndpoint)(tenantRequestOptions(opts)),
+    [subscriptionsEndpoint, tenantRequestOptions],
   );
   const policiesCallback = React.useCallback<FetchStateCallbackPromise<MaaSAuthPolicy[]>>(
-    (opts: APIOptions) => (subscriptionsOnly ? Promise.resolve([]) : listAuthPolicies()(opts)),
-    [subscriptionsOnly],
+    (opts: APIOptions) =>
+      subscriptionsOnly ? Promise.resolve([]) : listAuthPolicies()(tenantRequestOptions(opts)),
+    [subscriptionsOnly, tenantRequestOptions],
   );
   const modelRefsCallback = React.useCallback<FetchStateCallbackPromise<MaaSModelRefSummary[]>>(
-    (opts: APIOptions) => (subscriptionsOnly ? Promise.resolve([]) : listAllMaasModels()(opts)),
-    [subscriptionsOnly],
+    (opts: APIOptions) =>
+      subscriptionsOnly ? Promise.resolve([]) : listAllMaasModels()(tenantRequestOptions(opts)),
+    [subscriptionsOnly, tenantRequestOptions],
   );
   const groupsCallback = React.useCallback<FetchStateCallbackPromise<string[]>>(
     (opts: APIOptions) => (subscriptionsOnly ? Promise.resolve([]) : listAllGroups()(opts)),
@@ -135,6 +193,10 @@ export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = ({
 
   const value = React.useMemo(
     () => ({
+      tenants,
+      selectedTenant,
+      setSelectedTenant,
+      tenantRequestOptions,
       subscriptions,
       policies,
       modelRefs,
@@ -156,6 +218,10 @@ export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = ({
       refresh,
     }),
     [
+      tenants,
+      selectedTenant,
+      setSelectedTenant,
+      tenantRequestOptions,
       subscriptions,
       policies,
       modelRefs,
@@ -179,6 +245,71 @@ export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = ({
   );
 
   return <MaaSGovernanceContext.Provider value={value}>{children}</MaaSGovernanceContext.Provider>;
+};
+
+export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = (props) => {
+  // TODO(RHAI-156649): Replace this lookup with the registered multi-tenancy flag/area when it lands.
+  // Until then, maasMultiTenancy is not registered and useIsAreaAvailable returns false.
+  const multiTenancyEnabled = useIsAreaAvailable('maasMultiTenancy').status;
+  const enabled = !props.subscriptionsOnly && !isMaaSPortalHost() && multiTenancyEnabled;
+  const [tenants, setTenants] = React.useState<MaaSTenant[] | undefined>();
+  const [selectedTenantName, setSelectedTenantName] = React.useState<string>();
+
+  React.useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    let cancelled = false;
+    listTenants()({})
+      .then((result) => {
+        if (!cancelled) {
+          setTenants(result);
+          setSelectedTenantName(
+            result.length > 0
+              ? (result.find((tenant) => tenant.default) ?? result[0]).name
+              : undefined,
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTenants([]);
+          setSelectedTenantName(undefined);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+
+  const availableTenants = enabled ? tenants : emptyTenants;
+  const selectedTenant = availableTenants?.find((tenant) => tenant.name === selectedTenantName);
+  const setSelectedTenant = React.useCallback(
+    (name: string) => {
+      if (availableTenants?.some((tenant) => tenant.name === name)) {
+        setSelectedTenantName(name);
+      }
+    },
+    [availableTenants],
+  );
+
+  if (!availableTenants) {
+    return (
+      <Bullseye>
+        <Spinner />
+      </Bullseye>
+    );
+  }
+
+  return (
+    <MaaSGovernanceDataProvider
+      key={selectedTenant?.name ?? ''}
+      {...props}
+      tenants={availableTenants}
+      selectedTenant={selectedTenant}
+      setSelectedTenant={setSelectedTenant}
+    />
+  );
 };
 
 export const useMaaSGovernanceContext = (): MaaSGovernanceContextType =>

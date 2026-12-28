@@ -134,7 +134,7 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
 }) => {
   const navigate = useNavigate();
   const trackEvent = useTrackEvent();
-  const { refresh } = useMaaSGovernanceContext();
+  const { refresh, tenantRequestOptions } = useMaaSGovernanceContext();
   const isEditing = !!subscriptionInfo;
   const subscription = subscriptionInfo?.subscription;
 
@@ -291,7 +291,7 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
     setSubmitError(null);
 
     try {
-      const apiOpts: APIOptions = {};
+      const apiOpts: APIOptions = tenantRequestOptions({});
       if (isEditing && subscription) {
         const trimmedName = nameDescData.name.trim();
         const originalName = subscription.displayName ?? subscription.name;

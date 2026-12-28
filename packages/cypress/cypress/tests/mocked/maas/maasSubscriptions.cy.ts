@@ -63,6 +63,18 @@ describe('Subscriptions Page', () => {
     subscriptionsPage.visit();
   });
 
+  // TODO(RHAI-156649): Once the flag is available, test that the selected tenant is sent
+  // in x-maas-tenant with multiple tenants in the mocked discovery response.
+  it('should keep the tenant header absent while multi-tenancy is disabled', () => {
+    cy.intercept('GET', '/maas/api/v1/all-subscriptions', (request) => {
+      expect(request.headers).not.to.have.property('x-maas-tenant');
+      request.reply({ data: mockSubscriptions() });
+    }).as('subscriptionsWithoutTenant');
+
+    subscriptionsPage.visit();
+    cy.wait('@subscriptionsWithoutTenant');
+  });
+
   it('should show the empty state when there are no subscriptions', () => {
     cy.interceptOdh('GET /maas/api/v1/all-subscriptions', {
       data: [],

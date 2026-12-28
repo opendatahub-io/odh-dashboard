@@ -8,13 +8,15 @@ import {
 } from 'mod-arch-core';
 import { getSubscriptionInfo } from '~/app/api/subscriptions';
 import { SubscriptionInfoResponse } from '~/app/types/subscriptions';
+import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
 
 export const useGetSubscriptionInfo = (
   name: string,
 ): FetchState<SubscriptionInfoResponse | null> => {
+  const { tenantRequestOptions } = useMaaSGovernanceContext();
   const callback = React.useCallback<FetchStateCallbackPromise<SubscriptionInfoResponse | null>>(
-    (opts: APIOptions) => getSubscriptionInfo(name)(opts),
-    [name],
+    (opts: APIOptions) => getSubscriptionInfo(name)(tenantRequestOptions(opts)),
+    [name, tenantRequestOptions],
   );
 
   return useFetchState<SubscriptionInfoResponse | null>(callback, null, {

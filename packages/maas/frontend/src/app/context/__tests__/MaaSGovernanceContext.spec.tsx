@@ -1,7 +1,9 @@
 import React from 'react';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { AreaContext } from '@odh-dashboard/plugin-core/areas';
 import { listAllGroups, listAllMaasModels, listSubscriptionsFrom } from '~/app/api/subscriptions';
 import { listAuthPolicies } from '~/app/api/auth-policies';
+import { listTenants, type MaaSTenant } from '~/app/api/tenants';
 import {
   MaaSGovernanceProvider,
   useMaaSGovernanceContext,
@@ -17,7 +19,36 @@ jest.mock('~/app/api/auth-policies', () => ({
   listAuthPolicies: jest.fn(),
 }));
 
+jest.mock('~/app/api/tenants', () => ({
+  listTenants: jest.fn(),
+}));
+
 const emptyFetch = () => jest.fn().mockResolvedValue([]);
+const tenant = (name: string, isDefault = false): MaaSTenant => ({
+  name,
+  default: isDefault,
+  gateway: { name: `${name}-gateway` },
+});
+const flaggedWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+  <AreaContext.Provider
+    value={{
+      dscStatus: null,
+      dsciStatus: null,
+      areasStatus: {
+        maasMultiTenancy: {
+          status: true,
+          devFlags: null,
+          featureFlags: null,
+          reliantAreas: null,
+          requiredComponents: null,
+          requiredCapabilities: null,
+        },
+      },
+    }}
+  >
+    <MaaSGovernanceProvider>{children}</MaaSGovernanceProvider>
+  </AreaContext.Provider>
+);
 
 describe('MaaSGovernanceProvider', () => {
   beforeEach(() => {
@@ -26,6 +57,7 @@ describe('MaaSGovernanceProvider', () => {
     jest.mocked(listAllMaasModels).mockReturnValue(emptyFetch());
     jest.mocked(listAllGroups).mockReturnValue(emptyFetch());
     jest.mocked(listAuthPolicies).mockReturnValue(emptyFetch());
+    jest.mocked(listTenants).mockReturnValue(jest.fn().mockResolvedValue([]));
   });
 
   it('should default to the all-subscriptions endpoint', async () => {
@@ -98,5 +130,130 @@ describe('MaaSGovernanceProvider', () => {
     // The synthetic system:authenticated entry is still added for consumers that read groups.
     expect(result.current.groups).toEqual(['system:authenticated']);
     expect(result.current.error).toBeUndefined();
+  });
+
+  it('should not request tenants when the feature flag is off', async () => {
+    const wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+      <MaaSGovernanceProvider>{children}</MaaSGovernanceProvider>
+    );
+    const { result } = renderHook(useMaaSGovernanceContext, { wrapper });
+
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(listTenants).not.toHaveBeenCalled();
+    expect(result.current.selectedTenant).toBeUndefined();
+    expect(result.current.tenantRequestOptions({})).toEqual({});
+  });
+
+  it('should wait for discovery and use the marked default tenant', async () => {
+    let resolveTenants: (value: MaaSTenant[]) => void = () => undefined;
+    const pendingTenants = new Promise<MaaSTenant[]>((resolve) => {
+      resolveTenants = resolve;
+    });
+    jest.mocked(listTenants).mockReturnValue(jest.fn().mockReturnValue(pendingTenants));
+    const subscriptionsFetch = jest.fn().mockResolvedValue([]);
+    const policiesFetch = jest.fn().mockResolvedValue([]);
+    const modelsFetch = jest.fn().mockResolvedValue([]);
+    const groupsFetch = jest.fn().mockResolvedValue([]);
+    jest.mocked(listSubscriptionsFrom).mockReturnValue(subscriptionsFetch);
+    jest.mocked(listAuthPolicies).mockReturnValue(policiesFetch);
+    jest.mocked(listAllMaasModels).mockReturnValue(modelsFetch);
+    jest.mocked(listAllGroups).mockReturnValue(groupsFetch);
+
+    const { result } = renderHook(useMaaSGovernanceContext, { wrapper: flaggedWrapper });
+    expect(subscriptionsFetch).not.toHaveBeenCalled();
+    expect(policiesFetch).not.toHaveBeenCalled();
+    expect(modelsFetch).not.toHaveBeenCalled();
+
+    await act(async () => resolveTenants([tenant('red'), tenant('blue', true)]));
+    await waitFor(() => expect(result.current.selectedTenant?.name).toBe('blue'));
+    await waitFor(() =>
+      expect(subscriptionsFetch).toHaveBeenCalledWith(
+        expect.objectContaining({ headers: expect.objectContaining({ 'x-maas-tenant': 'blue' }) }),
+      ),
+    );
+    expect(policiesFetch).toHaveBeenCalledWith(
+      expect.objectContaining({ headers: { 'x-maas-tenant': 'blue' } }),
+    );
+    expect(modelsFetch).toHaveBeenCalledWith(
+      expect.objectContaining({ headers: { 'x-maas-tenant': 'blue' } }),
+    );
+    expect(groupsFetch.mock.calls[0][0].headers).toBeUndefined();
+    expect(
+      result.current.tenantRequestOptions({
+        headers: { 'X-Test': 'present', 'X-MaaS-Tenant': 'red' },
+      }),
+    ).toEqual({
+      headers: { 'X-Test': 'present', 'x-maas-tenant': 'blue' },
+    });
+  });
+
+  it('should use the first tenant and reload after selection changes', async () => {
+    jest
+      .mocked(listTenants)
+      .mockReturnValue(jest.fn().mockResolvedValue([tenant('red'), tenant('blue')]));
+    const subscriptionsFetch = jest.fn().mockResolvedValue([]);
+    jest.mocked(listSubscriptionsFrom).mockReturnValue(subscriptionsFetch);
+
+    const { result } = renderHook(useMaaSGovernanceContext, { wrapper: flaggedWrapper });
+    await waitFor(() => expect(result.current.selectedTenant?.name).toBe('red'));
+    await waitFor(() => expect(subscriptionsFetch).toHaveBeenCalled());
+    expect(result.current.tenantRequestOptions({}).headers).toEqual({ 'x-maas-tenant': 'red' });
+
+    act(() => result.current.setSelectedTenant('blue'));
+    await waitFor(() => expect(result.current.selectedTenant?.name).toBe('blue'));
+    await waitFor(() =>
+      expect(subscriptionsFetch).toHaveBeenCalledWith(
+        expect.objectContaining({ headers: expect.objectContaining({ 'x-maas-tenant': 'blue' }) }),
+      ),
+    );
+  });
+
+  it.each([[], null])(
+    'should fall back without a header when discovery returns %s',
+    async (result) => {
+      jest
+        .mocked(listTenants)
+        .mockReturnValue(
+          result === null
+            ? jest.fn().mockRejectedValue(new Error('unavailable'))
+            : jest.fn().mockResolvedValue(result),
+        );
+      const subscriptionsFetch = jest.fn().mockResolvedValue([]);
+      jest.mocked(listSubscriptionsFrom).mockReturnValue(subscriptionsFetch);
+
+      const { result: hook } = renderHook(useMaaSGovernanceContext, { wrapper: flaggedWrapper });
+      await waitFor(() => expect(hook.current.loaded).toBe(true));
+      expect(hook.current.selectedTenant).toBeUndefined();
+      expect(subscriptionsFetch).toHaveBeenCalled();
+      expect(subscriptionsFetch.mock.calls[0][0].headers).toBeUndefined();
+    },
+  );
+
+  it('should skip tenant discovery on the Portal subscriptions-only path', async () => {
+    const wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+      <AreaContext.Provider
+        value={{
+          dscStatus: null,
+          dsciStatus: null,
+          areasStatus: {
+            maasMultiTenancy: {
+              status: true,
+              devFlags: null,
+              featureFlags: null,
+              reliantAreas: null,
+              requiredComponents: null,
+              requiredCapabilities: null,
+            },
+          },
+        }}
+      >
+        <MaaSGovernanceProvider subscriptionsOnly>{children}</MaaSGovernanceProvider>
+      </AreaContext.Provider>
+    );
+    const { result } = renderHook(useMaaSGovernanceContext, { wrapper });
+
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(listTenants).not.toHaveBeenCalled();
+    expect(result.current.selectedTenant).toBeUndefined();
   });
 });
