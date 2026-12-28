@@ -101,7 +101,7 @@
     "rimraf": "^6.1.2",
     "turbo": "^2.9.16",
     "typescript": "^5.9.3",
-    "wait-on": "^7.2.0",
+    "wait-on": "^9.0.0",
     "webpack": "5.104.1"
   },
   "lint-staged": {
