@@ -206,7 +206,7 @@ func TestGetMaaSGatewayURLHandler(t *testing.T) {
 		}
 	})
 
-	t.Run("falls back to the default gateway when the cache is degraded", func(t *testing.T) {
+	t.Run("returns service unavailable when the cache cannot confirm a tenant", func(t *testing.T) {
 		cache, _ := newGatewayTestTenantCache(nil, errors.New("discovery unavailable"))
 		defer cache.Stop()
 		app := &App{
@@ -220,19 +220,38 @@ func TestGetMaaSGatewayURLHandler(t *testing.T) {
 
 		GetMaaSGatewayURLHandler(app, rr, request, nil)
 
-		if rr.Code != http.StatusOK {
-			t.Fatalf("status = %d, want %d; body = %s", rr.Code, http.StatusOK, rr.Body.String())
+		if rr.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want %d; body = %s", rr.Code, http.StatusServiceUnavailable, rr.Body.String())
 		}
-		var response struct {
-			Data struct {
-				URL string `json:"url"`
-			} `json:"data"`
-		}
+		var response HTTPError
 		if err := json.NewDecoder(rr.Body).Decode(&response); err != nil {
 			t.Fatalf("decode response: %v", err)
 		}
-		if response.Data.URL != "https://default.apps.example.com/maas-api" {
-			t.Fatalf("url = %q", response.Data.URL)
+		if response.Error.Code != "tenant_lookup_unavailable" {
+			t.Fatalf("code = %q, want tenant_lookup_unavailable", response.Error.Code)
+		}
+	})
+
+	t.Run("returns service unavailable when a tenant cache is not initialized", func(t *testing.T) {
+		app := &App{
+			logger:     logger,
+			maasApiURL: helper.NewMaasApiURLHolder("https://default.apps.example.com/maas-api"),
+		}
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/gateway-url", nil)
+		request.Header.Set("x-maas-tenant", "tenant-a")
+		rr := httptest.NewRecorder()
+
+		GetMaaSGatewayURLHandler(app, rr, request, nil)
+
+		if rr.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want %d; body = %s", rr.Code, http.StatusServiceUnavailable, rr.Body.String())
+		}
+		var response HTTPError
+		if err := json.NewDecoder(rr.Body).Decode(&response); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if response.Error.Code != "tenant_lookup_unavailable" {
+			t.Fatalf("code = %q, want tenant_lookup_unavailable", response.Error.Code)
 		}
 	})
 

@@ -41,7 +41,7 @@ var isMaasAdminCheck = checkIsMaasAdmin
 func ListSubscriptionsPassthroughHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
-	subscriptions, err := app.repositories.APIKeys.ListSubscriptionsForApiKeys(ctx)
+	subscriptions, err := app.requestRepositories(r).APIKeys.ListSubscriptionsForApiKeys(ctx)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -65,7 +65,7 @@ func ListSubscriptionsPassthroughHandler(app *App, w http.ResponseWriter, r *htt
 // count leaves that subscription's KeyCount at 0 rather than failing the request.
 func enrichSubscriptionsWithKeyCount(app *App, r *http.Request, subscriptions []models.SubscriptionListItem) {
 	for i := range subscriptions {
-		resp, err := app.repositories.APIKeys.SearchAPIKeys(r.Context(), models.APIKeySearchRequest{
+		resp, err := app.requestRepositories(r).APIKeys.SearchAPIKeys(r.Context(), models.APIKeySearchRequest{
 			Filters: &models.APIKeySearchFilters{
 				Subscription: subscriptions[i].SubscriptionIDHeader,
 				Status:       []string{models.APIKeyStatusActive},
@@ -87,7 +87,7 @@ func GetSubscriptionPassthroughHandler(app *App, w http.ResponseWriter, r *http.
 	ctx := r.Context()
 	id := ps.ByName("id")
 
-	item, err := app.repositories.APIKeys.GetSingleUserSubscription(ctx, id)
+	item, err := app.requestRepositories(r).APIKeys.GetSingleUserSubscription(ctx, id)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -108,7 +108,7 @@ func GetSubscriptionPassthroughHandler(app *App, w http.ResponseWriter, r *http.
 // GetAPIKeyConfigHandler handles GET /api/v1/api-keys-config
 // Proxies to maas-api GET /v1/api-keys/config so clients can read max expiration without Tenant CR access.
 func GetAPIKeyConfigHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
-	config, err := app.repositories.APIKeys.GetAPIKeyConfig(r.Context())
+	config, err := app.requestRepositories(r).APIKeys.GetAPIKeyConfig(r.Context())
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -143,10 +143,14 @@ func CreateAPIKeyHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 		return
 	}
 
-	response, err := app.repositories.APIKeys.CreateAPIKey(r.Context(), request.Data)
+	response, err := app.requestRepositories(r).APIKeys.CreateAPIKey(r.Context(), request.Data)
 	if err != nil {
 		var upstreamErr *maas.MaasUpstreamError
 		if errors.As(err, &upstreamErr) {
+			if upstreamErr.StatusCode == http.StatusForbidden && len(r.Header.Values(constants.MaaSTenantHeader)) > 0 {
+				app.serverErrorResponse(w, r, upstreamErr)
+				return
+			}
 			if upstreamErr.StatusCode == 0 || upstreamErr.StatusCode >= http.StatusInternalServerError {
 				app.serverErrorResponse(w, r, upstreamErr)
 			} else {
@@ -176,7 +180,7 @@ func SearchAPIKeysHandler(app *App, w http.ResponseWriter, r *http.Request, _ ht
 		return
 	}
 
-	response, err := app.repositories.APIKeys.SearchAPIKeys(r.Context(), request.Data)
+	response, err := app.requestRepositories(r).APIKeys.SearchAPIKeys(r.Context(), request.Data)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -208,7 +212,7 @@ func SearchTenantAPIKeysHandler(app *App, w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	response, err := app.repositories.APIKeys.SearchAPIKeys(r.Context(), *request.Data)
+	response, err := app.requestRepositories(r).APIKeys.SearchAPIKeys(r.Context(), *request.Data)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -315,7 +319,7 @@ func enrichAPIKeysFromMaasSubscriptions(
 	response *models.APIKeyListResponse,
 	subNames map[string]struct{},
 ) {
-	subscriptions, err := app.repositories.APIKeys.ListSubscriptionsForApiKeys(r.Context())
+	subscriptions, err := app.requestRepositories(r).APIKeys.ListSubscriptionsForApiKeys(r.Context())
 	if err != nil {
 		app.logger.Warn("Failed to fetch subscriptions for API key enrichment", "error", err)
 		return
@@ -352,8 +356,12 @@ func GetAPIKeyHandler(app *App, w http.ResponseWriter, r *http.Request, params h
 		return
 	}
 
-	key, err := app.repositories.APIKeys.GetAPIKey(r.Context(), keyID)
+	key, err := app.requestRepositories(r).APIKeys.GetAPIKey(r.Context(), keyID)
 	if err != nil {
+		if app.isAPIKeyUpstreamNotFound(err) {
+			app.apiKeyNotFoundResponse(w, r)
+			return
+		}
 		app.serverErrorResponse(w, r, err)
 		return
 	}
@@ -375,8 +383,12 @@ func RevokeAPIKeyHandler(app *App, w http.ResponseWriter, r *http.Request, param
 		return
 	}
 
-	key, err := app.repositories.APIKeys.RevokeAPIKey(r.Context(), keyID)
+	key, err := app.requestRepositories(r).APIKeys.RevokeAPIKey(r.Context(), keyID)
 	if err != nil {
+		if app.isAPIKeyUpstreamNotFound(err) {
+			app.apiKeyNotFoundResponse(w, r)
+			return
+		}
 		app.serverErrorResponse(w, r, err)
 		return
 	}
@@ -388,6 +400,19 @@ func RevokeAPIKeyHandler(app *App, w http.ResponseWriter, r *http.Request, param
 	if err := app.WriteJSON(w, http.StatusOK, responseEnvelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
+}
+
+func (app *App) isAPIKeyUpstreamNotFound(err error) bool {
+	var upstreamErr *maas.MaasUpstreamError
+	return errors.As(err, &upstreamErr) && upstreamErr.StatusCode == http.StatusNotFound
+}
+
+func (app *App) apiKeyNotFoundResponse(w http.ResponseWriter, r *http.Request) {
+	app.logger.Warn("MaaS gateway returned API key not found", "method", r.Method, "uri", r.URL.RequestURI())
+	app.errorResponse(w, r, &HTTPError{
+		StatusCode: http.StatusNotFound,
+		Error:      ErrorPayload{Code: "api_key_not_found", Message: "API key not found"},
+	})
 }
 
 // BulkRevokeAPIKeysHandler handles POST /api/v1/api-keys/bulk-revoke
@@ -406,7 +431,7 @@ func BulkRevokeAPIKeysHandler(app *App, w http.ResponseWriter, r *http.Request, 
 	}
 	request.Data.Username = username
 
-	response, err := app.repositories.APIKeys.BulkRevokeAPIKeys(r.Context(), request.Data)
+	response, err := app.requestRepositories(r).APIKeys.BulkRevokeAPIKeys(r.Context(), request.Data)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return

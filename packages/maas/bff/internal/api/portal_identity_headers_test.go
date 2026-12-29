@@ -6,12 +6,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes"
+	"github.com/opendatahub-io/maas-library/bff/internal/models"
 	"github.com/opendatahub-io/maas-library/bff/internal/repositories"
 )
 
@@ -36,7 +38,8 @@ func TestPortalIdentityHeadersAreNotForwardedToMaaSAPI(t *testing.T) {
 		receivedMu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
+		upstreamPath := strings.TrimPrefix(r.URL.Path, "/maas-api")
+		switch upstreamPath {
 		case "/v1/me":
 			stateMu.RLock()
 			withoutOrg := whoamiWithoutOrg
@@ -71,6 +74,11 @@ func TestPortalIdentityHeadersAreNotForwardedToMaaSAPI(t *testing.T) {
 	defer upstream.Close()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	tenantCache, _ := newGatewayTestTenantCache([]models.TenantInfo{{
+		Name:    "tenant-a",
+		Gateway: models.GatewayMetadata{Name: "tenant-gateway", ExternalURL: upstream.URL},
+	}}, nil)
+	defer tenantCache.Stop()
 	cfg := config.EnvConfig{
 		AllowedOrigins:  []string{"*"},
 		AuthMethod:      config.AuthMethodUser,
@@ -84,7 +92,13 @@ func TestPortalIdentityHeadersAreNotForwardedToMaaSAPI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRepositories: %v", err)
 	}
-	app := &App{config: cfg, logger: logger, kubernetesClientFactory: kubernetes.NewTokenClientFactory(logger, cfg), repositories: repos}
+	app := &App{
+		config:                  cfg,
+		logger:                  logger,
+		kubernetesClientFactory: kubernetes.NewTokenClientFactory(logger, cfg),
+		repositories:            repos,
+		tenantCache:             tenantCache,
+	}
 
 	tests := []struct {
 		name         string
@@ -129,6 +143,7 @@ func TestPortalIdentityHeadersAreNotForwardedToMaaSAPI(t *testing.T) {
 				"x-auth-request-user":      "user@example.com",
 				"x-auth-request-email":     "user@example.com",
 				"Cookie":                   "session=portal-session",
+				"x-maas-tenant":            "tenant-a",
 			} {
 				req.Header.Set(name, value)
 			}
@@ -146,10 +161,13 @@ func TestPortalIdentityHeadersAreNotForwardedToMaaSAPI(t *testing.T) {
 				t.Fatal("expected a MaaS API request")
 			}
 			for _, request := range requests {
+				if !strings.HasPrefix(request.path, "/maas-api/v1/") {
+					t.Errorf("%s %s used the default gateway path", request.method, request.path)
+				}
 				if got := request.headers.Get("Authorization"); got != "Bearer "+portalAccessToken {
 					t.Errorf("%s %s Authorization = %q, want Bearer %q", request.method, request.path, got, portalAccessToken)
 				}
-				for _, name := range []string{"x-forwarded-access-token", "x-forwarded-id-token", "x-maas-identity", "x-auth-request-user", "x-auth-request-email", "Cookie"} {
+				for _, name := range []string{"x-forwarded-access-token", "x-forwarded-id-token", "x-maas-identity", "x-auth-request-user", "x-auth-request-email", "Cookie", "x-maas-tenant"} {
 					if got := request.headers.Get(name); got != "" {
 						t.Errorf("%s %s forwarded %s: %q", request.method, request.path, name, got)
 					}

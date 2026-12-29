@@ -9,6 +9,9 @@ const (
 
 	// The following keys are used to store the user access token in the context
 	RequestIdentityKey contextKey = "requestIdentityKey"
+	// RequestRepositoriesKey holds a request-scoped repository set whose
+	// maas-api clients may target a tenant-specific gateway.
+	RequestRepositoriesKey contextKey = "requestRepositories"
 
 	// For config.AuthMethodInternal
 	// Kubeflow authorization operates using custom authentication headers:

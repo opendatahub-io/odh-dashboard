@@ -412,13 +412,47 @@ func (app *App) getTenantCacheCancel() context.CancelFunc {
 
 // requireMaasApiReady returns false and writes a 503 when maas-api clients are not yet configured.
 func (app *App) requireMaasApiReady(w http.ResponseWriter, r *http.Request) bool {
-	if app.repositories != nil &&
-		app.repositories.APIKeys != nil && app.repositories.APIKeys.Ready() &&
-		app.repositories.Models != nil && app.repositories.Models.Ready() {
+	if maasRepositoriesReady(app.repositories) {
 		return true
 	}
 	app.serviceUnavailableResponse(w, r, "maas-api is not available")
 	return false
+}
+
+func (app *App) repositoriesForMaasAPIURL(maasAPIURL string) (*repositories.Repositories, error) {
+	if maasAPIURL == "" {
+		return app.repositories, nil
+	}
+	if app.repositories == nil || app.repositories.APIKeys == nil || app.repositories.Models == nil {
+		return nil, fmt.Errorf("maas-api repositories are not initialized")
+	}
+
+	apiKeys, err := app.repositories.APIKeys.ForMaasAPIURL(maasAPIURL)
+	if err != nil {
+		return nil, err
+	}
+	models, err := app.repositories.Models.ForMaasAPIURL(maasAPIURL)
+	if err != nil {
+		return nil, err
+	}
+
+	requestRepositories := *app.repositories
+	requestRepositories.APIKeys = apiKeys
+	requestRepositories.Models = models
+	return &requestRepositories, nil
+}
+
+func (app *App) requestRepositories(r *http.Request) *repositories.Repositories {
+	if requestRepositories, ok := r.Context().Value(constants.RequestRepositoriesKey).(*repositories.Repositories); ok && requestRepositories != nil {
+		return requestRepositories
+	}
+	return app.repositories
+}
+
+func maasRepositoriesReady(requestRepositories *repositories.Repositories) bool {
+	return requestRepositories != nil &&
+		requestRepositories.APIKeys != nil && requestRepositories.APIKeys.Ready() &&
+		requestRepositories.Models != nil && requestRepositories.Models.Ready()
 }
 
 func (app *App) Shutdown() error {
