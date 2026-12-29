@@ -9,6 +9,7 @@ import (
 
 	"github.com/julienschmidt/httprouter"
 
+	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 	"github.com/opendatahub-io/maas-library/bff/internal/repositories"
@@ -84,6 +85,10 @@ func (app *App) requireOrganizationAdmin(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		var upstreamErr *maas.MaasUpstreamError
 		if errors.As(err, &upstreamErr) && (upstreamErr.StatusCode == http.StatusUnauthorized || upstreamErr.StatusCode == http.StatusForbidden) {
+			if upstreamErr.StatusCode == http.StatusForbidden && len(r.Header.Values(constants.MaaSTenantHeader)) > 0 {
+				app.serverErrorResponse(w, r, err)
+				return false
+			}
 			app.errorResponse(w, r, &HTTPError{StatusCode: upstreamErr.StatusCode, Error: ErrorPayload{
 				Code: strconv.Itoa(upstreamErr.StatusCode), Message: "Access denied",
 			}})

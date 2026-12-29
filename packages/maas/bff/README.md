@@ -88,7 +88,7 @@ Most API groups live under `/api/v1/`. Health is unprefixed.
 
 With `MOCK_HTTP_CLIENT=true`, `GET /api/v1/admin-subscriptions` (the list for the organization admin), `GET /api/v1/subscriptions` and `GET /api/v1/subscriptions/:id` read the same fixed list. A service template that is enabled while the BFF runs does not appear there, and disabling one does not remove its subscription.
 
-Organization template endpoints require an organization admin. The mock identity qualifies; [`me-response.json`](./internal/integrations/maas/testdata/me-response.json) with `"roles": []` makes those calls return 403.
+Organization template endpoints require an organization admin. The mock identity qualifies; [`me-response.json`](./internal/integrations/maas/testdata/me-response.json) with `"roles": []` makes those calls return 403. When MaaS itself refuses the caller with a 403 and the request has the optional `x-maas-tenant` header, they return 404 `tenant_forbidden_mapped`, like the other routes with this header.
 
 See [`openapi.yaml`](./openapi.yaml) for full request/response shapes and [`CONSUMERS.md`](./CONSUMERS.md) for the stable inter-BFF contract.
 

@@ -176,19 +176,19 @@ var _ = Describe("Organization service template handlers", func() {
 			routes = newServiceTemplateRoutesWithMaasAPI(true, &serviceTemplateModelRefsRepo{}, maasAPI.URL)
 		})
 
-		expectRefused := func(status int, code string) {
+		expectRefused := func(status int, code string, tenants ...string) {
 			GinkgoHelper()
-			expectServiceTemplateError(callServiceTemplates(routes, http.MethodGet, listPath, ""), status, code, "")
-			expectServiceTemplateError(callServiceTemplates(routes, http.MethodPost, listPath+"/"+disabledID+"/enable", groupsBody), status, code, "")
-			expectServiceTemplateError(callServiceTemplates(routes, http.MethodPut, listPath+"/"+enabledID+"/groups", groupsBody), status, code, "")
-			expectServiceTemplateError(callServiceTemplates(routes, http.MethodPost, listPath+"/"+enabledID+"/disable", ""), status, code, "")
+			expectServiceTemplateError(callServiceTemplates(routes, http.MethodGet, listPath, "", tenants...), status, code, "")
+			expectServiceTemplateError(callServiceTemplates(routes, http.MethodPost, listPath+"/"+disabledID+"/enable", groupsBody, tenants...), status, code, "")
+			expectServiceTemplateError(callServiceTemplates(routes, http.MethodPut, listPath+"/"+enabledID+"/groups", groupsBody, tenants...), status, code, "")
+			expectServiceTemplateError(callServiceTemplates(routes, http.MethodPost, listPath+"/"+enabledID+"/disable", "", tenants...), status, code, "")
 		}
 
 		DescribeTable("only an organization admin can list or change anything",
-			func(caller, callerSubscriptions answer, status int, code string) {
+			func(caller, callerSubscriptions answer, status int, code string, tenants ...string) {
 				before := list()
 				me, subscriptions = caller, callerSubscriptions
-				expectRefused(status, code)
+				expectRefused(status, code, tenants...)
 				me, subscriptions = organizationAdmin, subscriptionAdmin
 				Expect(list()).To(Equal(before))
 			},
@@ -207,6 +207,18 @@ var _ = Describe("Organization service template handlers", func() {
 			Entry("a caller that MaaS refuses",
 				answer{http.StatusForbidden, `{"error":"Forbidden"}`},
 				subscriptionAdmin, http.StatusForbidden, "403"),
+			Entry("an organization member without the admins role in a selected tenant",
+				answer{http.StatusOK, `{"sub":"user-1","org_id":"42c3e46f-2477-44d7-a85b-d3b43f6b31fa","roles":["members"]}`},
+				subscriptionAdmin, http.StatusForbidden, "service_template_forbidden", mocks.MockDefaultTenant),
+			Entry("a caller that MaaS does not know in a selected tenant",
+				answer{http.StatusUnauthorized, `{"error":"Unauthorized"}`},
+				subscriptionAdmin, http.StatusUnauthorized, "401", mocks.MockDefaultTenant),
+			Entry("a caller that MaaS refuses in a selected tenant",
+				answer{http.StatusForbidden, `{"error":"Forbidden"}`},
+				subscriptionAdmin, http.StatusNotFound, "tenant_forbidden_mapped", mocks.MockDefaultTenant),
+			Entry("a caller without an organization whose subscriptions MaaS refuses in a selected tenant",
+				answer{http.StatusOK, `{"sub":"user-1"}`},
+				answer{http.StatusForbidden, `{"error":"Forbidden"}`}, http.StatusNotFound, "tenant_forbidden_mapped", mocks.MockDefaultTenant),
 			Entry("a failing MaaS API",
 				answer{http.StatusInternalServerError, `{"error":"Unavailable"}`},
 				subscriptionAdmin, http.StatusServiceUnavailable, "503"),

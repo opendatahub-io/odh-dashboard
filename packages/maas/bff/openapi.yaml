@@ -2665,9 +2665,13 @@ paths:
         '403':
           $ref: '#/components/responses/OrganizationServiceTemplateForbidden'
         '404':
-          $ref: '#/components/responses/ServiceTemplateNotFound'
+          $ref: '#/components/responses/OrganizationServiceTemplateNotFound'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           $ref: '#/components/responses/ServiceTemplateServerError'
+        '502':
+          $ref: '#/components/responses/ServiceTemplateMaasBadGateway'
         '503':
           $ref: '#/components/responses/ServiceTemplateMaasUnavailable'
 
@@ -2718,19 +2722,28 @@ paths:
         '403':
           $ref: '#/components/responses/OrganizationServiceTemplateForbidden'
         '404':
-          $ref: '#/components/responses/ServiceTemplateNotFound'
+          $ref: '#/components/responses/OrganizationServiceTemplateNotFound'
         '409':
-          description: Access of the organization is still being removed
+          description: Access of the organization is still being removed, or the selected tenant has no gateway address
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
-              example:
-                error:
-                  code: service_template_being_removed
-                  message: Access to this service template is still being removed. Try again when it is disabled.
+              examples:
+                being_removed:
+                  value:
+                    error:
+                      code: service_template_being_removed
+                      message: Access to this service template is still being removed. Try again when it is disabled.
+                tenant_no_route_host:
+                  value:
+                    error:
+                      code: tenant_no_route_host
+                      message: The requested tenant has no gateway route host
         '500':
           $ref: '#/components/responses/ServiceTemplateServerError'
+        '502':
+          $ref: '#/components/responses/ServiceTemplateMaasBadGateway'
         '503':
           $ref: '#/components/responses/ServiceTemplateMaasUnavailable'
 
@@ -2780,19 +2793,28 @@ paths:
         '403':
           $ref: '#/components/responses/OrganizationServiceTemplateForbidden'
         '404':
-          $ref: '#/components/responses/ServiceTemplateNotFound'
+          $ref: '#/components/responses/OrganizationServiceTemplateNotFound'
         '409':
-          description: The template is disabled or access is being removed
+          description: The template is disabled or access is being removed, or the selected tenant has no gateway address
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
-              example:
-                error:
-                  code: service_template_not_enabled
-                  message: The service template is not enabled for your organization
+              examples:
+                not_enabled:
+                  value:
+                    error:
+                      code: service_template_not_enabled
+                      message: The service template is not enabled for your organization
+                tenant_no_route_host:
+                  value:
+                    error:
+                      code: tenant_no_route_host
+                      message: The requested tenant has no gateway route host
         '500':
           $ref: '#/components/responses/ServiceTemplateServerError'
+        '502':
+          $ref: '#/components/responses/ServiceTemplateMaasBadGateway'
         '503':
           $ref: '#/components/responses/ServiceTemplateMaasUnavailable'
 
@@ -2827,9 +2849,13 @@ paths:
         '403':
           $ref: '#/components/responses/OrganizationServiceTemplateForbidden'
         '404':
-          $ref: '#/components/responses/ServiceTemplateNotFound'
+          $ref: '#/components/responses/OrganizationServiceTemplateNotFound'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           $ref: '#/components/responses/ServiceTemplateServerError'
+        '502':
+          $ref: '#/components/responses/ServiceTemplateMaasBadGateway'
         '503':
           $ref: '#/components/responses/ServiceTemplateMaasUnavailable'
 
@@ -2990,7 +3016,8 @@ components:
     OrganizationServiceTemplateForbidden:
       description: >
         The caller is not an admin of an organization, or may not use the service templates of
-        this tenant. When MaaS itself refuses the caller, the code is "403".
+        this tenant. When MaaS itself refuses the caller with a 403, the code is "403" without the
+        tenant header. With the header, the answer is 404 tenant_forbidden_mapped.
       content:
         application/json:
           schema:
@@ -3016,18 +3043,57 @@ components:
             error:
               code: '401'
               message: Access denied
-    ServiceTemplateMaasUnavailable:
+    ServiceTemplateMaasBadGateway:
       description: >
-        The MaaS API is unavailable or not configured, so the BFF cannot check whether the caller
-        is an organization admin.
+        MaaS answers the check of the caller with a client error other than 401 or 403
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/HTTPErrorResponse'
-          example:
-            error:
-              code: '503'
-              message: maas-api is not available
+    ServiceTemplateMaasUnavailable:
+      description: >
+        The MaaS API is not configured or answers with a server error, so the BFF cannot check
+        whether the caller is an organization admin. Or tenant discovery cannot confirm the
+        selected tenant.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            maas_unavailable:
+              value:
+                error:
+                  code: '503'
+                  message: maas-api is not available
+            tenant_lookup_unavailable:
+              value:
+                error:
+                  code: tenant_lookup_unavailable
+                  message: Tenant discovery cannot confirm the requested tenant
+    OrganizationServiceTemplateNotFound:
+      description: >
+        The tenant, or the service template in this tenant, does not exist, or MaaS refuses the
+        caller for the selected tenant with a 403
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            template:
+              value:
+                error:
+                  code: service_template_not_found
+                  message: The requested service template was not found
+            tenant:
+              value:
+                error:
+                  code: tenant_not_found
+                  message: The requested tenant was not found
+            tenant_forbidden:
+              value:
+                error:
+                  code: tenant_forbidden_mapped
+                  message: Access to the requested tenant resource is forbidden
     ServiceTemplateNotFound:
       description: The tenant, or the service template in this tenant, does not exist
       content:

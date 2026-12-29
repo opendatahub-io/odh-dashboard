@@ -49,7 +49,14 @@ func newServiceTemplateRoutesWithMaasAPI(mockHTTPClient bool, modelRefsRepo repo
 	cfg := config.EnvConfig{AuthMethod: config.AuthMethodInternal, MockHTTPClient: mockHTTPClient, MaasApiUrl: maasAPIURL}
 	repos, err := repositories.NewRepositories(logger, k8Factory, cfg, nil, nil, modelRefsRepo, nil, nil, nil, nil)
 	Expect(err).NotTo(HaveOccurred())
-	app := &App{config: cfg, logger: logger, kubernetesClientFactory: k8Factory, repositories: repos}
+	// Like the tenants of the fake MaaS API, these have a gateway address that does not exist.
+	tenants := []models.TenantInfo{}
+	for _, name := range []string{mocks.MockDefaultTenant, mocks.MockSecondTenant, mocks.MockForbiddenTenant} {
+		tenants = append(tenants, models.TenantInfo{Name: name, Gateway: models.GatewayMetadata{Name: "gateway", ExternalURL: "https://maas.invalid"}})
+	}
+	tenantCache, _ := newGatewayTestTenantCache(tenants, nil)
+	DeferCleanup(tenantCache.Stop)
+	app := &App{config: cfg, logger: logger, kubernetesClientFactory: k8Factory, repositories: repos, tenantCache: tenantCache}
 	return app.Routes()
 }
 
