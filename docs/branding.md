@@ -177,23 +177,31 @@ the Content-Security-Policy uses to allow the page's own scripts):
 - The portal: its core-bff serves its own `index.html` and writes the brand into it on every request.
 - The dashboard: the Node backend renders the index template, then POSTs the page to the core-bff in its
   own pod at `/page-branding`, with a 1 s timeout (`PAGE_BRANDING_TIMEOUT_MS`).
-  - 200: serve the returned page. 204: serve the page unchanged, no log. 404: treat like 204, no log.
+  - 200 `text/plain`: serve the returned page. 204: serve the page unchanged, no log. 404: treat like 204, no log.
+  - A core-bff without the route answers from its page fallback: 200 `text/html`, or 500 `text/plain`
+    with the body `document unavailable` when it has no `index.html`. Node treats both like 204, no log.
   - Any other status, an error or a timeout: serve the page unbranded and log one warning `Page branding skipped, serving the page unbranded: <reason>`.
-  - Node skips pages larger than 4 Mi characters. core-bff answers 413 above 4 MiB, which Node treats as
-    any other status.
+  - Node skips pages larger than 4 Mi characters, with the warning. core-bff answers 413 above 4 MiB,
+    which Node treats as any other status.
   - The page keeps the `no-store` cache headers Node already sets on it.
-  - Branding is on in Node only when the module federation config has a proxy for `/core-bff/api`;
-    otherwise there is no `/page-branding` call and no `/branding` route.
+  - Branding is on in Node only when the core-bff entry (`coreBff`) of the module federation config has
+    a proxy for `/core-bff/api`; otherwise there is no `/page-branding` call and no `/branding` route.
 - Both paths write the brand with the same render function in core-bff. The Core BFF promotion
   (RHAISTRAT-4447, planned for 3.8) removes Fastify. Once core-bff serves the
   dashboard's `index.html` itself, the dashboard takes the portal's path, and `/page-branding` and Node's
   `/branding` proxy go away.
 - Node proxies `/branding` to the core-bff in its own pod for GET and HEAD only, with a 2 s timeout
-  (`BRANDING_ASSET_TIMEOUT_MS`), above core-bff's 1 s catch-up read ([Routes](#routes)).
+  (`BRANDING_ASSET_TIMEOUT_MS`), above core-bff's 1 s catch-up read ([Routes](#routes)). The timeout
+  applies to each step (connecting, waiting for the response headers, gaps in the body), not to the
+  whole request.
 - The dashboard's Node backend sends `/core-bff/api` calls to the core-bff in its own pod, so a save and
   the next read reach the same pod. TLS verification stays on; the certificate is checked against the
   core-bff Service name. The proxy keeps its headers, authorization and `no-store` rewrite, and every
   other proxy keeps its Service upstream.
+- Local development shows no brand. The page at `http://localhost:4010` comes from the dashboard's frontend
+  dev server, not from Node, so it never goes through `/page-branding`, and that server does not proxy
+  `/branding`. For a page Node does serve in `DEV_MODE`, Node calls port 9112, where the core-bff frontend
+  dev server answers `/page-branding` with 404 `text/html`, so that page stays unbranded too, with no log.
 
 In the browser:
 
