@@ -185,6 +185,42 @@ func TestPageBrandingAnswers(t *testing.T) {
 	})
 }
 
+// With ALLOWED_ORIGINS set, a CORS preflight to the page route gets the route's own answer; every
+// other path keeps its preflight answer.
+func TestPageBrandingIsLeftOutOfCORS(t *testing.T) {
+	const origin = "https://browser.example"
+	app := newBrandApp(t, branding.UIDashboard, storedSource(brandCM("7")), brandCM("7"), func(a *App) {
+		a.config.AllowedOrigins = []string{origin}
+	})
+	preflight := func(path, peer string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodOptions, path, nil)
+		req.RemoteAddr = peer
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+		rr := httptest.NewRecorder()
+		app.Routes().ServeHTTP(rr, req)
+		return rr
+	}
+
+	t.Run("404 for a peer that is not loopback", func(t *testing.T) {
+		rr := preflight(PageBrandingPath, "10.128.0.5:41000")
+		assert.Equal(t, http.StatusNotFound, rr.Code)
+		assert.Empty(t, rr.Header().Get(constants.HeaderAllow))
+		assert.Empty(t, rr.Header().Get("Access-Control-Allow-Origin"))
+	})
+	t.Run("405 with Allow: POST for a loopback peer", func(t *testing.T) {
+		rr := preflight(PageBrandingPath, "127.0.0.1:41000")
+		assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
+		assert.Equal(t, http.MethodPost, rr.Header().Get(constants.HeaderAllow))
+		assert.Empty(t, rr.Header().Get("Access-Control-Allow-Origin"))
+	})
+	t.Run("another path keeps its preflight answer", func(t *testing.T) {
+		rr := preflight(BrandSettingsPath, "10.128.0.5:41000")
+		assert.Equal(t, http.StatusNoContent, rr.Code)
+		assert.Equal(t, origin, rr.Header().Get("Access-Control-Allow-Origin"))
+	})
+}
+
 // The portal's core-bff serves its own page: the brand is written in on every request, before the
 // nonce is filled in, and the page is never cached.
 func TestPortalPageCarriesTheBrand(t *testing.T) {

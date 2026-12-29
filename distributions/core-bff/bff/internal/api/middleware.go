@@ -74,7 +74,16 @@ func (app *App) EnableCORS(next http.Handler) http.Handler {
 		OptionsPassthrough: false,
 	})
 
-	return c.Handler(next)
+	withCORS := c.Handler(next)
+	// The page route is for the Node backend in this pod, not for a browser: its own handler answers
+	// every method, a preflight included, so a peer that is not loopback gets 404.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == PageBrandingPath {
+			next.ServeHTTP(w, r)
+			return
+		}
+		withCORS.ServeHTTP(w, r)
+	})
 }
 
 func (app *App) EnableTelemetry(next http.Handler) http.Handler {
