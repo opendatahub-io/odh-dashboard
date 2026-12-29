@@ -37,8 +37,7 @@ export const useGatewayOptions = (
 export type GatewaySelectFieldData = {
   selections: GatewayOption[];
   hiddenOptions?: GatewayOption[];
-  hideMaaSGateways?: boolean;
-  onlyMaaSGateways?: boolean;
+  maasGateways?: boolean;
   disabledTooltip?: string;
   labelHelpPopover?: WizardFieldHelpPopover;
   labelOverrides?: Record<string, string>;
@@ -54,12 +53,8 @@ const GATEWAY_KEY_SEPARATOR = ' | ';
 const getGatewayKey = (gateway: GatewayOption) =>
   `${gateway.name}${GATEWAY_KEY_SEPARATOR}${gateway.namespace}`;
 
-const isGatewayVisible = (
-  gateway: GatewayOption,
-  hideMaaSGateways?: boolean,
-  onlyMaaSGateways?: boolean,
-): boolean =>
-  !((hideMaaSGateways && gateway.maas === true) || (onlyMaaSGateways && gateway.maas === false));
+const isGatewayVisible = (gateway: GatewayOption, maasGateways?: boolean): boolean =>
+  maasGateways === undefined || gateway.maas === undefined || gateway.maas === maasGateways;
 
 const parseGatewayKey = (key: string): GatewayOption | undefined => {
   const separatorIndex = key.indexOf(GATEWAY_KEY_SEPARATOR);
@@ -98,8 +93,7 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
   const disabledTooltip = value?.disabledTooltip;
   const labelHelpPopover = value?.labelHelpPopover;
   const labelOverrides = value?.labelOverrides;
-  const hideMaaSGateways = value?.hideMaaSGateways;
-  const onlyMaaSGateways = value?.onlyMaaSGateways;
+  const maasGateways = value?.maasGateways;
 
   const hiddenOptionKeys = React.useMemo(
     () => new Set((hiddenOptions ?? []).map(getGatewayKey)),
@@ -112,11 +106,8 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
   );
 
   const visibleGateways = React.useMemo(
-    () =>
-      (externalData?.data ?? []).filter((gateway) =>
-        isGatewayVisible(gateway, hideMaaSGateways, onlyMaaSGateways),
-      ),
-    [externalData?.data, hideMaaSGateways, onlyMaaSGateways],
+    () => (externalData?.data ?? []).filter((gateway) => isGatewayVisible(gateway, maasGateways)),
+    [externalData?.data, maasGateways],
   );
 
   const gatewayByKey = React.useMemo(() => {
@@ -149,9 +140,9 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
       if (hiddenOptionKeys.has(key)) {
         return false;
       }
-      return !visibleGateways.some((g) => getGatewayKey(g) === key);
+      return !(externalData.data ?? []).some((g) => getGatewayKey(g) === key);
     });
-  }, [initialValue, externalData?.loaded, visibleGateways, hiddenOptionKeys]);
+  }, [initialValue, externalData?.loaded, externalData?.data, hiddenOptionKeys]);
 
   const missingSelectedKeys = React.useMemo(() => {
     if (!externalData?.loaded) {
@@ -161,9 +152,9 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
       if (hiddenOptionKeys.has(key)) {
         return false;
       }
-      return !visibleGateways.some((g) => getGatewayKey(g) === key);
+      return !(externalData.data ?? []).some((g) => getGatewayKey(g) === key);
     });
-  }, [externalData?.loaded, selectedGatewayKeys, visibleGateways, hiddenOptionKeys]);
+  }, [externalData?.loaded, externalData?.data, selectedGatewayKeys, hiddenOptionKeys]);
 
   const options: SelectionOptions[] = React.useMemo(() => {
     const uniqueGateways = new Map<string, SelectionOptions>();

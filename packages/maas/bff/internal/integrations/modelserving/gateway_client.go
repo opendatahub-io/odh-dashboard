@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -31,13 +32,39 @@ func NewHTTPGatewayClient(baseURL string, rootCAs *x509.CertPool, insecureSkipVe
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return nil, fmt.Errorf("invalid model-serving-api URL %q", baseURL)
 	}
+	if err := validateGatewayURL(parsed); err != nil {
+		return nil, err
+	}
 	return &HTTPGatewayClient{
 		baseURL: strings.TrimRight(parsed.String(), "/"),
-		client: &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
-			RootCAs:            rootCAs,
-			InsecureSkipVerify: insecureSkipVerify,
-		}}},
+		client: &http.Client{
+			Timeout: 10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return fmt.Errorf("model-serving-api redirects are not allowed")
+			},
+			Transport: &http.Transport{TLSClientConfig: &tls.Config{
+				RootCAs:            rootCAs,
+				InsecureSkipVerify: insecureSkipVerify,
+			}},
+		},
 	}, nil
+}
+
+func validateGatewayURL(parsedURL *url.URL) error {
+	if parsedURL.Scheme == "https" {
+		return nil
+	}
+	if parsedURL.Scheme != "http" {
+		return fmt.Errorf("model-serving-api URL scheme %q must be https", parsedURL.Scheme)
+	}
+	hostname := parsedURL.Hostname()
+	if hostname == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(hostname); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("HTTP model-serving-api is only allowed on loopback hosts, got %q", parsedURL.Host)
 }
 
 func (c *HTTPGatewayClient) ListGateways(ctx context.Context, namespace string, headers http.Header) ([]models.GatewayRef, error) {

@@ -25,6 +25,24 @@ func newTestGatewayClient(roundTripper roundTripperFunc) *HTTPGatewayClient {
 	}
 }
 
+func TestNewHTTPGatewayClientValidatesURLAndDisablesRedirects(t *testing.T) {
+	for _, baseURL := range []string{"http://model-serving-api.example.test", "ftp://model-serving-api.example.test"} {
+		if _, err := NewHTTPGatewayClient(baseURL, nil, false); err == nil {
+			t.Errorf("NewHTTPGatewayClient(%q) succeeded, want URL validation error", baseURL)
+		}
+	}
+	if _, err := NewHTTPGatewayClient("http://127.0.0.1:8443", nil, false); err != nil {
+		t.Fatalf("loopback HTTP URL rejected: %v", err)
+	}
+	client, err := NewHTTPGatewayClient("https://model-serving-api.example.test", nil, false)
+	if err != nil {
+		t.Fatalf("valid HTTPS URL rejected: %v", err)
+	}
+	if client.client.CheckRedirect == nil {
+		t.Fatal("expected redirects to be disabled")
+	}
+}
+
 func TestHTTPGatewayClientListGatewaysForwardsIdentityAndNamespace(t *testing.T) {
 	client := newTestGatewayClient(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path != "/api/v1/gateways" || r.URL.Query().Get("namespace") != "project" {

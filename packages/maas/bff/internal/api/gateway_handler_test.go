@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
@@ -30,6 +31,10 @@ func TestGetGatewayListHandlerForwardsIdentityHeaders(t *testing.T) {
 		return []models.GatewayRef{}, nil
 	})
 	app := &App{logger: slog.New(slog.NewTextHandler(io.Discard, nil)), modelServingClient: client}
+	cache := tenantdiscovery.NewTenantCache(nil, nil, app.logger)
+	cache.Start(context.Background(), tenantdiscovery.StartupTenantFetch{Attempted: true, Tenants: []models.TenantInfo{}})
+	defer cache.Stop()
+	app.tenantCache = cache
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/gateways?namespace=project", nil)
 	request = request.WithContext(context.WithValue(request.Context(), constants.RequestIdentityKey, &kubernetes.RequestIdentity{
 		Token: "caller-token", UserID: "user@example.com", Groups: []string{"group-a", "group-b"},
@@ -90,6 +95,28 @@ func TestGetGatewayListHandlerAddsMaaSAvailability(t *testing.T) {
 	}
 	if !response.Gateways[0].MaaS || response.Gateways[1].MaaS {
 		t.Fatalf("gateway MaaS flags = %#v, want [true false]", response.Gateways)
+	}
+}
+
+func TestGetGatewayListHandlerReturnsBadGatewayWhenTenantCacheUnavailable(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	app := &App{
+		logger: logger,
+		modelServingClient: gatewayClientStub{gateways: []models.GatewayRef{{
+			Name: "gateway", Namespace: "project",
+		}}},
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/gateways?namespace=project", nil)
+	request = request.WithContext(context.WithValue(request.Context(), constants.RequestIdentityKey, &kubernetes.RequestIdentity{Token: "caller-token"}))
+	recorder := httptest.NewRecorder()
+
+	GetGatewayListHandler(app, recorder, request, nil)
+
+	if recorder.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadGateway)
+	}
+	if strings.Contains(recorder.Body.String(), "tenant discovery cache") {
+		t.Fatal("response leaked the internal tenant cache error")
 	}
 }
 

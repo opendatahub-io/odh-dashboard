@@ -29,6 +29,8 @@ const (
 // TenantCacheStatus reports whether a cache lookup found the tenant.
 type TenantCacheStatus int
 
+var ErrTenantCacheUnavailable = fmt.Errorf("tenant discovery cache has no valid tenant data")
+
 const (
 	// TenantCacheFound means the tenant is present in the current cache.
 	TenantCacheFound TenantCacheStatus = iota
@@ -233,7 +235,7 @@ func (cache *TenantCache) Lookup(ctx context.Context, tenantName string) (models
 		return models.TenantInfo{}, TenantCacheUnavailable, fmt.Errorf("tenant lookup refresh is throttled; tenant existence is unconfirmed")
 	}
 
-	return models.TenantInfo{}, TenantCacheUnavailable, fmt.Errorf("tenant discovery cache has no valid tenant data")
+	return models.TenantInfo{}, TenantCacheUnavailable, ErrTenantCacheUnavailable
 }
 
 func (cache *TenantCache) warmTenant(tenantName string, now time.Time) (models.TenantInfo, bool) {
@@ -260,13 +262,13 @@ func (cache *TenantCache) cacheValid(now time.Time) bool {
 }
 
 // GatewayKeys returns the gateways represented by the current service-account
-// cache. It returns nil when the cache has no valid tenant data.
-func (cache *TenantCache) GatewayKeys() map[string]struct{} {
+// cache, or ErrTenantCacheUnavailable when the cache is not valid.
+func (cache *TenantCache) GatewayKeys() (map[string]struct{}, error) {
 	now := cache.now()
 	cache.mu.RLock()
 	defer cache.mu.RUnlock()
 	if !cache.cacheValidLocked(now) {
-		return nil
+		return nil, ErrTenantCacheUnavailable
 	}
 	keys := make(map[string]struct{}, len(cache.tenants))
 	for _, tenant := range cache.tenants {
@@ -276,7 +278,7 @@ func (cache *TenantCache) GatewayKeys() map[string]struct{} {
 			keys[strings.ToLower(name)+"/"+strings.ToLower(namespace)] = struct{}{}
 		}
 	}
-	return keys
+	return keys, nil
 }
 
 func (cache *TenantCache) currentGeneration() uint64 {

@@ -2,7 +2,6 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -51,18 +50,29 @@ func GetGatewayListHandler(app *App, w http.ResponseWriter, r *http.Request, _ h
 	if err != nil {
 		var upstreamErr *modelserving.UpstreamError
 		if errors.As(err, &upstreamErr) {
-			status := http.StatusBadGateway
-			if upstreamErr.StatusCode >= http.StatusInternalServerError || upstreamErr.StatusCode == 0 {
+			status := upstreamErr.StatusCode
+			switch {
+			case status == http.StatusUnauthorized, status == http.StatusForbidden:
+			case status == 0 || status >= http.StatusInternalServerError:
 				status = http.StatusServiceUnavailable
+			default:
+				status = http.StatusBadGateway
 			}
-			app.tenantErrorResponse(w, r, status, "gateway_discovery_failed", upstreamErr.Message)
+			app.logger.Warn("Model-serving gateway discovery failed", "status", upstreamErr.StatusCode, "error", err)
+			app.tenantErrorResponse(w, r, status, "gateway_discovery_failed", "Gateway discovery failed")
 			return
 		}
-		app.tenantErrorResponse(w, r, http.StatusServiceUnavailable, "gateway_discovery_unavailable", fmt.Sprintf("Gateway discovery is unavailable: %v", err))
+		app.logger.Warn("Model-serving gateway discovery unavailable", "error", err)
+		app.tenantErrorResponse(w, r, http.StatusServiceUnavailable, "gateway_discovery_unavailable", "Gateway discovery is unavailable")
 		return
 	}
 
-	maasGateways := app.tenantCacheGatewayKeys()
+	maasGateways, err := app.tenantCacheGatewayKeys()
+	if err != nil {
+		app.logger.Warn("MaaS tenant cache unavailable for gateway discovery", "error", err)
+		app.tenantErrorResponse(w, r, http.StatusBadGateway, "gateway_discovery_unavailable", "Gateway discovery is unavailable")
+		return
+	}
 	response := models.GatewaysResponse{Gateways: make([]models.GatewayRef, 0, len(gateways))}
 	for _, gateway := range gateways {
 		response.Gateways = append(response.Gateways, models.GatewayRef{
@@ -76,11 +86,11 @@ func GetGatewayListHandler(app *App, w http.ResponseWriter, r *http.Request, _ h
 	}
 }
 
-func (app *App) tenantCacheGatewayKeys() map[string]struct{} {
+func (app *App) tenantCacheGatewayKeys() (map[string]struct{}, error) {
 	if cache := app.getTenantCache(); cache != nil {
 		return cache.GatewayKeys()
 	}
-	return nil
+	return nil, errors.New("tenant discovery cache is unavailable")
 }
 
 func isMaaSGateway(gateways map[string]struct{}, name, namespace string) bool {

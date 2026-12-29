@@ -254,7 +254,7 @@ export const MaaSEndpointFieldWizardField: MaaSFieldType = {
           selections: [MAAS_DEFAULT_GATEWAY],
           // Clear Project-members hiding so the locked MaaS gateway chip/warning can show
           hiddenOptions: undefined,
-          onlyMaaSGateways: true,
+          maasGateways: true,
           disabledTooltip:
             'Models available as a service (MaaS) are automatically routed through the maas-default-gateway | openshift-ingress gateway.',
           labelHelpPopover: {
@@ -279,8 +279,7 @@ export const MaaSEndpointFieldWizardField: MaaSFieldType = {
         };
         overrides['llmd-serving/gateway'] = {
           hiddenOptions: [MAAS_DEFAULT_GATEWAY],
-          hideMaaSGateways: true,
-          onlyMaaSGateways: undefined,
+          maasGateways: false,
           disabledTooltip: undefined,
           labelHelpPopover: undefined,
           labelOverrides: undefined,

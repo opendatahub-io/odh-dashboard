@@ -9,6 +9,7 @@ import {
 export const MODEL_AS_SERVICE_ID = 'modelAsService';
 export const MAAS_MY_SUBSCRIPTIONS = 'mySubscriptions';
 export const MAAS_SERVICE_TEMPLATES = 'maasServiceTemplates';
+export const MAAS_MULTI_TENANCY = 'maasMultiTenancy';
 
 /** Keep in sync with model-serving GlobalModelsPage GLOBAL_DEPLOYMENTS_DETAIL_TAB_GROUP. */
 const GLOBAL_DEPLOYMENTS_DETAIL_TAB_GROUP = 'model-serving.global-deployments';
@@ -35,6 +36,13 @@ const ODH_EXTENSIONS: ODHExtensions[] = [
     properties: {
       id: MAAS_SERVICE_TEMPLATES,
       featureFlags: [MAAS_SERVICE_TEMPLATES],
+    },
+  },
+  {
+    type: 'app.area',
+    properties: {
+      id: MAAS_MULTI_TENANCY,
+      featureFlags: [MAAS_MULTI_TENANCY],
     },
   },
   {

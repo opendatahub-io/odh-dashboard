@@ -76,6 +76,8 @@ Calls the existing model-serving gateway-list endpoint and adds `maas: true` whe
 name and namespace match a gateway in the MaaS service-account tenant cache. The response keeps
 the existing gateway-list shape and adds the boolean field. If MaaS is unavailable, callers can
 fall back to `/api/service/model-serving/api/v1/gateways`.
+The cache is populated with the service account's caller-visible tenant list; until the BFF can
+read all tenants, gateways owned by other tenants are reported as `maas: false`.
 
 ---
 

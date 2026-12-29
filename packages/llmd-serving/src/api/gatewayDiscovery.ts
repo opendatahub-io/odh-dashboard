@@ -18,8 +18,12 @@ const gatewayDiscoveryPaths = [
 const isAbortError = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError';
 
-const fetchGatewayResponse = async (query: string, request: RequestInit): Promise<Response> => {
-  for (const path of gatewayDiscoveryPaths) {
+const fetchGatewayResponse = async (
+  query: string,
+  request: RequestInit,
+  paths: readonly string[] = gatewayDiscoveryPaths,
+): Promise<Response> => {
+  for (const path of paths) {
     let response: Response;
     try {
       response = await fetch(`${path}${query}`, request);
@@ -30,6 +34,10 @@ const fetchGatewayResponse = async (query: string, request: RequestInit): Promis
       continue;
     }
     if (response.ok) {
+      const contentType = response.headers.get('content-type');
+      if (path === gatewayDiscoveryPaths[0] && contentType && !contentType.includes('json')) {
+        continue;
+      }
       return response;
     }
     // A 404 means this deployment does not expose the MaaS route yet. Server
@@ -66,13 +74,18 @@ export const isGatewayOption = (value: unknown): value is GatewayOption => {
 export const getGatewayOptions = async (
   namespace: string,
   opts?: K8sAPIOptions,
+  useMaaSMultiTenancy = true,
 ): Promise<GatewayOption[]> => {
   if (!namespace.trim()) {
     throw new Error('Namespace is required for gateway discovery.');
   }
   const request = mergeRequestInit(opts, { method: 'GET' });
   const query = `?${new URLSearchParams({ namespace }).toString()}`;
-  const httpResponse = await fetchGatewayResponse(query, request);
+  const httpResponse = await fetchGatewayResponse(
+    query,
+    request,
+    useMaaSMultiTenancy ? gatewayDiscoveryPaths : [gatewayDiscoveryPaths[1]],
+  );
   const response: unknown = await httpResponse.json().catch((error: unknown) => {
     if (
       typeof error === 'object' &&

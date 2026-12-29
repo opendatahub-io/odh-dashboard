@@ -389,6 +389,7 @@ export type DashboardCommonConfig = {
   dataConnectHub?: boolean;
   aiSafety?: boolean;
   maasServiceTemplates?: boolean;
+  maasMultiTenancy?: boolean;
 };
 
 export type DashboardConfigKind = K8sResourceCommon & {

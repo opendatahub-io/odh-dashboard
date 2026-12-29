@@ -174,6 +174,9 @@ func newApp(
 		//create kubernetes client factory
 		k8sFactory, err = k8s.NewKubernetesClientFactory(cfg, logger)
 	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Kubernetes client: %w", err)
+	}
 
 	if cfg.MockHTTPClient {
 		maasFakeServer = maas.CreateMaasFakeServer()
@@ -251,10 +254,6 @@ func newApp(
 		tenantCacheCtx, cancel := context.WithCancel(context.Background())
 		tenantCacheCancel = cancel
 		tenantCache.Start(tenantCacheCtx, startupTenantFetch)
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("failed to create Kubernetes client: %w", err)
 	}
 
 	// Decide mock vs real implementations for K8s-backed repositories

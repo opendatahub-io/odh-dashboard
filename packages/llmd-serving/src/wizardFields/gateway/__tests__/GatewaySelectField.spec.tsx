@@ -119,7 +119,7 @@ describe('GatewaySelectFieldComponent', () => {
       ];
 
       renderComponent({
-        value: { selections: [], onlyMaaSGateways: true },
+        value: { selections: [], maasGateways: true },
         externalData: { data: gateways, loaded: true },
       });
 
@@ -136,7 +136,7 @@ describe('GatewaySelectFieldComponent', () => {
       ];
 
       renderComponent({
-        value: { selections: [], hideMaaSGateways: true },
+        value: { selections: [], maasGateways: false },
         externalData: { data: gateways, loaded: true },
       });
 
@@ -404,24 +404,22 @@ describe('GatewaySelectFieldComponent', () => {
       expect(screen.getByText(GATEWAY_MISSING_SELECTION_MESSAGE)).toBeInTheDocument();
     });
 
-    it('should preserve a selected gateway filtered by audience as a missing selection', async () => {
+    it('should preserve a selected gateway filtered by audience without marking it missing', async () => {
       const maasGateway = { ...makeGateway('maas-gateway', 'ns-1'), maas: true };
       const projectGateway = { ...makeGateway('project-gateway', 'ns-1'), maas: false };
 
       renderComponent({
-        value: { selections: [maasGateway], hideMaaSGateways: true },
+        value: { selections: [maasGateway], maasGateways: false },
         initialValue: { selections: [maasGateway] },
         externalData: { data: [maasGateway, projectGateway], loaded: true },
       });
 
-      expect(screen.getByText(GATEWAY_MISSING_SELECTION_MESSAGE)).toBeInTheDocument();
-      expect(screen.getByText('maas-gateway | ns-1').closest('.pf-v6-c-label')).toHaveClass(
-        'pf-m-red',
-      );
+      expect(screen.queryByText(GATEWAY_MISSING_SELECTION_MESSAGE)).not.toBeInTheDocument();
+      expect(screen.queryByText('maas-gateway | ns-1')).not.toBeInTheDocument();
 
       await openDropdown();
       expect(screen.getByTestId(optionTestId('project-gateway | ns-1'))).toBeInTheDocument();
-      expect(screen.getByTestId(optionTestId('maas-gateway | ns-1'))).toBeInTheDocument();
+      expect(screen.queryByTestId(optionTestId('maas-gateway | ns-1'))).not.toBeInTheDocument();
     });
 
     it('should show a plural warning when multiple selected values are missing', () => {

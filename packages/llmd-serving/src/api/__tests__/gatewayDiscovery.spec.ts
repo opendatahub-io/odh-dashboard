@@ -4,7 +4,11 @@ const originalFetch = global.fetch;
 const mockBody = jest.fn();
 const fetchMock = jest.fn();
 beforeEach(() => {
-  fetchMock.mockReset().mockImplementation(async () => ({ ok: true, json: mockBody }));
+  fetchMock.mockReset().mockImplementation(async () => ({
+    ok: true,
+    headers: { get: () => null },
+    json: mockBody,
+  }));
   global.fetch = fetchMock;
 });
 afterAll(() => {
@@ -128,9 +132,43 @@ describe('getGatewayOptions', () => {
     });
   });
 
+  it('should use only the legacy endpoint when MaaS multi-tenancy is disabled', async () => {
+    mockBody.mockResolvedValue({ gateways: [{ name: 'gw-1', namespace: 'test-ns' }] });
+
+    await expect(getGatewayOptions('test-ns', undefined, false)).resolves.toEqual([
+      { name: 'gw-1', namespace: 'test-ns' },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/service/model-serving/api/v1/gateways?namespace=test-ns',
+      { method: 'GET' },
+    );
+  });
+
   it('should fall back to model-serving-api when MaaS is unavailable', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValueOnce({
       ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ gateways: [{ name: 'gw-1', namespace: 'test-ns' }] }),
+    });
+
+    await expect(getGatewayOptions('test-ns')).resolves.toEqual([
+      { name: 'gw-1', namespace: 'test-ns' },
+    ]);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/service/model-serving/api/v1/gateways?namespace=test-ns',
+      { method: 'GET' },
+    );
+  });
+
+  it('should fall back when the MaaS route returns the dashboard HTML shell', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => 'text/html' },
+    });
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      headers: { get: () => 'application/json' },
       json: async () => ({ gateways: [{ name: 'gw-1', namespace: 'test-ns' }] }),
     });
 
