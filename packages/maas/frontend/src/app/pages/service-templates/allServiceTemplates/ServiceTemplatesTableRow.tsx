@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Label } from '@patternfly/react-core';
+import { Flex, FlexItem, Label } from '@patternfly/react-core';
 import { Td, Tr } from '@patternfly/react-table';
 import TableRowTitleDescription from '@odh-dashboard/internal/components/table/TableRowTitleDescription';
 import { getPhaseProps, PhaseStatus } from '~/app/utilities/phaseLabelUtils';
@@ -37,14 +37,18 @@ const ServiceTemplatesTableRow: React.FC<ServiceTemplatesTableRowProps> = ({
         />
       </Td>
       <Td dataLabel="Status">
-        <Label
-          variant="outline"
-          isCompact
-          data-testid="service-template-status"
-          {...(status === ServiceTemplateStatus.READY ? getPhaseProps(PhaseStatus.READY) : {})}
-        >
-          {status}
-        </Label>
+        <Flex>
+          <FlexItem>
+            <Label
+              variant="outline"
+              isCompact
+              data-testid="service-template-status"
+              {...(status === ServiceTemplateStatus.READY ? getPhaseProps(PhaseStatus.READY) : {})}
+            >
+              {status}
+            </Label>
+          </FlexItem>
+        </Flex>
       </Td>
       <Td dataLabel="Token limits" data-testid="service-template-token-limits">
         {model.unlimited === true ? 'Unlimited' : formatTokenLimits(model.tokenRateLimits ?? [])}
