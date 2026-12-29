@@ -125,6 +125,45 @@ describe('saveUsersAndAvailability', () => {
     expect(setUpTokenAuth).not.toHaveBeenCalled();
   });
 
+  it('should retry deleting the MaaSModelRef when the first save already enabled auth', async () => {
+    const options = createOptions();
+    const { model } = options.deployment;
+    const authAnnotation = 'security.opendatahub.io/enable-auth';
+    model.metadata.annotations = { 'openshift.io/display-name': 'Model' };
+    const editor: AvailabilityEditor = {
+      ...options.editor,
+      apply: (current, settings) => {
+        const updated = options.editor.apply(current, settings);
+        return {
+          ...updated,
+          metadata: {
+            ...updated.metadata,
+            annotations: { ...updated.metadata.annotations, [authAnnotation]: 'true' },
+          },
+        };
+      },
+    };
+    const settings = { ...options.settings, requireTokenAuthentication: true };
+    const saved = editor.apply(model, settings);
+    getModel.mockResolvedValueOnce(model).mockResolvedValueOnce(saved);
+    patchModel.mockResolvedValue(saved);
+    options.runPostDeploy
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('MaaSModelRef deletion failed'));
+    const save = () => saveUsersAndAvailability({ ...options, editor, settings });
+
+    await expect(save()).rejects.toThrow('MaaSModelRef deletion failed');
+    await expect(save()).resolves.toBeUndefined();
+
+    expect(patchModel).toHaveBeenCalledTimes(2);
+    expect(options.runPostDeploy).toHaveBeenCalledTimes(4);
+    expect(options.runPostDeploy).toHaveBeenLastCalledWith(
+      { ...options.deployment, model: saved },
+      options.deployment,
+    );
+    expect(setUpTokenAuth).not.toHaveBeenCalled();
+  });
+
   it('should guard a previously absent access field without testing other metadata', async () => {
     const options = createOptions();
     const { model } = options.deployment;

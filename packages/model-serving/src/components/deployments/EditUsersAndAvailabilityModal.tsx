@@ -90,12 +90,17 @@ const EditUsersAndAvailabilityContent: React.FC<
   const requiredOnUnpublish = audienceChanged ? tokenAuthentication.requiredOnUnpublish : undefined;
   const checkingRoleBindingAccess =
     requiredOnUnpublish !== undefined && !wizard.loaded.advancedOptionsLoaded;
+  const unpublishingWithoutSavedTokens =
+    requiredOnUnpublish !== undefined && !initialData.tokenAuthentication?.length;
   const tokenEditAccess = useTokenAuthenticationEditAccess(
     deployment.model.metadata.namespace,
     initialData.tokenAuthentication,
     authTokensAvailable && !tokenAuthentication.isDisabled,
   );
-  const canEditTokenAuthentication = tokenEditAccess.allowed && !checkingRoleBindingAccess;
+  const canEditTokenAuthentication =
+    tokenEditAccess.allowed &&
+    !checkingRoleBindingAccess &&
+    (!unpublishingWithoutSavedTokens || canCreateRoleBindings);
   let tokenAuthUnavailableMessage: string | undefined;
   if (!authTokensAvailable) {
     tokenAuthUnavailableMessage = 'Token authentication settings are unavailable.';
@@ -104,6 +109,9 @@ const EditUsersAndAvailabilityContent: React.FC<
       tokenAuthUnavailableMessage = 'Checking permissions to manage token authentication.';
     } else if (tokenEditAccess.error) {
       tokenAuthUnavailableMessage = 'Unable to check permissions to manage token authentication.';
+    } else if (unpublishingWithoutSavedTokens && !canCreateRoleBindings) {
+      tokenAuthUnavailableMessage =
+        'Creating a serving token requires permission to create role bindings in this project.';
     } else {
       tokenAuthUnavailableMessage = 'You do not have permission to manage token authentication.';
     }
@@ -114,7 +122,9 @@ const EditUsersAndAvailabilityContent: React.FC<
     (modelAvailability.data.useCase ?? '') !== (initialData.modelAvailability?.useCase ?? '');
   const tokens = (tokenAuthentication.data ?? []).filter(
     ({ k8sName }) =>
-      requiredOnUnpublish === undefined || tokenEditAccess.permissions.create || !!k8sName,
+      requiredOnUnpublish === undefined ||
+      (canEditTokenAuthentication && tokenEditAccess.permissions.create) ||
+      !!k8sName,
   );
   const canConfirmAuthOff =
     canEditTokenAuthentication && canConfirmTokenAuthOff(tokenEditAccess.permissions);

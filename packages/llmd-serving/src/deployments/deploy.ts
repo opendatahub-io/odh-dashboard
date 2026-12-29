@@ -19,6 +19,7 @@ import type {
 } from '@odh-dashboard/hardware-profiles/shared';
 import { applyHardwareProfileConfig } from '@odh-dashboard/hardware-profiles/shared';
 import { assembleTokenSecrets, setUpTokenAuth } from '@odh-dashboard/model-serving/concepts/auth';
+import { isExistingResource } from '@odh-dashboard/model-serving/utils';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { applyReplicas, LLMD_INFERENCE_SERVICE_HARDWARE_PROFILE_PATHS } from './hardware';
 import {
@@ -104,6 +105,7 @@ type CreateLLMInferenceServiceParams = {
   environmentVariables?: EnvironmentVariablesFieldData;
   modelAvailability?: ModelAvailabilityFieldsData;
   tokenAuthentication?: { displayName: string; uuid: string; error?: string }[];
+  canCreateRoleBindings: boolean;
   requireTokenAuthentication?: boolean;
   baseRef?: string;
   isLLMdSelected?: boolean;
@@ -133,6 +135,7 @@ const assembleLLMInferenceService = (
     environmentVariables,
     modelAvailability,
     tokenAuthentication,
+    canCreateRoleBindings,
     requireTokenAuthentication,
     baseRef,
     isLLMdSelected,
@@ -169,11 +172,19 @@ const assembleLLMInferenceService = (
     runtimeArgs,
   );
   llmInferenceService = applyModelAvailabilityData(llmInferenceService, modelAvailability);
-  llmInferenceService = applyTokenAuthentication(
-    llmInferenceService,
-    tokenAuthentication,
-    requireTokenAuthentication,
-  );
+  // An empty token field from a read-only editor does not express an auth change.
+  if (
+    canCreateRoleBindings ||
+    requireTokenAuthentication ||
+    !existingDeployment ||
+    !isExistingResource(existingDeployment)
+  ) {
+    llmInferenceService = applyTokenAuthentication(
+      llmInferenceService,
+      tokenAuthentication,
+      requireTokenAuthentication,
+    );
+  }
   llmInferenceService = applyConfigBaseRef(llmInferenceService, baseRef);
 
   return llmInferenceService;
@@ -276,6 +287,7 @@ export const assembleLLMdDeployment = (
         environmentVariables: wizardData.state.environmentVariables.data,
         modelAvailability: wizardData.state.modelAvailability.data,
         tokenAuthentication: wizardData.state.tokenAuthentication.data,
+        canCreateRoleBindings: wizardData.state.canCreateRoleBindings,
         requireTokenAuthentication: wizardData.state.tokenAuthentication.requiredOnUnpublish,
         baseRef: llmInferenceServiceConfig ? k8sName : undefined,
         isLLMdSelected: wizardData.state.deploymentMethod?.method === LLMD_DEPLOYMENT_METHOD_KEY,

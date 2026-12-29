@@ -171,7 +171,10 @@ export const saveUsersAndAvailability = async ({
   const fieldTests = Array.from(patchPaths, (path) => {
     const keys = getPatchPathKeys(path);
     const currentValue: unknown = get(currentModel, keys);
-    if (!isEqual(get(deployment.model, keys), currentValue)) {
+    if (
+      !isEqual(get(deployment.model, keys), currentValue) &&
+      !isEqual(get(updated.model, keys), currentValue)
+    ) {
       throw new Error(
         'These settings changed while you were editing. Reopen the form and try again.',
       );

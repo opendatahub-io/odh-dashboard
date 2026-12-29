@@ -280,7 +280,7 @@ describe('MaaS Deployment Wizard', () => {
     });
   };
 
-  const openAvailabilityInWizard = () => {
+  const openDeploymentStepInWizard = () => {
     modelServingGlobal.visit('test-project');
     modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
     modelServingWizardEdit
@@ -289,7 +289,25 @@ describe('MaaS Deployment Wizard', () => {
       .click();
     modelServingWizardEdit.findExistingConnectionValue().should('have.value', 'test-s3-secret');
     modelServingWizardEdit.findNextButton().should('be.enabled').click();
+  };
+
+  const openAvailabilityInWizard = () => {
+    openDeploymentStepInWizard();
     modelServingWizardEdit.findNextButton().should('be.enabled').click();
+  };
+
+  const denyRoleBindingCreation = () => {
+    cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+      const { resourceAttributes } = req.body.spec;
+      req.reply(
+        mockSelfSubjectAccessReview({
+          ...resourceAttributes,
+          allowed: !(
+            resourceAttributes.resource === 'rolebindings' && resourceAttributes.verb === 'create'
+          ),
+        }),
+      );
+    });
   };
 
   const openAvailabilityEditor = () => {
@@ -417,13 +435,34 @@ describe('MaaS Deployment Wizard', () => {
   });
 
   const deniedTokenPermissions = [
-    { verb: 'list', message: 'Token authentication settings are unavailable.' },
-    { verb: 'create', message: 'You do not have permission to manage token authentication.' },
-    { verb: 'update', message: 'You do not have permission to manage token authentication.' },
+    {
+      resource: 'secrets',
+      verb: 'list',
+      message: 'Token authentication settings are unavailable.',
+    },
+    {
+      resource: 'secrets',
+      verb: 'create',
+      message: 'You do not have permission to manage token authentication.',
+    },
+    {
+      resource: 'secrets',
+      verb: 'update',
+      message: 'You do not have permission to manage token authentication.',
+    },
+    {
+      resource: 'rolebindings',
+      verb: 'create',
+      message:
+        'Creating a serving token requires permission to create role bindings in this project.',
+    },
   ];
-  deniedTokenPermissions.forEach(({ verb, message }) => {
-    it(`should save an audience change without editing tokens when Secrets ${verb} is denied`, () => {
-      const { deployment, resource } = mockAvailabilityDeployment(true, 'true');
+  deniedTokenPermissions.forEach(({ resource: deniedResource, verb, message }) => {
+    it(`should keep auth enabled in the availability editor when ${deniedResource}/${verb} is denied`, () => {
+      const { deployment, resource } = mockAvailabilityDeployment(
+        true,
+        deniedResource === 'rolebindings' ? undefined : 'true',
+      );
       if (verb === 'update') {
         const { name, namespace } = deployment.metadata;
         cy.interceptK8sList(
@@ -437,7 +476,7 @@ describe('MaaS Deployment Wizard', () => {
           mockSelfSubjectAccessReview({
             ...resourceAttributes,
             allowed: !(
-              resourceAttributes.resource === 'secrets' &&
+              resourceAttributes.resource === deniedResource &&
               (verb === 'update'
                 ? ['create', 'update', 'delete'].includes(resourceAttributes.verb)
                 : resourceAttributes.verb === verb)
@@ -894,17 +933,7 @@ describe('MaaS Deployment Wizard', () => {
 
   it('should keep token auth enabled in the wizard when the deployer cannot provision a token', () => {
     mockAvailabilityDeployment();
-    cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
-      const { resourceAttributes } = req.body.spec;
-      req.reply(
-        mockSelfSubjectAccessReview({
-          ...resourceAttributes,
-          allowed: !(
-            resourceAttributes.resource === 'rolebindings' && resourceAttributes.verb === 'create'
-          ),
-        }),
-      );
-    });
+    denyRoleBindingCreation();
 
     openAvailabilityInWizard();
     maasWizardField.findProjectMembersCard().click();
@@ -926,6 +955,32 @@ describe('MaaS Deployment Wizard', () => {
       },
     );
     cy.wait('@deleteMaaSModelRef').its('request.url').should('not.include', 'dryRun=true');
+    cy.get('@writeTokenSecret.all').should('have.length', 0);
+  });
+
+  it('should preserve saved token auth when only replicas change and rolebindings/create is denied', () => {
+    mockAvailabilityDeployment(false, 'true');
+    denyRoleBindingCreation();
+
+    openDeploymentStepInWizard();
+    modelServingWizardEdit.findNumReplicasInputField().should('have.value', '2');
+    modelServingWizardEdit.findNumReplicasPlusButton().click();
+    modelServingWizardEdit.findNumReplicasInputField().should('have.value', '3');
+    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+    maasWizardField.findProjectMembersRadio().should('be.checked');
+    modelServingWizardEdit.findTokenAuthenticationCheckbox().should('be.disabled');
+    modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().should('not.exist');
+    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+    modelServingWizardEdit.findSubmitButton().click();
+
+    cy.wait('@updateLLMInferenceService').its('request.url').should('include', 'dryRun=All');
+    cy.wait<LLMInferenceServiceKind, LLMInferenceServiceKind>('@updateLLMInferenceService').then(
+      ({ request }) => {
+        expect(request.url).not.to.include('dryRun=All');
+        expect(request.body.spec.replicas).to.equal(3);
+        expect(request.body.metadata.annotations?.[authAnnotation]).to.equal('true');
+      },
+    );
     cy.get('@writeTokenSecret.all').should('have.length', 0);
   });
 
