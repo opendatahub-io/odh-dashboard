@@ -150,6 +150,16 @@ func TestHandlerWithMaasAPIURLIsolatesTenantRequests(t *testing.T) {
 		tenantCache:  cache,
 	}
 	handler := handlerWithMaasApi(app, ListModelsHandler)
+	assertModelID := func(t *testing.T, rr *httptest.ResponseRecorder, wantID string) {
+		t.Helper()
+		var response Envelope[models.MaaSModelsResponse, None]
+		if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if len(response.Data.Data) != 1 || response.Data.Data[0].ID != wantID {
+			t.Fatalf("model response = %+v, want ID %s", response.Data.Data, wantID)
+		}
+	}
 	makeRequest := func(tenant string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodGet, "/api/v1/models", nil)
 		if tenant != "" {
@@ -163,12 +173,13 @@ func TestHandlerWithMaasAPIURLIsolatesTenantRequests(t *testing.T) {
 	}
 
 	tests := []struct {
-		name   string
-		tenant string
+		name      string
+		tenant    string
+		wantModel string
 	}{
-		{name: "tenant a", tenant: "tenant-a"},
-		{name: "tenant b", tenant: "tenant-b"},
-		{name: "default"},
+		{name: "tenant a", tenant: "tenant-a", wantModel: "tenant-a-model"},
+		{name: "tenant b", tenant: "tenant-b", wantModel: "tenant-b-model"},
+		{name: "default", wantModel: "default-model"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -177,6 +188,7 @@ func TestHandlerWithMaasAPIURLIsolatesTenantRequests(t *testing.T) {
 			if rr.Code != http.StatusOK {
 				t.Fatalf("status = %d, want %d; body = %s", rr.Code, http.StatusOK, rr.Body.String())
 			}
+			assertModelID(t, rr, test.wantModel)
 		})
 	}
 
@@ -194,6 +206,7 @@ func TestHandlerWithMaasAPIURLIsolatesTenantRequests(t *testing.T) {
 		if rr == nil || rr.Code != http.StatusOK {
 			t.Fatalf("concurrent request %d failed: %+v", index, rr)
 		}
+		assertModelID(t, rr, tests[index].wantModel)
 	}
 
 	wantRequests := map[string]int{

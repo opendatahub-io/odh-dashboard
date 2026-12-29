@@ -689,3 +689,104 @@ func TestCreateAPIKeyHandlerPreservesDefaultForbiddenAsBadRequest(t *testing.T) 
 		t.Fatalf("code = %q, want 400", response.Error.Code)
 	}
 }
+
+func TestAPIKeyHandlersReturnNotFoundForCrossTenantKeys(t *testing.T) {
+	tenantAUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/maas-api/v1/api-keys/key-b" {
+			t.Errorf("tenant A upstream path = %s, want /maas-api/v1/api-keys/key-b", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":"API key not found"}`)
+	}))
+	defer tenantAUpstream.Close()
+
+	tenantBRevokeCalls := 0
+	tenantBUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/maas-api/v1/api-keys/key-b" {
+			t.Errorf("tenant B upstream path = %s, want /maas-api/v1/api-keys/key-b", r.URL.Path)
+		}
+		if r.Method == http.MethodDelete {
+			tenantBRevokeCalls++
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"key-b","status":"active"}`)
+	}))
+	defer tenantBUpstream.Close()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.EnvConfig{MaasApiUrl: tenantBUpstream.URL}
+	repos, err := repositories.NewRepositories(logger, nil, cfg, nil, nil, nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewRepositories: %v", err)
+	}
+	cache, _ := newGatewayTestTenantCache([]models.TenantInfo{
+		{Name: "tenant-a", Gateway: models.GatewayMetadata{Name: "gateway-a", ExternalURL: tenantAUpstream.URL}},
+		{Name: "tenant-b", Gateway: models.GatewayMetadata{Name: "gateway-b", ExternalURL: tenantBUpstream.URL}},
+	}, nil)
+	defer cache.Stop()
+	app := &App{
+		config:       cfg,
+		logger:       logger,
+		repositories: repos,
+		maasApiURL:   helper.NewMaasApiURLHolder(tenantBUpstream.URL),
+		tenantCache:  cache,
+	}
+	requestAPIKey := func(tenant string, handler AppHandler, method string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, "/api/v1/api-keys/key-b", nil)
+		request.Header.Set(constants.MaaSTenantHeader, tenant)
+		request = request.WithContext(context.WithValue(request.Context(), constants.RequestIdentityKey, &kubernetes.RequestIdentity{Token: "identity-token"}))
+		rr := httptest.NewRecorder()
+		handlerWithMaasApi(app, handler)(rr, request, httprouter.Params{{Key: "id", Value: "key-b"}})
+		return rr
+	}
+
+	rr := requestAPIKey("tenant-a", GetAPIKeyHandler, http.MethodGet)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("tenant A GET status = %d, want %d; body = %s", rr.Code, http.StatusNotFound, rr.Body.String())
+	}
+	var notFound HTTPError
+	if err := json.Unmarshal(rr.Body.Bytes(), &notFound); err != nil {
+		t.Fatalf("decode tenant A GET response: %v", err)
+	}
+	if notFound.Error.Code != "api_key_not_found" {
+		t.Fatalf("tenant A GET code = %q, want api_key_not_found", notFound.Error.Code)
+	}
+
+	rr = requestAPIKey("tenant-b", GetAPIKeyHandler, http.MethodGet)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("tenant B GET status = %d, want %d; body = %s", rr.Code, http.StatusOK, rr.Body.String())
+	}
+	var key Envelope[*models.APIKey, None]
+	if err := json.Unmarshal(rr.Body.Bytes(), &key); err != nil {
+		t.Fatalf("decode tenant B GET response: %v", err)
+	}
+	if key.Data.ID != "key-b" || key.Data.Status != models.APIKeyStatusActive {
+		t.Fatalf("tenant B key = %+v, want active key-b", key.Data)
+	}
+
+	rr = requestAPIKey("tenant-a", RevokeAPIKeyHandler, http.MethodDelete)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("tenant A DELETE status = %d, want %d; body = %s", rr.Code, http.StatusNotFound, rr.Body.String())
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &notFound); err != nil {
+		t.Fatalf("decode tenant A DELETE response: %v", err)
+	}
+	if notFound.Error.Code != "api_key_not_found" {
+		t.Fatalf("tenant A DELETE code = %q, want api_key_not_found", notFound.Error.Code)
+	}
+
+	rr = requestAPIKey("tenant-b", GetAPIKeyHandler, http.MethodGet)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("tenant B GET after rejected DELETE status = %d, want %d; body = %s", rr.Code, http.StatusOK, rr.Body.String())
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &key); err != nil {
+		t.Fatalf("decode tenant B GET after rejected DELETE: %v", err)
+	}
+	if key.Data.ID != "key-b" || key.Data.Status != models.APIKeyStatusActive {
+		t.Fatalf("tenant B key after rejected DELETE = %+v, want active key-b", key.Data)
+	}
+	if tenantBRevokeCalls != 0 {
+		t.Fatalf("tenant B revoke calls = %d, want 0", tenantBRevokeCalls)
+	}
+}

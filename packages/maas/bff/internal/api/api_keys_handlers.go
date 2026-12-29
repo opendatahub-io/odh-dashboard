@@ -358,6 +358,10 @@ func GetAPIKeyHandler(app *App, w http.ResponseWriter, r *http.Request, params h
 
 	key, err := app.requestRepositories(r).APIKeys.GetAPIKey(r.Context(), keyID)
 	if err != nil {
+		if app.isAPIKeyUpstreamNotFound(err) {
+			app.apiKeyNotFoundResponse(w, r)
+			return
+		}
 		app.serverErrorResponse(w, r, err)
 		return
 	}
@@ -381,6 +385,10 @@ func RevokeAPIKeyHandler(app *App, w http.ResponseWriter, r *http.Request, param
 
 	key, err := app.requestRepositories(r).APIKeys.RevokeAPIKey(r.Context(), keyID)
 	if err != nil {
+		if app.isAPIKeyUpstreamNotFound(err) {
+			app.apiKeyNotFoundResponse(w, r)
+			return
+		}
 		app.serverErrorResponse(w, r, err)
 		return
 	}
@@ -392,6 +400,19 @@ func RevokeAPIKeyHandler(app *App, w http.ResponseWriter, r *http.Request, param
 	if err := app.WriteJSON(w, http.StatusOK, responseEnvelope, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
+}
+
+func (app *App) isAPIKeyUpstreamNotFound(err error) bool {
+	var upstreamErr *maas.MaasUpstreamError
+	return errors.As(err, &upstreamErr) && upstreamErr.StatusCode == http.StatusNotFound
+}
+
+func (app *App) apiKeyNotFoundResponse(w http.ResponseWriter, r *http.Request) {
+	app.logger.Warn("MaaS gateway returned API key not found", "method", r.Method, "uri", r.URL.RequestURI())
+	app.errorResponse(w, r, &HTTPError{
+		StatusCode: http.StatusNotFound,
+		Error:      ErrorPayload{Code: "api_key_not_found", Message: "API key not found"},
+	})
 }
 
 // BulkRevokeAPIKeysHandler handles POST /api/v1/api-keys/bulk-revoke

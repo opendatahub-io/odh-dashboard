@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
@@ -142,11 +143,12 @@ func TestGetWhoAmIHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet || (r.URL.Path != "/v1/me" && r.URL.Path != "/v1/subscriptions" && r.URL.Path != "/maas-api/v1/me" && r.URL.Path != "/maas-api/v1/subscriptions") {
+				requestPath := strings.TrimPrefix(r.URL.Path, "/maas-api")
+				if r.Method != http.MethodGet || (requestPath != "/v1/me" && requestPath != "/v1/subscriptions") {
 					t.Errorf("upstream request = %s %s, want GET /v1/me or GET /v1/subscriptions", r.Method, r.URL.Path)
 				}
 				w.Header().Set("Content-Type", "application/json")
-				if r.URL.Path == "/v1/subscriptions" {
+				if requestPath == "/v1/subscriptions" {
 					status := tt.subscriptionsStatus
 					if status == 0 {
 						status = tt.upstreamStatus

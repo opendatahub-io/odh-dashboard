@@ -42,7 +42,7 @@ func TestOpenAPITenantHeaderAndErrorContract(t *testing.T) {
 		t.Fatalf("unmarshal openapi.yaml: %v", err)
 	}
 
-	for _, responseName := range []string{"TenantHeaderInvalid", "TenantNotFoundOrForbidden", "TenantNoRouteHost", "TenantLookupUnavailable"} {
+	for _, responseName := range []string{"TenantHeaderInvalid", "TenantNotFoundOrForbidden", "TenantNoRouteHost", "TenantLookupUnavailable", "APIKeyTenantNotFoundOrForbidden"} {
 		if _, ok := spec.Components.Responses[responseName]; !ok {
 			t.Errorf("components.responses.%s is missing", responseName)
 		}
@@ -100,6 +100,9 @@ func TestOpenAPITenantHeaderAndErrorContract(t *testing.T) {
 			"404": "#/components/responses/TenantNotFoundOrForbidden",
 			"409": "#/components/responses/TenantNoRouteHost",
 			"503": "#/components/responses/TenantLookupUnavailable",
+		}
+		if operationID == "getApiKey" || operationID == "revokeApiKey" {
+			expectedResponses["404"] = "#/components/responses/APIKeyTenantNotFoundOrForbidden"
 		}
 		for status, expectedRef := range expectedResponses {
 			response, ok := operation.Responses[status]

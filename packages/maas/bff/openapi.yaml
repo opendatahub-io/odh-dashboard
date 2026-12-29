@@ -1071,7 +1071,7 @@ paths:
         '400':
           $ref: '#/components/responses/TenantHeaderInvalid'
         '404':
-          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+          $ref: '#/components/responses/APIKeyTenantNotFoundOrForbidden'
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
         '503':
@@ -1111,7 +1111,7 @@ paths:
         '403':
           description: Forbidden. User trying to revoke another user's key.
         '404':
-          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+          $ref: '#/components/responses/APIKeyTenantNotFoundOrForbidden'
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
         '503':
@@ -2719,6 +2719,30 @@ components:
             error:
               code: tenant_lookup_unavailable
               message: Tenant discovery cannot confirm the requested tenant
+    APIKeyTenantNotFoundOrForbidden:
+      description: >
+        The requested API key or tenant was not found, or access to a selected
+        tenant resource was forbidden.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            api_key_not_found:
+              value:
+                error:
+                  code: api_key_not_found
+                  message: API key not found
+            tenant_not_found:
+              value:
+                error:
+                  code: tenant_not_found
+                  message: The requested tenant was not found
+            tenant_forbidden_mapped:
+              value:
+                error:
+                  code: tenant_forbidden_mapped
+                  message: Access to the requested tenant resource is forbidden
     ServiceTemplateInvalid:
       description: >
         The request body or the tenant header is invalid, or the request has no caller identity
