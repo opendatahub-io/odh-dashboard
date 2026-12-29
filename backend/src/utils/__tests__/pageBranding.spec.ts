@@ -101,6 +101,8 @@ describe('brandPage', () => {
 
   it.each([
     ['no brand', answer(204)],
+    ['a 404', answer(404, 'application/json', '{}')],
+    ['a 404 with an HTML body', answer(404, 'text/html', '<html></html>')],
     ['a core-bff without the route (its page fallback)', answer(200, 'text/html', '<html></html>')],
     [
       'a core-bff without the route and without index.html',
@@ -114,15 +116,18 @@ describe('brandPage', () => {
   });
 
   it.each([
-    [500, 'application/json'],
-    [404, 'application/json'],
-    [413, 'application/json'],
-    [405, 'application/json'],
-    [503, undefined],
+    [500, 'application/json', '{}'],
+    [413, 'application/json', '{}'],
+    [405, 'application/json', '{}'],
+    [503, undefined, ''],
+    [503, 'text/html', '<html></html>'],
+    [500, 'text/html', '<html></html>'],
+    [500, 'text/plain', 'upstream failed'],
+    [503, 'text/plain', 'document unavailable\n'],
   ])(
-    'serves the page unchanged and logs one warning when core-bff answers %s',
-    async (status, type) => {
-      const { html, log } = await send(answer(status, type, '{}'));
+    'serves the page unchanged and logs one warning when core-bff answers %s %s',
+    async (status, type, body) => {
+      const { html, log } = await send(answer(status, type, body));
 
       expect(html).toBe(PAGE);
       expect(log.warn).toHaveBeenCalledTimes(1);

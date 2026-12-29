@@ -103,19 +103,22 @@ const messageOf = (e: unknown): string => {
   return String(e);
 };
 
+/** What the page fallback of core-bff sends when it has no index.html (serveIndexHTML in routes.go). */
+const FALLBACK_WITHOUT_INDEX_HTML = 'document unavailable';
+
 /**
  * A core-bff without the route answers from its page fallback: 200 text/html, or 500 text/plain
- * when it has no index.html. Its route answers only 200 text/plain, 204, or JSON errors.
+ * with a fixed body when it has no index.html. Any other HTML or text answer is a real error.
  */
-const isMissingRoute = ({ status, type }: Answer): boolean =>
-  type === 'text/html' || (status === 500 && type === 'text/plain');
+const isMissingRoute = ({ status, type, body }: Answer): boolean =>
+  (status === 200 && type === 'text/html') ||
+  (status === 500 && type === 'text/plain' && body.trim() === FALLBACK_WITHOUT_INDEX_HTML);
 
 /**
  * Sends the page Node rendered, before the CSP nonce is filled in, to the core-bff in this pod and
- * returns it with the brand. With no brand, or a core-bff without the route, the page comes back
- * as it is and nothing is logged. A slow, down or failing core-bff also gives the page back as it
- * is, with one warning that says why; so does a 404, which the route gives only to a peer that is
- * not loopback, a misconfiguration.
+ * returns it with the brand. With no brand, a 404 or a core-bff without the route, the page comes
+ * back as it is and nothing is logged. A slow, down or failing core-bff also gives the page back as
+ * it is, with one warning that says why.
  */
 export const brandPage = async (
   address: PodLocalServiceAddress,
@@ -141,7 +144,7 @@ export const brandPage = async (
   if (answer.status === 200 && answer.type === 'text/plain') {
     return answer.body;
   }
-  if (answer.status === 204 || isMissingRoute(answer)) {
+  if (answer.status === 204 || answer.status === 404 || isMissingRoute(answer)) {
     return page;
   }
   log.warn(`${SKIPPED}: core-bff answered ${answer.status}`);
