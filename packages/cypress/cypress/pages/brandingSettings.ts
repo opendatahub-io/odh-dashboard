@@ -109,6 +109,11 @@ class ResetBrandingModal {
   findError() {
     return this.find().findByTestId('error-message-alert');
   }
+
+  /** The reason in the error; takes focus. */
+  findErrorMessage() {
+    return this.find().findByTestId('branding-reset-error');
+  }
 }
 
 export const brandingSettings = new BrandingSettings();

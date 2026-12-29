@@ -54,7 +54,7 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
   // An object, so that the same element can be asked to take focus twice.
   const [focusTarget, setFocusTarget] = React.useState<{ id: string }>();
   // The disabled button stops a second click only after a render.
-  const isSavingRef = React.useRef(false);
+  const isPendingRef = React.useRef(false);
 
   React.useEffect(() => {
     if (focusTarget) {
@@ -91,10 +91,10 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
   };
 
   const onSave = async () => {
-    if (isSavingRef.current) {
+    if (isPendingRef.current) {
       return;
     }
-    isSavingRef.current = true;
+    isPendingRef.current = true;
     setPending('save');
     setRefusal(undefined);
     try {
@@ -105,7 +105,7 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
     } catch (e) {
       showRefusal('The branding settings were not saved', toBrandingRefusal(e));
     }
-    isSavingRef.current = false;
+    isPendingRef.current = false;
     setPending(undefined);
   };
 
@@ -116,6 +116,10 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
   };
 
   const onLoadStored = async () => {
+    if (isPendingRef.current) {
+      return;
+    }
+    isPendingRef.current = true;
     setIsResetOpen(false);
     setPending('load');
     try {
@@ -127,6 +131,7 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
         isConflict: true,
       });
     }
+    isPendingRef.current = false;
     setPending(undefined);
   };
 

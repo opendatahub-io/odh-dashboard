@@ -23,6 +23,9 @@ export const BRANDING_TITLE_ID = 'branding-title';
 /** The element a refusal moves focus to when no field can show it. */
 export const BRANDING_SUMMARY_ID = 'branding-save-error';
 
+/** Takes focus when a reset is refused: the button that had it was disabled meanwhile. */
+export const BRANDING_RESET_ERROR_ID = 'branding-reset-error';
+
 export const BRANDING_NAME_MAX_LENGTH = 64;
 export const BRANDING_ABOUT_MAX_LENGTH = 1000;
 

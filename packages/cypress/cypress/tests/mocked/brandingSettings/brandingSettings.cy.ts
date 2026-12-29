@@ -539,6 +539,22 @@ describe('Branding settings', () => {
     brandingSettings.findInput('productName').should('have.value', 'My name');
   });
 
+  it('should load the stored values once for a double click and keep what is typed after it', () => {
+    interceptGet();
+    cy.intercept({ method: 'PUT', pathname: BRANDING_PATH }, CONFLICT);
+    brandingSettings.visit();
+    brandingSettings.findInput('productName').clear().type('My name');
+    brandingSettings.findSaveButton().click();
+    cy.intercept(
+      { method: 'GET', pathname: BRANDING_PATH },
+      { delay: 500, body: mockBrandingSettings({ productName: 'Their name' }) },
+    ).as('loadStored');
+    brandingSettings.findLoadStoredButton().dblclick();
+    brandingSettings.findInput('productName').should('have.value', 'Their name').type(' again');
+    cy.get('@loadStored.all').should('have.length', 1);
+    brandingSettings.findInput('productName').should('have.value', 'Their name again');
+  });
+
   it('should ask before leaving with unsaved edits only', () => {
     interceptGet();
     cy.intercept(
@@ -696,6 +712,7 @@ describe('Branding settings', () => {
       .findError()
       .should('contain.text', 'The branding was not reset')
       .and('contain.text', 'Your account is not allowed to change the brand settings.');
+    resetBrandingModal.findErrorMessage().should('be.focused');
     resetBrandingModal.find().testA11y();
     resetBrandingModal.findCancelButton().click();
     brandingSettings.findInput('productName').should('have.value', 'Example AI Cloud');

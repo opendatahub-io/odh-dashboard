@@ -150,6 +150,16 @@ describe('isBrandingFormDirty', () => {
     expect(isBrandingFormDirty(getBrandingFormValues(refused), refused)).toBe(false);
   });
 
+  it.each([
+    ['productName', '\uFEFFExample', 'Example'],
+    ['portalName', '\u200B', ''],
+    ['aboutText', 'Example\u2028', 'Example'],
+  ])('should see the repair of a stored %s that core-bff refuses', (field, refused, repaired) => {
+    const settings = { ...mockEmptyBrandingSettings('7'), [field]: refused };
+    expect(isBrandingFormDirty(getBrandingFormValues(settings), settings)).toBe(false);
+    expect(isBrandingFormDirty(formValues({ [field]: repaired }), settings)).toBe(true);
+  });
+
   it.each(BRANDING_TEXT_FIELDS)('should see a changed and a cleared %s', (field) => {
     const values = getBrandingFormValues(stored);
     expect(isBrandingFormDirty({ ...values, [field]: 'Other' }, stored)).toBe(true);

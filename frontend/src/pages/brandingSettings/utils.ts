@@ -122,14 +122,15 @@ const normalizeValue = (field: BrandingTextField, value: string): string =>
   field === 'aboutText' ? normalizeAboutText(value) : trimName(value);
 
 /**
- * Whether the fields differ from the stored values. White space core-bff drops is no change, but a
- * value it refuses is one, also when it shows nothing: only then can the admin discard it.
+ * Whether the fields differ from the stored values. White space core-bff drops is no change. When it
+ * refuses the entered or the stored value, every difference is one: the admin can then discard the
+ * first and repair the second.
  */
 export const isBrandingFormDirty = (
   values: BrandingFormValues,
   stored: BrandingSettings,
 ): boolean => {
-  const errors = validateBrandingForm(values);
+  const errors = { ...validateBrandingForm(stored), ...validateBrandingForm(values) };
   return BRANDING_TEXT_FIELDS.some(
     (field) =>
       normalizeValue(field, values[field]) !== normalizeValue(field, stored[field]) ||

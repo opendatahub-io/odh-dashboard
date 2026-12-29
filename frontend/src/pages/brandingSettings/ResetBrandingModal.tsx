@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { AlertActionLink, Content } from '@patternfly/react-core';
 import ContentModal from '@odh-dashboard/ui-core/components/ContentModal';
+import { BRANDING_RESET_ERROR_ID } from './const';
 import type { BrandingRefusal } from './types';
 import { toBrandingRefusal } from './utils';
 
@@ -23,6 +24,12 @@ const ResetBrandingModal: React.FC<ResetBrandingModalProps> = ({
   const [refusal, setRefusal] = React.useState<BrandingRefusal>();
   // The disabled button stops a second click only after a render.
   const isResettingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (refusal) {
+      document.getElementById(BRANDING_RESET_ERROR_ID)?.focus();
+    }
+  }, [refusal]);
 
   const onReset = () => {
     if (isResettingRef.current) {
@@ -59,7 +66,13 @@ const ResetBrandingModal: React.FC<ResetBrandingModalProps> = ({
           {hasUnsavedChanges ? ' Your unsaved changes on this page will be lost.' : ''}
         </Content>
       }
-      error={refusal?.message}
+      error={
+        refusal ? (
+          <span id={BRANDING_RESET_ERROR_ID} tabIndex={-1} data-testid={BRANDING_RESET_ERROR_ID}>
+            {refusal.message}
+          </span>
+        ) : undefined
+      }
       alertTitle="The branding was not reset"
       alertLinks={
         refusal?.isConflict ? (

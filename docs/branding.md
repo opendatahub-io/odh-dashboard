@@ -387,9 +387,9 @@ Branding has no dashboard feature flag. `--branding-ui` (env `BRANDING_UI`) on c
   read the new brand yet and show the old one.
 - A pod that starts while the stored brand is invalid shows the default look, while pods that were
   already running keep the last valid brand, so replicas can differ until the brand is fixed.
-- A failed read is only logged; the page shows Loading, not a reason.
-- The Branding page shows the state of the dashboard pod that answered. Whether the MaaS portal read the
-  brand is visible only on its config route and in its logs.
+- A failed read is only logged; the status in the settings GET is Loading, without a reason.
+- That status is the one of the dashboard pod that answered. Whether the MaaS portal read the brand is
+  visible only on its config route and in its logs.
 - Colors and themes are not part of the brand.
 
 ## Out of Scope
