@@ -17,8 +17,8 @@ type ModelsRepository struct {
 
 // NewModelsRepository creates a models repository.
 // An empty maasApiUrl is allowed; the underlying MaasClient can be configured later via SetMaasApiURL.
-func NewModelsRepository(logger *slog.Logger, maasApiUrl string, clientOptions ...maas.MaasClientOption) (*ModelsRepository, error) {
-	client, err := maas.NewMaasClient(logger, maasApiUrl, clientOptions...)
+func NewModelsRepository(logger *slog.Logger, maasApiUrl string) (*ModelsRepository, error) {
+	client, err := maas.NewMaasClient(logger, maasApiUrl)
 	if err != nil {
 		return nil, err
 	}

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,20 +31,6 @@ type MaasClient struct {
 
 	mu     sync.RWMutex
 	prefix *url.URL // nil until SetBaseURL / NewMaasClient with a non-empty URL
-}
-
-type maasClientOptions struct {
-	rootCAs            *x509.CertPool
-	insecureSkipVerify bool
-}
-
-type MaasClientOption func(*maasClientOptions)
-
-func WithTLS(rootCAs *x509.CertPool, insecureSkipVerify bool) MaasClientOption {
-	return func(options *maasClientOptions) {
-		options.rootCAs = rootCAs
-		options.insecureSkipVerify = insecureSkipVerify
-	}
 }
 
 type MaasApiError struct {
@@ -77,14 +62,10 @@ func (e *MaasUpstreamError) Error() string {
 
 // NewMaasClient creates a MaaS API client. An empty baseURL is allowed so the BFF
 // can start before maas-api is discoverable; call SetBaseURL once the URL is known.
-func NewMaasClient(logger *slog.Logger, baseURL string, clientOptions ...MaasClientOption) (*MaasClient, error) {
+func NewMaasClient(logger *slog.Logger, baseURL string) (*MaasClient, error) {
 	var proxyFromEnv func(*http.Request) (*url.URL, error)
 	if os.Getenv("E2E_USE_PROXY_FROM_ENV") == "true" {
 		proxyFromEnv = http.ProxyFromEnvironment
-	}
-	options := maasClientOptions{}
-	for _, clientOption := range clientOptions {
-		clientOption(&options)
 	}
 	client := &MaasClient{
 		httpClient: &http.Client{
@@ -92,8 +73,7 @@ func NewMaasClient(logger *slog.Logger, baseURL string, clientOptions ...MaasCli
 			Transport: &http.Transport{
 				Proxy: proxyFromEnv,
 				TLSClientConfig: &tls.Config{
-					RootCAs:            options.rootCAs,
-					InsecureSkipVerify: options.insecureSkipVerify,
+					InsecureSkipVerify: true, // TODO: Don't skip TLS verification; honor `insecure-skip-verify` command line flag
 				},
 			},
 		},

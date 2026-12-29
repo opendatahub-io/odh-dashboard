@@ -147,7 +147,7 @@ make run DEV_MODE=true INSECURE_SKIP_VERIFY=true
 
 > **Warning:** `INSECURE_SKIP_VERIFY=true` must never be used in production.
 >
-> Tenant discovery and MaaS gateway requests honor this setting only in development mode. Outside development, startup rejects it; use a trusted CA bundle configured with `--bundle-paths`.
+> Tenant discovery honors this setting only in development mode. Outside development, startup rejects it; use a trusted CA bundle configured with `--bundle-paths`.
 
 ## Linting
 
