@@ -106,11 +106,23 @@ describe('SPA shell CSP nonce', () => {
   });
 });
 
+/** Resolve the monorepo root by walking parents until pnpm-workspace.yaml exists, keeping paths stable if this spec moves. */
+const findRepoRoot = (start: string): string => {
+  let dir = start;
+  while (dir !== path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, 'pnpm-workspace.yaml'))) {
+      return dir;
+    }
+    dir = path.dirname(dir);
+  }
+  throw new Error(`Could not find pnpm-workspace.yaml in ${start} or any folder above it`);
+};
+
 /**
  * The dashboard's real page, filled in the way it is served: the build writes the title and adds
  * the tab icon link, then Node's EJS view (delimiter `?`, as in app.ts) writes the federation JSON.
  */
-const dashboardTemplate = path.resolve(__dirname, '../../../../frontend/src/index.html');
+const dashboardTemplate = path.join(findRepoRoot(__dirname), 'frontend/src/index.html');
 const renderDashboardPage = (data: { mfRemotesJson?: string }): string => {
   const template = fs.readFileSync(dashboardTemplate, 'utf8');
   expect(template).toContain('<%= htmlRspackPlugin.options.title %>');
