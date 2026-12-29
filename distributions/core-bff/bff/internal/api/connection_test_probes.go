@@ -14,10 +14,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/httpcontract"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -92,7 +94,7 @@ func validateHostNotBlocked(ctx context.Context, hostname string) error {
 		return nil
 	}
 
-	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	ips, err := probeResolver.LookupIPAddr(ctx, host)
 	if err != nil {
 		return fmt.Errorf("unable to resolve host %q — check the hostname and try again", host)
 	}
@@ -118,9 +120,24 @@ func validateHostPresent(parsed *url.URL, fieldName string) error {
 	return nil
 }
 
+// blackholeDialTimeout is how long an unreachable address may hold the probe
+// when another address is still waiting to be tried. A dual-stack MinIO name
+// often resolves IPv6 first. Dialing that address with the whole probe budget
+// never reaches IPv4, and the OpenShift route answers 504. The next verify
+// succeeds because the failed route is cached and IPv4 is tried immediately.
+const blackholeDialTimeout = 3 * time.Second
+
+// probeResolver uses the pure Go DNS stack. The FIPS image is built with
+// CGO_ENABLED=1, and the cgo resolver can stay inside getaddrinfo after the
+// probe context is canceled. The route then returns 504 before this handler
+// writes its response.
+var probeResolver = &net.Resolver{PreferGo: true}
+
 func newTLSHTTPClient(rootCAs *x509.CertPool, insecureSkipVerify bool) *http.Client {
 	transport := &http.Transport{
-		DialContext: safeDialContext(),
+		DialContext:           safeDialContext(),
+		TLSHandshakeTimeout:   probeTimeout,
+		ResponseHeaderTimeout: probeTimeout,
 		TLSClientConfig: &tls.Config{
 			RootCAs:            rootCAs,
 			MinVersion:         tls.VersionTLS12,
@@ -131,6 +148,9 @@ func newTLSHTTPClient(rootCAs *x509.CertPool, insecureSkipVerify bool) *http.Cli
 		MaxConnsPerHost:     2,
 	}
 	return &http.Client{
+		// Caps the exchange even when a library drops the request context.
+		// The OpenShift route turns a handler that never answers into HTTP 504.
+		Timeout:   probeTimeout,
 		Transport: httpcontract.Transport{Base: transport, SkipAuditCapture: true},
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -142,14 +162,13 @@ func newTLSHTTPClient(rootCAs *x509.CertPool, insecureSkipVerify bool) *http.Cli
 // blocklist, then dials directly by IP. This eliminates the TOCTOU gap
 // between preflight DNS validation and the actual connection.
 func safeDialContext() func(ctx context.Context, network, addr string) (net.Conn, error) {
-	dialer := &net.Dialer{}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, err
 		}
 
-		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		ips, err := probeResolver.LookupIPAddr(ctx, host)
 		if err != nil {
 			return nil, err
 		}
@@ -163,16 +182,59 @@ func safeDialContext() func(ctx context.Context, network, addr string) (net.Conn
 			}
 		}
 
-		var lastErr error
-		for _, ip := range ips {
-			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
-			if dialErr == nil {
-				return conn, nil
-			}
-			lastErr = dialErr
+		dial := func(dialCtx context.Context, network, address string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(dialCtx, network, address)
 		}
-		return nil, lastErr
+		return dialFirstReachable(ctx, network, port, ips, dial)
 	}
+}
+
+// dialFirstReachable tries each address without letting an earlier blackhole
+// consume the probe deadline. The last address keeps whatever time is left.
+func dialFirstReachable(
+	ctx context.Context,
+	network, port string,
+	ips []net.IPAddr,
+	dial func(context.Context, string, string) (net.Conn, error),
+) (net.Conn, error) {
+	var lastErr error
+	for i, ip := range ips {
+		if err := ctx.Err(); err != nil {
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, err
+		}
+		budget := addressDialBudget(ctx, len(ips)-i)
+		if budget <= 0 {
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, context.DeadlineExceeded
+		}
+		dialCtx, cancel := context.WithTimeout(ctx, budget)
+		conn, dialErr := dial(dialCtx, network, net.JoinHostPort(ip.IP.String(), port))
+		cancel()
+		if dialErr == nil {
+			return conn, nil
+		}
+		lastErr = dialErr
+	}
+	return nil, lastErr
+}
+
+func addressDialBudget(ctx context.Context, addressesLeft int) time.Duration {
+	remaining := probeTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining = time.Until(deadline)
+	}
+	if remaining <= 0 {
+		return 0
+	}
+	if addressesLeft <= 1 || remaining <= blackholeDialTimeout {
+		return remaining
+	}
+	return blackholeDialTimeout
 }
 
 func drainAndClose(body io.ReadCloser) {
@@ -297,6 +359,11 @@ func probeS3(pc ProbeContext) models.ConnectionTestResult {
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
 		o.BaseEndpoint = &endpoint
 		o.UsePathStyle = true
+		// MinIO does not implement the SDK's default flexible checksums.
+		// Leaving them enabled holds HeadBucket open until the route
+		// returns 504. A later verify can then succeed.
+		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 	})
 
 	if bucket != "" {

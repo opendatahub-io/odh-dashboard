@@ -37,7 +37,7 @@ describe('testConnection', () => {
     expect(mockedAxios.post).toHaveBeenCalledWith(
       '/core-bff/api/v1/connections/test',
       mockRequest,
-      { signal: undefined, timeout: 15_000 },
+      { signal: undefined, timeout: 20_000 },
     );
     expect(mockedAxios.post).toHaveBeenCalledTimes(1);
   });
@@ -83,7 +83,7 @@ describe('testConnection', () => {
     expect(mockedAxios.post).toHaveBeenCalledWith(
       '/core-bff/api/v1/connections/test',
       mockRequest,
-      { signal: controller.signal, timeout: 15_000 },
+      { signal: controller.signal, timeout: 20_000 },
     );
   });
 
@@ -136,6 +136,22 @@ describe('testConnection', () => {
     await expect(testConnection(mockRequest)).rejects.toThrow(
       'Internal server error: probe crashed',
     );
+  });
+
+  it('should read a gateway timeout when the error field is a string', async () => {
+    mockedAxios.post.mockRejectedValue({
+      response: {
+        status: 504,
+        data: {
+          statusCode: 504,
+          error: 'Gateway Timeout',
+          message: 'Gateway Timeout',
+        },
+      },
+      message: 'Request failed with status code 504',
+    });
+
+    await expect(testConnection(mockRequest)).rejects.toThrow('Gateway Timeout');
   });
 
   it('should fall back to generic message when structured error is missing', async () => {
