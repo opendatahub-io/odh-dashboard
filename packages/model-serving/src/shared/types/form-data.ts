@@ -278,8 +278,7 @@ export type WizardStateOverrides = {
      * `${name} | ${namespace}`.
      */
     labelOverrides?: Record<string, string>;
-    hideMaaSGateways?: boolean;
-    onlyMaaSGateways?: boolean;
+    maasGateways?: boolean;
   };
   hardwareProfile?: {
     /** Accelerator identifier prefix used to prioritize matching hardware profiles. */

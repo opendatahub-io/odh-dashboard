@@ -59,6 +59,7 @@ Defaults below are what `make run` passes (see `bff/Makefile`). Direct `go run .
 | `-cert-file`            | `CERT_FILE`            | TLS certificate path (enables HTTPS when paired with key) | _(none)_                       |
 | `-key-file`             | `KEY_FILE`             | TLS key path                                              | _(none)_                       |
 | `-insecure-skip-verify` | `INSECURE_SKIP_VERIFY` | Skip TLS verification for supported upstream calls (**dev only**; startup rejects it outside `-dev-mode=true`) | `false`                        |
+| `-model-serving-api-url` | `MODEL_SERVING_API_URL` | Base URL for model-serving gateway discovery. Defaults to the in-cluster service URL derived from `POD_NAMESPACE`; development falls back to `https://localhost:8443`. | _(automatic)_ |
 
 ### TLS
 
@@ -76,7 +77,7 @@ Most API groups live under `/api/v1/`. Health is unprefixed.
 | User / identity          | `GET /api/v1/user`, `GET /api/v1/whoami`                                                                                                                                              |
 | Namespaces               | `GET /api/v1/namespaces` (dev / mock mode only)                                                                                                                                       |
 | Models                   | `GET /api/v1/models` (optional `x-maas-tenant` header)                                                                                                                                |
-| Gateway                  | `GET /api/v1/gateway-url` (optional `x-maas-tenant` header)                                                                                                                           |
+| Gateway                  | `GET /api/v1/gateway-url` (optional `x-maas-tenant` header), `GET /api/v1/gateways?namespace=…`                                                                                     |
 | Tenants                  | `GET /api/v1/tenants`                                                                                                                                                                 |
 | API keys                 | `POST /api/v1/api-keys` (optional `x-maas-tenant` header), `GET /api/v1/api-keys`, `DELETE /api/v1/api-keys/:id`                                                                      |
 | MaaS subscriptions       | `GET /api/v1/subscriptions`, `GET /api/v1/subscriptions/:id`, `GET /api/v1/admin-subscriptions` (optional `x-maas-tenant` header)                                                     |

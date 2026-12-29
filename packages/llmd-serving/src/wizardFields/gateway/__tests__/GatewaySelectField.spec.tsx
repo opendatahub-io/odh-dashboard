@@ -415,11 +415,11 @@ describe('GatewaySelectFieldComponent', () => {
       });
 
       expect(screen.queryByText(GATEWAY_MISSING_SELECTION_MESSAGE)).not.toBeInTheDocument();
-      expect(screen.queryByText('maas-gateway | ns-1')).not.toBeInTheDocument();
+      expect(screen.getByText('maas-gateway | ns-1')).toBeInTheDocument();
 
       await openDropdown();
       expect(screen.getByTestId(optionTestId('project-gateway | ns-1'))).toBeInTheDocument();
-      expect(screen.queryByTestId(optionTestId('maas-gateway | ns-1'))).not.toBeInTheDocument();
+      expect(screen.getByTestId(optionTestId('maas-gateway | ns-1'))).toBeInTheDocument();
     });
 
     it('should show a plural warning when multiple selected values are missing', () => {

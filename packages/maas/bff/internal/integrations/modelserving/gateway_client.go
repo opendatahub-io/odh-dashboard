@@ -18,15 +18,18 @@ import (
 
 const gatewayPath = "/api/v1/gateways"
 
+// GatewayClient discovers gateways from the model-serving API.
 type GatewayClient interface {
 	ListGateways(ctx context.Context, namespace string, headers http.Header) ([]models.GatewayRef, error)
 }
 
+// HTTPGatewayClient is a model-serving gateway discovery client.
 type HTTPGatewayClient struct {
 	baseURL string
 	client  *http.Client
 }
 
+// NewHTTPGatewayClient creates a model-serving gateway discovery client.
 func NewHTTPGatewayClient(baseURL string, rootCAs *x509.CertPool, insecureSkipVerify bool) (*HTTPGatewayClient, error) {
 	parsed, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
@@ -102,6 +105,7 @@ func (c *HTTPGatewayClient) ListGateways(ctx context.Context, namespace string, 
 	return response.Gateways, nil
 }
 
+// UpstreamError reports a non-success response from model-serving.
 type UpstreamError struct {
 	StatusCode int
 	Message    string

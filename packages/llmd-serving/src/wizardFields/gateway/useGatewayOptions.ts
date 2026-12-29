@@ -16,7 +16,7 @@ export const useGetGatewayOptions = (namespace?: string): FetchStateObject<Gatew
       if (!namespace) {
         return Promise.reject(new NotReadyError('Namespace is required'));
       }
-      return getGatewayOptions(namespace, opts, maasMultiTenancyEnabled);
+      return getGatewayOptions(namespace, opts, maasMultiTenancyEnabled === true);
     },
     [namespace, maasMultiTenancyEnabled],
   );

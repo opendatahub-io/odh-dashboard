@@ -172,6 +172,27 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
       });
     }
 
+    // Keep selected gateways that are filtered by audience as regular chips so users can
+    // review and remove them instead of silently losing them when another option is selected.
+    const filteredSelectedKeys = new Set(
+      [...(initialValue?.selections ?? []), ...selections]
+        .map(getGatewayKey)
+        .filter(
+          (key) =>
+            !hiddenOptionKeys.has(key) &&
+            !uniqueGateways.has(key) &&
+            externalData?.data?.some((gateway) => getGatewayKey(gateway) === key) &&
+            !visibleGateways.some((gateway) => getGatewayKey(gateway) === key),
+        ),
+    );
+    for (const key of filteredSelectedKeys) {
+      uniqueGateways.set(key, {
+        id: key,
+        name: labelOverrides?.[key] ?? key,
+        selected: selectedGatewayKeys.has(key),
+      });
+    }
+
     // Preserve missing initial and currently selected gateways so chips/options
     // remain available even when discovery no longer returns them.
     const missingKeys = new Set([...initialMissingKeys, ...missingSelectedKeys]);
@@ -189,6 +210,9 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
 
     return Array.from(uniqueGateways.values());
   }, [
+    externalData?.data,
+    initialValue?.selections,
+    selections,
     visibleGateways,
     initialMissingKeys,
     missingSelectedKeys,

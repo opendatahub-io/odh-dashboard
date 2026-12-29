@@ -78,6 +78,28 @@ describe('useGetGatewayOptions', () => {
     );
   });
 
+  it('should request the MaaS endpoint when MaaS multi-tenancy is enabled', async () => {
+    mockUseFeatureFlag.mockReturnValue([true, () => undefined]);
+    fetchMock.mockResolvedValue(gatewayResponse([]));
+    const { result } = renderHook(() => useGetGatewayOptions('model-project'));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(fetchMock).toHaveBeenCalledWith('/maas/api/v1/gateways?namespace=model-project', {
+      method: 'GET',
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it('should use the legacy endpoint when the MaaS feature flag is unavailable', async () => {
+    mockUseFeatureFlag.mockReturnValue([undefined as unknown as boolean, () => undefined]);
+    fetchMock.mockResolvedValue(gatewayResponse([]));
+    const { result } = renderHook(() => useGetGatewayOptions('model-project'));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/service/model-serving/api/v1/gateways?namespace=model-project',
+      { method: 'GET', signal: expect.any(AbortSignal) },
+    );
+  });
+
   it('should discard discovery results from an old namespace', async () => {
     const requests: ((value: Response) => void)[] = [];
     fetchMock.mockImplementation(
