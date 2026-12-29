@@ -4,6 +4,7 @@ import {
   type K8sWatchResult,
 } from '@odh-dashboard/k8s-core';
 import { createPatchesFromDiff, groupVersionKind } from '@odh-dashboard/k8s-core/api/k8sUtils';
+import { getTokenAuthTestPatch } from '@odh-dashboard/model-serving/concepts/auth';
 import useK8sWatchResourceList from '@odh-dashboard/ui-core/hooks/useK8sWatchResourceList';
 import {
   k8sCreateResource,
@@ -54,7 +55,7 @@ export const updateLLMInferenceService = (
 export const patchLLMInferenceService = (
   existingLLMInferenceService: LLMInferenceServiceKind,
   newLLMInferenceService: LLMInferenceServiceKind,
-  opts?: K8sAPIOptions,
+  opts?: K8sAPIOptions & { requireTokenAuthentication?: boolean },
 ): Promise<LLMInferenceServiceKind> => {
   // Generate patches based on the differences
   // Managed fields like status, resourceVersion, etc. are automatically filtered out
@@ -63,6 +64,10 @@ export const patchLLMInferenceService = (
   // If no patches needed, return the existing resource
   if (patches.length === 0) {
     return Promise.resolve(newLLMInferenceService);
+  }
+
+  if (opts?.requireTokenAuthentication) {
+    patches.unshift(getTokenAuthTestPatch(existingLLMInferenceService));
   }
 
   return k8sPatchResource<LLMInferenceServiceKind>(

@@ -168,7 +168,12 @@ export const useModelDeploymentWizardValidation = (
         !state.hardwareProfileConfig.claimTemplateMissingText)) &&
     modelDeploymentStepValidation.getFieldValidation(undefined, true).length === 0;
   const isAdvancedSettingsStepValid =
-    advancedOptionsValidation.getFieldValidation(undefined, true).length === 0;
+    advancedOptionsValidation.getFieldValidation(undefined, true).length === 0 &&
+    !(
+      state.tokenAuthentication.requiredOnUnpublish &&
+      state.canCreateRoleBindings &&
+      !state.tokenAuthentication.data?.length
+    );
 
   const isAllValid =
     isPreconfigureStepValid &&

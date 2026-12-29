@@ -33,28 +33,10 @@ import { TokensDescriptionItem } from '../../../shared/components';
 import { isDeploymentAuthEnabled, useDeploymentAuthTokens } from '../../../concepts/auth';
 import { useResolvedDeploymentExtension } from '../../../concepts/extensionUtils';
 import { type Deployment, isModelServingAuthExtension } from '../../../../extension-points';
-import {
-  ExtractedFieldData,
-  useWizardFieldExtractors,
-} from '../../deploymentWizard/useWizardFieldExtractors';
+import { useWizardFieldExtractors } from '../../deploymentWizard/useWizardFieldExtractors';
+import { getMaaSFieldValue } from '../../deploymentWizard/dynamicFormUtils';
 import { isModelServingDeploymentFormDataExtension } from '../../../../extension-points/deployment-wizard';
 import type { ModelAvailabilityFieldsData } from '../../../shared/types/form-data';
-
-const MAAS_ENDPOINT_FIELD_ID = 'maas/save-as-maas-checkbox';
-type MaaSCheckboxFieldValue = { isChecked: boolean };
-
-const getMaaSFieldValue = (data: ExtractedFieldData): MaaSCheckboxFieldValue | undefined => {
-  const value = data[MAAS_ENDPOINT_FIELD_ID];
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    'isChecked' in value &&
-    typeof value.isChecked === 'boolean'
-  ) {
-    return { isChecked: value.isChecked };
-  }
-  return undefined;
-};
 
 const FrameworkItem = ({ framework }: { framework: SupportedModelFormats }) => {
   const name = `${framework.name}${framework.version ? `-${framework.version}` : ''}`;

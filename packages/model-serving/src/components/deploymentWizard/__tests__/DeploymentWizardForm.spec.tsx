@@ -37,6 +37,7 @@ jest.mock('../useDeploymentWizard', () => ({
       modelServer: { data: { selection: { template: { kind: 'Other' } } } },
       modelFormatState: {},
       canCreateRoleBindings: false,
+      tokenAuthentication: {},
     },
     fields: {},
     dispatch: jest.fn(),

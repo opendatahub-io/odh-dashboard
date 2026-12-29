@@ -98,6 +98,33 @@ describe('saveUsersAndAvailability', () => {
     expect(options.listSecrets).not.toHaveBeenCalled();
   });
 
+  it('should guard existing token authentication on an audience-only save without token permissions', async () => {
+    const options = createOptions();
+    const { model } = options.deployment;
+    model.metadata.annotations = { 'security.opendatahub.io/enable-auth': 'true' };
+    getModel.mockResolvedValue(model);
+    patchModel.mockResolvedValue(model);
+
+    await saveUsersAndAvailability({
+      ...options,
+      settings: { ...options.settings, requireTokenAuthentication: true },
+    });
+
+    expect(patchModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        patches: expect.arrayContaining([
+          {
+            op: 'test',
+            path: '/metadata/annotations/security.opendatahub.io~1enable-auth',
+            value: 'true',
+          },
+        ]),
+      }),
+    );
+    expect(options.listSecrets).not.toHaveBeenCalled();
+    expect(setUpTokenAuth).not.toHaveBeenCalled();
+  });
+
   it('should guard a previously absent access field without testing other metadata', async () => {
     const options = createOptions();
     const { model } = options.deployment;

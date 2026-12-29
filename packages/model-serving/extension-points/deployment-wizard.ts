@@ -151,6 +151,8 @@ export const isModelServingDeploy = <D extends Deployment = Deployment>(
 export type UsersAndAvailabilitySettings = {
   modelAvailability?: WizardFormData['state']['modelAvailability']['data'];
   tokenAuthentication?: WizardFormData['state']['tokenAuthentication']['data'];
+  /** Require endpoint token authentication even when no tokens are being provisioned. */
+  requireTokenAuthentication?: boolean;
 };
 
 export type ModelServingAvailabilityEditor<D extends Deployment = Deployment> = Extension<

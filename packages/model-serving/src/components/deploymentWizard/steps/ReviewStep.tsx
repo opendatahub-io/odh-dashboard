@@ -341,7 +341,7 @@ const getStatusSections = (
           key: 'tokenAuthentication',
           label: 'Token authentication',
           comp: (state) =>
-            state.tokenAuthentication.data && state.tokenAuthentication.data.length > 0
+            state.tokenAuthentication.requiredOnUnpublish || state.tokenAuthentication.data?.length
               ? 'Yes'
               : 'No',
         },

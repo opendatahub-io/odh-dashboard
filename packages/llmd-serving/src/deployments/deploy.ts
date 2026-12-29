@@ -104,6 +104,7 @@ type CreateLLMInferenceServiceParams = {
   environmentVariables?: EnvironmentVariablesFieldData;
   modelAvailability?: ModelAvailabilityFieldsData;
   tokenAuthentication?: { displayName: string; uuid: string; error?: string }[];
+  requireTokenAuthentication?: boolean;
   baseRef?: string;
   isLLMdSelected?: boolean;
 };
@@ -132,6 +133,7 @@ const assembleLLMInferenceService = (
     environmentVariables,
     modelAvailability,
     tokenAuthentication,
+    requireTokenAuthentication,
     baseRef,
     isLLMdSelected,
   } = data;
@@ -167,7 +169,11 @@ const assembleLLMInferenceService = (
     runtimeArgs,
   );
   llmInferenceService = applyModelAvailabilityData(llmInferenceService, modelAvailability);
-  llmInferenceService = applyTokenAuthentication(llmInferenceService, tokenAuthentication);
+  llmInferenceService = applyTokenAuthentication(
+    llmInferenceService,
+    tokenAuthentication,
+    requireTokenAuthentication,
+  );
   llmInferenceService = applyConfigBaseRef(llmInferenceService, baseRef);
 
   return llmInferenceService;
@@ -216,13 +222,17 @@ const assembleLLMInferenceServiceConfig = (
 
 export const applyUsersAndAvailability = (
   model: LLMInferenceServiceKind,
-  { modelAvailability, tokenAuthentication }: UsersAndAvailabilitySettings,
+  {
+    modelAvailability,
+    tokenAuthentication,
+    requireTokenAuthentication,
+  }: UsersAndAvailabilitySettings,
 ): LLMInferenceServiceKind => {
   const updatedModel = modelAvailability
     ? applyModelAvailabilityData(model, modelAvailability)
     : model;
-  return tokenAuthentication
-    ? applyTokenAuthentication(updatedModel, tokenAuthentication)
+  return tokenAuthentication || requireTokenAuthentication
+    ? applyTokenAuthentication(updatedModel, tokenAuthentication, requireTokenAuthentication)
     : updatedModel;
 };
 
@@ -266,6 +276,7 @@ export const assembleLLMdDeployment = (
         environmentVariables: wizardData.state.environmentVariables.data,
         modelAvailability: wizardData.state.modelAvailability.data,
         tokenAuthentication: wizardData.state.tokenAuthentication.data,
+        requireTokenAuthentication: wizardData.state.tokenAuthentication.requiredOnUnpublish,
         baseRef: llmInferenceServiceConfig ? k8sName : undefined,
         isLLMdSelected: wizardData.state.deploymentMethod?.method === LLMD_DEPLOYMENT_METHOD_KEY,
       },
@@ -294,7 +305,7 @@ export const assembleLLMdDeployment = (
 const deployLLMInferenceService = async (
   llmInferenceService: LLMInferenceServiceKind,
   existingLLMInferenceService?: LLMInferenceServiceKind,
-  opts?: { dryRun?: boolean; overwrite?: boolean },
+  opts?: { dryRun?: boolean; overwrite?: boolean; requireTokenAuthentication?: boolean },
 ): Promise<LLMInferenceServiceKind> => {
   if (!existingLLMInferenceService) {
     return createLLMInferenceService(llmInferenceService, { dryRun: opts?.dryRun });
@@ -302,6 +313,7 @@ const deployLLMInferenceService = async (
   if (opts?.overwrite) {
     return patchLLMInferenceService(existingLLMInferenceService, llmInferenceService, {
       dryRun: opts.dryRun,
+      requireTokenAuthentication: opts.requireTokenAuthentication,
     });
   }
   return updateLLMInferenceService(llmInferenceService, { dryRun: opts?.dryRun });
@@ -381,7 +393,11 @@ export const deployLLMdDeployment = async (
   const llmInferenceService = await deployLLMInferenceService(
     llmInferenceServiceToDeploy,
     existingDeployment?.model,
-    { dryRun, overwrite },
+    {
+      dryRun,
+      overwrite,
+      requireTokenAuthentication: wizardData.tokenAuthentication.requiredOnUnpublish,
+    },
   );
 
   const hasTokensForAuth =

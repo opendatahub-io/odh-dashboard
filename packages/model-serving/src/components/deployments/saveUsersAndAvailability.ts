@@ -17,6 +17,7 @@ import type {
 } from '../../../extension-points/deployment-wizard';
 import {
   filterSecretsForServiceAccount,
+  getTokenAuthTestPatch,
   getTokenNames,
   setUpTokenAuth,
   type TokenAuthEntry,
@@ -162,7 +163,12 @@ export const saveUsersAndAvailability = async ({
     model: editor.apply(currentModel, { ...availabilitySettings, tokenAuthentication: tokens }),
   });
   const patches = createPatchesFromDiff(currentModel, updated.model);
-  const fieldTests = patches.map(({ path }) => {
+  const patchPaths = new Set(patches.map(({ path }) => path));
+  if (availabilitySettings.requireTokenAuthentication) {
+    // Check auth even if it was already enabled and the patch only changes the gateway.
+    patchPaths.add(getTokenAuthTestPatch(currentModel).path);
+  }
+  const fieldTests = Array.from(patchPaths, (path) => {
     const keys = getPatchPathKeys(path);
     const currentValue: unknown = get(currentModel, keys);
     if (!isEqual(get(deployment.model, keys), currentValue)) {

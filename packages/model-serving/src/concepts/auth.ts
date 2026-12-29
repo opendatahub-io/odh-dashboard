@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { K8sStatus } from '@openshift/dynamic-plugin-sdk-utils';
-import type { K8sResourceCommon } from '@openshift/dynamic-plugin-sdk-utils';
+import type { K8sResourceCommon, Patch } from '@openshift/dynamic-plugin-sdk-utils';
 import type {
   SecretKind,
   K8sAPIOptions,
@@ -296,6 +296,16 @@ export const setUpTokenAuth = async (
   );
 };
 
+export const TOKEN_AUTH_ANNOTATION = 'security.opendatahub.io/enable-auth';
+
+export const getTokenAuthTestPatch = ({ metadata }: K8sResourceCommon): Patch => ({
+  op: 'test',
+  path: metadata?.annotations
+    ? `/metadata/annotations/${TOKEN_AUTH_ANNOTATION.replace('/', '~1')}`
+    : '/metadata/annotations',
+  value: metadata?.annotations?.[TOKEN_AUTH_ANNOTATION] ?? null,
+});
+
 export const isDeploymentAuthEnabled = (
   deployment: Deployment,
   platformAuthCheck?: (deployment: Deployment) => boolean,
@@ -303,7 +313,7 @@ export const isDeploymentAuthEnabled = (
   if (platformAuthCheck) {
     return platformAuthCheck(deployment);
   }
-  const annotation = deployment.model.metadata.annotations?.['security.opendatahub.io/enable-auth'];
+  const annotation = deployment.model.metadata.annotations?.[TOKEN_AUTH_ANNOTATION];
   return annotation !== 'false';
 };
 

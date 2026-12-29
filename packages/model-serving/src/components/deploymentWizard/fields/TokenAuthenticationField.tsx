@@ -50,6 +50,10 @@ export type TokenAuthenticationFieldHook = {
   setData: (data: TokenAuthenticationFieldData) => void;
   shouldAutoCheck: boolean;
   isDisabled: boolean;
+  disableConfirmed: boolean;
+  setDisableConfirmed: (confirmed: boolean) => void;
+  /** Undefined outside a transition from Subscribed users to Project members. */
+  requiredOnUnpublish?: boolean;
   disabledHelperText?: string;
 };
 
@@ -82,22 +86,30 @@ export const useTokenAuthenticationField = (
     return existingData || [];
   }, [shouldAutoCheck, existingData, canCreateRoleBindings]);
 
-  const [tokenAuthData, setTokenAuthData] = React.useState<
-    TokenAuthenticationFieldData | undefined
-  >(initialData);
+  const [tokenAuth, setTokenAuth] = React.useState({
+    data: initialData,
+    disableConfirmed: false,
+  });
+  const setData = React.useCallback((data: TokenAuthenticationFieldData) => {
+    setTokenAuth({ data, disableConfirmed: false });
+  }, []);
+  const setDisableConfirmed = React.useCallback((disableConfirmed: boolean) => {
+    setTokenAuth((previous) => ({ ...previous, disableConfirmed }));
+  }, []);
 
   const initialDataRef = React.useRef(initialData);
   React.useEffect(() => {
     const isInitialDataDifferent = !_.isEqual(initialData, initialDataRef.current);
     if (isInitialDataDifferent) {
       initialDataRef.current = initialData;
-      setTokenAuthData(initialData);
+      setTokenAuth({ data: initialData, disableConfirmed: false });
     }
   }, [initialData]);
 
   return {
-    data: tokenAuthData,
-    setData: setTokenAuthData,
+    ...tokenAuth,
+    setData,
+    setDisableConfirmed,
     shouldAutoCheck,
     isDisabled: false,
   };
@@ -203,6 +215,9 @@ export type TokenAuthenticationPermissions = {
   delete: ReadonlySet<string>;
 };
 
+export const canConfirmTokenAuthOff = (permissions?: TokenAuthenticationPermissions): boolean =>
+  !permissions || permissions.create || permissions.delete.size > 0;
+
 type TokenAuthenticationFieldProps = {
   tokens?: TokenAuthenticationFieldData;
   onChange?: TokenAuthenticationFieldHook['setData'];
@@ -212,6 +227,8 @@ type TokenAuthenticationFieldProps = {
   isExternalRouteVisible: boolean;
   externalRouteData?: boolean;
   disabledHelperText?: string;
+  tokenAuthRequired?: boolean;
+  unpublishConfirmation?: { confirmed: boolean; onChange: (confirmed: boolean) => void };
 };
 
 export const TokenAuthenticationField: React.FC<TokenAuthenticationFieldProps> = ({
@@ -223,6 +240,8 @@ export const TokenAuthenticationField: React.FC<TokenAuthenticationFieldProps> =
   isExternalRouteVisible,
   externalRouteData,
   disabledHelperText,
+  tokenAuthRequired,
+  unpublishConfirmation,
 }) => {
   const isDisabled = !allowCreate;
   const canCreate = allowCreate && (permissions?.create ?? true);
@@ -267,7 +286,7 @@ export const TokenAuthenticationField: React.FC<TokenAuthenticationFieldProps> =
           data-testid="token-authentication-checkbox"
           name="alt-form-checkbox-auth"
           isDisabled={!canToggle}
-          isChecked={tokens.length > 0}
+          isChecked={tokenAuthRequired || tokens.length > 0}
           onChange={(e, check) => {
             if (check && tokens.length === 0) {
               createNewToken();
@@ -284,6 +303,18 @@ export const TokenAuthenticationField: React.FC<TokenAuthenticationFieldProps> =
           </FormHelperText>
         ) : null}
       </StackItem>
+      {unpublishConfirmation && (
+        <StackItem>
+          <Checkbox
+            id="confirm-unpublish-token-auth-off"
+            data-testid="confirm-unpublish-token-auth-off"
+            label="Confirm saving without token authentication"
+            description="Anyone who can reach this endpoint will be able to send inference requests without a token."
+            isChecked={unpublishConfirmation.confirmed}
+            onChange={(_event, confirmed) => unpublishConfirmation.onChange(confirmed)}
+          />
+        </StackItem>
+      )}
       {tokens.length > 0 && (
         <StackItem>
           <div style={{ marginLeft: 'var(--pf-t--global--spacer--lg)' }}>
@@ -326,12 +357,14 @@ export const TokenAuthenticationField: React.FC<TokenAuthenticationFieldProps> =
           </div>
         </StackItem>
       )}
-      {showAuthWarning({
-        shouldAutoCheckTokens: shouldAutoCheck,
-        isExternalRouteVisible,
-        externalRouteData,
-        tokenAuthData: tokens,
-      }) &&
+      {!tokenAuthRequired &&
+        !unpublishConfirmation &&
+        showAuthWarning({
+          shouldAutoCheckTokens: shouldAutoCheck,
+          isExternalRouteVisible,
+          externalRouteData,
+          tokenAuthData: tokens,
+        }) &&
         !isDisabled && (
           <StackItem>
             <Alert
