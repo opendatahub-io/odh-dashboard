@@ -268,7 +268,10 @@ export const registerProxy = async (
     connect?: ProxyConnectOptions;
     /** The methods proxied; others are not routed here. Default: those of @fastify/http-proxy. */
     httpMethods?: FastifyHttpProxyOptions['httpMethods'];
-    /** Milliseconds to wait for the answer headers, and between body chunks. Default: undici's. */
+    /**
+     * Per-phase timeout in ms: connect (incl. TLS), time to response headers, idle between body
+     * chunks. Does not cap entire request duration. Falls back to undici defaults.
+     */
     timeout?: number;
   },
 ): Promise<void> => {
@@ -293,7 +296,8 @@ export const registerProxy = async (
     prefix,
     rewritePrefix: rewritePrefix ?? '',
     upstream,
-    undici,
+    // Connection establishment uses connectTimeout because replyOptions.timeout begins post-connect.
+    undici: timeout === undefined ? undici : { ...undici, connectTimeout: timeout },
     httpMethods,
     replyOptions: {
       getUpstream: () => upstream,

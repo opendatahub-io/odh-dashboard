@@ -1,5 +1,5 @@
 import https from 'https';
-import { AddressInfo } from 'net';
+import { AddressInfo, createServer, Socket } from 'net';
 import Fastify, { FastifyInstance } from 'fastify';
 import { generate } from 'selfsigned';
 import { getModuleFederationConfigs } from '@odh-dashboard/app-config';
@@ -742,4 +742,30 @@ describe('brand files over loopback', () => {
     expect(response.statusCode).toBe(504);
     expect(Date.now() - started).toBeLessThan(4000);
   });
+
+  it('should answer 504 when the core-bff in this pod stalls the TLS handshake', async () => {
+    const sockets: Socket[] = [];
+    // TCP connect succeeds; TLS handshake never completes.
+    const stalled = createServer((socket) => {
+      sockets.push(socket);
+    });
+    await new Promise<void>((resolve) => {
+      stalled.listen(0, '127.0.0.1', resolve);
+    });
+    try {
+      app = await createProxyApp([coreBffConfig((stalled.address() as AddressInfo).port)]);
+      const started = Date.now();
+
+      const response = await app.inject({ method: 'GET', url: '/branding/favicon.png?v=abc' });
+
+      expect(sockets).toHaveLength(1);
+      expect(response.statusCode).toBe(504);
+      expect(Date.now() - started).toBeLessThan(4000);
+    } finally {
+      sockets.forEach((socket) => socket.destroy());
+      await new Promise<void>((resolve) => {
+        stalled.close(() => resolve());
+      });
+    }
+  }, 15000);
 });
