@@ -59,8 +59,8 @@ func isInvisible(r rune) bool {
 // checkName trims outer whitespace on a product or portal name, then validates. Refused characters
 // are checked first, and hidden formatting before the trim, so a name that holds any of them is
 // refused with errNameCharacters even when it holds nothing else. No name is required: input that
-// is empty or shows nothing (only whitespace and invisible characters) gives "", a name that is not
-// set, so a page title is never blank.
+// is empty or holds only whitespace and invisible characters (isInvisible) gives "", a name that is
+// not set, so it never becomes a page title.
 func checkName(raw string) (string, error) {
 	if !utf8.ValidString(raw) {
 		return "", errNotUTF8

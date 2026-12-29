@@ -307,7 +307,8 @@ func readBrandForm(r *http.Request) (*brandForm, error) {
 	// A field left out is cleared, so a body that breaks off must not pass as a shorter form.
 	// NextPart answers io.EOF for the closing boundary and also for a body that ends early;
 	// unclosedFormReader keeps the two apart. The added line ends a closing boundary sent without a
-	// line break; its space is allowed after a boundary and never completes a part's headers.
+	// line break; its space is allowed after a boundary and never completes a part's headers. It is
+	// CRLF, as the form's own lines must be: a form with bare LF lines needs a line break at its end.
 	mr := multipart.NewReader(unclosedFormReader{io.MultiReader(r.Body, strings.NewReader(" \r\n"))}, params["boundary"])
 	form := &brandForm{texts: map[string]string{}, files: map[string]brandUpload{}, removes: map[string]bool{}}
 	for {

@@ -573,11 +573,12 @@ describe('Core BFF Branding settings - stores the mock cannot have', () => {
   it('should store an empty brand when a save clears the last value', async () => {
     const loaded = expectSuccess(await fixtureClient.get(`/store${settingsPath}`)).response
       .data as BrandSettings;
-    expect(Object.keys(loaded.files)).toEqual(['logoLight']);
+    const slots = Object.keys(loaded.files);
+    expect(slots).not.toHaveLength(0);
     const result = expectSuccess(
       await save(fixtureClient, `/store${settingsPath}`, loaded.resourceVersion, [
         { name: 'productName', value: '' },
-        { name: 'remove', value: 'logoLight' },
+        ...slots.map((slot) => ({ name: 'remove', value: slot })),
       ]),
     );
     expect(result).toMatchContract(apiSchema, {

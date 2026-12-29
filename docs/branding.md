@@ -38,7 +38,7 @@ bug: fix the code, or fix the doc in the same PR.
 - An empty or missing ConfigMap means the default look of the installed distribution. So does one with
   no value and no file, such as only a blank `productName`.
 - Nothing creates the ConfigMap at install; core-bff creates it on the first save through the
-  settings API. A save that finds it missing first asks the API server, with an access review as the admin,
+  settings API that stores a value or a file. Such a save that finds it missing first asks the API server, with an access review as the admin,
   whether the admin may `update` it; only then does core-bff's service account create it empty, and
   the brand is written with the admin's own token. The rules are in
   [Settings API](branding-settings.md#settings-api).
@@ -84,8 +84,10 @@ The checks run in this order:
 
 - No value is required: a brand is valid with any of its values left out. A brand with no value and no file
   is no brand: the default look, status None.
-- A name is blank when it shows nothing: only whitespace and characters that are invisible by themselves,
-  such as a zero width joiner. It counts as not set, so a page title is never blank.
+- A name is blank when it holds only whitespace and characters that Unicode marks as invisible, such as a
+  zero width joiner. It counts as not set, so it never becomes a page title. A character that only looks
+  empty, such as the blank Braille pattern U+2800, counts as text. A blank About text is one of only
+  whitespace.
 - Names are trimmed, and the About text gets CRLF→LF and its trailing whitespace trimmed. The stored
   values are the normalised ones.
 - The brand rules set no total-size limit and no count limit other than the six slots. Kubernetes still
