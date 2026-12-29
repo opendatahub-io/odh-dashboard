@@ -229,7 +229,12 @@ func newApp(
 		}
 	}
 	if modelServingURL != "" {
-		modelServingClient, err = modelserving.NewHTTPGatewayClient(modelServingURL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
+		modelServingClient, err = modelserving.NewHTTPGatewayClient(
+			modelServingURL,
+			rootCAs,
+			cfg.DevMode,
+			cfg.DevMode && cfg.InsecureSkipVerify,
+		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create model-serving-api client: %w", err)
 		}

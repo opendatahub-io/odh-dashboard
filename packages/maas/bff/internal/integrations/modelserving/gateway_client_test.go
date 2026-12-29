@@ -27,14 +27,17 @@ func newTestGatewayClient(roundTripper roundTripperFunc) *HTTPGatewayClient {
 
 func TestNewHTTPGatewayClientValidatesURLAndDisablesRedirects(t *testing.T) {
 	for _, baseURL := range []string{"http://model-serving-api.example.test", "ftp://model-serving-api.example.test"} {
-		if _, err := NewHTTPGatewayClient(baseURL, nil, false); err == nil {
+		if _, err := NewHTTPGatewayClient(baseURL, nil, false, false); err == nil {
 			t.Errorf("NewHTTPGatewayClient(%q) succeeded, want URL validation error", baseURL)
 		}
 	}
-	if _, err := NewHTTPGatewayClient("http://127.0.0.1:8443", nil, false); err != nil {
+	if _, err := NewHTTPGatewayClient("http://127.0.0.1:8443", nil, true, false); err != nil {
 		t.Fatalf("loopback HTTP URL rejected: %v", err)
 	}
-	client, err := NewHTTPGatewayClient("https://model-serving-api.example.test", nil, false)
+	if _, err := NewHTTPGatewayClient("http://127.0.0.1:8443", nil, false, false); err == nil {
+		t.Fatal("production HTTP URL accepted, want validation error")
+	}
+	client, err := NewHTTPGatewayClient("https://model-serving-api.example.test", nil, false, false)
 	if err != nil {
 		t.Fatalf("valid HTTPS URL rejected: %v", err)
 	}
