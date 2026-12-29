@@ -191,7 +191,9 @@ the Content-Security-Policy uses to allow the page's own scripts):
   dashboard's `index.html` itself, the dashboard takes the portal's path, and `/page-branding` and Node's
   `/branding` proxy go away.
 - Node proxies `/branding` to the core-bff in its own pod for GET and HEAD only, with a 2 s timeout
-  (`BRANDING_ASSET_TIMEOUT_MS`), above core-bff's 1 s catch-up read ([Routes](#routes)).
+  (`BRANDING_ASSET_TIMEOUT_MS`), above core-bff's 1 s catch-up read ([Routes](#routes)). The timeout
+  applies to each step (connecting, waiting for the response headers, gaps in the body), not to the
+  whole request.
 - The dashboard's Node backend sends `/core-bff/api` calls to the core-bff in its own pod, so a save and
   the next read reach the same pod. TLS verification stays on; the certificate is checked against the
   core-bff Service name. The proxy keeps its headers, authorization and `no-store` rewrite, and every
