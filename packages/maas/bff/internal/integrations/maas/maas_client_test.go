@@ -2,8 +2,10 @@ package maas
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -122,6 +124,52 @@ func TestNewMaasClient_ProxyFromEnvironmentOnlyInE2E(t *testing.T) {
 	proxyURL, err = transport.Proxy(request)
 	if err != nil || proxyURL != nil {
 		t.Fatalf("NO_PROXY target should bypass Squid: %v, %v", proxyURL, err)
+	}
+}
+
+func TestMaasClientTLSVerification(t *testing.T) {
+	server := httptest.NewTLSServer(jsonHandler(t, models.APIKeyConfig{
+		MaxExpirationDays:      90,
+		EphemeralMaxExpiration: "1h",
+	}))
+	defer server.Close()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	client, err := NewMaasClient(logger, server.URL)
+	if err != nil {
+		t.Fatalf("NewMaasClient: %v", err)
+	}
+	if _, err := client.GetAPIKeyConfig(context.Background()); err == nil {
+		t.Fatal("expected untrusted TLS certificate to fail verification")
+	}
+
+	rootCAs := x509.NewCertPool()
+	rootCAs.AddCert(server.Certificate())
+	client, err = NewMaasClient(logger, server.URL, WithTLS(rootCAs, false))
+	if err != nil {
+		t.Fatalf("NewMaasClient with CA pool: %v", err)
+	}
+	if _, err := client.GetAPIKeyConfig(context.Background()); err != nil {
+		t.Fatalf("GetAPIKeyConfig with CA pool: %v", err)
+	}
+
+	tenantClient, err := client.CloneWithBaseURL(server.URL)
+	if err != nil {
+		t.Fatalf("CloneWithBaseURL: %v", err)
+	}
+	if tenantClient.httpClient != client.httpClient {
+		t.Fatal("tenant client must share the parent's configured transport")
+	}
+	if _, err := tenantClient.GetAPIKeyConfig(context.Background()); err != nil {
+		t.Fatalf("tenant GetAPIKeyConfig with CA pool: %v", err)
+	}
+
+	client, err = NewMaasClient(logger, server.URL, WithTLS(nil, true))
+	if err != nil {
+		t.Fatalf("NewMaasClient with development TLS bypass: %v", err)
+	}
+	if _, err := client.GetAPIKeyConfig(context.Background()); err != nil {
+		t.Fatalf("GetAPIKeyConfig with development TLS bypass: %v", err)
 	}
 }
 

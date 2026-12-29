@@ -6,6 +6,7 @@ import (
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes"
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 )
 
@@ -103,13 +104,14 @@ func NewRepositories(
 	externalProviders ExternalProvidersRepositoryInterface,
 	secrets SecretsRepositoryInterface,
 	yamlRepo YamlRepositoryInterface,
+	maasClientOptions ...maas.MaasClientOption,
 ) (*Repositories, error) {
-	apiKeysRepo, err := NewAPIKeysRepository(logger, config.MaasApiUrl)
+	apiKeysRepo, err := NewAPIKeysRepository(logger, config.MaasApiUrl, maasClientOptions...)
 	if err != nil {
 		return nil, err
 	}
 
-	modelsRepo, err := NewModelsRepository(logger, config.MaasApiUrl)
+	modelsRepo, err := NewModelsRepository(logger, config.MaasApiUrl, maasClientOptions...)
 	if err != nil {
 		return nil, err
 	}

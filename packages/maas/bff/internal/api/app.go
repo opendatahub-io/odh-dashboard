@@ -266,7 +266,19 @@ func newApp(
 		yamlRepo = repositories.NewYamlRepository(logger, k8sFactory, cfg.MaaSSubscriptionNamespace)
 	}
 
-	repos, err := repositories.NewRepositories(logger, k8sFactory, cfg, subscriptionsRepo, policiesRepo, modelRefsRepo, externalModelsRepo, externalProvidersRepo, secretsRepo, yamlRepo)
+	repos, err := repositories.NewRepositories(
+		logger,
+		k8sFactory,
+		cfg,
+		subscriptionsRepo,
+		policiesRepo,
+		modelRefsRepo,
+		externalModelsRepo,
+		externalProvidersRepo,
+		secretsRepo,
+		yamlRepo,
+		maas.WithTLS(rootCAs, cfg.DevMode && cfg.InsecureSkipVerify),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create repositories: %w", err)
 	}

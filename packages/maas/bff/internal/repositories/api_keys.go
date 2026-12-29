@@ -17,8 +17,8 @@ type APIKeysRepository struct {
 
 // NewAPIKeysRepository creates a new API keys repository.
 // An empty maasApiUrl is allowed; the underlying MaasClient can be configured later via SetMaasApiURL.
-func NewAPIKeysRepository(logger *slog.Logger, maasApiUrl string) (*APIKeysRepository, error) {
-	client, err := maas.NewMaasClient(logger, maasApiUrl)
+func NewAPIKeysRepository(logger *slog.Logger, maasApiUrl string, clientOptions ...maas.MaasClientOption) (*APIKeysRepository, error) {
+	client, err := maas.NewMaasClient(logger, maasApiUrl, clientOptions...)
 	if err != nil {
 		return nil, err
 	}
