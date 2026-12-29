@@ -340,7 +340,11 @@ describe('Application', () => {
       appChrome
         .findMastheadLogo()
         .should('have.css', 'object-fit', 'contain')
-        .and(($logo) => expect($logo.width()).to.be.lessThan(600 * (36 / 60)));
+        .and(($logo) => expect($logo.width()).to.be.lessThan(600 * (36 / 60)))
+        .and(($logo) => {
+          const box = $logo.parent()[0].getBoundingClientRect();
+          expect($logo[0].getBoundingClientRect().width).to.be.at.most(box.width);
+        });
     });
 
     it("should show the brand's name, logo and About text in the about modal", () => {

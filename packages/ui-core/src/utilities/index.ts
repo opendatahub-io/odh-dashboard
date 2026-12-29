@@ -2,6 +2,7 @@ export {
   POLL_INTERVAL,
   FAST_POLL_INTERVAL,
   ODH_PRODUCT_NAME,
+  PRODUCT_IDENTITY_NAME,
   LABEL_SELECTOR_DASHBOARD_RESOURCE,
 } from './const';
 export { containsOnlySlashes, isS3PathValid } from './string';
