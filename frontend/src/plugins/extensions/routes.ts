@@ -392,6 +392,13 @@ const extensions: RouteExtension[] = [
   },
   {
     type: 'app.route',
+    properties: {
+      path: '/settings/branding',
+      component: () => import('#~/pages/brandingSettings/BrandingSettings'),
+    },
+  },
+  {
+    type: 'app.route',
     flags: {
       required: [ADMIN_USER],
     },

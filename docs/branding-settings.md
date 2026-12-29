@@ -71,18 +71,18 @@ neither of the other two; [The Branding Page](#the-branding-page) below gives on
 
 ## The Branding Page
 
-`/settings/branding`, nav item "Branding" under Settings with id `settings-branding`.
+`/settings/branding`. The page has no nav item yet; admins open it by its address. It edits the text settings only: logos and tab icons stored with `oc` stay as they are on a save.
 
-- The route and nav entry both need a successful dashboard-admin access review. The nav item does not check whether the settings API exists.
-- When settings GET is 404 (portal pod, hosts outside OpenShift, or core-bff without `--branding-ui=dashboard`), the UI explains in an empty state that branding cannot be edited from this dashboard on this platform. Any other error shows an error state with the reason—never a blank page.
-- For faster feedback the page runs a subset of the server's rules; the backend still wins on conflicts. No field is required. Text: trimmed names, 64-character cap, no `<` or `>`, no control characters; About text up to 1,000 characters with newline and tab the only allowed controls. Files: allowed extensions per slot and 128 KiB max. The server runs the full [Brand Rules](branding.md#brand-rules) set, including these; others exist only server-side. Save stays off while client validation fails, there are no edits, or a request is running.
-- Placeholders show what empty fields would fall back to: portal name → product name → the distribution name baked into the build. They display the default; they do not persist it.
-- SVG picks preview only when they meet the server's structural limits (at most 32 `<use>` elements, no nested `<use>` chains); invalid files show why on the field. The browser does not reimplement the full SVG allow-list. Preview for a new file uses `URL.createObjectURL`, revoked when the file changes or the field unmounts. Stored previews load from `/core-bff/api/v1/branding/settings/files/<slot>`.
-- Logos appear as two fields or with a toggle between one shared logo and per-theme logos (UX chooses the pattern); per-theme icon URL rows are not offered.
-- Saves and resets send `If-Match` with the loaded `resourceVersion`, or `If-None-Match: *` when that value is empty; the page never saves or resets without one. Save issues PUT with all text fields, new files, and one `remove` per cleared slot. Branding changes on this page go only through the settings API.
-- Server errors shaped `<field>: <reason>` bind to the field using its human label rather than the API name, and focus moves there; everything else goes to a summary alert that takes focus.
-- On 409 the UI shows the server message and a "Reload stored values" action that reloads the stored values into the form so the next save can work.
-- Reset ("Reset to default branding"; labels from UX) is enabled only when stored data exists (even invalid stored brands); a modal confirms; success text says the default brand is back and peer pods align within about 5 seconds; failures show the reason in the modal.
-- After save or reset the page does not reload by itself. It offers "Reload page" and notes that other views need a reload to pick up the brand.
-- Status shows Live, Loading (with "Check again"), Invalid (stored brand failed validation; this dashboard keeps the last good look or the default if there was none), and None per [Status](branding.md#status). Invalid copy uses field labels, not API names (`Light logo: ...`, not `logoLight: ...`).
-- Every field has a visible label; errors appear under the field; the page and reset modal both pass `cy.testA11y()`.
+- The route needs a successful dashboard-admin access review; anyone else sees the not-found page.
+- When settings GET is 404 (portal pod, hosts outside OpenShift, or core-bff without `--branding-ui=dashboard`), an empty state says that branding cannot be changed here. Any other error shows an error state with the reason, never a blank page.
+- The page has two sections: "Dashboard" (product name, About text) and "Models-as-a-Service portal" (portal name). No field is required. Clearing every field can be saved, as far as the server's [Brand Rules](branding.md#brand-rules) accept it.
+- For faster feedback the page runs the server's text rules: trimmed names of at most 64 characters without `<`, `>` or control characters, and an About text of at most 1,000 characters with newline and tab as the only control characters. The server decides; its other rules exist only there. Save is off while a field breaks one of these rules, while there are no edits, and while a request is running.
+- Placeholders show what applies to an empty field: the product name built into the distribution, its default About text, and for the portal name the product name. They are never saved.
+- Saves and resets send `If-Match` with the loaded `resourceVersion`, or `If-None-Match: *` when that value is empty; the page never saves or resets without one. A save sends every text field and no file part.
+- A server error shaped `<field>: <reason>` about a field on the page shows on that field, with its label instead of the API name, and focus moves there. Every other error, such as one about a stored logo, goes to a summary above the actions that takes focus.
+- On 409 the page shows the server's message and "Reload stored values", which loads the stored values into the form so the next save can work.
+- "Discard changes" puts the last stored values back. Leaving the page with unsaved edits asks first.
+- "Reset to default branding" is on only when something is stored or the stored brand is invalid. A dialog asks first and shows the reason when the reset fails.
+- After a save or a reset a toast confirms it and says that open pages show the change after a reload. Nothing reloads by itself.
+- The page does not show the [Status](branding.md#status) of the stored brand; the settings GET and core-bff's log have it.
+- Every field has a visible label; the page and the reset dialog pass `cy.testA11y()`.

@@ -4,10 +4,10 @@ Use this guide to configure, validate, update, and roll back branding on the RHO
 
 ## Set, Check and Reset a Brand on the Page
 
-1. As a dashboard admin, go to Settings > Branding.
-1. Fill in what you want to change: product name, portal name, About text, logos and tab icons. No field is required; what you leave empty shows the default. An empty portal name shows the product name; when both names are empty, the portal keeps its own title. If you upload only one file from a light/dark pair, both themes display that image.
-1. Save your changes. The on-page status indicates the brand (Live, Loading, Invalid or None). Reload to see branding on the current view; open or refresh other routes for them to adopt it as well.
-1. Choose reset and confirm to return to defaults. That removes product and portal names, About text, and every logo and icon.
+1. As a dashboard admin, open `/settings/branding` on the dashboard. The page has no entry in the navigation yet.
+1. Fill in the product name, portal name and About text. An empty field shows what applies instead. Logos and tab icons are set [with oc or GitOps](#set-a-brand-with-oc-or-gitops); saving the page keeps them.
+1. Save your changes. A message confirms the save. Reload each open page to see the brand on it.
+1. To return to the defaults, choose "Reset to default branding" and confirm. That removes the product and portal names, the About text, and every logo and icon.
 
 ## SVG Logos from Design Tools
 
@@ -53,7 +53,7 @@ binaryData:
   signed-in user with `GET /core-bff/api/v1/branding/config` on the dashboard or
   `GET /maas-portal/api/v1/branding/config` on the portal (the only one of the two when only the portal
   is installed). The body carries the version and state of the core-bff pod that served the call.
-- Broken branding never reaches clients. A core-bff that was already serving valid branding keeps doing so; one that starts against invalid stored values uses defaults instead. Either path is logged; the Branding UI marks Invalid and surfaces the message.
+- Broken branding never reaches clients. A core-bff that was already serving valid branding keeps doing so; one that starts against invalid stored values uses defaults instead. Either path is logged with the reason.
 - To restore default branding, click "Reset to default branding" on the Branding page, or
   `oc replace` with a ConfigMap containing no `data` and no `binaryData` (`oc replace` replaces the entire
   resource). A plain apply drops only keys that earlier applies with the same apply method added, so it cannot
