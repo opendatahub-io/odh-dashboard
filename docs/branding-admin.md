@@ -44,7 +44,7 @@ binaryData:
 - A brand ConfigMap labelled `platform.opendatahub.io/part-of: dashboard` or `platform.opendatahub.io/part-of: maas-portal` is
   deleted together with that UI: when the operator removes the dashboard or the MaaS portal, it deletes the ConfigMaps with that label
   in the dashboard namespace.
-- The ConfigMap exists only after the first save through the settings API or your own apply. `oc replace` needs it; if absent you see
+- The ConfigMap exists only after the first save through the settings API that stores a value or a file, or your own apply. `oc replace` needs it; if absent you see
   `configmaps "dashboard-brand-default" not found`. `oc apply --server-side` creates or updates it.
 - Applying the ConfigMap through `oc` or GitOps requires sufficient permissions—yours or the pipeline's—on that object. The
   dashboard-admin role permits saving from the Branding page alone: it does not authorize reading the
@@ -58,7 +58,7 @@ binaryData:
   `oc replace` with a ConfigMap containing no `data` and no `binaryData` (`oc replace` replaces the entire
   resource). A plain apply drops only keys that earlier applies with the same apply method added, so it cannot
   fully clear branding saved from the page or applied another way. Deleting
-  the ConfigMap also shows the default look; the next save through the settings API creates it again.
+  the ConfigMap also shows the default look; the next save through the settings API that stores a value or a file creates it again.
 - Maintain one source of truth. When GitOps manages the ConfigMap, change branding in Git rather than through the
   Branding page.
 - Keep your apply method consistent. Client-side `oc apply` after branding was created differently does not remove files the new manifest no longer lists, so old logos stay in the brand.
