@@ -34,7 +34,7 @@ const inferencePriorityColumn: SortableData<ServiceTemplateListItem> = {
   sortable: (a, b) => (a.inferencePriority ?? 0) - (b.inferencePriority ?? 0),
   info: {
     popover:
-      'Inference priority determines the scheduling order of inference requests. Requests with a higher priority value are scheduled first.',
+      'Inference priority determines the scheduling order of inference requests. Requests with a higher priority value are scheduled first. If not specified, the default value of 0 is used.',
   },
 };
 

@@ -25,18 +25,32 @@ const ServiceTemplatesToolbar: React.FC<ServiceTemplatesToolbarProps> = ({
   onFilterUpdate,
 }) => {
   const modelOptions = React.useMemo(() => {
-    // Several service templates can have the same model.
-    const optionsByModel = new Map<string, TypeaheadFilterOption>();
-    serviceTemplates.forEach(({ models: [model], modelDescription }) =>
-      optionsByModel.set(model.name, {
-        value: model.name,
-        content: model.displayName ?? model.name,
-        ...(modelDescription ? { searchAliases: [modelDescription] } : {}),
-      }),
-    );
-    return Array.from(optionsByModel.values()).toSorted((a, b) =>
-      String(a.content).localeCompare(String(b.content)),
-    );
+    // The same model name can be in several templates and namespaces. It gets one option, which
+    // can be found by every display name and description.
+    const textsByModel = new Map<
+      string,
+      { displayNames: Set<string>; descriptions: Set<string> }
+    >();
+    serviceTemplates.forEach(({ models: [model], modelDescription }) => {
+      const texts = textsByModel.get(model.name) ?? {
+        displayNames: new Set<string>(),
+        descriptions: new Set<string>(),
+      };
+      if (model.displayName) {
+        texts.displayNames.add(model.displayName);
+      }
+      if (modelDescription) {
+        texts.descriptions.add(modelDescription);
+      }
+      textsByModel.set(model.name, texts);
+    });
+    return Array.from(
+      textsByModel,
+      ([name, { displayNames, descriptions }]): TypeaheadFilterOption => {
+        const [content = name, ...otherNames] = displayNames;
+        return { value: name, content, searchAliases: [...otherNames, ...descriptions] };
+      },
+    ).toSorted((a, b) => String(a.content).localeCompare(String(b.content)));
   }, [serviceTemplates]);
 
   return (
