@@ -158,11 +158,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
         '503':
-          description: MaaS API is unavailable or not configured
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPErrorResponse'
+          $ref: '#/components/responses/TenantLookupUnavailable'
 
   /api/v1/tenants:
     get:
@@ -313,11 +309,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
         '503':
-          description: MaaS API or Perses configuration unavailable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPErrorResponse'
+          $ref: '#/components/responses/TenantLookupUnavailable'
 
   /api/v1/namespaces:
     get:
@@ -413,6 +405,8 @@ paths:
           $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
           content:
@@ -458,11 +452,7 @@ paths:
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
         '503':
-          description: MaaS gateway discovery is not complete
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/TenantLookupUnavailable'
 
   /api/v1/all-maas-models:
     get:
@@ -500,12 +490,6 @@ paths:
                       name: granite-3-8b-instruct
         '401':
           description: Unauthorized
-        '400':
-          $ref: '#/components/responses/TenantHeaderInvalid'
-        '404':
-          $ref: '#/components/responses/TenantNotFoundOrForbidden'
-        '409':
-          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
           content:
@@ -582,6 +566,8 @@ paths:
           $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
           content:
@@ -640,6 +626,8 @@ paths:
           $ref: '#/components/responses/TenantHeaderInvalid'
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
           content:
@@ -746,7 +734,7 @@ paths:
         '500':
           description: Internal Server Error
         '503':
-          description: Service Unavailable while the upstream MaaS API is unavailable
+          $ref: '#/components/responses/TenantLookupUnavailable'
 
   /api/v1/api-keys-config:
     get:
@@ -786,6 +774,8 @@ paths:
           $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
 
@@ -897,6 +887,8 @@ paths:
           $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
 
@@ -982,11 +974,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
         '503':
-          description: MaaS API is unavailable, not configured, or returned a server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPErrorResponse'
+          $ref: '#/components/responses/TenantLookupUnavailable'
 
   /api/v1/api-keys/bulk-revoke:
     post:
@@ -1051,6 +1039,8 @@ paths:
           $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
 
@@ -1084,6 +1074,8 @@ paths:
           $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
     delete:
@@ -1122,6 +1114,8 @@ paths:
           $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
 
@@ -1237,11 +1231,7 @@ paths:
         '409':
           $ref: '#/components/responses/TenantNoRouteHost'
         '503':
-          description: maas-api is not available
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
           content:
@@ -2670,11 +2660,11 @@ components:
         400 tenant_header_invalid; unknown tenants return 404 tenant_not_found;
         tenants without a route host return 409 tenant_no_route_host; and an
         upstream gateway 403 is mapped to 404 tenant_forbidden_mapped.
+        If tenant discovery cannot confirm the requested tenant, the operation
+        returns 503 tenant_lookup_unavailable.
       schema:
         type: string
-        minLength: 1
-        maxLength: 255
-        pattern: '^\s*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\s*$'
+        pattern: '^\s*(?=.{1,253}\s*$)[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?)*\s*$'
   responses:
     TenantHeaderInvalid:
       description: >
@@ -2715,6 +2705,20 @@ components:
             error:
               code: tenant_no_route_host
               message: The requested tenant has no gateway route host
+    TenantLookupUnavailable:
+      description: >
+        Tenant discovery cannot confirm a selected tenant, or the MaaS API is
+        unavailable. Requests without X-MaaS-Tenant use the generic MaaS API
+        unavailable error; requests with an unconfirmed X-MaaS-Tenant use the
+        tenant_lookup_unavailable code.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: tenant_lookup_unavailable
+              message: Tenant discovery cannot confirm the requested tenant
     ServiceTemplateInvalid:
       description: >
         The request body or the tenant header is invalid, or the request has no caller identity

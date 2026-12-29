@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/julienschmidt/httprouter"
+	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 )
@@ -24,7 +25,11 @@ func GetWhoAmIHandler(app *App, w http.ResponseWriter, r *http.Request, _ httpro
 			var upstreamErr *maas.MaasUpstreamError
 			if errors.As(err, &upstreamErr) {
 				switch upstreamErr.StatusCode {
-				case http.StatusUnauthorized:
+				case http.StatusUnauthorized, http.StatusForbidden:
+					if upstreamErr.StatusCode == http.StatusForbidden && len(r.Header.Values(constants.MaaSTenantHeader)) > 0 {
+						app.serverErrorResponse(w, r, err)
+						return
+					}
 					app.errorResponse(w, r, &HTTPError{
 						StatusCode: upstreamErr.StatusCode,
 						Error: ErrorPayload{

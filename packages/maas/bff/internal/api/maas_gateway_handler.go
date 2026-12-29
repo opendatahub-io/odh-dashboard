@@ -33,8 +33,8 @@ func GetMaaSGatewayURLHandler(app *App, w http.ResponseWriter, r *http.Request, 
 }
 
 // resolveTenantMaaSAPIURL returns a tenant-specific MaaS API URL. An empty
-// string means no tenant was requested or discovery is temporarily unavailable,
-// so the caller should use the default MaaS gateway.
+// string means no tenant was requested, so the caller should use the default
+// MaaS gateway.
 func (app *App) resolveTenantMaaSAPIURL(w http.ResponseWriter, r *http.Request) (string, bool) {
 	tenantHeaders := r.Header.Values(constants.MaaSTenantHeader)
 	if len(tenantHeaders) == 0 {
@@ -52,7 +52,8 @@ func (app *App) resolveTenantMaaSAPIURL(w http.ResponseWriter, r *http.Request) 
 	}
 	tenantCache := app.getTenantCache()
 	if tenantCache == nil {
-		return "", true
+		app.tenantErrorResponse(w, r, http.StatusServiceUnavailable, "tenant_lookup_unavailable", "Tenant discovery is not available")
+		return "", false
 	}
 
 	tenant, status, lookupErr := tenantCache.Lookup(r.Context(), tenantName)
@@ -74,11 +75,12 @@ func (app *App) resolveTenantMaaSAPIURL(w http.ResponseWriter, r *http.Request) 
 		return "", false
 	case tenantdiscovery.TenantCacheUnavailable:
 		if lookupErr != nil {
-			app.logger.Warn("Tenant cache lookup failed; falling back to default MaaS gateway",
+			app.logger.Warn("Tenant cache lookup failed",
 				"tenant", tenantName,
 				"error", lookupErr)
 		}
-		return "", true
+		app.tenantErrorResponse(w, r, http.StatusServiceUnavailable, "tenant_lookup_unavailable", "Tenant discovery cannot confirm the requested tenant")
+		return "", false
 	default:
 		app.serviceUnavailableResponse(w, r, "maas-api is not available")
 		return "", false

@@ -113,8 +113,8 @@ func TestGetWhoAmIHandler(t *testing.T) {
 			name:           "forbidden",
 			upstreamStatus: http.StatusForbidden,
 			upstreamBody:   `{"error":"Forbidden"}`,
-			wantStatus:     http.StatusBadGateway,
-			wantCode:       "502",
+			wantStatus:     http.StatusForbidden,
+			wantCode:       "403",
 		},
 		{
 			name:           "selected tenant forbidden",
@@ -142,7 +142,7 @@ func TestGetWhoAmIHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet || (r.URL.Path != "/v1/me" && r.URL.Path != "/v1/subscriptions") {
+				if r.Method != http.MethodGet || (r.URL.Path != "/v1/me" && r.URL.Path != "/v1/subscriptions" && r.URL.Path != "/maas-api/v1/me" && r.URL.Path != "/maas-api/v1/subscriptions") {
 					t.Errorf("upstream request = %s %s, want GET /v1/me or GET /v1/subscriptions", r.Method, r.URL.Path)
 				}
 				w.Header().Set("Content-Type", "application/json")
@@ -175,6 +175,14 @@ func TestGetWhoAmIHandler(t *testing.T) {
 				logger:       logger,
 				repositories: repos,
 				maasApiURL:   helper.NewMaasApiURLHolder(upstream.URL),
+			}
+			if tt.tenantHeader {
+				cache, _ := newGatewayTestTenantCache([]models.TenantInfo{{
+					Name:    "tenant-a",
+					Gateway: models.GatewayMetadata{Name: "gateway", ExternalURL: upstream.URL},
+				}}, nil)
+				defer cache.Stop()
+				app.tenantCache = cache
 			}
 
 			rr := httptest.NewRecorder()

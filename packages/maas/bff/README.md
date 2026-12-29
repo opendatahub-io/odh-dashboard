@@ -79,9 +79,9 @@ Most API groups live under `/api/v1/`. Health is unprefixed.
 | Gateway         | `GET /api/v1/gateway-url` (optional `x-maas-tenant` header)                                                                                                                            |
 | Tenants         | `GET /api/v1/tenants`                                                                                                                                                                 |
 | API keys        | `POST /api/v1/api-keys` (optional `x-maas-tenant` header), `GET /api/v1/api-keys`, `DELETE /api/v1/api-keys/:id`                                                                       |
-| Subscriptions   | `GET /api/v1/subscriptions`, `GET /api/v1/subscriptions/:id`, `GET /api/v1/admin-subscriptions` (optional `x-maas-tenant` header)                                                     |
-| Identity        | `GET /api/v1/whoami`, `GET /api/v1/usage-dashboards` (optional `x-maas-tenant` header)                                                                                                |
-| Subscriptions   | `GET /api/v1/all-subscriptions`, `GET /api/v1/subscription-info/:name`, `POST /api/v1/new-subscription`, `PUT /api/v1/update-subscription/:name`, `DELETE /api/v1/subscription/:name` |
+| MaaS subscriptions | `GET /api/v1/subscriptions`, `GET /api/v1/subscriptions/:id`, `GET /api/v1/admin-subscriptions` (optional `x-maas-tenant` header)                                                     |
+| Usage dashboards | `GET /api/v1/usage-dashboards` (optional `x-maas-tenant` header)                                                                                                                       |
+| Kubernetes subscriptions | `GET /api/v1/all-subscriptions`, `GET /api/v1/subscription-info/:name`, `POST /api/v1/new-subscription`, `PUT /api/v1/update-subscription/:name`, `DELETE /api/v1/subscription/:name` |
 | Auth policies   | `GET /api/v1/all-policies`, `GET /api/v1/view-policy/:name`                                                                                                                           |
 | Templates       | `GET/POST /api/v1/service-templates`, `GET/PUT/DELETE /api/v1/service-templates/:id` (mock data, only with `MOCK_HTTP_CLIENT=true`)                                                   |
 

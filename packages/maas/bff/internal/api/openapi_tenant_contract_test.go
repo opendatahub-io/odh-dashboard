@@ -42,7 +42,7 @@ func TestOpenAPITenantHeaderAndErrorContract(t *testing.T) {
 		t.Fatalf("unmarshal openapi.yaml: %v", err)
 	}
 
-	for _, responseName := range []string{"TenantHeaderInvalid", "TenantNotFoundOrForbidden", "TenantNoRouteHost"} {
+	for _, responseName := range []string{"TenantHeaderInvalid", "TenantNotFoundOrForbidden", "TenantNoRouteHost", "TenantLookupUnavailable"} {
 		if _, ok := spec.Components.Responses[responseName]; !ok {
 			t.Errorf("components.responses.%s is missing", responseName)
 		}
@@ -77,11 +77,13 @@ func TestOpenAPITenantHeaderAndErrorContract(t *testing.T) {
 			if method == "parameters" {
 				continue
 			}
-			if err := json.Unmarshal(candidate, &operation); err != nil {
+			var candidateOperation tenantContractOperation
+			if err := json.Unmarshal(candidate, &candidateOperation); err != nil {
 				t.Errorf("decode %s %s operation: %v", method, path, err)
 				continue
 			}
-			if operation.OperationID == operationID {
+			if candidateOperation.OperationID == operationID {
+				operation = candidateOperation
 				found = true
 				break
 			}
@@ -97,6 +99,7 @@ func TestOpenAPITenantHeaderAndErrorContract(t *testing.T) {
 			"400": "#/components/responses/TenantHeaderInvalid",
 			"404": "#/components/responses/TenantNotFoundOrForbidden",
 			"409": "#/components/responses/TenantNoRouteHost",
+			"503": "#/components/responses/TenantLookupUnavailable",
 		}
 		for status, expectedRef := range expectedResponses {
 			response, ok := operation.Responses[status]

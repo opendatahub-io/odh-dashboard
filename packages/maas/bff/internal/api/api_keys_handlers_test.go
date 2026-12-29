@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"testing"
 
 	"github.com/julienschmidt/httprouter"
 	. "github.com/onsi/ginkgo/v2"
@@ -601,3 +603,89 @@ var _ = Describe("APIKeysHandlers", Ordered, func() {
 		})
 	})
 })
+
+func TestCreateAPIKeyHandlerMapsSelectedTenantForbidden(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/api-keys" {
+			t.Errorf("upstream request = %s %s, want POST /v1/api-keys", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":"Forbidden"}`)
+	}))
+	defer upstream.Close()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.EnvConfig{MaasApiUrl: upstream.URL}
+	repos, err := repositories.NewRepositories(logger, nil, cfg, nil, nil, nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewRepositories: %v", err)
+	}
+	cache, _ := newGatewayTestTenantCache([]models.TenantInfo{{
+		Name:    "tenant-a",
+		Gateway: models.GatewayMetadata{Name: "gateway", ExternalURL: upstream.URL},
+	}}, nil)
+	defer cache.Stop()
+	app := &App{
+		config:       cfg,
+		logger:       logger,
+		repositories: repos,
+		maasApiURL:   helper.NewMaasApiURLHolder(upstream.URL),
+		tenantCache:  cache,
+	}
+	requestBody := `{"data":{"name":"my-key","subscription":"test-subscription"}}`
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/api-keys", strings.NewReader(requestBody))
+	request.Header.Set(constants.MaaSTenantHeader, "tenant-a")
+	request = request.WithContext(context.WithValue(request.Context(), constants.RequestIdentityKey, &kubernetes.RequestIdentity{Token: "identity-token"}))
+	requestRepositories, err := app.repositoriesForMaasAPIURL(upstream.URL)
+	if err != nil {
+		t.Fatalf("tenant repositories: %v", err)
+	}
+	request = request.WithContext(context.WithValue(request.Context(), constants.RequestRepositoriesKey, requestRepositories))
+	rr := httptest.NewRecorder()
+	CreateAPIKeyHandler(app, rr, request, httprouter.Params{})
+
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d; body = %s", rr.Code, http.StatusNotFound, rr.Body.String())
+	}
+	var response HTTPError
+	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.Error.Code != "tenant_forbidden_mapped" {
+		t.Fatalf("code = %q, want tenant_forbidden_mapped", response.Error.Code)
+	}
+}
+
+func TestCreateAPIKeyHandlerPreservesDefaultForbiddenAsBadRequest(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":"Forbidden"}`)
+	}))
+	defer upstream.Close()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.EnvConfig{MaasApiUrl: upstream.URL}
+	repos, err := repositories.NewRepositories(logger, nil, cfg, nil, nil, nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewRepositories: %v", err)
+	}
+	app := &App{config: cfg, logger: logger, repositories: repos, maasApiURL: helper.NewMaasApiURLHolder(upstream.URL)}
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/api-keys", strings.NewReader(`{"data":{"name":"my-key","subscription":"test-subscription"}}`))
+	request = request.WithContext(context.WithValue(request.Context(), constants.RequestIdentityKey, &kubernetes.RequestIdentity{Token: "identity-token"}))
+	rr := httptest.NewRecorder()
+	CreateAPIKeyHandler(app, rr, request, httprouter.Params{})
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rr.Code, http.StatusBadRequest, rr.Body.String())
+	}
+	var response HTTPError
+	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.Error.Code != "400" {
+		t.Fatalf("code = %q, want 400", response.Error.Code)
+	}
+}

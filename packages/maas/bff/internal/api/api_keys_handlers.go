@@ -147,6 +147,10 @@ func CreateAPIKeyHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 	if err != nil {
 		var upstreamErr *maas.MaasUpstreamError
 		if errors.As(err, &upstreamErr) {
+			if upstreamErr.StatusCode == http.StatusForbidden && len(r.Header.Values(constants.MaaSTenantHeader)) > 0 {
+				app.serverErrorResponse(w, r, upstreamErr)
+				return
+			}
 			if upstreamErr.StatusCode == 0 || upstreamErr.StatusCode >= http.StatusInternalServerError {
 				app.serverErrorResponse(w, r, upstreamErr)
 			} else {
