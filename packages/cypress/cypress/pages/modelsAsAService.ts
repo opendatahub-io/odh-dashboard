@@ -2165,6 +2165,10 @@ class MaaSGovernancePage {
     return cy.findByTestId('auth-policies-tab');
   }
 
+  findServiceTemplatesTab(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('service-templates-tab');
+  }
+
   findOverviewEmptyState(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('empty-overview-page');
   }
@@ -2183,6 +2187,84 @@ class MaaSGovernancePage {
 
   findCreateAuthPolicyButton(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('create-auth-policy-button');
+  }
+}
+
+class ServiceTemplateTableRow extends TableRow {
+  findName(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('service-template-name');
+  }
+
+  findModel(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('service-template-model');
+  }
+
+  findStatus(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('service-template-status');
+  }
+
+  findTokenLimits(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('service-template-token-limits');
+  }
+
+  findInferencePriority(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().findByTestId('service-template-inference-priority');
+  }
+}
+
+class ServiceTemplatesTab {
+  visit(): void {
+    maasGovernancePage.visit('service-templates');
+  }
+
+  findTable(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('service-templates-table');
+  }
+
+  findTableHeaderButton(name: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findTable().find('thead').findByRole('button', { name });
+  }
+
+  findRows(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findTable().findAllByTestId('service-template-row');
+  }
+
+  getRow(name: string): ServiceTemplateTableRow {
+    return new ServiceTemplateTableRow(() =>
+      this.findRows().contains('td', name).parents<HTMLTableRowElement>('tr'),
+    );
+  }
+
+  findModelFilterInput(): Cypress.Chainable<JQuery<HTMLInputElement>> {
+    return cy.findByTestId('service-templates-model-filter-toggle').find('input');
+  }
+
+  filterByModel(text: string, optionName?: string): void {
+    filterByTypeahead('service-templates-model-filter-toggle', text, optionName);
+  }
+
+  findFilterChip(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('model-filter-chip');
+  }
+
+  findNoResults(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('dashboard-empty-table-state');
+  }
+
+  findClearFiltersButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('clear-filters-button');
+  }
+
+  findEmptyState(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('empty-service-templates-page');
+  }
+
+  findErrorState(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('error-empty-state');
+  }
+
+  findLoadingSpinner(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByRole('progressbar', { name: 'Loading service templates' });
   }
 }
 
@@ -3332,6 +3414,7 @@ export const viewAuthPolicyPage = new ViewAuthPolicyPage();
 export const mySubscriptionsPage = new MySubscriptionsPage();
 export const overviewTabPage = new OverviewTabPage();
 export const maasGovernancePage = new MaaSGovernancePage();
+export const serviceTemplatesTab = new ServiceTemplatesTab();
 export const externalModelsPage = new ExternalModelsPage();
 export const createExternalModelPage = new CreateExternalModelPage();
 export const editExternalModelPage = new EditExternalModelPage();

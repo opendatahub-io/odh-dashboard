@@ -9,6 +9,7 @@ import type {
   ExternalProvider,
   SecretSummary,
 } from '@odh-dashboard/maas/types/external-models';
+import type { ServiceTemplate } from '@odh-dashboard/maas/types/service-templates';
 import type {
   MaaSSubscription,
   ModelOverviewItem,
@@ -1248,3 +1249,67 @@ export const mockPendingExternalProvider = (): ExternalProvider => ({
   conditionType: 'Ready',
   reason: 'pending',
 });
+
+export const mockServiceTemplates = (): ServiceTemplate[] => [
+  {
+    id: 'premium-granite-3-8b',
+    displayName: 'Granite Premium',
+    description: 'High token limit and high priority for production workloads.',
+    models: [
+      {
+        name: 'granite-3-8b-instruct',
+        namespace: 'maas-models',
+        displayName: 'Granite 3 8B Instruct',
+        kind: 'LLMInferenceService',
+        unlimited: false,
+        tokenRateLimits: [{ limit: 1000000, window: '1h' }],
+      },
+    ],
+    inferencePriority: 10,
+    resourceVersion: '1',
+    createdAt: '2026-12-01T10:00:00Z',
+    updatedAt: '2026-12-01T10:00:00Z',
+    enabledOrganizationCount: 3,
+  },
+  {
+    id: 'standard-flan-t5-small',
+    displayName: 'Flan T5 Standard',
+    description: 'Moderate token limits for everyday use.',
+    models: [
+      {
+        name: 'flan-t5-small',
+        namespace: 'maas-models',
+        displayName: 'Flan T5 Small',
+        kind: 'LLMInferenceService',
+        unlimited: false,
+        tokenRateLimits: [
+          { limit: 10000, window: '1m' },
+          { limit: 500000, window: '24h' },
+        ],
+      },
+    ],
+    inferencePriority: -5,
+    resourceVersion: '4',
+    createdAt: '2026-12-02T09:30:00Z',
+    updatedAt: '2026-12-09T14:15:00Z',
+    enabledOrganizationCount: 1,
+  },
+  {
+    id: 'unlimited-llama-3-70b',
+    displayName: 'Llama 3 Unlimited',
+    description: 'No token limit.',
+    models: [
+      {
+        name: 'llama-3-70b-instruct',
+        namespace: 'maas-models',
+        displayName: 'Llama 3 70B Instruct',
+        kind: 'LLMInferenceService',
+        unlimited: true,
+      },
+    ],
+    resourceVersion: '1',
+    createdAt: '2026-12-03T11:00:00Z',
+    updatedAt: '2026-12-03T11:00:00Z',
+    enabledOrganizationCount: 0,
+  },
+];

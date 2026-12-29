@@ -39,7 +39,7 @@ const isOptionalString = (v: unknown): v is string | undefined =>
 
 const isGroupRef = (v: unknown): v is { name: string } => isRecord(v) && typeof v.name === 'string';
 
-const isTokenRateLimit = (v: unknown): v is TokenRateLimit =>
+export const isTokenRateLimit = (v: unknown): v is TokenRateLimit =>
   isRecord(v) && typeof v.limit === 'number' && typeof v.window === 'string';
 
 const isModelRef = (v: unknown): v is ModelRef =>

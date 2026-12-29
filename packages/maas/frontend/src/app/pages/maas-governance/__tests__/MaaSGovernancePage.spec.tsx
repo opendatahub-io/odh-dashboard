@@ -1,6 +1,9 @@
 import * as React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
+import { PluginStore } from '@odh-dashboard/plugin-core';
+import { AreaContext, type IsAreaAvailableStatus } from '@odh-dashboard/plugin-core/areas';
 import MaaSGovernancePage from '~/app/pages/maas-governance/MaaSGovernancePage';
 
 const mockNavigate = jest.fn();
@@ -69,6 +72,37 @@ jest.mock('~/app/pages/maas-governance/AuthPoliciesTab', () => {
   return { __esModule: true, default: MockAuthPoliciesTab };
 });
 
+jest.mock('~/app/pages/maas-governance/ServiceTemplatesTab', () => {
+  const MockServiceTemplatesTab = () => (
+    <div data-testid="mock-service-templates-tab">ServiceTemplatesTab</div>
+  );
+  MockServiceTemplatesTab.displayName = 'MockServiceTemplatesTab';
+  return { __esModule: true, default: MockServiceTemplatesTab };
+});
+
+const renderWithAreas = (areas: Record<string, boolean>, store = new PluginStore({})) => {
+  const areasStatus = Object.fromEntries(
+    Object.entries(areas).map(([area, status]): [string, IsAreaAvailableStatus] => [
+      area,
+      {
+        status,
+        devFlags: null,
+        featureFlags: null,
+        reliantAreas: null,
+        requiredComponents: null,
+        requiredCapabilities: null,
+      },
+    ]),
+  );
+  return render(
+    <PluginStoreProvider store={store}>
+      <AreaContext.Provider value={{ dscStatus: null, dsciStatus: null, areasStatus }}>
+        <MaaSGovernancePage />
+      </AreaContext.Provider>
+    </PluginStoreProvider>,
+  );
+};
+
 describe('MaaSGovernancePage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -128,5 +162,52 @@ describe('MaaSGovernancePage', () => {
 
     fireEvent.click(screen.getByTestId('auth-policies-tab'));
     expect(mockNavigate).toHaveBeenCalledWith('/maas/maas-governance/auth-policies');
+  });
+
+  describe('service templates tab', () => {
+    it('should show the tab when the feature is on', () => {
+      renderWithAreas({ maasServiceTemplates: true });
+
+      expect(screen.getByTestId('overview-tab')).toHaveAttribute('aria-selected', 'true');
+      expect(screen.queryByTestId('mock-service-templates-tab')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('service-templates-tab'));
+      expect(mockNavigate).toHaveBeenCalledWith('/maas/maas-governance/service-templates');
+    });
+
+    it('should open the tab from its address when the feature is on', () => {
+      mockTab = 'service-templates';
+      renderWithAreas({ maasServiceTemplates: true });
+
+      expect(screen.getByTestId('service-templates-tab')).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByTestId('mock-service-templates-tab')).toBeInTheDocument();
+    });
+
+    it('should show the overview instead of the tab when the feature is off', () => {
+      mockTab = 'service-templates';
+      renderWithAreas({ maasServiceTemplates: false });
+
+      expect(screen.queryByTestId('service-templates-tab')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('mock-service-templates-tab')).not.toBeInTheDocument();
+      expect(screen.getByTestId('overview-tab')).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('should not show the tab in the MaaS Portal, which has the flag but no areas', () => {
+      mockTab = 'service-templates';
+      const store = new PluginStore({});
+      store.setFeatureFlags({ maasServiceTemplates: true });
+      renderWithAreas({}, store);
+
+      expect(screen.queryByTestId('service-templates-tab')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('mock-service-templates-tab')).not.toBeInTheDocument();
+      expect(screen.getByTestId('overview-tab')).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('should render the page without a plugin store, like in the standalone app', () => {
+      render(<MaaSGovernancePage />);
+
+      expect(screen.getByTestId('mock-overview-tab')).toBeInTheDocument();
+      expect(screen.queryByTestId('service-templates-tab')).not.toBeInTheDocument();
+    });
   });
 });

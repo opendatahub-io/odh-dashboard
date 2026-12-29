@@ -1,17 +1,21 @@
 import React from 'react';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { Tab, Tabs, TabTitleText } from '@patternfly/react-core';
 import { useNavigate, useParams } from 'react-router-dom';
 import { URL_PREFIX } from '~/app/utilities/const';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
+import { MAAS_SERVICE_TEMPLATES } from '~/odh/odhExtensions/odhExtensions';
 import EmptyStatePage from './EmptyStatePage';
 import SubscriptionsTab from './SubscriptionsTab';
 import AuthPoliciesTab from './AuthPoliciesTab';
 import OverviewTab from './OverviewTab';
+import ServiceTemplatesTab from './ServiceTemplatesTab';
 
 export const OVERVIEW_TAB = 'overview';
 const SUBSCRIPTIONS_TAB = 'subscriptions';
 const AUTH_POLICIES_TAB = 'auth-policies';
+const SERVICE_TEMPLATES_TAB = 'service-templates';
 const VALID_TABS = [OVERVIEW_TAB, SUBSCRIPTIONS_TAB, AUTH_POLICIES_TAB];
 
 const MaaSGovernancePage: React.FC = () => {
@@ -20,7 +24,10 @@ const MaaSGovernancePage: React.FC = () => {
   const { tab } = useParams<{ tab: string }>();
   const navigate = useNavigate();
 
-  const activeTab = tab && VALID_TABS.includes(tab) ? tab : OVERVIEW_TAB;
+  // The MaaS Portal has no areas, so it does not get this tab when its own flag is on.
+  const showServiceTemplates = useIsAreaAvailable(MAAS_SERVICE_TEMPLATES).status;
+  const validTabs = showServiceTemplates ? [...VALID_TABS, SERVICE_TEMPLATES_TAB] : VALID_TABS;
+  const activeTab = tab && validTabs.includes(tab) ? tab : OVERVIEW_TAB;
 
   const onSelectTab = React.useCallback(
     (_event: React.MouseEvent, tabKey: string | number) => {
@@ -87,6 +94,16 @@ const MaaSGovernancePage: React.FC = () => {
             <AuthPoliciesTab returnTo={`${URL_PREFIX}/maas-governance/${AUTH_POLICIES_TAB}`} />
           )}
         </Tab>
+        {showServiceTemplates ? (
+          <Tab
+            eventKey={SERVICE_TEMPLATES_TAB}
+            title={<TabTitleText>Service templates</TabTitleText>}
+            aria-label="Service templates tab"
+            data-testid="service-templates-tab"
+          >
+            {activeTab === SERVICE_TEMPLATES_TAB ? <ServiceTemplatesTab /> : null}
+          </Tab>
+        ) : null}
       </Tabs>
     </ApplicationsPage>
   );
