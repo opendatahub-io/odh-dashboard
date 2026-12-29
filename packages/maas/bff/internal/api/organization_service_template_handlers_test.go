@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -150,6 +152,71 @@ var _ = Describe("Organization service template handlers", func() {
 		Entry("an unknown tenant", http.StatusNotFound, "tenant_not_found", "unknown-tenant"),
 		Entry("a malformed value", http.StatusBadRequest, "tenant_header_invalid", "not_a_tenant"),
 	)
+
+	Describe("with another caller", func() {
+		type answer struct {
+			status int
+			body   string
+		}
+		organizationAdmin := answer{http.StatusOK, `{"sub":"user-1","org_id":"42c3e46f-2477-44d7-a85b-d3b43f6b31fa","roles":["admins"]}`}
+		subscriptionAdmin := answer{http.StatusOK, `[{"roles":["admin"]}]`}
+
+		var me, subscriptions answer
+		BeforeEach(func() {
+			me, subscriptions = organizationAdmin, subscriptionAdmin
+			maasAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				response := me
+				if r.URL.Path == "/v1/subscriptions" {
+					response = subscriptions
+				}
+				w.WriteHeader(response.status)
+				_, _ = io.WriteString(w, response.body)
+			}))
+			DeferCleanup(maasAPI.Close)
+			routes = newServiceTemplateRoutesWithMaasAPI(true, &serviceTemplateModelRefsRepo{}, maasAPI.URL)
+		})
+
+		expectRefused := func(status int, code string) {
+			GinkgoHelper()
+			expectServiceTemplateError(callServiceTemplates(routes, http.MethodGet, listPath, ""), status, code, "")
+			expectServiceTemplateError(callServiceTemplates(routes, http.MethodPost, listPath+"/"+disabledID+"/enable", groupsBody), status, code, "")
+			expectServiceTemplateError(callServiceTemplates(routes, http.MethodPut, listPath+"/"+enabledID+"/groups", groupsBody), status, code, "")
+			expectServiceTemplateError(callServiceTemplates(routes, http.MethodPost, listPath+"/"+enabledID+"/disable", ""), status, code, "")
+		}
+
+		DescribeTable("only an organization admin can list or change anything",
+			func(caller, callerSubscriptions answer, status int, code string) {
+				before := list()
+				me, subscriptions = caller, callerSubscriptions
+				expectRefused(status, code)
+				me, subscriptions = organizationAdmin, subscriptionAdmin
+				Expect(list()).To(Equal(before))
+			},
+			Entry("an organization member without the admins role",
+				answer{http.StatusOK, `{"sub":"user-1","org_id":"42c3e46f-2477-44d7-a85b-d3b43f6b31fa","roles":["members"]}`},
+				subscriptionAdmin, http.StatusForbidden, "service_template_forbidden"),
+			Entry("a subscription admin without an organization",
+				answer{http.StatusOK, `{"sub":"user-1","roles":["admins"]}`},
+				subscriptionAdmin, http.StatusForbidden, "service_template_forbidden"),
+			Entry("a caller without an organization whose subscriptions cannot be read",
+				answer{http.StatusOK, `{"sub":"user-1"}`},
+				answer{http.StatusInternalServerError, `{"error":"Unavailable"}`}, http.StatusServiceUnavailable, "503"),
+			Entry("a caller that MaaS does not know",
+				answer{http.StatusUnauthorized, `{"error":"Unauthorized"}`},
+				subscriptionAdmin, http.StatusUnauthorized, "401"),
+			Entry("a caller that MaaS refuses",
+				answer{http.StatusForbidden, `{"error":"Forbidden"}`},
+				subscriptionAdmin, http.StatusForbidden, "403"),
+			Entry("a failing MaaS API",
+				answer{http.StatusInternalServerError, `{"error":"Unavailable"}`},
+				subscriptionAdmin, http.StatusServiceUnavailable, "503"),
+		)
+
+		It("answers 503 without a MaaS API address", func() {
+			routes = newServiceTemplateRoutesWithMaasAPI(true, &serviceTemplateModelRefsRepo{}, "")
+			expectRefused(http.StatusServiceUnavailable, "503")
+		})
+	})
 
 	DescribeTable("answers 404 when the tenant does not have the template",
 		func(id string, tenants ...string) {

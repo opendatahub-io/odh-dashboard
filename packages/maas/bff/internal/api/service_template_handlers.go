@@ -43,10 +43,10 @@ func attachServiceTemplateHandlers(apiRouter *httprouter.Router, app *App) {
 	apiRouter.PUT(constants.ServiceTemplateUpdatePath, handlerWithApp(app, UpdateServiceTemplateHandler))
 	apiRouter.DELETE(constants.ServiceTemplateDeletePath, handlerWithApp(app, DeleteServiceTemplateHandler))
 
-	apiRouter.GET(constants.OrganizationServiceTemplateListPath, handlerWithApp(app, ListOrganizationServiceTemplatesHandler))
-	apiRouter.POST(constants.OrganizationServiceTemplateEnablePath, handlerWithApp(app, EnableServiceTemplateHandler))
-	apiRouter.PUT(constants.OrganizationServiceTemplateGroupsPath, handlerWithApp(app, UpdateServiceTemplateGroupsHandler))
-	apiRouter.POST(constants.OrganizationServiceTemplateDisablePath, handlerWithApp(app, DisableServiceTemplateHandler))
+	apiRouter.GET(constants.OrganizationServiceTemplateListPath, handlerWithMaasApi(app, ListOrganizationServiceTemplatesHandler))
+	apiRouter.POST(constants.OrganizationServiceTemplateEnablePath, handlerWithMaasApi(app, EnableServiceTemplateHandler))
+	apiRouter.PUT(constants.OrganizationServiceTemplateGroupsPath, handlerWithMaasApi(app, UpdateServiceTemplateGroupsHandler))
+	apiRouter.POST(constants.OrganizationServiceTemplateDisablePath, handlerWithMaasApi(app, DisableServiceTemplateHandler))
 }
 
 // ListServiceTemplatesHandler handles GET /api/v1/service-templates

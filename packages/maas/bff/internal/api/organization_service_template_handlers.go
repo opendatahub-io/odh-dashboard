@@ -1,12 +1,15 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/julienschmidt/httprouter"
 
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 	"github.com/opendatahub-io/maas-library/bff/internal/repositories"
 )
@@ -14,7 +17,7 @@ import (
 // ListOrganizationServiceTemplatesHandler handles GET /api/v1/organization-service-templates
 func ListOrganizationServiceTemplatesHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	tenant, ok := app.requireServiceTemplateTenant(w, r)
-	if !ok {
+	if !ok || !app.requireOrganizationAdmin(w, r) {
 		return
 	}
 
@@ -33,7 +36,7 @@ func ListOrganizationServiceTemplatesHandler(app *App, w http.ResponseWriter, r 
 // EnableServiceTemplateHandler handles POST /api/v1/organization-service-templates/:id/enable
 func EnableServiceTemplateHandler(app *App, w http.ResponseWriter, r *http.Request, params httprouter.Params) {
 	tenant, ok := app.requireServiceTemplateTenant(w, r)
-	if !ok {
+	if !ok || !app.requireOrganizationAdmin(w, r) {
 		return
 	}
 	groups, err := readServiceTemplateGroups(w, r)
@@ -49,7 +52,7 @@ func EnableServiceTemplateHandler(app *App, w http.ResponseWriter, r *http.Reque
 // UpdateServiceTemplateGroupsHandler handles PUT /api/v1/organization-service-templates/:id/groups
 func UpdateServiceTemplateGroupsHandler(app *App, w http.ResponseWriter, r *http.Request, params httprouter.Params) {
 	tenant, ok := app.requireServiceTemplateTenant(w, r)
-	if !ok {
+	if !ok || !app.requireOrganizationAdmin(w, r) {
 		return
 	}
 	groups, err := readServiceTemplateGroups(w, r)
@@ -65,12 +68,35 @@ func UpdateServiceTemplateGroupsHandler(app *App, w http.ResponseWriter, r *http
 // DisableServiceTemplateHandler handles POST /api/v1/organization-service-templates/:id/disable
 func DisableServiceTemplateHandler(app *App, w http.ResponseWriter, r *http.Request, params httprouter.Params) {
 	tenant, ok := app.requireServiceTemplateTenant(w, r)
-	if !ok {
+	if !ok || !app.requireOrganizationAdmin(w, r) {
 		return
 	}
 
 	template, err := app.repositories.ServiceTemplates.DisableServiceTemplate(r.Context(), tenant, params.ByName("id"))
 	app.writeOrganizationServiceTemplate(w, r, template, err)
+}
+
+// requireOrganizationAdmin responds with an error and reports false when the caller lacks org-admin
+// status. IsAdmin by itself is unreliable: without an organization, that flag reflects subscription
+// roles rather than org membership.
+func (app *App) requireOrganizationAdmin(w http.ResponseWriter, r *http.Request) bool {
+	whoAmI, err := resolveMaaSWhoAmI(app, r)
+	if err != nil {
+		var upstreamErr *maas.MaasUpstreamError
+		if errors.As(err, &upstreamErr) && (upstreamErr.StatusCode == http.StatusUnauthorized || upstreamErr.StatusCode == http.StatusForbidden) {
+			app.errorResponse(w, r, &HTTPError{StatusCode: upstreamErr.StatusCode, Error: ErrorPayload{
+				Code: strconv.Itoa(upstreamErr.StatusCode), Message: "Access denied",
+			}})
+			return false
+		}
+		app.serverErrorResponse(w, r, err)
+		return false
+	}
+	if whoAmI.OrgID == "" || !whoAmI.IsAdmin {
+		app.tenantErrorResponse(w, r, http.StatusForbidden, "service_template_forbidden", "Only an organization admin can manage service templates for the organization")
+		return false
+	}
+	return true
 }
 
 // The group name rules are the ones of MaaS, which matches group names exactly:

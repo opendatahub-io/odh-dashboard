@@ -2639,6 +2639,8 @@ paths:
         Lists the service templates of the selected tenant with their status for the caller's
         organization. The request does not name the organization.
 
+        The caller must be an admin of the organization.
+
         Mock data only: the route exists only when the BFF runs with the mock HTTP client.
       parameters:
         - $ref: '#/components/parameters/ServiceTemplateTenant'
@@ -2658,12 +2660,16 @@ paths:
                   - data
         '400':
           $ref: '#/components/responses/TenantHeaderInvalid'
+        '401':
+          $ref: '#/components/responses/ServiceTemplateUnauthorized'
         '403':
-          $ref: '#/components/responses/ServiceTemplateForbidden'
+          $ref: '#/components/responses/OrganizationServiceTemplateForbidden'
         '404':
           $ref: '#/components/responses/ServiceTemplateNotFound'
         '500':
           $ref: '#/components/responses/ServiceTemplateServerError'
+        '503':
+          $ref: '#/components/responses/ServiceTemplateMaasUnavailable'
 
   /api/v1/organization-service-templates/{id}/enable:
     post:
@@ -2676,6 +2682,8 @@ paths:
         first. When the template is already enabled, failed, or pending because of an earlier
         enable, nothing changes and no second subscription is created. While access is being
         removed, the call is refused.
+
+        The caller must be an admin of the organization.
 
         Mock data only: the route exists only when the BFF runs with the mock HTTP client.
       parameters:
@@ -2705,8 +2713,10 @@ paths:
                 $ref: '#/components/schemas/OrganizationServiceTemplateEnvelope'
         '400':
           $ref: '#/components/responses/ServiceTemplateInvalid'
+        '401':
+          $ref: '#/components/responses/ServiceTemplateUnauthorized'
         '403':
-          $ref: '#/components/responses/ServiceTemplateForbidden'
+          $ref: '#/components/responses/OrganizationServiceTemplateForbidden'
         '404':
           $ref: '#/components/responses/ServiceTemplateNotFound'
         '409':
@@ -2721,6 +2731,8 @@ paths:
                   message: Access to this service template is still being removed. Try again when it is disabled.
         '500':
           $ref: '#/components/responses/ServiceTemplateServerError'
+        '503':
+          $ref: '#/components/responses/ServiceTemplateMaasUnavailable'
 
   /api/v1/organization-service-templates/{id}/groups:
     put:
@@ -2732,6 +2744,8 @@ paths:
         Replaces the full list of groups. Allowed when the status is Enabled or Failed, or Pending
         while access is being set up. Refused when the template is disabled or access is being
         removed.
+
+        The caller must be an admin of the organization.
 
         Mock data only: the route exists only when the BFF runs with the mock HTTP client.
       parameters:
@@ -2761,8 +2775,10 @@ paths:
                 $ref: '#/components/schemas/OrganizationServiceTemplateEnvelope'
         '400':
           $ref: '#/components/responses/ServiceTemplateInvalid'
+        '401':
+          $ref: '#/components/responses/ServiceTemplateUnauthorized'
         '403':
-          $ref: '#/components/responses/ServiceTemplateForbidden'
+          $ref: '#/components/responses/OrganizationServiceTemplateForbidden'
         '404':
           $ref: '#/components/responses/ServiceTemplateNotFound'
         '409':
@@ -2777,6 +2793,8 @@ paths:
                   message: The service template is not enabled for your organization
         '500':
           $ref: '#/components/responses/ServiceTemplateServerError'
+        '503':
+          $ref: '#/components/responses/ServiceTemplateMaasUnavailable'
 
   /api/v1/organization-service-templates/{id}/disable:
     post:
@@ -2788,6 +2806,8 @@ paths:
         Removes the organization's subscription for the service template. The status is Pending
         while access is being removed, then Disabled. When the template is already disabled,
         nothing changes.
+
+        The caller must be an admin of the organization.
 
         Mock data only: the route exists only when the BFF runs with the mock HTTP client.
       parameters:
@@ -2802,12 +2822,16 @@ paths:
                 $ref: '#/components/schemas/OrganizationServiceTemplateEnvelope'
         '400':
           $ref: '#/components/responses/TenantHeaderInvalid'
+        '401':
+          $ref: '#/components/responses/ServiceTemplateUnauthorized'
         '403':
-          $ref: '#/components/responses/ServiceTemplateForbidden'
+          $ref: '#/components/responses/OrganizationServiceTemplateForbidden'
         '404':
           $ref: '#/components/responses/ServiceTemplateNotFound'
         '500':
           $ref: '#/components/responses/ServiceTemplateServerError'
+        '503':
+          $ref: '#/components/responses/ServiceTemplateMaasUnavailable'
 
 components:
   parameters:
@@ -2963,6 +2987,47 @@ components:
             error:
               code: service_template_forbidden
               message: You do not have access to the service templates of this tenant
+    OrganizationServiceTemplateForbidden:
+      description: >
+        The caller is not an admin of an organization, or may not use the service templates of
+        this tenant. When MaaS itself refuses the caller, the code is "403".
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            not_organization_admin:
+              value:
+                error:
+                  code: service_template_forbidden
+                  message: Only an organization admin can manage service templates for the organization
+            tenant:
+              value:
+                error:
+                  code: service_template_forbidden
+                  message: You do not have access to the service templates of this tenant
+    ServiceTemplateUnauthorized:
+      description: MaaS does not accept the caller's token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: '401'
+              message: Access denied
+    ServiceTemplateMaasUnavailable:
+      description: >
+        The MaaS API is unavailable or not configured, so the BFF cannot check whether the caller
+        is an organization admin.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: '503'
+              message: maas-api is not available
     ServiceTemplateNotFound:
       description: The tenant, or the service template in this tenant, does not exist
       content:

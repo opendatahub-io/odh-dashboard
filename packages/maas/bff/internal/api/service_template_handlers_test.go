@@ -17,6 +17,7 @@ import (
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/maas-library/bff/internal/mocks"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 	"github.com/opendatahub-io/maas-library/bff/internal/repositories"
@@ -38,8 +39,14 @@ func newServiceTemplateRoutes(mockHTTPClient bool) http.Handler {
 }
 
 func newServiceTemplateRoutesWithModels(mockHTTPClient bool, modelRefsRepo repositories.MaaSModelRefsRepositoryInterface) http.Handler {
+	fakeServer := maas.CreateMaasFakeServer()
+	DeferCleanup(fakeServer.Close)
+	return newServiceTemplateRoutesWithMaasAPI(mockHTTPClient, modelRefsRepo, fakeServer.URL)
+}
+
+func newServiceTemplateRoutesWithMaasAPI(mockHTTPClient bool, modelRefsRepo repositories.MaaSModelRefsRepositoryInterface, maasAPIURL string) http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	cfg := config.EnvConfig{AuthMethod: config.AuthMethodInternal, MockHTTPClient: mockHTTPClient}
+	cfg := config.EnvConfig{AuthMethod: config.AuthMethodInternal, MockHTTPClient: mockHTTPClient, MaasApiUrl: maasAPIURL}
 	repos, err := repositories.NewRepositories(logger, k8Factory, cfg, nil, nil, modelRefsRepo, nil, nil, nil, nil)
 	Expect(err).NotTo(HaveOccurred())
 	app := &App{config: cfg, logger: logger, kubernetesClientFactory: k8Factory, repositories: repos}
