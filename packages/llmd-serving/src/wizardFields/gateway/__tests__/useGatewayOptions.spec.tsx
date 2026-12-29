@@ -1,16 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
 import { useGetGatewayOptions } from '../useGatewayOptions';
 import type { GatewayOption } from '../../../api/gatewayDiscovery';
 
 const originalFetch = globalThis.fetch;
 const fetchMock = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>();
-
-jest.mock('@openshift/dynamic-plugin-sdk', () => ({
-  useFeatureFlag: jest.fn(),
-}));
-
-const mockUseFeatureFlag = jest.mocked(useFeatureFlag);
 
 const gatewayResponse = (gateways: GatewayOption[]): Response =>
   ({
@@ -21,7 +14,6 @@ const gatewayResponse = (gateways: GatewayOption[]): Response =>
 
 beforeEach(() => {
   fetchMock.mockReset();
-  mockUseFeatureFlag.mockReturnValue([false, () => undefined]);
   globalThis.fetch = fetchMock;
 });
 
@@ -64,40 +56,6 @@ describe('useGetGatewayOptions', () => {
       expect(result.current.error).toEqual(new Error('Gateway discovery failed.')),
     );
     expect(result.current.data).toEqual([]);
-  });
-
-  it('should request the legacy endpoint when MaaS multi-tenancy is disabled', async () => {
-    mockUseFeatureFlag.mockReturnValue([false, () => undefined]);
-    fetchMock.mockResolvedValue(gatewayResponse([]));
-    const { result } = renderHook(() => useGetGatewayOptions('model-project'));
-
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/service/model-serving/api/v1/gateways?namespace=model-project',
-      { method: 'GET', signal: expect.any(AbortSignal) },
-    );
-  });
-
-  it('should request the MaaS endpoint when MaaS multi-tenancy is enabled', async () => {
-    mockUseFeatureFlag.mockReturnValue([true, () => undefined]);
-    fetchMock.mockResolvedValue(gatewayResponse([]));
-    const { result } = renderHook(() => useGetGatewayOptions('model-project'));
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(fetchMock).toHaveBeenCalledWith('/maas/api/v1/gateways?namespace=model-project', {
-      method: 'GET',
-      signal: expect.any(AbortSignal),
-    });
-  });
-
-  it('should use the legacy endpoint when the MaaS feature flag is unavailable', async () => {
-    mockUseFeatureFlag.mockReturnValue([undefined as unknown as boolean, () => undefined]);
-    fetchMock.mockResolvedValue(gatewayResponse([]));
-    const { result } = renderHook(() => useGetGatewayOptions('model-project'));
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/service/model-serving/api/v1/gateways?namespace=model-project',
-      { method: 'GET', signal: expect.any(AbortSignal) },
-    );
   });
 
   it('should discard discovery results from an old namespace', async () => {

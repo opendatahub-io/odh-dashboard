@@ -37,7 +37,6 @@ export const useGatewayOptions = (
 export type GatewaySelectFieldData = {
   selections: GatewayOption[];
   hiddenOptions?: GatewayOption[];
-  maasGateways?: boolean;
   disabledTooltip?: string;
   labelHelpPopover?: WizardFieldHelpPopover;
   labelOverrides?: Record<string, string>;
@@ -52,9 +51,6 @@ export type GatewaySelectFieldType = WizardField<
 const GATEWAY_KEY_SEPARATOR = ' | ';
 const getGatewayKey = (gateway: GatewayOption) =>
   `${gateway.name}${GATEWAY_KEY_SEPARATOR}${gateway.namespace}`;
-
-const isGatewayVisible = (gateway: GatewayOption, maasGateways?: boolean): boolean =>
-  maasGateways === undefined || gateway.maas === undefined || gateway.maas === maasGateways;
 
 const parseGatewayKey = (key: string): GatewayOption | undefined => {
   const separatorIndex = key.indexOf(GATEWAY_KEY_SEPARATOR);
@@ -93,7 +89,6 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
   const disabledTooltip = value?.disabledTooltip;
   const labelHelpPopover = value?.labelHelpPopover;
   const labelOverrides = value?.labelOverrides;
-  const maasGateways = value?.maasGateways;
 
   const hiddenOptionKeys = React.useMemo(
     () => new Set((hiddenOptions ?? []).map(getGatewayKey)),
@@ -105,14 +100,9 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
     [selections],
   );
 
-  const visibleGateways = React.useMemo(
-    () => (externalData?.data ?? []).filter((gateway) => isGatewayVisible(gateway, maasGateways)),
-    [externalData?.data, maasGateways],
-  );
-
   const gatewayByKey = React.useMemo(() => {
     const map = new Map<string, GatewayOption>();
-    for (const g of visibleGateways) {
+    for (const g of externalData?.data ?? []) {
       map.set(getGatewayKey(g), g);
     }
     for (const g of initialValue?.selections ?? []) {
@@ -128,7 +118,7 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
       }
     }
     return map;
-  }, [visibleGateways, initialValue?.selections, selections]);
+  }, [externalData?.data, initialValue?.selections, selections]);
 
   // Keep initial selections that aren't in the discovered list so the user can
   // switch away and back (edit flow with deleted/missing gateways).
@@ -140,9 +130,9 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
       if (hiddenOptionKeys.has(key)) {
         return false;
       }
-      return !(externalData.data ?? []).some((g) => getGatewayKey(g) === key);
+      return !externalData.data?.some((g) => getGatewayKey(g) === key);
     });
-  }, [initialValue, externalData?.loaded, externalData?.data, hiddenOptionKeys]);
+  }, [initialValue, externalData, hiddenOptionKeys]);
 
   const missingSelectedKeys = React.useMemo(() => {
     if (!externalData?.loaded) {
@@ -152,40 +142,19 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
       if (hiddenOptionKeys.has(key)) {
         return false;
       }
-      return !(externalData.data ?? []).some((g) => getGatewayKey(g) === key);
+      return !externalData.data?.some((g) => getGatewayKey(g) === key);
     });
-  }, [externalData?.loaded, externalData?.data, selectedGatewayKeys, hiddenOptionKeys]);
+  }, [externalData, selectedGatewayKeys, hiddenOptionKeys]);
 
   const options: SelectionOptions[] = React.useMemo(() => {
     const uniqueGateways = new Map<string, SelectionOptions>();
 
-    for (const g of visibleGateways) {
+    for (const g of externalData?.data ?? []) {
       const key = getGatewayKey(g);
       if (hiddenOptionKeys.has(key)) {
         continue;
       }
 
-      uniqueGateways.set(key, {
-        id: key,
-        name: labelOverrides?.[key] ?? key,
-        selected: selectedGatewayKeys.has(key),
-      });
-    }
-
-    // Keep selected gateways that are filtered by audience as regular chips so users can
-    // review and remove them instead of silently losing them when another option is selected.
-    const filteredSelectedKeys = new Set(
-      [...(initialValue?.selections ?? []), ...selections]
-        .map(getGatewayKey)
-        .filter(
-          (key) =>
-            !hiddenOptionKeys.has(key) &&
-            !uniqueGateways.has(key) &&
-            externalData?.data?.some((gateway) => getGatewayKey(gateway) === key) &&
-            !visibleGateways.some((gateway) => getGatewayKey(gateway) === key),
-        ),
-    );
-    for (const key of filteredSelectedKeys) {
       uniqueGateways.set(key, {
         id: key,
         name: labelOverrides?.[key] ?? key,
@@ -210,10 +179,7 @@ const GatewaySelectFieldComponent: GatewaySelectFieldType['component'] = ({
 
     return Array.from(uniqueGateways.values());
   }, [
-    externalData?.data,
-    initialValue?.selections,
-    selections,
-    visibleGateways,
+    externalData,
     initialMissingKeys,
     missingSelectedKeys,
     hiddenOptionKeys,

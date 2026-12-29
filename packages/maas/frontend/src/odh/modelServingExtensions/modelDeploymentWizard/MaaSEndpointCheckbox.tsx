@@ -25,6 +25,7 @@ import type {
 import { isLLMInferenceServiceActive } from '@odh-dashboard/llmd-serving/formUtils';
 import { ModelDeploymentMode } from '~/app/types/event-tracking';
 import { MAAS_DEFAULT_GATEWAY } from './maasDeploymentTransformer';
+import { MAAS_GATEWAYS_FIELD_ID, isMaaSGateway } from './MaaSGatewayField';
 import { useMaaSAudiencePermission } from './useMaaSAudiencePermission';
 import {
   endMaaSPublishTrackingSession,
@@ -50,6 +51,23 @@ const isMaaSFieldValue = (value: unknown): value is MaaSFieldValue =>
   typeof value === 'object' &&
   'isChecked' in value &&
   typeof value.isChecked === 'boolean';
+
+const isGatewaySelectionState = (
+  value: unknown,
+): value is { selections?: { name: string; namespace: string }[] } =>
+  !!value &&
+  typeof value === 'object' &&
+  (!('selections' in value) ||
+    (Array.isArray(value.selections) &&
+      value.selections.every(
+        (selection) =>
+          !!selection &&
+          typeof selection === 'object' &&
+          'name' in selection &&
+          typeof selection.name === 'string' &&
+          'namespace' in selection &&
+          typeof selection.namespace === 'string',
+      )));
 
 type MaaSTrackingDependencies = {
   addedAsMaas: boolean;
@@ -236,8 +254,17 @@ export const MaaSEndpointFieldWizardField: MaaSFieldType = {
     getInitialFieldData: getInitialMaaSFieldData,
     validationSchema: maasFieldSchema,
     resolveDependencies: resolveMaaSTrackingDependencies,
-    getFieldOverrides: (fieldValue) => {
+    getFieldOverrides: (fieldValue, wizardState) => {
       const overrides: WizardStateOverrides = {};
+      const discoveredGateways = Array.isArray(wizardState[MAAS_GATEWAYS_FIELD_ID])
+        ? wizardState[MAAS_GATEWAYS_FIELD_ID].filter(isMaaSGateway)
+        : [];
+      const gatewayState = wizardState['llmd-serving/gateway'];
+      const selectedGateways = new Set(
+        (isGatewaySelectionState(gatewayState) ? gatewayState.selections : [])?.map(
+          (gateway) => `${gateway.name} | ${gateway.namespace}`,
+        ) ?? [],
+      );
       if (fieldValue.isChecked) {
         overrides.modelAvailability = {
           isDisabled: true,
@@ -254,7 +281,6 @@ export const MaaSEndpointFieldWizardField: MaaSFieldType = {
           selections: [MAAS_DEFAULT_GATEWAY],
           // Clear Project-members hiding so the locked MaaS gateway chip/warning can show
           hiddenOptions: undefined,
-          maasGateways: true,
           disabledTooltip:
             'Models available as a service (MaaS) are automatically routed through the maas-default-gateway | openshift-ingress gateway.',
           labelHelpPopover: {
@@ -278,8 +304,13 @@ export const MaaSEndpointFieldWizardField: MaaSFieldType = {
           isMaaSSubscriptionSelected: false,
         };
         overrides['llmd-serving/gateway'] = {
-          hiddenOptions: [MAAS_DEFAULT_GATEWAY],
-          maasGateways: false,
+          hiddenOptions: [
+            MAAS_DEFAULT_GATEWAY,
+            ...discoveredGateways.filter(
+              (gateway) =>
+                gateway.maas && !selectedGateways.has(`${gateway.name} | ${gateway.namespace}`),
+            ),
+          ],
           disabledTooltip: undefined,
           labelHelpPopover: undefined,
           labelOverrides: undefined,
