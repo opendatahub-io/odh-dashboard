@@ -188,6 +188,7 @@ var BlankDashboardCR = DashboardConfig{
 			GenAiTracing:                     false,
 			Guardrails:                       false,
 			AiSafety:                         false,
+			MaasServiceTemplates:             false,
 			Automl:                           true,
 			Autorag:                          true,
 			ModelAsService:                   true,
