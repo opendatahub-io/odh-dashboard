@@ -285,9 +285,9 @@ func (l *brandLoader) recovered() {
 	l.logger.Info("brand read works again")
 }
 
-// apply publishes branding from cm, or default appearance when cm is nil or empty. When validation
-// refuses the payload, the prior served brand remains in effect. The parse runs before mu is taken,
-// so requests that read the snapshot never wait for it.
+// apply publishes branding from cm, or default appearance when cm is nil or holds no value and no
+// file. When validation refuses the payload, the prior served brand remains in effect. The parse runs
+// before mu is taken, so requests that read the snapshot never wait for it.
 func (l *brandLoader) apply(cm *corev1.ConfigMap) {
 	var rv string
 	var data map[string]string

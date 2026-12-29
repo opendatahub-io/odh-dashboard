@@ -5,7 +5,7 @@ Use this guide to configure, validate, update, and roll back branding on the RHO
 ## Set, Check and Reset a Brand on the Page
 
 1. As a dashboard admin, go to Settings > Branding.
-1. Enter the product name; portal name and About copy are optional. Select logos and tab icons. If you upload only one file from a light/dark pair, both themes display that image.
+1. Fill in what you want to change: product name, portal name, About text, logos and tab icons. No field is required; what you leave empty shows the default, and an empty portal name shows the product name. If you upload only one file from a light/dark pair, both themes display that image.
 1. Save your changes. The on-page status indicates the brand (Live, Loading, Invalid or None). Reload to see branding on the current view; open or refresh other routes for them to adopt it as well.
 1. Choose reset and confirm to return to defaults. That removes product and portal names, About text, and every logo and icon.
 

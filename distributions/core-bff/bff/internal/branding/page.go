@@ -6,7 +6,8 @@ const URLPathSegment = "branding"
 // PageBranding holds brand values that appear in the page's branding-json block. Fields tied to
 // assets are emitted as absolute URL paths using that UI's public path prefix.
 type PageBranding struct {
-	AppName string `json:"appName"`
+	// AppName is left out when the brand sets no name for this UI.
+	AppName string `json:"appName,omitempty"`
 	// AboutText is plain text; nothing in the UI treats it as HTML or other markup.
 	AboutText string `json:"aboutText,omitempty"`
 	LogoLight string `json:"logoLight,omitempty"`

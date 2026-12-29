@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/julienschmidt/httprouter"
@@ -80,7 +82,9 @@ func refuseBrand(status int, message string) *brandRefusal {
 // token updates it. A refusal writes nothing, except that an update that fails after that create
 // leaves the ConfigMap empty (unless another write or a delete came first), which readers treat as
 // the default look. This core-bff then reads
-// the saved version, so it serves it at once, and the change is logged.
+// the saved version, so it serves it at once, and the change is logged. A save that leaves no value
+// and no file stores an empty brand, as a reset does; when the ConfigMap is missing or already
+// empty there is nothing to write, so nothing is reviewed, created, written or logged.
 func (app *App) PutBrandSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBrandRequestBytes)
 	cm, ok := app.brandForWrite(w, r)
@@ -105,12 +109,17 @@ func (app *App) PutBrandSettingsHandler(w http.ResponseWriter, r *http.Request, 
 		app.brandRefused(w, r, err)
 		return
 	}
-	saved, ok := app.writeBrand(w, r, cm, data, binaryData, brandActionSave)
-	if !ok {
+	saved := cm
+	if len(data) == 0 && len(binaryData) == 0 && storesNoBrand(cm) {
+		// As in the settings GET, this core-bff reads the version it answers for, so the state is current.
+		ctx, cancel := app.brandReadContext(r)
+		defer cancel()
+		app.brand.readUnlessCurrent(ctx, brandSettingsFrom(cm).ResourceVersion)
+	} else if saved, ok = app.writeBrand(w, r, cm, data, binaryData, brandActionSave); !ok {
 		return
 	}
 	out := brandSettingsFrom(saved)
-	out.Status = app.brand.current().statusFor(saved.ResourceVersion)
+	out.Status = app.brand.current().statusFor(out.ResourceVersion)
 	if err := app.WriteJSON(w, http.StatusOK, out, nil); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
@@ -126,7 +135,7 @@ func (app *App) DeleteBrandSettingsHandler(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if cm == nil || (len(cm.Data) == 0 && len(cm.BinaryData) == 0) {
+	if storesNoBrand(cm) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -134,6 +143,12 @@ func (app *App) DeleteBrandSettingsHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// storesNoBrand reports whether the brand ConfigMap cm is missing (nil) or has no data, so clearing
+// the brand has nothing to write.
+func storesNoBrand(cm *corev1.ConfigMap) bool {
+	return cm == nil || (len(cm.Data) == 0 && len(cm.BinaryData) == 0)
 }
 
 // brandForWrite reads the brand ConfigMap with the service account and checks the request's one
@@ -285,14 +300,15 @@ type brandUpload struct {
 // in a save: a field that is not a branding setting, a field sent twice, a text part over 8 KiB, a
 // file of a type its slot does not take, and a file and a remove for one slot.
 func readBrandForm(r *http.Request) (*brandForm, error) {
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "multipart/form-data" {
+	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
 		return nil, refuseBrand(http.StatusBadRequest, brandMsgNotMultipart)
 	}
-	mr, err := r.MultipartReader()
-	if err != nil {
-		return nil, refuseBrand(http.StatusBadRequest, brandMsgNotMultipart)
-	}
+	// A field left out is cleared, so a body that breaks off must not pass as a shorter form.
+	// NextPart answers io.EOF for the closing boundary and also for a body that ends early;
+	// unclosedFormReader keeps the two apart. The added line ends a closing boundary sent without a
+	// line break; its space is allowed after a boundary and never completes a part's headers.
+	mr := multipart.NewReader(unclosedFormReader{io.MultiReader(r.Body, strings.NewReader(" \r\n"))}, params["boundary"])
 	form := &brandForm{texts: map[string]string{}, files: map[string]brandUpload{}, removes: map[string]bool{}}
 	for {
 		part, err := mr.NextPart()
@@ -318,6 +334,18 @@ func readBrandForm(r *http.Request) (*brandForm, error) {
 		}
 	}
 	return form, nil
+}
+
+// unclosedFormReader ends with io.ErrUnexpectedEOF in place of io.EOF: a form reader that gets to the
+// end of the body has not seen the closing boundary.
+type unclosedFormReader struct{ io.Reader }
+
+func (u unclosedFormReader) Read(p []byte) (int, error) {
+	n, err := u.Reader.Read(p)
+	if err == io.EOF {
+		err = io.ErrUnexpectedEOF
+	}
+	return n, err
 }
 
 // add reads one part. The form name decides what a part is; a file name only gives a file its type.
@@ -387,22 +415,18 @@ func bodyReadRefusal(err error) *brandRefusal {
 	return refuseBrand(http.StatusBadRequest, brandMsgNotMultipart)
 }
 
-// merge builds the brand a save writes: the sent text (a name or About text left out is cleared),
+// merge builds the brand a save writes: the sent text (one left out or blank is cleared),
 // each slot's upload, no file for a removed slot, and the stored files of every other slot. An
 // upload or a remove replaces or clears every stored file of its slot. A slot the save does not
 // touch keeps every stored file in the map it is stored in, so the rules see the slot as a read
 // does: a slot with two files, or one key in both data and binaryData, is refused with the rules'
 // "keep one" text. The result goes through the brand rules every read uses
 // (branding.ParseStored), so a save is refused with the text a read would give. The text is
-// written as the rules normalise it, uploads under binaryData, and a kept file in the map it is
-// stored in (an SVG file may be under data); keys that are not brand settings drop out.
+// written as the rules normalise it and a blank one is not written, uploads go under binaryData, and
+// a kept file stays in the map it is stored in (an SVG file may be under data); keys that are not
+// brand settings drop out. With no value and no file left both maps are nil: an empty brand.
 func (f *brandForm) merge(cm *corev1.ConfigMap) (map[string]string, map[string][]byte, error) {
-	data := map[string]string{branding.KeyProductName: f.texts[branding.KeyProductName]}
-	for _, key := range []string{branding.KeyPortalName, branding.KeyAboutText} {
-		if value, ok := f.texts[key]; ok {
-			data[key] = value
-		}
-	}
+	data := maps.Clone(f.texts)
 	binaryData := map[string][]byte{}
 	keptData := map[string]string{}
 	for _, slot := range branding.Slots() {
@@ -424,20 +448,25 @@ func (f *brandForm) merge(cm *corev1.ConfigMap) (map[string]string, map[string][
 			}
 		}
 	}
-	// data always holds productName, so the rules run and an empty name is refused.
 	brand, err := branding.ParseStored(data, binaryData)
 	if err != nil {
 		return nil, nil, refuseBrand(http.StatusBadRequest, err.Error())
 	}
-	data = map[string]string{branding.KeyProductName: brand.ProductName}
-	if brand.PortalName != "" {
-		data[branding.KeyPortalName] = brand.PortalName
+	if brand == nil {
+		return nil, nil, nil
 	}
-	if brand.AboutText != "" {
-		data[branding.KeyAboutText] = brand.AboutText
+	data = keptData
+	for key, value := range map[string]string{
+		branding.KeyProductName: brand.ProductName,
+		branding.KeyPortalName:  brand.PortalName,
+		branding.KeyAboutText:   brand.AboutText,
+	} {
+		if value != "" {
+			data[key] = value
+		}
 	}
-	for key, stored := range keptData {
-		data[key] = stored
+	if len(data) == 0 {
+		data = nil
 	}
 	if len(binaryData) == 0 {
 		binaryData = nil

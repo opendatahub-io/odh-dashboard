@@ -83,6 +83,16 @@ const reset = (
   return client.delete(path, { headers });
 };
 
+// brandedPage sends a page with its own title through core-bff, as Node does with the dashboard's.
+const brandedPage = async (client: ContractApiClient, prefix: string): Promise<unknown> => {
+  const { response } = expectSuccess(
+    await client.post(`${prefix}/page-branding`, '<head><title>Own title</title></head>', {
+      headers: { 'Content-Type': 'text/html' },
+    }),
+  );
+  return response.data;
+};
+
 const errorMessage = (data: unknown): string =>
   (data as { error: { message: string } }).error.message;
 
@@ -100,7 +110,7 @@ describe('Core BFF Branding settings - dashboard', () => {
       status: 200,
     });
     const settings = result.response.data as BrandSettings;
-    expect(settings.productName).toBe('Acme AI Cloud');
+    expect(settings.productName).toBe('');
     expect(settings.portalName).toBe('Acme Model Portal');
     expect(settings.aboutText).toBe('Acme AI Cloud is the AI platform for Acme.');
     expect(Object.keys(settings.files).toSorted()).toEqual(['favicon', 'logoLight']);
@@ -277,7 +287,8 @@ describe('Core BFF Branding settings - refused writes', () => {
 });
 
 // A Go fixture serves the stores this mock core-bff cannot have: no brand ConfigMap at the root, a
-// store whose reads fail under /failing, and the dashboard's brand on xKS under /xks.
+// store whose reads fail under /failing, the dashboard's brand on xKS under /xks, and a brand that
+// saves write to under /store, which the portal's core-bff reads under /store-portal.
 describe('Core BFF Branding settings - stores the mock cannot have', () => {
   let fixture: GoTestFixture | undefined;
   let fixtureClient: ContractApiClient;
@@ -448,12 +459,19 @@ describe('Core BFF Branding settings - stores the mock cannot have', () => {
     );
     expect(errorMessage(stale.data)).toBe(changed);
 
-    const rules = expectError(await save(fixtureClient, `/store${settingsPath}`, '9', []), 400);
+    const rules = expectError(
+      await save(fixtureClient, `/store${settingsPath}`, '9', [
+        { name: 'productName', value: 'Acme <b>' },
+      ]),
+      400,
+    );
     expect(rules).toMatchContract(apiSchema, {
       ref: '#/components/responses/BrandSettingsInvalid/content/application~1json/schema',
       status: 400,
     });
-    expect(errorMessage(rules.data)).toBe('productName: must not be empty');
+    expect(errorMessage(rules.data)).toBe(
+      'productName: must not contain <, > or control characters',
+    );
 
     const done = expectSuccess(await reset(fixtureClient, `/store${settingsPath}`, '9'));
     expect(done.response.status).toBe(204);
@@ -499,6 +517,109 @@ describe('Core BFF Branding settings - stores the mock cannot have', () => {
       await reset(fixtureClient, `/store${settingsPath}`, saved.resourceVersion),
     );
     expect(done.response.status).toBe(204);
+  });
+
+  it('should save a brand with only a logo, which both UIs serve under their own title', async () => {
+    const loaded = expectSuccess(await fixtureClient.get(`/store${settingsPath}`)).response
+      .data as BrandSettings;
+    const result = expectSuccess(
+      await save(fixtureClient, `/store${settingsPath}`, loaded.resourceVersion, [
+        { name: 'productName', value: '' },
+        { name: 'portalName', value: ' ' },
+        { name: 'aboutText', value: '' },
+        { name: 'logoLight', value: png, fileName: 'light.png' },
+      ]),
+    );
+    expect(result).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsResponse/content/application~1json/schema',
+      status: 200,
+    });
+    const saved = result.response.data as BrandSettings;
+    expect(saved).toMatchObject({ productName: '', portalName: '', aboutText: '' });
+    expect(Object.keys(saved.files)).toEqual(['logoLight']);
+    expect(saved.status).toEqual({ state: 'Live', message: '' });
+
+    const v = saved.files.logoLight.sha256.slice(0, 16);
+    for (const [prefix, publicPath] of [
+      ['/store', '/'],
+      ['/store-portal', '/maas-portal/'],
+    ]) {
+      // The portal's core-bff has not read the save yet: asking for the new file makes it read.
+      const logo = expectSuccess(
+        await fixtureClient.get(`${prefix}/branding/logo-light.png`, { params: { v } }),
+      );
+      expect(logo.response.headers['content-type']).toBe('image/png');
+      expect(logo.response.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+
+      const config = expectSuccess(await fixtureClient.get(`${prefix}/api/v1/branding/config`));
+      expect(config).toMatchContract(apiSchema, {
+        ref: '#/components/schemas/BrandConfig',
+        status: 200,
+      });
+      const url = `${publicPath}branding/logo-light.png?v=${v}`;
+      expect(config.response.data).toEqual({
+        version: saved.resourceVersion,
+        status: { state: 'Live', message: '' },
+        page: { logoLight: url, logoDark: url },
+      });
+      expect(await brandedPage(fixtureClient, prefix)).toBe(
+        `<head><title>Own title</title><script id="branding-json" type="application/json">${JSON.stringify(
+          { logoLight: url, logoDark: url },
+        )}</script></head>`,
+      );
+    }
+  });
+
+  it('should store an empty brand when a save clears the last value', async () => {
+    const loaded = expectSuccess(await fixtureClient.get(`/store${settingsPath}`)).response
+      .data as BrandSettings;
+    expect(Object.keys(loaded.files)).toEqual(['logoLight']);
+    const result = expectSuccess(
+      await save(fixtureClient, `/store${settingsPath}`, loaded.resourceVersion, [
+        { name: 'productName', value: '' },
+        { name: 'remove', value: 'logoLight' },
+      ]),
+    );
+    expect(result).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsResponse/content/application~1json/schema',
+      status: 200,
+    });
+    const saved = result.response.data as BrandSettings;
+    expect(saved).toMatchObject({
+      productName: '',
+      files: {},
+      status: { state: 'None', message: '' },
+    });
+    expect(saved.resourceVersion).not.toBe(loaded.resourceVersion);
+
+    const config = expectSuccess(await fixtureClient.get('/store/api/v1/branding/config'));
+    expect(config.response.data).toEqual({
+      version: saved.resourceVersion,
+      status: { state: 'None', message: '' },
+    });
+    const { response } = expectSuccess(
+      await fixtureClient.post('/store/page-branding', '<head><title>Own title</title></head>', {
+        headers: { 'Content-Type': 'text/html' },
+      }),
+    );
+    expect(response.status).toBe(204);
+  });
+
+  it('should answer a save with every field empty on a missing ConfigMap without creating it', async () => {
+    const result = expectSuccess(
+      await save(fixtureClient, settingsPath, '', [{ name: 'productName', value: '' }], noVersion),
+    );
+    expect(result).toMatchContract(apiSchema, {
+      ref: '#/components/responses/BrandSettingsResponse/content/application~1json/schema',
+      status: 200,
+    });
+    expect(result.response.data).toMatchObject({
+      resourceVersion: '',
+      files: {},
+      status: { state: 'None', message: '' },
+    });
+    const { response } = expectSuccess(await fixtureClient.get(settingsPath));
+    expect((response.data as BrandSettings).resourceVersion).toBe('');
   });
 
   it("should answer 403 when the API server refuses the caller's write", async () => {

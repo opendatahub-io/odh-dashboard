@@ -3,8 +3,9 @@
 Providers who run the product for their own customers can show their own name and logos in the RHOAI
 dashboard and the MaaS portal, without a rebuild or a restart. One brand per cluster holds a product
 name, an About text, light and dark logos and a tab icon, with an optional name, logos and tab icon of
-its own for the portal. Dashboard admins set it on Settings > Branding; cluster admins can set the same
-ConfigMap with `oc` or GitOps ([Branding for Admins](branding-admin.md)).
+its own for the portal. None of them is required: what is not set shows the default. Dashboard admins
+set it on Settings > Branding; cluster admins can set the same ConfigMap with `oc` or GitOps
+([Branding for Admins](branding-admin.md)).
 
 This is the design the branding code follows. When the code and this doc disagree, one of them has a
 bug: fix the code, or fix the doc in the same PR.
@@ -34,7 +35,8 @@ bug: fix the code, or fix the doc in the same PR.
 - `default` in the name marks the brand every user sees. In 3.7 it is the only brand.
 - It is stored only there: no field on the Dashboard CR or the DataScienceCluster, no mounted ConfigMap,
   no environment variable, no rolling restart and no validating webhook.
-- An empty or missing ConfigMap means the default look of the installed distribution.
+- An empty or missing ConfigMap means the default look of the installed distribution. So does one with
+  no value and no file, such as only a blank `productName`.
 - Nothing creates the ConfigMap at install; core-bff creates it on the first save through the
   settings API. A save that finds it missing first asks the API server, with an access review as the admin,
   whether the admin may `update` it; only then does core-bff's service account create it empty, and
@@ -77,10 +79,13 @@ The checks run in this order:
 1. A PNG or ICO file under `data` is refused: `<slot>: must be under binaryData, not data`. PNG and ICO
    are binary, and `data` holds UTF-8 text, so their bytes can be changed there. An SVG file may be
    under `data` or `binaryData`.
-1. `productName` (required in any non-empty brand; missing or blank, it is refused with `productName: must not be empty`).
-1. `portalName` when not blank, then `aboutText`.
+1. `productName`, then `portalName`, each when not blank, then `aboutText`.
 1. Each file, in slot order.
 
+- No value is required: a brand is valid with any of its values left out. A brand with no value and no file
+  is no brand: the default look, status None.
+- A name is blank when it shows nothing: only whitespace and characters that are invisible by themselves,
+  such as a zero width joiner. It counts as not set, so a page title is never blank.
 - Names are trimmed, and the About text gets CRLF→LF and its trailing whitespace trimmed. The stored
   values are the normalised ones.
 - The brand rules set no total-size limit and no count limit other than the six slots. Kubernetes still
@@ -89,34 +94,38 @@ The checks run in this order:
 
 What each UI shows:
 
-- The dashboard: `productName`, the About text, the dashboard logos and `favicon`. It never uses the
-  portal's values.
-- The portal: `portalName`, else `productName`; the portal logos as a pair when either portal logo is
-  set, else the dashboard logos; `portalFavicon`, else `favicon`. The portal shows no About text.
+- The dashboard: `productName`, else its own name; the About text, the dashboard logos and `favicon`. It
+  never uses the portal's values.
+- The portal: `portalName`, else `productName`, else its own name; the portal logos as a pair when either
+  portal logo is set, else the dashboard logos; `portalFavicon`, else `favicon`. The portal shows no About
+  text.
 - One logo of a pair is used in both themes: a missing dark logo shows the light logo, and a missing
   light logo shows the dark logo. A dark logo alone is accepted, for the dashboard pair and for the
   portal pair.
 - A brand with a name and no logo shows the stock logo with the brand's name and About text.
+- A brand with a logo and no name shows the logo, and each page keeps its own title.
+- A brand that sets values for one UI only is still a stored brand (status Live) for the other, which shows
+  its default look.
 
 ## Text Settings
 
-Text keys, under `data` only. Characters are counted as Unicode code points, not bytes. "Control
-characters" means Go's `unicode.IsControl` (it includes C1) and the format characters and separators
-named in the bullet after the table.
+Text keys, under `data` only, all optional. Characters are counted as Unicode code points, not bytes.
+"Control characters" means Go's `unicode.IsControl` (it includes C1) and the format characters and
+separators named in the bullet after the table.
 
 - Those format characters and separators are checked before trimming, so one at the start or
   the end of a name or the About text is refused too. A name that holds one is refused with
-  `must not contain <, > or control characters`, even when it holds nothing else; such a `portalName` is
-  refused, not ignored.
+  `must not contain <, > or control characters`, even when it holds nothing else: such a name is refused,
+  not ignored.
 - In the About text LF is the only line break: U+2028 and U+2029 are refused.
 
-| Key           | Required               | Rule                                                                                                                                                   |
-| ------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `productName` | in any non-empty brand | 1 to 64 characters after trimming, no `<`, `>` or control characters, valid UTF-8                                                                      |
-| `portalName`  | no                     | when not blank, the same rules as `productName`; a blank `portalName` is ignored                                                                       |
-| `aboutText`   | no                     | at most 1,000 characters after CRLF→LF and trimming trailing whitespace; no control characters other than newline and tab; valid UTF-8; dashboard only |
+| Key           | Rule                                                                                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `productName` | when not blank, at most 64 characters after trimming, no `<`, `>` or control characters, valid UTF-8; a blank one is ignored                                                   |
+| `portalName`  | the same rules as `productName`; a blank one is ignored                                                                                                                        |
+| `aboutText`   | at most 1,000 characters after CRLF→LF and trimming trailing whitespace; no control characters other than newline and tab; valid UTF-8; dashboard only; a blank one is ignored |
 
-- Refusal texts, each prefixed with the field (`productName: must not be empty`): `must not be empty`,
+- Refusal texts, each prefixed with the field (`productName: must be at most 64 characters`):
   `must be at most 64 characters`, `must not contain <, > or control characters`, `must be at most 1,000 characters`, `must not contain control characters other than newline and tab`, `must be valid UTF-8 text`.
 - Names and the About text also refuse every format character (Unicode category Cf) except six: soft
   hyphen U+00AD, Arabic letter mark U+061C, ZWNJ U+200C, ZWJ U+200D, and the direction marks U+200E
@@ -160,12 +169,14 @@ refusal text. It may be under `binaryData` or `data`, and it is served as
 
 core-bff writes the brand into the HTML page each UI serves. With no brand, the page is unchanged.
 
-- `<title>` is the name the UI shows (see [Brand Rules](#brand-rules)), HTML-escaped.
+- `<title>` is the name the UI shows (see [Brand Rules](#brand-rules)), HTML-escaped. When the brand has no
+  name for the UI (for the portal: neither `portalName` nor `productName`), the page keeps its own title.
+  The title is never empty.
 - `<link rel="icon" href="...">` is the brand's tab icon, when the brand has one. An existing
   `rel="icon"` or `rel="shortcut icon"` link is replaced.
-- `<script id="branding-json" type="application/json">` right after `<title>` holds `appName`, and when
-  set `aboutText` (dashboard only), `logoLight`, `logoDark`, `favicon`. `<`, `>` and `&` inside the JSON
-  are escaped.
+- `<script id="branding-json" type="application/json">` right after `<title>` holds, each only
+  when set for this UI, `appName`, `aboutText` (dashboard only), `logoLight`, `logoDark`, `favicon`. `<`, `>`
+  and `&` inside the JSON are escaped.
 - File values are URLs of the form `<publicPath>branding/<logo-light|logo-dark|favicon>.<ext>?v=<first 16 hex chars of the file's SHA-256>`. `<publicPath>` is `/` for the dashboard and `/maas-portal/` for
   the portal.
 - A page that carries a brand is never cacheable (`no-store`), on both the Node path and core-bff's own
@@ -241,12 +252,12 @@ In the browser:
 
 All branding routes are core-bff routes.
 
-| Route                                                                                                                               | Who                                                                                                           | Answers                                                                                                                                                                                                                                                                      |
-| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/branding/config` (browser: dashboard `/core-bff/api/v1/branding/config`, portal `/maas-portal/api/v1/branding/config`) | any signed-in user; present whenever `--branding-ui` is set                                                   | 200 JSON `{version, status:{state,message}, page?:{appName, aboutText?, logoLight?, logoDark?, favicon?}}`, `Cache-Control: no-cache, no-store, private, max-age=0, must-revalidate`, no ETag, never 304. Takes no parameter; a query string is ignored. 401 without a token |
-| `GET /api/v1/branding/settings` and the routes in [Settings API](branding-settings.md#settings-api)                                 | dashboard admins                                                                                              | see [Settings API](branding-settings.md#settings-api)                                                                                                                                                                                                                        |
-| `GET/HEAD /branding/<file>?v=<hash>`                                                                                                | public: core-bff does no token check on this path                                                             | the file; `Cache-Control: public, max-age=31536000, immutable` only when `v` equals the served file's hash, else `no-store`; 404 (with `no-store`) when the brand has no such file; 405 with `Allow: GET, HEAD` for other methods                                            |
-| `POST /page-branding`                                                                                                               | loopback only: decided by the TCP peer address (`RemoteAddr`), forwarded headers are not read; no token check | 200 with the branded page, or 204 when there is no brand or branding is off; 413 above 4 MiB; 405 for other methods; 404 from a non-loopback peer. Response `text/plain`, `nosniff`, `no-store`                                                                              |
+| Route                                                                                                                               | Who                                                                                                           | Answers                                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/branding/config` (browser: dashboard `/core-bff/api/v1/branding/config`, portal `/maas-portal/api/v1/branding/config`) | any signed-in user; present whenever `--branding-ui` is set                                                   | 200 JSON `{version, status:{state,message}, page?:{appName?, aboutText?, logoLight?, logoDark?, favicon?}}`, `Cache-Control: no-cache, no-store, private, max-age=0, must-revalidate`, no ETag, never 304. Takes no parameter; a query string is ignored. 401 without a token |
+| `GET /api/v1/branding/settings` and the routes in [Settings API](branding-settings.md#settings-api)                                 | dashboard admins                                                                                              | see [Settings API](branding-settings.md#settings-api)                                                                                                                                                                                                                         |
+| `GET/HEAD /branding/<file>?v=<hash>`                                                                                                | public: core-bff does no token check on this path                                                             | the file; `Cache-Control: public, max-age=31536000, immutable` only when `v` equals the served file's hash, else `no-store`; 404 (with `no-store`) when the brand has no such file; 405 with `Allow: GET, HEAD` for other methods                                             |
+| `POST /page-branding`                                                                                                               | loopback only: decided by the TCP peer address (`RemoteAddr`), forwarded headers are not read; no token check | 200 with the branded page, or 204 when there is no brand or branding is off; 413 above 4 MiB; 405 for other methods; 404 from a non-loopback peer. Response `text/plain`, `nosniff`, `no-store`                                                                               |
 
 - The config route exists so people and tests can see which brand version each core-bff serves, and the
   state of its last load, without reading logs. No page calls it.
@@ -278,7 +289,7 @@ Each core-bff pod reports its own state, on the config route and in the settings
 
 | State   | Meaning                                                                                                                                                |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| None    | no brand stored: the default look                                                                                                                      |
+| None    | no brand stored (no value and no file): the default look                                                                                               |
 | Live    | this pod serves the stored version                                                                                                                     |
 | Loading | this pod has not read the stored version yet, or its read failed                                                                                       |
 | Invalid | this pod refused the stored version; it keeps the brand it served before, or shows the default look if it never served one; `message` holds the reason |

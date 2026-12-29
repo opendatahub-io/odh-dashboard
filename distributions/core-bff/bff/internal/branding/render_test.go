@@ -126,6 +126,61 @@ func TestRenderPageRealPages(t *testing.T) {
 	})
 }
 
+// A brand without a name for the UI leaves the page's own title; everything else is written as with a name.
+func TestRenderPageWithoutAName(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		page  func(*testing.T) []byte
+		ui    UI
+		title string
+	}{
+		{"dashboard", dashboardPage, UIDashboard, "Red Hat OpenShift AI"},
+		{"portal", portalPage, UIPortal, "Red Hat AI Models"},
+	} {
+		t.Run(tc.name+": the page keeps its title and gets the data block and the tab icon", func(t *testing.T) {
+			b := brandFor(t, tc.ui, map[string]string{KeyAboutText: "About </script> __CSP_NONCE__"},
+				map[string][]byte{"logo-light.png": pngFile(1), "favicon.ico": icoFile(1)})
+			page := tc.page(t)
+			out := render(t, page, b)
+
+			assert.Equal(t, tc.title, title(t, out))
+			assert.Equal(t, b.PageData(), pageData(t, out))
+			assert.Contains(t, out, `<title>`+tc.title+`</title><script id="`+PageElementID+`" type="application/json">{"`)
+			assert.NotContains(t, out, `"appName"`)
+			assert.NotContains(t, out, builtIconLink)
+			assert.Contains(t, out, `<link rel="icon" href="`+html.EscapeString(b.PageData().Favicon)+`">`)
+			assert.Equal(t, strings.Count(string(page), "</script>")+1, strings.Count(out, "</script>"))
+			assert.Equal(t, strings.Count(string(page), "__CSP_NONCE__"), strings.Count(out, "__CSP_NONCE__"))
+		})
+	}
+	t.Run("a name that shows nothing never becomes the title", func(t *testing.T) {
+		invisible := string([]rune{0x200E, 0x200D, 0x00AD})
+		files := map[string][]byte{"logo-light.png": pngFile(1)}
+		b := brandFor(t, UIDashboard, map[string]string{KeyProductName: invisible}, files)
+		out := render(t, dashboardPage(t), b)
+		assert.Equal(t, "Red Hat OpenShift AI", title(t, out))
+		assert.Empty(t, pageData(t, out).AppName)
+
+		b = brandFor(t, UIPortal, map[string]string{KeyProductName: "Acme", KeyPortalName: invisible}, files)
+		assert.Equal(t, "Acme", title(t, render(t, portalPage(t), b)), "the portal falls back to the product name")
+	})
+	t.Run("a brand with nothing for the UI adds an empty data block only", func(t *testing.T) {
+		out := render(t, []byte(`<head><title lang="en">x</title><link rel="icon" href="/a.svg"></head>`), &Brand{ui: UIDashboard})
+		assert.Equal(t, `<head><title lang="en">x</title><script id="branding-json" type="application/json">{}</script><link rel="icon" href="/a.svg"></head>`, out)
+	})
+	t.Run("the block follows the page's visible title, not one in a comment or a script", func(t *testing.T) {
+		const before = `<head><!-- <title>no</title> --><script>"<title>no</title>"</script><title>Own</title>`
+		b := &Brand{Favicon: &Asset{Name: "favicon.png", Hash: "abc"}, ui: UIDashboard}
+		out := render(t, []byte(before+`<link rel="icon" href="/a.svg"></head>`), b)
+		assert.Equal(t, before+`<script id="branding-json" type="application/json">{"favicon":"/branding/favicon.png?v=abc"}</script><link rel="icon" href="/branding/favicon.png?v=abc"></head>`, out)
+	})
+	t.Run("a page without a title does not get an empty one", func(t *testing.T) {
+		b := &Brand{Favicon: &Asset{Name: "favicon.png", Hash: "abc"}, ui: UIDashboard}
+		out := render(t, []byte(`<head><meta charset="utf-8"></head>`), b)
+		assert.Equal(t, `<head><meta charset="utf-8"><script id="branding-json" type="application/json">{"favicon":"/branding/favicon.png?v=abc"}</script><link rel="icon" href="/branding/favicon.png?v=abc"></head>`, out)
+	})
+}
+
 func TestRenderPageEscaping(t *testing.T) {
 	hostile := `Acme "AI" & Co's </title></script><script>alert(1)</script><!--`
 	for _, tc := range []struct {

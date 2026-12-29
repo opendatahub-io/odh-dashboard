@@ -18,6 +18,7 @@ import (
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/models"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/repofile"
 )
 
@@ -306,6 +307,63 @@ func TestPortalPageCarriesTheBrand(t *testing.T) {
 			nonce := cspNonce(t, resp.Header.Get(constants.HeaderContentSecurityPolicy))
 			assert.Equal(t, strings.ReplaceAll(string(page), constants.CSPNoncePlaceholder, nonce), body)
 			assert.Equal(t, constants.CacheControlNoStore, resp.Header.Get(constants.HeaderCacheControl))
+		})
+	}
+}
+
+// A brand without a product name, on both UIs: the config, the page title and the files.
+func TestBrandWithoutAProductName(t *testing.T) {
+	logoOnly := emptyCM("7")
+	logoOnly.BinaryData = map[string][]byte{"logo-light.png": testPNG(1)}
+	portalNameOnly := emptyCM("7")
+	portalNameOnly.Data = map[string]string{branding.KeyPortalName: "Acme Model Portal"}
+	dashboardTitle, portalTitle := "Red Hat OpenShift AI", "Red Hat AI Models"
+	for _, tc := range []struct {
+		name    string
+		ui      branding.UI
+		cm      *corev1.ConfigMap
+		title   string
+		appName any
+		logo    string
+	}{
+		{"only a logo, dashboard", branding.UIDashboard, logoOnly, dashboardTitle, nil, "/branding/logo-light.png"},
+		{"only a logo, portal", branding.UIPortal, logoOnly, portalTitle, nil, "/maas-portal/branding/logo-light.png"},
+		{"only a portal name, dashboard", branding.UIDashboard, portalNameOnly, dashboardTitle, nil, ""},
+		{"only a portal name, portal", branding.UIPortal, portalNameOnly, "Acme Model Portal", "Acme Model Portal", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, constants.IndexHTMLFileName), filledPage(t, portalPageTemplate, portalTitle), 0600))
+			app := newBrandApp(t, tc.ui, storedSource(tc.cm), tc.cm, func(a *App) { a.config.StaticAssetsDir = dir })
+
+			var page *httptest.ResponseRecorder
+			if tc.ui == branding.UIDashboard {
+				page = postPage(app, "127.0.0.1:41000", filledPage(t, dashboardPageTemplate, dashboardTitle), nil)
+			} else {
+				page = serveBrand(app, http.MethodGet, "/")
+			}
+			require.Equal(t, http.StatusOK, page.Code)
+			assert.Contains(t, page.Body.String(), "<title>"+tc.title+`</title><script id="branding-json"`)
+
+			var config struct {
+				Status models.BrandingStatus
+				Page   map[string]any
+			}
+			rr := serveBrand(app, http.MethodGet, BrandConfigPath)
+			require.Equal(t, http.StatusOK, rr.Code)
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &config))
+			assert.Equal(t, models.BrandingStateLive, config.Status.State)
+			require.NotNil(t, config.Page)
+			assert.Equal(t, tc.appName, config.Page["appName"], "left out, not blank, without a name")
+
+			file := serveBrand(app, http.MethodGet, "/branding/logo-light.png")
+			if tc.logo == "" {
+				assert.Equal(t, http.StatusNotFound, file.Code)
+				return
+			}
+			assert.Contains(t, config.Page["logoLight"], tc.logo+"?v=")
+			assert.Equal(t, http.StatusOK, file.Code)
+			assert.Equal(t, testPNG(1), file.Body.Bytes())
 		})
 	}
 }

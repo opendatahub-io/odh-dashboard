@@ -191,6 +191,119 @@ func TestBrandSettingsSave(t *testing.T) {
 	}
 }
 
+// No value is required: a save stores only the values that are set, and this core-bff serves them at once.
+func TestBrandSettingsSaveWithoutAProductName(t *testing.T) {
+	removeAll := []formPart{text("remove", "logoLight"), text("remove", "logoDark"), text("remove", "favicon")}
+	for _, tc := range []struct {
+		name       string
+		parts      []formPart
+		data       map[string]string
+		binaryData map[string][]byte
+	}{
+		{"only a new logo, the other values left out", append([]formPart{file("logoLight", "new.png", testPNG(9))}, removeAll[1:]...),
+			nil, map[string][]byte{"logo-light.png": testPNG(9)}},
+		{"only a kept logo, the other values blank", append([]formPart{text("productName", " \t"), text("portalName", ""), text("aboutText", "\r\n ")}, removeAll[1:]...),
+			nil, map[string][]byte{"logo-light.png": testPNG(1)}},
+		{"only a portal name", append([]formPart{text("productName", ""), text("portalName", " Acme Portal ")}, removeAll...),
+			map[string]string{branding.KeyPortalName: "Acme Portal"}, nil},
+		{"only an About text", append([]formPart{text("aboutText", "About")}, removeAll...),
+			map[string]string{branding.KeyAboutText: "About"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, src, logs := writeApp(t, brandCM("7"))
+			rr := save(t, app, "7", tc.parts...)
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var out models.BrandSettings
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+			assert.Empty(t, out.ProductName)
+			assert.Equal(t, models.BrandingStatus{State: models.BrandingStateLive}, out.Status)
+
+			saved, err := src.Get(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, tc.data, saved.Data, "a blank value is not written")
+			assert.Equal(t, tc.binaryData, saved.BinaryData)
+			require.NotNil(t, app.brand.current().brand)
+			assert.Empty(t, app.brand.current().brand.Name)
+			assert.Equal(t, 1, changeLogLines(logs.String()))
+		})
+	}
+}
+
+// A save that clears the last value has the result of a reset: 200, the same object with no data
+// and no files, and this core-bff serves the default look at once.
+func TestBrandSettingsSaveThatClearsTheLastValue(t *testing.T) {
+	logoOnly := labelledBrandCM("7")
+	logoOnly.Data, logoOnly.BinaryData = nil, map[string][]byte{"logo-light.png": testPNG(1)}
+	strayOnly := emptyCM("7")
+	strayOnly.Data = map[string]string{"stray": "x"}
+	for _, tc := range []struct {
+		name   string
+		stored *corev1.ConfigMap
+		parts  []formPart
+	}{
+		{"the fields sent blank", nameOnlyCM("Acme", "7"), []formPart{text("productName", " "), text("portalName", ""), text("aboutText", " \n")}},
+		{"names of only invisible characters", nameOnlyCM("Acme", "7"), []formPart{text("productName", string([]rune{0x200D})), text("portalName", string([]rune{0x200E, 0x200F}))}},
+		{"the fields left out", nameOnlyCM("Acme", "7"), nil},
+		{"the last file removed", logoOnly, []formPart{text("productName", ""), text("remove", "logoLight")}},
+		{"blank values stored with oc", nameOnlyCM("  ", "7"), nil},
+		{"a refused brand of only keys that are not settings", strayOnly, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, src, logs := writeApp(t, tc.stored)
+			rr := save(t, app, "7", tc.parts...)
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var out models.BrandSettings
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+			assert.Equal(t, models.BrandSettings{Files: map[string]models.BrandSettingsFile{}, ResourceVersion: "8",
+				ChangedAt: "2026-12-16T15:30:00Z", Status: models.BrandingStatus{State: models.BrandingStateNone}}, out)
+
+			saved, err := src.Get(context.Background())
+			require.NoError(t, err)
+			assert.Nil(t, saved.Data)
+			assert.Nil(t, saved.BinaryData)
+			assert.Equal(t, tc.stored.Labels, saved.Labels)
+			assert.Nil(t, app.brand.current().brand, "the default look")
+			assert.Equal(t, "8", app.brand.current().version)
+			assertLogged(t, logs.String(), brandChangeLogLine, "user="+settingsAdmin.UserName+" action=branding.save", "save")
+		})
+	}
+}
+
+// A save with every field empty over a missing or already empty ConfigMap has nothing to write, as a
+// reset: 200, no access review, nothing created, written or logged. The answer's state is current
+// also when this core-bff still served a brand that was deleted since its last read.
+func TestBrandSettingsEmptySaveWithNothingStored(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		stored  *corev1.ConfigMap
+		version string
+		save    func(*testing.T, *App) *httptest.ResponseRecorder
+	}{
+		{"a missing ConfigMap", nil, "", func(t *testing.T, app *App) *httptest.ResponseRecorder {
+			return saveToMissing(t, app, text("productName", ""), text("remove", "logoLight"))
+		}},
+		{"an empty ConfigMap", emptyCM("8"), "8", func(t *testing.T, app *App) *httptest.ResponseRecorder {
+			return save(t, app, "8", text("productName", " "))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, src, logs := writeApp(t, brandCM("7"))
+			src.set(tc.stored)
+			rr := tc.save(t, app)
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var out models.BrandSettings
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &out))
+			assert.Equal(t, models.BrandSettings{Files: map[string]models.BrandSettingsFile{}, ResourceVersion: tc.version,
+				Status: models.BrandingStatus{State: models.BrandingStateNone}}, out)
+			assert.Nil(t, app.brand.current().brand, "the default look")
+			assert.Equal(t, int32(0), src.reviews.Load(), "no access review")
+			assert.Equal(t, int32(0), src.creates.Load(), "nothing is created")
+			assert.Equal(t, int32(0), src.updates.Load(), "nothing is written")
+			assert.Equal(t, 0, changeLogLines(logs.String()))
+		})
+	}
+}
+
 // Two saves in a row, each with the version the last one returned, both succeed.
 func TestBrandSettingsTwoSavesInARow(t *testing.T) {
 	app, src, _ := writeApp(t, brandCM("7"))
@@ -239,7 +352,6 @@ func TestBrandSettingsSaveRefusals(t *testing.T) {
 		status  int
 		message string
 	}{
-		{"every field empty", "7", nil, 400, "productName: must not be empty"},
 		{"a rule of the brand", "7", []formPart{text("productName", "A <b>")}, 400, "productName: must not contain <, > or control characters"},
 		{"a file over 128 KiB", "7", []formPart{text("productName", "A"), file("logoLight", "SECRET.png", append(testPNG(1), make([]byte, branding.MaxFileBytes)...))},
 			400, "logoLight: the file must be 1 to 131072 bytes (128 KiB); upload another file or remove it"},
@@ -387,20 +499,57 @@ func TestBrandSettingsSaveKeepsAnSVGStoredUnderData(t *testing.T) {
 	assert.Equal(t, map[string][]byte{"logo-dark.png": testPNG(7), "favicon.ico": testICO(3)}, saved.BinaryData)
 }
 
-// A body that is not multipart/form-data, or breaks off, is refused as not valid.
+// A body that is not multipart/form-data, or breaks off before its closing boundary, is refused as
+// not valid: it is never read as a form with the missing fields left out, which would clear them.
 func TestBrandSettingsSaveNotMultipart(t *testing.T) {
-	body, contentType := saveForm(t, text("productName", "A"))
+	body, contentType := saveForm(t, text("productName", "A"), text("portalName", "B"))
+	headers := bytes.Index(body, []byte("Content-Disposition"))
+	second := bytes.LastIndex(body, []byte("Content-Disposition"))
 	for name, wr := range map[string]brandWrite{
 		"JSON":        {contentType: "application/json", body: strings.NewReader(`{"productName":"CANARY"}`)},
 		"no type":     {body: bytes.NewReader(body)},
 		"cut off":     {contentType: contentType, body: bytes.NewReader(body[:len(body)-10])},
 		"mixed":       {contentType: strings.Replace(contentType, "form-data", "mixed", 1), body: bytes.NewReader(body)},
 		"no boundary": {contentType: "multipart/form-data", body: bytes.NewReader(body)},
+
+		"empty":                       {contentType: contentType, body: strings.NewReader("")},
+		"text that is no form":        {contentType: contentType, body: strings.NewReader("CANARY\r\n")},
+		"another form's boundary":     {contentType: "multipart/form-data; boundary=other", body: bytes.NewReader(body)},
+		"cut in the first boundary":   {contentType: contentType, body: bytes.NewReader(body[:5])},
+		"cut after a boundary line":   {contentType: contentType, body: bytes.NewReader(body[:headers])},
+		"cut in a part's headers":     {contentType: contentType, body: bytes.NewReader(body[:headers+30])},
+		"cut before the second part":  {contentType: contentType, body: bytes.NewReader(body[:second])},
+		"cut in the closing boundary": {contentType: contentType, body: bytes.NewReader(body[:len(body)-4])},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app, src, logs := writeApp(t, brandCM("7"))
 			wr.method, wr.ifMatch = http.MethodPut, "7"
 			assertRefused(t, serveWrite(app, wr), src, logs, 400, brandMsgNotMultipart, name)
+		})
+	}
+}
+
+// A form ends at its closing boundary, with or without a line break after it; a closed form with no
+// parts is a save with every field left out.
+func TestBrandSettingsSaveClosedForm(t *testing.T) {
+	named, namedType := saveForm(t, text("productName", "A"))
+	noParts, noPartsType := saveForm(t)
+	for _, tc := range []struct {
+		name, contentType string
+		body              []byte
+		data              map[string]string
+	}{
+		{"a line break at the end", namedType, named, map[string]string{branding.KeyProductName: "A"}},
+		{"no line break at the end", namedType, bytes.TrimSuffix(named, []byte("\r\n")), map[string]string{branding.KeyProductName: "A"}},
+		{"no parts", noPartsType, noParts, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, src, _ := writeApp(t, nameOnlyCM("Acme", "7"))
+			rr := serveWrite(app, brandWrite{method: http.MethodPut, ifMatch: "7", contentType: tc.contentType, body: bytes.NewReader(tc.body)})
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			saved, err := src.Get(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, tc.data, saved.Data)
 		})
 	}
 }
@@ -455,8 +604,8 @@ func TestBrandSettingsSaveCheckOrder(t *testing.T) {
 	assertRefused(t, rr, src, logs, 400, branding.FileTypeRefusal(logoLight), "missing ConfigMap with If-None-Match and a bad file: nothing is created")
 
 	app, src, logs = writeApp(t, nil)
-	rr = saveToMissing(t, app, text("portalName", "Portal only"))
-	assertRefused(t, rr, src, logs, 400, "productName: must not be empty", "missing ConfigMap with If-None-Match and a brand the rules refuse: nothing is created")
+	rr = saveToMissing(t, app, text("portalName", "Portal <b>"))
+	assertRefused(t, rr, src, logs, 400, "portalName: must not contain <, > or control characters", "missing ConfigMap with If-None-Match and a brand the rules refuse: nothing is created")
 }
 
 // The API server's refusals of the update: a caller who may not update the ConfigMap gets 403 and

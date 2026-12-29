@@ -23,7 +23,6 @@ const (
 
 // Messages omit the submitted string, so exposing them in the UI or logs does not leak user input.
 var (
-	errNameEmpty       = errors.New("must not be empty")
 	errNameTooLong     = errors.New("must be at most 64 characters")
 	errNameCharacters  = errors.New("must not contain <, > or control characters")
 	errAboutTooLong    = errors.New("must be at most 1,000 characters")
@@ -51,10 +50,17 @@ func isHiddenFormatting(r rune) bool {
 	return unicode.Is(unicode.Cf, r)
 }
 
+// isInvisible reports the characters that show nothing by themselves: the format characters names may
+// hold, and the rest of Unicode's Default_Ignorable_Code_Point, such as variation selectors and fillers.
+func isInvisible(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
 // checkName trims outer whitespace on a product or portal name, then validates. Refused characters
 // are checked first, and hidden formatting before the trim, so a name that holds any of them is
-// refused with errNameCharacters even when it holds nothing else. Input that is only whitespace
-// yields errNameEmpty; callers choose whether emptiness is acceptable.
+// refused with errNameCharacters even when it holds nothing else. No name is required: input that
+// is empty or shows nothing (only whitespace and invisible characters) gives "", a name that is not
+// set, so a page title is never blank.
 func checkName(raw string) (string, error) {
 	if !utf8.ValidString(raw) {
 		return "", errNotUTF8
@@ -64,8 +70,8 @@ func checkName(raw string) (string, error) {
 	case strings.ContainsFunc(raw, isHiddenFormatting),
 		strings.ContainsFunc(name, func(r rune) bool { return r == '<' || r == '>' || unicode.IsControl(r) }):
 		return "", errNameCharacters
-	case name == "":
-		return "", errNameEmpty
+	case !strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsSpace(r) && !isInvisible(r) }):
+		return "", nil
 	case utf8.RuneCountInString(name) > maxNameRunes:
 		return "", errNameTooLong
 	}

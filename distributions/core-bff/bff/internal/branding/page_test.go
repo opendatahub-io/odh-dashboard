@@ -42,6 +42,13 @@ func TestPageData(t *testing.T) {
 		var s *Stored
 		assert.Equal(t, PageBranding{}, s.For(UIDashboard).PageData())
 	})
+	t.Run("a brand without a name for the UI has no appName", func(t *testing.T) {
+		b := brandFor(t, UIDashboard, map[string]string{KeyPortalName: "Acme Portal"}, map[string][]byte{"logo-light.png": pngFile(1)})
+		out, err := json.Marshal(b.PageData())
+		require.NoError(t, err)
+		logo := "/branding/logo-light.png?v=" + b.LogoLight.Hash
+		assert.JSONEq(t, `{"logoLight":"`+logo+`","logoDark":"`+logo+`"}`, string(out))
+	})
 	t.Run("a brand without files carries only the name", func(t *testing.T) {
 		b := brandFor(t, UIDashboard, map[string]string{KeyProductName: "Acme"}, nil)
 		out, err := json.Marshal(b.PageData())

@@ -1172,7 +1172,8 @@ paths:
       summary: Get the page back with the brand
       description: >-
         Writes the brand's title, tab icon link and branding-json data block into the page, all
-        escaped. The body is not read when there is no brand.
+        escaped. A brand without a name for this UI leaves the page's own title, and one without a
+        tab icon leaves the page's icon links. The body is not read when there is no brand.
       security: []
       requestBody:
         required: true
@@ -1260,8 +1261,11 @@ paths:
         namespace and nothing from the request. Brand content is written only by the caller's
         update. An existing ConfigMap gets no access review: the caller's update is the check. The
         form sends the text fields, one
-        file per slot to replace and one remove part per slot to clear; a name or About text left
-        out is cleared, and stored files neither replaced nor removed are kept. The merged brand is
+        file per slot to replace and one remove part per slot to clear; a text field left out or
+        blank is cleared, and stored files neither replaced nor removed are kept. No field is
+        required: a save that leaves no value and no file stores an empty brand, the same result as a
+        reset, and when the ConfigMap is missing or already empty it writes and creates nothing, asks
+        for no access review, and answers 200. The merged brand is
         checked with the rules every read uses, and the text is saved as those rules normalise it.
         The checks run in this order, and a refusal writes nothing, except that an update that
         fails after an allowed access review and the create of a missing ConfigMap (a 403, or the
@@ -2282,8 +2286,8 @@ components:
       type: object
       description: >-
         Whether this core-bff serves the stored brand, from its own reads of the ConfigMap.
-        None: no brand is stored, so the UI shows its default look. Live: this core-bff serves
-        the stored version. Loading: it has not read the stored version yet, or its last read
+        None: no brand is stored (no value and no file), so the UI shows its default look. Live:
+        this core-bff serves the stored version. Loading: it has not read the stored version yet, or its last read
         failed. Invalid: it refused the stored version (message says why) and keeps the brand
         it served before, or the default look when it served none.
       required: [state, message]
@@ -2318,11 +2322,14 @@ components:
       type: object
       description: >-
         The brand values for this UI's page. File URLs name the file, not the brand, and carry
-        the first 16 hex characters of the file's SHA-256 as ?v=.
-      required: [appName]
+        the first 16 hex characters of the file's SHA-256 as ?v=. Every value is left out when
+        the brand does not set it for this UI, so page can be empty.
       properties:
         appName:
           type: string
+          description: >-
+            The dashboard's is productName; the portal's is portalName, else productName. Left out
+            when the brand has none of them; the page then keeps its own title.
           example: Acme AI Cloud
         aboutText:
           type: string
@@ -2389,12 +2396,13 @@ components:
       properties:
         productName:
           type: string
-          description: Required by the brand rules; an empty name is refused.
+          description: Left out or blank, the dashboard keeps its own name.
         portalName:
           type: string
-          description: Left out or empty, the portal shows productName.
+          description: Left out or blank, the portal shows productName, else its own name.
         aboutText:
           type: string
+          description: Left out or blank, the brand has no About text. Only the dashboard shows one.
         logoLight:
           type: string
           format: binary
@@ -3320,8 +3328,7 @@ components:
       description: >-
         The save is refused before anything is written. The message is one of these, where
         <slot> and <field> are the API names: a brand rule's text prefixed with the field
-        (docs/branding.md, Brand Rules), such as "productName: must not be empty" (also the
-        answer to a save with every field empty: a reset is a DELETE);
+        (docs/branding.md, Brand Rules), such as "productName: must be at most 64 characters";
         the rule text <slot>: there are two files, "<key>" and "<key>"; keep one (a slot the save
         does not touch holds two stored files; an upload or a remove for the slot replaces or
         clears them);
@@ -3342,7 +3349,7 @@ components:
           example:
             error:
               code: 'BAD_REQUEST'
-              message: 'productName: must not be empty'
+              message: 'productName: must be at most 64 characters'
               requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
 
     BrandSettingsForbidden:
