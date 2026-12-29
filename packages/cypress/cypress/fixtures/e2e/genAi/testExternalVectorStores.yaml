@@ -23,6 +23,7 @@ seed:
   fileName: 'crimson-lighthouse.txt'
   content: 'The Crimson lighthouse transmits on exactly 173.45 MHz. Its maintenance window begins at 03:17 UTC every Tuesday.'
   question: 'According to the knowledge base, what frequency does the Crimson lighthouse use?'
+  sharedModelQuestion: 'Call file_search with the exact query "Crimson lighthouse frequency". Use the result from crimson-lighthouse.txt to report the exact frequency in MHz.'
   expectedContentFragment: '173.45'
 llamaStack:
   deploymentName: 'lsd-genai-playground'
