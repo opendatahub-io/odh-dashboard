@@ -282,6 +282,9 @@ spec:
                     aiSafety:
                       type: boolean
                       description: 'When true, enables the AI Safety Studio features.'
+                    maasServiceTemplates:
+                      type: boolean
+                      description: 'When true, enables the MaaS service templates features. Tech Preview.'
                   x-kubernetes-validations:
                     - rule: '!has(self.mlflow) || (has(oldSelf.mlflow) && self.mlflow == oldSelf.mlflow)'
                       message: 'DEPRECATED: spec.dashboardConfig.mlflow must be removed or left unchanged.'
