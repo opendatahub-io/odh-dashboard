@@ -56,6 +56,7 @@ export const techPreviewFlags = {
   dataConnectHub: false,
   aiSafety: false,
   hardwareProfileDRA: false,
+  maasServiceTemplates: false,
 } satisfies Partial<DashboardCommonConfig>;
 
 export const devTemporaryFeatureFlags = {

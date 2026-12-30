@@ -16,6 +16,10 @@
 
 ## Key Concepts
 
+### Project selection
+
+Model-serving uses the UPS working project when enabled and preserves the legacy form selector otherwise. Project changes discard wizard progress and navigate to the selected project; the wizard remounts when its resolved project changes.
+
 | Term | Definition |
 |------|-----------|
 | **ServingRuntime** | CRD template for a model server (image, formats, defaults). |

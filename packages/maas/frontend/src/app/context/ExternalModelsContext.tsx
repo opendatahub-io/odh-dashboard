@@ -71,18 +71,24 @@ export const ExternalModelsProvider: React.FC<ExternalModelsProviderProps> = ({ 
   const [secrets, secretsLoaded, secretsError, refreshSecrets] = useFetchState(
     secretsCallback,
     [],
-    { refreshRate: POLL_INTERVAL },
+    { refreshRate: POLL_INTERVAL, initialPromisePurity: true },
   );
 
   const [externalModels, externalModelsLoaded, externalModelsError, refreshExternalModels] =
-    useFetchState(externalModelsCallback, [], { refreshRate: POLL_INTERVAL });
+    useFetchState(externalModelsCallback, [], {
+      refreshRate: POLL_INTERVAL,
+      initialPromisePurity: true,
+    });
 
   const [
     externalProviders,
     externalProvidersLoaded,
     externalProvidersError,
     refreshExternalProviders,
-  ] = useFetchState(externalProvidersCallback, [], { refreshRate: POLL_INTERVAL });
+  ] = useFetchState(externalProvidersCallback, [], {
+    refreshRate: POLL_INTERVAL,
+    initialPromisePurity: true,
+  });
 
   const isEmpty = externalModels.length === 0 && externalProviders.length === 0;
 

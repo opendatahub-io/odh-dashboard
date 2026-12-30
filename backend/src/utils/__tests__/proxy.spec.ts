@@ -153,4 +153,22 @@ describe('proxy registration', () => {
     expect(options.undici).toBeUndefined();
     expect(getUndiciTLSOptions).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['https', true, { connect: { ca: [Buffer.from('service-ca')] }, connectTimeout: 2000 }],
+    ['http', false, { connectTimeout: 2000 }],
+  ])('should limit the connection as well when a timeout is given (%s)', async (_, tls, undici) => {
+    const fastify = createFastify();
+
+    await registerProxy(fastify, {
+      prefix: '/branding',
+      service: { name: 'odh-dashboard', namespace: 'opendatahub', port: 8943 },
+      tls,
+      timeout: 2000,
+    });
+
+    const options = (fastify.register as jest.Mock).mock.calls[0][1];
+    expect(options.undici).toEqual(undici);
+    expect(options.replyOptions.timeout).toBe(2000);
+  });
 });

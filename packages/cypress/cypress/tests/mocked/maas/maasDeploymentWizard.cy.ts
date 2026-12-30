@@ -651,6 +651,17 @@ describe('MaaS Deployment Wizard', () => {
 
     modelServingWizard.findNextButton().should('be.enabled').click();
 
+    // The deployment list can load as soon as the wizard finishes saving.
+    cy.interceptK8sList(
+      { model: LLMInferenceServiceModel, ns: 'test-project' },
+      mockK8sResourceList([
+        mockLLMInferenceServiceK8sResource({
+          name: 'test-llm-inference-service',
+          displayName: 'Test LLM Inference Service',
+          isMaaS: true,
+        }),
+      ]),
+    );
     // Submit and verify MaaS-specific annotations and gateway refs
     modelServingWizard.findSubmitButton().click();
 
@@ -687,16 +698,6 @@ describe('MaaS Deployment Wizard', () => {
       );
     });
     cy.get('@createMaaSModelRef.all').should('have.length', 2);
-    cy.interceptK8sList(
-      LLMInferenceServiceModel,
-      mockK8sResourceList([
-        mockLLMInferenceServiceK8sResource({
-          name: 'test-llm-inference-service',
-          displayName: 'Test LLM Inference Service',
-          isMaaS: true,
-        }),
-      ]),
-    );
     modelServingGlobal.findMaaSPublishedPostDeployAlert().should('be.visible');
     modelServingGlobal
       .findMaaSPublishedPostDeployAlert()

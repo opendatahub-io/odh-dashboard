@@ -185,7 +185,7 @@ const ExternalModelTableRow: React.FC<ExternalModelTableRowProps> = ({
   );
 
   const externalProviderCell = (
-    <Td dataLabel={columns[2].label}>
+    <Td dataLabel={columns[3].label}>
       <Stack hasGutter>
         <StackItem>
           <div ref={labelsContainerRef}>
@@ -228,7 +228,7 @@ const ExternalModelTableRow: React.FC<ExternalModelTableRowProps> = ({
     externalModel.maaSModelRef?.phase !== 'Ready' || isAwaitingGovernancePairing(externalModel);
 
   const phaseCell = (
-    <Td dataLabel={columns[3].label}>
+    <Td dataLabel={columns[2].label}>
       <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
         <FlexItem>
           <PhaseLabel
@@ -289,11 +289,11 @@ const ExternalModelTableRow: React.FC<ExternalModelTableRowProps> = ({
             }}
           />
           {nameCell}
-          {externalProviderCell}
           {phaseCell}
+          {externalProviderCell}
           <Td dataLabel={columns[4].label} data-testid="model-user-access">
             <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapSm' }}>
-              <FlexItem>Subscribed users (MaaS)</FlexItem>
+              <FlexItem>Subscribed Users (MaaS)</FlexItem>
               {isMaaSAccessPending && (
                 <MaaSAccessPending
                   isMissingModelRef={isMissingMaaSModelRef(externalModel)}

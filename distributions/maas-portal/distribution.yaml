@@ -1,5 +1,5 @@
 name: maas-portal
-productName: "MaaS Portal"
+productName: 'MaaS Portal'
 
 packages:
   local:
@@ -15,6 +15,7 @@ packages:
       featureFlags:
         modelAsService: true
         mySubscriptions: true
+        maasServiceTemplates: false
     - package: '@odh-dashboard/gen-ai'
       extensionsPath: './extensions/static'
       featureFlags:

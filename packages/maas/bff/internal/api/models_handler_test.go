@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
+	helper "github.com/opendatahub-io/maas-library/bff/internal/helpers"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 	"github.com/opendatahub-io/maas-library/bff/internal/repositories"
@@ -101,5 +103,124 @@ func TestListModelsHandler_OnlyForwardsAllowlistedHeaders(t *testing.T) {
 				t.Error("incoming headers were mutated")
 			}
 		})
+	}
+}
+
+func TestHandlerWithMaasAPIURLIsolatesTenantRequests(t *testing.T) {
+	requests := make(map[string]int)
+	var requestsMutex sync.Mutex
+	upstreamFor := func(modelID string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requestsMutex.Lock()
+			requests[modelID]++
+			requestsMutex.Unlock()
+			if r.Method != http.MethodGet || (r.URL.Path != "/v1/models" && r.URL.Path != "/maas-api/v1/models") {
+				t.Errorf("upstream request = %s %s, want GET /v1/models", r.Method, r.URL.Path)
+			}
+			if got := r.Header.Get(constants.MaaSTenantHeader); got != "" {
+				t.Errorf("%s tenant header was forwarded: %q", modelID, got)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"`+modelID+`","object":"model","subscriptions":[]}]}`)
+		}))
+	}
+	defaultUpstream := upstreamFor("default-model")
+	tenantAUpstream := upstreamFor("tenant-a-model")
+	tenantBUpstream := upstreamFor("tenant-b-model")
+	defer defaultUpstream.Close()
+	defer tenantAUpstream.Close()
+	defer tenantBUpstream.Close()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.EnvConfig{MaasApiUrl: defaultUpstream.URL}
+	repos, err := repositories.NewRepositories(logger, nil, cfg, nil, nil, nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewRepositories: %v", err)
+	}
+	cache, _ := newGatewayTestTenantCache([]models.TenantInfo{
+		{Name: "tenant-a", Gateway: models.GatewayMetadata{Name: "gateway-a", ExternalURL: tenantAUpstream.URL}},
+		{Name: "tenant-b", Gateway: models.GatewayMetadata{Name: "gateway-b", ExternalURL: tenantBUpstream.URL}},
+	}, nil)
+	defer cache.Stop()
+	app := &App{
+		config:       cfg,
+		logger:       logger,
+		repositories: repos,
+		maasApiURL:   helper.NewMaasApiURLHolder(defaultUpstream.URL),
+		tenantCache:  cache,
+	}
+	handler := handlerWithMaasApi(app, ListModelsHandler)
+	assertModelID := func(t *testing.T, rr *httptest.ResponseRecorder, wantID string) {
+		t.Helper()
+		var response Envelope[models.MaaSModelsResponse, None]
+		if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if len(response.Data.Data) != 1 || response.Data.Data[0].ID != wantID {
+			t.Fatalf("model response = %+v, want ID %s", response.Data.Data, wantID)
+		}
+	}
+	makeRequest := func(tenant string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/models", nil)
+		if tenant != "" {
+			request.Header.Set(constants.MaaSTenantHeader, tenant)
+		}
+		identity := &kubernetes.RequestIdentity{Token: "identity-token"}
+		request = request.WithContext(context.WithValue(request.Context(), constants.RequestIdentityKey, identity))
+		rr := httptest.NewRecorder()
+		handler(rr, request, nil)
+		return rr
+	}
+
+	tests := []struct {
+		name      string
+		tenant    string
+		wantModel string
+	}{
+		{name: "tenant a", tenant: "tenant-a", wantModel: "tenant-a-model"},
+		{name: "tenant b", tenant: "tenant-b", wantModel: "tenant-b-model"},
+		{name: "default", wantModel: "default-model"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			rr := makeRequest(test.tenant)
+
+			if rr.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d; body = %s", rr.Code, http.StatusOK, rr.Body.String())
+			}
+			assertModelID(t, rr, test.wantModel)
+		})
+	}
+
+	var wg sync.WaitGroup
+	recorders := make([]*httptest.ResponseRecorder, len(tests))
+	for index, test := range tests {
+		wg.Add(1)
+		go func(index int, tenant string) {
+			defer wg.Done()
+			recorders[index] = makeRequest(tenant)
+		}(index, test.tenant)
+	}
+	wg.Wait()
+	for index, rr := range recorders {
+		if rr == nil || rr.Code != http.StatusOK {
+			t.Fatalf("concurrent request %d failed: %+v", index, rr)
+		}
+		assertModelID(t, rr, tests[index].wantModel)
+	}
+
+	wantRequests := map[string]int{
+		"tenant-a-model": 2,
+		"tenant-b-model": 2,
+		"default-model":  2,
+	}
+	requestsMutex.Lock()
+	gotRequests := make(map[string]int, len(requests))
+	for key, value := range requests {
+		gotRequests[key] = value
+	}
+	requestsMutex.Unlock()
+	if !reflect.DeepEqual(gotRequests, wantRequests) {
+		t.Fatalf("upstream requests = %v, want %v", gotRequests, wantRequests)
 	}
 }

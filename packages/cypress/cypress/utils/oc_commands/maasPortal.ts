@@ -1,22 +1,8 @@
-type DataScienceClusterResource = {
-  spec?: { components?: { dashboard?: { maasPortal?: { managementState?: string } } } };
-};
-
 type DashboardResource = {
   status?: { maasPortalUrl?: string };
 };
 
-const dscResource = 'datascienceclusters.datasciencecluster.opendatahub.io';
 const dashboardResource = 'dashboards.components.platform.opendatahub.io';
-
-const readDSC = (): Cypress.Chainable<DataScienceClusterResource> =>
-  cy.exec(`oc get ${dscResource} -o json`).then(({ stdout }) => {
-    const list = JSON.parse(stdout) as { items?: DataScienceClusterResource[] };
-    if (list.items?.length !== 1) {
-      throw new Error(`Expected one DataScienceCluster; found ${list.items?.length ?? 0}`);
-    }
-    return list.items[0];
-  });
 
 const readDashboard = (): Cypress.Chainable<DashboardResource> =>
   cy.exec(`oc get ${dashboardResource} -o json`).then(({ stdout }) => {
@@ -27,19 +13,17 @@ const readDashboard = (): Cypress.Chainable<DashboardResource> =>
     return list.items[0];
   });
 
-/** Read the already-enabled MaaS Portal URL without changing cluster state. */
+/**
+ * Read the URL of the already-enabled MaaS Portal without changing cluster state.
+ * Callers check isMaaSPortalManaged() first; this does not read the DataScienceCluster again.
+ */
 export const getEnabledOpenShiftMaaSPortalUrl = (): Cypress.Chainable<string> =>
-  readDSC().then((dsc) =>
-    readDashboard().then((dashboard) => {
-      const managementState = dsc.spec?.components?.dashboard?.maasPortal?.managementState;
-      const portalUrl = dashboard.status?.maasPortalUrl;
-      if (managementState !== 'Managed' || !portalUrl) {
-        throw new Error(
-          `MaaS Portal must already be enabled before this test (managementState=${
-            managementState ?? 'unset'
-          }, url=${portalUrl ?? 'unset'}). Enable it in the DataScienceCluster and rerun the test.`,
-        );
-      }
-      return cy.wrap(portalUrl);
-    }),
-  );
+  readDashboard().then((dashboard) => {
+    const portalUrl = dashboard.status?.maasPortalUrl;
+    if (!portalUrl) {
+      throw new Error(
+        'MaaS Portal is Managed in the DataScienceCluster, but the Dashboard resource has no status.maasPortalUrl.',
+      );
+    }
+    return cy.wrap(portalUrl);
+  });

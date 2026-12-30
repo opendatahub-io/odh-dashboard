@@ -242,6 +242,8 @@ export const registerProxy = async (
     headers,
     upstream: upstreamOverride,
     connect,
+    httpMethods,
+    timeout,
   }: {
     prefix: string;
     rewritePrefix?: string;
@@ -264,6 +266,13 @@ export const registerProxy = async (
     upstream?: string;
     /** Only its `servername` is used, added to the trusted CA bundle options when TLS is used. */
     connect?: ProxyConnectOptions;
+    /** The methods proxied; others are not routed here. Default: those of @fastify/http-proxy. */
+    httpMethods?: FastifyHttpProxyOptions['httpMethods'];
+    /**
+     * Per-phase timeout in ms: connect (incl. TLS), time to response headers, idle between body
+     * chunks. Does not cap entire request duration. Falls back to undici defaults.
+     */
+    timeout?: number;
   },
 ): Promise<void> => {
   const useTls = tls !== false;
@@ -287,12 +296,15 @@ export const registerProxy = async (
     prefix,
     rewritePrefix: rewritePrefix ?? '',
     upstream,
-    undici,
+    // Connection establishment uses connectTimeout because replyOptions.timeout begins post-connect.
+    undici: timeout === undefined ? undici : { ...undici, connectTimeout: timeout },
+    httpMethods,
     replyOptions: {
       getUpstream: () => upstream,
       onError,
       onResponse,
       rewriteHeaders,
+      timeout,
     },
     preHandler: async (request, reply) => {
       if (checkRequestLimitExceeded(request, fastify, reply)) {

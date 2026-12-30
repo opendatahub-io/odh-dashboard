@@ -11,6 +11,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -20,6 +21,7 @@ import (
 	k8s "github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes"
 	k8mocks "github.com/opendatahub-io/maas-library/bff/internal/integrations/kubernetes/k8mocks"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas/tenantdiscovery"
 
 	helper "github.com/opendatahub-io/maas-library/bff/internal/helpers"
 
@@ -71,11 +73,34 @@ type App struct {
 	rootCAs *x509.CertPool
 	// maasApiURL holds the discovered or configured MaaS API base URL (may be empty while retrying).
 	maasApiURL *helper.MaasApiURLHolder
+	// tenantDiscoveryConfig is the configuration before MaaS API URL discovery mutates it.
+	tenantDiscoveryConfig config.EnvConfig
+	// tenantDiscoveryClient proxies caller-token tenant-list requests without caching.
+	tenantDiscoveryClientMu sync.RWMutex
+	tenantDiscoveryClient   tenantdiscovery.APIClient
+	// tenantCache is shared across requests and is populated with the
+	// dashboard SA token, never a caller token.
+	tenantCacheMu sync.RWMutex
+	tenantCache   *tenantdiscovery.TenantCache
+	// tenantCacheCancel stops the shared tenant cache polling loop.
+	tenantCacheCancel context.CancelFunc
 	// discoveryCancel stops the background maas-api discovery retry loop.
 	discoveryCancel context.CancelFunc
 }
 
+type discoverMaasAPIURLFunc func(context.Context, config.EnvConfig, *slog.Logger, *x509.CertPool) (helper.MaasApiDiscoveryResult, error)
+type newTenantDiscoveryClientFunc func(context.Context, config.EnvConfig, *slog.Logger, *x509.CertPool) (tenantdiscovery.APIClient, error)
+
 func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
+	return newApp(cfg, logger, helper.DiscoverMaasApiURL, helper.NewTenantDiscoveryClient)
+}
+
+func newApp(
+	cfg config.EnvConfig,
+	logger *slog.Logger,
+	discoverMaasAPIURL discoverMaasAPIURLFunc,
+	newTenantDiscoveryClient newTenantDiscoveryClientFunc,
+) (*App, error) {
 	logger.Debug("Initializing app with config", slog.Any("config", cfg))
 	var k8sFactory k8s.KubernetesClientFactory
 	var err error
@@ -86,6 +111,11 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	maasApiURL := helper.NewMaasApiURLHolder("")
 	var discoveryCancel context.CancelFunc
 	startDiscoveryRetry := false
+	var tenantDiscoveryClient tenantdiscovery.APIClient
+	var tenantDiscoveryErr error
+	var tenantCacheClient tenantdiscovery.APIClient
+	tenantDiscoveryConfig := cfg
+	startupTenantFetch := tenantdiscovery.StartupTenantFetch{}
 
 	// Initialize CA pool if bundle paths are provided
 	if len(cfg.BundlePaths) > 0 {
@@ -147,20 +177,62 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		logger.Info("MaaS Fake API Server is running", "url", maasFakeServer.URL)
 		cfg.MaasApiUrl = maasFakeServer.URL
 		maasApiURL.Set(cfg.MaasApiUrl)
+		tenantDiscoveryClient, tenantDiscoveryErr = tenantdiscovery.NewMaasTenantDiscoveryAPIClient(maasFakeServer.URL, rootCAs, cfg.DevMode && cfg.InsecureSkipVerify)
+		tenantCacheClient = tenantDiscoveryClient
 	} else if cfg.MaasApiUrl != "" {
 		maasApiURL.Set(cfg.MaasApiUrl)
 	} else {
 		discoverCtx, discoverCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
-		discoveredURL, discoverErr := helper.DiscoverMaasApiURL(discoverCtx, cfg, logger, rootCAs)
+		discovered, discoverErr := discoverMaasAPIURL(discoverCtx, cfg, logger, rootCAs)
 		discoverCancel()
+		startupTenantFetch.Attempted = true
+		if discovered.TenantDiscoveryURL != "" {
+			tenantDiscoveryConfig.MaasApiInternalUrl = discovered.TenantDiscoveryURL
+		}
+		startupTenantFetch.Tenants = discovered.Tenants
+		startupTenantFetch.Err = discoverErr
 		if discoverErr != nil {
 			logger.Warn("Failed to discover MaaS API URL via /v1/tenants; starting in degraded mode and retrying in background",
 				"error", discoverErr)
 			startDiscoveryRetry = true
 		} else {
-			cfg.MaasApiUrl = discoveredURL
-			maasApiURL.Set(discoveredURL)
+			cfg.MaasApiUrl = discovered.MaasApiURL
+			maasApiURL.Set(discovered.MaasApiURL)
 		}
+	}
+
+	if !cfg.MockHTTPClient && (tenantDiscoveryConfig.MaasApiUrl != "" || tenantDiscoveryConfig.MaasApiInternalUrl != "" || tenantDiscoveryConfig.MaasApiNamespace != "") {
+		tenantDiscoveryCtx, tenantDiscoveryCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
+		tenantDiscoveryClient, tenantDiscoveryErr = newTenantDiscoveryClient(tenantDiscoveryCtx, tenantDiscoveryConfig, logger, rootCAs)
+		tenantDiscoveryCancel()
+		if tenantDiscoveryErr != nil {
+			logger.Warn("Failed to initialize tenant discovery client; /api/v1/tenants will return unavailable",
+				"error", tenantDiscoveryErr)
+			tenantDiscoveryClient = nil
+		}
+	} else if tenantDiscoveryErr != nil {
+		return nil, fmt.Errorf("failed to create tenant discovery client: %w", tenantDiscoveryErr)
+	}
+
+	if !cfg.MockHTTPClient {
+		cacheClientCtx, cacheClientCancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
+		cacheClient, cacheClientErr := helper.NewTenantDiscoveryCacheClient(cacheClientCtx, tenantDiscoveryConfig, logger, rootCAs)
+		cacheClientCancel()
+		if cacheClientErr != nil {
+			logger.Warn("Failed to initialize internal tenant discovery cache client; tenant-specific gateway resolution will use the default gateway",
+				"error", cacheClientErr)
+		} else {
+			tenantCacheClient = cacheClient
+		}
+	}
+
+	var tenantCache *tenantdiscovery.TenantCache
+	var tenantCacheCancel context.CancelFunc
+	if tenantCacheClient != nil {
+		tenantCache = tenantdiscovery.NewTenantCache(tenantCacheClient, tenantBearerTokenProvider(cfg), logger)
+		tenantCacheCtx, cancel := context.WithCancel(context.Background())
+		tenantCacheCancel = cancel
+		tenantCache.Start(tenantCacheCtx, startupTenantFetch)
 	}
 
 	if err != nil {
@@ -208,6 +280,10 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		maasFakeServer:          maasFakeServer,
 		rootCAs:                 rootCAs,
 		maasApiURL:              maasApiURL,
+		tenantDiscoveryClient:   tenantDiscoveryClient,
+		tenantDiscoveryConfig:   tenantDiscoveryConfig,
+		tenantCache:             tenantCache,
+		tenantCacheCancel:       tenantCacheCancel,
 	}
 
 	if startDiscoveryRetry {
@@ -221,6 +297,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 			rootCAs,
 			maasApiURL,
 			app.wireMaasApiURL,
+			app.wireTenantDiscoveryURL,
 			nil,
 		)
 	}
@@ -229,34 +306,153 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 }
 
 // wireMaasApiURL configures repositories and marks the MaaS API URL ready once discovery succeeds.
-func (app *App) wireMaasApiURL(maasApiURL string) error {
+func (app *App) wireMaasApiURL(discovery helper.MaasApiDiscoveryResult) error {
+	if err := app.wireTenantDiscoveryURL(discovery.TenantDiscoveryURL); err != nil {
+		return err
+	}
+
 	if app.repositories.APIKeys != nil {
-		if err := app.repositories.APIKeys.SetMaasApiURL(maasApiURL); err != nil {
+		if err := app.repositories.APIKeys.SetMaasApiURL(discovery.MaasApiURL); err != nil {
 			return fmt.Errorf("wire API keys repository: %w", err)
 		}
 	}
 	if app.repositories.Models != nil {
-		if err := app.repositories.Models.SetMaasApiURL(maasApiURL); err != nil {
+		if err := app.repositories.Models.SetMaasApiURL(discovery.MaasApiURL); err != nil {
 			return fmt.Errorf("wire models repository: %w", err)
 		}
 	}
 	if app.maasApiURL != nil {
-		app.maasApiURL.Set(maasApiURL)
+		app.maasApiURL.Set(discovery.MaasApiURL)
 	}
 	// Do not mutate app.config.MaasApiUrl from the discovery goroutine; readiness
 	// is tracked via repository clients and maasApiURL holder.
 	return nil
 }
 
+func (app *App) wireTenantDiscoveryURL(tenantDiscoveryURL string) error {
+	clientCtx, cancel := context.WithTimeout(context.Background(), helper.MaasDiscoveryAttemptTimeout)
+	defer cancel()
+	endpointChanged := strings.TrimSpace(app.tenantDiscoveryConfig.MaasApiInternalUrl) != strings.TrimSpace(tenantDiscoveryURL)
+	app.tenantDiscoveryConfig.MaasApiInternalUrl = tenantDiscoveryURL
+	recoveredClient, clientErr := helper.NewTenantDiscoveryClient(clientCtx, app.tenantDiscoveryConfig, app.logger, app.rootCAs)
+	if clientErr != nil {
+		return fmt.Errorf("wire tenant discovery client: %w", clientErr)
+	}
+
+	app.setTenantDiscoveryClient(recoveredClient)
+	if !endpointChanged && app.getTenantCache() != nil {
+		return nil
+	}
+
+	cacheClient, cacheErr := helper.NewTenantDiscoveryCacheClient(clientCtx, app.tenantDiscoveryConfig, app.logger, app.rootCAs)
+	if cacheErr != nil {
+		return fmt.Errorf("wire tenant discovery cache client: %w", cacheErr)
+	}
+	if err := app.ensureTenantCache(cacheClient); err != nil {
+		return fmt.Errorf("wire tenant discovery cache: %w", err)
+	}
+	return nil
+}
+
+func (app *App) ensureTenantCache(client tenantdiscovery.APIClient) error {
+	if client == nil {
+		return nil
+	}
+	if cache := app.getTenantCache(); cache != nil {
+		cache.SetClient(client)
+		return nil
+	}
+
+	cache := tenantdiscovery.NewTenantCache(client, tenantBearerTokenProvider(app.config), app.logger)
+	cacheCtx, cancel := context.WithCancel(context.Background())
+	cache.Start(cacheCtx, tenantdiscovery.StartupTenantFetch{})
+	app.setTenantCache(cache, cancel)
+	return nil
+}
+
+func tenantBearerTokenProvider(cfg config.EnvConfig) func() (string, error) {
+	if cfg.MockHTTPClient {
+		return func() (string, error) { return "mock-sa-token", nil }
+	}
+	return func() (string, error) {
+		return helper.TenantDiscoveryBearerToken(cfg.DevMode)
+	}
+}
+
+func (app *App) getTenantDiscoveryClient() tenantdiscovery.APIClient {
+	app.tenantDiscoveryClientMu.RLock()
+	defer app.tenantDiscoveryClientMu.RUnlock()
+	return app.tenantDiscoveryClient
+}
+
+func (app *App) setTenantDiscoveryClient(client tenantdiscovery.APIClient) {
+	app.tenantDiscoveryClientMu.Lock()
+	defer app.tenantDiscoveryClientMu.Unlock()
+	app.tenantDiscoveryClient = client
+}
+
+func (app *App) getTenantCache() *tenantdiscovery.TenantCache {
+	app.tenantCacheMu.RLock()
+	defer app.tenantCacheMu.RUnlock()
+	return app.tenantCache
+}
+
+func (app *App) setTenantCache(cache *tenantdiscovery.TenantCache, cancel context.CancelFunc) {
+	app.tenantCacheMu.Lock()
+	defer app.tenantCacheMu.Unlock()
+	app.tenantCache = cache
+	app.tenantCacheCancel = cancel
+}
+
+func (app *App) getTenantCacheCancel() context.CancelFunc {
+	app.tenantCacheMu.RLock()
+	defer app.tenantCacheMu.RUnlock()
+	return app.tenantCacheCancel
+}
+
 // requireMaasApiReady returns false and writes a 503 when maas-api clients are not yet configured.
 func (app *App) requireMaasApiReady(w http.ResponseWriter, r *http.Request) bool {
-	if app.repositories != nil &&
-		app.repositories.APIKeys != nil && app.repositories.APIKeys.Ready() &&
-		app.repositories.Models != nil && app.repositories.Models.Ready() {
+	if maasRepositoriesReady(app.repositories) {
 		return true
 	}
 	app.serviceUnavailableResponse(w, r, "maas-api is not available")
 	return false
+}
+
+func (app *App) repositoriesForMaasAPIURL(maasAPIURL string) (*repositories.Repositories, error) {
+	if maasAPIURL == "" {
+		return app.repositories, nil
+	}
+	if app.repositories == nil || app.repositories.APIKeys == nil || app.repositories.Models == nil {
+		return nil, fmt.Errorf("maas-api repositories are not initialized")
+	}
+
+	apiKeys, err := app.repositories.APIKeys.ForMaasAPIURL(maasAPIURL)
+	if err != nil {
+		return nil, err
+	}
+	models, err := app.repositories.Models.ForMaasAPIURL(maasAPIURL)
+	if err != nil {
+		return nil, err
+	}
+
+	requestRepositories := *app.repositories
+	requestRepositories.APIKeys = apiKeys
+	requestRepositories.Models = models
+	return &requestRepositories, nil
+}
+
+func (app *App) requestRepositories(r *http.Request) *repositories.Repositories {
+	if requestRepositories, ok := r.Context().Value(constants.RequestRepositoriesKey).(*repositories.Repositories); ok && requestRepositories != nil {
+		return requestRepositories
+	}
+	return app.repositories
+}
+
+func maasRepositoriesReady(requestRepositories *repositories.Repositories) bool {
+	return requestRepositories != nil &&
+		requestRepositories.APIKeys != nil && requestRepositories.APIKeys.Ready() &&
+		requestRepositories.Models != nil && requestRepositories.Models.Ready()
 }
 
 func (app *App) Shutdown() error {
@@ -265,6 +461,9 @@ func (app *App) Shutdown() error {
 	app.logger.Info("shutting down app...")
 	if app.discoveryCancel != nil {
 		app.discoveryCancel()
+	}
+	if tenantCacheCancel := app.getTenantCacheCancel(); tenantCacheCancel != nil {
+		tenantCacheCancel()
 	}
 	if app.testEnv != nil {
 		//shutdown the envtest control plane when we are in the mock mode.
@@ -296,9 +495,11 @@ func (app *App) Routes() http.Handler {
 	attachExternalModelHandlers(apiRouter, app)
 	attachExternalProviderHandlers(apiRouter, app)
 	attachSecretHandlers(apiRouter, app)
+	attachServiceTemplateHandlers(apiRouter, app)
 	attachYamlHandlers(apiRouter, app)
 	apiRouter.GET(constants.ApiPathPrefix+"/models", handlerWithMaasApi(app, ListModelsHandler))
 	apiRouter.GET(constants.MaaSGatewayURLPath, handlerWithApp(app, GetMaaSGatewayURLHandler))
+	apiRouter.GET(constants.TenantsPath, handlerWithApp(app, GetTenantsHandler))
 	apiRouter.GET(constants.IsMaasAdminPath, handlerWithApp(app, IsMaasAdminHandler))
 	apiRouter.GET(constants.WhoAmIPath, handlerWithMaasApi(app, GetWhoAmIHandler))
 	apiRouter.GET(constants.UsageDashboardsPath, handlerWithMaasApi(app, GetUsageDashboardsHandler))

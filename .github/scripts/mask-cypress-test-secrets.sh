@@ -39,7 +39,7 @@ mask_value "$(extract_scalar HF_API_KEY)"
 while IFS= read -r password; do
   mask_value "$password"
 done < <(
-  grep -E "^[[:space:]]*PASSWORD:" "$FILE" 2>/dev/null | sed -E "s/^[[:space:]]*PASSWORD:[[:space:]]*//; s/[[:space:]]+$//; s/^['\"]//; s/['\"]$//" || true
+  grep -E "^[[:space:]]*(PASSWORD|CLIENT_SECRET):" "$FILE" 2>/dev/null | sed -E "s/^[[:space:]]*(PASSWORD|CLIENT_SECRET):[[:space:]]*//; s/[[:space:]]+$//; s/^['\"]//; s/['\"]$//" || true
 )
 
 echo "✅ Registered GitHub Actions masks for test-variables credentials"

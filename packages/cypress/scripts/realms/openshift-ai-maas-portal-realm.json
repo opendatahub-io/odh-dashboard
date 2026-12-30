@@ -1,9 +1,10 @@
 {
-  "realm": "tenant-a",
+  "id": "openshift-ai-maas-portal",
+  "realm": "openshift-ai-maas-portal",
   "enabled": true,
-  "accessTokenLifespan": 60,
+  "bruteForceProtected": false,
+  "accessTokenLifespan": 600,
   "registrationAllowed": false,
-  "resetPasswordAllowed": false,
   "verifyEmail": false,
   "requiredActions": [],
   "defaultDefaultClientScopes": [
@@ -12,17 +13,14 @@
   ],
   "clients": [
     {
-      "clientId": "test-client",
+      "clientId": "maas-consumer-portal",
       "enabled": true,
-      "publicClient": true,
+      "publicClient": false,
       "directAccessGrantsEnabled": true,
       "standardFlowEnabled": true,
-      "redirectUris": [
-        "*"
-      ],
-      "webOrigins": [
-        "*"
-      ],
+      "redirectUris": [],
+      "webOrigins": [],
+      "description": "Confidential client for the MaaS consumer portal auth proxy.",
       "protocolMappers": [
         {
           "name": "groups",
@@ -114,16 +112,12 @@
   "users": [
     {
       "username": "grid_admin",
+      "email": "grid_admin@example.com",
+      "firstName": "Grid",
+      "lastName": "Admin",
       "enabled": true,
       "emailVerified": true,
       "requiredActions": [],
-      "credentials": [
-        {
-          "type": "password",
-          "value": "{{TEST_PASSWORD}}",
-          "temporary": false
-        }
-      ],
       "attributes": {
         "maasOrganizationId": [
           "42c3e46f-2477-44d7-a85b-d3b43f6b31fa"
@@ -141,16 +135,12 @@
     },
     {
       "username": "grid_non_admin",
+      "email": "grid_non_admin@example.com",
+      "firstName": "Grid",
+      "lastName": "NonAdmin",
       "enabled": true,
       "emailVerified": true,
       "requiredActions": [],
-      "credentials": [
-        {
-          "type": "password",
-          "value": "{{TEST_PASSWORD}}",
-          "temporary": false
-        }
-      ],
       "attributes": {
         "maasOrganizationId": [
           "42c3e46f-2477-44d7-a85b-d3b43f6b31fa"

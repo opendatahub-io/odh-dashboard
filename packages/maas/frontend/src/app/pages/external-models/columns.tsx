@@ -25,24 +25,6 @@ export const createExternalModelsColumns = (
       (a.displayName ?? a.name).localeCompare(b.displayName ?? b.name),
   },
   {
-    label: 'Provider references',
-    field: 'providerRefs',
-    width: 25,
-    sortable: false,
-    info: {
-      popover:
-        'The provider that supplies the endpoint and credentials for this model. A model can reference multiple providers for load balancing.',
-      popoverProps: {
-        onShow: (): void => {
-          trackEvent(MaaSEvents.EXTERNAL_MODELS_INFO_POPOVER_VIEWED, {
-            infoTarget: ExternalModelsInfoPopoverTarget.COLUMN_EXTERNAL_PROVIDER,
-            location: ExternalModelsInfoPopoverLocation.TABLE_HEADER,
-          } satisfies ExternalModelsInfoPopoverViewedProperties);
-        },
-      },
-    },
-  },
-  {
     label: 'Status',
     field: 'phase',
     width: 20,
@@ -54,6 +36,24 @@ export const createExternalModelsColumns = (
         onShow: (): void => {
           trackEvent(MaaSEvents.EXTERNAL_MODELS_INFO_POPOVER_VIEWED, {
             infoTarget: ExternalModelsInfoPopoverTarget.COLUMN_STATUS,
+            location: ExternalModelsInfoPopoverLocation.TABLE_HEADER,
+          } satisfies ExternalModelsInfoPopoverViewedProperties);
+        },
+      },
+    },
+  },
+  {
+    label: 'Provider references',
+    field: 'providerRefs',
+    width: 25,
+    sortable: false,
+    info: {
+      popover:
+        'The provider that supplies the endpoint and credentials for this model. A model can reference multiple providers for load balancing.',
+      popoverProps: {
+        onShow: (): void => {
+          trackEvent(MaaSEvents.EXTERNAL_MODELS_INFO_POPOVER_VIEWED, {
+            infoTarget: ExternalModelsInfoPopoverTarget.COLUMN_EXTERNAL_PROVIDER,
             location: ExternalModelsInfoPopoverLocation.TABLE_HEADER,
           } satisfies ExternalModelsInfoPopoverViewedProperties);
         },

@@ -265,11 +265,11 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	t.Run("success", func(t *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/v1/tenants" {
-				t.Errorf("path = %q, want /v1/tenants", r.URL.Path)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+			if request.URL.Path != "/v1/tenants" {
+				t.Errorf("path = %q, want /v1/tenants", request.URL.Path)
 			}
-			if got := r.Header.Get("Authorization"); got != "Bearer "+token {
+			if got := request.Header.Get("Authorization"); got != "Bearer "+token {
 				t.Errorf("Authorization = %q", got)
 			}
 			_ = json.NewEncoder(w).Encode(models.TenantsResponse{
@@ -290,14 +290,16 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		want := "https://maas.apps.example.com/maas-api"
-		if got != want {
-			t.Fatalf("got %q, want %q", got, want)
+		if got.MaasApiURL != "https://maas.apps.example.com/maas-api" {
+			t.Fatalf("MaasApiURL = %q", got.MaasApiURL)
+		}
+		if got.TenantDiscoveryURL != server.URL {
+			t.Fatalf("TenantDiscoveryURL = %q, want %q", got.TenantDiscoveryURL, server.URL)
 		}
 	})
 
 	t.Run("non-200 status", func(t *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		}))
 		defer server.Close()
@@ -312,4 +314,177 @@ func TestDiscoverMaasApiURLWithToken_HTTP(t *testing.T) {
 			t.Fatalf("error %q should mention status 503", err)
 		}
 	})
+
+	t.Run("missing external URL preserves tenant discovery URL", func(t *testing.T) {
+		tests := []string{
+			`{"tenants":[{"name":"models-as-a-service","gateway":{"name":"maas-default-gateway","externalUrl":""}}]}`,
+			`{"tenants":[{"name":"models-as-a-service","gateway":{"name":"maas-default-gateway"}}]}`,
+		}
+
+		for _, body := range tests {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+
+			got, err := discoverMaasApiURLWithToken(context.Background(), config.EnvConfig{
+				MaasApiInternalUrl: server.URL,
+			}, logger, nil, token)
+			if err == nil {
+				t.Fatal("expected external gateway URL discovery error")
+			}
+			if !strings.Contains(err.Error(), "empty gateway.externalUrl") {
+				t.Fatalf("error %q should mention empty gateway.externalUrl", err)
+			}
+			if got.MaasApiURL != "" {
+				t.Fatalf("MaasApiURL = %q, want empty", got.MaasApiURL)
+			}
+			if got.TenantDiscoveryURL != server.URL {
+				t.Fatalf("TenantDiscoveryURL = %q, want %q", got.TenantDiscoveryURL, server.URL)
+			}
+		}
+	})
+}
+
+func TestNewTenantDiscoveryClientUsesConfiguredMaasApiURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/maas-api/v1/tenants" {
+			t.Errorf("path = %q, want /maas-api/v1/tenants", request.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(models.TenantsResponse{
+			Tenants: []models.TenantInfo{{
+				Name: "models-as-a-service",
+				Gateway: models.GatewayMetadata{
+					Name:        maasDefaultGatewayName,
+					ExternalURL: "https://maas.example.test",
+				},
+			}},
+		})
+	}))
+	defer server.Close()
+
+	client, err := NewTenantDiscoveryClient(
+		context.Background(),
+		config.EnvConfig{MaasApiUrl: server.URL + "/maas-api"},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("NewTenantDiscoveryClient: %v", err)
+	}
+
+	response, err := client.GetTenants(context.Background(), "caller-token")
+	if err != nil {
+		t.Fatalf("GetTenants: %v", err)
+	}
+	if len(response.Tenants) != 1 || response.Tenants[0].Name != "models-as-a-service" {
+		t.Fatalf("unexpected response: %+v", response)
+	}
+}
+
+func TestNewTenantDiscoveryCacheClientIgnoresConfiguredMaasApiURL(t *testing.T) {
+	externalCalls := 0
+	externalServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		externalCalls++
+		http.Error(w, "external route must not receive cache traffic", http.StatusInternalServerError)
+	}))
+	defer externalServer.Close()
+
+	internalCalls := 0
+	internalServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		internalCalls++
+		if got := request.Header.Get("Authorization"); got != "Bearer sa-token" {
+			t.Errorf("Authorization = %q, want service-account token", got)
+		}
+		_ = json.NewEncoder(w).Encode(models.TenantsResponse{
+			Tenants: []models.TenantInfo{{
+				Name: "tenant-a",
+				Gateway: models.GatewayMetadata{
+					Name:        "tenant-a-gateway",
+					ExternalURL: "https://tenant-a.example.test",
+				},
+			}},
+		})
+	}))
+	defer internalServer.Close()
+
+	client, err := NewTenantDiscoveryCacheClient(
+		context.Background(),
+		config.EnvConfig{
+			MaasApiUrl:         externalServer.URL + "/maas-api",
+			MaasApiInternalUrl: internalServer.URL,
+		},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("NewTenantDiscoveryCacheClient: %v", err)
+	}
+
+	response, err := client.GetTenants(context.Background(), "sa-token")
+	if err != nil {
+		t.Fatalf("GetTenants: %v", err)
+	}
+	if len(response.Tenants) != 1 || response.Tenants[0].Name != "tenant-a" {
+		t.Fatalf("unexpected response: %+v", response)
+	}
+	if externalCalls != 0 {
+		t.Fatalf("external calls = %d, want 0", externalCalls)
+	}
+	if internalCalls != 1 {
+		t.Fatalf("internal calls = %d, want 1", internalCalls)
+	}
+}
+
+func TestNewTenantDiscoveryCacheClientUsesMaasApiURLOnlyInDevMode(t *testing.T) {
+	serverCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		serverCalls++
+		if got := request.Header.Get("Authorization"); got != "Bearer local-token" {
+			t.Errorf("Authorization = %q, want local token", got)
+		}
+		_ = json.NewEncoder(w).Encode(models.TenantsResponse{
+			Tenants: []models.TenantInfo{{
+				Name: "tenant-a",
+				Gateway: models.GatewayMetadata{
+					Name:        "tenant-a-gateway",
+					ExternalURL: "https://tenant-a.example.test",
+				},
+			}},
+		})
+	}))
+	defer server.Close()
+
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "")
+	productionConfig := config.EnvConfig{MaasApiUrl: server.URL + "/maas-api"}
+	if _, err := NewTenantDiscoveryCacheClient(
+		context.Background(),
+		productionConfig,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		nil,
+	); err == nil {
+		t.Fatal("expected production cache client to require an internal discovery endpoint")
+	}
+	if serverCalls != 0 {
+		t.Fatalf("production external calls = %d, want 0", serverCalls)
+	}
+
+	devConfig := productionConfig
+	devConfig.DevMode = true
+	client, err := NewTenantDiscoveryCacheClient(
+		context.Background(),
+		devConfig,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("NewTenantDiscoveryCacheClient: %v", err)
+	}
+	if _, err := client.GetTenants(context.Background(), "local-token"); err != nil {
+		t.Fatalf("GetTenants: %v", err)
+	}
+	if serverCalls != 1 {
+		t.Fatalf("development external calls = %d, want 1", serverCalls)
+	}
 }
