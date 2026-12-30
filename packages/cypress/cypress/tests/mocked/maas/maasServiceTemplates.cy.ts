@@ -73,10 +73,12 @@ describe('MaaS governance service templates tab', () => {
     maasGovernancePage.findSubscriptionsTab().click();
     maasGovernancePage.findSubscriptionsEmptyState().should('exist');
     maasGovernancePage.findCreateSubscriptionButton().should('exist');
+    cy.testA11y();
 
     maasGovernancePage.findAuthPoliciesTab().click();
     maasGovernancePage.findAuthPoliciesEmptyState().should('exist');
     maasGovernancePage.findCreateAuthPolicyButton().should('exist');
+    cy.testA11y();
   });
 
   it('should show name, model, status, token limits and inference priority', () => {
