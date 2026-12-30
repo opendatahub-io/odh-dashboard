@@ -14,6 +14,41 @@ import {
 
 const SHARED_MODEL_COMPLETION_TIMEOUT_MS = 90_000;
 
+const MAAS_API_KEYS_PATH = '/maas/api/v1/api-keys';
+
+export const issueMaaSTestKey = (
+  name: string,
+  subscription: string,
+): Cypress.Chainable<{ id: string; key: string }> =>
+  cy
+    .request<{ data?: { id?: string; key?: string } }>({
+      method: 'POST',
+      url: MAAS_API_KEYS_PATH,
+      body: { data: { name, subscription, ephemeral: true, expiresIn: '30m' } },
+      log: false,
+      failOnStatusCode: false,
+      retryOnNetworkFailure: false,
+    })
+    .then(({ status, body }) => {
+      expect(status, 'MaaS test key creation status').to.equal(201);
+      const id = body.data?.id;
+      const key = body.data?.key;
+      if (!id || !key) {
+        throw new Error('MaaS did not return the test key and its ID');
+      }
+      return { id, key };
+    });
+
+export const revokeMaaSTestKey = (id: string): Cypress.Chainable<number> =>
+  cy
+    .request({
+      method: 'DELETE',
+      url: `${MAAS_API_KEYS_PATH}/${encodeURIComponent(id)}`,
+      log: false,
+      failOnStatusCode: false,
+    })
+    .then(({ status }) => status);
+
 const waitForMaaSSubscription = (subscriptionName: string): void => {
   const timeoutMs = 60_000;
   const timeoutError = (): never => {

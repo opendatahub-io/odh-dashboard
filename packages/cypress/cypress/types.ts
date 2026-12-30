@@ -966,6 +966,7 @@ export type CustomEndpointTestData = {
     fixturePath: string;
     testQuestion: string;
     expectedContentFragment: string;
+    expectedSourceExcerpt: string;
   };
   guardrails: {
     safeMessage: string;

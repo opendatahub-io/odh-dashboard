@@ -14,13 +14,16 @@ import {
 } from '../../../utils/oc_commands/baseCommands';
 import {
   enableExternalProviders,
+  getExternalProviders,
   disableExternalProviders,
   verifyEndpointResourcesCleanedUp,
   waitForModelInLSD,
   forceDashboardConfigRefresh,
   createGenAiPromptViaAPI,
   deleteGenAiPromptViaAPI,
-  waitForNemoGuardrailsReady,
+  deployCustomEndpointRagFixture,
+  type CustomEndpointRagFixture,
+  waitForNemoGuardrailsWithCA,
 } from '../../../utils/oc_commands/genAi';
 import {
   enableMlflowBackend,
@@ -32,7 +35,6 @@ import type { CustomEndpointTestData } from '../../../types';
 import { createCleanProject } from '../../../utils/projectChecker';
 import { genAiPlayground } from '../../../pages/genAiPlayground';
 
-const ALLOWED_ENDPOINT_HOSTS = ['generativelanguage.googleapis.com'];
 const NEMO_GUARDRAILS_LOCAL_PORT = Number(Cypress.env('CY_NEMO_GUARDRAILS_LOCAL_PORT') ?? 9443);
 
 if (
@@ -49,30 +51,45 @@ const SHARED_STATE_SUITE_CONFIG = {
 };
 
 describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUITE_CONFIG, () => {
-  let testData: CustomEndpointTestData;
+  let testData: Omit<CustomEndpointTestData, 'modelId' | 'endpointUrl'>;
+  let endpoint: CustomEndpointRagFixture;
+  let externalProvidersBaseline: boolean | undefined;
+  let projectCleanupRequired = false;
   let portForwardHandle: PortForwardHandle | null = null;
   let nemoPortForwardHandle: PortForwardHandle | null = null;
+  const createdPrompts: string[] = [];
   const projectName = `custom-ep-e2e-${generateTestUUID()}`;
+  const modelId = 'cypress-rag-model';
+  const endpointApiKey = crypto.randomUUID();
+  const baseUrl = Cypress.config('baseUrl');
+  const useRoute =
+    Boolean(Cypress.env('E2E_PROXY')) ||
+    (!!baseUrl && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseUrl).hostname));
 
   retryableBefore(() => {
     cy.fixture('e2e/genAi/testGenAiSettingsSanity.yaml', 'utf8').then((yamlContent: string) => {
-      testData = yaml.load(yamlContent) as CustomEndpointTestData;
-
-      const apiKey = Cypress.env('GEMINI_API_KEY');
-      if (!apiKey) {
-        throw new Error(
-          'GEMINI_API_KEY is not set in test-variables.yml — cannot run custom endpoint tests',
-        );
-      }
+      testData = yaml.load(yamlContent) as typeof testData;
 
       // Enable external providers first — includes a 30 s wait for the
       // backend ResourceWatcher to propagate before any UI validation fires.
       cy.step('Enable externalProviders in OdhDashboardConfig');
+      getExternalProviders().then((enabled) => {
+        externalProvidersBaseline = enabled;
+      });
       enableExternalProviders();
 
       cy.step(`Create project ${projectName}`);
-      createCleanProject(projectName);
+      createCleanProject(projectName, () => {
+        projectCleanupRequired = true;
+      });
       waitForUserProjectAccess(projectName, HTPASSWD_CLUSTER_ADMIN_USER.USERNAME);
+
+      cy.step('Deploy the custom endpoint fixture in the test project');
+      deployCustomEndpointRagFixture(projectName, modelId, endpointApiKey, useRoute).then(
+        (fixture) => {
+          endpoint = fixture;
+        },
+      );
 
       cy.step('Enable MLflow backend (tracking server only — no MF remote check)');
       enableMlflowBackend();
@@ -94,7 +111,10 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
         testData.prompt.commitMessage,
       )
         .its('status')
-        .should('be.oneOf', [200, 201]);
+        .should('be.oneOf', [200, 201])
+        .then(() => {
+          createdPrompts.push(testData.prompt.name);
+        });
 
       cy.step('Create second prompt via Gen AI BFF API');
       createGenAiPromptViaAPI(
@@ -104,7 +124,10 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
         testData.prompt2.commitMessage,
       )
         .its('status')
-        .should('be.oneOf', [200, 201]);
+        .should('be.oneOf', [200, 201])
+        .then(() => {
+          createdPrompts.push(testData.prompt2.name);
+        });
     });
   });
 
@@ -112,16 +135,22 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
     stopPortForward(portForwardHandle);
     stopPortForward(nemoPortForwardHandle);
 
-    cy.step('Delete test prompt from MLflow');
-    deleteGenAiPromptViaAPI(projectName, testData.prompt.name);
+    if (externalProvidersBaseline !== undefined) {
+      cy.step('Restore externalProviders in OdhDashboardConfig');
+      disableExternalProviders(externalProvidersBaseline);
+    }
 
-    cy.step('Revert externalProviders in OdhDashboardConfig');
-    disableExternalProviders();
+    if (createdPrompts.length) {
+      cy.step('Delete test prompts from MLflow');
+      createdPrompts.forEach((name) => deleteGenAiPromptViaAPI(projectName, name));
+    }
 
     cy.step('Clean up MLflow features');
     disablePromptManagementFeatures();
 
-    deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true });
+    if (projectCleanupRequired) {
+      deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true });
+    }
   });
 
   it(
@@ -146,21 +175,16 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       genAiPlayground.findCreateExternalModelModal().should('be.visible');
 
       cy.step('Fill in Model ID');
-      genAiPlayground.findModelIdInput().clear().type(testData.modelId);
+      genAiPlayground.findModelIdInput().clear().type(modelId);
 
       cy.step('Fill in Display name');
       genAiPlayground.findDisplayNameInput().clear().type(testData.displayName);
 
       cy.step('Fill in Endpoint URL');
-      const endpointHost = new URL(testData.endpointUrl).hostname;
-      expect(ALLOWED_ENDPOINT_HOSTS).to.include(
-        endpointHost,
-        `Fixture endpoint host "${endpointHost}" is not in the allowlist — refusing to send API key`,
-      );
-      genAiPlayground.findEndpointUrlInput().clear().type(testData.endpointUrl);
+      genAiPlayground.findEndpointUrlInput().clear().type(endpoint.url);
 
       cy.step('Fill in API key');
-      genAiPlayground.findTokenInput().clear().type(Cypress.env('GEMINI_API_KEY'), { log: false });
+      genAiPlayground.findTokenInput().clear().type(endpointApiKey, { log: false });
 
       cy.step('Click Verify model button');
       genAiPlayground.findVerifyModelButton().should('be.enabled').click();
@@ -190,16 +214,20 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       cy.step('Create playground with the endpoint');
       genAiPlayground.findCreatePlaygroundButton({ timeout: 30000 }).should('be.visible').click();
       genAiPlayground.findConfigurationTable().should('be.visible');
-      genAiPlayground.ensureModelCheckboxIsChecked(testData.modelId);
+      genAiPlayground.ensureModelCheckboxIsChecked(modelId);
       genAiPlayground.findCreateButtonInDialog().should('be.enabled').click();
 
       cy.step('Wait for OGX Server to be ready');
       waitForOGXServerReady(projectName);
 
-      cy.step('Wait for NemoGuardrails and its published Service to be ready');
+      cy.step('Wait for NemoGuardrails with the custom endpoint CA');
       // Local port must match the BFF's NEMO_GUARDRAILS_URL. Override the default 9443
       // with CY_NEMO_GUARDRAILS_LOCAL_PORT when the local BFF uses another port.
-      waitForNemoGuardrailsReady(projectName).then(({ namespace, name, port }) => {
+      waitForNemoGuardrailsWithCA(
+        projectName,
+        endpoint.caConfigMapName,
+        endpoint.caConfigMapKey,
+      ).then(({ namespace, name, port }) => {
         cy.step('Start port-forward for the published NeMo Guardrails Service');
         startPortForward(namespace, name, NEMO_GUARDRAILS_LOCAL_PORT, 3000, port).then((handle) => {
           nemoPortForwardHandle = handle;
@@ -213,7 +241,7 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       waitForPodReady(testData.lsdPodPrefix, testData.lsdPodReadyTimeout, projectName);
 
       cy.step('Wait for custom model to be registered in LSD');
-      waitForModelInLSD(testData.lsdServiceName, testData.modelId, projectName);
+      waitForModelInLSD(testData.lsdServiceName, modelId, projectName);
 
       cy.step('Start port-forward for LSD service');
       startPortForward(projectName, testData.lsdServiceName, 8321).then((handle) => {
@@ -289,10 +317,15 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
     },
     () => {
       cy.step('Navigate to playground');
-      genAiPlayground.navigateToPlaygroundWithCustomEndpoints(projectName);
+      genAiPlayground.navigateToPlaygroundWithCustomEndpoints(projectName, {
+        disablePreviewOptions: true,
+      });
 
-      cy.step('Open settings panel and navigate to Knowledge tab');
+      cy.step('Select the custom endpoint and open the Knowledge tab');
       genAiPlayground.ensureSettingsPanelOpen();
+      genAiPlayground.findSettingsModelTab().click();
+      genAiPlayground.selectModelFromDropdown(testData.displayName);
+      genAiPlayground.verifyModelIsSelected(testData.displayName);
       genAiPlayground.findKnowledgeTab().should('be.visible').click();
       genAiPlayground.findRagToggle().should('exist');
 
@@ -318,6 +351,7 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
         .should('be.visible');
 
       cy.step('Send a question about the uploaded RAG document');
+      cy.intercept('POST', '**/api/v1/lsd/responses**').as('documentRagResponse');
       genAiPlayground.findMessageInput().should('be.enabled').and('be.visible');
       genAiPlayground.sendMessage(testData.rag.testQuestion);
 
@@ -328,8 +362,25 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
         .should('exist')
         .and('contain', testData.rag.testQuestion);
 
-      cy.step('Wait for RAG response streaming to complete');
-      genAiPlayground.waitForStreamingComplete({ timeout: 120000 });
+      cy.step('Verify the custom endpoint completes the document search and response');
+      cy.wait('@documentRagResponse', { responseTimeout: 120000 }).then(({ request, response }) => {
+        expect(request.body.model).to.match(
+          new RegExp(`(?:^|/)${Cypress._.escapeRegExp(modelId)}$`),
+        );
+        expect(request.body.model_source_type).to.equal('custom_endpoint');
+        expect(request.body.vector_store_ids).to.have.length(1);
+        expect(response?.statusCode).to.equal(200);
+        const stream: unknown = response?.body;
+        expect(
+          typeof stream === 'string' &&
+            /"type"\s*:\s*"response\.file_search_call\.completed"/.test(stream),
+          'Playground response completes file search',
+        ).to.equal(true);
+        expect(
+          typeof stream === 'string' && /"type"\s*:\s*"response\.completed"/.test(stream),
+          'Playground response completes generation',
+        ).to.equal(true);
+      });
 
       cy.step('Verify assistant response references uploaded document content');
       genAiPlayground
@@ -338,8 +389,13 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
         .should('exist')
         .and('contain.text', testData.rag.expectedContentFragment);
 
-      cy.step('Verify file search results (RAG citations) are displayed');
-      genAiPlayground.findFileSearchResults({ timeout: 10000 }).should('exist');
+      cy.step('Verify the file search results show the retrieved document excerpt');
+      genAiPlayground.findFileSearchResultsToggle().click();
+      genAiPlayground.findFileSearchGroupToggle(0).click();
+      genAiPlayground
+        .findFileSearchChunkText(0, 0)
+        .should('be.visible')
+        .and('contain.text', testData.rag.expectedSourceExcerpt);
     },
   );
 
@@ -426,7 +482,7 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       genAiPlayground.findEmptyStateCreateEndpointButton().should('be.visible');
 
       cy.step('Verify ConfigMap and Secret are cleaned up');
-      verifyEndpointResourcesCleanedUp(testData.modelId, projectName);
+      verifyEndpointResourcesCleanedUp(modelId, projectName);
     },
   );
 });

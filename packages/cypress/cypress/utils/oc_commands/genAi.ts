@@ -370,6 +370,83 @@ export interface NemoGuardrailsService {
 
 const NEMO_GUARDRAILS_MAX_ATTEMPTS = 360;
 const NEMO_GUARDRAILS_POLL_INTERVAL_MS = 5000;
+const isDNSLabel = (value: string): boolean => /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(value);
+
+export type CustomEndpointRagFixture = {
+  url: string;
+  caConfigMapName: string;
+  caConfigMapKey: string;
+};
+
+/**
+ * Deploy the custom endpoint fixture and return the URL and CA used by the test.
+ * A local BFF reaches it through an OpenShift Route. The local BFF's
+ * GATEWAY_DOMAIN setting also makes the BFF publish the router CA for OGX and NeMo.
+ */
+export const deployCustomEndpointRagFixture = (
+  namespace: string,
+  modelId: string,
+  apiKey: string,
+  useRoute: boolean,
+): Cypress.Chainable<CustomEndpointRagFixture> => {
+  if (!isDNSLabel(namespace)) {
+    throw new Error('Custom endpoint namespace must be a DNS label');
+  }
+
+  const name = 'genai-custom-endpoint';
+  const caConfigMapName = 'genai-custom-endpoint-service-ca';
+  const caConfigMapKey = 'service-ca.crt';
+  return cy
+    .fixture('resources/genAi/custom-endpoint-rag.yaml', 'utf8')
+    .then((manifest: string) =>
+      applyOpenShiftYaml(
+        replacePlaceholdersInYaml(manifest, { MODEL_ID: modelId, ENDPOINT_API_KEY: apiKey }),
+        namespace,
+      ),
+    )
+    .then(() =>
+      cy.exec(`oc rollout status deployment/${name} -n ${namespace} --timeout=120s`, {
+        timeout: 135000,
+      }),
+    )
+    .then(() =>
+      pollUntilSuccess(
+        `oc get configmap ${caConfigMapName} -n ${namespace} -o json | jq -e '(.data["${caConfigMapKey}"] // "") | contains("-----BEGIN CERTIFICATE-----")'`,
+        'OpenShift service CA to be published',
+      ),
+    )
+    .then((): Cypress.Chainable<CustomEndpointRagFixture> => {
+      if (!useRoute) {
+        return cy.wrap(
+          { url: `https://${name}.${namespace}.svc:8443/v1`, caConfigMapName, caConfigMapKey },
+          { log: false },
+        );
+      }
+
+      const route = {
+        apiVersion: 'route.openshift.io/v1',
+        kind: 'Route',
+        metadata: { name },
+        spec: {
+          to: { kind: 'Service', name },
+          port: { targetPort: 'https' },
+          tls: { termination: 'reencrypt' },
+        },
+      };
+      return applyOpenShiftYaml(JSON.stringify(route), namespace)
+        .then(() =>
+          pollUntilSuccess(
+            `oc get route/${name} -n ${namespace} -o json | jq -er 'first(.status.ingress[]? | select(any(.conditions[]?; .type == "Admitted" and .status == "True")) | .host | select(type == "string" and length > 0))'`,
+            'custom endpoint Route to be admitted',
+          ),
+        )
+        .then(({ stdout }) => ({
+          url: `https://${stdout.trim()}/v1`,
+          caConfigMapName: 'ogx-router-ca-bundle',
+          caConfigMapKey: 'ca-bundle.crt',
+        }));
+    });
+};
 
 /**
  * Wait for the project's NemoGuardrails CR and its published Service endpoint to become ready.
@@ -392,7 +469,6 @@ export const waitForNemoGuardrailsReady = (
     ).then(({ stdout }) => {
       const endpoint = new URL(stdout.trim());
       const [name, serviceNamespace, serviceSegment] = endpoint.hostname.split('.');
-      const isDNSLabel = (value: string): boolean => /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(value);
       if (
         !isDNSLabel(name) ||
         !isDNSLabel(serviceNamespace) ||
@@ -422,6 +498,48 @@ export const waitForNemoGuardrailsReady = (
       ).then(() => ({ namespace: serviceNamespace, name, port }));
     });
   });
+
+/** Add the custom endpoint's CA alongside the default roots in the test's NeMo workload. */
+export const waitForNemoGuardrailsWithCA = (
+  namespace: string,
+  caConfigMapName: string,
+  caConfigMapKey: string,
+): Cypress.Chainable<NemoGuardrailsService> => {
+  if (!isDNSLabel(namespace) || !isDNSLabel(caConfigMapName)) {
+    throw new Error('NeMo CA namespace and ConfigMap name must be DNS labels');
+  }
+
+  return waitForResource('nemoguardrails', 'nemoguardrails', namespace)
+    .then(() =>
+      patchOpenShiftResource(
+        'nemoguardrails',
+        'nemoguardrails',
+        JSON.stringify({
+          spec: {
+            caBundleConfig: { configMapName: caConfigMapName, configMapKeys: [caConfigMapKey] },
+          },
+        }),
+        namespace,
+      ),
+    )
+    .then(() => waitForNemoGuardrailsReady(namespace))
+    .then((service) => {
+      // TrustyAI prefixes copied ConfigMaps when NeMo runs in a shared namespace.
+      const mountedConfigMap =
+        service.namespace === namespace ? caConfigMapName : `${service.name}-${caConfigMapName}`;
+      return pollUntilSuccess(
+        `oc get deployment ${service.name} -n ${service.namespace} -o json | jq -e --arg ca '${mountedConfigMap}' '.spec.template.spec.volumes | any(.configMap.name == $ca)'`,
+        `NeMo deployment to mount ${caConfigMapName}`,
+      )
+        .then(() =>
+          cy.exec(
+            `oc rollout status deployment/${service.name} -n ${service.namespace} --timeout=120s`,
+            { timeout: 135000 },
+          ),
+        )
+        .then(() => service);
+    });
+};
 
 /**
  * Create a prompt via the Gen AI BFF MLflow prompts API.
@@ -460,19 +578,33 @@ export const createGenAiPromptViaAPI = (
 
 /**
  * Delete a prompt via the Gen AI BFF MLflow prompts API.
- * Silently succeeds if the prompt does not exist.
+ * Missing prompts and transport failures do not stop the rest of teardown.
  *
  * @param namespace - The workspace/namespace for the prompt.
  * @param name - Prompt name to delete.
  */
 export const deleteGenAiPromptViaAPI = (namespace: string, name: string): void => {
-  cy.request({
-    method: 'DELETE',
-    url: `/gen-ai/api/v1/mlflow/prompts/${encodeURIComponent(name)}?namespace=${encodeURIComponent(
-      namespace,
-    )}`,
-    failOnStatusCode: false,
-  });
+  const requestTimeoutMs = 10000;
+  const url = `/gen-ai/api/v1/mlflow/prompts/${encodeURIComponent(
+    name,
+  )}?namespace=${encodeURIComponent(namespace)}`;
+  cy.window({ log: false })
+    .then({ timeout: requestTimeoutMs + 5000 }, async (win) => {
+      try {
+        const response = await win.fetch(url, {
+          method: 'DELETE',
+          signal: AbortSignal.timeout(requestTimeoutMs),
+        });
+        return response.status;
+      } catch {
+        return null;
+      }
+    })
+    .then((status) => {
+      if (status === null || (status >= 400 && status !== 404)) {
+        cy.log(`Could not delete MLflow prompt ${name} (status: ${status ?? 'unreachable'})`);
+      }
+    });
 };
 
 export const waitForDsciCondition = (
