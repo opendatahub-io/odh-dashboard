@@ -38,7 +38,7 @@ func newBrandRepoAgainst(t *testing.T, s *brandAPIServer) *BrandRepository {
 	t.Cleanup(srv.Close)
 	cs, err := kubernetes.NewForConfig(&rest.Config{Host: srv.URL})
 	require.NoError(t, err)
-	return NewBrandRepository(cs, "dashboard-ns")
+	return NewBrandRepository(cs, nil, "dashboard-ns")
 }
 
 const notFoundStatus = `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`
@@ -96,8 +96,8 @@ func TestBrandRepositoryReadErrors(t *testing.T) {
 	_, err = repo.Get(context.Background())
 	assert.Error(t, err)
 
-	_, err = NewBrandRepository(nil, "ns").Version(context.Background())
+	_, err = NewBrandRepository(nil, nil, "ns").Version(context.Background())
 	assert.ErrorIs(t, err, errNoServiceAccountClient)
-	_, err = NewBrandRepository(nil, "ns").Get(context.Background())
+	_, err = NewBrandRepository(nil, nil, "ns").Get(context.Background())
 	assert.ErrorIs(t, err, errNoServiceAccountClient)
 }

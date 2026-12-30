@@ -16,7 +16,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/config"
@@ -31,6 +33,17 @@ type memoryBrandSource struct {
 	err      error
 	versions atomic.Int32
 	gets     atomic.Int32
+	// updates counts writes; updateErr refuses them.
+	updates   atomic.Int32
+	updateErr error
+	// creates counts creates; createErr refuses them; created is the object a create stored.
+	creates   atomic.Int32
+	createErr error
+	created   *corev1.ConfigMap
+	// reviews counts the caller's access reviews; reviewDenied and reviewErr answer them.
+	reviews      atomic.Int32
+	reviewDenied bool
+	reviewErr    error
 }
 
 func (s *memoryBrandSource) set(cm *corev1.ConfigMap) {
@@ -43,6 +56,82 @@ func (s *memoryBrandSource) setErr(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.err = err
+}
+
+// Update stores cm as the API server would: only over the stored version (Conflict otherwise,
+// NotFound when nothing is stored), with the next resourceVersion. updateErr refuses every write.
+func (s *memoryBrandSource) Update(_ context.Context, cm *corev1.ConfigMap) (*corev1.ConfigMap, error) {
+	s.updates.Add(1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	gr := schema.GroupResource{Resource: "configmaps"}
+	switch {
+	case s.updateErr != nil:
+		return nil, s.updateErr
+	case s.cm == nil:
+		return nil, k8serrors.NewNotFound(gr, cm.Name)
+	case cm.ResourceVersion != s.cm.ResourceVersion:
+		return nil, k8serrors.NewConflict(gr, cm.Name, errors.New("the object has been modified"))
+	}
+	rv, err := strconv.Atoi(s.cm.ResourceVersion)
+	if err != nil {
+		return nil, err
+	}
+	saved := cm.DeepCopy()
+	saved.ResourceVersion = strconv.Itoa(rv + 1)
+	if saved.Annotations == nil {
+		saved.Annotations = map[string]string{}
+	}
+	saved.Annotations[repositories.BrandChangedAtAnnotation] = "2026-12-16T15:30:00Z"
+	s.cm = saved.DeepCopy()
+	return saved, nil
+}
+
+func (s *memoryBrandSource) setUpdateErr(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.updateErr = err
+}
+
+// CreateEmpty stores the ConfigMap with only its name at resourceVersion 1, as the API server
+// would: AlreadyExists when one is stored. createErr refuses every create.
+func (s *memoryBrandSource) CreateEmpty(context.Context) (*corev1.ConfigMap, error) {
+	s.creates.Add(1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.createErr != nil:
+		return nil, s.createErr
+	case s.cm != nil:
+		return nil, k8serrors.NewAlreadyExists(schema.GroupResource{Resource: "configmaps"}, branding.ConfigMapName)
+	}
+	s.cm = emptyCM("1")
+	s.created = s.cm.DeepCopy()
+	return s.cm.DeepCopy(), nil
+}
+
+func (s *memoryBrandSource) setCreateErr(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.createErr = err
+}
+
+// CallerMayUpdate answers the caller's access review: reviewErr when set, else allowed unless
+// reviewDenied.
+func (s *memoryBrandSource) CallerMayUpdate(context.Context) (bool, error) {
+	s.reviews.Add(1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reviewErr != nil {
+		return false, s.reviewErr
+	}
+	return !s.reviewDenied, nil
+}
+
+func (s *memoryBrandSource) setReview(denied bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reviewDenied, s.reviewErr = denied, err
 }
 
 func (s *memoryBrandSource) Version(context.Context) (string, error) {

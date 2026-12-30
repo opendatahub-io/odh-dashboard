@@ -61,6 +61,9 @@ const (
 	maasPortalPartOf              = maasPortalDeploymentName
 	maasPortalGatewayName         = "data-science-gateway"
 	maasPortalBasePath            = "/maas-portal/"
+	// maasPortalBrandRBACName names the portal Role and RoleBinding that grant
+	// get on the brand ConfigMap (manifests/distributions/maas-portal).
+	maasPortalBrandRBACName = "maas-portal-dashboard-brand"
 )
 
 var ErrMaaSPortalUnsupportedPlatform = errors.New("MaaS Portal is supported only on RHOAI")
@@ -426,6 +429,8 @@ func (r *DashboardReconciler) deleteMaaSPortalResources(ctx context.Context) (ma
 	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r.apiReader(), &corev1.ConfigMapList{}, inApplicationsNamespace)
 	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, &rbacv1.ClusterRoleList{})
 	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, &rbacv1.ClusterRoleBindingList{})
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, &rbacv1.RoleList{}, inApplicationsNamespace)
+	r.cleanupMaaSPortalResourceList(ctx, &cleanup, r, &rbacv1.RoleBindingList{}, inApplicationsNamespace)
 	r.cleanupMaaSPortalSubscriptionRBAC(ctx, &cleanup)
 
 	// service-ca creates this Secret without an owner reference or portal labels.
@@ -454,6 +459,12 @@ func (r *DashboardReconciler) cleanupMaaSPortalResourceList(ctx context.Context,
 	case *rbacv1.ClusterRoleList, *rbacv1.ClusterRoleBindingList:
 		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
 			return obj.GetName() != maasPortalDeploymentName
+		})
+	// In the applications namespace the portal's only Role and RoleBinding are
+	// the brand grant. Subscription grants have their own sweep.
+	case *rbacv1.RoleList, *rbacv1.RoleBindingList:
+		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
+			return obj.GetName() != maasPortalBrandRBACName
 		})
 	}
 	r.cleanupMaaSPortalObjects(ctx, cleanup, objects...)

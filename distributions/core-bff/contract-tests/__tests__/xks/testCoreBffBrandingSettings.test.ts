@@ -9,5 +9,8 @@ describe('Core BFF Branding settings - xKS', () => {
     for (const path of ['/api/v1/branding/settings', '/api/v1/branding/settings/files/logoLight']) {
       expectError(await apiClient.get(path), 404);
     }
+    const path = '/api/v1/branding/settings';
+    expectError(await apiClient.put(path, 'x', { headers: { 'If-Match': '1' } }), 404);
+    expectError(await apiClient.delete(path, { headers: { 'If-Match': '1' } }), 404);
   });
 });

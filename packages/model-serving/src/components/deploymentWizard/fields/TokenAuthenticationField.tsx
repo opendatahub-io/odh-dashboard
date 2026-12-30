@@ -107,14 +107,18 @@ type TokenInputProps = {
   existingTokens: TokenAuthenticationFieldData;
   setTokens?: TokenAuthenticationFieldHook['setData'];
   newToken: TokenSchemaType;
-  disabled?: boolean;
+  isEditDisabled: boolean;
+  isRemoveDisabled: boolean;
+  preserveSecretName: boolean;
 };
 
 const TokenInput: React.FC<TokenInputProps> = ({
   existingTokens,
   setTokens,
   newToken,
-  disabled,
+  isEditDisabled,
+  isRemoveDisabled,
+  preserveSecretName,
 }) => {
   const checkDuplicates = (name: string): boolean => {
     const duplicates = existingTokens.filter((currentToken) => currentToken.displayName === name);
@@ -144,12 +148,13 @@ const TokenInput: React.FC<TokenInputProps> = ({
             name="service-account-form-name"
             aria-describedby="service-account-form-name-helper"
             validated={newToken.error ? ValidatedOptions.error : ValidatedOptions.default}
-            isDisabled={disabled}
+            isDisabled={isEditDisabled}
             onChange={(e, value) => {
               const tokens = existingTokens.map((item) =>
                 item.uuid === newToken.uuid
                   ? {
                       uuid: newToken.uuid,
+                      ...(preserveSecretName ? { k8sName: newToken.k8sName } : {}),
                       displayName: value,
                       error: checkValid(value),
                     }
@@ -176,7 +181,7 @@ const TokenInput: React.FC<TokenInputProps> = ({
             aria-label="Remove secret"
             data-testid="remove-service-account-button"
             icon={<MinusCircleIcon />}
-            isDisabled={disabled}
+            isDisabled={isRemoveDisabled}
             onClick={() => {
               const newTokens = existingTokens.filter((item) => item.uuid !== newToken.uuid);
               setTokens?.(newTokens);
@@ -192,10 +197,17 @@ const TokenInput: React.FC<TokenInputProps> = ({
 };
 
 // Component
+export type TokenAuthenticationPermissions = {
+  create: boolean;
+  update: ReadonlySet<string>;
+  delete: ReadonlySet<string>;
+};
+
 type TokenAuthenticationFieldProps = {
   tokens?: TokenAuthenticationFieldData;
   onChange?: TokenAuthenticationFieldHook['setData'];
   allowCreate?: boolean;
+  permissions?: TokenAuthenticationPermissions;
   shouldAutoCheck: boolean;
   isExternalRouteVisible: boolean;
   externalRouteData?: boolean;
@@ -206,12 +218,19 @@ export const TokenAuthenticationField: React.FC<TokenAuthenticationFieldProps> =
   tokens = [],
   onChange,
   allowCreate = false,
+  permissions,
   shouldAutoCheck,
   isExternalRouteVisible,
   externalRouteData,
   disabledHelperText,
 }) => {
   const isDisabled = !allowCreate;
+  const canCreate = allowCreate && (permissions?.create ?? true);
+  const canRemove = (token: TokenSchemaType) =>
+    allowCreate && (!permissions || !token.k8sName || permissions.delete.has(token.k8sName));
+  const canEdit = (token: TokenSchemaType) =>
+    allowCreate && (!permissions || !token.k8sName || permissions.update.has(token.k8sName));
+  const canToggle = tokens.length ? tokens.every(canRemove) : canCreate;
   const createNewToken = React.useCallback(() => {
     const displayName = 'default-name';
     const duplicated = tokens.filter((token) => token.displayName === displayName);
@@ -247,7 +266,7 @@ export const TokenAuthenticationField: React.FC<TokenAuthenticationFieldProps> =
           id="alt-form-checkbox-auth"
           data-testid="token-authentication-checkbox"
           name="alt-form-checkbox-auth"
-          isDisabled={isDisabled}
+          isDisabled={!canToggle}
           isChecked={tokens.length > 0}
           onChange={(e, check) => {
             if (check && tokens.length === 0) {
@@ -284,7 +303,9 @@ export const TokenAuthenticationField: React.FC<TokenAuthenticationFieldProps> =
                     newToken={token}
                     existingTokens={tokens}
                     setTokens={onChange}
-                    disabled={isDisabled}
+                    isEditDisabled={!canEdit(token)}
+                    isRemoveDisabled={!canRemove(token)}
+                    preserveSecretName={!!permissions}
                   />
                 </StackItem>
               ))}
@@ -295,7 +316,7 @@ export const TokenAuthenticationField: React.FC<TokenAuthenticationFieldProps> =
                   iconPosition="left"
                   variant="link"
                   icon={<PlusCircleIcon />}
-                  isDisabled={isDisabled}
+                  isDisabled={!canCreate}
                   data-testid="add-service-account-button"
                 >
                   Add a secret

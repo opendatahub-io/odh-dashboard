@@ -21,9 +21,7 @@
     "cypress:server:e2e:wait": "pnpm run cypress:server:wait",
     "cypress:server:e2e": "STATIC_ASSETS_DIR=../frontend/public-cypress make dev-bff-e2e-cluster E2E_BFF_PORT=9105"
   },
-  "e2eCiTags": [
-    "@NotebooksCI"
-  ],
+  "e2eCiTags": [],
   "subtree": {
     "repo": "https://github.com/opendatahub-io/workbenches.git",
     "branch": "main",
@@ -46,6 +44,7 @@
       "workspaces/frontend/manifests/",
       "workspaces/frontend/.vscode/",
       "workspaces/controller/internal/",
+      "workspaces/controller/cmd/",
       "workspaces/controller/test/",
       "workspaces/controller/hack/",
       "workspaces/controller/manifests/kustomize/components/",

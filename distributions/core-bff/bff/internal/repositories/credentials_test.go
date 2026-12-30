@@ -185,7 +185,7 @@ func TestCredentialPolicyFor(t *testing.T) {
 	assert.Equal(t, CredentialPolicyServiceAccount, CredentialPolicyFor(""))
 }
 
-func TestCallerPolicy_UsesCallerClientsNotServiceAccount(t *testing.T) {
+func TestCallerPolicy_UsesCallerClients(t *testing.T) {
 	for _, op := range userInitiated {
 		t.Run(op.name, func(t *testing.T) {
 			sa, caller := seededPair(), seededPair()
@@ -193,6 +193,14 @@ func TestCallerPolicy_UsesCallerClientsNotServiceAccount(t *testing.T) {
 
 			require.NoError(t, op.run(context.Background(), repos))
 			assert.Positive(t, caller.actions(), "the caller's clients performed the operation")
+			if op.name == "cluster settings read" || op.name == "cluster settings update" {
+				assert.Empty(t, sa.dyn.Actions())
+				for _, action := range sa.typed.Actions() {
+					require.True(t, action.Matches("get", "configmaps"))
+					assert.Equal(t, segmentKeyConfigName, action.(k8stesting.GetAction).GetName())
+				}
+				return
+			}
 			assert.Zero(t, sa.actions(), "the service account must not be touched")
 		})
 	}

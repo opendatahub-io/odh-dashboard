@@ -8,6 +8,7 @@ import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashb
 import { mockComponents } from '#~/__mocks__/mockComponents';
 import { useAppContext } from '#~/app/AppContext';
 import { useUser } from '#~/redux/selectors';
+import useIsMlflowCRAvailable from '#~/concepts/mlflow/hooks/useIsMlflowCRAvailable';
 import OdhAppCard, { getOpenApplicationUnavailableReason } from '#~/components/OdhAppCard';
 
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
@@ -33,9 +34,12 @@ jest.mock('#~/concepts/analyticsTracking/segmentIOUtils', () => ({
   fireLinkTrackingEvent: jest.fn(),
 }));
 
+jest.mock('#~/concepts/mlflow/hooks/useIsMlflowCRAvailable');
+
 const useIsAreaAvailableMock = jest.mocked(useIsAreaAvailable);
 const useAppContextMock = jest.mocked(useAppContext);
 const useUserMock = jest.mocked(useUser);
+const useIsMlflowCRAvailableMock = jest.mocked(useIsMlflowCRAvailable);
 
 const getApp = (name: string, specOverrides: Partial<OdhApplication['spec']> = {}) => {
   const app = mockComponents().find((component) => component.metadata.name === name);
@@ -89,6 +93,7 @@ describe('OdhAppCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     setWorkbenchesAvailable(true);
+    useIsMlflowCRAvailableMock.mockReturnValue({ available: true, loaded: true, error: false });
     useAppContextMock.mockReturnValue({
       dashboardConfig: mockDashboardConfig({}),
     } as ReturnType<typeof useAppContext>);
@@ -121,6 +126,48 @@ describe('OdhAppCard', () => {
       '/develop-train/mlflow/experiments',
     );
   });
+
+  it.each([
+    ['loading', { available: false, loaded: false, error: false }],
+    ['not configured', { available: false, loaded: true, error: false }],
+    ['unreachable', { available: false, loaded: true, error: true }],
+  ])('should hide the mlflow card when MLflow is %s', (_state, availability) => {
+    useIsMlflowCRAvailableMock.mockReturnValue(availability);
+    renderCard(getApp('mlflow'));
+    expect(screen.queryByTestId('card mlflow')).not.toBeInTheDocument();
+  });
+
+  it('should show the mlflow card once an instance becomes available', () => {
+    useIsMlflowCRAvailableMock.mockReturnValue({ available: false, loaded: true, error: false });
+    const app = getApp('mlflow');
+    const { rerender } = renderCard(app);
+    expect(screen.queryByTestId('card mlflow')).not.toBeInTheDocument();
+
+    useIsMlflowCRAvailableMock.mockReturnValue({ available: true, loaded: true, error: false });
+    rerender(
+      <MemoryRouter>
+        <OdhAppCard odhApp={app} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('card mlflow')).toBeInTheDocument();
+    expect(screen.getByTestId('mlflow-app-link')).toHaveAttribute(
+      'href',
+      '/develop-train/mlflow/experiments',
+    );
+  });
+
+  it.each([false, true])(
+    'should render other applications when MLflow availability is %s',
+    (available) => {
+      useIsMlflowCRAvailableMock.mockReturnValue({ available, loaded: true, error: false });
+      renderCard(getApp('jupyter'));
+      expect(screen.getByTestId('card jupyter')).toBeInTheDocument();
+      expect(screen.getByTestId('jupyter-app-link')).toHaveAttribute(
+        'href',
+        '/notebook-controller',
+      );
+    },
+  );
 
   it.each([
     ['rhoai', externalApp()],

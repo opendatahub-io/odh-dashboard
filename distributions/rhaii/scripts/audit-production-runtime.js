@@ -1,12 +1,34 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { auditProductionBuilds, renderReport } = require('./runtime-audit');
-const { productionTargets, MODEL_SERVING_REMOTE_ENTRY } = require('./production-build');
+const { rspack } = require('@rspack/core');
+const { STATS_OPTIONS, auditRuntime, renderReport } = require('./runtime-audit');
 
 const distributionRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(distributionRoot, '../..');
 const outputDir = path.join(distributionRoot, 'dist/runtime-audit');
+const buildConfig = path.join(distributionRoot, 'config/rspack.prod.js');
+
+const build = async () => {
+  const config = require('../config/rspack.prod.js');
+  const compiler = rspack({
+    ...config,
+    context: distributionRoot,
+    output: { ...config.output, path: path.join(outputDir, 'assets'), clean: true },
+  });
+  try {
+    const stats = await new Promise((resolve, reject) => {
+      compiler.run((error, result) => (error ? reject(error) : resolve(result)));
+    });
+    if (!stats) throw new Error('RHAII production compilation returned no statistics');
+    if (stats.hasErrors()) throw new Error(stats.toString({ all: false, errors: true }));
+    return stats.toJson(STATS_OPTIONS);
+  } finally {
+    await new Promise((resolve, reject) => {
+      compiler.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+};
 
 const main = async (args = process.argv.slice(2)) => {
   if (args.some((arg) => arg !== '--check'))
@@ -18,14 +40,6 @@ const main = async (args = process.argv.slice(2)) => {
   if (process.env.RHAII_TILT_FIXTURES === 'true') {
     throw new Error('Disable RHAII_TILT_FIXTURES for the production runtime audit');
   }
-  if (
-    process.env.MODEL_SERVING_REMOTE_ENTRY &&
-    process.env.MODEL_SERVING_REMOTE_ENTRY !== MODEL_SERVING_REMOTE_ENTRY
-  ) {
-    throw new Error(
-      `Only the image's locally built remote can be audited: ${MODEL_SERVING_REMOTE_ENTRY}`,
-    );
-  }
   const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: repoRoot,
     encoding: 'utf8',
@@ -36,22 +50,10 @@ const main = async (args = process.argv.slice(2)) => {
       encoding: 'utf8',
     }).trim(),
   );
-  // Clear both inputs before building, so a failed host build cannot leave old
-  // remote statistics alongside the current attempt.
-  for (const name of Object.keys(productionTargets)) {
-    fs.rmSync(path.join(outputDir, name, 'stats.json'), { force: true });
-  }
-  const builds = Object.entries(productionTargets).map(([name, target]) => {
-    execFileSync(process.execPath, [path.join(__dirname, 'production-build.js'), name], {
-      cwd: path.join(repoRoot, target.workspace),
-      stdio: 'inherit',
-    });
-    return JSON.parse(fs.readFileSync(path.join(outputDir, name, 'stats.json'), 'utf8'));
-  });
-  if (!fs.existsSync(path.join(outputDir, 'model-serving/assets/remoteEntry.js'))) {
-    throw new Error('Model Serving build did not emit remoteEntry.js');
-  }
-  const report = auditProductionBuilds(builds[0], builds[1], {
+
+  const stats = await build();
+  fs.writeFileSync(path.join(outputDir, 'stats.json'), JSON.stringify(stats));
+  const report = auditRuntime(stats, {
     repoRoot,
     context: distributionRoot,
     metadata: {
@@ -60,8 +62,8 @@ const main = async (args = process.argv.slice(2)) => {
       buildCommand: args.includes('--check')
         ? 'pnpm run check:runtime-boundary'
         : 'pnpm run audit:runtime',
+      buildConfig: path.relative(repoRoot, buildConfig),
       tiltFixtures: false,
-      modelServingRemote: MODEL_SERVING_REMOTE_ENTRY,
     },
   });
   fs.writeFileSync(path.join(outputDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);

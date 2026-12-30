@@ -10,6 +10,7 @@ import { isModelServingDeploymentFormDataExtension } from '../../../extension-po
 import { isModelServingAuthExtension } from '../../../extension-points';
 import { useResolvedDeploymentExtension } from '../../concepts/extensionUtils';
 import { useDeploymentAuthTokens } from '../../concepts/auth';
+import { isExistingResource } from '../../concepts/utils';
 import type { HuggingFaceApiKeyFieldData } from '../../shared/wizard-fields';
 
 const collectExtractionErrors = (
@@ -29,6 +30,8 @@ export type UseExtractFormDataFromDeploymentReturn = {
   loaded: boolean;
   /** Any errors that occurred during data loading */
   errors: Error[] | undefined;
+  /** Whether the availability editor loaded token data it can safely edit. */
+  authTokensAvailable?: boolean;
 };
 
 /**
@@ -64,6 +67,7 @@ export type UseExtractFormDataFromDeploymentReturn = {
  */
 export const useExtractFormDataFromDeployment = (
   deployment?: Deployment | null,
+  { availabilityOnly = false, canListSecrets = true } = {},
 ): UseExtractFormDataFromDeploymentReturn => {
   const { dashboardNamespace } = useDashboardNamespace();
 
@@ -80,10 +84,12 @@ export const useExtractFormDataFromDeployment = (
 
   // Fetch deployment authentication tokens/secrets
   const {
-    data: deploymentSecrets,
+    data: savedAuthTokenSecrets,
     loaded: deploymentSecretsLoaded,
     error: deploymentSecretsError,
-  } = useDeploymentAuthTokens(deployment);
+  } = useDeploymentAuthTokens(canListSecrets ? deployment : undefined);
+  const authTokensAvailable =
+    !!deployment && canListSecrets && deploymentSecretsLoaded && !deploymentSecretsError;
 
   // Extract dynamic field data from packages for the deployment
   const { extractedFieldData, fieldExtractionErrors, extractorsLoaded, extractorErrors } =
@@ -91,6 +97,9 @@ export const useExtractFormDataFromDeployment = (
 
   const extractHuggingFaceApiKeyFn = formDataExtension?.properties.extractHuggingFaceApiKey;
   const extractHuggingFaceApiKeyCallback = React.useCallback(async () => {
+    if (availabilityOnly) {
+      return null;
+    }
     if (!deployment) {
       throw new NotReadyError('No deployment');
     }
@@ -101,7 +110,7 @@ export const useExtractFormDataFromDeployment = (
       return null;
     }
     return Promise.resolve(extractHuggingFaceApiKeyFn(deployment));
-  }, [deployment, formDataExtensionLoaded, extractHuggingFaceApiKeyFn]);
+  }, [availabilityOnly, deployment, formDataExtensionLoaded, extractHuggingFaceApiKeyFn]);
 
   const {
     data: huggingFaceApiKey,
@@ -112,7 +121,9 @@ export const useExtractFormDataFromDeployment = (
   const loaded =
     !deployment ||
     (formDataExtensionLoaded &&
-      deploymentSecretsLoaded &&
+      (!canListSecrets ||
+        deploymentSecretsLoaded ||
+        (availabilityOnly && !!deploymentSecretsError)) &&
       extractorsLoaded &&
       authExtensionLoaded &&
       huggingFaceApiKeyLoaded);
@@ -125,7 +136,7 @@ export const useExtractFormDataFromDeployment = (
     if (formDataExtensionErrors.length > 0) {
       return new Error(formDataExtensionErrors[0]?.message || 'Failed to load form data extension');
     }
-    if (deploymentSecretsError) {
+    if (deploymentSecretsError && !availabilityOnly) {
       return new Error(deploymentSecretsError.message || 'Failed to load deployment secrets');
     }
     if (huggingFaceApiKeyError) {
@@ -141,6 +152,7 @@ export const useExtractFormDataFromDeployment = (
     }
     return undefined;
   }, [
+    availabilityOnly,
     deployment,
     formDataExtensionErrors,
     deploymentSecretsError,
@@ -172,12 +184,24 @@ export const useExtractFormDataFromDeployment = (
       };
     }
 
-    const isExistingResource = !!deployment.model.metadata.resourceVersion;
+    const isEditing = isExistingResource(deployment.model);
+    const existingAuthTokens = authTokensAvailable ? savedAuthTokenSecrets : undefined;
 
     try {
       const hardwareProfileResult =
         formDataExtension?.properties.extractHardwareProfileConfig(deployment);
       const replicasResult = formDataExtension?.properties.extractReplicas(deployment);
+      const tokenAuthentication = getTokenAuthenticationFromDeployment(
+        {
+          ...deployment,
+          // A deployment assembled from the wizard form holds the form's token secrets, saved or
+          // not. Otherwise, or when the form had none, they are the saved ones.
+          authTokenSecrets: deployment.authTokenSecrets?.length
+            ? deployment.authTokenSecrets
+            : existingAuthTokens,
+        },
+        platformAuthCheck,
+      );
 
       const formData: InitialWizardFormData = {
         modelTypeField:
@@ -188,7 +212,7 @@ export const useExtractFormDataFromDeployment = (
         // Setup K8s name and description fields with deployment model data
         k8sNameDesc: setupDefaults({
           initialData: deployment.model,
-          editableK8sName: !isExistingResource,
+          editableK8sName: !isEditing,
         }),
 
         hardwareProfile: hardwareProfileResult?.data ?? undefined,
@@ -208,15 +232,11 @@ export const useExtractFormDataFromDeployment = (
         // Determine if external route is enabled for this deployment
         externalRoute: getExternalRouteFromDeployment(deployment),
 
-        // Extract token authentication configuration
-        tokenAuthentication: getTokenAuthenticationFromDeployment(
-          deployment,
-          deploymentSecrets,
-          platformAuthCheck,
-        ),
+        // The access-only editor starts with the saved settings and only adds tokens on request.
+        tokenAuthentication: availabilityOnly ? tokenAuthentication ?? [] : tokenAuthentication,
 
         // Include existing authentication tokens
-        existingAuthTokens: deploymentSecrets,
+        existingAuthTokens,
 
         // Extract deployment strategy configuration
         deploymentStrategy:
@@ -247,7 +267,13 @@ export const useExtractFormDataFromDeployment = (
             dashboardNamespace,
           ) ?? undefined,
         // Set to true if resource already exists
-        isEditing: isExistingResource,
+        isEditing,
+        ...(availabilityOnly && {
+          accessEditorDeployment: {
+            name: deployment.model.metadata.name,
+            namespace: deployment.model.metadata.namespace,
+          },
+        }),
         // Include extracted data from dynamic wizard fields (spread as top-level properties)
         ...extractedFieldData,
       };
@@ -262,9 +288,11 @@ export const useExtractFormDataFromDeployment = (
       return { formData: undefined, fieldErrors: [], errors: [toExtractionError(error)] };
     }
   }, [
+    availabilityOnly,
+    authTokensAvailable,
     deployment,
     formDataExtension,
-    deploymentSecrets,
+    savedAuthTokenSecrets,
     dashboardNamespace,
     loaded,
     loadingError,
@@ -318,7 +346,8 @@ export const useExtractFormDataFromDeployment = (
       // toggle) wait forever instead of running their error-recovery path
       loaded: loaded || !!loadingError,
       errors,
+      ...(availabilityOnly && { authTokensAvailable }),
     }),
-    [formData, loaded, loadingError, errors],
+    [formData, loaded, loadingError, errors, availabilityOnly, authTokensAvailable],
   );
 };

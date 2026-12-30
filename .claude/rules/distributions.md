@@ -97,7 +97,7 @@ pnpm run test:contract:xks       # Foundation + XKS tests
 
 ## Module Federation
 
-`base/` and `rhaii/` are Module Federation **hosts** — they load federated remotes at runtime. Rspack configs in `config/` define the host setup. `core-bff/frontend/` also supports federated mode via `config/moduleFederation.js`.
+`rhaii/` uses the shared `base/` shell and bundles the Model Serving and LLM-d deployment extensions at build time. `core-bff/frontend/` supports federated mode via `config/moduleFederation.js`.
 
 When modifying Module Federation config in distributions, verify that remote names and shared dependencies stay consistent with the host dashboard's expectations.
 

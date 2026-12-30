@@ -1088,6 +1088,8 @@ describe('Model Serving LLMD', () => {
             replicas: 1,
             modelType: ServingRuntimeModelType.GENERATIVE,
             gatewayRefs: [{ name: 'existing-gw', namespace: 'gw-ns' }],
+            // No token secrets are mocked: with auth on, the wizard would add a default token
+            additionalAnnotations: { 'security.opendatahub.io/enable-auth': 'false' },
           }),
         ],
       });
@@ -1183,6 +1185,9 @@ describe('Model Serving LLMD', () => {
             baseRefs: [{ name: 'test-vllm-gpu' }],
             modelType: ServingRuntimeModelType.GENERATIVE,
             isLLMd: false, // remove the spec.router.scheduler
+            // Auth is off and there are no token secrets (see below), which keeps token auth
+            // out of the edit scenarios: with auth on, the wizard would add a default token
+            additionalAnnotations: { 'security.opendatahub.io/enable-auth': 'false' },
           }),
         ],
       });
@@ -1236,7 +1241,7 @@ describe('Model Serving LLMD', () => {
         mockK8sResourceList([...mockGlobalScopedHardwareProfiles, gpuProfile]),
       );
 
-      // Override secrets to empty — simplifies token auth handling in edit scenarios
+      // Override secrets to empty — the deployment has auth off, so it has no token secrets
       cy.interceptK8sList({ model: SecretModel, ns: 'test-project' }, mockK8sResourceList([]));
 
       cy.interceptK8sList(

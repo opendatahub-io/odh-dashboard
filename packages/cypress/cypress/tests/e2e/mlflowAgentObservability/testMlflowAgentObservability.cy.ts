@@ -56,7 +56,7 @@ describe('Verify MLflow Agent traces page', () => {
   it(
     'Verify Agent traces shows experiments in the GenAI view',
     {
-      tags: ['@MLflow', '@MLflowAgentObservability', '@NonConcurrent', '@MLflowEmbeddedCI'],
+      tags: ['@MLflow', '@MLflowAgentObservability', '@NonConcurrent'],
     },
     () => {
       cy.step('Navigate to Agent traces page with workspace');

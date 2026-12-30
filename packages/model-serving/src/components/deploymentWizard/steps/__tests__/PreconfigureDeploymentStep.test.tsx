@@ -91,14 +91,14 @@ describe('PreconfigureDeploymentStep', () => {
     expect(mockSetProjectName).toHaveBeenCalledWith('test-project');
   });
 
-  it('should render a disabled text input when initial project is set', () => {
+  it('should render project name as content when initial project is set', () => {
     const wizardState = mockDeploymentWizardState();
 
     renderStep(wizardState);
 
     const input = screen.getByTestId('preconfigure-project-name');
-    expect(input).toBeDisabled();
-    expect(input).toHaveValue('test-project');
+    expect(input).toHaveTextContent('test-project');
+    expect(screen.getByTestId('preconfigure-project-info-icon')).toBeInTheDocument();
   });
 
   it('should not render validated arguments when validatedConfigurations is empty', () => {

@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"log/slog"
 	"strconv"
 	"strings"
 
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/config"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/models"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -31,15 +32,26 @@ const (
 )
 
 // ClusterSettingsRepository handles cluster settings derived from DashboardConfig and ConfigMaps.
-// Both endpoints are admin-only and user-initiated, so every ConfigMap and
-// Deployment access follows the credential policy: the service account on
-// OpenShift (privileged watcher model), the caller on xKS.
+// Admin settings operations follow the configured credential policy.
+// The tracking opt-in read uses the service account.
 type ClusterSettingsRepository struct {
-	clients clientSource
+	clients  clientSource
+	platform config.PlatformType
 }
 
 func NewClusterSettingsRepository(saClientset kubernetes.Interface) *ClusterSettingsRepository {
 	return &ClusterSettingsRepository{clients: saSource(saClientset, nil)}
+}
+
+func (r *ClusterSettingsRepository) managesTracking(dashConfig *models.DashboardConfig) bool {
+	// On xKS the tracking ConfigMap controls opt-in independently of DashboardConfig.
+	return r.platform.IsXKS() || (dashConfig != nil && !dashConfig.Spec.DashboardConfig.DisableTracking)
+}
+
+// ReadTrackingOptIn reads the dashboard's tracking opt-in flag as the service account.
+func (r *ClusterSettingsRepository) ReadTrackingOptIn(ctx context.Context, namespace string) (bool, error) {
+	cm, err := r.readTrackingConfigMapAsServiceAccount(ctx, namespace)
+	return trackingEnabledOf(cm), err
 }
 
 // GetClusterSettings builds a ClusterSettings from DashboardConfig and ConfigMaps.
@@ -61,7 +73,14 @@ func (r *ClusterSettingsRepository) GetClusterSettings(
 	}
 	settings.CullerTimeout = cullerTimeout
 
-	if dashConfig != nil && !dashConfig.Spec.DashboardConfig.DisableTracking {
+	if r.platform.IsXKS() {
+		tracking, err := r.ReadTrackingOptIn(ctx, namespace)
+		if err != nil {
+			slog.Warn("failed to read segment key config, omitting tracking setting", slog.Any("error", err))
+			settings.UserTrackingOmitted = true
+		}
+		settings.UserTrackingEnabled = tracking
+	} else if r.managesTracking(dashConfig) {
 		tracking, err := readUserTrackingEnabled(ctx, cs, namespace)
 		switch {
 		case err != nil && r.clients.policy == CredentialPolicyCaller:
@@ -160,7 +179,7 @@ func (r *ClusterSettingsRepository) VerifyPlanStillHolds(ctx context.Context, na
 		return err
 	}
 	if plan.trackingManaged {
-		return requireUnchanged(ctx, cs, namespace, segmentKeyConfigName, plan.segmentKey)
+		return r.verifyTrackingConfigMap(ctx, cs, namespace, plan)
 	}
 	return nil
 }

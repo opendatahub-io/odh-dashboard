@@ -11,9 +11,9 @@ Run the RHAII dashboard against a local [Kind](https://kind.sigs.k8s.io/) cluste
 | `kubectl` | — | Cluster setup and API access |
 | `tilt` | >= 0.33.0 | Live-reload dev loop |
 | `curl` | — | Used by setup scripts |
-| `go` | — | Builds `cloud-provider-kind` |
-| Node.js | >= 22.18.0 | Model-serving dev server and workspace install |
-| `pnpm` | 11.22.0 | `corepack enable` installs it |
+| `go` | — | Builds `cloud-provider-kind` and runs the opt-in Segment receiver |
+
+Running the [runtime audit](../docs/runtime-audit.md) locally requires Node.js and pnpm on the host.
 
 ## Podman users
 
@@ -47,6 +47,7 @@ export DOCKER_BUILDKIT=0
 ```
 tilt-up
 ├── check-tilt                # verifies tilt is on PATH
+├── check-local-segment       # checks the opt-in receiver prerequisites
 ├── setup-kserve
 │   └── setup-kind            # creates/reuses the rhaii-tilt cluster
 ├── setup-hardware-profiles
@@ -55,7 +56,21 @@ tilt-up
     └── setup-kind
 ```
 
-Tilt then builds the `rhaii-dashboard` image from `distributions/rhaii/Dockerfile`, deploys it, runs the model-serving dev server on port 9109 (the federated remote entry), and port-forwards `localhost:4000` to the pod's port 8443.
+Tilt builds and deploys the RHAII image with statically bundled Model Serving and LLM-d extensions. It forwards `localhost:4000` to the Dashboard pod.
+
+### Local Segment testing
+
+Telemetry is off by default. To start a local Segment receiver and viewer alongside RHAII, run this from the repository root:
+
+```bash
+RHAII_TILT_SEGMENT=true make -C distributions/rhaii/developing tilt-up
+```
+
+Open [RHAII](http://localhost:4000) and [Segment events](http://127.0.0.1:4011/). The Tilt UI also links to the viewer from the `local-segment` resource. Navigate to another page or open and discard the deployment wizard to see Page and Track events. Sign in with a test identity that has a user ID to see Identify events. Open an event to inspect its JSON payload.
+
+This opt-in requires a local dashboard image build. The build uses the synthetic key `rhaii-tilt-dev` and sends Segment settings and events to the loopback receiver. No account, credentials, Kubernetes telemetry configuration, or hosted Segment service is needed.
+
+The receiver keeps the most recent 200 events in memory. Stop Tilt to stop the receiver and clear its events. Start plain `make tilt-up` and reload open app tabs to go back to the default-off build.
 
 ## Available targets
 
@@ -79,7 +94,7 @@ Run `make help` for the full list. The key targets:
 
 ## Testing a pre-built image
 
-By default Tilt builds the dashboard image from your working tree for live reload. To run a pre-built image instead — for example, the Konflux `odh-stable` image from main, or a `odh-pr-<number>` image from a pull request — pass `RHAII_IMAGE`:
+By default Tilt builds the dashboard image from your working tree and rebuilds it when serving frontend code changes. To run a pre-built image instead — for example, the Konflux `odh-stable` image from main, or a `odh-pr-<number>` image from a pull request — pass `RHAII_IMAGE`:
 
 ```bash
 make tilt-up RHAII_IMAGE=quay.io/opendatahub/odh-rhaii-dashboard:odh-stable
@@ -93,9 +108,7 @@ make load-image RHAII_IMAGE=quay.io/opendatahub/odh-rhaii-dashboard:odh-pr-10797
 
 Notes:
 
-- Without `RHAII_IMAGE`, everything behaves as before: local build with live reload.
 - The next `make tilt-up` needs `RHAII_IMAGE` set again — otherwise Tilt rebuilds locally and the deployment rolls back onto the locally built image.
-- The federated model-serving UI depends on a remote entry URL baked in at build time, so it may not load against a pre-built image; the dashboard itself and its API work normally.
 - Use this to verify what CI produced. Use the default local build for day-to-day development.
 
 ## Apple Silicon (arm64)
@@ -104,7 +117,7 @@ The normal Tilt flow builds the image locally, and the Dockerfile cross-compiles
 
 ## Cleanup
 
-Stop your running `make tilt-up` first (Ctrl-C in its terminal) — `teardown` removes the Kubernetes resources but does not kill an interactive Tilt process or its model-serving dev server.
+Stop your running `make tilt-up` first (Ctrl-C in its terminal) — `teardown` removes the Kubernetes resources but does not kill an interactive Tilt process.
 
 `make tilt-down` only stops Tilt. `cloud-provider-kind` runs as a detached background process and the Kind cluster keeps running. To remove everything:
 

@@ -24,6 +24,7 @@ export type RunPreDeployFns = (
  */
 export const useWizardFieldPreDeploy = (
   wizardState: WizardFormData['state'],
+  fieldIds?: ReadonlySet<string>,
 ): {
   runPreDeploy: RunPreDeployFns;
   preDeployExtensionsLoaded: boolean;
@@ -36,10 +37,12 @@ export const useWizardFieldPreDeploy = (
 
   const activePreDeployExtensions = React.useMemo(
     () =>
-      preDeployExtensions.filter((ext) =>
-        activeFields.some((field) => field.id === ext.properties.fieldId),
+      preDeployExtensions.filter(
+        ({ properties: { fieldId } }) =>
+          (!fieldIds || fieldIds.has(fieldId)) &&
+          activeFields.some((field) => field.id === fieldId),
       ),
-    [preDeployExtensions, activeFields],
+    [preDeployExtensions, activeFields, fieldIds],
   );
 
   const runPreDeploy = React.useCallback<RunPreDeployFns>(

@@ -17,6 +17,7 @@ type ProjectTableRowProps = {
   setEditData: (data: ProjectKind) => void;
   setDeleteData: (data: ProjectKind) => void;
   currentProjectFilterType?: string;
+  onProjectClick?: (project: ProjectKind) => void;
 };
 const ProjectTableRow: React.FC<ProjectTableRowProps> = ({
   obj: project,
@@ -24,6 +25,7 @@ const ProjectTableRow: React.FC<ProjectTableRowProps> = ({
   setEditData,
   setDeleteData,
   currentProjectFilterType,
+  onProjectClick,
 }) => {
   const owner = getProjectOwner(project);
   const [item, runAccessCheck] = useProjectTableRowItems(
@@ -44,7 +46,7 @@ const ProjectTableRow: React.FC<ProjectTableRowProps> = ({
             <ResourceNameTooltip resource={project}>
               <Flex spaceItems={{ default: 'spaceItemsSm' }}>
                 <FlexItem>
-                  <ProjectLink project={project} />
+                  <ProjectLink project={project} onProjectClick={onProjectClick} />
                 </FlexItem>
                 {shouldShowAiLabel && (
                   <FlexItem>

@@ -18,6 +18,7 @@ import {
 } from '../../../utils/oc_commands/modelServing';
 import { deleteOpenShiftProject } from '../../../utils/oc_commands/project';
 import { ensureAdminOcSession } from '../../../utils/oc_commands/baseCommands';
+import { isMaaSPortalManaged } from '../../../utils/oc_commands/dsc';
 import { getEnabledOpenShiftMaaSPortalUrl } from '../../../utils/oc_commands/maasPortal';
 import { createCleanProject } from '../../../utils/projectChecker';
 import { retryableBefore } from '../../../utils/retryableHooks';
@@ -49,62 +50,79 @@ let testResources:
   | undefined;
 
 describe('MaaS Portal API keys with htpasswd cluster-admin authentication', () => {
-  retryableBefore(() =>
-    loadMaaSFixture('e2e/maas/testApiKeys.yaml').then((fixtureData: ModelAsAServiceTestData) => {
-      testResources = {
-        projectName: `${fixtureData.projectResourceName}-${uuid}`,
-        modelName: `${fixtureData.singleModelName}-${uuid}`,
-        subscriptionName: `${fixtureData.subscriptionName}-${uuid}`,
-        policyName: `${fixtureData.policiesName}-${uuid}`,
-        apiKeyName: `${fixtureData.apiKeyName}-${uuid}`,
-      };
-      const { projectName, modelName, subscriptionName, policyName, apiKeyName } = testResources;
+  let skipTest = false;
 
-      ensureAdminOcSession();
-      cleanupApiKeys(apiKeyName);
+  retryableBefore(() => {
+    cy.step('Check if the MaaS Portal is Managed in DSC');
+    ensureAdminOcSession();
+    isMaaSPortalManaged().then((managed) => {
+      if (!managed) {
+        cy.step('MaaS Portal is not Managed in DSC, skipping the test.');
+        skipTest = true;
+      }
+    });
 
-      cy.step('Confirm the RH-AI gateway MaaS Portal is already enabled');
-      getEnabledOpenShiftMaaSPortalUrl().then((url) => {
-        portalUrl = url;
+    cy.then(() => {
+      if (skipTest) {
+        return;
+      }
+
+      loadMaaSFixture('e2e/maas/testApiKeys.yaml').then((fixtureData: ModelAsAServiceTestData) => {
+        testResources = {
+          projectName: `${fixtureData.projectResourceName}-${uuid}`,
+          modelName: `${fixtureData.singleModelName}-${uuid}`,
+          subscriptionName: `${fixtureData.subscriptionName}-${uuid}`,
+          policyName: `${fixtureData.policiesName}-${uuid}`,
+          apiKeyName: `${fixtureData.apiKeyName}-${uuid}`,
+        };
+        const { projectName, modelName, subscriptionName, policyName, apiKeyName } = testResources;
+
+        cleanupApiKeys(apiKeyName);
+
+        cy.step('Confirm the RH-AI gateway MaaS Portal is already enabled');
+        getEnabledOpenShiftMaaSPortalUrl().then((url) => {
+          portalUrl = url;
+        });
+
+        createCleanProject(projectName);
+
+        cy.step('Create the test MaaS model and subscription');
+        createLLMInferenceServiceWithMaaSEnabled(
+          projectName,
+          modelName,
+          'resources/maas/llmInferenceServiceSimulatorPremium.yaml',
+        );
+        checkLLMInferenceServiceState(modelName, projectName, { checkReady: true });
+        createMaaSModelRef(projectName, modelName);
+        createMaaSSubscription(
+          subscriptionName,
+          fixtureData.subscriptionDescription,
+          projectName,
+          modelName,
+          'resources/maas/MaaSSubscription.yaml',
+          clusterAdminOwnerReplacements,
+        );
+        checkMaaSSubscriptionState(subscriptionName, modelsAsAServiceNamespace, {
+          phase: fixtureData.phase,
+        });
+        createMaaSAuthPolicy(
+          policyName,
+          projectName,
+          modelName,
+          'resources/maas/MaaSAuthPolicy.yaml',
+          clusterAdminOwnerReplacements,
+        );
+        checkMaaSAuthPolicyState(policyName, modelsAsAServiceNamespace, {
+          phase: fixtureData.phase,
+        });
+        waitForMaaSModelReady(projectName, modelName);
       });
-
-      createCleanProject(projectName);
-
-      cy.step('Create the test MaaS model and subscription');
-      createLLMInferenceServiceWithMaaSEnabled(
-        projectName,
-        modelName,
-        'resources/maas/llmInferenceServiceSimulatorPremium.yaml',
-      );
-      checkLLMInferenceServiceState(modelName, projectName, { checkReady: true });
-      createMaaSModelRef(projectName, modelName);
-      createMaaSSubscription(
-        subscriptionName,
-        fixtureData.subscriptionDescription,
-        projectName,
-        modelName,
-        'resources/maas/MaaSSubscription.yaml',
-        clusterAdminOwnerReplacements,
-      );
-      checkMaaSSubscriptionState(subscriptionName, modelsAsAServiceNamespace, {
-        phase: fixtureData.phase,
-      });
-      createMaaSAuthPolicy(
-        policyName,
-        projectName,
-        modelName,
-        'resources/maas/MaaSAuthPolicy.yaml',
-        clusterAdminOwnerReplacements,
-      );
-      checkMaaSAuthPolicyState(policyName, modelsAsAServiceNamespace, {
-        phase: fixtureData.phase,
-      });
-      waitForMaaSModelReady(projectName, modelName);
-    }),
-  );
+    });
+  });
 
   after(() => {
     if (!testResources) {
+      cy.step('Skipping cleanup: Setup was not performed or tests were skipped');
       return;
     }
     const { projectName, modelName, subscriptionName, policyName, apiKeyName } = testResources;
@@ -121,8 +139,12 @@ describe('MaaS Portal API keys with htpasswd cluster-admin authentication', () =
 
   it(
     'creates, uses, and revokes an API key as an htpasswd cluster admin in the MaaS Portal',
-    { tags: ['@Smoke', '@Dashboard', '@MaaS', '@MaaSPortal', '@Maintain'] },
-    () => {
+    { tags: ['@Smoke', '@SmokeSet5', '@Dashboard', '@MaaS', '@MaaSPortal', '@MaaSCI'] },
+    function apiKeyLifecycleAsClusterAdmin() {
+      if (skipTest) {
+        this.skip();
+      }
+
       if (!testResources || !portalUrl) {
         throw new Error('MaaS Portal cluster-admin test resources were not initialized');
       }

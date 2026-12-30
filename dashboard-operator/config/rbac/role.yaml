@@ -616,6 +616,15 @@ rules:
       - get
       - list
       - watch
+  # MaaS AI Tenants
+  - apiGroups:
+      - maas.opendatahub.io
+    resources:
+      - aitenants
+    verbs:
+      - get
+      - list
+      - watch
   # ODH platform CRDs
   - apiGroups:
       - datasciencecluster.opendatahub.io

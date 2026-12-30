@@ -52,6 +52,45 @@ set a different value for an operator-managed deployment.
 The checked-in dashboard `:main` reference remains a development fallback, not
 a release selection mechanism.
 
+### Dashboard telemetry
+
+Telemetry is off by default. To opt in, create a Secret named `odh-segment-key` with
+the dedicated RHAII Segment source's browser write key under `segmentKey`. In a
+Secret manifest, use `stringData.segmentKey` for the raw key or
+`data.segmentKey` for its base64 encoding. Set `data.segmentKeyEnabled: "true"`
+on the `odh-segment-key-config` ConfigMap. Place both resources in the dashboard
+workload namespace. For operator-managed deployments, this is
+`APPLICATIONS_NAMESPACE` when set and the operator namespace otherwise. The
+dashboard mounts the key read-only and Core BFF reads it at startup.
+
+When enabled, the dashboard sends page views and model-serving events. It sends
+Identify with the hashed user ID from Core BFF when one is available.
+
+The dashboard uses fixed page labels for Page and Identify and for model-serving
+events that supply no page context. These labels exclude the dashboard hostname,
+project namespace, query string, and referrer. The Segment SDK still adds browser
+metadata such as browser type, locale, and time zone.
+
+For optional per-cluster grouping, run the following command as the installer:
+
+```bash
+kubectl get namespace kube-system -o jsonpath='{.metadata.uid}'
+```
+
+Set the returned UID in `data.clusterID` on the same `odh-segment-key-config`
+ConfigMap. The deployment injects it into Core BFF as `CLUSTER_ID`. Replace the
+BFF pods after adding or changing the UID, then reload open dashboard tabs.
+The dashboard service account needs no additional permissions. Telemetry omits
+the cluster ID when the value is blank or absent.
+
+The flag takes effect on the next request to `GET /api/segment-key`. To turn off
+delivery, set the flag to `"false"` or remove it, then reload open dashboard tabs.
+Dashboard admins with `update` permission on `odh-segment-key-config` can also
+send `{"userTrackingEnabled":false}` to `PUT /api/cluster-settings` to opt out.
+Use `true` to opt in. This request works without an `OdhDashboardConfig`.
+Changing the flag alone requires no BFF rollout. After adding, rotating, or
+removing the key, replace the BFF pods and reload open tabs.
+
 ### Certificate issuer contract
 
 XKS uses cert-manager to maintain the TLS Secret mounted by kube-rbac-proxy.

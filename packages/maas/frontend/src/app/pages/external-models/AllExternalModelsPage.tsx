@@ -1,8 +1,10 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
-import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { ApplicationsPage, InvalidProject } from '@odh-dashboard/ui-core';
+import { EmptyState, EmptyStateBody } from '@patternfly/react-core';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { ExternalModel } from '~/app/types/external-models';
 import { useExternalModelsContext } from '~/app/context/ExternalModelsContext';
 import { useExternalModelsNamespace } from '~/app/hooks/useExternalModelsNamespace';
@@ -18,9 +20,9 @@ import {
   deploymentsExternalPath,
 } from './const';
 import { ExternalModelsTable } from './ExternalModelsTable';
+import { filterExternalModelsByKeyword, getExternalModelsPageLoaded } from './utils';
 import ExternalModelsToolBar from './ExternalModelsToolBar';
 import MaaSExternalResourcesProjectSelector from './MaaSExternalResourcesProjectSelector';
-import { filterExternalModelsByKeyword } from './utils';
 import DeleteExternalModelModal from './DeleteExternalModelModal';
 
 const AllExternalModelsPage: React.FC = () => {
@@ -56,54 +58,92 @@ const AllExternalModelsPage: React.FC = () => {
     [externalModels, filterData],
   );
 
-  const { resolvedNamespace, noProjects, namespacesLoaded, namespacesLoadError, shouldRedirect } =
-    useExternalModelsNamespace();
+  const {
+    resolvedNamespace,
+    urlNamespace,
+    noProjects,
+    noProjectSelected,
+    namespacesLoaded,
+    namespacesLoadError,
+    shouldRedirect,
+    isRouteInvalid,
+  } = useExternalModelsNamespace();
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   if (shouldRedirect && resolvedNamespace) {
     return <Navigate to={deploymentsExternalPath(resolvedNamespace)} replace />;
   }
 
+  const invalidProjectState = isRouteInvalid ? (
+    <InvalidProject
+      namespace={urlNamespace}
+      getRedirectPath={deploymentsExternalPath}
+      syncWorkingProject
+    />
+  ) : undefined;
+  const noProjectSelectedState = noProjectSelected ? (
+    <EmptyState headingLevel="h2" titleText="Select a project">
+      <EmptyStateBody>
+        Choose a project from the project selector to view external models.
+      </EmptyStateBody>
+    </EmptyState>
+  ) : undefined;
+  const hasTerminalNamespaceState = noProjects || noProjectSelected || isRouteInvalid;
+  const hasFinishedExternalModelsRequest = externalModelsLoaded || !!externalModelsError;
+  const pageLoaded = getExternalModelsPageLoaded({
+    namespacesLoaded,
+    hasTerminalNamespaceState,
+    hasFinishedExternalModelsRequest,
+  });
+
   return (
     <>
-      {resolvedNamespace && (
+      {resolvedNamespace && !isUnifiedProjectSelectorEnabled && (
         <MaaSExternalResourcesProjectSelector
           namespace={resolvedNamespace}
           pathFunction={deploymentsExternalPath}
         />
       )}
       <ApplicationsPage
-        loaded={namespacesLoaded && (noProjects || externalModelsLoaded || !!externalModelsError)}
+        loaded={pageLoaded}
         loadError={namespacesLoadError || externalModelsError}
         errorMessage="Error loading external models"
-        empty={noProjects}
-        emptyStatePage={<NoProjectsPage />}
+        empty={noProjects || noProjectSelected || isRouteInvalid}
+        emptyStatePage={invalidProjectState || noProjectSelectedState || <NoProjectsPage />}
         noHeader
         noTitle
         removeChildrenTopPadding
         provideChildrenPadding
         data-testid="all-external-models-page"
       >
-        {!noProjects && resolvedNamespace && externalModelsLoaded && !externalModelsError && (
-          <>
-            <MaaSPublishedExternalPostDeployAlert />
-            <ExternalModelsTable
-              externalModels={filteredExternalModels}
-              onClearFilters={onClearFilters}
-              setDeleteExternalModel={setDeleteExternalModel}
-              toolbarContent={
-                <ExternalModelsToolBar
-                  namespace={resolvedNamespace}
-                  filterData={filterData}
-                  onFilterUpdate={onFilterUpdate}
-                />
-              }
-              emptyTableView={
-                filterData[ExternalModelsFilterOptions.keyword] ? undefined : (
-                  <EmptyExternalModelsPage namespace={resolvedNamespace} />
-                )
-              }
-            />
-          </>
-        )}
+        {!noProjects &&
+          !noProjectSelected &&
+          !isRouteInvalid &&
+          resolvedNamespace &&
+          externalModelsLoaded &&
+          !externalModelsError && (
+            <>
+              <MaaSPublishedExternalPostDeployAlert />
+              <ExternalModelsTable
+                externalModels={filteredExternalModels}
+                onClearFilters={onClearFilters}
+                setDeleteExternalModel={setDeleteExternalModel}
+                toolbarContent={
+                  <ExternalModelsToolBar
+                    namespace={resolvedNamespace}
+                    filterData={filterData}
+                    onFilterUpdate={onFilterUpdate}
+                  />
+                }
+                emptyTableView={
+                  filterData[ExternalModelsFilterOptions.keyword] ? undefined : (
+                    <EmptyExternalModelsPage namespace={resolvedNamespace} />
+                  )
+                }
+              />
+            </>
+          )}
         {deleteExternalModel && (
           <DeleteExternalModelModal
             externalModel={deleteExternalModel}

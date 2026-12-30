@@ -1,3 +1,4 @@
+import { getContrastRatio, tooltipClasses } from '@mui/material';
 import type { DashboardResource } from '@perses-dev/core';
 import type { K8sCondition } from '@odh-dashboard/k8s-core';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
@@ -221,6 +222,57 @@ describe('Observability Dashboard', () => {
     observabilityDashboardPage.shouldHaveTab('Models');
     observabilityDashboardPage.shouldHaveTab('Tenancy');
     observabilityDashboardPage.shouldHaveTabCount(3);
+  });
+
+  it('should keep the tooltip for a truncated panel title readable in dark mode', () => {
+    const title = 'Total token usage across all model endpoints over the selected time range';
+    const dashboard = createMockPersesDashboard('dashboard-0-cluster-admin', 'Cluster');
+    dashboard.spec.panels = {
+      usage: {
+        kind: 'Panel',
+        spec: {
+          display: { name: title },
+          plugin: { kind: 'StatChart', spec: {} },
+        },
+      },
+    };
+    dashboard.spec.layouts = [
+      {
+        kind: 'Grid',
+        spec: {
+          items: [{ x: 0, y: 0, width: 6, height: 4, content: { $ref: '#/spec/panels/usage' } }],
+        },
+      },
+    ];
+
+    initIntercepts({ dashboards: [dashboard], hasClusterMetricsAccess: true });
+    cy.intercept('GET', '/perses/api/api/v1/plugins', [
+      { metadata: { name: 'StatChart' }, spec: { plugins: [] } },
+    ]);
+    cy.on('window:before:load', ({ localStorage }) => {
+      localStorage.setItem('odh.dashboard.ui.colorScheme', JSON.stringify('dark'));
+      localStorage.setItem('odh.dashboard.ui.contrastMode', JSON.stringify('default'));
+    });
+
+    observabilityDashboardPage.visit();
+
+    cy.wait('@getPersesDashboards');
+    cy.document().its('documentElement').should('have.class', 'pf-v6-theme-dark');
+    observabilityDashboardPage
+      .findPanelTitle(title)
+      .should(($title) => {
+        expect($title[0].scrollWidth).to.be.greaterThan($title[0].clientWidth);
+      })
+      .trigger('mouseover');
+    observabilityDashboardPage
+      .findTooltip()
+      .should('be.visible')
+      .and('have.text', title)
+      .find(`.${tooltipClasses.tooltip}`)
+      .should(($tooltip) => {
+        const ratio = getContrastRatio($tooltip.css('color'), $tooltip.css('background-color'));
+        expect(ratio, 'WCAG AA contrast for normal text').to.be.at.least(4.5);
+      });
   });
 
   it('should show model and tenancy dashboard tabs when user does not have cluster metrics access', () => {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -288,7 +289,7 @@ func initStartupClusterInfo(
 
 // initStartupClusterInfoWith resolves cluster metadata and the effective platform.
 //
-// On xKS the OpenShift configuration probe is skipped entirely: the dashboard
+// With xKS explicitly configured, the OpenShift probe is skipped: the dashboard
 // service account is not expected to hold permissions on config.openshift.io,
 // and issuing the request anyway would make startup depend on RBAC the xKS
 // profile deliberately omits.
@@ -306,6 +307,7 @@ func initStartupClusterInfoWith(
 	}
 
 	if cfg.PlatformType.IsXKS() {
+		ci.clusterID = strings.TrimSpace(cfg.ClusterID)
 		if cfg.MockK8Client {
 			ci.serverURL = k8sResult.testEnv.Config.Host
 		} else if kubeconfig, err := k8sResult.restConfig(); err == nil {
@@ -326,6 +328,9 @@ func initStartupClusterInfoWith(
 		ci.serverURL = k8sResult.testEnv.Config.Host
 		ci.currentContext = helpers.GetCurrentContext()
 		platform, confirmed := resolveStartupPlatform(ci, probeErr, explicitPlatform, cfg.PlatformType, logger)
+		if confirmed && platform.IsXKS() {
+			ci.clusterID = strings.TrimSpace(cfg.ClusterID)
+		}
 		return ci, platform, confirmed
 	}
 
@@ -346,6 +351,9 @@ func initStartupClusterInfoWith(
 	ci.serverURL = reportedServerURL(kubeconfig)
 	ci.currentContext = helpers.GetCurrentContext()
 	platform, confirmed := resolveStartupPlatform(ci, probeErr, explicitPlatform, cfg.PlatformType, logger)
+	if confirmed && platform.IsXKS() {
+		ci.clusterID = strings.TrimSpace(cfg.ClusterID)
+	}
 	return ci, platform, confirmed
 }
 

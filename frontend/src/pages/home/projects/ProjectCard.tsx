@@ -29,9 +29,10 @@ import { AILabel } from '#~/pages/projects/screens/projects/AILabel';
 
 interface ProjectCardProps {
   project: ProjectKind;
+  onProjectClick?: (project: ProjectKind) => void;
 }
 
-const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
+const ProjectCard: React.FC<ProjectCardProps> = ({ project, onProjectClick }) => {
   const projectHref = `/projects/${project.metadata.name}`;
 
   return (
@@ -49,11 +50,21 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
               variant="link"
               isInline
               component={(props: React.ComponentProps<'a'>) => <Link {...props} to={projectHref} />}
-              onClick={() => {
+              onClick={(event) => {
                 fireLinkTrackingEvent('HomeCardClicked', {
                   to: projectHref,
                   type: 'project',
                 });
+                const isPrimaryUnmodifiedClick =
+                  event.button === 0 &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey;
+                if (onProjectClick && isPrimaryUnmodifiedClick) {
+                  event.preventDefault();
+                  onProjectClick(project);
+                }
               }}
               style={{ fontSize: 'var(--pf-t--global--font--size--body--default)' }}
             >

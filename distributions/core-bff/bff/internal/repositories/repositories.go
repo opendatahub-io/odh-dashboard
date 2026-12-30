@@ -13,6 +13,7 @@ type Repositories struct {
 	HealthCheck                *HealthCheckRepository
 	User                       *UserRepository
 	Namespace                  *NamespaceRepository
+	NamespaceAccess            *NamespaceAccessRepository
 	DashboardConfig            *DashboardConfigRepository
 	Status                     *StatusRepository
 	Auth                       *AuthRepository
@@ -53,6 +54,9 @@ type RepositoriesConfig struct {
 	Namespace         string
 	OperatorNamespace string
 	Prometheus        PrometheusConfig
+	// NamespaceCandidates feeds the xKS namespace discovery. See
+	// NamespaceAccessRepository.
+	NamespaceCandidates []string
 }
 
 // NewRepositories creates a new Repositories instance with all repositories initialized.
@@ -70,6 +74,7 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 	components.clients = clients
 	clusterSettings := NewClusterSettingsRepository(cfg.SAClientset)
 	clusterSettings.clients = clients
+	clusterSettings.platform = cfg.Platform
 	connectionType := NewConnectionTypeRepository(cfg.SAClientset)
 	connectionType.clients = clients
 	servingRuntime := NewServingRuntimeRepository(cfg.SADynClient)
@@ -81,6 +86,7 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 		HealthCheck:                NewHealthCheckRepository(),
 		User:                       NewUserRepository(),
 		Namespace:                  NewNamespaceRepository(),
+		NamespaceAccess:            NewNamespaceAccessRepository(cfg.NamespaceCandidates, cfg.Namespace),
 		DashboardConfig:            dashboardConfig,
 		Status:                     NewStatusRepository(cfg.SADynClient, cfg.Namespace, auth, config.ResolveAdmissionMode(cfg.AdmissionMode, cfg.Platform, cfg.PlatformConfirmed)),
 		Auth:                       auth,
@@ -93,6 +99,6 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 		Prometheus:                 NewPrometheusRepository(cfg.Prometheus),
 		OperatorSubscriptionStatus: NewOperatorSubscriptionStatusRepository(cfg.SADynClient, cfg.OperatorNamespace),
 		GatewayDiscovery:           &GatewayDiscoveryRepository{clients: clients},
-		Brand:                      NewBrandRepository(cfg.SAClientset, cfg.Namespace),
+		Brand:                      NewBrandRepository(cfg.SAClientset, cfg.CallerClients, cfg.Namespace),
 	}
 }

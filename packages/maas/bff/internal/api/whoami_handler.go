@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/julienschmidt/httprouter"
+	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 )
@@ -25,6 +26,10 @@ func GetWhoAmIHandler(app *App, w http.ResponseWriter, r *http.Request, _ httpro
 			if errors.As(err, &upstreamErr) {
 				switch upstreamErr.StatusCode {
 				case http.StatusUnauthorized, http.StatusForbidden:
+					if upstreamErr.StatusCode == http.StatusForbidden && len(r.Header.Values(constants.MaaSTenantHeader)) > 0 {
+						app.serverErrorResponse(w, r, err)
+						return
+					}
 					app.errorResponse(w, r, &HTTPError{
 						StatusCode: upstreamErr.StatusCode,
 						Error: ErrorPayload{
@@ -52,7 +57,7 @@ func GetWhoAmIHandler(app *App, w http.ResponseWriter, r *http.Request, _ httpro
 // /whoami and endpoints that authorize service-account reads. A caller that
 // grants access based on IsAdmin must reject a non-nil error.
 func resolveMaaSWhoAmI(app *App, r *http.Request) (*models.MaaSWhoAmI, error) {
-	upstream, err := app.repositories.APIKeys.GetWhoAmI(r.Context())
+	upstream, err := app.requestRepositories(r).APIKeys.GetWhoAmI(r.Context())
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +85,7 @@ func getMaaSAdminStatusFromWhoAmI(
 	if whoAmI.OrgID != "" {
 		return hasRole(whoAmI.Roles, "admins"), nil
 	}
-	subscriptions, err := app.repositories.APIKeys.ListSubscriptionsForApiKeys(r.Context())
+	subscriptions, err := app.requestRepositories(r).APIKeys.ListSubscriptionsForApiKeys(r.Context())
 	if err != nil {
 		return false, err
 	}

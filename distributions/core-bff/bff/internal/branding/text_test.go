@@ -77,6 +77,14 @@ var hiddenFormatting = []rune{
 	0x2066, 0x2067, 0x2068, 0x2069, // isolated directional formatting runs
 	0x200B, 0x2060, 0xFEFF, // invisible space/joiner glyphs and the byte-order mark
 	0x2028, 0x2029, // separators for lines and paragraphs
+	// The rest of category Cf, both ends of each range. Fixed code points, so the test does not
+	// depend on the Unicode tables of the Go release.
+	0x2061, 0x2064, // invisible operators
+	0x206A, 0x206F, // deprecated format characters
+	0xFFF9, 0xFFFB, // interlinear annotation characters
+	0x180E,                    // Mongolian vowel separator
+	0xE0001, 0xE0020, 0xE007F, // language tag and the tag characters
+	0x0600, 0x06DD, // visible Arabic number sign and end of ayah, refused with the rest of Cf
 }
 
 func TestHiddenFormattingIsRefused(t *testing.T) {
@@ -99,6 +107,15 @@ func TestHiddenFormattingIsRefused(t *testing.T) {
 	}
 }
 
+func TestTagFlagIsRefused(t *testing.T) {
+	// The Scotland flag: a black flag, the tag characters "gbsct" and a cancel tag.
+	scotland := string([]rune{0x1F3F4, 0xE0067, 0xE0062, 0xE0073, 0xE0063, 0xE0074, 0xE007F})
+	_, err := checkName("Acme " + scotland)
+	assert.ErrorIs(t, err, errNameCharacters)
+	_, err = checkAboutText("Acme " + scotland)
+	assert.ErrorIs(t, err, errAboutCharacters)
+}
+
 func TestScriptCharactersAreAllowed(t *testing.T) {
 	const (
 		zwnj       = 0x200C
@@ -118,6 +135,8 @@ func TestScriptCharactersAreAllowed(t *testing.T) {
 		{"a right-to-left name with a right-to-left mark", "אקמי" + string(rune(rlm)) + " AI"},
 		{"a left-to-right mark", "Acme" + string(rune(lrm)) + " AI"},
 		{"an Arabic letter mark", "أكمي" + string(rune(alm)) + " AI"},
+		{"a regional-indicator flag", "Acme " + string([]rune{0x1F1EF, 0x1F1F5})},
+		{"an emoji with variation selector-16", "Acme " + string([]rune{0x2764, 0xFE0F})},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			name, err := checkName(tc.in)

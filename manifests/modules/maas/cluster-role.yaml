@@ -3,6 +3,16 @@ apiVersion: rbac.authorization.k8s.io/v1
 metadata:
   name: odh-dashboard-maas
 rules:
+  # MaaS Discovery tenant classification: callers with list access in the
+  # AITenant namespace receive the complete tenant list.
+  - apiGroups:
+      - maas.opendatahub.io
+    verbs:
+      - get
+      - list
+      - watch
+    resources:
+      - aitenants
   # DSC product type for maas-api infra namespace discovery
   - apiGroups:
       - datasciencecluster.opendatahub.io

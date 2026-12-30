@@ -165,6 +165,10 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 
 	// ─── Core BFF ─────────────────────────────────────────────
 	envPlatformType := getEnvAsString("ODH_PLATFORM_TYPE", "")
+	// On xKS the installer supplies the kube-system namespace UID so the dashboard
+	// needs no cluster-scoped namespace read. OpenShift ignores CLUSTER_ID and
+	// reads ClusterVersion.spec.clusterID.
+	cfg.ClusterID = getEnvAsString("CLUSTER_ID", "")
 	fs.Var(&cfg.PlatformType, "platform-type", "Platform type: OpenShift, XKS, or empty (auto-detect)")
 
 	envAdmissionMode := getEnvAsString("ADMISSION_MODE", "")
@@ -178,6 +182,10 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 	fs.StringVar(&cfg.WorkbenchNamespace, "workbench-namespace",
 		getEnvAsString("WORKBENCH_NAMESPACE", ""),
 		"Kubernetes namespace for workbenches (defaults to dashboard namespace if empty)")
+	cfg.NamespaceCandidates = splitList(getEnvAsString("NAMESPACE_CANDIDATES", ""))
+	fs.Func("namespace-candidates",
+		"Comma-separated namespaces the xKS namespace discovery evaluates for callers who cannot list namespaces (each is returned only if the caller's access reviews allow it)",
+		newListParser(&cfg.NamespaceCandidates))
 	fs.StringVar(&cfg.DashboardConfigName, "dashboard-config-name",
 		getEnvAsString("DASHBOARD_CONFIG_NAME", "odh-dashboard-config"),
 		"Name of the OdhDashboardConfig CR")
@@ -280,7 +288,24 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 		return sc, err
 	}
 
+	cfg.SegmentKey = loadSegmentKey(errOut)
 	return sc, nil
+}
+
+func loadSegmentKey(errOut io.Writer) string {
+	path := getEnvAsString("SEGMENT_KEY_FILE", "")
+	if path == "" {
+		return getEnvAsString("SEGMENT_KEY", "")
+	}
+
+	key, err := os.ReadFile(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintln(errOut, "Segment tracking is disabled because SEGMENT_KEY_FILE could not be read.")
+		}
+		return ""
+	}
+	return strings.TrimSpace(string(key))
 }
 
 func lookupEnv(name string) (string, bool) {

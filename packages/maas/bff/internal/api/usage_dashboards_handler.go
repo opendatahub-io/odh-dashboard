@@ -30,6 +30,10 @@ func GetUsageDashboardsHandler(app *App, w http.ResponseWriter, r *http.Request,
 	if err != nil {
 		var upstreamErr *maas.MaasUpstreamError
 		if errors.As(err, &upstreamErr) && (upstreamErr.StatusCode == http.StatusUnauthorized || upstreamErr.StatusCode == http.StatusForbidden) {
+			if upstreamErr.StatusCode == http.StatusForbidden && len(r.Header.Values(constants.MaaSTenantHeader)) > 0 {
+				app.serverErrorResponse(w, r, err)
+				return
+			}
 			app.errorResponse(w, r, &HTTPError{StatusCode: upstreamErr.StatusCode, Error: ErrorPayload{
 				Code: strconv.Itoa(upstreamErr.StatusCode), Message: "Access denied",
 			}})

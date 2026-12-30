@@ -17,6 +17,9 @@ import { FilterIcon } from '@patternfly/react-icons';
 import { useNavigate } from 'react-router-dom';
 import FilterToolbar from '@odh-dashboard/ui-core/components/FilterToolbar';
 import { WhosMyAdministrator } from '@odh-dashboard/ui-core';
+import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import { handleCreatedProject } from '#~/concepts/projects/utils';
 import {
   aiProjectFilterKey,
   allProjectFilterKey,
@@ -50,7 +53,11 @@ const ProjectsToolbar: React.FC<ProjectsToolbarProps> = ({
   setProjectFilter,
 }) => {
   const navigate = useNavigate();
+  const { activeProject } = useWorkingProject();
   const [isProjectTypeDropdownOpen, setIsProjectTypeDropdownOpen] = React.useState(false);
+  const unifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   const isAISelected = currentProjectType === aiProjectFilterKey;
   const currentCount = isAISelected ? aiProjectNum : fullProjectNum;
   const currentLabel = isAISelected ? 'A.I. projects' : 'All projects';
@@ -164,7 +171,14 @@ const ProjectsToolbar: React.FC<ProjectsToolbarProps> = ({
             {allowCreate ? (
               <NewProjectButton
                 allowCreate
-                onProjectCreated={(projectName) => navigate(`/projects/${projectName}`)}
+                onProjectCreated={(projectName) => {
+                  handleCreatedProject({
+                    projectName,
+                    unifiedProjectSelectorEnabled,
+                    activeProjectName: activeProject?.name,
+                    navigate,
+                  });
+                }}
               />
             ) : (
               <WhosMyAdministrator

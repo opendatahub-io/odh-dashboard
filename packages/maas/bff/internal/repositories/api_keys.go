@@ -58,6 +58,19 @@ func (r *APIKeysRepository) CreateAPIKey(ctx context.Context, request models.API
 	return r.maasClient.CreateAPIKey(ctx, request)
 }
 
+// ForMaasAPIURL returns a request-scoped repository whose client targets the
+// supplied MaaS API base URL. An empty URL returns the shared repository.
+func (r *APIKeysRepository) ForMaasAPIURL(maasAPIURL string) (*APIKeysRepository, error) {
+	if maasAPIURL == "" {
+		return r, nil
+	}
+	client, err := r.maasClient.CloneWithBaseURL(maasAPIURL)
+	if err != nil {
+		return nil, fmt.Errorf("configure tenant MaaS API client: %w", err)
+	}
+	return &APIKeysRepository{logger: r.logger, maasClient: client}, nil
+}
+
 // SearchAPIKeys searches API keys with filters, sorting, and pagination
 func (r *APIKeysRepository) SearchAPIKeys(ctx context.Context, request models.APIKeySearchRequest) (*models.APIKeyListResponse, error) {
 	r.logger.Debug("Searching API keys")

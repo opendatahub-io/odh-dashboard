@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
@@ -47,6 +48,35 @@ func TestEnableCORS_PreflightRequest(t *testing.T) {
 
 	assert.Equal(t, http.StatusNoContent, rr.Code)
 	assert.Contains(t, rr.Header().Get("Access-Control-Allow-Origin"), "http://localhost:9112")
+}
+
+// The brand settings PUT and DELETE need If-Match or If-None-Match, so a cross-origin preflight
+// must allow both; a refused preflight has no Access-Control-Allow-Origin.
+func TestEnableCORS_PreflightAllowsPreconditionHeaders(t *testing.T) {
+	app := newTestApp(func(a *App) {
+		a.config.AllowedOrigins = []string{"http://localhost:9112"}
+	})
+
+	handler := app.EnableCORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("inner handler should not be called for preflight")
+	}))
+
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		for _, header := range []string{constants.HeaderIfMatch, constants.HeaderIfNoneMatch} {
+			t.Run(method+" "+header, func(t *testing.T) {
+				rr := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodOptions, BrandSettingsPath, nil)
+				req.Header.Set("Origin", "http://localhost:9112")
+				req.Header.Set("Access-Control-Request-Method", method)
+				req.Header.Set("Access-Control-Request-Headers", strings.ToLower(header))
+				handler.ServeHTTP(rr, req)
+
+				assert.Equal(t, http.StatusNoContent, rr.Code)
+				assert.Equal(t, "http://localhost:9112", rr.Header().Get("Access-Control-Allow-Origin"))
+				assert.Equal(t, strings.ToLower(header), rr.Header().Get("Access-Control-Allow-Headers"))
+			})
+		}
+	}
 }
 
 func TestEnableCORS_RegularRequest(t *testing.T) {

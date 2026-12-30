@@ -58,7 +58,7 @@ Defaults below are what `make run` passes (see `bff/Makefile`). Direct `go run .
 | `-auth-token-prefix`    | `AUTH_TOKEN_PREFIX`    | Expected token prefix                                     | _(empty)_                      |
 | `-cert-file`            | `CERT_FILE`            | TLS certificate path (enables HTTPS when paired with key) | _(none)_                       |
 | `-key-file`             | `KEY_FILE`             | TLS key path                                              | _(none)_                       |
-| `-insecure-skip-verify` | `INSECURE_SKIP_VERIFY` | Skip upstream TLS verification (**dev only**)             | `false`                        |
+| `-insecure-skip-verify` | `INSECURE_SKIP_VERIFY` | Skip TLS verification for supported upstream calls (**dev only**; startup rejects it outside `-dev-mode=true`) | `false`                        |
 
 ### TLS
 
@@ -70,16 +70,20 @@ When TLS is enabled (`-cert-file` and `-key-file` both set), the HTTPS listener 
 
 Most API groups live under `/api/v1/`. Health is unprefixed.
 
-| Group           | Sample paths                                                                                                                                                                          |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Health          | `GET /healthcheck`                                                                                                                                                                    |
-| User / identity | `GET /api/v1/user`, `GET /api/v1/whoami`                                                                                                                                              |
-| Namespaces      | `GET /api/v1/namespaces` (dev / mock mode only)                                                                                                                                       |
-| Models          | `GET /api/v1/models`                                                                                                                                                                  |
-| Gateway         | `GET /api/v1/gateway-url`                                                                                                                                                             |
-| API keys        | `POST /api/v1/api-keys`, `GET /api/v1/api-keys`, `DELETE /api/v1/api-keys/:id`                                                                                                        |
-| Subscriptions   | `GET /api/v1/all-subscriptions`, `GET /api/v1/subscription-info/:name`, `POST /api/v1/new-subscription`, `PUT /api/v1/update-subscription/:name`, `DELETE /api/v1/subscription/:name` |
-| Auth policies   | `GET /api/v1/all-policies`, `GET /api/v1/view-policy/:name`                                                                                                                           |
+| Group                    | Sample paths                                                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Health                   | `GET /healthcheck`                                                                                                                                                                    |
+| User / identity          | `GET /api/v1/user`, `GET /api/v1/whoami`                                                                                                                                              |
+| Namespaces               | `GET /api/v1/namespaces` (dev / mock mode only)                                                                                                                                       |
+| Models                   | `GET /api/v1/models` (optional `x-maas-tenant` header)                                                                                                                                |
+| Gateway                  | `GET /api/v1/gateway-url` (optional `x-maas-tenant` header)                                                                                                                           |
+| Tenants                  | `GET /api/v1/tenants`                                                                                                                                                                 |
+| API keys                 | `POST /api/v1/api-keys` (optional `x-maas-tenant` header), `GET /api/v1/api-keys`, `DELETE /api/v1/api-keys/:id`                                                                      |
+| MaaS subscriptions       | `GET /api/v1/subscriptions`, `GET /api/v1/subscriptions/:id`, `GET /api/v1/admin-subscriptions` (optional `x-maas-tenant` header)                                                     |
+| Usage dashboards         | `GET /api/v1/usage-dashboards` (optional `x-maas-tenant` header)                                                                                                                      |
+| Kubernetes subscriptions | `GET /api/v1/all-subscriptions`, `GET /api/v1/subscription-info/:name`, `POST /api/v1/new-subscription`, `PUT /api/v1/update-subscription/:name`, `DELETE /api/v1/subscription/:name` |
+| Auth policies            | `GET /api/v1/all-policies`, `GET /api/v1/view-policy/:name`                                                                                                                           |
+| Templates                | `GET/POST /api/v1/service-templates`, `GET/PUT/DELETE /api/v1/service-templates/:id` (mock data, only with `MOCK_HTTP_CLIENT=true`)                                                   |
 
 See [`openapi.yaml`](./openapi.yaml) for full request/response shapes and [`CONSUMERS.md`](./CONSUMERS.md) for the stable inter-BFF contract.
 
@@ -138,10 +142,12 @@ make run CERT_FILE=/path/to/tls.crt KEY_FILE=/path/to/tls.key
 For local development against a cluster with self-signed certificates:
 
 ```shell
-make run INSECURE_SKIP_VERIFY=true
+make run DEV_MODE=true INSECURE_SKIP_VERIFY=true
 ```
 
 > **Warning:** `INSECURE_SKIP_VERIFY=true` must never be used in production.
+>
+> Tenant discovery honors this setting only in development mode. Outside development, startup rejects it; use a trusted CA bundle configured with `--bundle-paths`.
 
 ## Linting
 

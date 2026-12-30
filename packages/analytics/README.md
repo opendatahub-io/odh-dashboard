@@ -82,7 +82,7 @@ Custom-event and page SDK delivery is best effort. Synchronous SDK exceptions an
 
 The `trackEvent` callback returned directly by `createSegmentTracking` returns `true` when Segment's `track()` call returns without throwing. It returns `false` when tracking is disabled, development mode only logs the event, the SDK is unavailable, or `track()` throws synchronously. Asynchronous delivery remains best effort. The shared `TrackEvent` type used by feature callbacks returns `void`.
 
-RHOAI uses the shared Segment adapter with its existing runtime metadata and SDK enablement behavior. Its legacy custom/page helpers reuse the same adapter. RHAII, MaaS Portal, and intentionally disabled standalone roots mount `NoopAnalyticsTrackingProvider` from `@odh-dashboard/analytics/react`. It supplies stable no-ops for both operations; tests needing spies use `AnalyticsTrackingProvider`. Federated feature roots inherit the host provider. Keep SDK initialization, consent, router effects, and identity in the host lifecycle.
+The shared Segment adapter uses metadata and opt-in settings supplied by the host. Pass `null` for the cluster ID when no approved identifier is available. Hosts with tracking disabled can mount `NoopAnalyticsTrackingProvider` from `@odh-dashboard/analytics/react` for stable no-op callbacks. Federated feature roots inherit the host provider. The host owns SDK initialization, consent, route tracking, and identity.
 
 Standalone roots that need compatibility with an externally initialized client call `createStandaloneAnalytics({ devMode, version })` from `@odh-dashboard/analytics/standalone` once outside React rendering and pass the result to `AnalyticsTrackingProvider`. The application supplies its build-time values. The factory logs events in development mode; otherwise, it forwards through an existing `window.analytics` and remains silent when none exists. It reads the current `window.clusterID` per operation, defaulting to `''`. It neither initializes the SDK nor changes consent or identity ownership. Intentionally disabled roots use the no-op provider. Hosts with different metadata or delivery policies use `createSegmentTracking(getOptions)` explicitly.
 
@@ -122,6 +122,8 @@ Connection settings are host-supplied:
 - `apiHost`: required ingestion hostname and path, without a scheme, such as `events.example.com/v1`.
 - `protocol`: optional ingestion protocol; defaults to `https`.
 
+Hosts that use Red Hat’s Segment endpoints can pass the shared `redHatSegmentEndpoints` preset.
+
 Each host obtains its user information and supplies an `identify` callback. Its reference does not need to remain stable. RHOAI keeps `useTrackUser` in the main frontend because it reads dashboard Redux state and checks OpenShift project-creation permissions, then uses its existing `fireIdentifyEvent` mapping. Distributions can use different identity sources and traits. The shared `computeAnonymousUserId` utility is available when a host needs to hash a username.
 
 `usePageTracking` observes a host-supplied route key and has no router dependency; RHOAI continues to observe pathname changes through `useTrackHistory`.
@@ -131,7 +133,7 @@ Setup and route observation behave as follows:
 - Setup skips all work when the key is empty or `ready` is false.
 - Otherwise, setup assigns `window.clusterID` and invokes `initSegment`. When that function resolves, setup calls the latest committed identify callback followed by the latest committed page callback if setup is enabled.
 - Layout cleanup pauses pending identify/page callbacks at commit. Revealing the same setup after a temporary Suspense fallback resumes pending delivery once, without reinitializing the SDK or repeating completed callbacks. Passive cleanup permanently cancels superseded or unmounted attempts, including Strict Mode effect replay. Cleanup does not cancel SDK initialization or stop the client.
-- `usePageTracking` invokes its latest callback on mount and when the route key changes, independently of setup readiness and enablement. Setup and route observation can each emit an initial page event.
+- `usePageTracking` invokes its latest callback on mount and when the route key changes. A host can mount its route observer after identity setup so that observer sends the first page.
 - Changed setup inputs can initialize another client. These hooks do not add retries, event queues, deduplication, or SDK teardown.
 
 ### Per-event page-context policy

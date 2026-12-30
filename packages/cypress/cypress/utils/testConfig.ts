@@ -18,11 +18,14 @@ import type { UserAuthConfig, TestConfig, AWSS3BucketDetails, AWSS3Buckets } fro
   }),
 );
 
-console.log('CY_TEST_CONFIG:', env.CY_TEST_CONFIG);
+console.log('CY_TEST_CONFIG:', env.CY_MOCK ? 'skipped because CY_MOCK is set' : env.CY_TEST_CONFIG);
 
-const testConfig: TestConfig | undefined = env.CY_TEST_CONFIG
-  ? YAML.parse(fs.readFileSync(env.CY_TEST_CONFIG).toString())
-  : undefined;
+export const loadTestConfig = (configEnv: NodeJS.ProcessEnv): TestConfig | undefined =>
+  configEnv.CY_TEST_CONFIG && !configEnv.CY_MOCK
+    ? YAML.parse(fs.readFileSync(configEnv.CY_TEST_CONFIG).toString())
+    : undefined;
+
+const testConfig = loadTestConfig(env);
 
 export const BASE_URL = env.CYPRESS_E2E_PROXY
   ? `http://localhost:${env.PROXY_PORT || '4040'}`
@@ -119,7 +122,6 @@ const HF_API_KEY = testConfig?.HF_API_KEY;
 
 // BYOIDC cluster authentication settings
 const CLUSTER_AUTH = testConfig?.CLUSTER_AUTH;
-const ENABLE_MAAS_PORTAL_E2E = testConfig?.ENABLE_MAAS_PORTAL_E2E;
 
 const { FILEMAPPING } = testConfig ?? {};
 
@@ -154,7 +156,6 @@ export const cypressEnv = {
   SHARED_E2E_MODEL_FIXTURE,
   SHARED_E2E_MODEL,
   CLUSTER_AUTH,
-  ENABLE_MAAS_PORTAL_E2E,
   FILEMAPPING,
 };
 

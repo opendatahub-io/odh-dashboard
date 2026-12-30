@@ -1,6 +1,7 @@
 package branding
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -77,6 +78,25 @@ func TestParseStoredAccepts(t *testing.T) {
 	})
 	t.Run("a dark logo alone is accepted for the portal pair", func(t *testing.T) {
 		parse(t, map[string]string{KeyProductName: "Acme"}, map[string][]byte{"portal-logo-dark.png": pngFile(0)})
+	})
+	t.Run("an SVG logo passes, under binaryData or under data", func(t *testing.T) {
+		s := parse(t, map[string]string{KeyProductName: "Acme", "logo-dark.svg": string(svgFile(2))},
+			map[string][]byte{"logo-light.svg": svgFile(1), "portal-favicon.svg": svgFile(3)})
+		assert.Len(t, s.files, 3)
+		for _, b := range []*Brand{s.For(UIDashboard), s.For(UIPortal)} {
+			assert.Equal(t, "logo-light.svg", b.LogoLight.Name)
+			assert.Equal(t, "image/svg+xml; charset=utf-8", b.LogoLight.ContentType)
+			assert.Equal(t, svgFile(1), b.LogoLight.Data)
+			assert.Equal(t, svgFile(2), b.LogoDark.Data, "the file under data is served as it is stored")
+		}
+		assert.Equal(t, "favicon.svg", s.For(UIPortal).Favicon.Name)
+	})
+	t.Run("an Inkscape export from the repo passes as a logo", func(t *testing.T) {
+		inkscape, err := os.ReadFile("testdata/svg/exports/accept/odh-logo.svg")
+		require.NoError(t, err)
+		require.LessOrEqual(t, len(inkscape), MaxFileBytes)
+		s := parse(t, map[string]string{KeyProductName: "Acme", "logo-light.svg": string(inkscape)}, nil)
+		assert.Equal(t, inkscape, s.For(UIDashboard).LogoLight.Data)
 	})
 }
 
@@ -221,10 +241,33 @@ func TestParseStoredRefuses(t *testing.T) {
 			want: "aboutText: must be valid UTF-8 text",
 		},
 		{
-			rule:       "an .svg key is not a brand setting until the SVG checker lands",
+			rule:       "a key with a type no slot takes is not a brand setting",
 			data:       product,
-			binaryData: map[string][]byte{"logo-light.svg": []byte("<svg/>")},
+			binaryData: map[string][]byte{"logo-light.gif": []byte("GIF89a")},
 			want:       "the ConfigMap has 1 key(s) that are not brand settings",
+		},
+		{
+			rule:       "a hostile SVG refuses the whole brand, and the refusal names the slot and the rule",
+			data:       product,
+			binaryData: map[string][]byte{"logo-light.png": pngFile(0), "logo-dark.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`)},
+			want:       "logoDark: the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks); upload another file or remove it",
+		},
+		{
+			rule: "an SVG under data that breaks a structure rule names that rule",
+			data: map[string]string{KeyProductName: "Acme", "portal-favicon.svg": `<svg xmlns="http://www.w3.org/2000/svg"><use href="#nowhere"/></svg>`},
+			want: "portalFavicon: the file is not an accepted SVG: a <use> pointing to an id not in the file; upload another file or remove it",
+		},
+		{
+			rule:       "an SVG and a PNG for one slot are two files, the SVG named first",
+			data:       product,
+			binaryData: map[string][]byte{"logo-light.png": pngFile(0), "logo-light.svg": svgFile(0)},
+			want:       `logoLight: there are two files, "logo-light.svg" and "logo-light.png"; keep one`,
+		},
+		{
+			rule:       "an SVG key under both data and binaryData is two files",
+			data:       map[string]string{KeyProductName: "Acme", "favicon.svg": string(svgFile(0))},
+			binaryData: map[string][]byte{"favicon.svg": svgFile(0)},
+			want:       `favicon: there are two files, "favicon.svg" and "favicon.svg"; keep one`,
 		},
 		// Sequencing check: each case violates two validators in a row; the error should come from whichever runs earlier.
 		{
@@ -303,6 +346,7 @@ func TestParseStoredRefusalNeverRepeatsTheStoredValue(t *testing.T) {
 		{"a refused portal name", map[string]string{KeyProductName: "Acme", KeyPortalName: canary + "\x00"}, nil},
 		{"a refused About text", map[string]string{KeyProductName: "Acme", KeyAboutText: canary + "\a"}, nil},
 		{"a refused file", map[string]string{KeyProductName: "Acme"}, map[string][]byte{"logo-light.png": []byte(canary)}},
+		{"a refused SVG", map[string]string{KeyProductName: "Acme", "logo-light.svg": `<svg xmlns="http://www.w3.org/2000/svg"><` + canary + `/></svg>`}, nil},
 		{"an unknown key's value", map[string]string{KeyProductName: "Acme", "colors": canary}, nil},
 		{"an unknown key's name", map[string]string{KeyProductName: "Acme", canary: "x"}, map[string][]byte{canary + ".png": pngFile(0)}},
 	} {

@@ -2,21 +2,26 @@
   {
     "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortal.cy.ts",
     "owner": "quality-e2e-testing-reviewers",
-    "reason": "The spec temporarily changes the default MaaS tenant OIDC issuer and creates Keycloak and model resources; run only on a dedicated E2E cluster until the full flow is verified."
+    "reason": "The spec's only test is tagged @Maintain and @NonConcurrent, and it is skipped on a cluster that is not set up for the openshift-ai-maas-portal realm. It creates model resources in the namespace of the default MaaS tenant."
   },
   {
-    "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalApiKeysLDAPUser.cy.ts",
+    "path": "packages/cypress/cypress/tests/e2e/mlflowAgentObservability/testMlflowAgentObservability.cy.ts",
     "owner": "quality-e2e-testing-reviewers",
-    "reason": "Requires a pre-enabled MaaS Portal, an OpenShift test user in rhods-users, and MaaS/model-serving resources that standard Cypress CI does not provision; restore it when RHAI-50075 keeps the Portal enabled in dash-e2e-int. With ENABLE_MAAS_PORTAL_ONLY_E2E it instead switches the DSC to portal-only and restores it, which is for a dedicated portal-only cluster only (RHAI-50077)."
+    "reason": "All tests carry @NonConcurrent and are intentionally excluded from concurrent PR CI; run separately without the @NonConcurrent exclusion. See RHAI-91020."
+  },
+  {
+    "path": "packages/cypress/cypress/tests/e2e/mlflowExperiments/testMlflowExperiments.cy.ts",
+    "owner": "quality-e2e-testing-reviewers",
+    "reason": "All tests carry @NonConcurrent and are intentionally excluded from concurrent PR CI; run separately without the @NonConcurrent exclusion. See RHAI-91020."
+  },
+  {
+    "path": "packages/cypress/cypress/tests/e2e/promptManagement/testPromptManagement.cy.ts",
+    "owner": "quality-e2e-testing-reviewers",
+    "reason": "All tests carry @NonConcurrent and are intentionally excluded from concurrent PR CI; run separately without the @NonConcurrent exclusion. See RHAI-91020."
   },
   {
     "path": "packages/cypress/cypress/tests/e2e/modelCatalog/testCatalogHfDeployWithApiKey.cy.ts",
     "owner": "quality-e2e-testing-reviewers",
     "reason": "The spec's only test is tagged @NonConcurrent, which PR E2E selection skips; it runs in the nightly E2E jobs."
-  },
-  {
-    "path": "packages/cypress/cypress/tests/e2e/maasPortal/testMaaSPortalClusterAdmin.cy.ts",
-    "owner": "quality-e2e-testing-reviewers",
-    "reason": "Requires the RH-AI gateway MaaS Portal to be enabled; the shared cluster does not enable it by default. Restore it to CI after RHAI-50075 enables the Portal on dash-e2e-int."
   }
 ]

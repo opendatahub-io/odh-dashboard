@@ -60,6 +60,15 @@ type SecretsRepositoryInterface interface {
 	CreateSecret(ctx context.Context, request models.CreateSecretRequest) (*models.CreateSecretResponse, error)
 }
 
+// ServiceTemplatesRepositoryInterface defines the contract for service template operations.
+type ServiceTemplatesRepositoryInterface interface {
+	ListServiceTemplates(ctx context.Context, tenant string) ([]models.ServiceTemplate, error)
+	GetServiceTemplate(ctx context.Context, tenant, id string) (*models.ServiceTemplate, error)
+	CreateServiceTemplate(ctx context.Context, tenant string, request models.CreateServiceTemplateRequest) (*models.ServiceTemplate, error)
+	UpdateServiceTemplate(ctx context.Context, tenant, id string, request models.UpdateServiceTemplateRequest) (*models.ServiceTemplate, error)
+	DeleteServiceTemplate(ctx context.Context, tenant, id string) error
+}
+
 type UsageDashboardsRepositoryInterface interface {
 	List(ctx context.Context, whoAmI *models.MaaSWhoAmI) ([]map[string]any, error)
 }
@@ -79,6 +88,8 @@ type Repositories struct {
 	Secrets           SecretsRepositoryInterface
 	UsageDashboards   UsageDashboardsRepositoryInterface
 	Yaml              YamlRepositoryInterface
+	// ServiceTemplates is nil outside the mock HTTP mode.
+	ServiceTemplates ServiceTemplatesRepositoryInterface
 }
 
 func NewRepositories(
@@ -103,6 +114,11 @@ func NewRepositories(
 		return nil, err
 	}
 
+	var serviceTemplates ServiceTemplatesRepositoryInterface
+	if config.MockHTTPClient {
+		serviceTemplates = NewMockServiceTemplatesRepository(logger, maasModelRefs)
+	}
+
 	return &Repositories{
 		HealthCheck:       NewHealthCheckRepository(),
 		User:              NewUserRepository(),
@@ -117,5 +133,6 @@ func NewRepositories(
 		Secrets:           secrets,
 		UsageDashboards:   NewUsageDashboardsRepository(logger, config.PersesNamespace, config.MockK8Client),
 		Yaml:              yamlRepo,
+		ServiceTemplates:  serviceTemplates,
 	}, nil
 }

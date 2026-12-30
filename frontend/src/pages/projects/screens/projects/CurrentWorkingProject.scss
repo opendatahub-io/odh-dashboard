@@ -1,0 +1,10 @@
+.odh-current-working-project__link {
+  color: var(--pf-t--global--text--color--link--default);
+  text-decoration: none;
+
+  &:hover,
+  &:focus {
+    color: var(--pf-t--global--text--color--link--hover);
+    text-decoration: none;
+  }
+}

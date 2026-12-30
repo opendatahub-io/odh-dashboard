@@ -14,9 +14,11 @@ import { TrackingProvider } from '~/__tests__/unit/testUtils/TrackingProvider';
 // The registered externalDataHook is the React injection boundary; the radio
 // component alone does not establish this wiring.
 const useMaaSPublishTrackingSession = MaaSEndpointFieldWizardField.externalDataHook!;
+type TrackingDependencies = Parameters<typeof useMaaSPublishTrackingSession>[0];
 
-const renderSession = (trackEvent: jest.Mock) =>
-  renderHook((deps?: { addedAsMaas: boolean }) => useMaaSPublishTrackingSession(deps), {
+const renderSession = (trackEvent: jest.Mock, initialProps?: TrackingDependencies) =>
+  renderHook((deps: TrackingDependencies) => useMaaSPublishTrackingSession(deps), {
+    initialProps,
     wrapper: ({ children }) => (
       <TrackingProvider trackEvent={trackEvent}>
         <MemoryRouter>{children}</MemoryRouter>
@@ -137,4 +139,39 @@ describe('MaaSEndpointCheckbox externalDataHook tracking', () => {
 
     expect(trackEvent).not.toHaveBeenCalled();
   });
+
+  it.each(['none', 'success', 'failure'] as const)(
+    'should record only attempted publication when the access editor closes (%s)',
+    (attempt) => {
+      const trackEvent = jest.fn();
+      window.history.replaceState({}, '', '/ai-hub/models/deployments');
+      const { unmount } = renderSession(trackEvent, {
+        isEditing: true,
+        addedAsMaas: true,
+        accessEditorDeployment: { name: 'model', namespace: 'project' },
+      });
+
+      if (attempt !== 'none') {
+        markMaaSPublishSubmitAttempted();
+      }
+      if (attempt === 'success') {
+        fireMaaSPublishTrackingEvent(TrackingOutcome.submit, true);
+      }
+      unmount();
+
+      if (attempt === 'none') {
+        expect(trackEvent).not.toHaveBeenCalled();
+      } else {
+        expect(trackEvent).toHaveBeenCalledTimes(1);
+        expect(trackEvent).toHaveBeenCalledWith(
+          'Model as Maas Published',
+          expect.objectContaining({
+            outcome: 'submit',
+            success: attempt === 'success',
+            mode: 'edit',
+          }),
+        );
+      }
+    },
+  );
 });

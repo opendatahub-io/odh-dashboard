@@ -4,11 +4,13 @@ import {
   type IntegrationsStatusContextType,
 } from '@odh-dashboard/plugin-core/integrations';
 import ToastNotificationProvider from '@odh-dashboard/ui-core/contexts/ToastNotificationProvider';
+import { AnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
 import AppBootstrapProvider from './AppBootstrapProvider';
 import HardwareProfilesContextProvider from './HardwareProfilesContextProvider';
 import HostApiProvider from './HostApiProvider';
 import ProjectsContextProvider from './ProjectsContextProvider';
 import RhaiiAreaProvider from './RhaiiAreaProvider';
+import { useRhaiiTracking } from './useRhaiiTracking';
 import TiltFixturesProvider from '../development/tilt/TiltFixturesProvider';
 
 const integrationsContextValue: IntegrationsStatusContextType = {
@@ -16,6 +18,11 @@ const integrationsContextValue: IntegrationsStatusContextType = {
   loaded: true,
   error: undefined,
   refresh: () => Promise.resolve(undefined),
+};
+
+const RhaiiAnalyticsProvider: FC<PropsWithChildren> = ({ children }) => {
+  const tracking = useRhaiiTracking();
+  return <AnalyticsTrackingProvider value={tracking}>{children}</AnalyticsTrackingProvider>;
 };
 
 const RhaiiAppProvider: FC<PropsWithChildren> = ({ children }) => {
@@ -29,15 +36,17 @@ const RhaiiAppProvider: FC<PropsWithChildren> = ({ children }) => {
   return (
     <IntegrationsContext.Provider value={integrationsContextValue}>
       <AppBootstrapProvider>
-        <RhaiiAreaProvider>
-          <HardwareProfilesContextProvider>
-            <ProjectsContextProvider>
-              <HostApiProvider>
-                <ToastNotificationProvider>{appContent}</ToastNotificationProvider>
-              </HostApiProvider>
-            </ProjectsContextProvider>
-          </HardwareProfilesContextProvider>
-        </RhaiiAreaProvider>
+        <RhaiiAnalyticsProvider>
+          <RhaiiAreaProvider>
+            <HardwareProfilesContextProvider>
+              <ProjectsContextProvider>
+                <HostApiProvider>
+                  <ToastNotificationProvider>{appContent}</ToastNotificationProvider>
+                </HostApiProvider>
+              </ProjectsContextProvider>
+            </HardwareProfilesContextProvider>
+          </RhaiiAreaProvider>
+        </RhaiiAnalyticsProvider>
       </AppBootstrapProvider>
     </IntegrationsContext.Provider>
   );

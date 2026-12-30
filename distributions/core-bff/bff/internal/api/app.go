@@ -68,6 +68,10 @@ type App struct {
 	stopBrandingRetry context.CancelFunc
 	// brand keeps the brand of --branding-ui current; nil when branding is off.
 	brand *brandLoader
+	// brandWrites saves and resets the brand with the caller's token (the settings API); a save
+	// that finds the brand ConfigMap missing first checks the caller's access, then has the service
+	// account create it empty.
+	brandWrites brandWriter
 }
 
 type k8sSetupResult struct {
@@ -129,15 +133,16 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		logger:                  logger,
 		kubernetesClientFactory: k8sResult.factory,
 		repositories: repositories.NewRepositories(repositories.RepositoriesConfig{
-			Platform:          resolvedPlatform,
-			PlatformConfirmed: platformConfirmed,
-			AdmissionMode:     cfg.AdmissionMode,
-			SADynClient:       k8sResult.saDynClient,
-			SAClientset:       k8sResult.saClientset,
-			CredentialPolicy:  repositories.CredentialPolicyFor(resolvedPlatform),
-			CallerClients:     callerClientsFrom(k8sResult.factory),
-			Namespace:         cfg.Namespace,
-			OperatorNamespace: cfg.OperatorNamespace,
+			Platform:            resolvedPlatform,
+			PlatformConfirmed:   platformConfirmed,
+			AdmissionMode:       cfg.AdmissionMode,
+			SADynClient:         k8sResult.saDynClient,
+			SAClientset:         k8sResult.saClientset,
+			CredentialPolicy:    repositories.CredentialPolicyFor(resolvedPlatform),
+			CallerClients:       callerClientsFrom(k8sResult.factory),
+			Namespace:           cfg.Namespace,
+			OperatorNamespace:   cfg.OperatorNamespace,
+			NamespaceCandidates: cfg.NamespaceCandidates,
 			Prometheus: repositories.PrometheusConfig{
 				Host:               cfg.PrometheusHost,
 				Namespace:          cfg.PrometheusNamespace,

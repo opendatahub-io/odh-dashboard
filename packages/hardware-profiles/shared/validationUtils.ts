@@ -73,7 +73,11 @@ export const createMemorySchema = (
     }
   });
 
-export const createNumericSchema = (minCount: number, maxCount: number): ResourceSchema =>
+export const createNumericSchema = (
+  minCount: number,
+  maxCount: number,
+  resourceType?: IdentifierResourceType,
+): ResourceSchema =>
   z.union([z.string(), z.number()]).superRefine((val, ctx) => {
     const value = Number(val);
     if (Number.isNaN(value)) {
@@ -86,19 +90,13 @@ export const createNumericSchema = (minCount: number, maxCount: number): Resourc
     if (value < minCount) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `Must be at least ${formatResourceValue(
-          minCount,
-          IdentifierResourceType.ACCELERATOR,
-        )}`,
+        message: `Must be at least ${formatResourceValue(minCount, resourceType)}`,
       });
     }
     if (value > maxCount) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `Must not exceed ${formatResourceValue(
-          maxCount,
-          IdentifierResourceType.ACCELERATOR,
-        )}`,
+        message: `Must not exceed ${formatResourceValue(maxCount, resourceType)}`,
       });
     }
   });
@@ -132,7 +130,11 @@ export const hardwareProfileValidationSchema = z
       } else if (identifier.identifier === 'memory') {
         schema = createMemorySchema(String(identifier.minCount), String(identifier.maxCount));
       } else {
-        schema = createNumericSchema(Number(identifier.minCount), Number(identifier.maxCount));
+        schema = createNumericSchema(
+          Number(identifier.minCount),
+          Number(identifier.maxCount),
+          identifier.resourceType,
+        );
       }
 
       const request = data.resources.requests[identifier.identifier];

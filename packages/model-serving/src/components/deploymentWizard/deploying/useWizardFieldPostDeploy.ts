@@ -19,12 +19,12 @@ export type RunPostDeployFns = (
  * Post-deploy extensions are only executed if their associated WizardField2 is active.
  * On a real (non-dry) run, errors thrown by individual extensions are caught; subsequent
  * extensions still run and the returned promise resolves so errors don't block submission
- * and closing of the wizard. On a dry run, errors are rethrown so the caller can abort
- * before any cluster state is changed.
+ * and closing of the wizard. Dry runs and callers that set throwOnError receive the error.
  * @param wizardState - The current wizard form state at the point of submission
  */
 export const useWizardFieldPostDeploy = (
   wizardState: WizardFormData['state'],
+  options?: { fieldIds: ReadonlySet<string>; throwOnError: boolean },
 ): {
   runPostDeploy: RunPostDeployFns;
   postDeployExtensionsLoaded: boolean;
@@ -34,13 +34,16 @@ export const useWizardFieldPostDeploy = (
     useResolvedExtensions(isWizardFieldDeploymentFunctionsExtension);
 
   const activeFields = useActiveFields(wizardState);
+  const { fieldIds, throwOnError } = options ?? {};
 
   const activePostDeployExtensions = React.useMemo(
     () =>
-      postDeployExtensions.filter((ext) =>
-        activeFields.some((field) => field.id === ext.properties.fieldId),
+      postDeployExtensions.filter(
+        ({ properties: { fieldId } }) =>
+          (!fieldIds || fieldIds.has(fieldId)) &&
+          activeFields.some((field) => field.id === fieldId),
       ),
-    [postDeployExtensions, activeFields],
+    [postDeployExtensions, activeFields, fieldIds],
   );
 
   const runPostDeploy = React.useCallback<RunPostDeployFns>(
@@ -57,16 +60,14 @@ export const useWizardFieldPostDeploy = (
             await ext.properties.postDeploy(fieldData, deployedModel, existingDeployment, dryRun);
           }
         } catch (error) {
-          if (dryRun) {
-            // Dry runs validate before any cluster writes happen -- let the failure propagate
-            // so the deployment is aborted instead of partially applied.
+          if (dryRun || throwOnError) {
             throw error;
           }
           postDeployExtensionErrors.push(error instanceof Error ? error : new Error(String(error)));
         }
       }
     },
-    [activePostDeployExtensions, wizardState, postDeployExtensionErrors],
+    [activePostDeployExtensions, wizardState, postDeployExtensionErrors, throwOnError],
   );
 
   return React.useMemo(

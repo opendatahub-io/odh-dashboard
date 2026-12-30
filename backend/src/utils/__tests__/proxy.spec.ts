@@ -86,7 +86,7 @@ describe('proxy registration', () => {
       prefix: '/core-bff/api',
       service: { name: 'odh-dashboard', namespace: 'opendatahub', port: 8943 },
       upstream: 'https://127.0.0.1:8943',
-      connect: { servername: 'odh-dashboard.opendatahub.svc.cluster.local' },
+      connect: { servername: 'odh-dashboard.opendatahub.svc' },
     });
 
     const options = (fastify.register as jest.Mock).mock.calls[0][1];
@@ -95,7 +95,7 @@ describe('proxy registration', () => {
     expect(options.undici).toEqual({
       connect: {
         ca: [Buffer.from('service-ca')],
-        servername: 'odh-dashboard.opendatahub.svc.cluster.local',
+        servername: 'odh-dashboard.opendatahub.svc',
         rejectUnauthorized: true,
       },
     });
@@ -107,7 +107,7 @@ describe('proxy registration', () => {
   it('should take only the certificate name from connect and keep certificate checks on', async () => {
     const fastify = createFastify();
     const widerConnect = {
-      servername: 'odh-dashboard.opendatahub.svc.cluster.local',
+      servername: 'odh-dashboard.opendatahub.svc',
       rejectUnauthorized: false,
       ca: [Buffer.from('caller-ca')],
     } as ProxyConnectOptions;
@@ -122,7 +122,7 @@ describe('proxy registration', () => {
     const options = (fastify.register as jest.Mock).mock.calls[0][1];
     expect(options.undici.connect).toEqual({
       ca: [Buffer.from('service-ca')],
-      servername: 'odh-dashboard.opendatahub.svc.cluster.local',
+      servername: 'odh-dashboard.opendatahub.svc',
       rejectUnauthorized: true,
     });
   });
@@ -152,5 +152,23 @@ describe('proxy registration', () => {
     const options = (fastify.register as jest.Mock).mock.calls[0][1];
     expect(options.undici).toBeUndefined();
     expect(getUndiciTLSOptions).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['https', true, { connect: { ca: [Buffer.from('service-ca')] }, connectTimeout: 2000 }],
+    ['http', false, { connectTimeout: 2000 }],
+  ])('should limit the connection as well when a timeout is given (%s)', async (_, tls, undici) => {
+    const fastify = createFastify();
+
+    await registerProxy(fastify, {
+      prefix: '/branding',
+      service: { name: 'odh-dashboard', namespace: 'opendatahub', port: 8943 },
+      tls,
+      timeout: 2000,
+    });
+
+    const options = (fastify.register as jest.Mock).mock.calls[0][1];
+    expect(options.undici).toEqual(undici);
+    expect(options.replyOptions.timeout).toBe(2000);
   });
 });

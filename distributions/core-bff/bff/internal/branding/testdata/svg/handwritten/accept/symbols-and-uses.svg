@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 64 16" role="img" aria-label="Acme">
+  <title>Acme</title>
+  <desc>Four marks drawn from one symbol</desc>
+  <defs>
+    <symbol id="mark" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="7" fill="#06c"/>
+    </symbol>
+    <path id="dot" d="M7 7h2v2H7z"/>
+  </defs>
+  <use href="#mark" width="16" height="16"/>
+  <use xlink:href="#mark" x="16" width="16" height="16"/>
+  <use href="#mark" x="32" width="16" height="16" transform="rotate(10 40 8)"/>
+  <use href="#mark" x="48" width="16" height="16" style="opacity:0.5"/>
+  <use href="#dot" fill="rgb(255 255 255)"/>
+</svg>

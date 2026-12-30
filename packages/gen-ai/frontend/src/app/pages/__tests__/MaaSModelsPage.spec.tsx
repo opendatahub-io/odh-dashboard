@@ -95,5 +95,6 @@ describe('MaaSModelsPage', () => {
     expect(screen.queryByTestId('try-playground-button')).not.toBeInTheDocument();
     expect(screen.queryByTestId('dont-see-model-button')).not.toBeInTheDocument();
     expect(screen.getAllByTestId('endpoint-view-button')).toHaveLength(2);
+    expect(screen.getAllByTestId('endpoint-view-button')[0]).toHaveTextContent('Access details');
   });
 });

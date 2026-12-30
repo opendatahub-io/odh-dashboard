@@ -59,13 +59,8 @@ export const applyMaaSEndpointData = (
  * Extracts MaaS endpoint configuration from an LLMInferenceService deployment.
  * Returns isChecked: true if the maas-default-gateway is present in the router gateway refs.
  */
-export const extractMaaSEndpointData = (deployment: LLMdDeployment): MaaSFieldValue | undefined => {
-  const refs = deployment.model.spec.router?.gateway?.refs ?? [];
-  const hasMaaSGateway = refs.some(isMaaSGateway);
+export const extractMaaSEndpointData = (deployment: LLMdDeployment): MaaSFieldValue | undefined =>
+  isMaaSDeployment(deployment) ? { isChecked: true } : undefined;
 
-  if (!hasMaaSGateway) {
-    return undefined;
-  }
-
-  return { isChecked: true };
-};
+export const isMaaSDeployment = (deployment: LLMdDeployment): boolean =>
+  deployment.model.spec.router?.gateway?.refs?.some(isMaaSGateway) ?? false;

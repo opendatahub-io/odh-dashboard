@@ -108,3 +108,13 @@ export const getProviderRefResource = (providerRef: ProviderRef): K8sResourceCom
 
 /** True when the referenced ExternalProvider CR is missing (e.g. deleted). */
 export const isProviderRefMissing = (providerRef: ProviderRef): boolean => !providerRef.provider;
+
+export const getExternalModelsPageLoaded = ({
+  namespacesLoaded,
+  hasTerminalNamespaceState,
+  hasFinishedExternalModelsRequest,
+}: {
+  namespacesLoaded: boolean;
+  hasTerminalNamespaceState: boolean;
+  hasFinishedExternalModelsRequest: boolean;
+}): boolean => hasTerminalNamespaceState || (namespacesLoaded && hasFinishedExternalModelsRequest);
