@@ -240,8 +240,12 @@ describe('SubscriptionDetailsSection', () => {
     ).toBeInTheDocument();
     expect(screen.getByTestId('subscription-details-left-column')).toBeInTheDocument();
     expect(screen.getByTestId('subscription-details-right-column')).toBeInTheDocument();
-    expect(screen.getByTestId('subscription-details-left-list')).toBeInTheDocument();
-    expect(screen.getByTestId('subscription-details-right-list')).toBeInTheDocument();
+    const leftList = screen.getByTestId('subscription-details-left-list');
+    const rightList = screen.getByTestId('subscription-details-right-list');
+    expect(leftList).toHaveClass('pf-m-compact');
+    expect(leftList).toHaveClass('pf-m-horizontal');
+    expect(rightList).toHaveClass('pf-m-compact');
+    expect(rightList).toHaveClass('pf-m-horizontal');
     expect(screen.getByTestId('subscription-details-left-column').textContent).toContain('Name');
     expect(screen.getByTestId('subscription-details-left-column').textContent).toContain(
       'Resource name',
@@ -251,6 +255,15 @@ describe('SubscriptionDetailsSection', () => {
     );
     expect(screen.getByTestId('subscription-details-right-column').textContent).toContain(
       'Created',
+    );
+    expect(container.querySelector('[data-testid="subscription-details-grid"]')).toHaveClass(
+      'pf-v6-l-grid',
+    );
+    expect(screen.getByTestId('subscription-details-left-column')).toHaveClass(
+      'pf-v6-l-grid__item',
+    );
+    expect(screen.getByTestId('subscription-details-right-column')).toHaveClass(
+      'pf-v6-l-grid__item',
     );
   });
 });

@@ -239,7 +239,7 @@ class MySubscriptionsPage {
   }
 
   findDetailsCards(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('my-subscription-details-cards');
+    return cy.findByTestId('my-subscription-details-cards').children('[data-testid$="-card"]');
   }
 
   findModelsSection(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1283,7 +1283,7 @@ class ViewSubscriptionPage {
   }
 
   findDetailsCards(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('subscription-details-cards');
+    return cy.findByTestId('subscription-details-cards').children('[data-testid$="-card"]');
   }
 
   findGroupsSection(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -1740,7 +1740,7 @@ class ViewAuthPolicyPage {
   }
 
   findDetailsCards(): Cypress.Chainable<JQuery<HTMLElement>> {
-    return cy.findByTestId('policy-details-cards');
+    return cy.findByTestId('policy-details-cards').children('[data-testid$="-card"]');
   }
 
   findGroupsSection(): Cypress.Chainable<JQuery<HTMLElement>> {

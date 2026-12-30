@@ -107,18 +107,29 @@ describe('PolicyDetailsSection', () => {
   });
 
   it('should use responsive compact horizontal layout with two columns', () => {
-    render(<PolicyDetailsSection policy={mockPolicy()} modelRefs={mockModelRefs} />);
+    const { container } = render(
+      <PolicyDetailsSection policy={mockPolicy()} modelRefs={mockModelRefs} />,
+    );
 
     expect(screen.getByTestId('policy-details-grid')).toBeInTheDocument();
     expect(screen.getByTestId('policy-details-left-column')).toBeInTheDocument();
     expect(screen.getByTestId('policy-details-right-column')).toBeInTheDocument();
-    expect(screen.getByTestId('policy-details-left-list')).toBeInTheDocument();
-    expect(screen.getByTestId('policy-details-right-list')).toBeInTheDocument();
+    const leftList = screen.getByTestId('policy-details-left-list');
+    const rightList = screen.getByTestId('policy-details-right-list');
+    expect(leftList).toHaveClass('pf-m-compact');
+    expect(leftList).toHaveClass('pf-m-horizontal');
+    expect(rightList).toHaveClass('pf-m-compact');
+    expect(rightList).toHaveClass('pf-m-horizontal');
     expect(screen.getByTestId('policy-details-left-column').textContent).toContain('Name');
     expect(screen.getByTestId('policy-details-left-column').textContent).toContain('Resource name');
     expect(screen.getByTestId('policy-details-left-column').textContent).toContain('Description');
     expect(screen.getByTestId('policy-details-right-column').textContent).toContain('Status');
     expect(screen.getByTestId('policy-details-right-column').textContent).toContain('Created');
+    expect(container.querySelector('[data-testid="policy-details-grid"]')).toHaveClass(
+      'pf-v6-l-grid',
+    );
+    expect(screen.getByTestId('policy-details-left-column')).toHaveClass('pf-v6-l-grid__item');
+    expect(screen.getByTestId('policy-details-right-column')).toHaveClass('pf-v6-l-grid__item');
   });
 
   it('should expose policy phase for status popover tracking', () => {

@@ -72,10 +72,18 @@ describe('MySubscriptionDetails', () => {
   });
 
   it('should occupy the left column via compact horizontal grid layout', () => {
-    render(<MySubscriptionDetails subscription={mockSubscription()} />);
+    const { container } = render(<MySubscriptionDetails subscription={mockSubscription()} />);
 
     expect(screen.getByTestId('my-subscription-details-grid')).toBeInTheDocument();
     expect(screen.getByTestId('my-subscription-details-left-column')).toBeInTheDocument();
-    expect(screen.getByTestId('my-subscription-details-left-list')).toBeInTheDocument();
+    const leftList = screen.getByTestId('my-subscription-details-left-list');
+    expect(leftList).toHaveClass('pf-m-compact');
+    expect(leftList).toHaveClass('pf-m-horizontal');
+    expect(container.querySelector('[data-testid="my-subscription-details-grid"]')).toHaveClass(
+      'pf-v6-l-grid',
+    );
+    expect(screen.getByTestId('my-subscription-details-left-column')).toHaveClass(
+      'pf-v6-l-grid__item',
+    );
   });
 });

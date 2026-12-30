@@ -303,6 +303,7 @@ describe('API keys - Subscription Tab', () => {
     mySubscriptionsPage.findDetailsSection().should('contain.text', 'Name');
     mySubscriptionsPage.findDetailsSection().should('contain.text', 'ID');
   });
+
   it('should prefill the api key form with the subscription details', () => {
     mySubscriptionsPage.visit('premium-team-sub');
     mySubscriptionsPage.findCreateApiKeyButton().click();
