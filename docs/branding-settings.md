@@ -11,7 +11,7 @@ This admin surface powers [the Branding page](#the-branding-page). Routes are re
 | `GET /api/v1/branding/settings`                                                                                   | 200 JSON `{productName, portalName, aboutText, files:{<slot>:{key, contentType, size, sha256}}, resourceVersion, changedAt, status}`; `resourceVersion` is empty when the ConfigMap is missing                                                                                                              |
 | `PUT /api/v1/branding/settings` (multipart/form-data, header `If-Match: <resourceVersion>` or `If-None-Match: *`) | 200 with the saved settings; refusals below. No field is required: a PUT that leaves no value and no file stores an empty brand, the same result as a DELETE                                                                                                                                                |
 | `DELETE /api/v1/branding/settings` (header `If-Match` or `If-None-Match: *`)                                      | 204; empties `data` and `binaryData`, keeps the object (same uid). The precondition is checked before the "already empty" no-op, so a DELETE without one is 409 even on an empty ConfigMap; an already-empty ConfigMap gets no write, and a missing one with `If-None-Match: *` gets 204 and is not created |
-| `GET /api/v1/branding/settings/files/<slot>`                                                                      | 200 raw bytes of a stored file, `no-store`; 404 for an unknown or empty slot or a missing ConfigMap                                                                                                                                                                                                         |
+| `GET /api/v1/branding/settings/files/<slot>`                                                                      | 200 raw bytes for the admin page's preview, `no-store`; 404 for an unknown or empty slot or a missing ConfigMap                                                                                                                                                                                             |
 
 Reads:
 
@@ -71,15 +71,19 @@ neither of the other two; [The Branding Page](#the-branding-page) below gives on
 
 ## The Branding Page
 
-`/settings/branding`. The page has no nav item yet; admins open it by its address. It edits the text settings only: logos and tab icons stored with `oc` stay as they are on a save.
+`/settings/branding`, nav item "Branding" under Settings with id `settings-branding`.
 
-- The route needs a successful dashboard-admin access review; anyone else sees the not-found page.
+Not built yet: the logo and tab icon fields with their previews (RHAI-151233) and the nav item (RHAI-151236). Until then admins open `/settings/branding` by its address and set logos and tab icons with `oc`; a save on the page keeps them.
+
+- The route and nav entry both need a successful dashboard-admin access review; anyone else sees the not-found page. The nav item does not check whether the settings API exists.
 - When settings GET is 404 (portal pod, hosts outside OpenShift, or core-bff without `--branding-ui=dashboard`), an empty state says that branding cannot be changed here. Any other error shows an error state with the reason, never a blank page.
-- The page has two sections: "Dashboard" (product name, About text) and "Models-as-a-Service portal" (portal name). No field is required. Clearing every field can be saved.
-- For faster feedback the page runs the server's text rules: trimmed names of at most 64 characters without `<`, `>` or control characters, and an About text of at most 1,000 characters with newline and tab as the only control characters. The server decides; its other rules exist only there. Save is off while a field breaks one of these rules, while there are no edits, and while a request is running.
+- The page has two sections: "Dashboard" (product name, About text, logos, tab icon) and "Models-as-a-Service portal" (portal name, logos, tab icon). No field is required. Clearing every field can be saved.
+- For faster feedback the page runs a subset of the server's rules. Text: trimmed names of at most 64 characters without `<`, `>` or control characters, and an About text of at most 1,000 characters with newline and tab as the only control characters. Files: allowed extensions per slot and 128 KiB max. The server decides and runs the full [Brand Rules](branding.md#brand-rules) set; the other rules exist only there. Save is off while a field breaks one of these rules, while there are no edits, and while a request is running.
 - Placeholders show what applies to an empty field: the product name built into the distribution, its default About text, and for the portal name the product name, else the built-in one. They are never saved. With no name set, the portal itself keeps its own title, "MaaS Portal".
-- Saves and resets send `If-Match` with the loaded `resourceVersion`, or `If-None-Match: *` when that value is empty; the page never saves or resets without one. A save sends every text field and no file part.
-- A server error shaped `<field>: <reason>` about a field on the page shows on that field, with its label instead of the API name, and focus moves there. Every other error, such as one about a stored logo, goes to a summary above the actions that takes focus.
+- SVG picks preview only when they meet the server's structural limits (at most 32 `<use>` elements, no nested `<use>` chains); invalid files show why on the field. The browser does not reimplement the full SVG allow-list. Preview for a new file uses `URL.createObjectURL`, revoked when the file changes or the field unmounts. Stored previews load from `/core-bff/api/v1/branding/settings/files/<slot>`.
+- Logos appear as two fields or with a toggle between one shared logo and per-theme logos (UX chooses the pattern); per-theme icon URL rows are not offered.
+- Saves and resets send `If-Match` with the loaded `resourceVersion`, or `If-None-Match: *` when that value is empty; the page never saves or resets without one. Save issues PUT with all text fields, new files, and one `remove` per cleared slot. Branding changes on this page go only through the settings API.
+- A server error shaped `<field>: <reason>` about a field on the page shows on that field, with its label instead of the API name, and focus moves there. Every other error goes to a summary above the actions that takes focus.
 - On 409 the page shows the server's message and "Reload stored values", which loads the stored values into the form so the next save can work.
 - "Discard changes" puts the last stored values back. Leaving the page with unsaved edits asks first.
 - "Reset to default branding" is on only when something is stored or the stored brand is invalid. A dialog asks first and shows the reason when the reset fails.

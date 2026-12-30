@@ -4,8 +4,10 @@ Use this guide to configure, validate, update, and roll back branding on the RHO
 
 ## Set, Check and Reset a Brand on the Page
 
-1. As a dashboard admin, open `/settings/branding` on the dashboard. The page has no entry in the navigation yet.
-1. Fill in the product name, portal name and About text. An empty field shows what applies instead. With both names empty, the portal keeps its own title. Logos and tab icons are set [with oc or GitOps](#set-a-brand-with-oc-or-gitops); saving the page keeps them.
+The nav item and the logo and tab icon fields are [not built yet](branding-settings.md#the-branding-page): until then open `/settings/branding` by its address, and set logos and tab icons [with oc or GitOps](#set-a-brand-with-oc-or-gitops).
+
+1. As a dashboard admin, go to Settings > Branding.
+1. Fill in what you want to change: product name, portal name, About text, logos and tab icons. No field is required; what you leave empty shows the default. An empty portal name shows the product name; when both names are empty, the portal keeps its own title. If you upload only one file from a light/dark pair, both themes display that image.
 1. Save your changes. A message confirms the save. Reload each open page to see the brand on it.
 1. To return to the defaults, choose "Reset to default branding" and confirm. That removes the product and portal names, the About text, and every logo and icon.
 

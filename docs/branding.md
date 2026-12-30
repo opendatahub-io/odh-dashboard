@@ -4,11 +4,12 @@ Providers who run the product for their own customers can show their own name an
 dashboard and the MaaS portal, without a rebuild or a restart. One brand per cluster holds a product
 name, an About text, light and dark logos and a tab icon, with an optional name, logos and tab icon of
 its own for the portal. None of them is required: what is not set shows the default. Dashboard admins
-set the names and the About text on the Branding page (`/settings/branding`); cluster admins can set all
-of it in the same ConfigMap with `oc` or GitOps ([Branding for Admins](branding-admin.md)).
+set it on Settings > Branding; cluster admins can set the same ConfigMap with `oc` or GitOps
+([Branding for Admins](branding-admin.md)).
 
 This is the design the branding code follows. When the code and this doc disagree, one of them has a
-bug: fix the code, or fix the doc in the same PR.
+bug: fix the code, or fix the doc in the same PR. The parts of the Branding page that are not built yet are
+named in [The Branding Page](branding-settings.md#the-branding-page).
 
 ## How It Fits Together
 
@@ -236,7 +237,7 @@ In the browser:
 - Portal logo alt text: the brand's name, else `MaaS Portal`, as a default: UX decides the portal's
   default alt text. UX also decides the portal logo's height cap (36 px is the value used so far). While
   the masthead extension loads: nothing when the page has a brand logo, else the shell's default logo.
-- Logos are shown only through `<img src>` (PatternFly Brand), never as inline SVG,
+- Logos and previews are shown only through `<img src>` (PatternFly Brand), never as inline SVG,
   `<object>`, `<iframe>` or `dangerouslySetInnerHTML`.
 
 ## Product Name in the UI
@@ -427,7 +428,8 @@ decision goes the other way.
   proxy timeout.
 - Detection that the brand changed elsewhere, on the page: built only if the status model keeps
   refreshes. The conflict path is required either way.
-- A warning for a very wide logo on the page: not built, the page has no logo fields. UX decides.
+- A warning for a very wide logo on the page: not built yet; comes with the logo fields (RHAI-151233) if UX
+  keeps it.
 - Polling instead of a watch. Built now: a metadata read every 5 s, which needs only `get`. To revisit
   once core-bff is the only dashboard backend: a watch on the one ConfigMap. It needs `list` and `watch`
   on that name (RBAC allows them by `resourceNames` only when the request selects `metadata.name`), so
