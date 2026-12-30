@@ -10,5 +10,12 @@ export const convertSubscriptionToK8sResource = (
   metadata: { name: subscription.name },
 });
 
+/**
+ * An empty kind is unknown: the model was deleted, or the user may not read it. It counts as internal,
+ * because saving a subscription without internal models removes its inference priority.
+ */
+export const isInternalModel = ({ modelRef }: MaaSModelRefSummary): boolean =>
+  modelRef.kind === DEFAULT_MODEL_KIND || modelRef.kind === '';
+
 export const hasInternalModelKind = (entries: MaaSModelRefSummary[]): boolean =>
-  entries.some((m) => m.modelRef.kind === DEFAULT_MODEL_KIND);
+  entries.some(isInternalModel);

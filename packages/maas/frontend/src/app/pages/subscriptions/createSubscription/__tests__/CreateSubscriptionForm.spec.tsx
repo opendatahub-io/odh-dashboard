@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { NoopAnalyticsTrackingProvider } from '@odh-dashboard/analytics/react';
 import { updateSubscription } from '~/app/api/subscriptions';
 import CreateSubscriptionForm from '~/app/pages/subscriptions/createSubscription/CreateSubscriptionForm';
-import type { SubscriptionInfoResponse } from '~/app/types/subscriptions';
+import type { MaaSModelRefSummary, UpdateSubscriptionRequest } from '~/app/types/subscriptions';
 
 jest.mock('~/app/api/subscriptions', () => ({
   createSubscription: jest.fn(),
@@ -29,65 +29,106 @@ jest.mock('@odh-dashboard/internal/components/table/TableRowTitleDescription', (
 
 const mockUpdateSubscription = jest.mocked(updateSubscription);
 
+const unknownModel: MaaSModelRefSummary = {
+  name: 'unknown-model',
+  namespace: 'models',
+  modelRef: { kind: '', name: '' },
+};
+const externalModel: MaaSModelRefSummary = {
+  name: 'external-model',
+  namespace: 'other-models',
+  modelRef: { kind: 'ExternalModel', name: 'external-model' },
+};
+
+const renderEditForm = (
+  models: MaaSModelRefSummary[],
+  availableModels: MaaSModelRefSummary[] = [],
+) => {
+  const save = jest.fn().mockResolvedValue({});
+  mockUpdateSubscription.mockReturnValue(save);
+  render(
+    <NoopAnalyticsTrackingProvider>
+      <MemoryRouter>
+        <CreateSubscriptionForm
+          groups={['test-group']}
+          modelRefs={availableModels}
+          subscriptions={[]}
+          policies={[]}
+          subscriptionInfo={{
+            subscription: {
+              name: 'test-sub',
+              namespace: 'maas-system',
+              phase: 'Active',
+              inferencePriority: 7,
+              owner: { groups: [{ name: 'test-group' }] },
+              modelRefs: models.map(({ name, namespace }) => ({
+                name,
+                namespace,
+                tokenRateLimits: [{ limit: 1000, window: '1h' }],
+              })),
+            },
+            modelRefs: models,
+            authPolicies: [],
+          }}
+        />
+      </MemoryRouter>
+    </NoopAnalyticsTrackingProvider>,
+  );
+  return save;
+};
+
+const saveAndGetRequest = async (save: jest.Mock): Promise<UpdateSubscriptionRequest> => {
+  fireEvent.click(screen.getByTestId('update-subscription-button'));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  return save.mock.calls[0][2];
+};
+
+const priorityInput = () => screen.queryByRole('spinbutton');
+
 describe('CreateSubscriptionForm', () => {
-  it('should keep all models on save when only their names and namespaces are known', async () => {
-    const save = jest.fn().mockResolvedValue({});
-    mockUpdateSubscription.mockReturnValue(save);
-    const modelRefs = [
+  it('should keep the models and the inference priority when the kind of the models is unknown', async () => {
+    const save = renderEditForm([unknownModel, { ...unknownModel, name: 'second-model' }]);
+    expect(priorityInput()).toHaveValue(7);
+
+    const request = await saveAndGetRequest(save);
+    expect(request.inferencePriority).toBe(7);
+    expect(request.modelRefs).toStrictEqual([
       {
-        name: 'model-a',
+        name: 'unknown-model',
         namespace: 'models',
         tokenRateLimits: [{ limit: 1000, window: '1h' }],
       },
-      { name: 'model-b', namespace: 'other-models', tokenRateLimits: [], unlimited: true },
-    ];
-    const subscriptionInfo: SubscriptionInfoResponse = {
-      subscription: {
-        name: 'test-sub',
-        namespace: 'maas-system',
-        phase: 'Active',
-        owner: { groups: [{ name: 'test-group' }] },
-        modelRefs,
+      {
+        name: 'second-model',
+        namespace: 'models',
+        tokenRateLimits: [{ limit: 1000, window: '1h' }],
       },
-      modelRefs: modelRefs.map(({ name, namespace }) => ({
-        name,
-        namespace,
-        modelRef: { kind: '', name: '' },
-      })),
-      authPolicies: [],
-    };
+    ]);
+  });
 
-    render(
-      <NoopAnalyticsTrackingProvider>
-        <MemoryRouter>
-          <CreateSubscriptionForm
-            groups={['test-group']}
-            modelRefs={[]}
-            subscriptions={[]}
-            policies={[]}
-            subscriptionInfo={subscriptionInfo}
-          />
-        </MemoryRouter>
-      </NoopAnalyticsTrackingProvider>,
-    );
-    expect(screen.getByText('model-a')).toBeInTheDocument();
-    expect(screen.getByText('model-b')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('update-subscription-button'));
+  it('should not send an inference priority when all models are external', async () => {
+    const save = renderEditForm([externalModel]);
+    expect(priorityInput()).not.toBeInTheDocument();
 
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save).toHaveBeenCalledWith(
-      {},
-      'test-sub',
-      expect.objectContaining({
-        modelRefs: [
-          {
-            name: 'model-a',
-            namespace: 'models',
-            tokenRateLimits: [{ limit: 1000, window: '1h' }],
-          },
-          { name: 'model-b', namespace: 'other-models', unlimited: true },
-        ],
-      }),
-    );
+    const request = await saveAndGetRequest(save);
+    expect(request.inferencePriority).toBeUndefined();
+  });
+
+  it('should clear the inference priority when the last model of unknown kind is removed', async () => {
+    const save = renderEditForm([unknownModel, externalModel], [unknownModel, externalModel]);
+    expect(priorityInput()).toHaveValue(7);
+
+    fireEvent.click(screen.getByTestId('model-actions-0'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove model' }));
+    await waitFor(() => expect(priorityInput()).not.toBeInTheDocument());
+
+    // Added again, the model starts without the old priority.
+    fireEvent.click(screen.getByTestId('add-models-button'));
+    fireEvent.click(screen.getByTestId('toggle-model-unknown-model-models'));
+    fireEvent.click(screen.getByTestId('confirm-add-models'));
+    expect(priorityInput()).toHaveValue(null);
+
+    const request = await saveAndGetRequest(save);
+    expect(request.inferencePriority).toBeUndefined();
   });
 });
