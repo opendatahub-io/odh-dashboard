@@ -17,8 +17,8 @@ func TestNameRules(t *testing.T) {
 	}{
 		{"a name is trimmed", "  Acme AI Cloud \t", "Acme AI Cloud", nil},
 		{"64 characters are allowed, counted as characters, not bytes", strings.Repeat("é", 64), strings.Repeat("é", 64), nil},
-		{"an empty name is empty", "", "", errNameEmpty},
-		{"a blank name is empty", " \t ", "", errNameEmpty},
+		{"an empty name is a name that is not set", "", "", nil},
+		{"a blank name is a name that is not set", " \t ", "", nil},
 		{"65 characters are too long", strings.Repeat("a", 65), "", errNameTooLong},
 		{"< is not allowed", "Acme <b>", "", errNameCharacters},
 		{"> is not allowed", "Acme > Corp", "", errNameCharacters},
@@ -34,6 +34,26 @@ func TestNameRules(t *testing.T) {
 				assert.NoError(t, err)
 			}
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestInvisibleNameIsNotSet(t *testing.T) {
+	for _, tc := range []struct {
+		rule string
+		in   []rune
+	}{
+		{"a zero width joiner", []rune{0x200D}},
+		{"direction marks", []rune{0x200E, 0x200F, 0x061C}},
+		{"a soft hyphen and a non-joiner with spaces around and between", []rune{' ', 0x00AD, ' ', 0x200C, '\t'}},
+		{"a variation selector", []rune{0xFE0F}},
+		{"fillers and a grapheme joiner", []rune{0x3164, 0x115F, 0x034F}},
+		{"more than 64 of them", []rune(strings.Repeat(string(rune(0x200D)), 65))},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			got, err := checkName(string(tc.in))
+			assert.NoError(t, err)
+			assert.Empty(t, got)
 		})
 	}
 }

@@ -4,7 +4,7 @@
 import { apiClient, expectSuccess } from '../helpers';
 
 type BrandPage = {
-  appName: string;
+  appName?: string;
   aboutText?: string;
   logoLight?: string;
   logoDark?: string;
@@ -23,6 +23,17 @@ describe('Core BFF Branding - portal brand', () => {
     expect(page.aboutText).toBeUndefined();
     expect(page.logoLight).toMatch(/^\/maas-portal\/branding\/logo-light\.png\?v=[0-9a-f]{16}$/);
     expect(page.favicon).toMatch(/^\/maas-portal\/branding\/favicon\.png\?v=[0-9a-f]{16}$/);
+  });
+
+  it('should write the portal name as the page title', async () => {
+    const { response } = expectSuccess(
+      await apiClient.post('/page-branding', '<head><title>Own title</title></head>', {
+        headers: { 'Content-Type': 'text/html' },
+      }),
+    );
+    expect(response.data).toContain(
+      '<title>Acme Model Portal</title><script id="branding-json" type="application/json">',
+    );
   });
 
   it('should serve each file at the URL the config names, without the portal prefix', async () => {

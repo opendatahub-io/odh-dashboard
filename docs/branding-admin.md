@@ -5,7 +5,7 @@ Use this guide to configure, validate, update, and roll back branding on the RHO
 ## Set, Check and Reset a Brand on the Page
 
 1. As a dashboard admin, go to Settings > Branding.
-1. Enter the product name; portal name and About copy are optional. Select logos and tab icons. If you upload only one file from a light/dark pair, both themes display that image.
+1. Fill in what you want to change: product name, portal name, About text, logos and tab icons. No field is required; what you leave empty shows the default. An empty portal name shows the product name; when both names are empty, the portal keeps its own title. If you upload only one file from a light/dark pair, both themes display that image.
 1. Save your changes. The on-page status indicates the brand (Live, Loading, Invalid or None). Reload to see branding on the current view; open or refresh other routes for them to adopt it as well.
 1. Choose reset and confirm to return to defaults. That removes product and portal names, About text, and every logo and icon.
 
@@ -44,7 +44,7 @@ binaryData:
 - A brand ConfigMap labelled `platform.opendatahub.io/part-of: dashboard` or `platform.opendatahub.io/part-of: maas-portal` is
   deleted together with that UI: when the operator removes the dashboard or the MaaS portal, it deletes the ConfigMaps with that label
   in the dashboard namespace.
-- The ConfigMap exists only after the first save through the settings API or your own apply. `oc replace` needs it; if absent you see
+- The ConfigMap exists only after the first save through the settings API that stores a value or a file, or your own apply. `oc replace` needs it; if absent you see
   `configmaps "dashboard-brand-default" not found`. `oc apply --server-side` creates or updates it.
 - Applying the ConfigMap through `oc` or GitOps requires sufficient permissions—yours or the pipeline's—on that object. The
   dashboard-admin role permits saving from the Branding page alone: it does not authorize reading the
@@ -58,7 +58,7 @@ binaryData:
   `oc replace` with a ConfigMap containing no `data` and no `binaryData` (`oc replace` replaces the entire
   resource). A plain apply drops only keys that earlier applies with the same apply method added, so it cannot
   fully clear branding saved from the page or applied another way. Deleting
-  the ConfigMap also shows the default look; the next save through the settings API creates it again.
+  the ConfigMap also shows the default look; the next save through the settings API that stores a value or a file creates it again.
 - Maintain one source of truth. When GitOps manages the ConfigMap, change branding in Git rather than through the
   Branding page.
 - Keep your apply method consistent. Client-side `oc apply` after branding was created differently does not remove files the new manifest no longer lists, so old logos stay in the brand.

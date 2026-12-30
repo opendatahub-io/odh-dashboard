@@ -245,6 +245,13 @@ func TestBrandLoaderLifecycle(t *testing.T) {
 
 	src.set(brandCM("9"))
 	l.read(context.Background(), false)
+	src.set(nameOnlyCM("  ", "10"))
+	l.read(context.Background(), false)
+	assert.Nil(t, l.current().brand, "a brand with no value and no file serves the default look")
+	assert.Equal(t, models.BrandingStateNone, l.current().status().State)
+
+	src.set(brandCM("11"))
+	l.read(context.Background(), false)
 	src.set(nil)
 	l.read(context.Background(), false)
 	assert.Nil(t, l.current().brand, "a deleted ConfigMap serves the default look")
@@ -267,7 +274,7 @@ func TestBrandLoaderKeepsTheBrandServedBefore(t *testing.T) {
 	good := l.current()
 	require.NotNil(t, good.brand)
 
-	src.set(nameOnlyCM("", "5"))
+	src.set(nameOnlyCM("<bad>", "5"))
 	l.read(context.Background(), false)
 	s = l.current()
 	assert.Same(t, good.brand, s.brand, "a refused brand keeps the one served before")

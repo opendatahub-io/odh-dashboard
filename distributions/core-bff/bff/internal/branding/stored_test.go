@@ -49,6 +49,33 @@ func TestParseStoredAccepts(t *testing.T) {
 			assert.Nil(t, s)
 		}
 	})
+	t.Run("no value set and no file is no brand and no error", func(t *testing.T) {
+		for _, data := range []map[string]string{
+			{KeyProductName: ""},
+			{KeyProductName: " \t"},
+			{KeyProductName: string([]rune{0x200D}), KeyPortalName: string([]rune{0x200E, ' ', 0x200F})},
+			{KeyProductName: "", KeyPortalName: "  ", KeyAboutText: " \r\n"},
+		} {
+			s, err := ParseStored(data, nil)
+			assert.NoError(t, err)
+			assert.Nil(t, s)
+		}
+	})
+	t.Run("each value alone is a brand", func(t *testing.T) {
+		assert.Equal(t, &Stored{PortalName: "Acme Portal", files: map[string]storedFile{}}, parse(t, map[string]string{KeyPortalName: "Acme Portal"}, nil))
+		assert.Equal(t, &Stored{AboutText: "About", files: map[string]storedFile{}}, parse(t, map[string]string{KeyAboutText: "About"}, nil))
+		for key, file := range map[string][]byte{"logo-light.png": pngFile(1), "logo-dark.png": pngFile(1), "favicon.ico": icoFile(1),
+			"portal-logo-light.png": pngFile(1), "portal-logo-dark.png": pngFile(1), "portal-favicon.png": pngFile(1)} {
+			s := parse(t, nil, map[string][]byte{key: file})
+			assert.Empty(t, s.ProductName, key)
+			assert.Len(t, s.files, 1, key)
+		}
+	})
+	t.Run("a blank product name is ignored", func(t *testing.T) {
+		s := parse(t, map[string]string{KeyProductName: " \t", KeyPortalName: "Acme Portal"}, map[string][]byte{"logo-light.png": pngFile(1)})
+		assert.Empty(t, s.ProductName)
+		assert.Equal(t, "Acme Portal", s.PortalName)
+	})
 	t.Run("a product name alone is a brand", func(t *testing.T) {
 		s := parse(t, map[string]string{KeyProductName: "Acme"}, nil)
 		assert.Equal(t, "Acme", s.ProductName)
@@ -156,7 +183,7 @@ func TestParseStoredRefuses(t *testing.T) {
 		},
 		{
 			rule: "a file under data is refused before the product name is checked",
-			data: map[string]string{"portal-favicon.ico": string(icoFile(0))},
+			data: map[string]string{KeyProductName: "Acme <b>", "portal-favicon.ico": string(icoFile(0))},
 			want: "portalFavicon: must be under binaryData, not data",
 		},
 		{
@@ -166,20 +193,9 @@ func TestParseStoredRefuses(t *testing.T) {
 			want:       `logoDark: there are two files, "logo-dark.png" and "logo-dark.png"; keep one`,
 		},
 		{
-			rule:       "the product name is required in any non-empty brand",
-			data:       map[string]string{KeyPortalName: "Acme Portal"},
-			binaryData: map[string][]byte{"logo-light.png": pngFile(0)},
-			want:       "productName: must not be empty",
-		},
-		{
-			rule:       "a file alone is not a brand without a product name",
-			binaryData: map[string][]byte{"favicon.ico": icoFile(0)},
-			want:       "productName: must not be empty",
-		},
-		{
-			rule: "a blank product name is refused",
-			data: map[string]string{KeyProductName: " \t"},
-			want: "productName: must not be empty",
+			rule: "a product name of only a hidden character is refused, not ignored",
+			data: map[string]string{KeyProductName: string(rune(0x200B))},
+			want: "productName: must not contain <, > or control characters",
 		},
 		{
 			rule: "the product name follows the name rules",
@@ -278,6 +294,7 @@ func TestParseStoredRefuses(t *testing.T) {
 		},
 		{
 			rule:       "two files for one slot are refused before the product name is checked",
+			data:       map[string]string{KeyProductName: "Acme <b>"},
 			binaryData: map[string][]byte{"logo-dark.png": pngFile(0), "favicon.png": pngFile(0), "favicon.ico": icoFile(0)},
 			want:       `favicon: there are two files, "favicon.png" and "favicon.ico"; keep one`,
 		},
@@ -292,9 +309,9 @@ func TestParseStoredRefuses(t *testing.T) {
 			want: "portalName: must not contain <, > or control characters",
 		},
 		{
-			rule: "a missing product name is refused before the About text is checked",
+			rule: "the other values follow their rules without a product name",
 			data: map[string]string{KeyAboutText: strings.Repeat("a", 1001)},
-			want: "productName: must not be empty",
+			want: "aboutText: must be at most 1,000 characters",
 		},
 		{
 			rule:       "the names are checked before the files",

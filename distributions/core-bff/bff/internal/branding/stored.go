@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -15,8 +14,9 @@ import (
 // Stored is branding that survives ParseStored successfully. Fields for names and About carry values
 // already normalized to what storage would contain after a successful write.
 type Stored struct {
+	// Every value is optional. When ProductName is blank, the dashboard keeps its own name.
 	ProductName string
-	// When PortalName is blank, the UI uses ProductName rather than showing a separate portal title.
+	// When PortalName is blank, the portal uses ProductName, and its own name when that is blank too.
 	PortalName string
 	AboutText  string
 	// Slots allow one file each; FormName is how each slot is resolved.
@@ -30,7 +30,8 @@ type storedFile struct {
 }
 
 // ParseStored consumes string data and binaryData from a brand ConfigMap and produces Stored.
-// Missing maps or maps with no entries mean no brand: (nil, nil). Any validation failure rejects the whole brand.
+// No value is required: a blank text counts as not set. Maps with no text set and no file, missing or empty maps
+// included, mean no brand: (nil, nil). Any validation failure rejects the whole brand.
 // Checks run in order: stray keys, text keys wrongly placed in binaryData, more than one file per slot,
 // binary files under data, product name, portal name, About text, then file rules per slot.
 //
@@ -62,13 +63,14 @@ func ParseStored(data map[string]string, binaryData map[string][]byte) (*Stored,
 	if s.ProductName, err = checkName(data[KeyProductName]); err != nil {
 		return nil, fmt.Errorf("%s: %w", KeyProductName, err)
 	}
-	if raw, ok := data[KeyPortalName]; ok {
-		if s.PortalName, err = checkName(raw); err != nil && !errors.Is(err, errNameEmpty) {
-			return nil, fmt.Errorf("%s: %w", KeyPortalName, err)
-		}
+	if s.PortalName, err = checkName(data[KeyPortalName]); err != nil {
+		return nil, fmt.Errorf("%s: %w", KeyPortalName, err)
 	}
 	if s.AboutText, err = checkAboutText(data[KeyAboutText]); err != nil {
 		return nil, fmt.Errorf("%s: %w", KeyAboutText, err)
+	}
+	if s.ProductName == "" && s.PortalName == "" && s.AboutText == "" && len(files) == 0 {
+		return nil, nil
 	}
 	for _, slot := range slots {
 		f, ok := files[slot.FormName]
@@ -140,6 +142,7 @@ type Asset struct {
 
 // Brand holds branding ready for a given UI; nil tells callers to use built-in defaults.
 type Brand struct {
+	// Name is "" when the brand sets no name for this UI; the UI then keeps its own name and page title.
 	Name string
 	// About is shown on the dashboard surface only, not in portal chrome.
 	AboutText string
@@ -150,7 +153,8 @@ type Brand struct {
 	ui UI
 }
 
-// For maps Stored into a Brand for ui, or returns nil when s is nil or ui is UINone.
+// For maps Stored into a Brand for ui, or returns nil when s is nil or ui is UINone. A brand that sets values
+// only for the other UI gives a Brand with nothing in it, not nil: a brand is stored.
 //
 // Dashboard gets product name, About, and dashboard asset slots. Portal uses portal name when set, else product name;
 // portal logo pair when any portal logo exists, else dashboard logos; portal favicon when set, else dashboard favicon.

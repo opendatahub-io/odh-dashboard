@@ -12,7 +12,7 @@ import {
 type BrandConfig = {
   version: string;
   status: { state: string; message: string };
-  page?: { appName: string; logoLight?: string; logoDark?: string; favicon?: string };
+  page?: { appName?: string; logoLight?: string; logoDark?: string; favicon?: string };
 };
 
 // Both mock runs start core-bff with --branding-ui and seed a brand ConfigMap, so a brand is live.

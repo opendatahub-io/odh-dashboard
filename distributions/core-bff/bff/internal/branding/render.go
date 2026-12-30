@@ -25,7 +25,8 @@ var (
 
 // RenderPage writes b into page, an HTML page a UI serves: the title is the brand's name, the tab icon
 // link points to the brand's tab icon when it has one (the first icon link is replaced and any other
-// removed, else one is added after the title), and the brand data block follows the title. The name and
+// removed, else one is added after the title), and the brand data block follows the title. A brand without
+// a name for this UI leaves the page's own title, so a brand never makes the title empty. The name and
 // the icon address are HTML-escaped, and json.Marshal escapes <, > and & in the data block, so nothing in
 // a brand can end an element. Text in comments, scripts and styles is not searched. With b nil, or a page
 // without a title or a head end to place them by, the page is returned unchanged.
@@ -43,15 +44,19 @@ func RenderPage(page []byte, b *Brand) ([]byte, error) {
 	// original character after decode.
 	name := withoutNoncePlaceholder([]byte(html.EscapeString(b.Name)), "&#95;")
 	data = withoutNoncePlaceholder(data, "\\u005f")
-	title := []byte("<title>" + string(name) + "</title>")
-	block := []byte(`<script id="` + PageElementID + `" type="application/json">` + string(data) + `</script>`)
-	head := concat(title, block)
+	head := []byte(`<script id="` + PageElementID + `" type="application/json">` + string(data) + `</script>`)
+	if b.Name != "" {
+		head = concat([]byte("<title>"+string(name)+"</title>"), head)
+	}
 
 	// The patterns search a copy of the same length with that text blanked; the page itself is cut.
 	visible := notMarkup.ReplaceAllFunc(page, func(m []byte) []byte { return bytes.Repeat([]byte(" "), len(m)) })
 	var from, to int
 	if loc := titleElement.FindIndex(visible); loc != nil {
 		from, to = loc[0], loc[1]
+		if b.Name == "" {
+			from = to // the page's own title stays
+		}
 	} else if loc := headEnd.FindIndex(visible); loc != nil {
 		from, to = loc[0], loc[0]
 	} else {

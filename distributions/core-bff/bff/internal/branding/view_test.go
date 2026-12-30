@@ -34,6 +34,10 @@ func TestDashboardView(t *testing.T) {
 		assert.Nil(t, b.LogoDark)
 		assert.Nil(t, b.Favicon)
 	})
+	t.Run("a brand with only portal values is a brand with nothing for the dashboard", func(t *testing.T) {
+		b := brandFor(t, UIDashboard, map[string]string{KeyPortalName: "Acme Portal"}, map[string][]byte{"portal-favicon.png": pngFile(1)})
+		assert.Equal(t, &Brand{ui: UIDashboard}, b)
+	})
 	t.Run("a name with no files is a brand with no files", func(t *testing.T) {
 		b := brandFor(t, UIDashboard, map[string]string{KeyProductName: "Acme"}, nil)
 		assert.Equal(t, "Acme", b.Name)
@@ -49,6 +53,11 @@ func TestPortalView(t *testing.T) {
 	t.Run("without a portal name the portal shows the product name", func(t *testing.T) {
 		b := brandFor(t, UIPortal, map[string]string{KeyProductName: "Acme"}, nil)
 		assert.Equal(t, "Acme", b.Name)
+	})
+	t.Run("without a portal name and a product name the portal has no name", func(t *testing.T) {
+		b := brandFor(t, UIPortal, nil, map[string][]byte{"logo-light.png": pngFile(1)})
+		assert.Empty(t, b.Name)
+		assert.Equal(t, pngFile(1), b.LogoLight.Data)
 	})
 	t.Run("the portal has no About text", func(t *testing.T) {
 		data, files := fullBrand()
