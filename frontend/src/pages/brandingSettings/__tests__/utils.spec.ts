@@ -1,5 +1,5 @@
 import { mockBrandingSettings, mockEmptyBrandingSettings } from '#~/__mocks__/mockBrandingSettings';
-import { BRANDING_TEXT_FIELDS, DEFAULT_PRODUCT_NAME } from '#~/pages/brandingSettings/const';
+import { BRANDING_TEXT_FIELDS } from '#~/pages/brandingSettings/const';
 import type { BrandingFormValues, BrandingTextField } from '#~/pages/brandingSettings/types';
 import {
   buildBrandingFormData,
@@ -12,6 +12,7 @@ import {
   validateBrandingForm,
 } from '#~/pages/brandingSettings/utils';
 import { BrandingApiError } from '#~/services/brandingSettingsService';
+import { PRODUCT_IDENTITY_NAME } from '#~/utilities/const';
 
 const formValues = (values: Partial<BrandingFormValues> = {}): BrandingFormValues => ({
   productName: '',
@@ -193,7 +194,7 @@ describe('hasStoredBranding', () => {
 
 describe('getPortalNamePlaceholder', () => {
   it('should show the product name of the build when nothing is set', () => {
-    expect(getPortalNamePlaceholder(formValues({ productName: ' ' }))).toBe(DEFAULT_PRODUCT_NAME);
+    expect(getPortalNamePlaceholder(formValues({ productName: ' ' }))).toBe(PRODUCT_IDENTITY_NAME);
   });
 
   it('should show the entered product name', () => {

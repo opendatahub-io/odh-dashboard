@@ -1,10 +1,10 @@
 import { BrandingApiError } from '#~/services/brandingSettingsService';
+import { PRODUCT_IDENTITY_NAME } from '#~/utilities/const';
 import {
   BRANDING_ABOUT_MAX_LENGTH,
   BRANDING_FIELD_LABELS,
   BRANDING_NAME_MAX_LENGTH,
   BRANDING_TEXT_FIELDS,
-  DEFAULT_PRODUCT_NAME,
 } from './const';
 import type {
   BrandingFormErrors,
@@ -146,7 +146,7 @@ export const hasStoredBranding = (stored: BrandingSettings): boolean =>
 
 /** The portal name that applies while the field is empty. */
 export const getPortalNamePlaceholder = (values: BrandingFormValues): string =>
-  trimName(values.productName) || DEFAULT_PRODUCT_NAME;
+  trimName(values.productName) || PRODUCT_IDENTITY_NAME;
 
 /** The form of a save: every text setting, and no file part, which keeps the stored files. */
 export const buildBrandingFormData = (values: BrandingFormValues): FormData => {

@@ -9,9 +9,6 @@ export const BRANDING_ACCESS_REVIEW: AccessReviewResourceAttributes = {
   name: 'auth',
 };
 
-/** The product name of the build. A constant that can hold the brand's name would be wrong here. */
-export const DEFAULT_PRODUCT_NAME = process.env.ODH_PRODUCT_NAME ?? '';
-
 export const BRANDING_PAGE_TITLE = 'Branding';
 export const BRANDING_PAGE_DESCRIPTION =
   'Customize the product name, logos, and browser icon. Any fields left blank will use default branding.';

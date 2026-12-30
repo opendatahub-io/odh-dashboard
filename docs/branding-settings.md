@@ -75,7 +75,7 @@ neither of the other two; [The Branding Page](#the-branding-page) below gives on
 
 - The route needs a successful dashboard-admin access review; anyone else sees the not-found page.
 - When settings GET is 404 (portal pod, hosts outside OpenShift, or core-bff without `--branding-ui=dashboard`), an empty state says that branding cannot be changed here. Any other error shows an error state with the reason, never a blank page.
-- The page has two sections: "Dashboard" (product name, About text) and "Models-as-a-Service portal" (portal name). No field is required. Clearing every field can be saved, as far as the server's [Brand Rules](branding.md#brand-rules) accept it.
+- The page has two sections: "Dashboard" (product name, About text) and "Models-as-a-Service portal" (portal name). No field is required. Clearing every field can be saved.
 - For faster feedback the page runs the server's text rules: trimmed names of at most 64 characters without `<`, `>` or control characters, and an About text of at most 1,000 characters with newline and tab as the only control characters. The server decides; its other rules exist only there. Save is off while a field breaks one of these rules, while there are no edits, and while a request is running.
 - Placeholders show what applies to an empty field: the product name built into the distribution, its default About text, and for the portal name the product name, else the built-in one. They are never saved. With no name set, the portal itself keeps its own title, "MaaS Portal".
 - Saves and resets send `If-Match` with the loaded `resourceVersion`, or `If-None-Match: *` when that value is empty; the page never saves or resets without one. A save sends every text field and no file part.

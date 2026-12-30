@@ -1,3 +1,4 @@
+import { mockPageBranding } from '@odh-dashboard/ui-core/__mocks__/mockPageBranding';
 import {
   mockBrandingSettings,
   mockEmptyBrandingSettings,
@@ -7,6 +8,7 @@ import { appChrome } from '../../../pages/appChrome';
 import { brandingSettings, resetBrandingModal } from '../../../pages/brandingSettings';
 import { toastNotifications } from '../../../pages/components/ToastNotifications';
 import { pageNotfound } from '../../../pages/pageNotFound';
+import { interceptBrandLogos, interceptPageBranding } from '../../../utils/brandingUtils';
 import { asProductAdminUser, asProjectAdminUser } from '../../../utils/mockUsers';
 import { SelfSubjectAccessReviewModel } from '../../../utils/models';
 
@@ -653,6 +655,30 @@ describe('Branding settings', () => {
     cy.wait('@saveBranding').then(({ request }) => {
       expect(request.headers['if-match']).to.equal('2');
     });
+  });
+
+  it('should still show a logo when the theme changes after a reset without a reload', () => {
+    const logoLight = '/branding/logo-light.svg?v=0123456789abcdef';
+    const logoDark = '/branding/logo-dark.svg?v=fedcba9876543210';
+    interceptPageBranding(mockPageBranding({ logoLight, logoDark }), '/settings/branding');
+    interceptBrandLogos();
+    interceptGet();
+    cy.intercept({ method: 'DELETE', pathname: BRANDING_PATH }, { statusCode: 204 });
+    brandingSettings.visit();
+    appChrome.findLightThemeToggle().click();
+    appChrome.findMastheadLogo().should('have.attr', 'src', logoLight);
+
+    cy.intercept({ method: 'GET', pathname: '/branding/*' }, { statusCode: 404 });
+    brandingSettings.findResetButton().click();
+    resetBrandingModal.findConfirmButton().click();
+    toastNotifications.findToastNotification(0).should('contain.text', 'Default branding restored');
+
+    // The dark logo was never loaded and is gone. The browser can still have the light one.
+    appChrome.findDarkThemeToggle().click();
+    appChrome
+      .findMastheadLogo()
+      .should('not.have.attr', 'src', logoDark)
+      .and(($logo) => expect($logo.prop('naturalWidth')).to.be.greaterThan(0));
   });
 
   it('should keep the edits and give focus back when the reset dialog is closed', () => {

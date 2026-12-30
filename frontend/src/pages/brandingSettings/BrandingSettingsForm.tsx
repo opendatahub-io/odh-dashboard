@@ -9,6 +9,7 @@ import {
   resetBrandingSettings,
   saveBrandingSettings,
 } from '#~/services/brandingSettingsService';
+import { PRODUCT_IDENTITY_NAME } from '#~/utilities/const';
 import { useBrowserUnloadBlocker } from '#~/utilities/useBrowserUnloadBlocker';
 import useNotification from '#~/utilities/useNotification';
 import BrandingSection from './BrandingSection';
@@ -22,7 +23,6 @@ import {
   BRANDING_PAGE_TITLE,
   BRANDING_SUMMARY_ID,
   BRANDING_TITLE_ID,
-  DEFAULT_PRODUCT_NAME,
 } from './const';
 import type { BrandingRefusal, BrandingSettings, BrandingTextField } from './types';
 import {
@@ -207,7 +207,7 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
         >
           {renderField('productName', {
             helperText: 'Used as the browser tab title, in the About dialog, and in page texts.',
-            placeholder: DEFAULT_PRODUCT_NAME,
+            placeholder: PRODUCT_IDENTITY_NAME,
           })}
           {renderField('aboutText', {
             helperText: `Plain text, shown in the About dialog. ${formatCount(
