@@ -1,6 +1,6 @@
 import React from 'react';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
-import { Tab, Tabs, TabTitleText } from '@patternfly/react-core';
+import { EmptyState, Tab, Tabs, TabTitleText } from '@patternfly/react-core';
 import { useNavigate, useParams } from 'react-router-dom';
 import { URL_PREFIX } from '~/app/utilities/const';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
@@ -8,6 +8,7 @@ import EmptyStatePage from './EmptyStatePage';
 import SubscriptionsTab from './SubscriptionsTab';
 import AuthPoliciesTab from './AuthPoliciesTab';
 import OverviewTab from './OverviewTab';
+import GovernanceTenantControl from './GovernanceTenantControl';
 
 export const OVERVIEW_TAB = 'overview';
 const SUBSCRIPTIONS_TAB = 'subscriptions';
@@ -15,7 +16,23 @@ const AUTH_POLICIES_TAB = 'auth-policies';
 const VALID_TABS = [OVERVIEW_TAB, SUBSCRIPTIONS_TAB, AUTH_POLICIES_TAB];
 
 const MaaSGovernancePage: React.FC = () => {
-  const { isEmpty, overviewLoaded, overviewError } = useMaaSGovernanceContext();
+  const {
+    multiTenancyEnabled,
+    isEmpty,
+    overviewLoaded,
+    overviewError,
+    tenants,
+    tenantsError,
+    selectedTenant,
+    setSelectedTenant,
+  } = useMaaSGovernanceContext();
+  // TODO(RHAI-156182): Distinguish no visible tenants from visible tenants with no admin access
+  // once Governance has both lists; the latter shows "You are not an admin of any MaaS tenant".
+  const noVisibleTenant = multiTenancyEnabled && !tenantsError && tenants.length === 0;
+  const tenantAccessMessage = noVisibleTenant
+    ? "You don't have access to any MaaS tenant"
+    : undefined;
+  const showTenantControl = multiTenancyEnabled && !tenantsError && selectedTenant !== undefined;
 
   const { tab } = useParams<{ tab: string }>();
   const navigate = useNavigate();
@@ -33,19 +50,38 @@ const MaaSGovernancePage: React.FC = () => {
     <ApplicationsPage
       title="MaaS governance"
       description="Manage subscriptions and authorization policies that control access to models through the Models-as-a-Service (MaaS) gateway."
-      loaded={overviewLoaded || !!overviewError}
-      empty={isEmpty}
+      loaded={!!tenantAccessMessage || overviewLoaded || !!overviewError}
+      empty={!!tenantAccessMessage || isEmpty}
       loadError={overviewError}
+      headerTopContent={
+        showTenantControl ? (
+          <GovernanceTenantControl
+            enabled={multiTenancyEnabled}
+            tenants={tenants}
+            tenantsError={tenantsError}
+            selectedTenant={selectedTenant}
+            setSelectedTenant={setSelectedTenant}
+          />
+        ) : undefined
+      }
       emptyStatePage={
-        <EmptyStatePage
-          returnTo={`${URL_PREFIX}/maas-governance`}
-          testId="empty-overview-page"
-          title="Configure MaaS governance"
-          bodyText="No subscriptions or authorization policies exist. Create subscriptions to define token limits and authorization policies to control model access."
-          showSubsButton
-          showPoliciesButton
-          cubeIcon
-        />
+        tenantAccessMessage ? (
+          <EmptyState
+            titleText={tenantAccessMessage}
+            headingLevel="h2"
+            data-testid="tenant-access-empty-state"
+          />
+        ) : (
+          <EmptyStatePage
+            returnTo={`${URL_PREFIX}/maas-governance`}
+            testId="empty-overview-page"
+            title="Configure MaaS governance"
+            bodyText="No subscriptions or authorization policies exist. Create subscriptions to define token limits and authorization policies to control model access."
+            showSubsButton
+            showPoliciesButton
+            cubeIcon
+          />
+        )
       }
     >
       <Tabs

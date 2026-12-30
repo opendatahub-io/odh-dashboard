@@ -63,8 +63,9 @@ describe('Subscriptions Page', () => {
     subscriptionsPage.visit();
   });
 
-  // TODO(RHAI-156649): Once the flag is available, test that the selected tenant is sent
-  // in x-maas-tenant with multiple tenants in the mocked discovery response.
+  // TODO(RHAI-156649): Test flag-on switching and the x-maas-tenant header with multiple tenants.
+  // TODO(RHAI-156182): Mock the chosen admin-tenant source and verify the picker excludes
+  // visible tenants that the caller cannot administer.
   it('should keep the tenant header absent while multi-tenancy is disabled', () => {
     cy.intercept('GET', '/maas/api/v1/all-subscriptions', (request) => {
       expect(request.headers).not.to.have.property('x-maas-tenant');
@@ -73,6 +74,7 @@ describe('Subscriptions Page', () => {
 
     subscriptionsPage.visit();
     cy.wait('@subscriptionsWithoutTenant');
+    maasGovernancePage.findSwitchTenantButton().should('not.exist');
   });
 
   it('should show the empty state when there are no subscriptions', () => {

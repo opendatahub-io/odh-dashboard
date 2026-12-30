@@ -206,10 +206,12 @@ describe('MaaSGovernanceProvider', () => {
         expect.objectContaining({ headers: expect.objectContaining({ 'x-maas-tenant': 'blue' }) }),
       ),
     );
+    act(() => result.current.setSelectedTenant('unknown'));
+    expect(result.current.selectedTenant?.name).toBe('blue');
   });
 
   it.each([[], null])(
-    'should fall back without a header when discovery returns %s',
+    'should handle discovery result %s without a tenant header',
     async (result) => {
       jest
         .mocked(listTenants)
@@ -230,8 +232,15 @@ describe('MaaSGovernanceProvider', () => {
         expect(hook.current.tenantsError).toBeUndefined();
       }
       expect(hook.current.selectedTenant).toBeUndefined();
-      expect(subscriptionsFetch).toHaveBeenCalled();
-      expect(subscriptionsFetch.mock.calls[0][0].headers).toBeUndefined();
+      if (result === null) {
+        expect(subscriptionsFetch).toHaveBeenCalled();
+        expect(subscriptionsFetch.mock.calls[0][0].headers).toBeUndefined();
+      } else {
+        expect(subscriptionsFetch).not.toHaveBeenCalled();
+        expect(listAuthPolicies).not.toHaveBeenCalled();
+        expect(listAllMaasModels).not.toHaveBeenCalled();
+        expect(listAllGroups).not.toHaveBeenCalled();
+      }
     },
   );
 

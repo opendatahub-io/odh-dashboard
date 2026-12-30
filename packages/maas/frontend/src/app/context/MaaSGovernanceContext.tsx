@@ -22,6 +22,7 @@ import { buildOverviewRows } from '~/app/utilities/buildOverviewRows';
 import { SYSTEM_AUTHENTICATED_GROUP } from '~/app/types/subscriptions';
 
 type MaaSGovernanceContextType = {
+  multiTenancyEnabled: boolean;
   tenants: MaaSTenant[];
   tenantsError: Error | undefined;
   selectedTenant: MaaSTenant | undefined;
@@ -55,6 +56,7 @@ type MaaSGovernanceContextType = {
 const emptyTenants: MaaSTenant[] = [];
 
 export const MaaSGovernanceContext = React.createContext<MaaSGovernanceContextType>({
+  multiTenancyEnabled: false,
   tenants: emptyTenants,
   tenantsError: undefined,
   selectedTenant: undefined,
@@ -99,8 +101,10 @@ type MaaSGovernanceProviderProps = {
 };
 
 type MaaSGovernanceDataProviderProps = MaaSGovernanceProviderProps & {
+  multiTenancyEnabled: boolean;
   tenants: MaaSTenant[];
   tenantsError: Error | undefined;
+  skipGovernanceRequests: boolean;
   selectedTenant: MaaSTenant | undefined;
   setSelectedTenant: (name: string) => void;
 };
@@ -109,8 +113,10 @@ const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
   children,
   subscriptionsEndpoint = 'all-subscriptions',
   subscriptionsOnly = false,
+  multiTenancyEnabled,
   tenants,
   tenantsError,
+  skipGovernanceRequests,
   selectedTenant,
   setSelectedTenant,
 }) => {
@@ -129,29 +135,39 @@ const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
     [selectedTenant],
   );
   const subscriptionsCallback = React.useCallback<FetchStateCallbackPromise<MaaSSubscription[]>>(
-    (opts: APIOptions) => listSubscriptionsFrom(subscriptionsEndpoint)(tenantRequestOptions(opts)),
-    [subscriptionsEndpoint, tenantRequestOptions],
+    (opts: APIOptions) =>
+      skipGovernanceRequests
+        ? Promise.resolve([])
+        : listSubscriptionsFrom(subscriptionsEndpoint)(tenantRequestOptions(opts)),
+    [subscriptionsEndpoint, tenantRequestOptions, skipGovernanceRequests],
   );
   const policiesCallback = React.useCallback<FetchStateCallbackPromise<MaaSAuthPolicy[]>>(
     (opts: APIOptions) =>
-      subscriptionsOnly ? Promise.resolve([]) : listAuthPolicies()(tenantRequestOptions(opts)),
-    [subscriptionsOnly, tenantRequestOptions],
+      subscriptionsOnly || skipGovernanceRequests
+        ? Promise.resolve([])
+        : listAuthPolicies()(tenantRequestOptions(opts)),
+    [subscriptionsOnly, skipGovernanceRequests, tenantRequestOptions],
   );
   const modelRefsCallback = React.useCallback<FetchStateCallbackPromise<MaaSModelRefSummary[]>>(
     (opts: APIOptions) =>
-      subscriptionsOnly ? Promise.resolve([]) : listAllMaasModels()(tenantRequestOptions(opts)),
-    [subscriptionsOnly, tenantRequestOptions],
+      subscriptionsOnly || skipGovernanceRequests
+        ? Promise.resolve([])
+        : listAllMaasModels()(tenantRequestOptions(opts)),
+    [subscriptionsOnly, skipGovernanceRequests, tenantRequestOptions],
   );
   const groupsCallback = React.useCallback<FetchStateCallbackPromise<string[]>>(
-    (opts: APIOptions) => (subscriptionsOnly ? Promise.resolve([]) : listAllGroups()(opts)),
-    [subscriptionsOnly],
+    (opts: APIOptions) =>
+      subscriptionsOnly || skipGovernanceRequests ? Promise.resolve([]) : listAllGroups()(opts),
+    [subscriptionsOnly, skipGovernanceRequests],
   );
 
   // Skipped fetches resolve immediately, so there is nothing to poll for.
-  const skippedRefreshRate = subscriptionsOnly ? 0 : POLL_INTERVAL;
+  const skippedRefreshRate = subscriptionsOnly || skipGovernanceRequests ? 0 : POLL_INTERVAL;
 
   const [subscriptions, subscriptionsLoaded, subscriptionsError, refreshSubscriptions] =
-    useFetchState(subscriptionsCallback, [], { refreshRate: POLL_INTERVAL });
+    useFetchState(subscriptionsCallback, [], {
+      refreshRate: skipGovernanceRequests ? 0 : POLL_INTERVAL,
+    });
   const [policies, policiesLoaded, policiesError, refreshPolicies] = useFetchState(
     policiesCallback,
     [],
@@ -197,6 +213,7 @@ const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
 
   const value = React.useMemo(
     () => ({
+      multiTenancyEnabled,
       tenants,
       tenantsError,
       selectedTenant,
@@ -223,6 +240,7 @@ const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
       refresh,
     }),
     [
+      multiTenancyEnabled,
       tenants,
       tenantsError,
       selectedTenant,
@@ -254,8 +272,7 @@ const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
 };
 
 export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = (props) => {
-  // TODO(RHAI-156649): Replace this lookup with the registered multi-tenancy flag/area when it lands.
-  // Until then, maasMultiTenancy is not registered and useIsAreaAvailable returns false.
+  // TODO(RHAI-156649): Register maasMultiTenancy; this lookup enables the Governance picker.
   const multiTenancyEnabled = useIsAreaAvailable('maasMultiTenancy').status;
   const enabled = !props.subscriptionsOnly && !isMaaSPortalHost() && multiTenancyEnabled;
   const [selectedTenantName, setSelectedTenantName] = React.useState<string>();
@@ -267,6 +284,9 @@ export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = (pr
     initialPromisePurity: true,
   });
 
+  // TODO(RHAI-156182): Use only administrable tenants for Governance selection, either from
+  // a dedicated endpoint or by filtering admin metadata on /tenants. Keep the visible list
+  // separately for the two empty states, and wait for eligibility before loading page data.
   const availableTenants = enabled ? tenants : emptyTenants;
   const selectedTenant = availableTenants.length
     ? (availableTenants.find((tenant) => tenant.name === selectedTenantName) ??
@@ -294,8 +314,10 @@ export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = (pr
     <MaaSGovernanceDataProvider
       key={selectedTenant?.name ?? ''}
       {...props}
+      multiTenancyEnabled={multiTenancyEnabled}
       tenants={availableTenants}
       tenantsError={enabled ? tenantsError : undefined}
+      skipGovernanceRequests={enabled && !tenantsError && availableTenants.length === 0}
       selectedTenant={selectedTenant}
       setSelectedTenant={setSelectedTenant}
     />
