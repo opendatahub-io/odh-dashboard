@@ -11,9 +11,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opendatahub-io/maas-library/bff/internal/config"
+	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	helper "github.com/opendatahub-io/maas-library/bff/internal/helpers"
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas/tenantdiscovery"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
+	"github.com/opendatahub-io/maas-library/bff/internal/repositories"
 )
 
 func newGatewayTestTenantCache(tenants []models.TenantInfo, startupErr error) (*tenantdiscovery.TenantCache, *fakeTenantDiscoveryClient) {
@@ -265,4 +269,47 @@ func TestGetMaaSGatewayURLHandler(t *testing.T) {
 			t.Fatalf("status = %d, want %d", rr.Code, http.StatusServiceUnavailable)
 		}
 	})
+}
+
+func TestSelectedTenantUsesFakeMaaSAPIInMockMode(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	fakeServer := maas.CreateMaasFakeServer()
+	defer fakeServer.Close()
+	cfg := config.EnvConfig{MockHTTPClient: true, MaasApiUrl: fakeServer.URL}
+	repos, err := repositories.NewRepositories(logger, nil, cfg, nil, nil, nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewRepositories: %v", err)
+	}
+	discoveryClient, err := tenantdiscovery.NewMaasTenantDiscoveryAPIClient(fakeServer.URL, nil, false)
+	if err != nil {
+		t.Fatalf("NewMaasTenantDiscoveryAPIClient: %v", err)
+	}
+	cache := tenantdiscovery.NewTenantCache(discoveryClient, tenantBearerTokenProvider(cfg), logger)
+	cache.Start(context.Background(), tenantdiscovery.StartupTenantFetch{})
+	defer cache.Stop()
+	app := &App{config: cfg, logger: logger, repositories: repos, tenantCache: cache}
+
+	for path, handler := range map[string]AppHandler{
+		constants.WhoAmIPath: GetWhoAmIHandler,
+		"/api/v1/models":     ListModelsHandler,
+	} {
+		for tenant, wantStatus := range map[string]int{
+			"models-as-a-service": http.StatusOK,
+			"research-tenant":     http.StatusOK,
+			"unknown-tenant":      http.StatusNotFound,
+		} {
+			t.Run(path+" "+tenant, func(t *testing.T) {
+				request := httptest.NewRequest(http.MethodGet, path, nil)
+				request.Header.Set(constants.MaaSTenantHeader, tenant)
+				rr := httptest.NewRecorder()
+				handlerWithMaasApi(app, handler)(rr, request, nil)
+				if rr.Code != wantStatus {
+					t.Fatalf("status = %d, want %d; body = %s", rr.Code, wantStatus, rr.Body.String())
+				}
+				if wantStatus == http.StatusNotFound && !strings.Contains(rr.Body.String(), `"tenant_not_found"`) {
+					t.Fatalf("body = %s, want code tenant_not_found", rr.Body.String())
+				}
+			})
+		}
+	}
 }

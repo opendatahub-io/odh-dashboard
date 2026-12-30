@@ -420,7 +420,8 @@ func (app *App) requireMaasApiReady(w http.ResponseWriter, r *http.Request) bool
 }
 
 func (app *App) repositoriesForMaasAPIURL(maasAPIURL string) (*repositories.Repositories, error) {
-	if maasAPIURL == "" {
+	// The tenants of the fake MaaS API have gateway addresses that do not exist.
+	if maasAPIURL == "" || app.config.MockHTTPClient {
 		return app.repositories, nil
 	}
 	if app.repositories == nil || app.repositories.APIKeys == nil || app.repositories.Models == nil {

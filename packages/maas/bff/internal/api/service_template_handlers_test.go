@@ -17,6 +17,7 @@ import (
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
+	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
 	"github.com/opendatahub-io/maas-library/bff/internal/mocks"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 	"github.com/opendatahub-io/maas-library/bff/internal/repositories"
@@ -38,11 +39,24 @@ func newServiceTemplateRoutes(mockHTTPClient bool) http.Handler {
 }
 
 func newServiceTemplateRoutesWithModels(mockHTTPClient bool, modelRefsRepo repositories.MaaSModelRefsRepositoryInterface) http.Handler {
+	fakeServer := maas.CreateMaasFakeServer()
+	DeferCleanup(fakeServer.Close)
+	return newServiceTemplateRoutesWithMaasAPI(mockHTTPClient, modelRefsRepo, fakeServer.URL)
+}
+
+func newServiceTemplateRoutesWithMaasAPI(mockHTTPClient bool, modelRefsRepo repositories.MaaSModelRefsRepositoryInterface, maasAPIURL string) http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	cfg := config.EnvConfig{AuthMethod: config.AuthMethodInternal, MockHTTPClient: mockHTTPClient}
+	cfg := config.EnvConfig{AuthMethod: config.AuthMethodInternal, MockHTTPClient: mockHTTPClient, MaasApiUrl: maasAPIURL}
 	repos, err := repositories.NewRepositories(logger, k8Factory, cfg, nil, nil, modelRefsRepo, nil, nil, nil, nil)
 	Expect(err).NotTo(HaveOccurred())
-	app := &App{config: cfg, logger: logger, kubernetesClientFactory: k8Factory, repositories: repos}
+	// Like the tenants of the fake MaaS API, these have a gateway address that does not exist.
+	tenants := []models.TenantInfo{}
+	for _, name := range []string{mocks.MockDefaultTenant, mocks.MockSecondTenant, mocks.MockForbiddenTenant} {
+		tenants = append(tenants, models.TenantInfo{Name: name, Gateway: models.GatewayMetadata{Name: "gateway", ExternalURL: "https://maas.invalid"}})
+	}
+	tenantCache, _ := newGatewayTestTenantCache(tenants, nil)
+	DeferCleanup(tenantCache.Stop)
+	app := &App{config: cfg, logger: logger, kubernetesClientFactory: k8Factory, repositories: repos, tenantCache: tenantCache}
 	return app.Routes()
 }
 
@@ -74,6 +88,12 @@ func expectServiceTemplateError(recorder *httptest.ResponseRecorder, status int,
 	Expect(response.Error.Code).To(Equal(code))
 	Expect(response.Error.Message).NotTo(BeEmpty())
 	Expect(response.Error.Field).To(Equal(field))
+}
+
+func expectServiceTemplateBodyTooLarge(recorder *httptest.ResponseRecorder) {
+	GinkgoHelper()
+	expectServiceTemplateError(recorder, http.StatusBadRequest, "service_template_invalid", "")
+	Expect(recorder.Body.String()).To(ContainSubstring("the request body must not be larger than 1048576 bytes"))
 }
 
 func serviceTemplateIDs(templates []models.ServiceTemplate) []string {
@@ -121,7 +141,7 @@ var _ = Describe("Service template handlers", func() {
 			Data []json.RawMessage `json:"data"`
 		}
 		Expect(json.Unmarshal(recorder.Body.Bytes(), &response)).To(Succeed())
-		Expect(response.Data).To(HaveLen(4))
+		Expect(response.Data).To(HaveLen(5))
 		Expect(response.Data[0]).To(MatchJSON(`{
 			"id": "premium-granite-3-8b",
 			"displayName": "Granite Premium",
@@ -270,7 +290,7 @@ var _ = Describe("Service template handlers", func() {
 		expectServiceTemplateError(callServiceTemplates(failingRoutes, http.MethodPost, listPath,
 			`{"data":{"displayName":"New",`+graniteModel+`}}`), http.StatusInternalServerError, "500", "")
 		templates := readServiceTemplateData[[]models.ServiceTemplate](callServiceTemplates(failingRoutes, http.MethodGet, listPath, ""), http.StatusOK)
-		Expect(templates).To(HaveLen(4))
+		Expect(templates).To(HaveLen(5))
 	})
 
 	DescribeTable("names the invalid field on create",
@@ -319,6 +339,19 @@ var _ = Describe("Service template handlers", func() {
 		Entry("text", "garbage", false),
 		Entry("a second JSON value", `{"data":{}}`, false),
 		Entry("whitespace", " \n\t", true),
+	)
+
+	DescribeTable("limits the size of the body",
+		func(description, trailing string) {
+			before := readServiceTemplateData[[]models.ServiceTemplate](callServiceTemplates(routes, http.MethodGet, listPath, ""), http.StatusOK)
+			fields := `"displayName":"New","description":"` + description + `",` + graniteModel
+			expectServiceTemplateBodyTooLarge(callServiceTemplates(routes, http.MethodPost, listPath, `{"data":{`+fields+`}}`+trailing))
+			expectServiceTemplateBodyTooLarge(callServiceTemplates(routes, http.MethodPut, granitePath, `{"data":{"resourceVersion":"1",`+fields+`}}`+trailing))
+			after := readServiceTemplateData[[]models.ServiceTemplate](callServiceTemplates(routes, http.MethodGet, listPath, ""), http.StatusOK)
+			Expect(after).To(Equal(before))
+		},
+		Entry("a large JSON value", strings.Repeat("a", 1_048_576), ""),
+		Entry("whitespace after the JSON value", "", strings.Repeat(" ", 1_048_576)),
 	)
 
 	DescribeTable("checks the range of a token rate limit",
@@ -436,6 +469,6 @@ var _ = Describe("Service template handlers", func() {
 		Expect(recorder.Code).To(Equal(http.StatusOK))
 		Expect(recorder.Body.String()).To(MatchJSON(`{"data":null}`))
 		templates := readServiceTemplateData[[]models.ServiceTemplate](callServiceTemplates(routes, http.MethodGet, listPath, ""), http.StatusOK)
-		Expect(serviceTemplateIDs(templates)).To(Equal([]string{"standard-flan-t5-small", "unlimited-llama-3-70b", "external-gpt-4o"}))
+		Expect(serviceTemplateIDs(templates)).To(Equal([]string{"standard-flan-t5-small", "unlimited-llama-3-70b", "external-gpt-4o", "batch-gemma-7b"}))
 	})
 })
