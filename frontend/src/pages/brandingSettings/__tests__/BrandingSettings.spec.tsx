@@ -220,7 +220,11 @@ describe('BrandingSettings', () => {
   });
 
   it('should save with the loaded version, show the answer and confirm it', async () => {
-    await renderPage(mockBrandingSettings({ resourceVersion: '5' }));
+    // A stored dark logo without a light one does not stop the save.
+    const { logoLight } = mockBrandingSettings().files;
+    await renderPage(
+      mockBrandingSettings({ resourceVersion: '5', files: { logoDark: logoLight } }),
+    );
     type('productName', 'Other');
     expect(screen.getByTestId('unsaved-changes')).toHaveTextContent('true');
 
@@ -255,6 +259,44 @@ describe('BrandingSettings', () => {
     click('branding-save');
     await waitFor(() => expect(field('productName')).toBeEnabled());
     expect(mockSave.mock.calls[1][1]).toBe('6');
+  });
+
+  it.each([
+    ['nothing', '', {}],
+    ['only a product name', '7', { productName: 'Stored' }],
+    ['only a portal name', '7', { portalName: 'Stored' }],
+  ])('should save a first About text when %s is stored', async (_, resourceVersion, names) => {
+    await renderPage({ ...mockEmptyBrandingSettings(resourceVersion), ...names });
+    const expected = { productName: '', portalName: '', aboutText: '', ...names };
+    BRANDING_TEXT_FIELDS.forEach((name) => expect(field(name)).toHaveValue(expected[name]));
+
+    type('aboutText', 'First');
+    mockSave.mockResolvedValueOnce(mockBrandingSettings());
+    click('branding-save');
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    const [formData, version] = mockSave.mock.calls[0];
+    expect(version).toBe(resourceVersion);
+    expect(Object.fromEntries(formData.entries())).toStrictEqual({
+      ...expected,
+      aboutText: 'First',
+    });
+  });
+
+  it('should save with every field cleared, and still offer a reset while a logo is stored', async () => {
+    await renderPage(mockBrandingSettings());
+    BRANDING_TEXT_FIELDS.forEach((name) => type(name, ''));
+    mockSave.mockResolvedValueOnce(
+      mockBrandingSettings({ productName: '', portalName: '', aboutText: '' }),
+    );
+    click('branding-save');
+    await waitFor(() => expect(success).toHaveBeenCalled());
+
+    expect(Object.fromEntries(mockSave.mock.calls[0][0].entries())).toStrictEqual({
+      productName: '',
+      portalName: '',
+      aboutText: '',
+    });
+    expect(screen.getByTestId('branding-reset')).toBeEnabled();
   });
 
   it('should block a save while a field has an error', async () => {
@@ -367,8 +409,14 @@ describe('BrandingSettings', () => {
     mockGet.mockResolvedValueOnce(
       mockBrandingSettings({ productName: 'Theirs', resourceVersion: '6' }),
     );
-    click('branding-load-stored');
+    // Two clicks load once, so nothing typed after the first answer is replaced.
+    const loadStored = screen.getByTestId('branding-load-stored');
+    act(() => {
+      loadStored.click();
+      loadStored.click();
+    });
     await waitFor(() => expect(field('productName')).toHaveValue('Theirs'));
+    expect(mockGet).toHaveBeenCalledTimes(3);
     expect(field('productName')).toHaveFocus();
     expect(screen.queryByTestId('branding-save-error')).not.toBeInTheDocument();
 
@@ -404,6 +452,13 @@ describe('BrandingSettings', () => {
       expect(field('productName')).toHaveValue('');
       expect(screen.getByTestId('branding-reset')).toBeDisabled();
       expect(success).toHaveBeenCalledWith('Default branding restored', expect.any(String));
+
+      // The next save works on the version that was read after the reset.
+      type('productName', 'Other');
+      mockSave.mockResolvedValueOnce(mockBrandingSettings());
+      click('branding-save');
+      await waitFor(() => expect(mockSave).toHaveBeenCalledWith(expect.any(FormData), '6'));
+      await waitFor(() => expect(field('productName')).toBeEnabled());
     });
 
     it('should warn that unsaved changes are lost', async () => {

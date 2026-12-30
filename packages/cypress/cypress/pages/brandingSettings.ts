@@ -16,10 +16,6 @@ class BrandingSettings {
     return cy.findByTestId('branding-title');
   }
 
-  findDescription() {
-    return cy.findByTestId('app-page-description');
-  }
-
   findSection(section: 'dashboard' | 'portal') {
     return cy.findByTestId(`branding-section-${section}`);
   }
@@ -100,10 +96,6 @@ class ResetBrandingModal {
 
   findCancelButton() {
     return this.find().findByTestId('branding-reset-cancel');
-  }
-
-  findCloseButton() {
-    return this.find().findByRole('button', { name: 'Close' });
   }
 
   findError() {

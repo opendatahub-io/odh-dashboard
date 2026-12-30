@@ -2,14 +2,14 @@ import type { PageBranding } from '@odh-dashboard/ui-core/utilities/branding';
 
 /**
  * Serves the dashboard's page with a brand block right after the title, as core-bff does. A string goes
- * into the block as it is, to test a broken block. Only a load of the page at `pathname` gets it.
+ * into the block as it is, to test a broken block.
  */
-export const interceptPageBranding = (brand: PageBranding | string, pathname = '/'): void => {
+export const interceptPageBranding = (brand: PageBranding | string): void => {
   const block = typeof brand === 'string' ? brand : JSON.stringify(brand).replace(/</g, '\\u003c');
 
   cy.request<string>('/').then(({ body }) => {
     cy.intercept(
-      { method: 'GET', pathname, resourceType: 'document' },
+      { method: 'GET', pathname: '/', resourceType: 'document' },
       {
         headers: { 'content-type': 'text/html; charset=utf-8' },
         body: body.replace(
