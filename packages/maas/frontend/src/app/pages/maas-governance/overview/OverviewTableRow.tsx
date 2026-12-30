@@ -201,7 +201,6 @@ const OverviewTableRow: React.FC<OverviewTableRowProps> = ({
               subscriptions={row.subscriptions}
               policies={row.authPolicies}
               returnTo={RETURN_TO}
-              isExpanded={isExpanded}
             />
           </ExpandableRowContent>
         </Td>

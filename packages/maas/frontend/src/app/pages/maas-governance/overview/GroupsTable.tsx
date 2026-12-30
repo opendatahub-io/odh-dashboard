@@ -73,7 +73,6 @@ const GroupsTable: React.FC<GroupsTableProps> = ({ data, onClearFilters, hasNoGr
                     subscriptions={row.subscriptions}
                     policies={row.authPolicies}
                     returnTo={RETURN_TO}
-                    isExpanded={isExpanded}
                     subject="group"
                   />
                 </ExpandableRowContent>

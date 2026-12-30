@@ -383,8 +383,8 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
           id={`variation-v3-list-subscriptions-${modelId}`}
           aria-label={`Subscriptions for ${modelId}`}
           isCompact
+          isPlain
           data-testid="subscriptions-datalist"
-          style={{ backgroundColor: 'transparent' }}
         >
           {subscriptions.map((sub, index) => {
             const isExpanded = isEffectivelyExpanded(
@@ -407,12 +407,8 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                 data-testid={`variation-v3-item-${modelId}-subscription-${index}`}
                 isExpanded={isExpanded}
                 aria-labelledby={headingId}
-                style={{ backgroundColor: 'transparent' }}
               >
-                <DataListItemRow
-                  id={`variation-v3-row-${modelId}-subscription-${index}`}
-                  style={{ backgroundColor: 'transparent' }}
-                >
+                <DataListItemRow id={`variation-v3-row-${modelId}-subscription-${index}`}>
                   <DataListToggle
                     id={`variation-v3-toggle-${modelId}-subscription-${index}`}
                     data-testid={`variation-v3-toggle-${modelId}-subscription-${index}`}
@@ -484,7 +480,6 @@ const SubscriptionsSection: React.FC<SubscriptionsSectionProps> = ({
                   isHidden={!isExpanded}
                   className="pf-v6-u-pl-2xl pf-v6-u-pt-sm"
                   hasNoPadding
-                  style={{ backgroundColor: 'transparent' }}
                 >
                   <DescriptionList
                     id={`variation-v3-details-${modelId}-subscription-${index}`}
@@ -628,8 +623,8 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
           id={`variation-v3-list-policies-${modelId}`}
           aria-label={`Authorization policies for ${modelId}`}
           isCompact
+          isPlain
           data-testid="policies-datalist"
-          style={{ backgroundColor: 'transparent' }}
         >
           {policies.map((policy, index) => {
             const isExpanded = isEffectivelyExpanded(
@@ -649,12 +644,8 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                 data-testid={`variation-v3-item-${modelId}-policy-${index}`}
                 isExpanded={isExpanded}
                 aria-labelledby={headingId}
-                style={{ backgroundColor: 'transparent' }}
               >
-                <DataListItemRow
-                  id={`variation-v3-row-${modelId}-policy-${index}`}
-                  style={{ backgroundColor: 'transparent' }}
-                >
+                <DataListItemRow id={`variation-v3-row-${modelId}-policy-${index}`}>
                   <DataListToggle
                     id={`variation-v3-toggle-${modelId}-policy-${index}`}
                     data-testid={`variation-v3-toggle-${modelId}-policy-${index}`}
@@ -726,7 +717,6 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                   isHidden={!isExpanded}
                   className="pf-v6-u-pl-2xl pf-v6-u-pt-sm"
                   hasNoPadding
-                  style={{ backgroundColor: 'transparent' }}
                 >
                   <DescriptionList
                     id={`variation-v3-details-${modelId}-policy-${index}`}
@@ -771,7 +761,6 @@ type ExpandedModelContentProps = {
   subscriptions: Array<ModelOverviewSubscription & { modelRefs?: ModelSubscriptionRef[] }>;
   policies: ModelOverviewPolicy[];
   returnTo: string;
-  isExpanded?: boolean;
   subject?: ExpandedSubject;
 };
 
@@ -783,8 +772,6 @@ const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
   subscriptions,
   policies,
   returnTo,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- keep prop for API compatibility; gating removed
-  isExpanded = true,
   subject = 'model',
 }) => {
   const { refresh } = useMaaSGovernanceContext();
