@@ -389,6 +389,18 @@ paths:
       security:
         - Bearer: []
       parameters:
+        - name: X-MaaS-Tenant
+          in: header
+          required: false
+          description: >-
+            Tenant whose MaaS models should be returned. The header is only used when
+            the sources parameter includes maas; otherwise it is ignored. The value
+            is trimmed and lowercased before validation.
+          schema:
+            type: string
+            minLength: 1
+            pattern: '^\s*(?=.{1,253}\s*$)[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?)*\s*$'
+            example: tenant-a
         - name: namespace
           in: query
           description: Kubernetes namespace to query for AI Assets models
@@ -467,6 +479,18 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Requested tenant or tenant resource was not found (only when sources=maas is the sole requested source)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Requested tenant has no externally reachable gateway (only when sources=maas is the sole requested source)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':

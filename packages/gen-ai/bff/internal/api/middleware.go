@@ -24,6 +24,7 @@ import (
 	"github.com/opendatahub-io/gen-ai/internal/integrations/llamastack"
 	mlflowpkg "github.com/opendatahub-io/gen-ai/internal/integrations/mlflow"
 	nemopkg "github.com/opendatahub-io/gen-ai/internal/integrations/nemo"
+	"github.com/opendatahub-io/gen-ai/internal/models"
 	"github.com/rs/cors"
 	k8svalidation "k8s.io/apimachinery/pkg/util/validation"
 
@@ -514,6 +515,38 @@ func (app *App) AttachBFFMaaSClient(next func(http.ResponseWriter, *http.Request
 		// at this point in the chain. The header is only used if the handler actually calls MaaS BFF.
 		forwardHeaders[constants.MaaSReturnAllModelsHeader] = "true"
 
+		if shouldForwardMaaSTenantHeader(r) {
+			tenantHeaders := r.Header.Values(constants.MaaSTenantHeader)
+			if len(tenantHeaders) == 0 {
+				client := app.bffClientFactory.CreateClientWithHeaders(bffclient.BFFTargetMaaS, authToken, forwardHeaders)
+				ctx = context.WithValue(ctx, constants.BFFClientKey(constants.BFFTarget(bffclient.BFFTargetMaaS)), client)
+				next(w, r.WithContext(ctx), ps)
+				return
+			}
+			if len(tenantHeaders) > 1 {
+				app.errorResponse(w, r, &integrations.HTTPError{
+					StatusCode: http.StatusBadRequest,
+					ErrorResponse: integrations.ErrorResponse{
+						Code:    "tenant_header_invalid",
+						Message: "The x-maas-tenant header must contain exactly one value",
+					},
+				})
+				return
+			}
+			tenant := strings.ToLower(strings.TrimSpace(tenantHeaders[0]))
+			if len(k8svalidation.IsDNS1123Subdomain(tenant)) != 0 {
+				app.errorResponse(w, r, &integrations.HTTPError{
+					StatusCode: http.StatusBadRequest,
+					ErrorResponse: integrations.ErrorResponse{
+						Code:    "tenant_header_invalid",
+						Message: "The x-maas-tenant header must contain one valid tenant identifier",
+					},
+				})
+				return
+			}
+			forwardHeaders[constants.MaaSTenantHeader] = tenant
+		}
+
 		// Create BFF client for MaaS target with forwarded headers
 		client := app.bffClientFactory.CreateClientWithHeaders(bffclient.BFFTargetMaaS, authToken, forwardHeaders)
 		if client == nil {
@@ -529,6 +562,20 @@ func (app *App) AttachBFFMaaSClient(next func(http.ResponseWriter, *http.Request
 		ctx = context.WithValue(ctx, constants.BFFClientKey(constants.BFFTarget(bffclient.BFFTargetMaaS)), client)
 		next(w, r.WithContext(ctx), ps)
 	}
+}
+
+func shouldForwardMaaSTenantHeader(r *http.Request) bool {
+	if r.URL.Path != constants.ModelsAAPath {
+		return false
+	}
+	var sourceTokens []string
+	for _, sourceParam := range r.URL.Query()["sources"] {
+		for _, sourceToken := range strings.Split(sourceParam, ",") {
+			sourceTokens = append(sourceTokens, strings.TrimSpace(sourceToken))
+		}
+	}
+	requestedSources, _ := parseModelSourcesFromTokens(sourceTokens)
+	return requestedSources[models.ModelSourceTypeMaaS]
 }
 
 // AttachBFFMLflowClient middleware creates a BFF client for inter-BFF communication with MLflow BFF
