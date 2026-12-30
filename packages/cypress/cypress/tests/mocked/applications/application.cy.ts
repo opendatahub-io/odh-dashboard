@@ -393,14 +393,18 @@ describe('Application', () => {
         interceptPageBranding(mockPageBranding({ logoLight, logoDark }));
       });
 
-      it("should show the brand's other logo in the masthead and the about modal", () => {
+      it("should show the stock logo in that theme only, not the other theme's logo", () => {
         removeLogos('/branding/logo-light.svg');
         appChrome.visit();
-        appChrome.findLightThemeToggle().click();
 
+        appChrome.findLightThemeToggle().click();
+        shouldShowLogo(appChrome.findMastheadLogo(), stockLogo('light'));
+        appChrome.findDarkThemeToggle().click();
         shouldShowLogo(appChrome.findMastheadLogo(), logoDark);
+        appChrome.findLightThemeToggle().click();
+        shouldShowLogo(appChrome.findMastheadLogo(), stockLogo('light'));
         aboutDialog.show();
-        shouldShowLogo(aboutDialog.findLogo('Acme AI logo'), logoDark);
+        shouldShowLogo(aboutDialog.findLogo('Acme AI logo'), stockLogo('light'));
       });
 
       it('should show the stock logo of the theme when both logos are missing', () => {
@@ -415,7 +419,7 @@ describe('Application', () => {
         shouldShowLogo(aboutDialog.findLogo('Acme AI logo'), stockLogo('dark'));
       });
 
-      it('should show a logo after the brand was reset and the theme changed without a reload', () => {
+      it('should show the stock logo after the brand was reset and the theme changed without a reload', () => {
         appChrome.visit();
         appChrome.findLightThemeToggle().click();
         shouldShowLogo(appChrome.findMastheadLogo(), logoLight);
@@ -423,11 +427,7 @@ describe('Application', () => {
         removeLogos('/branding/*').as('removedLogo');
         appChrome.findDarkThemeToggle().click();
         cy.wait('@removedLogo');
-        // The browser can still have the light logo, which it loaded before the reset.
-        appChrome
-          .findMastheadLogo()
-          .should('not.have.attr', 'src', logoDark)
-          .and(($logo) => expect($logo.prop('naturalWidth')).to.be.greaterThan(0));
+        shouldShowLogo(appChrome.findMastheadLogo(), stockLogo('dark'));
       });
 
       it('should request each logo once when the stock logo fails too', () => {
@@ -437,7 +437,7 @@ describe('Application', () => {
         appChrome.findMastheadLogo().should('have.attr', 'src').and('contain', '/images/odh-logo-');
         cy.wait('@stockLogo');
         appChrome.findHelpButton().click();
-        cy.get('@brandLogo.all').should('have.length', 2);
+        cy.get('@brandLogo.all').should('have.length', 1);
         cy.get('@stockLogo.all').should('have.length', 1);
       });
     });

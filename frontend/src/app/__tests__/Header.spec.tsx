@@ -107,8 +107,8 @@ describe('Header masthead logo', () => {
   });
 
   it.each([
-    { theme: 'light', brand: { logoLight, logoDark }, logos: [logoLight, logoDark, stockLight] },
-    { theme: 'dark', brand: { logoLight, logoDark }, logos: [logoDark, logoLight, stockDark] },
+    { theme: 'light', brand: { logoLight, logoDark }, logos: [logoLight, stockLight] },
+    { theme: 'dark', brand: { logoLight, logoDark }, logos: [logoDark, stockDark] },
     { theme: 'dark', brand: { logoLight }, logos: [logoLight, stockDark] },
   ])(
     'should try $logos in the $theme theme and stop at the stock logo',
@@ -125,7 +125,7 @@ describe('Header masthead logo', () => {
     },
   );
 
-  it('should not try a failed logo again when the theme changes', () => {
+  it("should keep the other theme's logo after a failure and not try the failed one again", () => {
     const { rerender } = renderHeader('light', { logoLight, logoDark });
     const logo = screen.getByTestId('masthead-brand-logo');
 
@@ -133,12 +133,14 @@ describe('Header masthead logo', () => {
     rerender(createHeader());
     expect(logo).toHaveAttribute('src', logoDark);
     fireEvent.error(logo);
-    expect(logo).toHaveAttribute('src', logoLight);
-    fireEvent.error(logo);
     expect(logo).toHaveAttribute('src', stockDark);
 
     mockTheme('light');
     rerender(createHeader());
-    expect(logo).toHaveAttribute('src', stockLight);
+    expect(logo).toHaveAttribute('src', logoLight);
+
+    mockTheme('dark');
+    rerender(createHeader());
+    expect(logo).toHaveAttribute('src', stockDark);
   });
 });

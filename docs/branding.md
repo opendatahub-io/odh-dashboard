@@ -230,8 +230,9 @@ In the browser:
   the browser too, as a guard), else the stock logo. A logo wider than the masthead allows gets smaller
   and keeps its shape. The alt text is the block's `logoAltText` when there is one, else the visible
   product name.
-- A brand logo that cannot be loaded is skipped in the same order, in the masthead and the About dialog,
-  until the page is reloaded. A page that was open during a reset can still ask for the removed logos.
+- A brand logo that cannot be loaded gives way to the stock logo, in the masthead and the About dialog,
+  until the page is reloaded; the brand's logo for the other theme is not used instead, because it can be
+  invisible on this background. A page that was open during a reset can still ask for the removed logos.
 - Portal logo alt text: the brand's name, else `MaaS Portal`, as a default: UX decides the portal's
   default alt text. UX also decides the portal logo's height cap (36 px is the value used so far). While
   the masthead extension loads: nothing when the page has a brand logo, else the shell's default logo.

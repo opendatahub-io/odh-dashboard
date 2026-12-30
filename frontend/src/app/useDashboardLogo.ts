@@ -4,20 +4,19 @@ import { ODH_LOGO, ODH_LOGO_DARK } from '#~/utilities/const';
 import { useThemeContext } from './ThemeContext';
 
 /**
- * The dashboard's logo for the current theme: the brand's, else the brand's other logo, else the build's.
- * A brand logo that can't be loaded is skipped until the page is reloaded.
+ * The dashboard's logo for the current theme: the brand's, else the build's. A brand with one logo uses
+ * it in both themes. A brand logo that can't be loaded gives way to the build's logo until the page is
+ * reloaded, not to the brand's logo for the other theme, which can be invisible on this background.
  */
 const useDashboardLogo = (): { logoSrc: string; onLogoError: () => void } => {
   const { theme } = useThemeContext();
   const [failedLogos, setFailedLogos] = React.useState<string[]>([]);
-  const isDark = theme === 'dark';
 
+  const brandLogo = getBrandLogo(PAGE_BRANDING, theme);
   const logoSrc =
-    [
-      getBrandLogo(PAGE_BRANDING, theme),
-      getBrandLogo(PAGE_BRANDING, isDark ? 'light' : 'dark'),
-    ].find((logo) => logo && !failedLogos.includes(logo)) ??
-    `${window.location.origin}/images/${isDark ? ODH_LOGO_DARK : ODH_LOGO}`;
+    brandLogo && !failedLogos.includes(brandLogo)
+      ? brandLogo
+      : `${window.location.origin}/images/${theme === 'dark' ? ODH_LOGO_DARK : ODH_LOGO}`;
 
   return { logoSrc, onLogoError: () => setFailedLogos((prev) => [...prev, logoSrc]) };
 };

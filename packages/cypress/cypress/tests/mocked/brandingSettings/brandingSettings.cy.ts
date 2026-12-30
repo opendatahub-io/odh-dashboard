@@ -657,7 +657,7 @@ describe('Branding settings', () => {
     });
   });
 
-  it('should still show a logo when the theme changes after a reset without a reload', () => {
+  it('should show the stock logo when the theme changes after a reset without a reload', () => {
     const logoLight = '/branding/logo-light.svg?v=0123456789abcdef';
     const logoDark = '/branding/logo-dark.svg?v=fedcba9876543210';
     interceptPageBranding(mockPageBranding({ logoLight, logoDark }), '/settings/branding');
@@ -673,12 +673,15 @@ describe('Branding settings', () => {
     resetBrandingModal.findConfirmButton().click();
     toastNotifications.findToastNotification(0).should('contain.text', 'Default branding restored');
 
-    // The dark logo was never loaded and is gone. The browser can still have the light one.
+    // The page still has the removed brand and asks for its dark logo, which was never loaded.
     appChrome.findDarkThemeToggle().click();
     appChrome
       .findMastheadLogo()
-      .should('not.have.attr', 'src', logoDark)
-      .and(($logo) => expect($logo.prop('naturalWidth')).to.be.greaterThan(0));
+      .should('have.attr', 'src')
+      .and('contain', '/images/odh-logo-dark-theme.svg');
+    appChrome
+      .findMastheadLogo()
+      .should(($logo) => expect($logo.prop('naturalWidth')).to.be.greaterThan(0));
   });
 
   it('should keep the edits and give focus back when the reset dialog is closed', () => {
