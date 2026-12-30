@@ -135,6 +135,7 @@ func newTenantNamespaceTestEnv(t *testing.T, tenant models.TenantInfo, aiTenants
 	serviceAccount := newTestDynamicClient(aiTenants...)
 	factory := &fakeCallerFactory{client: caller}
 	cfg := config.EnvConfig{
+		AuthMethod:                config.AuthMethodUser,
 		MockHTTPClient:            true,
 		MaasApiUrl:                fakeServer.URL,
 		MaaSSubscriptionNamespace: testDefaultNamespace,
@@ -259,6 +260,29 @@ func TestGovernanceRoutesKeepSeveralTenantsApart(t *testing.T) {
 				if got := env.governanceNamespaces(); !slices.Equal(got, []string{request.want}) {
 					t.Fatalf("namespaces for %q = %q, want only %q", request.header, got, request.want)
 				}
+			}
+		})
+	}
+}
+
+// With internal authentication every caller shares the BFF's credentials, so the header is refused.
+func TestGovernanceRoutesWithInternalAuthentication(t *testing.T) {
+	for _, route := range governanceTestRoutes {
+		t.Run(route.method+" "+route.url, func(t *testing.T) {
+			env := newTenantNamespaceTestEnv(t, models.TenantInfo{Name: testTenantName}, testAITenant(testTenantNamespace))
+			env.app.config.AuthMethod = config.AuthMethodInternal
+
+			assertErrorCode(t, env.do(route, testTenantName), http.StatusServiceUnavailable, "configuration_error")
+			if actions := append(env.caller.Actions(), env.serviceAccount.Actions()...); len(actions) != 0 {
+				t.Fatalf("a client was used: %v", actions)
+			}
+
+			rr := env.do(route)
+			if rr.Code != route.wantStatus {
+				t.Fatalf("status without the header = %d, want %d; body = %s", rr.Code, route.wantStatus, rr.Body.String())
+			}
+			if got := env.governanceNamespaces(); !slices.Equal(got, []string{testDefaultNamespace}) {
+				t.Fatalf("namespaces without the header = %q, want only %q", got, testDefaultNamespace)
 			}
 		})
 	}

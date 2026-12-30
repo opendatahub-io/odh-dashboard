@@ -2899,8 +2899,10 @@ components:
         exactly one valid DNS-1123 subdomain. Invalid headers return
         400 tenant_header_invalid; unknown tenants return 404 tenant_not_found.
         If the requested tenant or its namespace cannot be confirmed, the
-        operation returns 503 tenant_lookup_unavailable. An error never selects
-        the default namespace.
+        operation returns 503 tenant_lookup_unavailable. The header needs the
+        user_token authentication method; with internal authentication the
+        operation returns 503 configuration_error. An error never selects the
+        default namespace.
       schema:
         type: string
         pattern: '^\s*(?=.{1,253}\s*$)[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?)*\s*$'
@@ -2951,15 +2953,24 @@ components:
                   code: tenant_not_found
                   message: The requested tenant was not found
     GovernanceTenantUnavailable:
-      description: The requested tenant or its namespace cannot be confirmed
+      description: >
+        The requested tenant or its namespace cannot be confirmed, or the BFF does not use user token
+        authentication
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/HTTPErrorResponse'
-          example:
-            error:
-              code: tenant_lookup_unavailable
-              message: The namespace of the requested tenant is not available
+          examples:
+            tenant_lookup_unavailable:
+              value:
+                error:
+                  code: tenant_lookup_unavailable
+                  message: The namespace of the requested tenant is not available
+            configuration_error:
+              value:
+                error:
+                  code: configuration_error
+                  message: Selecting a tenant needs user token authentication
     TenantHeaderInvalid:
       description: >
         The tenant header is malformed or was sent more than once, or the request has no caller

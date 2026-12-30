@@ -8,6 +8,7 @@ import (
 	"github.com/julienschmidt/httprouter"
 	k8sErrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/opendatahub-io/maas-library/bff/internal/config"
 	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	"github.com/opendatahub-io/maas-library/bff/internal/models"
 	"github.com/opendatahub-io/maas-library/bff/internal/repositories"
@@ -15,7 +16,8 @@ import (
 
 // handlerWithTenantNamespace wraps a handler that works on the subscriptions and policies of one namespace.
 // With the x-maas-tenant header, requestRepositories returns repositories for the namespace of that tenant.
-// The caller's token is still used, so Kubernetes decides what the caller may do there.
+// The caller's token is still used, so Kubernetes decides what the caller may do there. Without user token
+// authentication there is no such token, only the BFF's own credentials, so the header is refused.
 func handlerWithTenantNamespace(app *App, handle AppHandler) httprouter.Handle {
 	return func(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
 		tenant, ok := app.resolveRequestedTenant(w, r)
@@ -25,6 +27,11 @@ func handlerWithTenantNamespace(app *App, handle AppHandler) httprouter.Handle {
 		// The mock repositories have the same data for every tenant.
 		if tenant == nil || app.config.MockK8Client {
 			handle(app, w, r, p)
+			return
+		}
+		if app.config.AuthMethod != config.AuthMethodUser {
+			app.logger.Error("Refused the tenant header: it needs user token authentication", "authMethod", app.config.AuthMethod)
+			app.tenantErrorResponse(w, r, http.StatusServiceUnavailable, "configuration_error", "Selecting a tenant needs user token authentication")
 			return
 		}
 		namespace, ok := app.resolveTenantNamespace(w, r, *tenant)
