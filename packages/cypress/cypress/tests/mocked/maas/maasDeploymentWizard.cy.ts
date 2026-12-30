@@ -95,6 +95,7 @@ describe('MaaS Deployment Wizard', () => {
           listener: 'http',
           status: 'Ready',
         },
+        { name: 'tenant-gateway', namespace: 'tenant-ns', listener: 'http', status: 'Ready' },
         { name: 'test-gateway', namespace: 'test-ns', listener: 'http', status: 'Ready' },
         { name: 'other-gateway', namespace: 'other-ns', listener: 'http', status: 'Ready' },
       ],
@@ -107,6 +108,7 @@ describe('MaaS Deployment Wizard', () => {
             namespace: 'openshift-ingress',
             maas: true,
           },
+          { name: 'tenant-gateway', namespace: 'tenant-ns', maas: true },
           { name: 'test-gateway', namespace: 'test-ns', maas: false },
           { name: 'other-gateway', namespace: 'other-ns', maas: false },
         ],
@@ -356,6 +358,21 @@ describe('MaaS Deployment Wizard', () => {
     cy.findByTestId('maas-access-pending-popover').findByRole('button', { name: /close/i }).click();
     cy.findByTestId('edit-model-user-access').click();
     maasWizardField.findSubscribedUsersRadio().should('be.checked');
+  });
+
+  it('should hide tenant gateways from project members in the edit window', () => {
+    mockAvailabilityDeployment();
+
+    openAvailabilityEditor();
+    cy.wait('@getMaaSGateways').its('request.query.namespace').should('equal', 'test-project');
+    maasWizardField.findProjectMembersRadio().should('be.enabled');
+    maasWizardField.findProjectMembersCard().click();
+    modelServingWizard.findGatewaySelectOption('test-gateway | test-ns').should('exist');
+    cy.get(
+      `[data-testid="${modelServingWizard.getGatewaySelectOptionTestId(
+        'tenant-gateway | tenant-ns',
+      )}"]`,
+    ).should('not.exist');
   });
 
   it('should prefill and save only access settings when changing the audience', () => {
@@ -645,6 +662,11 @@ describe('MaaS Deployment Wizard', () => {
         'maas-default-gateway | openshift-ingress',
       )}"]`,
     ).should('not.exist');
+    cy.get(
+      `[data-testid="${modelServingWizard.getGatewaySelectOptionTestId(
+        'tenant-gateway | tenant-ns',
+      )}"]`,
+    ).should('not.exist');
     // Select a non-MaaS gateway
     modelServingWizard.findGatewaySelectOption('test-gateway | test-ns').click();
     modelServingWizard.findGatewaySelect().closeSelectMenu();
@@ -734,6 +756,13 @@ describe('MaaS Deployment Wizard', () => {
 
     modelServingWizard.findGatewaySelect().should('exist');
     cy.wait('@getGateways').its('request.query.namespace').should('equal', 'test-project');
+    modelServingWizard.openGatewaySelect();
+    cy.get(
+      `[data-testid="${modelServingWizard.getGatewaySelectOptionTestId(
+        'tenant-gateway | tenant-ns',
+      )}"]`,
+    ).should('exist');
+    modelServingWizard.findGatewaySelect().closeSelectMenu();
     cy.get('@getMaaSGateways.all').should('have.length', 0);
   });
   it('should update the MaaSModelRef when editing an existing deployment', () => {

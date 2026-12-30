@@ -13,13 +13,15 @@ beforeEach(() => {
   globalThis.fetch = fetchMock;
 });
 
-afterAll(() => {
+afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
 describe('useGetGatewayOptions', () => {
-  it('waits for a project before calling the gateway endpoint', async () => {
-    const gateways = [{ name: 'gateway', namespace: 'gateway-ns', status: 'Ready' as const }];
+  it('should wait for a project before calling the gateway endpoint', async () => {
+    const gateways = [
+      { name: 'gateway', namespace: 'gateway-ns', listener: 'https', status: 'Ready' as const },
+    ];
     fetchMock.mockResolvedValue(gatewayResponse(gateways));
     const { result, rerender, unmount } = renderHook(
       (namespace: string | undefined) => useGetGatewayOptions(namespace),
@@ -32,6 +34,7 @@ describe('useGetGatewayOptions', () => {
     rerender('model-project');
     await waitFor(() => expect(result.current.loaded).toBe(true));
     expect(result.current.data).toEqual(gateways);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/service/model-serving/api/v1/gateways?namespace=model-project',
       { method: 'GET', signal: expect.any(AbortSignal) },
@@ -41,7 +44,7 @@ describe('useGetGatewayOptions', () => {
     expect(signal?.aborted).toBe(true);
   });
 
-  it('surfaces a denied gateway request as an error', async () => {
+  it('should surface a denied gateway request as an error', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 403 } as Response);
     const { result } = renderHook(() => useGetGatewayOptions('model-project'));
 
@@ -51,7 +54,7 @@ describe('useGetGatewayOptions', () => {
     expect(result.current.data).toEqual([]);
   });
 
-  it('discards discovery results from an old namespace', async () => {
+  it('should discard discovery results from an old namespace', async () => {
     const requests: ((value: Response) => void)[] = [];
     fetchMock.mockImplementation(
       () =>
