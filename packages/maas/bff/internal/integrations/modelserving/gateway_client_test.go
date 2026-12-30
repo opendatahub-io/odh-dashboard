@@ -63,7 +63,9 @@ func TestHTTPGatewayClientListGatewaysForwardsIdentityAndNamespace(t *testing.T)
 		if got := r.Header.Get("X-Untrusted-Header"); got != "" {
 			t.Errorf("untrusted header was forwarded: %q", got)
 		}
-		body, _ := json.Marshal(models.GatewaysResponse{Gateways: []models.GatewayRef{{Name: "gateway", Namespace: "project"}}})
+		body, _ := json.Marshal(models.GatewaysResponse{Gateways: []models.GatewayRef{{
+			Name: "gateway", Namespace: "project", Listener: "https", Status: "Ready",
+		}}})
 		return &http.Response{
 			StatusCode:    http.StatusOK,
 			Body:          io.NopCloser(bytes.NewReader(body)),
@@ -113,5 +115,46 @@ func TestHTTPGatewayClientRejectsMalformedResponse(t *testing.T) {
 	}
 	if got := err.Error(); got != "decode gateway discovery response: unexpected end of JSON input" {
 		t.Fatalf("error = %q", got)
+	}
+}
+
+func TestHTTPGatewayClientValidatesGatewayResponse(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "missing gateways", body: `{}`},
+		{name: "null gateways", body: `{"gateways":null}`},
+		{name: "missing gateway fields", body: `{"gateways":[{"name":"gateway"}]}`},
+		{name: "invalid gateway status", body: `{"gateways":[{"name":"gateway","namespace":"project","listener":"https","status":"Invalid"}]}`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			client := newTestGatewayClient(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(test.body))}, nil
+			})
+			_, err := client.ListGateways(context.Background(), "project", nil)
+			if err == nil {
+				t.Fatal("expected invalid gateway response error")
+			}
+		})
+	}
+}
+
+func TestHTTPGatewayClientAcceptsEmptyGatewayList(t *testing.T) {
+	client := newTestGatewayClient(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"gateways":[]}`)),
+		}, nil
+	})
+
+	gateways, err := client.ListGateways(context.Background(), "project", nil)
+	if err != nil {
+		t.Fatalf("empty gateway list failed: %v", err)
+	}
+	if gateways == nil || len(gateways) != 0 {
+		t.Fatalf("gateways = %#v, want an empty non-nil list", gateways)
 	}
 }

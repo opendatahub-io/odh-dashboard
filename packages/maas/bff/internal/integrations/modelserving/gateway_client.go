@@ -94,15 +94,30 @@ func (c *HTTPGatewayClient) ListGateways(ctx context.Context, namespace string, 
 		return nil, &UpstreamError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("model-serving-api returned HTTP %d", resp.StatusCode)}
 	}
 	var response struct {
-		Gateways []models.GatewayRef `json:"gateways"`
+		Gateways *[]models.GatewayRef `json:"gateways"`
 	}
 	if err := json.Unmarshal(body, &response); err != nil {
 		return nil, fmt.Errorf("decode gateway discovery response: %w", err)
 	}
 	if response.Gateways == nil {
-		response.Gateways = []models.GatewayRef{}
+		return nil, fmt.Errorf("decode gateway discovery response: gateways must be an array")
 	}
-	return response.Gateways, nil
+	for index, gateway := range *response.Gateways {
+		if strings.TrimSpace(gateway.Name) == "" || strings.TrimSpace(gateway.Namespace) == "" ||
+			strings.TrimSpace(gateway.Listener) == "" || !isValidGatewayStatus(gateway.Status) {
+			return nil, fmt.Errorf("decode gateway discovery response: invalid gateway at index %d", index)
+		}
+	}
+	return *response.Gateways, nil
+}
+
+func isValidGatewayStatus(status string) bool {
+	switch status {
+	case "Ready", "NotReady", "Unknown":
+		return true
+	default:
+		return false
+	}
 }
 
 // UpstreamError reports a non-success response from model-serving.

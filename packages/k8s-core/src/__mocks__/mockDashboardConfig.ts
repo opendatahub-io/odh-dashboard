@@ -47,6 +47,7 @@ export type MockDashboardConfigType = {
   automl?: boolean;
   autorag?: boolean;
   modelAsService?: boolean;
+  maasMultiTenancy?: boolean;
   inferencePriorityField?: boolean;
   externalVectorStores?: boolean;
   agentConfigManagement?: boolean;
@@ -105,6 +106,7 @@ export const mockDashboardConfig = ({
   automl = true,
   autorag = true,
   modelAsService = true,
+  maasMultiTenancy = false,
   inferencePriorityField = false,
   aiAssetCustomEndpoints = true,
   disableAppLauncher = false,
@@ -321,6 +323,7 @@ export const mockDashboardConfig = ({
       automl,
       autorag,
       modelAsService,
+      maasMultiTenancy,
       aiAssetCustomEndpoints,
       inferencePriorityField,
       disableKServeAuth,

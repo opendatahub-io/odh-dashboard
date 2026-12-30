@@ -63,7 +63,7 @@ describe('MaaS Deployment Wizard', () => {
     plural: 'maasmodelrefs',
   };
 
-  const initMaaSDeploymentIntercepts = () => {
+  const initMaaSDeploymentIntercepts = (maasMultiTenancy = true) => {
     cy.interceptOdh(
       'GET /api/dsc/status',
       mockDscStatus({
@@ -81,6 +81,7 @@ describe('MaaS Deployment Wizard', () => {
         disableKServe: false,
         genAiStudio: true,
         modelAsService: true,
+        maasMultiTenancy,
         disableLLMd: false,
         llmGatewayField: true,
       }),
@@ -98,6 +99,19 @@ describe('MaaS Deployment Wizard', () => {
         { name: 'other-gateway', namespace: 'other-ns', listener: 'http', status: 'Ready' },
       ],
     });
+    cy.intercept('GET', '/maas/api/v1/gateways*', {
+      body: {
+        gateways: [
+          {
+            name: 'maas-default-gateway',
+            namespace: 'openshift-ingress',
+            maas: true,
+          },
+          { name: 'test-gateway', namespace: 'test-ns', maas: false },
+          { name: 'other-gateway', namespace: 'other-ns', maas: false },
+        ],
+      },
+    }).as('getMaaSGateways');
     cy.interceptOdh('GET /api/components', null, []);
     cy.interceptK8sList(
       { model: HardwareProfileModel, ns: 'opendatahub' },
@@ -624,6 +638,7 @@ describe('MaaS Deployment Wizard', () => {
 
     // Verify gateway select exists and that maas-default-gateway is hidden when MaaS is unchecked
     modelServingWizard.findGatewaySelect().should('exist');
+    cy.wait('@getMaaSGateways').its('request.query.namespace').should('equal', 'test-project');
     modelServingWizard.openGatewaySelect();
     cy.get(
       `[data-testid="${modelServingWizard.getGatewaySelectOptionTestId(
@@ -702,6 +717,24 @@ describe('MaaS Deployment Wizard', () => {
     modelServingGlobal
       .findMaaSPublishedPostDeployAlert()
       .should('contain.text', 'Test LLM Inference Service');
+  });
+
+  it('should use the legacy gateway endpoint when maasMultiTenancy is disabled', () => {
+    initMaaSDeploymentIntercepts(false);
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.findDeployModelButton().click();
+    modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.EXISTING).click();
+    modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
+    modelServingWizard.findLocationPathInput().type('test-model/');
+    modelServingWizard.findNextButton().click();
+    modelServingWizard.findModelDeploymentNameInput().type('legacy-gateway-model');
+    modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
+    modelServingWizard.findNextButton().click();
+
+    modelServingWizard.findGatewaySelect().should('exist');
+    cy.wait('@getGateways').its('request.query.namespace').should('equal', 'test-project');
+    cy.get('@getMaaSGateways.all').should('have.length', 0);
   });
   it('should update the MaaSModelRef when editing an existing deployment', () => {
     initMaaSDeploymentIntercepts();
