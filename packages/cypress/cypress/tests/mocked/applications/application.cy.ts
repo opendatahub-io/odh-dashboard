@@ -420,8 +420,11 @@ describe('Application', () => {
       });
 
       it('should show the stock logo after the brand was reset and the theme changed without a reload', () => {
+        // The browser can prefer dark, and then the page would load the dark logo before the reset.
+        cy.on('window:before:load', (win) => {
+          win.localStorage.setItem('odh.dashboard.ui.colorScheme', JSON.stringify('light'));
+        });
         appChrome.visit();
-        appChrome.findLightThemeToggle().click();
         shouldShowLogo(appChrome.findMastheadLogo(), logoLight);
 
         removeLogos('/branding/*').as('removedLogo');
