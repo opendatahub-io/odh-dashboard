@@ -54,6 +54,8 @@ body,
   }
 }
 
+// TODO: Remove after Dashboard adopts the PF fix.
+// PF: https://github.com/patternfly/patternfly/issues/8739
 // PatternFly sets the height of the About dialog's logo, so a wide image loses its shape when it gets narrower.
 .odh-about-dialog .pf-v6-c-about-modal-box__brand-image {
   object-fit: contain;
