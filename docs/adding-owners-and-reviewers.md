@@ -75,7 +75,7 @@ Every team alias is listed in the `OWNERS_ALIASES` filter so teams can self-mana
 
 ## Platform approvers
 
-Build infrastructure and shared tooling configs are not domain-specific and do not require the package team's approval. The `platform-approvers` alias can approve these files in every package and distribution that carries the filter — every one except `packages/cypress` (see below). The reasoning, the alternatives considered, and the limits of the grant are recorded in [ADR 0005](adr/0005-platform-approver-ownership-of-build-infrastructure.md).
+Build infrastructure and shared tooling configs are not domain-specific and do not require the package team's approval. The `platform-approvers` alias can approve these files in every package and distribution that carries the filter — every one except `packages/cypress` (see below). The reasoning, the alternatives considered, and the limits of the grant are recorded in [ADR 0006](adr/0006-platform-approver-ownership-of-build-infrastructure.md).
 
 | Files | Who can approve |
 | --- | --- |
