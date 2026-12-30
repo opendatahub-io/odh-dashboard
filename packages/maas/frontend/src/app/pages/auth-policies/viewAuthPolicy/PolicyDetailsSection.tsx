@@ -41,9 +41,9 @@ const PolicyDetailsSection: React.FC<PolicyDetailsSectionProps> = ({ policy, mod
         </Title>
       </StackItem>
       <StackItem>
-        <Grid hasGutter>
-          <GridItem span={12} sm={12} md={6} lg={6}>
-            <DescriptionList isCompact isHorizontal>
+        <Grid hasGutter data-testid="policy-details-grid">
+          <GridItem span={12} sm={12} md={6} lg={6} data-testid="policy-details-left-column">
+            <DescriptionList isCompact isHorizontal data-testid="policy-details-left-list">
               <DescriptionListGroup>
                 <DescriptionListTerm>Name</DescriptionListTerm>
                 <DescriptionListDescription>
@@ -60,8 +60,8 @@ const PolicyDetailsSection: React.FC<PolicyDetailsSectionProps> = ({ policy, mod
               </DescriptionListGroup>
             </DescriptionList>
           </GridItem>
-          <GridItem span={12} sm={12} md={6} lg={6}>
-            <DescriptionList isCompact isHorizontal>
+          <GridItem span={12} sm={12} md={6} lg={6} data-testid="policy-details-right-column">
+            <DescriptionList isCompact isHorizontal data-testid="policy-details-right-list">
               <DescriptionListGroup>
                 <DescriptionListTerm>Status</DescriptionListTerm>
                 <DescriptionListDescription data-testid="policy-phase">

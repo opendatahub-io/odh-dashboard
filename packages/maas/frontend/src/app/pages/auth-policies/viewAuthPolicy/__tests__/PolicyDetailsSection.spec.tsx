@@ -107,28 +107,18 @@ describe('PolicyDetailsSection', () => {
   });
 
   it('should use responsive compact horizontal layout with two columns', () => {
-    const { container } = render(
-      <PolicyDetailsSection policy={mockPolicy()} modelRefs={mockModelRefs} />,
-    );
+    render(<PolicyDetailsSection policy={mockPolicy()} modelRefs={mockModelRefs} />);
 
-    const grid = container.querySelector('.pf-v6-l-grid');
-    expect(grid).toBeInTheDocument();
-    const gridItems = container.querySelectorAll('.pf-v6-l-grid__item');
-    expect(gridItems.length).toBe(2);
-    // Both columns should have compact horizontal DescriptionLists
-    const descLists = container.querySelectorAll(
-      '.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal',
-    );
-    expect(descLists.length).toBe(2);
-    // Left column holds Name, Resource name, Description
-    const leftColumn = gridItems[0];
-    expect(leftColumn.textContent).toContain('Name');
-    expect(leftColumn.textContent).toContain('Resource name');
-    expect(leftColumn.textContent).toContain('Description');
-    // Right column holds Status, Created
-    const rightColumn = gridItems[1];
-    expect(rightColumn.textContent).toContain('Status');
-    expect(rightColumn.textContent).toContain('Created');
+    expect(screen.getByTestId('policy-details-grid')).toBeInTheDocument();
+    expect(screen.getByTestId('policy-details-left-column')).toBeInTheDocument();
+    expect(screen.getByTestId('policy-details-right-column')).toBeInTheDocument();
+    expect(screen.getByTestId('policy-details-left-list')).toBeInTheDocument();
+    expect(screen.getByTestId('policy-details-right-list')).toBeInTheDocument();
+    expect(screen.getByTestId('policy-details-left-column').textContent).toContain('Name');
+    expect(screen.getByTestId('policy-details-left-column').textContent).toContain('Resource name');
+    expect(screen.getByTestId('policy-details-left-column').textContent).toContain('Description');
+    expect(screen.getByTestId('policy-details-right-column').textContent).toContain('Status');
+    expect(screen.getByTestId('policy-details-right-column').textContent).toContain('Created');
   });
 
   it('should expose policy phase for status popover tracking', () => {

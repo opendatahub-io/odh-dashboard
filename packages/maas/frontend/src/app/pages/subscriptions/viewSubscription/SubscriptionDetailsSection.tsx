@@ -57,9 +57,9 @@ const SubscriptionDetailsSection: React.FC<SubscriptionDetailsSectionProps> = ({
         </Title>
       </StackItem>
       <StackItem>
-        <Grid hasGutter>
-          <GridItem span={12} sm={12} md={6} lg={6}>
-            <DescriptionList isCompact isHorizontal>
+        <Grid hasGutter data-testid="subscription-details-grid">
+          <GridItem span={12} sm={12} md={6} lg={6} data-testid="subscription-details-left-column">
+            <DescriptionList isCompact isHorizontal data-testid="subscription-details-left-list">
               <DescriptionListGroup>
                 <DescriptionListTerm>Name</DescriptionListTerm>
                 <DescriptionListDescription>
@@ -78,8 +78,8 @@ const SubscriptionDetailsSection: React.FC<SubscriptionDetailsSectionProps> = ({
               </DescriptionListGroup>
             </DescriptionList>
           </GridItem>
-          <GridItem span={12} sm={12} md={6} lg={6}>
-            <DescriptionList isCompact isHorizontal>
+          <GridItem span={12} sm={12} md={6} lg={6} data-testid="subscription-details-right-column">
+            <DescriptionList isCompact isHorizontal data-testid="subscription-details-right-list">
               {showStatus ? (
                 <DescriptionListGroup>
                   <DescriptionListTerm>Status</DescriptionListTerm>

@@ -161,9 +161,9 @@ const ViewAuthPoliciesPage: React.FC = () => {
             aria-label="Policy details tab"
             data-testid="policy-details-tab"
           >
-            <PageSection hasBodyWrapper={false}>
-              <Stack hasGutter>
-                <StackItem>
+            <PageSection hasBodyWrapper={false} data-testid="policy-details-page-section">
+              <Stack hasGutter data-testid="policy-details-cards">
+                <StackItem data-testid="policy-details-card">
                   <Card>
                     <CardBody>
                       <PolicyDetailsSection
@@ -173,14 +173,14 @@ const ViewAuthPoliciesPage: React.FC = () => {
                     </CardBody>
                   </Card>
                 </StackItem>
-                <StackItem>
+                <StackItem data-testid="policy-groups-card">
                   <Card>
                     <CardBody>
                       <PolicyGroupsSection groups={policyInfo.policy.subjects.groups ?? []} />
                     </CardBody>
                   </Card>
                 </StackItem>
-                <StackItem>
+                <StackItem data-testid="policy-models-card">
                   <Card>
                     <CardBody>
                       <MaasModelsSection

@@ -24,9 +24,9 @@ const MySubscriptionDetails: React.FC<MySubscriptionDetailsProps> = ({ subscript
       </Title>
     </StackItem>
     <StackItem>
-      <Grid hasGutter>
-        <GridItem span={12} sm={12} md={6} lg={6}>
-          <DescriptionList isCompact isHorizontal>
+      <Grid hasGutter data-testid="my-subscription-details-grid">
+        <GridItem span={12} sm={12} md={6} lg={6} data-testid="my-subscription-details-left-column">
+          <DescriptionList isCompact isHorizontal data-testid="my-subscription-details-left-list">
             <DescriptionListGroup>
               <DescriptionListTerm>Name</DescriptionListTerm>
               <DescriptionListDescription>

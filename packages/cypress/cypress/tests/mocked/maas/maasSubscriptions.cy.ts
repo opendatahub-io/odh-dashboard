@@ -370,18 +370,15 @@ describe('View Subscription Page', () => {
       .and('contain.text', 'Created')
       .and('contain.text', 'Inference priority');
 
-    // Governance sections use cards with responsive compact horizontal grid (mirrors SubscriptionDetailsSection unit coverage)
-    cy.get('.pf-v6-c-card').should('have.length', 3);
-    viewSubscriptionPage.findDetailsSection().within(() => {
-      cy.get('.pf-v6-l-grid').should('exist');
-      cy.get('.pf-v6-l-grid__item').should('have.length', 2);
-      cy.get('.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal').should('have.length', 2);
-      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Name');
-      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Resource name');
-      cy.get('.pf-v6-l-grid__item').eq(0).should('contain.text', 'Description');
-      cy.get('.pf-v6-l-grid__item').eq(1).should('contain.text', 'Status');
-      cy.get('.pf-v6-l-grid__item').eq(1).should('contain.text', 'Created');
-    });
+    viewSubscriptionPage.findDetailsCards().should('have.length', 3);
+    viewSubscriptionPage.findDetailsGrid().should('exist');
+    viewSubscriptionPage.findDetailsLeftColumn().should('contain.text', 'Name');
+    viewSubscriptionPage.findDetailsLeftColumn().should('contain.text', 'Resource name');
+    viewSubscriptionPage.findDetailsLeftColumn().should('contain.text', 'Description');
+    viewSubscriptionPage.findDetailsRightColumn().should('contain.text', 'Status');
+    viewSubscriptionPage.findDetailsRightColumn().should('contain.text', 'Created');
+    viewSubscriptionPage.findDetailsLeftList().should('exist');
+    viewSubscriptionPage.findDetailsRightList().should('exist');
 
     viewSubscriptionPage.findGroupsSection().should('exist');
     viewSubscriptionPage.findGroupsTable().should('contain.text', 'premium-users');

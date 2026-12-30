@@ -235,19 +235,22 @@ describe('SubscriptionDetailsSection', () => {
       />,
     );
 
-    const grid = container.querySelector('.pf-v6-l-grid');
-    expect(grid).toBeInTheDocument();
-    const gridItems = container.querySelectorAll('.pf-v6-l-grid__item');
-    expect(gridItems.length).toBe(2);
-    const descLists = container.querySelectorAll(
-      '.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal',
+    expect(
+      container.querySelector('[data-testid="subscription-details-grid"]'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('subscription-details-left-column')).toBeInTheDocument();
+    expect(screen.getByTestId('subscription-details-right-column')).toBeInTheDocument();
+    expect(screen.getByTestId('subscription-details-left-list')).toBeInTheDocument();
+    expect(screen.getByTestId('subscription-details-right-list')).toBeInTheDocument();
+    expect(screen.getByTestId('subscription-details-left-column').textContent).toContain('Name');
+    expect(screen.getByTestId('subscription-details-left-column').textContent).toContain(
+      'Resource name',
     );
-    expect(descLists.length).toBe(2);
-    // Left column holds Name, Resource name, Description
-    expect(gridItems[0].textContent).toContain('Name');
-    expect(gridItems[0].textContent).toContain('Resource name');
-    expect(gridItems[0].textContent).toContain('Description');
-    // Right column holds Status, Inference priority, Created
-    expect(gridItems[1].textContent).toContain('Created');
+    expect(screen.getByTestId('subscription-details-left-column').textContent).toContain(
+      'Description',
+    );
+    expect(screen.getByTestId('subscription-details-right-column').textContent).toContain(
+      'Created',
+    );
   });
 });

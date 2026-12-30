@@ -73,16 +73,16 @@ const ViewSubscriptionPage: React.FC = () => {
             aria-label="Subscription details tab"
             data-testid="subscription-details-tab"
           >
-            <PageSection hasBodyWrapper={false}>
-              <Stack hasGutter>
-                <StackItem>
+            <PageSection hasBodyWrapper={false} data-testid="my-subscription-details-page-section">
+              <Stack hasGutter data-testid="my-subscription-details-cards">
+                <StackItem data-testid="my-subscription-details-card">
                   <Card>
                     <CardBody>
                       <MySubscriptionDetails subscription={subscription} />
                     </CardBody>
                   </Card>
                 </StackItem>
-                <StackItem>
+                <StackItem data-testid="my-subscription-models-card">
                   <Card>
                     <CardBody>
                       <Stack hasGutter data-testid="subscription-models-section">
@@ -113,7 +113,7 @@ const ViewSubscriptionPage: React.FC = () => {
                     </CardBody>
                   </Card>
                 </StackItem>
-                <StackItem>
+                <StackItem data-testid="my-subscription-api-keys-card">
                   <Card>
                     <CardBody>
                       <MySubscriptionsApiKeyTable subscription={subscription} />

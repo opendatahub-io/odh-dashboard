@@ -226,6 +226,22 @@ class MySubscriptionsPage {
     return cy.findByTestId('my-subscription-details-section');
   }
 
+  findDetailsGrid(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('my-subscription-details-grid');
+  }
+
+  findDetailsLeftColumn(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('my-subscription-details-left-column');
+  }
+
+  findDetailsLeftList(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('my-subscription-details-left-list');
+  }
+
+  findDetailsCards(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('my-subscription-details-cards');
+  }
+
   findModelsSection(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('subscription-models-section');
   }
@@ -1246,6 +1262,30 @@ class ViewSubscriptionPage {
     return cy.findByTestId('subscription-details-section');
   }
 
+  findDetailsGrid(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('subscription-details-grid');
+  }
+
+  findDetailsLeftColumn(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('subscription-details-left-column');
+  }
+
+  findDetailsRightColumn(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('subscription-details-right-column');
+  }
+
+  findDetailsLeftList(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('subscription-details-left-list');
+  }
+
+  findDetailsRightList(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('subscription-details-right-list');
+  }
+
+  findDetailsCards(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('subscription-details-cards');
+  }
+
   findGroupsSection(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('subscription-groups-section');
   }
@@ -1677,6 +1717,30 @@ class ViewAuthPolicyPage {
 
   findDetailsSection(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('policy-details-section');
+  }
+
+  findDetailsGrid(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('policy-details-grid');
+  }
+
+  findDetailsLeftColumn(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('policy-details-left-column');
+  }
+
+  findDetailsRightColumn(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('policy-details-right-column');
+  }
+
+  findDetailsLeftList(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('policy-details-left-list');
+  }
+
+  findDetailsRightList(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('policy-details-right-list');
+  }
+
+  findDetailsCards(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('policy-details-cards');
   }
 
   findGroupsSection(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -2241,6 +2305,10 @@ class ExternalModelsPage {
 
   findTable(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('external-models-table');
+  }
+
+  findColumnHeaders(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findTable().children('thead').findAllByRole('columnheader');
   }
 
   findRows(): Cypress.Chainable<JQuery<HTMLElement>> {

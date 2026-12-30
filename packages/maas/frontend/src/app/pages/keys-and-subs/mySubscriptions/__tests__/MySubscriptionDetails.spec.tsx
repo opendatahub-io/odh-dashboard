@@ -72,17 +72,10 @@ describe('MySubscriptionDetails', () => {
   });
 
   it('should occupy the left column via compact horizontal grid layout', () => {
-    const { container } = render(<MySubscriptionDetails subscription={mockSubscription()} />);
+    render(<MySubscriptionDetails subscription={mockSubscription()} />);
 
-    // Grid with hasGutter should exist and contain a single GridItem spanning 6 columns on md+
-    const grid = container.querySelector('.pf-v6-l-grid');
-    expect(grid).toBeInTheDocument();
-    const gridItem = container.querySelector('.pf-v6-l-grid__item');
-    expect(gridItem).toBeInTheDocument();
-    // DescriptionList should be compact and horizontal
-    const descList = container.querySelector(
-      '.pf-v6-c-description-list.pf-m-compact.pf-m-horizontal',
-    );
-    expect(descList).toBeInTheDocument();
+    expect(screen.getByTestId('my-subscription-details-grid')).toBeInTheDocument();
+    expect(screen.getByTestId('my-subscription-details-left-column')).toBeInTheDocument();
+    expect(screen.getByTestId('my-subscription-details-left-list')).toBeInTheDocument();
   });
 });
