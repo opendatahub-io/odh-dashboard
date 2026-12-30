@@ -27,6 +27,12 @@ var (
 		Resource: "maasauthpolicies",
 	}
 
+	AITenantGvr = schema.GroupVersionResource{
+		Group:    "maas.opendatahub.io",
+		Version:  "v1alpha1",
+		Resource: "aitenants",
+	}
+
 	MaaSModelRefGvr = schema.GroupVersionResource{
 		Group:    "maas.opendatahub.io",
 		Version:  "v1alpha1",

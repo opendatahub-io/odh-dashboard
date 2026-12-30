@@ -27,6 +27,9 @@ const (
 	// For ODH/RHOAI ('x-forwarded-access-token'), this is empty.
 	// Override via CLI flag or AUTH_TOKEN_PREFIX env var (e.g., "Bearer ") for other setups.
 	DefaultAuthTokenPrefix = ""
+
+	// DefaultAITenantNamespace is where the MaaS controller keeps the AITenants by default.
+	DefaultAITenantNamespace = "ai-tenants"
 )
 
 // DeploymentMode represents the deployment mode enum
@@ -127,6 +130,8 @@ type EnvConfig struct {
 	MaaSSubscriptionNamespace string
 	// PersesNamespace is the namespace containing the approved MaaS usage dashboards.
 	PersesNamespace string
+	// AITenantNamespace is the namespace of the AITenants themselves, not of a tenant's resources.
+	AITenantNamespace string
 }
 
 // Validate enforces configuration combinations that would weaken production

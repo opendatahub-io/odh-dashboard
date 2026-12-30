@@ -59,6 +59,7 @@ Defaults below are what `make run` passes (see `bff/Makefile`). Direct `go run .
 | `-cert-file`            | `CERT_FILE`            | TLS certificate path (enables HTTPS when paired with key) | _(none)_                       |
 | `-key-file`             | `KEY_FILE`             | TLS key path                                              | _(none)_                       |
 | `-insecure-skip-verify` | `INSECURE_SKIP_VERIFY` | Skip TLS verification for supported upstream calls (**dev only**; startup rejects it outside `-dev-mode=true`) | `false`                        |
+| `-aitenant-namespace`   | `AITENANT_NAMESPACE`   | Namespace of the `AITenant` resources; must match the setting of the MaaS controller | `ai-tenants`                   |
 
 ### TLS
 
@@ -81,8 +82,9 @@ Most API groups live under `/api/v1/`. Health is unprefixed.
 | API keys                 | `POST /api/v1/api-keys` (optional `x-maas-tenant` header), `GET /api/v1/api-keys`, `DELETE /api/v1/api-keys/:id`                                                                      |
 | MaaS subscriptions       | `GET /api/v1/subscriptions`, `GET /api/v1/subscriptions/:id`, `GET /api/v1/admin-subscriptions` (optional `x-maas-tenant` header)                                                     |
 | Usage dashboards         | `GET /api/v1/usage-dashboards` (optional `x-maas-tenant` header)                                                                                                                      |
-| Kubernetes subscriptions | `GET /api/v1/all-subscriptions`, `GET /api/v1/subscription-info/:name`, `POST /api/v1/new-subscription`, `PUT /api/v1/update-subscription/:name`, `DELETE /api/v1/subscription/:name` |
-| Auth policies            | `GET /api/v1/all-policies`, `GET /api/v1/view-policy/:name`                                                                                                                           |
+| Kubernetes subscriptions | `GET /api/v1/all-subscriptions`, `GET /api/v1/subscription-info/:name`, `POST /api/v1/new-subscription`, `PUT /api/v1/update-subscription/:name`, `DELETE /api/v1/subscription/:name` (optional `x-maas-tenant` header) |
+| Auth policies            | `GET /api/v1/all-policies`, `GET /api/v1/view-policy/:name`, `POST /api/v1/new-policy`, `PUT /api/v1/update-policy/:name`, `DELETE /api/v1/delete-policy/:name` (optional `x-maas-tenant` header) |
+| Resource YAML            | `GET /api/v1/yaml` (optional `x-maas-tenant` header)                                                                                                                                  |
 | Templates                | `GET/POST /api/v1/service-templates`, `GET/PUT/DELETE /api/v1/service-templates/:id` (mock data, only with `MOCK_HTTP_CLIENT=true`)                                                   |
 | Org templates            | `GET /api/v1/organization-service-templates`, `POST .../:id/enable`, `PUT .../:id/groups`, `POST .../:id/disable` (mock data, only with `MOCK_HTTP_CLIENT=true`)                      |
 

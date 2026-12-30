@@ -7,8 +7,10 @@ type TenantsResponse struct {
 
 // TenantInfo contains tenant identification and gateway metadata.
 type TenantInfo struct {
-	Name    string          `json:"name"`
-	Gateway GatewayMetadata `json:"gateway"`
+	Name string `json:"name"`
+	// TenantNamespace is empty as long as tenant discovery does not send it.
+	TenantNamespace string          `json:"tenantNamespace,omitempty"`
+	Gateway         GatewayMetadata `json:"gateway"`
 }
 
 // GatewayMetadata contains gateway connection details from the MaaS API.

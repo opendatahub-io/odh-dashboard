@@ -49,12 +49,12 @@ func handlerWithMaasApi(app *App, handle AppHandler) httprouter.Handle {
 
 // attachSubscriptionHandlers registers the subscription routes.
 func attachSubscriptionHandlers(apiRouter *httprouter.Router, app *App) {
-	apiRouter.GET(constants.SubscriptionListPath, handlerWithApp(app, ListSubscriptionsHandler))
-	apiRouter.GET(constants.SubscriptionInfoPath, handlerWithApp(app, GetSubscriptionInfoHandler))
+	apiRouter.GET(constants.SubscriptionListPath, handlerWithTenantNamespace(app, ListSubscriptionsHandler))
+	apiRouter.GET(constants.SubscriptionInfoPath, handlerWithTenantNamespace(app, GetSubscriptionInfoHandler))
 	apiRouter.GET(constants.GroupsListPath, handlerWithApp(app, ListGroupsHandler))
-	apiRouter.POST(constants.SubscriptionCreatePath, handlerWithApp(app, CreateSubscriptionHandler))
-	apiRouter.PUT(constants.SubscriptionUpdatePath, handlerWithApp(app, UpdateSubscriptionHandler))
-	apiRouter.DELETE(constants.SubscriptionDeletePath, handlerWithApp(app, DeleteSubscriptionHandler))
+	apiRouter.POST(constants.SubscriptionCreatePath, handlerWithTenantNamespace(app, CreateSubscriptionHandler))
+	apiRouter.PUT(constants.SubscriptionUpdatePath, handlerWithTenantNamespace(app, UpdateSubscriptionHandler))
+	apiRouter.DELETE(constants.SubscriptionDeletePath, handlerWithTenantNamespace(app, DeleteSubscriptionHandler))
 }
 
 // ListSubscriptionsHandler handles GET /api/v1/all-subscriptions
@@ -62,9 +62,9 @@ func attachSubscriptionHandlers(apiRouter *httprouter.Router, app *App) {
 func ListSubscriptionsHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
-	subscriptions, err := app.repositories.Subscriptions.ListSubscriptions(ctx)
+	subscriptions, err := app.requestRepositories(r).Subscriptions.ListSubscriptions(ctx)
 	if err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.callerKubernetesErrorResponse(w, r, err)
 		return
 	}
 
@@ -77,6 +77,17 @@ func ListSubscriptionsHandler(app *App, w http.ResponseWriter, r *http.Request, 
 // (503 otherwise).
 func ListAdminSubscriptionsHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
+
+	tenant, ok := app.resolveRequestedTenant(w, r)
+	if !ok {
+		return
+	}
+	namespace := app.config.MaaSSubscriptionNamespace
+	if tenant != nil {
+		// Empty as long as tenant discovery does not send it. The namespace is not read from the AITenant
+		// here: this route serves the MaaS Portal, whose service account may not read AITenants.
+		namespace = tenant.TenantNamespace
+	}
 
 	items, err := app.requestRepositories(r).APIKeys.ListSubscriptionsForApiKeys(ctx)
 	if err != nil {
@@ -94,7 +105,7 @@ func ListAdminSubscriptionsHandler(app *App, w http.ResponseWriter, r *http.Requ
 	app.writeSubscriptionsResponse(
 		w,
 		r,
-		repositories.ConvertSubscriptionListItemsToSubscriptions(adminItems, app.config.MaaSSubscriptionNamespace),
+		repositories.ConvertSubscriptionListItemsToSubscriptions(adminItems, namespace),
 	)
 }
 
@@ -120,25 +131,25 @@ func GetSubscriptionInfoHandler(app *App, w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	subscription, err := app.repositories.Subscriptions.GetSubscription(ctx, name)
+	subscription, err := app.requestRepositories(r).Subscriptions.GetSubscription(ctx, name)
 	if err != nil {
 		if k8sErrors.IsNotFound(err) {
 			app.notFoundResponse(w, r)
 		} else {
-			app.serverErrorResponse(w, r, err)
+			app.callerKubernetesErrorResponse(w, r, err)
 		}
 		return
 	}
 
-	modelRefSummaries, err := app.repositories.Subscriptions.GetModelRefSummaries(ctx, subscription.ModelRefs)
+	modelRefSummaries, err := app.requestRepositories(r).Subscriptions.GetModelRefSummaries(ctx, subscription.ModelRefs)
 	if err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.callerKubernetesErrorResponse(w, r, err)
 		return
 	}
 
-	authPolicies, err := app.repositories.Subscriptions.GetAuthPoliciesForSubscription(ctx, name)
+	authPolicies, err := app.requestRepositories(r).Subscriptions.GetAuthPoliciesForSubscription(ctx, name)
 	if err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.callerKubernetesErrorResponse(w, r, err)
 		return
 	}
 
@@ -195,7 +206,7 @@ func CreateSubscriptionHandler(app *App, w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	result, err := app.repositories.Subscriptions.CreateSubscription(ctx, request.Data)
+	result, err := app.requestRepositories(r).Subscriptions.CreateSubscription(ctx, request.Data)
 	if err != nil {
 		if k8sErrors.IsAlreadyExists(err) {
 			app.errorResponse(w, r, &HTTPError{
@@ -203,7 +214,7 @@ func CreateSubscriptionHandler(app *App, w http.ResponseWriter, r *http.Request,
 				Error:      ErrorPayload{Code: "409", Message: err.Error()},
 			})
 		} else {
-			app.serverErrorResponse(w, r, err)
+			app.callerKubernetesErrorResponse(w, r, err)
 		}
 		return
 	}
@@ -238,7 +249,7 @@ func UpdateSubscriptionHandler(app *App, w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	result, err := app.repositories.Subscriptions.UpdateSubscription(ctx, name, request.Data)
+	result, err := app.requestRepositories(r).Subscriptions.UpdateSubscription(ctx, name, request.Data)
 	if err != nil {
 		if k8sErrors.IsNotFound(err) {
 			app.errorResponse(w, r, &HTTPError{
@@ -254,7 +265,7 @@ func UpdateSubscriptionHandler(app *App, w http.ResponseWriter, r *http.Request,
 				},
 			})
 		} else {
-			app.serverErrorResponse(w, r, err)
+			app.callerKubernetesErrorResponse(w, r, err)
 		}
 		return
 	}
@@ -290,14 +301,14 @@ func DeleteSubscriptionHandler(app *App, w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	if err := app.repositories.Subscriptions.DeleteSubscription(ctx, name); err != nil {
+	if err := app.requestRepositories(r).Subscriptions.DeleteSubscription(ctx, name); err != nil {
 		if k8sErrors.IsNotFound(err) {
 			app.errorResponse(w, r, &HTTPError{
 				StatusCode: http.StatusNotFound,
 				Error:      ErrorPayload{Code: "404", Message: err.Error()},
 			})
 		} else {
-			app.serverErrorResponse(w, r, err)
+			app.callerKubernetesErrorResponse(w, r, err)
 		}
 		return
 	}

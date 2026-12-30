@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -114,6 +115,48 @@ func TestOpenAPITenantHeaderAndErrorContract(t *testing.T) {
 				t.Errorf("operation %s %s response ref = %q, want %q", operationID, status, response.Ref, expectedRef)
 			}
 		}
+	}
+}
+
+func TestOpenAPIGovernanceTenantContract(t *testing.T) {
+	content, err := os.ReadFile("../../openapi.yaml")
+	if err != nil {
+		t.Fatalf("read openapi.yaml: %v", err)
+	}
+	var spec tenantContractSpec
+	if err := yaml.Unmarshal(content, &spec); err != nil {
+		t.Fatalf("unmarshal openapi.yaml: %v", err)
+	}
+
+	for _, route := range governanceTestRoutes {
+		t.Run(route.method+" "+route.spec, func(t *testing.T) {
+			raw, ok := spec.Paths[route.spec][strings.ToLower(route.method)]
+			if !ok {
+				t.Fatal("operation is missing")
+			}
+			var operation tenantContractOperation
+			if err := json.Unmarshal(raw, &operation); err != nil {
+				t.Fatalf("decode operation: %v", err)
+			}
+			if !slices.ContainsFunc(operation.Parameters, func(parameter tenantContractParameter) bool {
+				return parameter.Ref == "#/components/parameters/MaaSGovernanceTenant"
+			}) {
+				t.Error("operation does not document the X-MaaS-Tenant header")
+			}
+			for status, responseName := range map[string]string{
+				"400": "GovernanceBadRequest",
+				"403": "GovernanceForbidden",
+				"404": "GovernanceNotFound",
+				"503": "GovernanceTenantUnavailable",
+			} {
+				if _, ok := spec.Components.Responses[responseName]; !ok {
+					t.Errorf("components.responses.%s is missing", responseName)
+				}
+				if got, want := operation.Responses[status].Ref, "#/components/responses/"+responseName; got != want {
+					t.Errorf("%s response ref = %q, want %q", status, got, want)
+				}
+			}
+		})
 	}
 }
 

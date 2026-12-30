@@ -1127,8 +1127,10 @@ paths:
         - subscriptions
       summary: List all subscriptions
       operationId: listAllSubscriptions
+      parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
       description: >
-        Returns all MaaSSubscription resources across the cluster.
+        Returns the MaaSSubscription resources of the selected tenant.
 
         K8s calls: GET /k8s/v1/maassubscription
       responses:
@@ -1159,16 +1161,22 @@ paths:
                           - limit: 100000
                             window: 24h
                     creationTimestamp: '2025-03-01T10:00:00Z'
+        '400':
+          $ref: '#/components/responses/GovernanceBadRequest'
         '401':
           description: Unauthorized
         '403':
-          description: Forbidden. Insufficient permissions to list subscriptions.
+          $ref: '#/components/responses/GovernanceForbidden'
+        '404':
+          $ref: '#/components/responses/GovernanceNotFound'
         '500':
           description: Internal Server Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   /api/v1/admin-subscriptions:
     get:
@@ -1190,7 +1198,8 @@ paths:
         excluded; no matches returns an empty `data` array. Because that payload is
         sanitised, `phase`/status conditions and `resourceVersion` are not populated.
         Group references are copied from upstream `owner.groups`, preserving their
-        full names. Missing groups are returned as an empty list.
+        full names. Missing groups are returned as an empty list. For a selected tenant,
+        `namespace` is empty when tenant discovery does not send the tenant's namespace.
 
         Returns 503 while maas-api is not reachable.
       responses:
@@ -1252,6 +1261,7 @@ paths:
 
         K8s calls: GET /k8s/v1/maassubscription/:name, GET /k8s/v1/maasmodelref, GET /k8s/v1/maasauthpolicy
       parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
         - in: path
           name: name
           schema:
@@ -1302,24 +1312,22 @@ paths:
                     subjects:
                       groups:
                         - name: premium-users
+        '400':
+          $ref: '#/components/responses/GovernanceBadRequest'
         '401':
           description: Unauthorized
         '403':
-          description: Forbidden
+          $ref: '#/components/responses/GovernanceForbidden'
         '404':
-          description: Subscription not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: "MaaSSubscription 'unknown-sub' not found"
+          $ref: '#/components/responses/GovernanceNotFound'
         '500':
           description: Internal Server Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   /api/v1/new-subscription:
     post:
@@ -1327,6 +1335,8 @@ paths:
         - subscriptions
       summary: Create a new subscription
       operationId: createSubscription
+      parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
       description: >
         Creates a new MaaSSubscription and its associated MaaSAuthPolicy.
 
@@ -1426,24 +1436,13 @@ paths:
                     groups:
                       - name: premium-users
         '400':
-          description: Bad Request. Invalid subscription specification.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              examples:
-                missing_name:
-                  summary: Missing subscription name
-                  value:
-                    error: 'name is required'
-                empty_model_refs:
-                  summary: No model refs provided
-                  value:
-                    error: 'at least one modelRef is required'
+          $ref: '#/components/responses/GovernanceBadRequest'
         '401':
           description: Unauthorized
         '403':
-          description: Forbidden
+          $ref: '#/components/responses/GovernanceForbidden'
+        '404':
+          $ref: '#/components/responses/GovernanceNotFound'
         '409':
           description: Conflict. Subscription with this name already exists.
           content:
@@ -1458,6 +1457,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   /api/v1/update-subscription/{name}:
     put:
@@ -1470,6 +1471,7 @@ paths:
 
         K8s calls: PUT /k8s/v1/maassubscription/:name, PUT /k8s/v1/maasauthpolicy/:name
       parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
         - in: path
           name: name
           schema:
@@ -1541,23 +1543,13 @@ paths:
                       - name: premium-users
                       - name: beta-testers
         '400':
-          description: Bad Request. Invalid update specification.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/GovernanceBadRequest'
         '401':
           description: Unauthorized
         '403':
-          description: Forbidden
+          $ref: '#/components/responses/GovernanceForbidden'
         '404':
-          description: Subscription not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: "MaaSSubscription 'unknown-sub' not found"
+          $ref: '#/components/responses/GovernanceNotFound'
         '409':
           description: >
             Conflict. The subscription was modified since the client loaded it
@@ -1576,6 +1568,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   /api/v1/subscription/{name}:
     delete:
@@ -1588,6 +1582,7 @@ paths:
 
         K8s calls: DELETE /k8s/v1/maassubscription/:name
       parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
         - in: path
           name: name
           schema:
@@ -1607,28 +1602,22 @@ paths:
                     description: Success message
               example:
                 message: "MaaSSubscription 'premium-team-sub' deleted successfully"
+        '400':
+          $ref: '#/components/responses/GovernanceBadRequest'
         '401':
           description: Unauthorized
         '403':
-          description: Forbidden. Insufficient permissions to delete subscription.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/GovernanceForbidden'
         '404':
-          description: Subscription not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: "MaaSSubscription 'unknown-sub' not found"
+          $ref: '#/components/responses/GovernanceNotFound'
         '500':
           description: Internal Server Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   # ── Policy Management ─────────────────────────────────────────────────
 
@@ -1638,8 +1627,10 @@ paths:
         - policies
       summary: List all policies
       operationId: listAllPolicies
+      parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
       description: >
-        Returns all MaaSAuthPolicy resources across the cluster.
+        Returns the MaaSAuthPolicy resources of the selected tenant.
 
         K8s calls: GET /k8s/v1/maasauthpolicy
       responses:
@@ -1665,14 +1656,22 @@ paths:
                     subjects:
                       groups:
                         - name: premium-users
+        '400':
+          $ref: '#/components/responses/GovernanceBadRequest'
         '401':
           description: Unauthorized
+        '403':
+          $ref: '#/components/responses/GovernanceForbidden'
+        '404':
+          $ref: '#/components/responses/GovernanceNotFound'
         '500':
           description: Internal Server Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   /api/v1/yaml:
     get:
@@ -1685,6 +1684,7 @@ paths:
 
         K8s calls: GET /k8s/v1/maassubscription/:name or GET /k8s/v1/maasauthpolicy/:name
       parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
         - name: name
           in: query
           required: true
@@ -1722,23 +1722,19 @@ paths:
                       groups:
                         - name: premium-users
         '400':
-          description: Bad Request (missing or invalid query parameters)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/GovernanceBadRequest'
+        '403':
+          $ref: '#/components/responses/GovernanceForbidden'
         '404':
-          description: Resource not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/GovernanceNotFound'
         '500':
           description: Internal Server Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   /api/v1/view-policy/{name}:
     get:
@@ -1752,6 +1748,7 @@ paths:
 
         K8s calls: GET /k8s/v1/maasauthpolicy/:name, GET /k8s/v1/maasmodelref
       parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
         - in: path
           name: name
           schema:
@@ -1785,21 +1782,21 @@ paths:
                     phase: Ready
                     endpoint: https://llama-2-7b-chat.example.com
         '400':
-          description: Bad Request. Missing policy name.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/GovernanceBadRequest'
         '401':
           description: Unauthorized
+        '403':
+          $ref: '#/components/responses/GovernanceForbidden'
         '404':
-          description: Policy not found
+          $ref: '#/components/responses/GovernanceNotFound'
         '500':
           description: Internal Server Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   /api/v1/all-groups:
     get:
@@ -1847,6 +1844,8 @@ paths:
         - policies
       summary: Create a new policy
       operationId: createPolicy
+      parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
       description: >
         Creates a new MaaSAuthPolicy resource.
 
@@ -1889,22 +1888,13 @@ paths:
                   organizationId: org-123
                   costCenter: engineering
         '400':
-          description: Bad Request. Missing or invalid fields.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              examples:
-                missing_name:
-                  summary: Missing policy name
-                  value:
-                    error: 'name is required'
-                empty_model_refs:
-                  summary: No model refs provided
-                  value:
-                    error: 'at least one modelRef is required'
+          $ref: '#/components/responses/GovernanceBadRequest'
         '401':
           description: Unauthorized
+        '403':
+          $ref: '#/components/responses/GovernanceForbidden'
+        '404':
+          $ref: '#/components/responses/GovernanceNotFound'
         '409':
           description: Conflict. Policy with this name already exists.
           content:
@@ -1919,6 +1909,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   /api/v1/update-policy/{name}:
     put:
@@ -1931,6 +1923,7 @@ paths:
 
         K8s calls: PUT /k8s/v1/maasauthpolicy/:name
       parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
         - in: path
           name: name
           schema:
@@ -1980,27 +1973,21 @@ paths:
                   organizationId: org-123
                   costCenter: engineering-v2
         '400':
-          description: Bad Request. Invalid update specification.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/GovernanceBadRequest'
         '401':
           description: Unauthorized
+        '403':
+          $ref: '#/components/responses/GovernanceForbidden'
         '404':
-          description: Policy not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: "MaaSAuthPolicy 'unknown-policy' not found"
+          $ref: '#/components/responses/GovernanceNotFound'
         '500':
           description: Internal Server Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   /api/v1/delete-policy/{name}:
     delete:
@@ -2013,6 +2000,7 @@ paths:
 
         K8s calls: DELETE /k8s/v1/maasauthpolicy/:name
       parameters:
+        - $ref: '#/components/parameters/MaaSGovernanceTenant'
         - in: path
           name: name
           schema:
@@ -2032,22 +2020,22 @@ paths:
                     description: Success message
               example:
                 message: "MaaSAuthPolicy 'team-alpha-policy' deleted successfully"
+        '400':
+          $ref: '#/components/responses/GovernanceBadRequest'
         '401':
           description: Unauthorized
+        '403':
+          $ref: '#/components/responses/GovernanceForbidden'
         '404':
-          description: Policy not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: "MaaSAuthPolicy 'unknown-policy' not found"
+          $ref: '#/components/responses/GovernanceNotFound'
         '500':
           description: Internal Server Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/GovernanceTenantUnavailable'
 
   # ── MaaSModelRef Endpoints ────────────────────────────────────────────
 
@@ -2895,7 +2883,77 @@ components:
       schema:
         type: string
         pattern: '^\s*(?=.{1,253}\s*$)[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?)*\s*$'
+    MaaSGovernanceTenant:
+      name: X-MaaS-Tenant
+      in: header
+      required: false
+      description: >-
+        Tenant whose MaaSSubscription and MaaSAuthPolicy resources are used.
+        Without the header, the configured default namespace is used. Send
+        exactly one valid DNS-1123 subdomain. Invalid headers return
+        400 tenant_header_invalid; unknown tenants return 404 tenant_not_found.
+        If the requested tenant or its namespace cannot be confirmed, the
+        operation returns 503 tenant_lookup_unavailable. An error never selects
+        the default namespace.
+      schema:
+        type: string
+        pattern: '^\s*(?=.{1,253}\s*$)[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?)*\s*$'
+      example: research-tenant
   responses:
+    GovernanceBadRequest:
+      description: The request, or the tenant header, is invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            invalid_request:
+              value:
+                error:
+                  code: '400'
+                  message: at least one modelRef is required
+            invalid_tenant:
+              value:
+                error:
+                  code: tenant_header_invalid
+                  message: The x-maas-tenant header must contain one valid tenant identifier
+    GovernanceForbidden:
+      description: Kubernetes does not allow the caller to do this in the namespace of the subscriptions and policies
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: '403'
+              message: Access forbidden
+    GovernanceNotFound:
+      description: The requested resource, or the requested tenant, was not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            resource:
+              value:
+                error:
+                  code: '404'
+                  message: "MaaSSubscription 'unknown-sub' not found"
+            tenant:
+              value:
+                error:
+                  code: tenant_not_found
+                  message: The requested tenant was not found
+    GovernanceTenantUnavailable:
+      description: The requested tenant or its namespace cannot be confirmed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: tenant_lookup_unavailable
+              message: The namespace of the requested tenant is not available
     TenantHeaderInvalid:
       description: >
         The tenant header is malformed or was sent more than once, or the request has no caller

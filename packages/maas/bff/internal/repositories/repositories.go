@@ -94,6 +94,7 @@ type Repositories struct {
 	Secrets           SecretsRepositoryInterface
 	UsageDashboards   UsageDashboardsRepositoryInterface
 	Yaml              YamlRepositoryInterface
+	AITenants         *AITenantsRepository
 	// ServiceTemplates is nil outside the mock HTTP mode.
 	ServiceTemplates ServiceTemplatesRepositoryInterface
 }
@@ -139,6 +140,7 @@ func NewRepositories(
 		Secrets:           secrets,
 		UsageDashboards:   NewUsageDashboardsRepository(logger, config.PersesNamespace, config.MockK8Client),
 		Yaml:              yamlRepo,
+		AITenants:         NewAITenantsRepository(config.AITenantNamespace, newServiceAccountClient),
 		ServiceTemplates:  serviceTemplates,
 	}, nil
 }

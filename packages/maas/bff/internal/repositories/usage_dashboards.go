@@ -62,7 +62,7 @@ type UsageDashboardsRepository struct {
 }
 
 func NewUsageDashboardsRepository(logger *slog.Logger, namespace string, mock bool) *UsageDashboardsRepository {
-	repo := &UsageDashboardsRepository{logger: logger, namespace: namespace, clientFactory: newUsageDashboardClient}
+	repo := &UsageDashboardsRepository{logger: logger, namespace: namespace, clientFactory: newServiceAccountClient}
 	if mock {
 		repo.reader = mocks.ReadUsageDashboard
 		if namespace == "" {
@@ -156,7 +156,8 @@ func (r *UsageDashboardsRepository) getClient() (dynamic.Interface, error) {
 	return client, nil
 }
 
-func newUsageDashboardClient() (dynamic.Interface, error) {
+// newServiceAccountClient uses the BFF's service account, or the local kubeconfig outside a cluster.
+func newServiceAccountClient() (dynamic.Interface, error) {
 	config, err := rest.InClusterConfig()
 	if err != nil {
 		config, err = helper.GetKubeconfig()
