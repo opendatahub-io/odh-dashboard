@@ -18,7 +18,12 @@ const useDashboardLogo = (): { logoSrc: string; onLogoError: () => void } => {
       ? brandLogo
       : `${window.location.origin}/images/${theme === 'dark' ? ODH_LOGO_DARK : ODH_LOGO}`;
 
-  return { logoSrc, onLogoError: () => setFailedLogos((prev) => [...prev, logoSrc]) };
+  const onLogoError = React.useCallback(
+    () => setFailedLogos((prev) => [...prev, logoSrc]),
+    [logoSrc],
+  );
+
+  return { logoSrc, onLogoError };
 };
 
 export default useDashboardLogo;
